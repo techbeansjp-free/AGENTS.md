@@ -349,12 +349,14 @@ export function writeCalls(command,depth=0){
  * every `for V` of the code has such a list, $V and ${V} split into no more words than the word they are in. A list
  * from $(…), a `for V; do` (the arguments), a `while read V` and any other assignment keep the variable as splitting. */
 const LOOP_HEAD=/(?:^|[\s;&|(){}`])for\s+([A-Za-z_]\w*)(\s+in\s+([^;\n&|]*?))?\s*(?:;|\n)\s*do(?![\w-])/g;
-const LITERAL_WORD=/^[A-Za-z0-9_.,:@%+=\/-]+$/;
+const LITERAL_WORD=/^[A-Za-z0-9_.,:@%+=/-]+$/;
 // The safe loop variables of a code: name → the ranges of their loop bodies (after `do` up to the matching `done`). A use
 // outside the body reads the variable as the environment gives it.
 function loopLiterals(code){
  const safe=new Map(),bad=new Set();
  if(typeof code!=='string')return safe;
+ // eval・source・.は、読めない命令の文字で変数を書き換えられるので、例外を作らない。
+ if(/(?:^|[\s;&|(){}`])(?:eval|source|\.)(?=\s)/.test(code))return safe;
  for(const m of code.matchAll(LOOP_HEAD)){
   const list=m[2]?m[3].trim().split(/\s+/).filter(Boolean):null;
   if(!(list&&list.length&&list.every(w=>LITERAL_WORD.test(w)))){bad.add(m[1]);continue;}

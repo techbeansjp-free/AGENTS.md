@@ -327,6 +327,10 @@ test('the decision on PR #2666 (comment 8130263201): a literal for-loop variable
   'for r in 1 2; do read r < f; gh api repos/o/r/actions/runs/$r; done',
   'IFS=1; for r in a1b; do gh api repos/o/r/actions/runs/$r; done',
   'for r in 1 2; do gh api repos/o/r/actions/runs/${r:=x}; done',
+  'for r in 1 2; do eval "r=x"; gh api repos/o/r/actions/runs/$r; done',
+  'for r in 1 2; do source ./set.sh; gh api repos/o/r/actions/runs/$r; done',
+  'for r in 1 2; do . ./set.sh; gh api repos/o/r/actions/runs/$r; done',
+  'declare -n q=r; for r in 1 2; do q=x; gh api repos/o/r/actions/runs/$r; done',
   // another expansion in the same word
   'for r in 1 2; do gh api repos/$R/actions/runs/$r; done',
  ]){

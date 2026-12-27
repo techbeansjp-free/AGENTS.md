@@ -1075,7 +1075,7 @@ Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確�
 - 読めない形：method（`-X "$M"`・知らないmethod）、本文（`--input`、`@file`の値、shellが変え得る値）、GraphQLのquery（`-f query=@file`も、安全の側で読めないとみなす）、置換・変数だけのendpoint（`"$URL"`・`repos/$R`）、repositoryの下の資源の位置が変数のendpoint（`repos/o/r/$RESOURCE`）。
 - endpointの変数：
   - 引用しない変数は、語が増えて`-X`・本文・別のendpointを足し得るので、経路によらず、読取りでも拒否する（`gh api repos/o/r/actions/runs/$id/jobs`）。endpointを引用すれば（`gh api "repos/o/r/actions/runs/$id/jobs"`）そのまま通る。拒否の理由の最初の文もこの書き方を示す。
-  - ただし、`for V in <list>`の`<list>`が引用・glob・brace・展開の無い字句の語だけで、同じcommandに`V`と`IFS`への別の代入（`V=…`・`read V`・`${V:=…}`等）が無ければ、その本体の中の`$V`・`${V}`は1語のままなので通す（`for r in 101 102; do gh api repos/o/r/actions/runs/$r/jobs; done`）。`$(…)`の`<list>`、`for V; do`、`while read V`は当たらない。
+  - ただし、`for V in <list>`の`<list>`が引用・glob・brace・展開の無い字句の語だけで、同じcommandに`V`と`IFS`への別の代入（`V=…`・`read V`・`${V:=…}`等）が無ければ、その本体の中の`$V`・`${V}`は1語のままなので通す（`for r in 101 102; do gh api repos/o/r/actions/runs/$r/jobs; done`）。`$(…)`の`<list>`、`for V; do`、`while read V`と、同じcommandに`eval`・`source`・`.`があるものは当たらない。
   - 引用した変数も、値（`o/r/git/refs/heads/main`、`#`・`?`）で経路を変え得る。そのため、変数を含むendpointでは、実際に送るmethod（最後の`-X`。無ければ、`-f`・`-F`・`--input`があればPOST、無ければGET）で決める。GET・HEADは通す。DELETE・PATCH・PUTは読めない形とする。POSTは、本文を読めない（`--input`・`-F <名前>=@<file>`・読めないkey）か、`ref`・`base`・`query`のkeyが表の経路に当たり得る値（既定のbranch・表のmutation・読めない値）のときだけ止め、普通のPOST（`gh api "repos/o/r/issues/$N/comments" -f body=…`）は通す。
   - 字句だけのendpointは、上の経路の表で読む。`-f`・`-F`・`--input`・`-X`の無い呼出しはGETとして通す。
 
