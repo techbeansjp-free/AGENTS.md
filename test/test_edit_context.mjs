@@ -218,7 +218,7 @@ test('#2271: guidance errors cannot create or discard a permission decision',()=
  assert.equal(ctx(run('helm test r')).permissionDecision,'ask');
  assert.equal(ctx(run('gh pr merge 1')).permissionDecision,'deny');
 });
-const FAILED_REASON='ASCの安全判定ができなかった。操作を確かめてから許可する';
+const FAILED_REASON='ASCの安全判定ができなかった。操作を確かめてから許可する\nAgentは、命令を短く分けて字句で書き直して再試行する';
 const OVERSIZED='ASCの安全判定ができなかった：hookへの入力が上限（1 MiB）を超え、commandの全体を読めない。長い内容はfileに書いてcommandを短くするか、分けて実行する。そのまま行うなら操作を確かめてから許可する';
 test('#2271: invalid JSON or over 1 MiB asks, at the limit the merge guard still runs',()=>{
  const bash=n=>JSON.stringify({tool_name:'Bash',tool_input:{command:' '.repeat(n)+'gh pr merge'}});
@@ -238,7 +238,7 @@ test('#2271: invalid JSON or over 1 MiB asks, at the limit the merge guard still
  assert.equal(ctx(run('{"session_id":"x"}')).permissionDecision,'ask');
 });
 test('#2281: a Bash, Agent or Task input of the wrong shape asks; an edit tool or another tool name is not judged',()=>{
- const FAILED='ASCの安全判定ができなかった。操作を確かめてから許可する',env={env:{}};
+ const FAILED='ASCの安全判定ができなかった。操作を確かめてから許可する\nAgentは、命令を短く分けて字句で書き直して再試行する',env={env:{}};
  const malformed=[null,7,'Bash',[],{},{tool_name:7},{tool_name:['Bash'],tool_input:{command:'ls'}},
   {tool_name:'Bash'},{tool_name:'Bash',tool_input:null},{tool_name:'Bash',tool_input:[]},{tool_name:'Bash',tool_input:'rm -rf /'},
   {tool_name:'Bash',tool_input:{}},{tool_name:'Bash',tool_input:{command:7}},{tool_name:'Bash',tool_input:{command:['rm','-rf','/']}},

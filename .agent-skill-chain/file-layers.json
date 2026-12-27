@@ -15,7 +15,8 @@
     "src/external-change-guard.mjs",
     "src/provider-failure.mjs",
     "src/review-result.mjs",
-    "src/wait-loop.mjs"
+    "src/wait-loop.mjs",
+    "src/write-guidance.mjs"
    ]
   },
   "vendor": {
@@ -308,13 +309,14 @@
     "src/edit-context.mjs",
     "src/external-change-guard.mjs",
     "src/hook-trace.mjs",
+    "src/memory-write.mjs",
     "src/notify.mjs",
     "src/project-launcher.mjs",
     "src/prompt-context.mjs",
     "src/resume-context.mjs",
     "src/secret-guard.mjs",
     "src/wait-loop.mjs",
-    "src/memory-write.mjs"
+    "src/write-guidance.mjs"
    ]
   },
   "guidance": {
