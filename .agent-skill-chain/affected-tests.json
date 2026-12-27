@@ -1,0 +1,11 @@
+{
+ "#": "編集中の速い確認（scripts/affected-tests.mjs）の設定。always は、変更によらず毎回選ぶ試験の file（配布する package を利用者と同じに作って動かす integration・e2e）。misses は選び漏れの記録で、全部を流した CI で落ちたのに選ばなかった試験の file（audit が書く）。1 件でもあれば、選び方は全部の試験に倒す。原因を直してから、記録を消す変更をレビューに出す。この確認の合格は記録せず、証拠にならない。配布しない。",
+ "schema": "affected-tests/v1",
+ "always": [
+  {"glob": "test/test_package.mjs", "reason": "npm pack の中身と、入れた package の起動を確かめる（e2e）"},
+  {"glob": "test/test_distribution_size.mjs", "reason": "配布する package の大きさを確かめる（e2e）"},
+  {"glob": "test/test_consumer_*.mjs", "reason": "利用者の project で配布版を動かす（integration）"},
+  {"glob": "test/test_project_uninstall.mjs", "reason": "入れた配布版を外す流れを通す（integration）"}
+ ],
+ "misses": []
+}

@@ -835,7 +835,7 @@ function testFailure(x,then){
    :x.recorded==='recheck'?'時間のかかる試験fileを速くして同じ命令を実行する。再確認は初回のreview-runが記録した命令で検証し、--test-commandの命令はそれに加えて実行するだけで、記録した命令を置き換えない（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、変更の中で.agent-skill-chain/light-path.jsonにtestCommandを宣言してcommitし、同じ命令を実行する（再確認は宣言の命令で検証し、宣言は差分としてReviewerが読む）'
    :x.recorded==='replaceable'?'時間のかかる試験fileを速くするか、同じtestを含む速い命令を--test-commandに渡して同じ命令を実行する。この鎖の初回の検証には件数の行が無かったので、再確認は--test-commandの命令に差し替えて検証する（Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないかを確かめる）'
    :x.recorded==='chain'?'時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）'
-   :'時間のかかる試験fileを速くするか、--test-commandで対象を絞って同じ命令を実行する';
+   :'時間のかかる試験fileを速くして同じ命令を実行する。--test-commandには全部の試験を流す命令を渡し、変更が届く試験だけを選んだ命令に替えない（commitの前の合格は、独立レビューとmerge-checkの証拠として再利用される）';
   return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(limit)}、経過${minutesSeconds(x.elapsedMs??limit)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。${way}。${limit<TEST_TIMEOUT_MAX_MS?`testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。`:`この上限はbaseのtestTimeoutMsで宣言できる最大（${minutesSeconds(TEST_TIMEOUT_MAX_MS)}）で、これより延ばせない。`}log: ${x.logFile}`;
  }
  if(t.error||t.status!==0)return `ASC review-run: test（${oneLine(x.shown,160)}）が失敗した（${t.error?oneLine(t.error.message,120):`exit ${t.status??t.signal}`}）。Reviewerを起動していない。落ちたtest: ${failedTests(x.log).join(' / ')||'（logを読む）'}。${then}。log: ${x.logFile}`;

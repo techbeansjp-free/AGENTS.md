@@ -10,6 +10,16 @@
 
 `scripts/check_project_quality.ts`・`check_source_quality.ts`と`quality-support/`はbase側CIの契約移行に必要な互換検査です。製品runtimeや配布物には含めません。必須CIは`scripts/release.mjs`が要求する8件（`linux`、`linux (engines floor)`、Host protocol・worktreeの各2 OS（Ubuntu・Windows）、`macos`、base validatorで品質自己緩和を拒否）と同一で、GitHub rulesetがmergeの条件として強制します。macOSの検査（Host protocol・worktree・Mac native sandbox）は、macOSのrunnerを1台だけ使うよう`native-verification.yml`の`macos` jobにまとめ、落ちた検査はstep名の接頭辞で示します。runnerが割り当てられずに取り消されたjob（stepが0）は、`rerun-not-acquired.yml`が自動で再実行します。再実行するのは`run_attempt`が8未満のrunだけです。8以上で再実行できないときは、再実行せず、手で流し直す命令をPRへのcomment・errorのannotation・summaryに示します（jobは失敗にしません）。同じbranchに新しいrunがあるとき、またはPOSTの直前に読んだrunが既に次のattemptへ進んでいる・まだ終わっていないときは、再実行しません。
 
+### 編集中の速い確認（変更が届く試験だけ）
+
+編集の途中で自分で回す確認として、`node scripts/affected-tests.mjs [--measurement <記録>] [--run] [--jobs <n>]`は、変更が届く試験の file だけを選びます（`--run`で選んだ file を`node --test`で流します）。commit の前の確認ではありません。`review-run --pre-commit`は今までどおり全部の試験を流し、その合格は独立レビューと`merge-check`の証拠として再利用されます。速い確認の合格はどこにも記録せず、証拠にもしません。選んだ file を`review-run`の`--test-command`に渡しません（渡すと、証拠になる試験を減らすことになります）。出力には必ず「選んだ N 件 / 全 M 件、全部は未実行」が出ます。
+
+- 読むもの：HEAD ではなく作業 tree を、変更の base（`origin/main`との merge base。`ASC_FN_TEST_BASE`で指定可）と比べます。全部の試験は`npm test`の`node --test <glob>`に当たる file です。
+- 選ぶ試験：変わった関数（本文が base と違うか新しい関数。関数の外が変わった・関数が消えた・新しい file は、その file の全部の点）に、関数の試験グラフ（`scripts/fn-test-graph.mjs`）の静的な線（calls・may_reach・covers）か実測の線（`--measurement`の記録で、その試験の run が通った）が届く試験、`.agent-skill-chain/fn-test-graph.json`の known の missed-function がその関数に挙げる試験、変わった試験。毎回選ぶもの：`.agent-skill-chain/affected-tests.json`の`always`（配布版を利用者と同じに作って動かす integration・e2e）と、静的な線が読めない所（計算した path の起動・`import()`・eval）に届き、使える実測の run が無いか、測った後に本文が変わった試験。
+- 全部の試験に倒すとき（理由を出します）：JS 以外の file（文書・`package.json`・`src/runtime-files.json`・`.github/`等）、試験の helper・fixture、選び方の道具とグラフ（`scripts/affected-tests.mjs`・`scripts/fn-test-graph*.mjs`・`scripts/file-graph-check.mjs`・その設定と file の役割）、`npm test`が流さない試験の file、グラフに無い path（消えた・役割が無い）が変わったとき。測定が base の commit でない・未 commit の変更があった・変更が触れていない file の関数の本文の hash が記録と違うとき。選び漏れの記録があるとき。判定に失敗したとき。
+- 実測の記録：base の clean な tree で`node scripts/fn-test-graph-measure.mjs measure --out <repo の外の file> --jobs 2`を流して作ります（全部の試験を coverage つきで 1 回流すので時間がかかります。base が進んだら測り直します）。記録が無いと、spawn する試験のほとんどが毎回選ばれ、ほぼ全部になります。
+- 選び漏れの確かめ方：CI は全部の試験を流します。CI で試験が落ちたら、その log（`gh run view <run> --log-failed > <file>`）を同じ tree で`node scripts/affected-tests.mjs audit --log <file> [--measurement <記録>]`に渡します。落ちた試験の file のうち、選び方が選ばなかった file は選び漏れとして`.agent-skill-chain/affected-tests.json`の`misses`に書かれ（exit 2）、以後の選び方は全部の試験に倒します。原因（グラフ・抽出器・選び方）を直し、記録を消す変更をレビューに出すまで絞りません。
+
 ## 層と領域
 
 配るコード（`src/`・`bin/`・`vendor/`と`migration_inspect.mjs`）の各fileに、層と領域のラベルを1つずつ付ける。ラベルはfileの場所（`.agent-skill-chain/file-layers.json`のglob）から決め、fileの中には書かない。手で書くラベルは付け忘れや古いまま残ったものが違反を隠すからである。`node scripts/layer-check.mjs`が検査し、`npm test`（`test/test_layer_check.mjs`）が毎回流す。

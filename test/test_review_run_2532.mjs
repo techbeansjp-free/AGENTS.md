@@ -34,7 +34,8 @@ test('a quote of a full reference link with empty text shows no words and settle
 
 const CUT_LOG=['✔ fast a (1.3ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 2','ℹ pass 1','ℹ cancelled 1',''].join('\n');
 const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?[command,...args]:command);fs.writeSync(options.stdio[1],CUT_LOG);return {error:Object.assign(Error('spawnSync ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
-const NARROW=/--test-commandで対象を絞って/;
+// The way of the plain first review: speed the slow files up; the command keeps running every test (never narrowed).
+const NARROW=/--test-commandには全部の試験を流す命令を渡し、変更が届く試験だけを選んだ命令に替えない/;
 const REPLACE=/同じtestを含む速い命令を--test-commandに渡して同じ命令を実行する。この鎖の初回の検証には件数の行が無かったので、再確認は--test-commandの命令に差し替えて検証する/;
 const UNCHANGED=/--test-commandの命令はそれに加えて実行するだけで、記録した命令を置き換えない/;
 
