@@ -737,6 +737,10 @@ test('a call that is certainly a built-in (a node: module through its binding, a
  // fs's functions are known by name only: cp and glob call the filter they are given.
  assert.deepEqual(one("export async function a(d,keep){ fs.cpSync(d,'x',{filter:keep}); fs.globSync(d,{exclude:keep}); await fs.promises.cp(d,'y',{filter:keep}); fs.rmSync(d); }"),['unsure',['fs.cpSync','fs.globSync','fs.promises.cp']]);
  assert.deepEqual(one("export function a(d){ fs.default.readFileSync(d); fs.rmSync(d); }"),['unchecked',[]]);
+ // path, os and url are known by name too: a class's prototype method may call what it is given.
+ assert.deepEqual(one("import url from 'node:url';\nimport {check} from './auth.mjs';\nexport function a(p,d){ url.URLSearchParams.prototype.forEach.call(p,check); fs.rmSync(d); }",{'src/auth.mjs':'export function check(){}\n'}),['unsure',['url.URLSearchParams.prototype.forEach.call']]);
+ assert.deepEqual(one("import {URLSearchParams} from 'node:url';\nimport {check} from './auth.mjs';\nexport function a(p,d){ URLSearchParams.prototype.forEach.call(p,check); fs.rmSync(d); }",{'src/auth.mjs':'export function check(){}\n'}),['unsure',['URLSearchParams.prototype.forEach.call']]);
+ assert.deepEqual(one("import path from 'node:path';\nimport {fileURLToPath} from 'node:url';\nimport {join} from 'node:path/posix';\nexport function a(d){ fs.rmSync(path.posix.join(join(d),fileURLToPath(d))); }"),['unchecked',[]]);
  assert.deepEqual(one("import {promises as fsp, access} from 'node:fs';\nexport async function a(d){ await fs.promises.access(d); await fsp.access(d); access(d,()=>{}); fs.rmSync(d); }"),['unsure',['access','fs.promises.access','fsp.access']]);
  // node:test is a built-in only with its prefix; a module that is not a built-in is not one.
  assert.deepEqual(one("import os from 'os';\nimport x from 'nodex';\nexport function a(d){ os.tmpdir(); x.join(d); fs.rmSync(d); }"),['unsure',['x.join']]);
