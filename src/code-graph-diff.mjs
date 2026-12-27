@@ -3,7 +3,8 @@
 // the difference is written into the request. It stops nothing: when it cannot be made, the reason is said, marked 未確認
 // (never "no difference"). The base is checked out clean, without the packages the project installed: when the base and
 // the work tree declare the same dependencies (package.json and the lockfiles), the base's extractor resolves them from
-// the work tree's node_modules (linked, nothing installed or fetched); when they differ, the base side is 未確認. A project without .agent-skill-chain/code-graph.json (at the base and at HEAD) has no section, and
+// the work tree's node_modules (linked, nothing installed or fetched); when they differ, or when an installed package is a
+// link to the project's own files this change touched (a workspace package), the base side is 未確認. A project without .agent-skill-chain/code-graph.json (at the base and at HEAD) has no section, and
 // node:sqlite is never loaded for it: the code graph's modules are imported only after a configuration is found.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -127,68 +128,71 @@ export const codeGraphUnconfirmed=lines=>lines.some(line=>line.startsWith(UNCONF
 /** The files that declare a project's dependencies (npm, Yarn, pnpm, Bun), at any depth outside node_modules. */
 const DEPENDENCY_FILES=new Set(['package.json','package-lock.json','npm-shrinkwrap.json','yarn.lock','pnpm-lock.yaml','pnpm-workspace.yaml','bun.lock','bun.lockb']);
 export const isDependencyDeclaration=file=>{const parts=file.split('/');return DEPENDENCY_FILES.has(parts.at(-1))&&!parts.includes('node_modules');};
-/** The declarations that differ between the base commit and the work tree's files (those its node_modules was installed
- * for, committed or not), sorted. Throws when Git cannot say (that is not "the same"). */
-function dependencyDifference(worktree,base){
+/** The files that differ between the base commit and the work tree (committed or not, untracked too: the files its
+ * node_modules was installed for and links to), sorted. Throws when Git cannot say (that is not "the same"). */
+function changedSinceBase(worktree,base){
  const tracked=gitOut(worktree,['diff','--no-renames','--name-only','-z',base,'--']);
  const untracked=gitOut(worktree,['ls-files','-z','--others','--exclude-standard']);
- if(tracked===null||untracked===null)throw Error(`base（${base}）と作業 tree の依存の宣言を比べられない（git diff・git ls-files が失敗した）`);
- return [...new Set([...tracked.split('\0'),...untracked.split('\0')].filter(Boolean).filter(isDependencyDeclaration))].sort(compare);
+ if(tracked===null||untracked===null)throw Error(`base（${base}）と作業 tree の file を比べられない（git diff・git ls-files が失敗した）`);
+ return [...new Set([...tracked.split('\0'),...untracked.split('\0')].filter(Boolean))].sort(compare);
 }
 const lexists=file=>{try{fs.lstatSync(file);return true;}catch{return false;}};
+/** The most entries of node_modules read for links; past it the links are not known, and the base side is 未確認. */
+export const PACKAGE_ENTRIES_MAX=2_000_000;
+/** Inside root (a real path) and outside every node_modules: the path from root ('' for root itself), else null. */
+const ownFile=(root,real)=>{
+ const rel=path.relative(root,real);
+ return rel.startsWith('..')||path.isAbsolute(rel)||rel.split(path.sep).includes('node_modules')?null:rel.split(path.sep).join('/');
+};
 /**
- * Gives the clean checkout of the base (dir, only after it was verified clean) a node_modules beside each package.json the
- * base declares, made from the work tree's: only when the declarations are the same, so the packages are the ones the
- * base declares. Each is a directory of links (its own .git/info/exclude hides them from the file listing), never a link
- * to the whole: a package the work tree links from its own files (a workspace package, node_modules/@x/lib ->
- * ../../packages/lib) is linked to the base's copy of those files, not to HEAD's. Those links are read at the levels the
- * package managers put them (node_modules/<name>, node_modules/@scope/<name>, node_modules/.bin/<command>, pnpm's node_modules/.pnpm/node_modules/…);
- * a link the base does not hold stays broken, so the extractor fails and the side is 未確認. Nothing is installed or
- * fetched, and nothing of the work tree is written. {declared, linked}: the directories with a package.json, and those given one.
+ * The work tree's installed packages for the base's extractor: each node_modules beside a package.json the base declares
+ * ({at, real}), and the links in them (at any depth, not followed) to the work tree's own files that this change touched.
+ * Such a link (a workspace package, a file: or link: package, the project itself) would give the base's extractor HEAD's
+ * code, whether the extractor imports it or a package imports it: those make the base side 未確認. A link to an own file
+ * the change did not touch reads what the base holds. {declared, sources, stale}.
  */
-function linkInstalledPackages(worktree,dir,base){
+function installedPackages(worktree,base,changed){
  const listed=gitOut(worktree,['ls-tree','-r','-z','--name-only',base]);
  if(listed===null)throw Error(`git ls-tree ${base} が失敗した`);
  const declared=[...new Set(listed.split('\0').filter(f=>isDependencyDeclaration(f)&&f.split('/').at(-1)==='package.json').map(f=>path.posix.dirname(f)))].sort(compare);
- const tree=fs.realpathSync(worktree);
- // A link into the work tree's own files (outside any node_modules) goes to the same file of the base's checkout.
- const destination=real=>{
-  const rel=path.relative(tree,real);
-  return rel!==''&&!rel.startsWith('..')&&!path.isAbsolute(rel)&&!rel.split(path.sep).includes('node_modules')?path.join(dir,rel):real;
- };
- const place=(from,to)=>{
-  let real;try{real=fs.realpathSync(from);}catch{return;}// a broken link of the work tree: left out, as it resolves nothing
-  const target=destination(real);
-  if(fs.statSync(real).isDirectory())fs.symlinkSync(target,to,process.platform==='win32'?'junction':'dir');
-  else if(target===real)fs.copyFileSync(real,to);// a file of node_modules (a hidden lockfile): copied, as Windows may refuse a file link
-  else fs.symlinkSync(target,to,'file');
- };
- // levels: which directory entries are opened (made again as directories of links) instead of linked whole.
- const mirror=(from,to,open)=>{
-  fs.mkdirSync(to);
-  for(const name of fs.readdirSync(from).sort(compare)){
-   const entry=path.join(from,name),next=open(name,fs.lstatSync(entry));
-   if(next)mirror(entry,path.join(to,name),next);else place(entry,path.join(to,name));
-  }
- };
- const none=()=>null;
- // A scope's packages, and the commands of .bin (links to a package's file, a workspace package's too).
- const scope=(name,stat)=>(name.startsWith('@')||name==='.bin')&&stat.isDirectory()?none:null;
- const pnpm=(name,stat)=>name==='node_modules'&&stat.isDirectory()?scope:null;
- const top=(name,stat)=>name==='.pnpm'&&stat.isDirectory()?pnpm:scope(name,stat);
- const linked=[];
+ const tree=fs.realpathSync(worktree),sources=[],stale=[];
+ const touches=target=>target===''||changed.some(file=>file===target||file.startsWith(`${target}/`));
+ let read=0;
  for(const at of declared){
-  const source=path.join(worktree,at,'node_modules'),target=path.join(dir,at,'node_modules');
-  let real;try{real=fs.realpathSync(source);if(!fs.statSync(real).isDirectory())continue;}catch{continue;}
+  let real;try{real=fs.realpathSync(path.join(worktree,at,'node_modules'));if(!fs.statSync(real).isDirectory())continue;}catch{continue;}
+  sources.push({at,real});
+  const pending=[real];
+  while(pending.length){
+   const directory=pending.pop();
+   let entries;try{entries=fs.readdirSync(directory,{withFileTypes:true});}catch{continue;}
+   for(const entry of entries){
+    if(++read>PACKAGE_ENTRIES_MAX)throw Error(`node_modules の項目が ${PACKAGE_ENTRIES_MAX} を超え、作業 tree の file を指す link を確かめきれない`);
+    const file=path.join(directory,entry.name);
+    if(entry.isDirectory()){pending.push(file);continue;}
+    if(!entry.isSymbolicLink())continue;
+    let to;try{to=fs.realpathSync(file);}catch{continue;}// a broken link resolves nothing
+    const target=ownFile(tree,to);
+    if(target!==null&&touches(target))stale.push(`${path.relative(tree,file).split(path.sep).join('/')} -> ${target===''?'.':target}`);
+   }
+  }
+ }
+ return {declared,sources,stale:stale.sort(compare)};
+}
+/** Links each source node_modules into the clean checkout of the base (only after it was verified clean), hidden from the
+ * file listing by the checkout's own .git/info/exclude. Nothing is installed or fetched. Returns the directories linked. */
+function linkPackages(dir,sources){
+ const linked=[];
+ for(const {at,real} of sources){
+  const target=path.join(dir,at,'node_modules');
   if(lexists(target)||!fs.existsSync(path.dirname(target)))continue;
-  mirror(real,target,top);
+  fs.symlinkSync(real,target,process.platform==='win32'?'junction':'dir');
   linked.push(at);
  }
  if(linked.length){
   fs.mkdirSync(path.join(dir,'.git','info'),{recursive:true});
   fs.appendFileSync(path.join(dir,'.git','info','exclude'),'node_modules\n');
  }
- return {declared,linked};
+ return linked;
 }
 
 // ---- Making the two graphs.
@@ -243,21 +247,26 @@ async function section({worktree,base,head,decide,heading,max=DIFF_MAX,load=()=>
  }catch(error){return [heading,failureLine(`HEAD のコードグラフを作れない: ${error?.message??error}`)];}
  if(inBase){
   const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'asc-code-graph-base-'));
-  let packages=null;
+  let packages=null,linked=[];
   try{
-   const differ=dependencyDifference(worktree,base);
-   if(differ.length){
-    // Packages other than the base declares could make another graph: no graph of the base, never a wrong difference.
-    const unknown=`${UNCONFIRMED}base 側の差（依存の宣言が違う: ${oneLine(differ.join('、'),300)}）。作業 tree に入れた package で base の抽出器が正しく動くとは言えないので、動かしていない。差が無いとは読まない（差が分からない）。止めない`;
-    return inHead?[heading,`- HEAD: ${counted(headSide.graph)}。base: 未確認`,unknown]:[heading,removedLine,unknown];
-   }
+   const changed=changedSinceBase(worktree,base);
+   const differ=changed.filter(isDependencyDeclaration);
+   // Packages other than the base declares, or a package that is this change's own code, could make another graph:
+   // no graph of the base, never a wrong difference.
+   const unknown=what=>{
+    const line=`${UNCONFIRMED}base 側の差（${what}）。作業 tree に入れた package で base の抽出器が正しく動くとは言えないので、動かしていない。差が無いとは読まない（差が分からない）。止めない`;
+    return inHead?[heading,`- HEAD: ${counted(headSide.graph)}。base: 未確認`,line]:[heading,removedLine,line];
+   };
+   if(differ.length)return unknown(`依存の宣言が違う: ${oneLine(differ.join('、'),300)}`);
+   packages=installedPackages(worktree,base,changed);
+   if(packages.stale.length)return unknown(`依存の package が、この変更で変えた file を指す: ${oneLine(packages.stale.join('、'),300)}`);
    const dir=path.join(root,'checkout');fs.mkdirSync(dir);
    cleanCheckout(worktree,dir,base,'code-graph diff');
-   packages=linkInstalledPackages(worktree,dir,base);
+   linked=linkPackages(dir,packages.sources);
    baseSide=await side(dir,decide,modules);
   }catch(error){
    // A project that declares packages none of which the work tree installed: said, so that installing them is the next step.
-   const none=packages?.declared.length&&!packages.linked.length?'。作業 tree に node_modules が無いので、base の抽出器は package を使えなかった（依存を入れてから同じ命令で作り直す）':'';
+   const none=packages?.declared.length&&!packages.sources.length?'。作業 tree に node_modules が無いので、base の抽出器は package を使えなかった（依存を入れてから同じ命令で作り直す）':'';
    const failed=failureLine(`base（${base}）のコードグラフを作れない: ${error?.message??error}${none}`);
    // A configuration removed at HEAD is said first, whether or not the base's graph could be made.
    return inHead?[heading,failed]:[heading,removedLine,failed];

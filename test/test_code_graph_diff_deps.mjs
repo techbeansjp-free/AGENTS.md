@@ -66,27 +66,58 @@ test('the base extractor imports a package the work tree installed when both dec
  assert.equal(git(s.repo,'status','--porcelain'),'');
 });
 
-test('a workspace package the work tree links from its own files is read from the base, not from HEAD',async t=>{
- const s=project(t);
- // npm/Yarn workspaces: node_modules/@x/lib is a link to the project's own packages/lib.
- const lib=ids=>`export const extra=${JSON.stringify(ids)};\n`;
- s.write('packages/lib/package.json',JSON.stringify({name:'@x/lib',version:'1.0.0',type:'module',exports:'./index.js'}));
- s.write('packages/lib/index.js',lib(['operation:lib']));
- s.write('scripts/extract.mjs',`import fs from 'node:fs';import path from 'node:path';import {graphOf} from 'fixture-graph-reader';import {extra} from '@x/lib';
+// A package that is the project's own code, linked from node_modules (npm/Yarn workspaces: node_modules/@x/lib ->
+// ../../packages/lib). The base's extractor would read HEAD's copy through the work tree's node_modules.
+const LIB_EXTRACTOR=from=>`import fs from 'node:fs';import path from 'node:path';import {graphOf} from 'fixture-graph-reader';import {extra} from '${from}';
 fs.readFileSync(0,'utf8');
 const g=graphOf(fs.readFileSync(path.join(process.argv[2],'graph.json'),'utf8'));
 g.nodes.push(...extra.map((id,i)=>({id,kind:'operation',file:'src/app.js',line:50+i,props:{method:'POST',contract:false,routed:true}})));
 process.stdout.write(JSON.stringify(g));
-`);
- const scoped=path.join(s.repo,'node_modules','@x');fs.mkdirSync(scoped,{recursive:true});
- fs.symlinkSync(path.join('..','..','packages','lib'),path.join(scoped,'lib'),process.platform==='win32'?'junction':'dir');
- const base=s.commit();
- s.write('packages/lib/index.js',lib(['operation:lib','operation:lib2']));const head=s.commit();
- const text=(await codeGraphDiffSection({worktree:s.repo,base,head,decide:allow})).join('\n');
- assert.match(text,/増えた点 operation:lib2（src\/app\.js:51）/,text);
- assert.match(text,/- HEAD: 点 3・線 0・読めない所 0。base: 点 2・線 0・読めない所 0/);
- // The work tree's link is still its own.
- assert.equal(fs.readlinkSync(path.join(scoped,'lib')),path.join('..','..','packages','lib'));
+`;
+const lib=ids=>`export const extra=${JSON.stringify(ids)};\n`;
+const dirLink=(target,link)=>{fs.mkdirSync(path.dirname(link),{recursive:true});fs.symlinkSync(target,link,process.platform==='win32'?'junction':'dir');};
+function workspace(t,{through=false}={}){
+ const s=project(t);
+ s.write('packages/lib/package.json',JSON.stringify({name:'@x/lib',version:'1.0.0',type:'module',exports:'./index.js'}));
+ s.write('packages/lib/index.js',lib(['operation:lib']));
+ dirLink(path.join('..','..','packages','lib'),path.join(s.repo,'node_modules','@x','lib'));
+ if(through){
+  // A registry package (a real directory) that imports the workspace package: Node finds it from the work tree.
+  const foo=path.join(s.repo,'node_modules','fixture-foo');fs.mkdirSync(foo,{recursive:true});
+  fs.writeFileSync(path.join(foo,'package.json'),JSON.stringify({name:'fixture-foo',version:'1.0.0',type:'module',exports:'./index.js'}));
+  fs.writeFileSync(path.join(foo,'index.js'),"export {extra} from '@x/lib';\n");
+ }
+ s.write('scripts/extract.mjs',LIB_EXTRACTOR(through?'fixture-foo':'@x/lib'));
+ return {...s,base:s.commit()};
+}
+
+test('a package linked to the project\'s own files the change touched leaves the base side 未確認, however it is reached',async t=>{
+ for(const through of [false,true]){
+  const s=workspace(t,{through});
+  s.write('packages/lib/index.js',lib(['operation:lib','operation:lib2']));const head=s.commit();
+  const lines=await codeGraphDiffSection({worktree:s.repo,base:s.base,head,decide:allow});
+  const text=lines.join('\n');
+  assert.ok(codeGraphUnconfirmed(lines),text);
+  assert.match(text,/- 未確認：base 側の差（依存の package が、この変更で変えた file を指す: node_modules\/@x\/lib -> packages\/lib）/,text);
+  assert.doesNotMatch(text,/差は無い|増えた点|消えた点|^- 差:/m);
+  assert.equal(fs.readlinkSync(path.join(s.repo,'node_modules','@x','lib')),path.join('..','..','packages','lib'),'the work tree is not changed');
+ }
+});
+
+test('a package linked to the project\'s own files the change did not touch reads what the base holds',async t=>{
+ const s=workspace(t,{through:true});
+ s.write('graph.json',JSON.stringify(graph(['operation:send','operation:refund'])));const head=s.commit();
+ const text=(await codeGraphDiffSection({worktree:s.repo,base:s.base,head,decide:allow})).join('\n');
+ assert.match(text,/- HEAD: 点 3・線 0・読めない所 0。base: 点 2・線 0・読めない所 0/,text);
+ assert.match(text,/増えた点 operation:refund/);assert.doesNotMatch(text,/未確認/);
+});
+
+test('a package linked to the project itself makes any change leave the base side 未確認',async t=>{
+ const s=project(t);
+ dirLink('..',path.join(s.repo,'node_modules','fixture-self'));
+ s.write('src/app.js','// app v2\n');const head=s.commit();
+ const text=(await codeGraphDiffSection({worktree:s.repo,base:s.base,head,decide:allow})).join('\n');
+ assert.match(text,/- 未確認：base 側の差（依存の package が、この変更で変えた file を指す: node_modules\/fixture-self -> \.）/,text);
 });
 
 test('review-run says in its output that the difference is 未確認, and not when it was compared',async t=>{
