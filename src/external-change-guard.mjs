@@ -3172,9 +3172,10 @@ function writtenRuns(bound,ctx){
    // one that it may copy, move or link from another file: read as now, and its code is not read (the files named are
    // read for a sign: operandFiles)
    if(r.touched)unsure(bound,TOUCHED_COPY);
-   let t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read),again=false;
-   // #2609 (C): a wrapper run again with other words (bash w.sh a; bash w.sh b) is read again with those words
-   if(t===null&&r.args&&r.resolved&&bound.rawScripts?.has(r.resolved)){t=bound.rawScripts.get(r.resolved);again=true;}
+   let t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
+   // #2609 (C): a wrapper whose "$@" an earlier call expanded is read again for each later call (bash w.sh a; bash w.sh
+   // b; bash w.sh "$X"): what it runs is that call's words, and a call not expanded keeps "$@" not known
+   if(t===null&&r.resolved&&bound.expandedScripts?.has(r.resolved))t=bound.rawScripts.get(r.resolved);
    else if(typeof t==='string'&&r.resolved&&r.kind!=='interp')(bound.rawScripts??=new Map()).set(r.resolved,t);
    if(t===UNREADABLE){late??=UNREADABLE_SCRIPT;continue;}
    // #2565: a script file whose place is not known (cd "$D" && bash ok.sh) is code that is not read (unsure): refused,
@@ -3189,8 +3190,9 @@ function writtenRuns(bound,ctx){
     // the command they make is judged by every guard as if written directly (positional: src/edit-context.mjs)
     // only where the place it runs is known (r.dir): elsewhere the words would be judged where it does not run (cd "$D")
     const shown=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositional(t,r.args):null;
-    if(again&&shown===null)continue;
-    if(shown!==null){t=shown;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
+    // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
+    // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
+    if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
     if(d)return d;
