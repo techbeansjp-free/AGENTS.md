@@ -1,0 +1,17 @@
+{
+  "$comment": "node:test files of this migration group still waiting to move to test/features (scripts/bdd-check.mjs reads every file here). The codemod removes a line when it moves the file; never add one.",
+  "$unlistedNodeTest": "A node:test file listed in no group is counted here with a warning while this is \"later\"; the final migration PR sets \"fail\" so that an unlisted file fails scripts/bdd-check.mjs (docs/bdd-migration.md).",
+  "unlistedNodeTest": "later",
+  "nodeTestRemaining": [
+    "test/test_ci_rerun_not_acquired.mjs",
+    "test/test_controller.mjs",
+    "test/test_host_execution.mjs",
+    "test/test_host_process.mjs",
+    "test/test_native_probe.mjs",
+    "test/test_package.mjs",
+    "test/test_risk_check.mjs",
+    "test/test_stdin_file.mjs",
+    "test/test_temp_dir.mjs",
+    "test/test_worktree_execution.mjs"
+  ]
+}

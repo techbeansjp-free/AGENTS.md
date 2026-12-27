@@ -37,7 +37,7 @@ Summaryはsetup・監査・描画・保存それぞれの終了状態と未検�
 
 ## ログと異常検知
 
-運用ログ、security event、業務監査、host/network eventを区別し、構造化schema、correlation/発生時刻、許可field、秘密/個人情報除外、権限分離/改ざん耐性を決める。container stdoutだけでなく、file、転送queue、検索先それぞれの容量/世代/保持、checkpoint、停止中の回転backup再取得、重複・欠落・disk full等を扱う。日数保持をvolume quotaの代わりにしない。
+運用ログ、security event、業務監査、host/network eventを区別し、構造化schema、correlation/発生時刻、許可field、秘密/個人情報除外、権限分離/改ざん耐性を決める。container stdoutだけでなく、file、転送queue、検索先それぞれの容量/世代/保持、checkpoint、停止中の回転backup再取得、重複・欠落・disk full等を扱う。日数保持をvolume quotaの代わりにしない。機能ごとに残すログ（運用・監査・AIの使用量）と記録できなかったときの扱いは[ログを決めるとき](../../asc/references/implementation.md#ログを決めるとき)に従う。
 
 異常検知は信号と権限、閾値、陽性/陰性、古いログや既存alertの誤合格、通知先/当番/抑止、封じ込め・証拠保全・復旧を確認する。API拒否通知だけで侵入やhost IDS完成としない。実外部送信は依頼された範囲で行う。
 

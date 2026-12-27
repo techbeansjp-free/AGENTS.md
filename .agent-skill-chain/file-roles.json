@@ -1,0 +1,16 @@
+{
+ "#": "ASC の repo が追跡する file の役割。scripts/file-graph-check.mjs が読み、どの役割にも当たらない file と、2 つ以上に当たる file を問題にする。glob は repo の根から書き、* と ? は 1 つの段、** はいくつもの段に当たる。配布しない（package.json の files に無い）。",
+ "schema": "file-roles/v1",
+ "roles": {
+  "source": ["src/**", "migration_inspect.mjs"],
+  "entry": ["bin/**"],
+  "vendor": ["vendor/**"],
+  "test": ["test/test_*.mjs", "test/native/*.mjs", "test/features/**", "test/steps/**"],
+  "test-helper": ["test/helpers/**", "test/support/**"],
+  "fixture": ["test/fixtures/**", "bench/tasks/**", "bench/fixture/**"],
+  "script": ["scripts/**"],
+  "harness": ["bench/*", "bench/baselines/**", "bench/research-graph/**", "v05/*.mjs", "v05/evaluation/**", "research/lib/**"],
+  "doc": ["docs/**", "skills/**", "v05/*.md", "v05/templates/**", "research/*.md", "README.md", "AGENTS.md", "CLAUDE.md", ".agent-skill-chain/**/*.md"],
+  "config": [".agent-skill-chain/**/*.json", "test/bdd-migration/*.json", ".github/**", "rules/**", "v05/*.json", "package.json", "package-lock.json", "tsconfig.json", "eslint.config.mjs", ".gitignore", ".prettierignore"]
+ }
+}
