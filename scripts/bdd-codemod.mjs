@@ -300,12 +300,28 @@ function convert(file,{layer,prefix,keep,outRoot='test'}){
  return {file,layer,prefix,tests:p.tests,scenarios:steps.length,mayskip:steps.filter(s=>s.mayskip).length,warnings:p.warnings,converted:true,steps:path.relative(ROOT,stepsFile),feature:path.relative(ROOT,featureFile)};
 }
 
+/** The command line: the flags (with their values) first, so that neither a flag nor its value is taken for a file. */
+export function cliArgs(argv){
+ const [cmd,...rest]=argv;const files=[];const out={cmd,files,layer:undefined,prefix:undefined,keep:false};
+ for(let i=0;i<rest.length;i++){
+  const a=rest[i];
+  if(a==='--keep'){out.keep=true;continue;}
+  if(a==='--layer'||a==='--prefix'){
+   const v=rest[++i];
+   if(v===undefined||v.startsWith('--'))throw new Error(`${a} needs a value`);
+   if(a==='--layer'&&!Object.hasOwn(LAYER_TAG,v))throw new Error(`--layer ${v}: expected one of ${Object.keys(LAYER_TAG).join(', ')}`);
+   out[a.slice(2)]=v;continue;
+  }
+  if(a.startsWith('--'))throw new Error(`unknown option ${a}`);
+  files.push(a);
+ }
+ return out;
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
- const [cmd,...rest]=process.argv.slice(2);
- const flag=n=>{const i=rest.indexOf(n);if(i<0)return undefined;const v=rest[i+1];rest.splice(i,2);return v;};
- const keep=rest.includes('--keep');const files=rest.filter(a=>a!=='--keep');
+ let args;try{args=cliArgs(process.argv.slice(2));}catch(e){console.error(`bdd-codemod: ${e.message}`);process.exit(64);}
+ const {cmd,files,layer,prefix,keep}=args;
  if(cmd==='convert'){
-  const layer=flag('--layer'),prefix=flag('--prefix');
   const out=files.map(f=>convert(f,{layer,prefix,keep}));
   process.stdout.write(`${JSON.stringify(out,null,1)}\n`);
   process.exitCode=out.every(o=>o.converted)?0:2;
