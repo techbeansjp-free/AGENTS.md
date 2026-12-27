@@ -256,7 +256,9 @@ import {spawnSync} from 'node:child_process';
 // A killed run is a zombie until the test reaps it, and kill(pid,0) still answers for it: read its state (here, not
 // through the module under test) and do not count a zombie, whose slot the others may rightly take.
 const state=pid=>{if(process.platform==='linux'){try{return fs.readFileSync('/proc/'+pid+'/stat','utf8').replace(/^.*\\) /s,'')[0];}catch{return '-';}}
- const ps=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'});return ps.status===0?ps.stdout.trim()[0]||'-':'-';};
+ // Only ps's own answer that the process is gone (status 1) reads as gone; ps that could not run (status null) says
+ // nothing, and the run counts as live, so a failed ps never hides an overlap.
+ const ps=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'});return ps.status===1?'-':ps.status===0?ps.stdout.trim()[0]||'?':'?';};
 const live=pid=>{try{process.kill(pid,0);}catch(e){if(e.code!=='EPERM')return false;}return !['Z','X','-'].includes(state(pid));};
 const nap=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
 for(let i=0;i<Number(rounds);i++){
