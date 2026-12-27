@@ -1,9 +1,10 @@
 import {tempDir} from './helpers/temp-dir.mjs';
-import {beforeBound,WAIT_BOUND_MS,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
+import {beforeBound,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';
-import {once} from 'node:events';import {publishSource,spawnPeer,waitForFile} from './helpers/peer-file.mjs';import {setTimeout} from 'node:timers/promises';
+import {once} from 'node:events';import {publishSource,spawnPeer,waitForFile} from './helpers/peer-file.mjs';
 import {runServiceProcess} from '../src/agent-lifecycle.mjs';
+import {identify,waitForEnd} from './helpers/process-end.mjs';
 // #2438: a provider expected to end by itself gets the bound for a stuck run as its deadline (not 5 s a loaded machine
 // can pass); the deadline error then fails as a timeout, apart from the result under test. 300 ms tests the deadline.
 const service=(executable,argv,options)=>beforeBound(runServiceProcess(executable,argv,{...options,timeout:CHILD_BOUND_MS}),'ASC_AGENT_TIMEOUT','the service provider');
@@ -22,7 +23,6 @@ test('service lifecycle rejects timeout, excess output and unavailable executabl
 });
 test('Controller SIGTERM and SIGKILL stop detached service descendants',{skip:!linux},async t=>{
  const root=tempDir('asc-service-lifetime-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const state=pid=>{try{const raw=fs.readFileSync(`/proc/${pid}/stat`,'utf8'),parts=raw.slice(raw.lastIndexOf(')')+2).split(' ');return {live:parts[0]!=='Z',start:parts[19]};}catch{return null;}};
  for(const signal of ['SIGTERM','SIGKILL']){
   const ready=path.join(root,signal+'.json'),driver=path.join(root,signal+'.mjs');
   // The readiness file appears only complete (#2449: published by a rename), so the wait never reads a file still empty
@@ -34,11 +34,10 @@ test('Controller SIGTERM and SIGKILL stop detached service descendants',{skip:!l
    // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can
    // pass; #2449: a Controller that ends first fails the wait at once with its exit and stderr
    await waitForFile(ready,{what:'service grandchild must actually start',peer:controller,output});
-   const ids=Object.values(JSON.parse(fs.readFileSync(ready))),owned=ids.map(pid=>({pid,...state(pid)}));assert(owned.every(p=>p.live));
+   const ids=Object.values(JSON.parse(fs.readFileSync(ready))),owned=ids.map(pid=>identify(pid));assert(owned.every(p=>p.start!==undefined));
    const exit=once(controller,'exit');controller.kill(signal);await exit;
-   const end=Date.now()+WAIT_BOUND_MS,survivors=()=>owned.filter(p=>{const current=state(p.pid);return current?.live&&current.start===p.start;});
-   while(survivors().length&&Date.now()<end)await setTimeout(20);
-   assert.deepEqual(survivors(),[],'detached provider descendants survived Controller death');
+   // #2586: the result is the sample that ended the wait (with the state read), and X (being reaped) is ended as Z is.
+   assert.deepEqual(await waitForEnd(owned,{interval:20}),[],'detached provider descendants survived Controller death');
   }finally{controller.kill('SIGKILL');}
  }
 });
