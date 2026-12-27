@@ -1,10 +1,10 @@
 {
- "#": "関数の試験グラフ（scripts/fn-test-graph.mjs）の設定。known は分かっている抜け（検査と点の組、直す Issue の番号つき）で、失敗にせず出し続ける。当たる指摘が無くなった known は失敗にする。sample は npm test の中で毎回測って比べる試験の file、silent_miss_limit はその比較で失敗にする黙った見落としの割合、miss_limit は原因によらない見落とし全体の割合。配布しない。",
+ "#": "関数の試験グラフ（scripts/fn-test-graph.mjs）の設定。known は分かっている抜け（検査と点の組、直す Issue の番号つき）で、失敗にせず出し続ける。当たる指摘が無くなった known は失敗にする。sample は npm test の中で毎回測って比べる試験の file、affected は、base からの差分で変わったソースの file の関数に covers の線が届く試験の file（sample の外）を毎回いくつまで測るか（cap）と、その 1 file の時間の上限（timeout_seconds）で、変更が書いた関数（新しいか本文が base と違う関数）で 2 つの基準と比べる。silent_miss_limit はその比較で失敗にする黙った見落としの割合、miss_limit は原因によらない見落とし全体の割合。配布しない。",
  "schema": "fn-test-graph/v1",
  "known": [
-  {"check": "runner-drift", "node": "declaration:.agent-skill-chain/project/choices/development.json#testRunner", "reason": "宣言は cucumber-js、npm test は node:test。どちらに合わせるかは owner が #2602 で決める"},
-  {"check": "runner-drift", "node": "declaration:.agent-skill-chain/project/choices/development.json#gherkinDialect", "reason": "Gherkin を宣言しているが .feature が 0 件。どちらに合わせるかは owner が #2602 で決める"}
+  {"check": "runner-drift", "node": "declaration:.agent-skill-chain/project/choices/development.json#testRunner", "reason": "宣言は cucumber-js、npm test は node:test。owner は #2602 で宣言に合わせる（BDD へ移す）と決め、移行は #2597 で進む。移り終えるまで出し続ける"}
  ],
+ "affected": {"cap": 3, "timeout_seconds": 60, "reason": "2026-12-27 の全体の実測（負荷 830〜880 / CPU 8）で、ソースの file ごとにその covers の試験を上から 3 file 選ぶと、選んだ file の時間は中央値 50 秒・上位 25% で 267 秒だった。sample の 3 file はこの実測で 60 秒、CI で 10.6 秒（約 0.18 倍）なので、CI の 60 秒はこの実測の約 330 秒に当たり、選ばれる file の 77%（154 件中 119 件）が収まる。選ぶ試験のある 81 のソースのうち 75 で 1 file 以上が収まる。上限 4・5 では収まる file は 132・140 件、1 file 以上が収まるソースは 76 で、1 つしか増えない。最悪で足す時間は 3 × 60 秒 ÷ 並列 2 = 90 秒で、engines の下限の CI（上限 15 分、2026-12-27 に 12 分 9 秒）の残り約 170 秒に収まる。上限で止まった run は比べず、名前を出す"},
  "sample": ["test/test_authz_guidance.mjs", "test/test_verification_output.mjs", "test/test_rule_gate_unknown.mjs"],
  "miss_limit": {"ratio": 0.03, "reason": "2026-12-27 の全体の実測（比べた 171 file、実測の組 44263）で、原因によらない見落としは 845 件（1.91%）、sample の 3 file では 11 / 600 件（1.83%）だった。3% はその上に約 1.1 ポイントの余裕を置いた値。callback などの線を落とす後退（直す前は見落としが 5 割を超えた）も、動的 import・起動の見落としの増加も落とす"},
  "silent_miss_limit": {"ratio": 0.01, "reason": "2026-12-27 の全体の実測（187 file のうち比べた 171 file、実測の組 44263）で黙った見落としは 318 件（0.72%）、sample の 3 file では 4 / 600 件（0.67%）だった。1% はその上に約 0.3 ポイントの余裕を置いた値で、抽出器が callback などの線を落とす後退（直す前は数 % になった）を落とす"}

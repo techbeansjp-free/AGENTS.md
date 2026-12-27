@@ -82,7 +82,7 @@ export function readConfig(root){
  let config;
  try{config=JSON.parse(fs.readFileSync(file,'utf8'));}catch{fail(`${CONFIG_FILE} が JSON でない`);}
  if(!isObject(config)||config.schema!==CONFIG_SCHEMA)fail(`${CONFIG_FILE} の schema が ${CONFIG_SCHEMA} でない`);
- for(const key of Object.keys(config))if(!['#','schema','known','silent_miss_limit','miss_limit','sample'].includes(key))fail(`${CONFIG_FILE} に定義の無い ${key} がある`);
+ for(const key of Object.keys(config))if(!['#','schema','known','silent_miss_limit','miss_limit','sample','affected'].includes(key))fail(`${CONFIG_FILE} に定義の無い ${key} がある`);
  const known=config.known??[];
  if(!Array.isArray(known)||!known.every(k=>isObject(k)&&typeof k.check==='string'&&typeof k.node==='string'&&typeof k.reason==='string'&&/#\d+/.test(k.reason)))fail(`${CONFIG_FILE}: known は {check, node, reason} の配列で、reason に直す Issue の番号（#1 の形）が要る`);
  const ratioLimit=key=>{
@@ -93,7 +93,101 @@ export function readConfig(root){
  const limit=ratioLimit('silent_miss_limit'),missLimit=ratioLimit('miss_limit');
  const sample=config.sample??[];
  if(!Array.isArray(sample)||!sample.every(s=>typeof s==='string'))fail(`${CONFIG_FILE}: sample は試験の file の配列`);
- return {known:known.map(k=>({...k})),silentMissLimit:limit,missLimit,sample};
+ const affected=config.affected??null;
+ const whole=(v,min)=>Number.isInteger(v)&&v>=min;
+ if(affected!==null&&!(isObject(affected)&&whole(affected.cap,0)&&whole(affected.timeout_seconds,1)&&typeof affected.reason==='string'))fail(`${CONFIG_FILE}: affected は {cap (0 以上の整数), timeout_seconds (1 以上の整数), reason}`);
+ return {known:known.map(k=>({...k})),silentMissLimit:limit,missLimit,sample,affected:affected&&{cap:affected.cap,timeoutSeconds:affected.timeout_seconds,reason:affected.reason}};
+}
+
+// ---- The test files a change affects: the npm test measures and compares them besides the sample.
+const gitOut=(root,args,{timeout=60000}={})=>{
+ const p=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd:root,env:isolatedGitEnv(),encoding:'utf8',maxBuffer:256*1024*1024,timeout});
+ return p.error||p.status!==0?null:p.stdout;
+};
+const commitOf=(root,ref)=>gitOut(root,['rev-parse','--verify','-q',`${ref}^{commit}`])?.trim()||null;
+/**
+ * The commit the change is read from, and how it was found. In order: ASC_FN_TEST_BASE (a commit); the CI event's base
+ * (pull_request.base.sha, merge_group.base_sha), fetched when the checkout does not have it (a CI checkout is one commit
+ * deep); the merge base of HEAD and origin/HEAD (origin/main without it). A base taken from the event of a shallow
+ * checkout is the tip of the base branch, not the merge base: files changed on the base since the branch began are read
+ * as changed too (more test files, never fewer). Fails when none is found: no base is not "nothing changed".
+ */
+export function changeBase(root,{env=process.env}={}){
+ if(env.ASC_FN_TEST_BASE){
+  const commit=commitOf(root,env.ASC_FN_TEST_BASE);
+  if(!commit)fail(`ASC_FN_TEST_BASE（${env.ASC_FN_TEST_BASE}）が commit でない`);
+  return {commit,how:'ASC_FN_TEST_BASE'};
+ }
+ if(env.GITHUB_EVENT_PATH){
+  let event;
+  try{event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));}catch{fail(`CI の event（${env.GITHUB_EVENT_PATH}）を読めない`);}
+  const sha=event?.pull_request?.base?.sha??event?.merge_group?.base_sha??null;
+  if(sha){
+   if(!/^[0-9a-f]{40}$/.test(sha))fail(`CI の event の base が commit の名前でない（${sha}）`);
+   if(!commitOf(root,sha)&&gitOut(root,['fetch','--no-tags','--no-recurse-submodules','--depth=1','origin',sha],{timeout:120000})===null)fail(`CI の event の base ${sha} を取れない（git fetch origin ${sha}）`);
+   if(!commitOf(root,sha))fail(`CI の event の base ${sha} を取れない`);
+   const merged=gitOut(root,['merge-base',sha,'HEAD'])?.trim();
+   return merged?{commit:merged,how:`CI の event の base ${sha} との merge base`}:{commit:sha,how:`CI の event の base ${sha}（浅い checkout で merge base が無いので、base の先端と比べる）`};
+  }
+ }
+ for(const ref of ['refs/remotes/origin/HEAD','refs/remotes/origin/main']){
+  if(!commitOf(root,ref))continue;
+  const merged=gitOut(root,['merge-base',ref,'HEAD'])?.trim();
+  if(merged)return {commit:merged,how:`${ref.replace('refs/remotes/','')} との merge base`};
+ }
+ fail('変更の base が分からない（ASC_FN_TEST_BASE に commit を入れるか、origin の main を取る）');
+}
+/** The files changed from the base: committed, not yet committed, and new files Git does not ignore. */
+export function changedFiles(root,{env=process.env}={}){
+ const base=changeBase(root,{env});
+ const diff=gitOut(root,['diff','--name-only','-z','--no-renames',base.commit]);
+ const others=gitOut(root,['ls-files','-z','--others','--exclude-standard']);
+ if(diff===null||others===null)fail(`base ${base.commit} からの差分を読めない`);
+ return {...base,files:[...new Set([...diff.split('\0'),...others.split('\0')].filter(Boolean))].sort(compare)};
+}
+/**
+ * The functions of the changed source files that are new or whose body differs from the base (the file at the base,
+ * parsed the same way): the code the change wrote. A file new since the base has all its functions here.
+ */
+export function changedFunctions(root,graph,base,files){
+ const ids=new Set();
+ for(const file of files){
+  const rec=graph.recs.get(file);
+  if(!rec)continue;
+  const old=new Map();
+  const text=gitOut(root,['show',`${base}:${file}`]);
+  if(text!==null){
+   let prior=null;
+   try{prior=extractFile(file,text,rec.role);}catch{/* the base does not parse: every function counts as changed */}
+   if(prior)prior.units.forEach((unit,i)=>old.set(idOf(prior,i),unit.hash));
+  }
+  rec.units.forEach((unit,i)=>{if(i>0&&unit.kind==='function'&&old.get(rec.ids[i])!==unit.hash)ids.add(rec.ids[i]);});
+ }
+ return ids;
+}
+/**
+ * The test files whose covers edges reach a function of a changed source file, most functions first (then by path), at
+ * most cap of them. The rest are left out by name, never dropped silently; a changed source file no test file's covers
+ * reaches is listed too, since nothing here measures it. Only test files the measure runs (test/test_*.mjs) are taken.
+ */
+export function affectedTests(graph,changed,{exclude=[],cap=Infinity}={}){
+ const byId=new Map(graph.nodes.map(n=>[n.id,n]));
+ const changedSource=[...new Set(changed)].filter(f=>graph.roleOf.get(f)==='source'&&graph.recs.has(f)).sort(compare);
+ const inChanged=new Set(changedSource);
+ const reached=new Map(),reachedFiles=new Set();
+ for(const e of graph.edges){
+  if(e.kind!=='covers')continue;
+  const to=byId.get(e.to),from=byId.get(e.from);
+  if(!to||!from||!inChanged.has(to.file)||graph.roleOf.get(from.file)!=='test'||!/^test\/test_.*\.mjs$/.test(from.file))continue;
+  if(!reached.has(from.file))reached.set(from.file,new Set());
+  reached.get(from.file).add(e.to);
+  reachedFiles.add(to.file);
+ }
+ const skip=new Set(exclude);
+ const ranked=[...reached].filter(([file])=>!skip.has(file)).map(([file,ids])=>({file,functions:[...ids].sort(compare)}))
+  .sort((a,b)=>b.functions.length-a.functions.length||compare(a.file,b.file));
+ return {changedSource,selected:ranked.slice(0,cap),leftOut:ranked.slice(cap),excluded:[...reached.keys()].filter(f=>skip.has(f)).sort(compare),
+  uncovered:changedSource.filter(f=>!reachedFiles.has(f))};
 }
 
 // ---- Linking the units of every file into one graph.

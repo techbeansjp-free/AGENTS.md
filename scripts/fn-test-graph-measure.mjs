@@ -26,7 +26,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {MODULE,bodyHash} from './fn-test-graph-extract.mjs';
-import {BuildError,DEFAULT_ROOT,MEASUREMENT_SCHEMA,OUTSIDE,adjacency,readConfig,readMeasurement,reach,roleSets,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
+import {BuildError,DEFAULT_ROOT,MEASUREMENT_SCHEMA,OUTSIDE,adjacency,affectedTests,changedFiles,changedFunctions,readConfig,readMeasurement,reach,roleSets,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
 
 const {TEST_SIDE}=roleSets();
 
@@ -160,9 +160,10 @@ function perTestJobs(file,rec){
 
 /** Measures the given test files (all of npm test's when none is given). Returns the record. */
 // Two files at a time by default: each file may start many processes of its own, and a shared machine bears the sum.
-export async function measure(root,{files=null,jobs=2,blocksDir=null,perTest=null,timeoutSeconds=DEFAULT_TIMEOUT_SECONDS}={}){
+export async function measure(root,{files=null,jobs=2,blocksDir=null,perTest=null,timeoutSeconds=DEFAULT_TIMEOUT_SECONDS,graph=null}={}){
  const started=new Date(),clock=performance.now();
- const graph=staticGraph(root,{files:trackedFiles(root)});
+ // A graph built by the caller is reused (the npm test builds one for the selection, the measure and the comparison).
+ graph??=staticGraph(root,{files:trackedFiles(root)});
  const index=rangeIndex(graph);
  const testFiles=files??graph.files.filter(f=>graph.roleOf.get(f)==='test'&&/^test\/test_.*\.mjs$/.test(f));
  const jobsList=[];
@@ -225,10 +226,14 @@ export function updateRecord(old,fresh){
 }
 
 /** The static graph against the measurement, per measured test file. */
-export function compareGraph(root,record,{config=readConfig(root)}={}){
- const graph=staticGraph(root,{files:trackedFiles(root)});
+// onlyFunctions: only these functions are counted (the pairs, the misses, the false positives); the every-run check counts
+// the affected test files on the functions the change wrote, the misses the change can make.
+export function compareGraph(root,record,{config=readConfig(root),graph=null,onlyFunctions=null}={}){
+ graph??=staticGraph(root,{files:trackedFiles(root)});
  const byId=new Map(graph.nodes.map(n=>[n.id,n]));
  const isSource=id=>{const n=byId.get(id);return n&&n.kind==='function'&&n.props.role==='source'&&!id.endsWith(`#${MODULE}`);};
+ const only=onlyFunctions&&new Set(onlyFunctions);
+ const counted=id=>isSource(id)&&(!only||only.has(id));
  const certainNext=adjacency(graph.edges,CERTAIN),possibleNext=adjacency(graph.edges,POSSIBLE);
  const unreadAt=new Set(graph.unread.map(u=>u.node));
  const totals={compared_runs:0,stale_functions:0,pairs_executed:0,certain:{tp:0,fp:0,fn:0},possible:{tp:0,fp:0,fn:0},misses:{},silent:0,stale:0,lcov:{both:0,graph_only:0,lcov_only:0}};
@@ -250,13 +255,13 @@ export function compareGraph(root,record,{config=readConfig(root)}={}){
   const changed=run.executed.filter(([id,hash])=>!id.endsWith(`#${MODULE}`)&&byId.get(id)?.props.hash!==hash&&(byId.get(id)===undefined||isSource(id)));
   if(changed.length){totals.stale_functions+=changed.length;if(examples.stale.length<10)examples.stale.push(`${file} → ${changed[0][0]}`);}
   totals.compared_runs++;
-  const executed=new Set(run.executed.filter(([id,hash])=>byId.get(id)?.props.hash===hash).map(([id])=>id).filter(isSource));
+  const executed=new Set(run.executed.filter(([id,hash])=>byId.get(id)?.props.hash===hash).map(([id])=>id).filter(counted));
   const childOnly=new Set(run.childOnly);
   const linkedFiles=new Set([...possible].filter(id=>id.endsWith(`#${MODULE}`)).map(id=>byId.get(id)?.file));
   totals.pairs_executed+=executed.size;
   for(const id of executed)anyExecuted.add(id);
   for(const [kind,set] of [['certain',certain],['possible',possible]]){
-   const source=[...set].filter(isSource);
+   const source=[...set].filter(counted);
    for(const id of source){if(executed.has(id))totals[kind].tp++;else{totals[kind].fp++;if(kind==='possible'&&examples.false_positive.length<10)examples.false_positive.push(`${file} → ${id}`);}}
    for(const id of executed)if(!set.has(id))totals[kind].fn++;
    for(const id of source)(kind==='certain'?anyCertain:anyPossible).add(id);
@@ -309,6 +314,66 @@ export function compareGraph(root,record,{config=readConfig(root)}={}){
   over:overSilent||overMiss,over_silent:overSilent,over_miss:overMiss,invalid,skippedRuns,
   rates:{denominator,graph_certain:anyCertain.size,graph_possible:anyPossible.size,executed:anyExecuted.size,
    tool_functions:lcovSource.length,tool_hit:lcovSource.filter(([,hit])=>hit).length,tool_keys:lcovSource.some(([key])=>key.includes('\t'))?'function':'line'}};
+}
+/**
+ * The check the npm test runs every time, in two parts, each compared on its own against both limits, so the misses of
+ * one part are not diluted by the other.
+ * - The sample (fixed): every function, as the limits were set from. A sample run that cannot be used fails.
+ * - The test files the change from the base affects (affectedTests: their covers edges reach a function of a changed
+ *   source file), at most config.affected.cap, each run stopped at config.affected.timeout_seconds. They are compared on
+ *   the functions the change wrote (changedFunctions), so the misses counted are the ones the change can make: a miss in
+ *   code the change did not touch is the sample's and the whole measurement's to find. An affected run that cannot be
+ *   used (stopped at its limit, failed), and a part in which no changed function ran, is not compared and is listed, as
+ *   are the test files over the cap and the changed source files no covers edge reaches.
+ * One static graph serves the selection, the measure and the comparison.
+ */
+export async function everyRunCheck(root,{config=readConfig(root),env=process.env,exclude=[],jobs=2}={}){
+ if(!config.affected)fail('.agent-skill-chain/fn-test-graph.json に affected（cap・timeout_seconds・reason）が無い');
+ const graph=staticGraph(root,{files:trackedFiles(root)});
+ const change=changedFiles(root,{env});
+ const affected=affectedTests(graph,change.files,{exclude:[...config.sample,...exclude],cap:config.affected.cap});
+ const written=changedFunctions(root,graph,change.commit,affected.changedSource);
+ const failures=[];
+ const run=async(files,timeoutSeconds,onlyFunctions)=>{
+  const record=await measure(root,{files,jobs,graph,timeoutSeconds});
+  const compared=compareGraph(root,record,{config,graph,onlyFunctions});
+  const unusable=record.runs.filter(r=>!usableRun(r)).map(r=>`${r.file}（終了コード ${r.exit}${r.signal?`、${r.signal}`:''}${r.reason?`、${r.reason}`:''}、${r.seconds} 秒）`);
+  return {files,record,compared,unusable};
+ };
+ const judge=(name,c)=>{
+  for(const reason of c.invalid)failures.push(`${name}: ${reason}`);
+  if(c.over)failures.push(`${name}: 黙った見落とし ${c.totals.silent}、見落とし ${c.miss_count} / ${c.totals.pairs_executed}（${[...c.examples.silent,...Object.values(c.examples.miss).flat()].slice(0,10).join('、')}）`);
+ };
+ let sample=null;
+ if(!config.sample.length)failures.push('sample が無い');
+ else{
+  sample=await run(config.sample,DEFAULT_TIMEOUT_SECONDS,null);
+  if(sample.unusable.length)failures.push(`sample の run が使えない: ${sample.unusable.join('、')}`);
+  judge('sample',sample.compared);
+ }
+ let measured=null;
+ if(affected.selected.length&&written.size){
+  measured=await run(affected.selected.map(s=>s.file),config.affected.timeoutSeconds,written);
+  // Nothing to compare (every run unusable, or no changed function ran) is listed, not passed silently and not failed.
+  measured.notCompared=measured.compared.totals.compared_runs===0||measured.compared.totals.pairs_executed===0;
+  if(!measured.notCompared)judge('affected',measured.compared);
+ }
+ return {base:change,cap:config.affected.cap,affected,changedFunctions:[...written].sort(compare),sample,measured,failures};
+}
+/** What the every-run check measured and left out, for the test's output. */
+export function everyRunReport(result){
+ const {base,affected,sample,measured}=result,list=xs=>xs.length?xs.join('、'):'なし';
+ const ratio=c=>`見落とし ${c.miss_count} / ${c.totals.pairs_executed}（${pct(c.miss_ratio)}）、黙った見落とし ${c.totals.silent}（${pct(c.silent_ratio)}）`;
+ return [
+  `変更の base: ${base.commit}（${base.how}）、変わった file ${base.files.length}、そのうちソース ${affected.changedSource.length}`,
+  `sample: ${sample?`${sample.files.length} file、${sample.record.seconds} 秒、${ratio(sample.compared)}`:'無い'}`,
+  `影響を受ける試験（候補 ${affected.selected.length+affected.leftOut.length}、上限 ${result.cap}）: ${list(affected.selected.map(s=>`${s.file}（関数 ${s.functions.length}）`))}`,
+  `変更が書いた関数（新しいか、本文が base と違う）: ${result.changedFunctions.length}`,
+  ...(measured?[`影響を受ける試験の測定（変更が書いた関数で比べる）: ${measured.record.seconds} 秒、${measured.notCompared?'比べられなかった（使える run が無いか、変更が書いた関数を通った run が無い）':ratio(measured.compared)}`,`影響を受ける試験のうち比べなかった run（測れなかった）: ${list(measured.unusable)}`]:[]),
+  `上限を超えて測らなかった試験: ${list(affected.leftOut.map(s=>`${s.file}（関数 ${s.functions.length}）`))}`,
+  `sample などで除いた試験: ${list(affected.excluded)}`,
+  `covers の線が届かない、変わったソース: ${list(affected.uncovered)}`,
+ ];
 }
 const sourceFiles=new WeakMap();
 function isSourceFile(graph,key){

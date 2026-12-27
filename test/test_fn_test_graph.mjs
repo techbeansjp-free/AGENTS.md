@@ -18,9 +18,9 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {build,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
+import {affectedTests,build,changeBase,changedFiles,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
 import {CODE as FILE_CODE,PARSED as FILE_PARSED,RUNNABLE as FILE_RUNNABLE,TEST_SIDE as FILE_TEST_SIDE} from '../scripts/file-graph-check.mjs';
-import {compareGraph,measure,readLcov,updateRecord} from '../scripts/fn-test-graph-measure.mjs';
+import {compareGraph,everyRunCheck,everyRunReport,measure,readLcov,updateRecord} from '../scripts/fn-test-graph-measure.mjs';
 import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
@@ -465,15 +465,110 @@ test('a record is updated by the runs measured again; lcov pairs functions by or
  assert.throws(()=>readLcov('SF:src/x.mjs\nFN:1,a\nFNDA:1,b\n','/r'),/並びが合わない/);
 });
 
-test('ASC: the sample test files are measured and compared on every run; silent misses and all misses stay under the limits',async()=>{
+test('ASC: the sample and the test files the change affects are measured and compared on every run, each part under both limits',async t=>{
  const config=readConfig(ROOT);
- assert(config.sample.length>0&&config.silentMissLimit&&config.missLimit,'sample, silent_miss_limit and miss_limit are set');
+ assert(config.sample.length>0&&config.silentMissLimit&&config.missLimit&&config.affected,'sample, silent_miss_limit, miss_limit and affected are set');
  assert(!config.sample.includes('test/test_fn_test_graph.mjs'),'the sample does not measure itself');
- const record=await measure(ROOT,{files:config.sample,jobs:1});
- assert.deepEqual(record.runs.filter(r=>!usableRun(r)).map(r=>`${r.file} exit ${r.exit} pass ${r.pass}`),[],'every sample file is measured and compared, none skipped');
- const compared=compareGraph(ROOT,record,{config});
- assert.deepEqual(compared.invalid,[]);
- assert.equal(compared.totals.compared_runs,config.sample.length);
- assert(compared.totals.pairs_executed>0);
- assert.equal(compared.over,false,`silent misses ${compared.totals.silent}, all misses ${compared.miss_count} / ${compared.totals.pairs_executed}: ${compared.examples.silent.join('、')}`);
+ const result=await everyRunCheck(ROOT,{config,exclude:['test/test_fn_test_graph.mjs']});
+ for(const line of everyRunReport(result))t.diagnostic(line);
+ assert(result.affected.selected.every(s=>s.file!=='test/test_fn_test_graph.mjs'),'the check does not measure itself');
+ assert.equal(result.sample.compared.totals.compared_runs,config.sample.length,'every sample file is measured and compared, none skipped');
+ assert(result.affected.selected.length<=config.affected.cap);
+ assert.deepEqual(result.failures,[]);
+});
+
+// The fixture of the every-run check: a sample test of src/a.mjs, and a test of src/b.mjs outside the sample.
+const CHECK_FILES={
+ 'src/a.mjs':'export function a1(x){return x+1;}\nexport function a2(x){return a1(x)*2;}\nexport function a3(x){return a2(x)-1;}\n',
+ 'src/b.mjs':'export function b1(x){return x-1;}\nexport function b2(x){return b1(x)*3;}\n',
+ 'test/test_a.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {a1,a2,a3} from '../src/a.mjs';\ntest('a',()=>{assert.equal(a1(1),2);assert.equal(a2(1),4);assert.equal(a3(1),3);});\n",
+ 'test/test_b.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {b1,b2} from '../src/b.mjs';\ntest('b',()=>{assert.equal(b1(1),0);assert.equal(b2(1),0);});\n",
+ 'package.json':JSON.stringify({type:'module'}),
+ '.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],test:['test/test_*.mjs'],config:['package.json','.agent-skill-chain/**/*.json']}}),
+};
+const CHECK_CONFIG={known:[],sample:['test/test_a.mjs'],silentMissLimit:{ratio:0.01,reason:'test'},missLimit:{ratio:0.03,reason:'test'},affected:{cap:5,timeoutSeconds:120,reason:'test'}};
+function committed(t,files){
+ const root=repo(t,files);
+ const g=(...args)=>{const p=spawnSync('git',['-c','user.name=t','-c','user.email=t@example.com','-c','commit.gpgsign=false',...args],{cwd:root,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ g('add','-A');g('commit','-qm','base');
+ return {root,g,base:g('rev-parse','HEAD')};
+}
+
+test('counterexample: a regression only in a test file outside the sample, but affected by the change, fails the every-run check',async t=>{
+ const {root,g,base}=committed(t,CHECK_FILES);
+ // The regression: src/b.mjs now runs a getter no edge of the graph reaches (a silent miss), seen only by test_b.
+ fs.writeFileSync(path.join(root,'src/b.mjs'),CHECK_FILES['src/b.mjs']+'class Box{get size(){return 1;}}\nexport function b3(){return new Box().size;}\n');
+ fs.writeFileSync(path.join(root,'test/test_b.mjs'),CHECK_FILES['test/test_b.mjs'].replace('{b1,b2}','{b1,b2,b3}').replace('assert.equal(b2(1),0);','assert.equal(b2(1),0);assert.equal(b3(),1);'));
+ g('add','-A');g('commit','-qm','change');
+ const env={ASC_FN_TEST_BASE:base};
+ // The sample alone does not see it.
+ const sampleOnly=compareGraph(root,await measure(root,{files:CHECK_CONFIG.sample,jobs:1}),{config:CHECK_CONFIG});
+ assert.deepEqual([sampleOnly.over,sampleOnly.invalid],[false,[]]);
+ const result=await everyRunCheck(root,{config:CHECK_CONFIG,env,jobs:1});
+ assert.deepEqual(result.base.files,['src/b.mjs','test/test_b.mjs']);
+ assert.deepEqual(result.affected.selected.map(s=>s.file),['test/test_b.mjs']);
+ assert.equal(result.sample.compared.over,false);
+ assert.equal(result.measured.compared.over_silent,true);
+ assert(result.failures.some(f=>f.startsWith('affected: 黙った見落とし 1')),result.failures.join('\n'));
+ assert(everyRunReport(result).some(l=>l.includes('test/test_b.mjs')));
+ assert.deepEqual(result.changedFunctions,['function:src/b.mjs#Box.size','function:src/b.mjs#b3']);
+ // The same miss already in the base, and a change elsewhere in the file: the change wrote no missed code, so it passes
+ // (counting every function of the file would fail it on code it did not touch).
+ const files={...CHECK_FILES,'src/b.mjs':fs.readFileSync(path.join(root,'src/b.mjs'),'utf8'),'test/test_b.mjs':fs.readFileSync(path.join(root,'test/test_b.mjs'),'utf8')};
+ const clean=committed(t,files);
+ fs.writeFileSync(path.join(clean.root,'src/b.mjs'),files['src/b.mjs'].replace('x-1','x-2+1'));
+ const passed=await everyRunCheck(clean.root,{config:CHECK_CONFIG,env:{ASC_FN_TEST_BASE:clean.base},jobs:1});
+ assert.deepEqual(passed.affected.selected.map(s=>s.file),['test/test_b.mjs'],'an uncommitted change is read too');
+ assert.deepEqual(passed.changedFunctions,['function:src/b.mjs#b1']);
+ assert.equal(passed.measured.notCompared,false);
+ assert.deepEqual(passed.failures,[]);
+ assert.equal(compareGraph(clean.root,passed.measured.record,{config:CHECK_CONFIG}).over,true,'the whole file would count the old miss');
+ // A changed function no affected run reached: nothing to compare, said so, not failed.
+ fs.writeFileSync(path.join(clean.root,'src/b.mjs'),files['src/b.mjs']+'export function b4(){return 4;}\n');
+ const idle=await everyRunCheck(clean.root,{config:CHECK_CONFIG,env:{ASC_FN_TEST_BASE:clean.base},jobs:1});
+ assert.deepEqual([idle.changedFunctions,idle.measured.notCompared,idle.failures],[['function:src/b.mjs#b4'],true,[]]);
+ assert(everyRunReport(idle).some(l=>l.includes('比べられなかった')));
+});
+
+test('the affected test files: most functions first, at most the cap, the rest and the uncovered sources named',t=>{
+ const files={...CHECK_FILES,
+  'src/c.mjs':'export function c1(){return 1;}\n',
+  'test/test_b2.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {b1} from '../src/b.mjs';\ntest('b2',()=>{assert.equal(b1(2),1);});\n",
+  'test/test_ab.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {a1} from '../src/a.mjs';import {b1} from '../src/b.mjs';\ntest('ab',()=>{assert.equal(a1(b1(1)),1);});\n"};
+ const graph=staticGraph(repo(t,files));
+ const changed=['src/a.mjs','src/b.mjs','src/c.mjs','src/gone.mjs','test/test_b.mjs'];
+ const all=affectedTests(graph,changed);
+ assert.deepEqual(all.changedSource,['src/a.mjs','src/b.mjs','src/c.mjs']);
+ assert.deepEqual(all.selected.map(s=>[s.file,s.functions.length]),[['test/test_a.mjs',3],['test/test_ab.mjs',2],['test/test_b.mjs',2],['test/test_b2.mjs',1]]);
+ assert.deepEqual(all.uncovered,['src/c.mjs']);
+ const capped=affectedTests(graph,changed,{exclude:['test/test_a.mjs'],cap:2});
+ assert.deepEqual(capped.selected.map(s=>s.file),['test/test_ab.mjs','test/test_b.mjs']);
+ assert.deepEqual(capped.leftOut.map(s=>s.file),['test/test_b2.mjs'],'over the cap: named, not dropped');
+ assert.deepEqual(capped.excluded,['test/test_a.mjs']);
+ assert.deepEqual(affectedTests(graph,[]).selected,[]);
+});
+
+test('the base of the change: given, from the CI event (fetched when missing), or the merge base with origin; none fails',t=>{
+ const {root,g,base}=committed(t,CHECK_FILES);
+ assert.throws(()=>changeBase(root,{env:{}}),/base が分からない/,'no base is not "nothing changed"');
+ assert.throws(()=>changeBase(root,{env:{ASC_FN_TEST_BASE:'no-such-ref'}}),/commit でない/);
+ assert.deepEqual(changeBase(root,{env:{ASC_FN_TEST_BASE:'HEAD'}}),{commit:base,how:'ASC_FN_TEST_BASE'});
+ fs.writeFileSync(path.join(root,'src/a.mjs'),'export function a1(x){return x;}\n');g('commit','-qam','second');
+ g('update-ref','refs/remotes/origin/main',base);
+ assert.deepEqual(changeBase(root,{env:{}}),{commit:base,how:'origin/main との merge base'});
+ assert.deepEqual(changedFiles(root,{env:{}}).files,['src/a.mjs']);
+ const event=path.join(root,'..',`${path.basename(root)}-event.json`);
+ t.after(()=>fs.rmSync(event,{force:true}));
+ fs.writeFileSync(event,JSON.stringify({merge_group:{base_sha:base}}));
+ assert.match(changeBase(root,{env:{GITHUB_EVENT_PATH:event}}).how,/merge base/);
+ // A base the checkout does not have is fetched from origin; one that cannot be fetched fails.
+ const remote=committed(t,CHECK_FILES);
+ fs.writeFileSync(path.join(remote.root,'src/c.mjs'),'export const c=1;\n');remote.g('add','-A');remote.g('commit','-qm','ahead');
+ const ahead=remote.g('rev-parse','HEAD');
+ g('remote','add','origin',remote.root);
+ fs.writeFileSync(event,JSON.stringify({pull_request:{base:{sha:ahead}}}));
+ const fetched=changeBase(root,{env:{GITHUB_EVENT_PATH:event}});
+ assert.equal(fetched.how.includes(ahead),true);
+ fs.writeFileSync(event,JSON.stringify({pull_request:{base:{sha:'0'.repeat(40)}}}));
+ assert.throws(()=>changeBase(root,{env:{GITHUB_EVENT_PATH:event}}),/取れない/);
 });
