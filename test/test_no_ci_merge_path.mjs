@@ -140,3 +140,19 @@ test('a --no-test chain has no command for local-check and reads as unrun',async
  const outside=path.join(tempDir('asc-outside-'),'status.json');t.after(()=>fs.rmSync(path.dirname(outside),{recursive:true,force:true}));
  assert.match(chainVerification([{file:outside}]).problem,/not in a review-run record/);
 });
+
+// Given a review whose declared test host-session's gate could not finish (past its bound: verification.json
+// host-unconfirmed, as review-run records it), When merge-check reads the chain's verification, Then it is never a pass by
+// itself: it names only the command, which local-check must run again to its end on the PR HEAD, and a run cut at its
+// limit there fails (test_recheck_test_timeout.mjs). A no-test pass is only for a chain that is unrun throughout.
+test('a test the re-check gate could not finish is not a passed verification for merge-check',async t=>{
+ const {f,dir,entries,head,base}=await reviewed(t);
+ const verification=path.join(dir,'verification.json'),kept=JSON.parse(fs.readFileSync(verification,'utf8'));
+ fs.writeFileSync(verification,JSON.stringify({...kept,verification:'host-unconfirmed',why:'1800000 msで終わらない'})+'\n');
+ const chain=chainVerification(entries());
+ assert.equal(chain.unrun,undefined,'not the no-test route');assert.equal(chain.test,f.given,'only the command: local-check runs it again');
+ f.failTests(true);
+ const again=localCheck(f.repo,{head,base,reviewStatus:entries()});
+ assert.equal(again.passed,false);assert.match(verifyLocalCheck(again.evidence,{head,base,config:null,reviewStatus:entries()}),/local-check failed/);
+ f.failTests(false);
+});

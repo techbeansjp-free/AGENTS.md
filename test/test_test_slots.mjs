@@ -104,7 +104,9 @@ fs.writeFileSync(path.join(log,'end-'+id),'');lease.release();
  await until(()=>started().includes(waiting),'the third starts once a slot is freed');
  assert.ok(fs.existsSync(path.join(log,`end-${first}`)),'it started after the first ended');
  const info=JSON.parse(fs.readFileSync(path.join(log,`start-${waiting}`),'utf8'));
- assert.equal(info.active,2);assert.ok(info.waitedMs>0);assert.match(child.err,/ASC: 試験の枠を取った（/);
+ assert.equal(info.active,2);assert.ok(info.waitedMs>0);
+ // The start file can be seen before the child's stderr reaches this process (a pipe): wait for the line, do not race it.
+ await until(()=>/ASC: 試験の枠を取った（/.test(child.err),()=>`the line of the third that it took a slot (stderr: ${child.err})`);
  for(const id of ['a','b','c'])fs.writeFileSync(`${release}-${id}`,'');
  for(const c of children)assert.equal(await c.done,0,c.err);
  assert.deepEqual(holders(dir),[]);assert.deepEqual(waiters(dir),[]);
