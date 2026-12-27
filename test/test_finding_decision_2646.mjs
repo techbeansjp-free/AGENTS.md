@@ -64,6 +64,9 @@ test('#2646: a Medium no question names, decided 対象外 or 保留 with an Iss
  const {gh:gh3}=github(()=>[comment(1,`asc-question-decision r0-Q1 対象外\nasc-question-source r0-Q1 ${source}\n\n> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`),{...decide(id,'対象外 #9'),id:2}]);
  const both2=questionDecisions(gh3,'o/r',7,{},new Map([[q.id,q]]),new Map(findings.map(x=>[x.id,x])));
  assert.equal(settledFindings(both2.findings).size,0);assert(both2.ignored.some(e=>/decided both by an asc-finding-decision record and through r0-Q1/.test(e.why)),JSON.stringify(both2.ignored));
+ // (review M1) Conflicting finding decisions at one time take the binding away too.
+ const {gh:gh4}=github(()=>[comment(1,`asc-question-decision r0-Q1 対象外\nasc-question-source r0-Q1 ${source}\n\n> 対象外でよい\n\nasc-question-finding ${id} r0-Q1`),{...decide(id,'対象外 #9'),id:2},{...decide(id,'保留 #9'),id:3}]);
+ assert.equal(settledFindings(questionDecisions(gh4,'o/r',7,{},new Map([[q.id,q]]),new Map(findings.map(x=>[x.id,x]))).findings).size,0);
 });
 
 test('#2646: review-run and the next re-check take the decision; revoking it stops review-run again',async t=>{

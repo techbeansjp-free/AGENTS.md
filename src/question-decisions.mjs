@@ -335,7 +335,8 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
  // of one) has two decisions: neither settles it until one of them is taken away.
  for(const [id,records] of direct){
   const newest=Math.max(...records.map(r=>r.time)),latest=records.filter(r=>r.time===newest);
-  if(new Set(latest.map(r=>`${r.decision} ${r.issue}`)).size>1){ignored.push({where:latest.map(r=>r.where).join(', '),kind:'finding',why:`${id} has conflicting ${FINDING_DECISION_LINE} records at the same update time; the decision owner records a newer unambiguous one`});continue;}
+  // (review M1) A conflict takes away a binding of the same finding as well: the finding has a record here either way.
+  if(new Set(latest.map(r=>`${r.decision} ${r.issue}`)).size>1){linked.delete(id);ignored.push({where:latest.map(r=>r.where).join(', '),kind:'finding',why:`${id} has conflicting ${FINDING_DECISION_LINE} records at the same update time; the decision owner records a newer unambiguous one`});continue;}
   if(linked.has(id)){ignored.push({where:latest.at(-1).where,kind:'finding',why:`${id} is decided both by an ${FINDING_DECISION_LINE} record and through ${linked.get(id).question}; remove one of them`});linked.delete(id);continue;}
   linked.set(id,latest.at(-1));
  }
