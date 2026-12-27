@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {openChain,reviewStateDir} from '../src/review-run.mjs';
 import {foreignBranchWorktree,readForeignWorktree,vanishedWorktree} from '../src/review-record.mjs';
-import {concurrentRetry,retainReviewInventory,retryOnConcurrentChange,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
+import {concurrentRetry,readReviewEvidenceFile,retainReviewInventory,retryOnConcurrentChange,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {git,setup,INITIAL,hostReview,stateOf} from './helpers/review-run-fixtures.mjs';
 
 /** feature (f.repo) owes a Medium; worktrees `a` and `b` are on branches of their own (or detached). */
@@ -129,4 +129,22 @@ test('#2610: readForeignWorktree (merge-check reads each worktree with it too): 
  assert.equal(passes,2,'the removal before the boundary made the judgement read again');
  assert.equal(waits.length,1);
  assert.equal(result,null,'then the removed worktree is absent');
+});
+
+test('#2610 (CodeRabbit on #2619): the worktrees of other branches, each read in its own captures, share the judgement\'s read of the branch aliases: the reads do not grow with their number',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
+ const admin=path.join(f.repo,'.git','worktrees');
+ const reads=()=>{const read=fs.readdirSync;let n=0;t.mock.method(fs,'readdirSync',(dir,...rest)=>{if(String(dir)===admin)n++;return read(dir,...rest);});assert.equal(openChain(f.repo,{required:true})?.medium,1);t.mock.restoreAll();return n;};
+ const counts=[];
+ for(const name of ['a','b','c']){git(f.repo,'worktree','add','-q','-b',name,path.join(f.root,name),'main');counts.push(reads());}
+ assert.deepEqual(counts,[counts[0],counts[0],counts[0]],JSON.stringify(counts));
+});
+
+test('#2610 (CodeRabbit on #2619): a retained evidence file removed between its lstat and its read at the boundary is a change (read again within the bound), not a stop',t=>{
+ const f=setup(t),file=path.join(f.root,'evidence.json');fs.writeFileSync(file,'{}');
+ const snapshots=new Map();readReviewEvidenceFile(file,snapshots,{allowMissing:true});
+ const read=fs.readFileSync;
+ t.mock.method(fs,'readFileSync',(target,...rest)=>{if(String(target)===file){fs.rmSync(file);throw Object.assign(Error(`ENOENT: no such file or directory, open '${file}'`),{code:'ENOENT'});}return read(target,...rest);});
+ assert.throws(()=>verifyRetainedSplitSnapshots(snapshots),/changed during validation/);
 });
