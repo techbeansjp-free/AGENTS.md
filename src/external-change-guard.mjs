@@ -21,6 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted,ansiC} from './bash-writes.mjs';
+import {guided,howOf,unreadWay,UNREAD_KINDS,UNREAD_PREFIX} from './write-guidance.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -4112,7 +4113,7 @@ export function externalChangeDecision(input,options={}){
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];
  if(to==='allow')return null;
  if(to==='deny')return externalDeny(op,cls,command,bound);
- return {decision:'ask',reason:`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる）。`};
+ return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。`);
 }
 
 // #2560: the reasons that a reading gives for code that is all the text of files given to it (recordRuns: fed): its
@@ -4123,18 +4124,8 @@ const FED_CODE=/標準入力からcodeを読む|のcodeが変数・コマンド�
 // not judged to change the outside, and for the kind of what was not read at least one way to write it that is read (the
 // rewritten command is decided by this hook again: none of them goes around it). unreadDeny marks it for the hook, which
 // adds the guidance for a refusal repeated in the session (src/edit-context.mjs: repeatedDeny).
-const DENY_WAYS={
- written:'fileはWriteツールで作り、次の別のBashで実行する（同じBashの中で書いて実行しない）',
- touched:'書庫の展開・作業treeを変えるgit・copy・移動は先の別のBashで行い、scriptは次のBashで実行する（実行する時の中身を読めるように）',
- value:'変数・コマンド置換をやめ、実行する命令と値を字句で直接書く（`$CMD`・`$(cat f)`でなく`npm test`のように）',
- stdin:'shell・interpreterへpipe・`<(…)`・標準入力でcodeを渡さず、codeはWriteツールでfileに書き、そのfileを字句のpathで実行する',
- input:'xargs・parallelに命令を組み立てさせず、対象を先に読み、1つずつ字句の命令として書く',
- cut:'入れ子（`sh -c`・`eval`・`$(…)`の重なり）と長いoptionの並びを減らし、命令を分けて別のBashで実行する',
- split:'展開を二重引用符で囲んで1つの語にする（`node $D/x.mjs`でなく`node "$D/x.mjs"`）か、値を字句で直接書く',
- file:'名指すfileを字句のpath（絶対pathか、今あるdirectoryへの字句の`cd`の後の相対path）で書く（実行するscriptも同じ。確かなのは`bash /abs/x.sh`のような絶対path）。`cd "$D"`・`cd`し得るfileの`source`の後の相対path、`HOME`の無い`~/`、大きすぎるfileは読めない（`cd ~/x`・`cd "$PWD"`・`cd "$(git rev-parse --show-toplevel)"`の後は読める）。名指すfileが読む上限を超えるなら、命令を分けて別のBashで実行する',
- loop:'loopで待たず、命令をrun_in_backgroundで動かして終了の通知を待つ。loopが要るなら、本体の命令を字句で書き、loopの変数を命令の名前・codeにしない',
- other:'実行する内容を字句で書き、命令を分けて別のBashで実行する',
-};
+// #2594: the ways are written once in src/write-guidance.mjs (UNREAD_WAYS), the kinds external.unread.<kind>.
+const DENY_WAYS=Object.fromEntries(UNREAD_KINDS.map(k=>[k,unreadWay(k)]));
 export const DENY_KINDS=Object.freeze(Object.keys(DENY_WAYS));
 // The kinds of what was not read (op: the first reason; cls: the class of decisionClass), each with its way: a reason
 // that names more than one (sed のscriptが標準入力・process substitution・変数で決まる) gives each.
@@ -4161,7 +4152,7 @@ function externalDeny(op,cls,command,bound={}){
  const reason=`ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：${what}。`+
   'これは外部を変えると判定したのではない（外部の兆候は見つかっていない）。利用者に確かめても中身を読めないので、確認は求めない。'+
   `通る書き方：${kinds.map(k=>DENY_WAYS[k]).join('。または、')}。書き直した命令も、同じhookが判定する。`;
- return Object.defineProperty({decision:'deny',reason},'unreadDeny',{value:kinds.join(',')});
+ return guided('deny',kinds.map(k=>UNREAD_PREFIX+k),reason,{unreadDeny:kinds.join(',')});
 }
 
 // #2098: a separate session that an Agent starts from Bash (a review, a deliberation, a probe) is listed with the
@@ -4218,9 +4209,9 @@ function checkSession(command,depth){
  return null;
 }
 const SESSION_REASON={
- claude:"ASCの別セッションの命名：名前の無い`claude -p`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --rename-model haiku --prompt-file <依頼file> --diff-base <base>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。",
- deep:"ASCの別セッションの命名：`claude`・`codex`を含み得るコードが、入れ子（sh -c・eval・$(…)・`…`等）の読む深さ（3段）を超えて読み切れず、名前の無い`claude -p`・`--ephemeral`の無い`codex exec`かを確かめられない（skills/asc/references/host-session.md）。入れ子を浅くして書き直して続ける。独立レビュー・協議・確認は、ASCのCLIの`host-session claude|codex <対象directory> --name '<Issue> <内容>' …`で起動する（導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`claude -p -n '自動: <Issue> <内容>' …`か`codex exec --ephemeral …`と書く。",
- codex:"ASCの別セッションの命名：`--ephemeral`の無い`codex exec`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも`$(…)`とbacktickは実行される。独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name '<Issue> <内容>' --model <model> --prompt-file <依頼file>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。",
+ claude:`ASCの別セッションの命名：名前の無い\`claude -p\`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも\`$(…)\`とbacktickは実行される。${howOf('session.claude')}`,
+ deep:`ASCの別セッションの命名：\`claude\`・\`codex\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、名前の無い\`claude -p\`・\`--ephemeral\`の無い\`codex exec\`かを確かめられない（skills/asc/references/host-session.md）。${howOf('session.deep')}`,
+ codex:`ASCの別セッションの命名：\`--ephemeral\`の無い\`codex exec\`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも\`$(…)\`とbacktickは実行される。${howOf('session.codex')}`,
 };
 /** The hook decision on a tool call: a deny for a Bash command that starts an unnamed separate session (unnamedSession),
  * else null. The reason says how to rewrite it, so the Agent goes on. options.env: the environment (default
@@ -4233,5 +4224,5 @@ export function sessionNamingDecision(input,options={}){
  // #2186: off by default (it guarded only how the session list looks, and stopped users' own `claude -p`); ASC_SESSION_NAMING_DENY=1 turns it on.
  if(!switchedOn((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
  const s=checkSession(command,0);
- return s?{decision:'deny',reason:SESSION_REASON[s]}:null;
+ return s?guided('deny',`session.${s}`,SESSION_REASON[s]):null;
 }

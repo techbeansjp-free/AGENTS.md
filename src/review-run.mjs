@@ -43,7 +43,7 @@ import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {distributedAssetDigests} from './project-assets.mjs';
 import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection} from './code-graph-diff.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
-import {BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitEnv,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
+import {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA,addAllTree,BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
 import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
@@ -974,16 +974,7 @@ function testPassed(x,where,extra={}){
  * commit's tree, so the commit holds exactly what the test ran on.
  */
 export function worktreeTree(worktree){
- const index=gitPath(worktree,['rev-parse','--path-format=absolute','--git-path','index']);
- if(!index)return null;
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-index-')),copy=path.join(dir,'index');
- try{
-  if(fs.existsSync(index))fs.copyFileSync(index,copy);
-  const env={...gitEnv(),GIT_INDEX_FILE:copy},run=args=>spawnSync('git',['-C',worktree,...args],{encoding:'utf8',timeout:120000,env,maxBuffer:16*1024*1024});
-  if(run(['add','-A']).status!==0)return null;
-  const tree=run(['write-tree']);
-  return tree.status===0&&/^[0-9a-f]{40,64}$/.test(tree.stdout.trim())?tree.stdout.trim():null;
- }catch{return null;}finally{fs.rmSync(dir,{recursive:true,force:true});}
+ return addAllTree(worktree,gitPath(worktree,['rev-parse','--path-format=absolute','--git-path','index']));
 }
 /**
  * #2179 (x2179h): the test the review of the next call would run on `tree` (runVerification for a first review; for a
@@ -1075,7 +1066,7 @@ export function commitBranchStop(worktree,base){
  if(!named.has(branch))return null;
  return `ASC review-run: このworktreeのbranch（${branch}）は既定のbranchかマージ先（base ${base}）なので、commitしない。testしていない。commitしていない。Reviewerを起動していない。worktree-createで専用のworktree（branch <type>/<Issue>-<slug>）を作り、変更をそこへ移してから実行する。`;
 }
-export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre-commit/v1';
+export {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA};
 /**
  * #2179 (x2179i): the step of --pre-commit. It commits nothing: the Host's `git -C <wt> add -A && git -C <wt> commit` after
  * it in the same Bash call does (the Host judges that commit like every other command of its own). With changes: the test the next review-run
@@ -1126,7 +1117,9 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  const plan=p.plan;
  {const unused=plan&&unusedTestCommand(o.testCommand,{declared:plan.declared,stored:plan.command});if(unused)lines.push(unused);}
  if(!plan&&o.noTest===undefined){const unused=unusedTestCommand(o.testCommand,{light:true});if(unused)lines.push(unused);}
- if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
+ // The pass without a test is recorded too (plan null: preCommitTested takes no test from it), so the hook tells it from
+ // a failed or missing check (commitRecordDecision of src/edit-context.mjs).
+ if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:{schema:PRE_COMMIT_SCHEMA,status:'passed',tree,base,plan:null}};}
  {const refused=plan.command!==undefined?givenTestStop(plan.command,worktree,decide):plan.declared?testCommandStop(plan.declared,worktree,decide):null;
   // #2609 (A): a re-check whose recorded command the guard stops takes a --test-command in its place (recordedGuardStop)
   const shown=refused&&recheck&&bound?.guardStopped&&plan.command===bound.test?recordedGuardStop(refused,null):refused??(plan.added?givenTestStop(plan.added,worktree,decide):null);
@@ -1164,7 +1157,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  }
  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}${xa?testPassed(xa,'').shown.replace('ASC review-run: test ','（追加の命令: test ').replace(/。$/,'）。'):''}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。`);
  const kept=v=>({shown:v.shown,counts:v.counts,declared:v.declared,logFile:v.logFile});
- return {lines,record:{schema:PRE_COMMIT_SCHEMA,tree,base,chain:last?.outputDir??null,plan,x:kept(x),...(xa?{xAdded:kept(xa)}:{})}};
+ return {lines,record:{schema:PRE_COMMIT_SCHEMA,status:'passed',tree,base,chain:last?.outputDir??null,plan,x:kept(x),...(xa?{xAdded:kept(xa)}:{})}};
 }
 /**
  * #2179 (x2179i): the test --pre-commit ran, for the review-run after the commit: {x, tree, gate, head, command} when HEAD
@@ -1816,8 +1809,12 @@ export async function runReviewRun(args,deps={}){
   const c=await (deps.preCommitStep??preCommitStep)({worktree,base,o,recheck,bound,last,decide:deps.toolDecision,run:deps.testRun,cmd,forced:forcedFull,warn:deps.designWarnings,emitDesign:deps.emitDesign,chainTest,protectedBases:originMerged&&base!==recordedBase?[recordedBase]:[]});
   stdout.push(...c.lines);
   try{fs.rmSync(path.join(stateDir,PRE_COMMIT_FILE),{force:true});}catch{/* a stale record is checked against HEAD's tree anyway */}
+  // A stop is recorded as failed: a `git commit` that runs anyway (`review-run --pre-commit … | tee f && git commit`, or
+  // a commit in a later call) is refused by the hook (commitRecordDecision of src/edit-context.mjs). Unwritten, the
+  // record is missing, which the hook refuses as well.
+  const record=c.stop?{schema:PRE_COMMIT_SCHEMA,status:'failed'}:c.record;
+  if(record){try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(stateDir,PRE_COMMIT_FILE),JSON.stringify(record)+'\n',{mode:0o600});}catch{/* not recorded: the review runs the test at HEAD */}}
   if(c.stop){if(escalated)stdout.push(DESIGN_ESCALATION_REPORT,escalationRestart(restart(last)));return stopped();}
-  if(c.record){try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(stateDir,PRE_COMMIT_FILE),JSON.stringify(c.record)+'\n',{mode:0o600});}catch{/* not recorded: the review runs the test at HEAD */}}
   if(escalated){stdout.push(`ASC review-run: ${c.record?`commitの前のtestを実行して記録した（${path.join(stateDir,PRE_COMMIT_FILE)}。testした作業treeの内容に限る）`:'commitの前に実行するtestは無い'}。設計の見直しの状態なので、exit 2で止め、続くcommitとReviewerの起動はしない。`,DESIGN_ESCALATION_REPORT,escalationRestart(restart(last)));return done(2);}
   return done(0);
  }

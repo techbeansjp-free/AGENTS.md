@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {checkExternal,externalChangeDecision,sessionNamingDecision,EXTERNAL_DECISION,DENY_KINDS,denyKinds} from '../src/external-change-guard.mjs';
+import {howOf} from '../src/write-guidance.mjs';
 import {DECISIONS,editContext,preToolUse,repeatedDeny,REPEATED_DENY} from '../src/edit-context.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {cpuTime,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
@@ -163,13 +164,15 @@ test('git reset --hard: the own worktree passes; the main checkout with worktree
  assert.equal(decide('cd "$X" && git reset --hard',wt)?.decision,'ask');
  assert.equal(decide(`cd ${sq(other)} && git reset --hard`,other),null,'a checkout without worktrees is the session\'s own');
 });
-test('hook: an asked call gives only the decision; other calls give exactly the guidance as before',t=>{
+// #2594: an asked call also gives the way to write it to the model (additionalContext): an ask's reason reaches the person only.
+test('hook: an asked call gives the decision and its way to write; other calls give exactly the guidance as before',t=>{
  const dir=tempDir('asc-external-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const call=(command,sid)=>({session_id:sid,cwd:CWD,tool_name:'Bash',tool_input:{command}});
  assert.ok(DECISIONS.includes(externalChangeDecision));
  const o={stateDir:path.join(dir,'a')};
  const asked=JSON.parse(preToolUse(call('echo x > src/a.mjs && terraform apply','s'),o)).hookSpecificOutput;
- assert.deepEqual(Object.keys(asked),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(asked.permissionDecision,'ask');
+ assert.deepEqual(Object.keys(asked),['hookEventName','permissionDecision','permissionDecisionReason','additionalContext']);assert.equal(asked.permissionDecision,'ask');
+ assert.ok(asked.additionalContext.startsWith(`ASCの書き方（この操作は利用者の確認が要る。Agentの進め方）：${howOf('external.ask')}`),asked.additionalContext);
  assert.match(JSON.parse(preToolUse(call('echo x > src/a.mjs','s'),o)).hookSpecificOutput.additionalContext,/ASCの案内/,'the asked call did not use up the guidance');
  const o2={stateDir:path.join(dir,'b')},o3={stateDir:path.join(dir,'c')};
  for(const [c,sid] of [['terraform plan','a'],['echo x > src/a.mjs','b'],['git push origin x','c']])assert.equal(preToolUse(call(c,sid),o2),editContext(call(c,sid),o3).output,c);

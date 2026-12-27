@@ -83,7 +83,9 @@ test('#2611: given a design escalation, when --pre-commit or --restart is given,
   const failed = (fixture.failTests(true), await fixture.run(['--pre-commit']));
   fixture.failTests(false);
   assert.equal(failed.exitCode, 2, failed.stdout);
-  assert.equal(fs.existsSync(path.join(stateDir, PRE_COMMIT_FILE)), false, 'a failed test leaves no record (the stale one is removed)');
+  // A failed test replaces the stale record with a failed one, which the commit hook refuses (and HEAD's tree never matches).
+  assert.equal(JSON.parse(fs.readFileSync(path.join(stateDir, PRE_COMMIT_FILE), 'utf8')).status, 'failed', 'a failed test leaves a failed record, not the stale one');
+  assert.equal(tested(), null, 'the failed record is not taken as tested');
 });
 
 test('#2611: given the new first review started with the command review-run named, then its evidence says its request is review-run\'s; a request changed after, or written by hand, is told apart', async t => {
