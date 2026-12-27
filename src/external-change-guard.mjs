@@ -2698,7 +2698,7 @@ const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
 // ln, install, rsync, ditto, scp) may replace the path itself (with root; cp by many options), so their target counts
 // as before.
 // #2640 (review 011 H1): only the null device and the standard streams hold no file; any other path under /dev may be one
-// (/dev/shm is a tmpfs). A stream is a file when an exec in the command may have moved it (exec 1>Makefile), fail-closed.
+// (/dev/shm is a tmpfs). A stream is a file after an exec moved the streams (recordWrites), fail-closed.
 const nullSink=(bound,raw)=>{
  const p=P.normalize(raw);
  return p==='/dev/null'||streamDevice(p)&&bound.streamsMoved!==true||bound.nulDevice===true&&/^nul$/i.test(raw);
@@ -2886,6 +2886,8 @@ function recordTouches(vs,bound){
 }
 function recordWrites(cmd,vs,bound,text,piped){
  for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
+ // #2640 (review 012 L1): after an exec moved the streams (checkExternal), a fetch may write to a file without -o
+ if(bound.streamsMoved&&bound.fetched)wrote(bound,'*');
  recordTouches(vs,bound);
  // what a clone writes (also its output) is not read by git as its settings
  bound.cloning=vs.some(v=>v.cw.length)&&vs.every(v=>!v.cw.length||clones(base(v.cw[0]),v.cw));
@@ -3928,6 +3930,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(!u)continue;
    if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});else unsure(bound,u);
   }
+  // #2640 (review 012 L1): an exec without a command and with a write redirection moves the streams of the commands after
+  // it to a file (exec 1>M; read from the words: ex\ec too). From then on a stream device is a file (nullSink), and a
+  // fetch may write there without -o (recordWrites); which descriptor moved is not read (fail-closed)
+  if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>WRITE_OPS.has(x.op)))bound.streamsMoved=true;
   // an exec without a command gives its input redirections to the commands after it
   if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>x.op.startsWith('<'))){
    const s=stdinCode({redirs:cmd.redirs},null);
@@ -4126,7 +4132,7 @@ export function externalChangeDecision(input,options={}){
  const env=options.env??process.env;
  if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:/\bexec\b/.test(command),expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
+ const bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
