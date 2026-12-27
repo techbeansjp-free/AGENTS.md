@@ -552,7 +552,30 @@ test('secrets: binary files, the tag message, older blobs and tag annotations ar
   sh(s.repo, 'tag', '-a', '-m', `msg ${fakeToken}`, 'research/R0001/20261227T050000Z-plan', 'refs/heads/asc-research');
   assert.ok(prePushCheck(s.store, {remote: 'origin'}).findings.some((f) => f.path.startsWith('tag:')));
 
+  // a commit message written past the API is scanned as well
+  const tipNow = tip(s.store);
+  const leakCommit = sh(s.repo, 'commit-tree', `${tipNow}^{tree}`, '-p', tipNow, '-m', `run ${fakeToken}`);
+  sh(s.repo, 'update-ref', 'refs/heads/asc-research', leakCommit, tipNow);
+  assert.ok(prePushCheck(s.store, {remote: 'origin'}).findings.some((f) => f.path.startsWith('commit:') && f.rule === 'github-token'));
+
   assert.throws(() => prePushCheck(s.store, {remote: '*'}), codeOf('INVALID_INPUT'));
   await assert.rejects(freeze(s.store, experiment, 'result', {codeRepo: s.repo, casRoot: s.cas, remote: '--upload-pack=touch /tmp/x'}), codeOf('INVALID_INPUT'));
   await assert.rejects(freeze(s.store, experiment, 'result', {codeRepo: s.repo, casRoot: s.cas, remote: 'not-configured'}), codeOf('INVALID_INPUT'));
+});
+
+test('freeze records a moved submodule pointer in the patch and does not read it as a blob', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const lib = path.join(s.root, 'lib');
+  fs.mkdirSync(lib);
+  sh(lib, 'init', '-q', '-b', 'main');
+  sh(lib, 'commit', '-q', '--allow-empty', '-m', 'one');
+  sh(s.repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', lib, 'vendor/lib');
+  sh(s.repo, 'commit', '-qm', 'add submodule');
+  const sub = path.join(s.repo, 'vendor/lib');
+  sh(sub, 'commit', '-q', '--allow-empty', '-m', 'two'); // the checked-out commit now differs from HEAD's pointer
+  const moved = sh(sub, 'rev-parse', 'HEAD');
+  const {experiment} = seed(s.store);
+  const fz = await freeze(s.store, experiment, 'mid', {codeRepo: s.repo, casRoot: s.cas});
+  assert.match(readText(s.store, fz.commit, `${fz.freezePath}/uncommitted.patch`), new RegExp(`Subproject commit ${moved}`));
 });

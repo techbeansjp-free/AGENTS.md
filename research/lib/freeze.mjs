@@ -77,8 +77,10 @@ export function captureCode(codeRepo) {
     const raw = out(top, [...diffArgs, '--raw', '-z', '--no-abbrev', '--diff-filter=AMT', base], {env}).split('\0').filter(Boolean);
     const changed = [];
     for (let i = 0; i + 1 < raw.length; i += 2) {
-      const newOid = raw[i].split(' ')[3];
-      if (newOid && !/^0+$/.test(newOid)) changed.push({path: `code:${raw[i + 1]}`, oid: newOid});
+      const [, newMode, , newOid] = raw[i].split(' ');
+      // files and symlinks only: a submodule pointer (160000) names a commit in another repository and is
+      // already in the patch as a "Subproject commit" text line
+      if (/^1[02]0/.test(newMode) && newOid && !/^0+$/.test(newOid)) changed.push({path: `code:${raw[i + 1]}`, oid: newOid});
     }
     const blobs = changed.map((c) => ({path: c.path, content: git(top, ['cat-file', 'blob', c.oid], {binary: true}).stdout}));
     return {sha: head, branch, dirty: patch.length > 0, patch, patch_sha256: sha256(patch), patch_size: patch.length, top, changedBlobs: blobs};

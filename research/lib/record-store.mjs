@@ -56,7 +56,7 @@ export function openStore({repo, branch = DEFAULT_BRANCH, executor, now = Date.n
 export const MIN_GIT = [2, 36];
 export function assertGitVersion(repo) {
   const v = out(repo, ['--version']);
-  const m = /(\d+)\.(\d+)/.exec(v);
+  const m = /^git version (\d+)\.(\d+)/.exec(v);
   const ok = m && (Number(m[1]) > MIN_GIT[0] || (Number(m[1]) === MIN_GIT[0] && Number(m[2]) >= MIN_GIT[1]));
   if (!ok) throw new GitStoreError('GIT_TOO_OLD', `Git ${MIN_GIT.join('.')} or later is required for durable records (found: ${v})`);
 }

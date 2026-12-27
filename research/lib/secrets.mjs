@@ -54,8 +54,8 @@ function readObjects(repo, oids) {
 }
 
 /**
- * Check what a push of the store branch and its research tags would send: every blob and every annotated tag
- * (its message) reachable from them and not reachable from `refs/remotes/<remote>/*`, older commits included.
+ * Check what a push of the store branch and its research tags would send: every blob, commit and annotated tag
+ * object and every path name reachable from them and not reachable from `refs/remotes/<remote>/*`, older commits included.
  * Does not push. Returns {ok, findings, scannedObjects, refs}; `refs` lists the exact object ids that were
  * checked, so a push step can send those ids (`<oid>:<ref>`) and not whatever the names point at later.
  */
@@ -78,10 +78,15 @@ export function prePushCheck(store, {remote = 'origin'} = {}) {
   for (const r of refs) if (r.ref.startsWith('refs/tags/') && !pathOf.has(r.oid)) pathOf.set(r.oid, r.ref);
   const findings = [];
   let scanned = 0;
+  // every object a push sends: blob contents, commit and tag objects (messages, identities), and the path
+  // names in trees (rev-list prints each object's path next to it)
+  const pathNames = [...new Set(pathOf.values())].filter(Boolean);
+  findings.push(...scanFiles([{path: 'path-names', content: pathNames.join('\n')}]));
   for (const o of readObjects(store.repo, [...pathOf.keys()])) {
-    if (o.type !== 'blob' && o.type !== 'tag') continue;
+    if (o.type === 'tree') continue;
     scanned++;
-    findings.push(...scanFiles([{path: o.type === 'tag' ? `tag:${pathOf.get(o.oid)}` : pathOf.get(o.oid) || o.oid, content: o.data}]));
+    const label = o.type === 'blob' ? pathOf.get(o.oid) || o.oid : `${o.type}:${pathOf.get(o.oid) || o.oid}`;
+    findings.push(...scanFiles([{path: label, content: o.data}]));
   }
   return {ok: findings.length === 0, findings, scannedObjects: scanned, refs};
 }

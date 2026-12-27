@@ -44,7 +44,7 @@
 
 branch の更新と tag の作成は、1 つの ref の transaction（`update-ref --stdin` の `start`〜`commit`）です。tag を作れなければ branch も動かず、tag のない凍結の記録は残りません。patch は利用者の `diff.noprefix` 等によらず `a/`・`b/` の形で作ります。
 
-手元の tag は、同じ OS の利用者が付け替えられるので、凍結の根拠にしません。tag の保護を設定した remote へ push した時点を凍結済みと呼びます。この部品は push しません。push の前には `prePushCheck` で、remote にまだない blob（古い commit にだけある blob を含む）と研究 tag の注釈を検査します。結果の `refs` は検査した object の id です。push するなら、名前ではなくその id を送ります（検査の後に別の書き手が足した記録を送らないため）。
+手元の tag は、同じ OS の利用者が付け替えられるので、凍結の根拠にしません。tag の保護を設定した remote へ push した時点を凍結済みと呼びます。この部品は push しません。push の前には `prePushCheck` で、remote にまだない object を検査します。blob（古い commit にだけある blob を含む）、commit の message と作者、研究 tag の注釈、tree の path 名です。結果の `refs` は検査した object の id です。push するなら、名前ではなくその id を送ります（検査の後に別の書き手が足した記録を送らないため）。
 
 ## 索引（`record-index.mjs`）
 
