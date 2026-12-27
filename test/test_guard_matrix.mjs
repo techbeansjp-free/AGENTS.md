@@ -1,8 +1,8 @@
 /**
  * #2640: the synthetic matrix of the external-change guard (scripts/guard-matrix.mjs) and the replay harness
  * (scripts/guard-replay.mjs). Writer form × path form × the slot the content reaches: every row that reaches a slot asks
- * (not denied), now that the guard follows written content to where it reaches (step 3). Only the rows of NOT_REACHED
- * pass, with their reason; the gaps of main (GAPS_CLOSED) ask; the reported false positives (FALSE_ASKS) pass.
+ * (not denied): after content from outside, every later command that is not a data program asks, and git asks after a
+ * clone where an assignment or a value of -c names a path (step 3). Only the rows of NOT_REACHED pass, with their reason; the gaps of main (GAPS_CLOSED) ask; the reported false positives (FALSE_ASKS) pass.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -95,7 +95,7 @@ test('compare counts transitions, reason changes, regressions and the rows that 
  assert.equal(r.newlyPassing[0].command,'<command> <value>');
  // the writer and why keep only the words of a trace (TRACE); the consumer is redacted as a command
  assert.deepEqual([r.newlyPassing[0].writer,r.newlyPassing[0].consumer,r.newlyPassing[0].why],['<value> <value> <value>','git','<value> <value> <value>']);
- assert.equal(redactTrace('data-program not-reached /Users/x outside-write'),'data-program not-reached <value> outside-write');
+ assert.equal(redactTrace('data-program shell-word /Users/x outside-write not-reached'),'data-program shell-word <value> outside-write <value>');
  assert.equal(r.newlyPassing[0].baseReason,'実行内容が静的に決まらないcommand…');
  assert.equal(r.traced,true);
  // an exception of the guard stops (the hook asks on it): pass to error is a regression, error to pass newly passes

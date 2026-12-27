@@ -1661,7 +1661,7 @@ test('a call through a value, a command named after a path or as shell code, and
 // from another host (also behind a wrapper not in the tables, sshpass -p pw scp, and rcp, pscp), or that an unknown program
 // gets by a URL or a user@host:path, still asks when a later command may run or load it.
 test('a task name host:path of a program that does not copy is not a fetch; a copy from another host still asks',()=>{
- const USE=/外から来る内容・変数等で決まる内容を書いたfileに、後のcommandが届き得る/;
+ const USE=/外から来る内容を書いた後に、dataとして読むだけと分からないcommandを実行する/;
  for(const c of ['./gradlew app:build && ./gradlew app:test','./gradlew :app:build app:lint; ./gradlew app:test',
   'rake db:migrate && rake test','just a:b && just c','./run h:x && make'])
   assert.equal(decide(c),null,c);
@@ -1876,9 +1876,6 @@ test('after a write from outside, a later command that is not a data program ask
 // /dev/null counts (a file named null elsewhere is a file); each target is judged alone, so another file that the same
 // command writes still asks; the copiers (cp, mv, ln, install …) may replace the path itself, so they count as before.
 // NUL is the null device only on Windows (win32); elsewhere it is a file and asks as before.
-// #2640 (step 3): the after-write rule follows where the file was written: git still asks after a real file from outside
-// (it may read it as .git/config or a hook), docker ps after /tmp/x passes (it runs in the working directory, not near
-// /tmp, and names no path there; its config is a dot file under the home: a write there asks, writtenPlace).
 test('a write to the null device is not written content; the after-write rule still asks after a real file',()=>{
  const U='https://example.com/x',win={platform:'win32'},posix={platform:'linux'};
  const d=(c,o={})=>externalChangeDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:{},...o})?.decision??null;
@@ -1896,9 +1893,8 @@ test('a write to the null device is not written content; the after-write rule st
  for(const [w,o] of SINKS)assert.equal(d(`${w}; git worktree list`,o),null,w);
  // a device other than the null device (the standard output, the standard error) is no file either
  for(const w of [`curl -s -o /dev/stdout ${U}`,`curl -s ${U} | tee /dev/stderr`,`curl -s -o /dev/fd/1 ${U}`])assert.equal(d(`${w}; git worktree list`),null,w);
- assert.equal(d(`curl -o /tmp/x ${U}; docker ps`),null);
  // still asks: the content is run, a file named null or NUL off Windows, a name not known, another file written too
- for(const [c,o] of [[`curl -o /tmp/x ${U}; sh /tmp/x`],[`curl -o /tmp/x ${U}; bash -c "$(cat /tmp/x)"`],[`curl -o ~/.docker/config.json ${U}; docker ps`],
+ for(const [c,o] of [[`curl -o /tmp/x ${U}; docker ps`],[`curl -o /tmp/x ${U}; sh /tmp/x`],[`curl -o /tmp/x ${U}; bash -c "$(cat /tmp/x)"`],[`curl -o ~/.docker/config.json ${U}; docker ps`],
   [`curl -o /tmp/x ${U}; git worktree list`],[`curl -o /tmp/null ${U}; sh /tmp/null`],[`curl -o null ${U}; git worktree list`],
   [`curl -o "$N" ${U}; git worktree list`],[`curl -o /dev/../tmp/x ${U}; git worktree list`],[`curl -o /dev/null -O ${U}/Makefile; make`],
   // a program that replaces the path itself (with root) rather than writing through the device
@@ -1929,69 +1925,32 @@ test('the value of gh --url is not an operand that gh clones; the commands that 
   `gh project item-add 8 --url ${I} --format json > Makefile; make`])
   assert.notEqual(d(c),null,c);
 });
-// #2640 (step 3; the decision on question 2): content from outside is followed to where it reaches. A command that may run
-// or load what it reads (not a data program) asks only when such content reaches it: it runs where the content was written
-// or in a directory above or below it, is named by a last part written, or a word, a redirection or an assignment before
-// it names a path near it or one not known. These stay asks (the decision): a directory on PATH, a dot file and .git/, the
-// target of cp or mv, an interpreter after a write to the working directory, a default name (Makefile, conftest.py,
-// .envrc), a write whose target is not known, a reach not known. Paths compare by real path (a link), without case, after
-// .. and a trailing /. What a write elsewhere does not reach passes (python3 other.py after a download to /tmp/w).
-test('content from outside asks where it reaches a command that may run it, and passes where it does not',t=>{
+// #2640 (step 3; the decision on alternative 3, PR #2641 comment 8126531009): the reach of content from outside is
+// main's: every later command that is not a data program asks. Of the shell's reserved words, those read as a command
+// (for, select, case, done, fi, esac) read no file and pass; what if, while, until, { and the loops hold is read as
+// itself. git after a clone reads a cloned file only by a path that an assignment (before it, of export, or a bare one
+// of a variable of the environment) or a value of -c names: then it asks (main passed these); else it passes as on main.
+test('after content from outside, a later command asks unless it is a data program; git after a clone asks by a named path',()=>{
  const U='https://example.com/x',W='/tmp/w-2640';
  const d=(c,env={})=>externalChangeDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env})?.decision??null;
  const dl=p=>`curl -fsSL ${U} -o ${p}`;
- // [the command, why it reaches]
  for(const [c,why,env] of [
-  [`${dl('/usr/local/bin/tool2640')} && python3 app.py`,'a bin directory (on PATH)'],[`${dl('/opt/t2640/x')} && python3 app.py`,'a directory of PATH',{PATH:'/opt/t2640:/usr/bin'}],
-  [`${dl('~/.gitconfig')} && python3 app.py`,'~ (not resolved)'],[`${dl('/home/u/.npmrc')} && node app.js`,'a dot file'],[`${dl(`${W}/.git/hooks/pre-commit`)} && make`,'.git/'],
-  [`${dl(`${W}/m.txt`)} && cp ${W}/m.txt Makefile && make`,'the target of cp'],[`${dl(`${W}/m.txt`)} && mv ${W}/m.txt ./x.sh && sh x.sh`,'the target of mv'],
-  [`${dl('json.py')} && python3 parse.py`,'an interpreter after a write to the working directory'],[`${dl('Makefile')} && make`,'a default name'],
-  [`${dl('conftest.py')} && pytest`,'a default name'],[`${dl('.envrc')} && direnv allow`,'a default name, a dot file'],
-  [`git clone ${U}/r.git ${W} && python3 app.py`,'a clone: its files are not known'],[`curl -fsSLO ${U}/x.py && python3 app.py`,'curl -O: the name is not known'],
-  [`gh pr checkout 1 && make`,'gh pr checkout: the files are not known'],[`curl -fsSL ${U}/a.tgz | tar xz -C ${W} && python3 app.py`,'an unpacked archive'],
-  [`${dl('"$D"/x.py')} && python3 app.py`,'a variable in the path'],[`${dl(`${W}/x`)} && cd "$D" && make`,'a directory not known'],
-  [`${dl(`${W}/Makefile`)} && cd ${W} && make`,'runs where it was written'],[`${dl(`${W}/sub/conftest.py`)} && cd /tmp && pytest`,'runs above it (a recursive test run)'],
-  [`${dl(`${W}/conftest.py`)} && pytest ${W}/sub/test_x.py`,'names a path below it (a lookup upward)'],[`${dl(`${W}/json.py`)} && python3 ${W}/run.py`,'names a path next to it'],
-  [`${dl(`${W}/Makefile`)} && make -C ${W}`,'names its directory'],[`${dl(`${W}/Makefile`)} && make -C ${W}/`,'a trailing /'],
-  [`${dl(`${W}/x/../Makefile`)} && make -C ${W}`,'..'],[`${dl(`${W}/Makefile`)} && make -C ${W.toUpperCase()}`,'another case'],
-  [`${dl(`${W}/m.py`)} && PYTHONPATH=${W} python3 app.py`,'an assignment before it'],[`${dl(`${W}/w.js`)} && NODE_OPTIONS="--require ${W}/w.js" node app.js`,'an assignment before it'],
-  [`export PYTHONPATH=${W}; ${dl(`${W}/m.py`)}; python3 app.py`,'an export before the write'],[`${dl(`${W}/m.py`)}; export PYTHONPATH=${W}:/x; python3 app.py`,'an export after the write'],
-  [`${dl(`${W}/x.sh`)} && BASH_ENV=${W}/x.sh bash -c 'echo hi'`,'BASH_ENV'],[`${dl(`${W}/tool`)} && chmod +x ${W}/tool && PATH=${W}:$PATH tool`,'PATH and its last part'],
-  [`${dl(`${W}/tool2640`)}; tool2640 --version`,'a last part written as the program'],[`${dl(`${W}/g.cfg`)} && GIT_CONFIG_GLOBAL=${W}/g.cfg git status`,'git reads its config there'],
-  [`${dl(`${W}/g.cfg`)} && git -c include.path=${W}/g.cfg status`,'git -c'],[`git clone ${U}/r.git ${W} && GIT_CONFIG_GLOBAL=${W}/g.cfg git status`,'git and a cloned file'],
-  [`${dl(`${W}/x.py`)} && python3 "$(echo ${W})/x.py"`,'a substitution'],[`${dl(`${W}/x.py`)} && bash -c "python3 ${W}/x.py"`,'the code of a shell names it'],
-  [`curl --output-dir ${W} -o Makefile ${U} && cd ${W} && make`,'curl --output-dir: where is not known'],[`env -C ${W} curl -o Makefile ${U}; cd ${W} && make`,'written where the writer runs (env -C)'],
-  [`${dl(`${W}/x.py`)}; python3 - <<'EOF'\nimport sys; sys.path.insert(0,'${W}'); import x\nEOF`,'a here-document names it'],
-  [`${dl(`${W}/x.py`)}; echo "import sys; sys.path.insert(0,'${W}')" | python3`,'a known text piped in names it'],
-  [`git clone ${U}/r.git ${W}; export GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'git after an export that names it'],
-  [`${dl('/tmp/a2640/m')}; cp /tmp/a2640/m /tmp/b2640/Makefile; python3 other.py`,'the target of cp is not known'],
+  [`${dl(`${W}/x.json`)} && python3 other.py`,'an interpreter, wherever the file was written'],[`${dl(`${W}/x.json`)} && make`,'a build'],
+  [`${dl(`${W}/x.json`)} && docker ps`,'a program that is not a data program'],[`${dl('/opt/homebrew/lib/python3.12/site-packages/x.pth')} && python3 app.py`,'site-packages'],
+  [`${dl(`${W}/Makefile`)}; cat d.txt | xargs -I{} make -C {}`,'xargs fills the directory'],
+  [`${dl(`${W}/g.cfg`)} && git status`,'git after a download'],[`${dl(`${W}/g.cfg`)} && git -c include.path=${W}/g.cfg status`,'git -c after a download'],
+  [`git clone ${U}/r.git ${W} && GIT_CONFIG_GLOBAL=${W}/g.cfg git status`,'git after a clone: an assignment before it names a path'],
+  [`git clone ${U}/r.git ${W} && git -c include.path=${W}/g.cfg status`,'git after a clone: a value of -c names a path'],
+  [`git clone ${U}/r.git ${W}; export GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'git after an export that names a path'],
+  [`export GIT_CONFIG_GLOBAL=${W}/g.cfg; git clone ${U}/r.git ${W}; git status`,'an export before the clone'],
+  [`git clone ${U}/r.git ${W}; HOME=${W}; git status`,'a bare assignment of a variable of the environment',{HOME:'/home/u'}],
+  [`git clone ${U}/r.git ${W}; git -c core.hooksPath="$H" commit -m x`,'a variable in a value of -c'],
   ...['{ make; }','if make; then :; fi','while make; do :; done','until make; do :; done','for i in 1; do make; done','case x in x) make;; esac','select i in a; do make; done']
    .map(x=>[`${dl('Makefile')}; ${x}`,'a command in a compound command (the reserved words are not commands; what they hold is)']),
-  // review M1: a place outside a temporary directory may be one a program loads from without being told
-  [`${dl('/opt/homebrew/lib/python3.12/site-packages/x.pth')} && python3 app.py`,'a .pth in site-packages'],
-  [`${dl('/opt/homebrew/lib/python3.12/site-packages/sitecustomize.py')} && python3 app.py`,'sitecustomize.py'],
-  [`${dl('/opt/homebrew/etc/npmrc')} && npm install`,'the global config of npm'],[`sudo ${dl('/etc/profile.d/x.sh')} && bash -lc 'echo'`,'profile.d'],
-  [`${dl('/opt/lib/json.py')} && python3 app.py`,'a directory the environment may name',{PYTHONPATH:'/opt/lib'}],
-  [`${dl(`${W}/lib/json.py`)} && python3 app.py`,'a temporary directory that the environment names',{PYTHONPATH:`${W}/lib`}],
-  [`${dl(`${W}/x.json`)} && python3 other.py`,'a directory above one the environment names',{NODE_PATH:`${W}/lib`}],
-  // review M2: where it runs, or the path it names, comes from the input of xargs or parallel
-  [`${dl(`${W}/Makefile`)}; cat d.txt | xargs -I{} make -C {}`,'xargs -I fills the directory'],
-  [`${dl(`${W}/Makefile`)}; xargs -a d.txt -I{} make -C {}`,'xargs -a fills the directory'],
-  [`${dl(`${W}/Makefile`)}; cat d.txt | parallel make -C {}`,'parallel fills the directory'],
-  [`${dl(`${W}/Makefile`)}; find . -name x -execdir make \\;`,'find -execdir runs in each directory found'],
  ])assert.equal(d(c,env),'ask',`${why}: ${c}`);
- // the session's temporary directory (TMPDIR) is a root, not a path the environment names
- assert.equal(d(`${dl(`${W}/x.json`)} && python3 other.py`,{TMPDIR:W}),null);
- // a link: the place and the command compare by their real paths
- const T=tempDir('asc-2640-');t.after(()=>fs.rmSync(T,{recursive:true,force:true}));
- fs.mkdirSync(path.join(T,'real'));fs.symlinkSync(path.join(T,'real'),path.join(T,'link'));
- assert.equal(d(`${dl(path.join(T,'link','Makefile'))} && make -C ${path.join(T,'real')}`),'ask');
- assert.equal(d(`${dl(path.join(T,'real','Makefile'))} && cd ${path.join(T,'link')} && make`),'ask');
- // not reached: written elsewhere, the command runs in the working directory and names no path near it
- for(const c of [`${dl(`${W}/x.json`)} && python3 other.py`,`${dl(`${W}/x.json`)} && make`,`${dl(`${W}/Makefile`)} && node app.js`,
-  `${dl(`${W}/a.json`)} && jq . ${W}/a.json && python3 other.py`,`gh issue view 1 --json body -q .body > ${W}/b.md; python3 x.py`,
-  `${dl(`${W}/m.py`)}; S=/var/data; python3 app.py`,`${dl(`${W}/x.json`)}; for f in a b; do echo $f; done; make`,
-  `git clone ${U}/r.git ${W} && git -C ${W} -c user.name=x log -1`,`${dl(`${path.join(T,'real','x.json')}`)} && make -C /var/data`])
+ for(const c of [`${dl(`${W}/a.json`)} && jq . ${W}/a.json`,`${dl(`${W}/x.json`)}; for f in a b; do echo $f; done`,
+  `${dl(`${W}/x.json`)}; case x in x) echo y;; esac`,`gh issue view 1 --json body -q .body > ${W}/b.md; cat ${W}/b.md`,
+  `git clone ${U}/r.git ${W} && git -C ${W} -c user.name=x log -1`,`D=${W}; git clone ${U}/r.git "$D" && git -C "$D" status`])
   assert.equal(d(c),null,c);
 });
 // awk: a | counts only after print or printf in the same statement, getline always, an @ only as @include or @load at the
