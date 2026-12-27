@@ -115,6 +115,19 @@ test('runOnce with endWithCaller: code, signal (one Node ignores or handles too)
  }
 });
 
+// The command signals its own group, the supervisor too: the result is as without endWithCaller (a SIGTERM the command
+// lives through, a SIGKILL that also ends the supervisor before it reports), and not a command that could not start.
+test('runOnce with endWithCaller: a command that signals its own group ends as without it',{...posix,timeout:60000},async t=>{
+ const dir=tempDir('asc-gate-run-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const o={binPath:false,timeoutMs:60000,tail:true};
+ for(const argv of [['sh','-c','trap "kill 0" EXIT; exit 4'],['sh','-c','kill -KILL 0']]){
+  const plain=await runOnce(dir,argv,o),supervised=await runOnce(dir,argv,{...o,endWithCaller:true});
+  assert.equal(supervised.error,undefined,JSON.stringify(supervised));
+  assert.deepEqual({code:supervised.code,signal:supervised.signal},{code:plain.code,signal:plain.signal},JSON.stringify({argv,plain,supervised}));
+  assert.notEqual(supervised.code,0,JSON.stringify(supervised));
+ }
+});
+
 // A report the supervisor cannot write (fd 3 not open here) is lost: it then ends its group at once, so the caller reads
 // no result, and never a pass.
 test('the supervisor kills its group when its report on fd 3 is lost, whatever the command returned',{...posix,timeout:60000},async()=>{
