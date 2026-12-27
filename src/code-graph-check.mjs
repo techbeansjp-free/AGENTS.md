@@ -198,11 +198,40 @@ function changedFile(before,after){
  for(const file of after.files.keys())if(!before.files.has(file))return file;
  return '一覧';
 }
-export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
+/** The repository's real root, or a failure (exit 1). */
+export function repositoryRoot(repo){
  if(!nonEmpty(repo))fail('対象の repo の path が要る');
  let root;
  try{root=fs.realpathSync(path.resolve(repo));}catch{fail(`対象の repo が無い: ${repo}`);}
  if(!fs.statSync(root).isDirectory())fail(`対象の repo が directory でない: ${repo}`);
+ return root;
+}
+/**
+ * Starts the configured extractors in their order, checks each output's shape and merges them into one graph. Throws
+ * (exit 1) on any failure: nothing is checked or answered from the rest. Used by check and by query, so both read the
+ * same graph from the same source.
+ */
+export async function extractGraph(root,config,decide){
+ const parts=[],summary=[],chained={nodes:[],edges:[],unread:[],coverage:[]};
+ for(const extractor of config.extractors){
+  const argv=[...extractor.command,root];
+  const guard=startedCommandDecision(argv,root,decide);
+  if(guard)fail(`抽出器 ${extractor.name} を起動しない: ASC の確認が${guard.decision==='deny'?'拒否':'利用者への確認'}と判定した（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。CLI の中では確認できないため止める`);
+  const run=await runExtractor(argv,root,JSON.stringify(chained),{timeoutMs:extractor.timeoutSeconds*1000});
+  if(run.failure)fail(`抽出器 ${extractor.name} が失敗した: ${run.failure}。残りの結果だけでは検査しない`);
+  let output;
+  try{output=JSON.parse(run.stdout);}catch{fail(`抽出器 ${extractor.name} の出力が JSON でない`);}
+  const errors=outputErrors(output);
+  if(errors.length)fail(`抽出器 ${extractor.name} の出力の形が違う: ${errors.slice(0,10).join('、')}${errors.length>10?` ほか ${errors.length-10} 件`:''}`);
+  try{output.nodes.forEach(confirm);}catch(error){fail(`抽出器 ${extractor.name} の出力の点が違う: ${error.message}`);}
+  parts.push(output);
+  summary.push({name:extractor.name,nodes:output.nodes.length,edges:output.edges.length,unread:output.unread.length});
+  for(const key of Object.keys(chained))appendAll(chained[key],output[key]??[]);
+ }
+ try{return {summary,graph:merge(parts)};}catch(error){fail(`抽出器の出力をまとめられない: ${error.message}`);}
+}
+export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
+ const root=repositoryRoot(repo);
  // The results never go into the repository: they would be changes for the next commit, and exceptions to read. The
  // directory that will hold them is compared with the root by device and inode, ancestor by ancestor, so another
  // spelling of the same directory (letter case on a case-insensitive file system, a link) cannot pass. It is checked
@@ -225,24 +254,7 @@ export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
  // source. The files that may hold exceptions are recorded before the first extractor starts and again after the
  // exceptions are read; a run in which any of them appeared, went away or changed is not checked.
  const before=sourceState(root,config);
- const parts=[],summary=[],chained={nodes:[],edges:[],unread:[],coverage:[]};
- for(const extractor of config.extractors){
-  const argv=[...extractor.command,root];
-  const guard=startedCommandDecision(argv,root,decide);
-  if(guard)fail(`抽出器 ${extractor.name} を起動しない: ASC の確認が${guard.decision==='deny'?'拒否':'利用者への確認'}と判定した（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。CLI の中では確認できないため止める`);
-  const run=await runExtractor(argv,root,JSON.stringify(chained),{timeoutMs:extractor.timeoutSeconds*1000});
-  if(run.failure)fail(`抽出器 ${extractor.name} が失敗した: ${run.failure}。残りの結果だけでは検査しない`);
-  let output;
-  try{output=JSON.parse(run.stdout);}catch{fail(`抽出器 ${extractor.name} の出力が JSON でない`);}
-  const errors=outputErrors(output);
-  if(errors.length)fail(`抽出器 ${extractor.name} の出力の形が違う: ${errors.slice(0,10).join('、')}${errors.length>10?` ほか ${errors.length-10} 件`:''}`);
-  try{output.nodes.forEach(confirm);}catch(error){fail(`抽出器 ${extractor.name} の出力の点が違う: ${error.message}`);}
-  parts.push(output);
-  summary.push({name:extractor.name,nodes:output.nodes.length,edges:output.edges.length,unread:output.unread.length});
-  for(const key of Object.keys(chained))appendAll(chained[key],output[key]??[]);
- }
- let graph;
- try{graph=merge(parts);}catch(error){fail(`抽出器の出力をまとめられない: ${error.message}`);}
+ const {summary,graph}=await extractGraph(root,config,decide);
  const {tracked,listed,annotated}=sourceFiles(root,config);
  const covered=anyOf([...config.extractors.flatMap(x=>x.covers),...config.ignored.map(x=>x.files)]);
  const unhandled=tracked===null?null:tracked.filter(file=>!covered(file)).sort();

@@ -195,6 +195,33 @@ const fill=(db,table,columns,rows)=>{
  for(const row of rows)insert.run(...columns.map(column=>row[column]??null));
 };
 
+/** Opens a transaction and fills the tables of the graph and its kinds. */
+function load(db,graph){
+ db.exec('BEGIN');
+ db.exec(TABLES);
+ fill(db,'node_kinds',['kind','means'],Object.entries(nodeKinds).map(([kind,means])=>({kind,means})));
+ fill(db,'edge_kinds',['kind','from','to','means'],Object.entries(edgeKinds).flatMap(([kind,{from,to,means}])=>from.flatMap(start=>to.map(end=>({kind,from:start,to:end,means})))));
+ fill(db,'nodes',['id','kind','file','line','props'],graph.nodes.map(node=>({...node,props:JSON.stringify(node.props)})));
+ fill(db,'edges',['kind','from','to','file','line','origin'],graph.edges);
+ for(const table of ['sources','duplicates'])fill(db,table,['node','file','line'],graph[table]);
+ fill(db,'set_aside',['item','id','kind','file','line','props','reason'],graph.set_aside.map(row=>({...row,props:JSON.stringify(row.props)})));
+ fill(db,'unread',['file','line','what','node'],graph.unread);
+ fill(db,'coverage',['what','total','projected'],graph.coverage);
+ fill(db,'outside',['topic','reason'],graph.outside);
+}
+/**
+ * The problems of the code graph itself (duplicate-id, unknown-kind, missing-node), which no exception excuses. A query
+ * answers nothing from a graph that has any: an edge to a node that is not there, or one of two nodes with the same id,
+ * would make the answer say less or other than the source.
+ */
+export function brokenFindings(graph){
+ const db=new DatabaseSync(':memory:');
+ try{
+  load(db,graph);
+  return distinct(Object.entries(broken).flatMap(([check,{sql}])=>db.prepare(sql).all().map(({node,detail})=>({check,node,detail}))));
+ }finally{db.close();}
+}
+
 /**
  * Runs every check on the graph in SQLite (at `file`, a new file, or in memory) and returns the findings and the tally of
  * each check. A finding is problem, known (a gap exception), excluded (an allow exception) or unsure. An exception
@@ -203,17 +230,7 @@ const fill=(db,table,columns,rows)=>{
 export function inspect(graph,allowed,file=':memory:'){
  const db=new DatabaseSync(file);
  try{
-  db.exec('BEGIN');
-  db.exec(TABLES);
-  fill(db,'node_kinds',['kind','means'],Object.entries(nodeKinds).map(([kind,means])=>({kind,means})));
-  fill(db,'edge_kinds',['kind','from','to','means'],Object.entries(edgeKinds).flatMap(([kind,{from,to,means}])=>from.flatMap(start=>to.map(end=>({kind,from:start,to:end,means})))));
-  fill(db,'nodes',['id','kind','file','line','props'],graph.nodes.map(node=>({...node,props:JSON.stringify(node.props)})));
-  fill(db,'edges',['kind','from','to','file','line','origin'],graph.edges);
-  for(const table of ['sources','duplicates'])fill(db,table,['node','file','line'],graph[table]);
-  fill(db,'set_aside',['item','id','kind','file','line','props','reason'],graph.set_aside.map(row=>({...row,props:JSON.stringify(row.props)})));
-  fill(db,'unread',['file','line','what','node'],graph.unread);
-  fill(db,'coverage',['what','total','projected'],graph.coverage);
-  fill(db,'outside',['topic','reason'],graph.outside);
+  load(db,graph);
   const places=new Map(graph.nodes.map(node=>[node.id,node]));
   const placeOf=node=>{const {file='',line=0}=places.get(node)??{};return {file,line};};
   const covers=placesOf(graph),unclear=new Set(graph.unread.map(({node})=>node));
