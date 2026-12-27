@@ -1957,7 +1957,7 @@ test('after content from outside, a later command asks unless it is a data progr
   [`git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; command export GIT_CONFIG_GLOBAL; git status`,'command export'],
   [`command set -a; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'command set -a'],
   [`set -$f; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set with a variable'],
-  // review 008 M1: any value that git gets (a path need not hold a / or a .)
+  // review 008 M1: every value that git gets (a path need not hold a / or a .)
   [`git clone ${U}/r.git w && HOME=w git status`,'HOME=w'],[`git clone ${U}/r.git w && XDG_CONFIG_HOME=w git status`,'XDG_CONFIG_HOME=w'],
   [`git clone ${U}/r.git . && GIT_CONFIG_GLOBAL=gcfg git status`,'GIT_CONFIG_GLOBAL=gcfg'],[`git clone ${U}/r.git w; HOME=w; git status`,'a bare HOME=w',{HOME:'/home/u'}],
   // review 008 M2: git pointed into the clone below its top (a bare repository committed into it) or at its programs
@@ -1967,7 +1967,7 @@ test('after content from outside, a later command asks unless it is a data progr
   // review 009 M2: -C resolved where git runs; a cd before it where the directory is not known
   [`git clone ${U}/r.git && cd r && git -C r status`,'-C below the top after a cd to it'],[`git clone ${U}/r.git w && cd w && git -C w status`,'cd and -C'],
   [`git clone ${U}/r.git w && cd w && pushd evil && git status`,'pushd'],
-  // review 009 P1: any other command may bind a variable that git gets (for, export +=, printf -v, read)
+  // review 009 P1: every other command may bind a variable that git gets (for, export +=, printf -v, read)
   [`git clone ${U}/r.git w; for HOME in w; do git status; done`,'for'],[`export XDG_CONFIG_HOME+=w; git clone ${U}/r.git w; git status`,'export +='],
   [`export GIT_CONFIG_GLOBAL; git clone ${U}/r.git w; printf -v GIT_CONFIG_GLOBAL w/g.cfg; git status`,'printf -v'],
   [`git clone ${U}/r.git w; read HOME < x; git status`,'read'],[`git clone ${U}/r.git w; X+=w; git status`,'a bare +='],

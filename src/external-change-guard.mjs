@@ -2788,7 +2788,7 @@ function writtenUse(cmd,v,bound,text,words,run){
  if(!cw.length)return null;
  const n=base(cw[0]),fn=bound.fns?.has(cw[0]);
  // #2640: after a clone, git passes only in a Bash command of clones, cd and git besides bare assignments of variables
- // that are not in the environment (cloneDirty, review 009 P1: any other command may bind a variable that git gets:
+ // that are not in the environment (cloneDirty, review 009 P1: every other command may bind a variable that git gets:
  // export, for, read, printf -v, set -a), with no assignment before it and not pointed into the clone (gitInClone)
  if(n==='git'&&!fn&&(bound.gitRead||bound.outside&&(bound.cloneDirty===true||words.slice(0,words.indexOf(cw[0])).some(w=>/^[A-Za-z_]\w*=./.test(w))||gitInClone(bound,v,'runAt' in v?v.runAt:run))))return WRITTEN_USE;
  if(bound.outside&&!afterWriteData(cw,bound))return WRITTEN_USE;
@@ -3943,7 +3943,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(depth===0)noteWords(cmd,rec,bound);
   // H2: a file written from outside before this command, named by its words
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command,words,run);if(u)unsure(bound,u);}
-  // #2640 (review 009 P1): what a Bash command holds besides clones, cd and git (cloneDirty): any other command, a
+  // #2640 (review 009 P1): what a Bash command holds besides clones, cd and git (cloneDirty): every other command, a
   // reading that the input fills (find -exec, xargs), or a bare assignment of a variable of the environment or one that
   // adds to a value (HOME=w, X+=v). cdTop: the last cd went to the top of a clone as written.
   for(const v of [...views,...items]){
