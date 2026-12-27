@@ -417,7 +417,8 @@ export const REQ_ID=/^REQ-[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z][A-Za-z0-9]*)*-\d{3,}$
 const requirementTags=tags=>tags.filter(t=>/^REQ-/.test(t));
 /** The scenarios of one .feature file: {name, id, line, steps:[{keyword, text, line}], requirements}. Background steps
  * come first. requirements are the @REQ-… tags of the scenario, with those of its Feature and Rule (Gherkin gives a
- * scenario the tags of both) and of its Examples. */
+ * scenario the tags of both) and of its Examples. An Examples tag is only its own rows': untaggedExamples counts the
+ * Examples blocks of an outline with no requirement of their own or of the scenario. */
 export function parseFeature(text){
  const scenarios=[],background=[];
  let current=null,inBackground=false,tags=[],last='Given',docString=false,featureTags=[],ruleTags=[];
@@ -431,12 +432,16 @@ export function parseFeature(text){
    const [first]=m[2].split(/\s+/);
    const id=SCN_ID.test(first??'')?first:tags.find(t=>/^SCN-/.test(t))??null;
    const requirements=[...new Set(requirementTags([...featureTags,...ruleTags,...tags]))];
-   current={name:m[2],id,line:number,steps:[...background],requirements};scenarios.push(current);inBackground=false;tags=[];return;
+   current={name:m[2],id,line:number,steps:[...background],requirements,inherited:requirements.length>0,untaggedExamples:0};scenarios.push(current);inBackground=false;tags=[];return;
   }
   if(/^Background:/.test(line)){inBackground=true;current=null;tags=[];return;}
   if(/^Feature:/.test(line))featureTags=tags;
   if(/^Rule:/.test(line))ruleTags=tags;
-  if(/^(Examples|Scenarios):/.test(line)&&current)for(const t of requirementTags(tags))if(!current.requirements.includes(t))current.requirements.push(t);
+  if(/^(Examples|Scenarios):/.test(line)&&current){
+   const own=requirementTags(tags);
+   if(!own.length&&!current.inherited)current.untaggedExamples++;
+   for(const t of own)if(!current.requirements.includes(t))current.requirements.push(t);
+  }
   if(/^(Feature|Rule|Examples|Scenarios):/.test(line)){tags=[];if(!/^Examples|^Scenarios/.test(line))current=null;return;}
   m=/^(Given|When|Then|And|But|\*)\s+(.*)$/.exec(line);
   if(m){
@@ -462,7 +467,7 @@ function bddPart(root,files,graph){
    if(!scenario.id)findings.push({check:'scenario-without-id',node:id,detail:`シナリオに一意な SCN ID が無い（${file}:${scenario.line}）。行番号は編集でずれるので、ID で追う`,file,line:scenario.line});
    if(seen.has(id)){findings.push({check:'duplicate-scenario-id',node:id,detail:`同じ ID のシナリオが ${seen.get(id)} にもある`,file,line:scenario.line});continue;}
    seen.set(id,`${file}:${scenario.line}`);
-   nodes.push({id,kind:'scenario',file,line:scenario.line,props:{name:scenario.name,scn_id:scenario.id??'',requirements:scenario.requirements}});
+   nodes.push({id,kind:'scenario',file,line:scenario.line,props:{name:scenario.name,scn_id:scenario.id??'',requirements:scenario.requirements,...scenario.untaggedExamples?{untagged_examples:scenario.untaggedExamples}:{}}});
    scenario.steps.forEach((step,at)=>{
     const stepId=`step:${key}#${at+1}`;
     nodes.push({id:stepId,kind:'step',file,line:step.line,props:{keyword:step.keyword,text:step.text}});
@@ -480,7 +485,22 @@ function bddPart(root,files,graph){
 // ---- Requirements: the rows of the requirement list (the source of truth) against the @REQ-… tags of the scenarios and
 // the REQ IDs in the names of tests. Only when the config names the list (requirements.file); without it, nothing.
 export const REQUIREMENT_STATES=['合意','保留','廃止'];
-const cellsOf=line=>line.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());
+/** The cells of a Markdown table row. A | inside a code span or escaped (\\|) is text, not a column break. A backtick
+ * that no other closes is text (as Markdown reads it), so the row is split again without code spans. */
+export function cellsOf(line,spans=true){
+ const cells=[];let cell='',code=0;
+ const text=line.trim().replace(/^\|/,'');
+ for(let at=0;at<text.length;at++){
+  const c=text[at];
+  if(c==='\\'&&text[at+1]==='|'){cell+='|';at++;continue;}
+  if(c==='`'&&spans){let run=1;while(text[at+run]==='`')run++;code=code===0?run:code===run?0:code;cell+=text.slice(at,at+run);at+=run-1;continue;}
+  if(c==='|'&&!code){cells.push(cell.trim());cell='';continue;}
+  cell+=c;
+ }
+ if(code)return cellsOf(line,false);
+ if(cell.trim())cells.push(cell.trim());
+ return cells;
+}
 /** The rows of a requirement list: every Markdown table whose header has 要件ID and 状態. [{id, state, line}]. */
 export function readRequirements(text){
  const rows=[];let columns=null;
@@ -494,8 +514,10 @@ export function readRequirements(text){
  });
  return rows;
 }
-/** The REQ IDs a test names: the words of its name (the part of its node ID after #) that are requirement IDs. */
-const namedRequirements=node=>node.kind==='test'&&node.props.level==='case'?node.id.slice(node.id.indexOf('#')+1).split(/[\s,()[\]:;/、。]+/).filter(w=>REQ_ID.test(w)):[];
+/** The REQ IDs a test names: every REQ-… token of its name (the part of its node ID after #), whatever text is around
+ * it. A token that is not a well-formed ID is kept too, so it is reported as a dangling reference, as a tag is. */
+const NAMED_REQ=/(?<![A-Za-z0-9-])REQ-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/g;
+const namedRequirements=node=>node.kind==='test'&&node.props.level==='case'?[...new Set(node.id.slice(node.id.indexOf('#')+1).match(NAMED_REQ)??[])]:[];
 export function requirementFindings(root,files,file,graph){
  if(!file)return [];
  if(!files.includes(file))fail(`${CONFIG_FILE} の requirements.file（${file}）が Git の管理する file に無い。正本を消したなら、設定からも消す`);
@@ -521,6 +543,7 @@ export function requirementFindings(root,files,file,graph){
    const place={file:n.file,line:n.line};
    for(const id of n.props.requirements??[])refer(n.id,id,'シナリオ',place);
    if(!(n.props.requirements??[]).length)findings.push({check:'scenario-without-requirement',node:n.id,detail:`どの要件（@REQ-… の tag）にも結び付かないシナリオ（${n.file}:${n.line}）`,...place});
+   else if(n.props.untagged_examples)findings.push({check:'scenario-without-requirement',node:n.id,detail:`Examples の ${n.props.untagged_examples} 個が、どの要件にも結び付かない（${n.file}:${n.line}）。Examples の tag はその行だけに付く`,...place});
   }
   for(const id of namedRequirements(n))refer(n.id,id,'試験',{file:n.file,line:n.line});
  }

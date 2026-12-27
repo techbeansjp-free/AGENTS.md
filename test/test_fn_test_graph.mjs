@@ -21,7 +21,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {adjacency,affectedTests,build,reach,readRequirements,changeBase,changedFiles,missedFunctionFindings,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
+import {adjacency,affectedTests,build,cellsOf,reach,readRequirements,changeBase,changedFiles,missedFunctionFindings,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
 import {CODE as FILE_CODE,PARSED as FILE_PARSED,RUNNABLE as FILE_RUNNABLE,TEST_SIDE as FILE_TEST_SIDE} from '../scripts/file-graph-check.mjs';
 import {compareGraph,everyRunCheck,everyRunReport,measure,readLcov,updateRecord} from '../scripts/fn-test-graph-measure.mjs';
 import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
@@ -207,6 +207,25 @@ test('requirements: the list against the scenario tags and test names; counterex
  // A Feature tag is every scenario's tag (as cucumber gives it); an Examples tag is its scenario's.
  assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':'@REQ-MATH-001\n'+FILES['features/math.feature']})),[]);
  assert.deepEqual(parseFeature('@REQ-A-001\nFeature: x\n  Rule: r\n  @REQ-B-001\n  Scenario: SCN-1 a\n    Given a\n  Rule: s\n  Scenario Outline: SCN-2 b\n    Given <v>\n    @REQ-C-001\n    Examples:\n      | v |\n').map(s=>[s.id,s.requirements]),[['SCN-1',['REQ-A-001','REQ-B-001']],['SCN-2',['REQ-A-001','REQ-C-001']]]);
+ // A REQ token in a test name counts whatever text is around it; a malformed one is dangling, as a malformed tag is.
+ const around=FILES['test/test_math.mjs'].replace("test('more',","test('REQ-MATH-001の判定',").replace("test('getter',","test('「REQ-MATH-009」と see REQ-1.',");
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':FILES['features/math.feature'],'test/test_math.mjs':around})),[
+  'problem dangling-requirement-ref test:test/test_math.mjs#「REQ-MATH-009」と see REQ-1. REQ-1',
+  'problem dangling-requirement-ref test:test/test_math.mjs#「REQ-MATH-009」と see REQ-1. REQ-MATH-009',
+  'problem scenario-without-requirement scenario:SCN-001',
+  'problem scenario-without-requirement scenario:features/math.feature#no id here',
+ ]);
+ // A | in a code span or escaped is text, so the state column stays in place; an unclosed backtick is text.
+ assert.deepEqual(cellsOf('| REQ-A-001 | `a|b` と a\\|b | 合意 |'),['REQ-A-001','`a|b` と a|b','合意']);
+ assert.deepEqual(cellsOf('| REQ-A-001 | `a | 合意 |'),['REQ-A-001','`a','合意']);
+ assert.deepEqual(requirementFindings(requirementRepo(t,{[REQ_LIST]:reqTable(...REQ_ROWS).replace('| REQ-MATH-001 | 機能 | 要件の文 |','| REQ-MATH-001 | 機能 | `x|y` を返す |')})),['problem scenario-without-requirement scenario:features/math.feature#no id here']);
+ // An Examples tag is only its own rows': an outline with an untagged Examples block is still a gap.
+ const outline='Feature: o\n  Scenario Outline: SCN-OUT-001 o\n    Given the numbers <a> and 2\n    @REQ-MATH-001\n    Examples:\n      | a |\n      | 1 |\n    Examples:\n      | a |\n      | 3 |\n';
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/outline.feature':outline})),[
+  'problem scenario-without-requirement scenario:SCN-OUT-001',
+  'problem scenario-without-requirement scenario:features/math.feature#no id here',
+ ]);
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/outline.feature':outline.replace('    Examples:\n      | a |\n      | 3 |\n','    @REQ-MATH-001\n    Examples:\n      | a |\n      | 3 |\n')})),['problem scenario-without-requirement scenario:features/math.feature#no id here']);
  // Counterexample: a known gap that no longer happens fails as stale-known.
  const knownGap=JSON.stringify({schema:'fn-test-graph/v1',requirements:{file:REQ_LIST},known:[{check:'scenario-without-requirement',node:'scenario:features/math.feature#no id here',reason:'要件を書くのは #1'}]});
  assert.deepEqual(requirementFindings(requirementRepo(t,{'.agent-skill-chain/fn-test-graph.json':knownGap})),['known scenario-without-requirement scenario:features/math.feature#no id here']);
