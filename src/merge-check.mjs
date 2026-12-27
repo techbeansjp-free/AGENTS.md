@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
-import {testEvidence as defaultTestEvidence} from './review-run.mjs';
+import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -445,6 +445,8 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // name; with neither, the branch's record cannot be read, so the evidence fails before it (fail closed).
  if(!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
  let open,openContext;const notes=[];
+ // #2611: each new first review asked with a restart request of review-run's record says where that request came from.
+ for(const entry of entries){const origin=entry.status?.review?.kind==='initial'?restartRequestOrigin(entry.status.promptFile):null;if(origin&&!notes.includes(restartOriginNote(origin)))notes.push(restartOriginNote(origin));}
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  try{
   const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,prBaseTip:baseTip,repo:headRepo,mergedPrBranch:mergedPrBranchOf(gh,repo,headRepo,mergedPrBranches),snapshots,deferBoundary:true}];

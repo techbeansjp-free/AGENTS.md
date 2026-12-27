@@ -972,7 +972,7 @@ function reviewChain(specs,{runs=false}={}){
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
   const covered=[...new Set(specs.filter((part,offset)=>(part.round??offset)===(spec.round??index)&&(part.head??HEAD)===(spec.head??HEAD)).flatMap(part=>part.covered??['a','b']))].sort();
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),...('promptFile' in spec?{promptFile:spec.promptFile}:{}),
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??sha256(covered.join('\0')),coveredPathList:spec.covered??['a','b'],...(spec.split?{split:spec.split}:{})},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:path.dirname(e.file),statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
@@ -3595,6 +3595,27 @@ test('#2504: a branch mapping changed after the record was judged fails at the f
   const changed=check();assert.equal(change,null,'the change was not made');
   assert.equal(changed.passed,false);assert.equal(status(changed,name),'fail');assert.match(detail(changed,name),/PR branch mapping:.*changed during validation/);
  }
+});
+
+// #2611: merge-check shows where the request of a new first review asked with a restart request of the record came from.
+test('#2611: the request of a new first review is shown as review-run\'s, changed after, or without review-run\'s record',t=>{
+ const root=tempDir('asc-restart-origin-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const repo=path.join(root,'repo');fs.mkdirSync(repo);
+ const git=(...args)=>{const p=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','test');git('config','user.email','test@example.invalid');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ git('commit','--allow-empty','-qm','base');const baseSha=git('rev-parse','HEAD');
+ git('commit','--allow-empty','-qm','head');const head=git('rev-parse','HEAD'),common=path.join(repo,'.git');
+ const w=evidenceWorld();w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',files:[],merge_base_commit:{sha:baseSha}};
+ const state=path.join(common,'asc-review');fs.mkdirSync(state,{recursive:true});
+ const prompt=path.join(state,'restart-002.md'),text='元要求\n';fs.writeFileSync(prompt,text);
+ fs.writeFileSync(path.join(state,'restart-002.json'),JSON.stringify({schema:'asc-review-restart-request/v1',at:null,source:'/x/request.md',requestSha256:sha256(Buffer.from(text))}));
+ const check=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:prompt}])},{runner:runner(w),sleep:()=>{}});
+ let r=check();assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
+ assert.match(detail(r,'reviewEvidence'),/新しい初回の依頼（.*restart-002\.md）の出所: review-runが書いたもの（変えていない）/);
+ fs.appendFileSync(prompt,'手で足した行\n');
+ r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた後に変えたもの/);
+ fs.rmSync(path.join(state,'restart-002.json'));
+ r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた記録が無い（手で作ったか、古い版のreview-runが書いた）/);
 });
 
 // CodeRabbit on #2507: one judgement shares the reads of a branch mapping only within one worktree. With

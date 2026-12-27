@@ -168,6 +168,10 @@ const atLimit=run=>Boolean(run?.status?.review)&&reviewTransitions({kind:run.sta
 const limitReport=restart=>`${MAX_RECHECKS}回の再確認を終えてもHigh・Mediumが残っている。残った指摘を判断者へ報告する（再確認はもう起動できず、未解決の指摘がある間は--restartも受け付けない）。判断者が認めた場合だけ、host-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる）。${restart}`;
 const restartAdvice=(run,restart)=>!run||openOf(run)===0?`新しい初回のレビューからやり直すなら${RESTART_FLAG}を付ける（それまでの記録はmerge-checkに使わない）。`
  :atLimit(run)?limitReport(restart):'未解決のHigh・Mediumがある間は--restartを受け付けない。先に指摘を直して再確認する。';
+// #2611: after a design escalation, the way to the new first review the decision owner allows once the design is chosen
+// is the same command (and request file) as after the re-check limit (approvedRestart): never a request written by hand.
+// It launches nothing: review-run still refuses --restart and re-checks there (the owner's consent is not read here).
+export const escalationRestart=restart=>`ASC review-run: 判断者が設計の選択肢から1つを決め、その設計で直した後に限り、変更の全体を新しい初回からレビューする（未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる）。この状態では--pre-commitはtestを実行せず止まるので、直した変更のtestは直接実行してからcommitし、次の命令でレビューする。新しい初回の後は、review-run（--pre-commitを含む）で続けられる。${restart}`;
 const RESTART_PROMPT='<元要求と対象を書いた依頼file（worktreeの外。後の再確認も読むので消さない）>';
 /**
  * #2442: the host-session command of a new first review the decision owner allowed, written to the next run of this
@@ -227,6 +231,25 @@ export function restartRequestText(text){
  const sections=[...text.slice(at).matchAll(new RegExp(`\\n((?:${heads})[^\\n]*)\\n([\\s\\S]*?)${end}`,'g'))].map(m=>`${m[1]}\n${m[2].trimEnd()}\n`);
  return `${original}\n${sections.length?`\n${sections.join('\n')}`:''}`;
 }
+export const RESTART_REQUEST_SCHEMA='asc-review-restart-request/v1';
+const RESTART_REQUEST=/^restart-(\d{3,})\.md$/;
+/**
+ * #2611: where the request of a new first review came from, for merge-check to show: null when the review was not asked
+ * with a restart request of review-run's record (restart-<NNN>.md); else {file, origin}: 'review-run' (the file is the one
+ * review-run wrote, unchanged: its restart-<NNN>.json names its digest), 'changed' (review-run wrote it and it was
+ * changed after), 'unknown' (no such record beside it: written by hand, or by an older review-run), 'missing' (gone).
+ * It shows what the record says; a record written by hand to look like review-run's is not told apart.
+ */
+export function restartRequestOrigin(promptFile){
+ if(typeof promptFile!=='string'||!RESTART_REQUEST.test(path.basename(promptFile))||path.basename(path.dirname(promptFile))!==STATE_DIR)return null;
+ let bytes;try{bytes=fs.readFileSync(promptFile);}catch{return {file:promptFile,origin:'missing'};}
+ const record=readJson(promptFile.replace(/\.md$/,'.json'));
+ if(record?.schema!==RESTART_REQUEST_SCHEMA||typeof record.requestSha256!=='string')return {file:promptFile,origin:'unknown'};
+ return {file:promptFile,origin:record.requestSha256===sha256Of(bytes)?'review-run':'changed'};
+}
+const RESTART_ORIGIN_TEXT={'review-run':'review-runが書いたもの（変えていない）',changed:'review-runが書いた後に変えたもの',unknown:'review-runが書いた記録が無い（手で作ったか、古い版のreview-runが書いた）',missing:'依頼のfileが無い'};
+/** #2611: the line merge-check adds for each new first review of the chain asked with a restart request. */
+export const restartOriginNote=({file,origin})=>`新しい初回の依頼（${file}）の出所: ${RESTART_ORIGIN_TEXT[origin]}`;
 /** The state of the chain: {last} (the run a re-check continues), {last:null} (none: a first review), or {last:null, broken}
  * (the newest record cannot be trusted: nothing is concluded from it). A --restart run that did not complete ends the
  * older chain (independent review L1). */
@@ -1333,6 +1356,7 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
   // #2471: with a question of the chain still without a disposition, the one command is given for each choice, with its ids.
   const fix=choice.length&&!capped&&design?.kind!=='escalate'?`質問 ${asked} の到達を1回確かめ、上の2行の命令のどちらかを実行する（ASCは選ばない）`:cmd('fix');
   if(choice.length&&!capped&&design?.kind!=='escalate')out.push(`ASC review-run: 質問 ${asked} が届いた（対象内。Mediumとして是正に含める）なら: ${withFlag('--in-scope-question')('fix')}`,`ASC review-run: 質問 ${asked} が届かない（未確認）なら: ${withFlag('--unreached-question')('fix')}`);
+  if(design?.kind==='escalate'&&restartGuide)out.push(escalationRestart(restartGuide()));
   out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${design?.kind==='escalate'?'設計の見直しの選択肢を判断者へ報告する':capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':fix}`);
  }
  // The earlier records stay open while the chain holds such a finding (host-session), so --restart is refused: the new
@@ -1409,8 +1433,10 @@ export async function runReviewRun(args,deps={}){
   try{
    const name=runName(history),out=path.join(stateDir,`restart-${name}.md`),at=readJson(path.join(owed.dir,SEEN_FILE))?.at;
    fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
-   fs.writeFileSync(out,restartRequestText(fs.readFileSync(file,'utf8')),{mode:0o600});
-   fs.writeFileSync(path.join(stateDir,`restart-${name}.json`),JSON.stringify({at:Number.isFinite(at)?at:null})+'\n',{mode:0o600});
+   const text=restartRequestText(fs.readFileSync(file,'utf8'));
+   fs.writeFileSync(out,text,{mode:0o600});
+   // #2611: what review-run wrote (merge-check shows whether the new first review was asked with it unchanged).
+   fs.writeFileSync(path.join(stateDir,`restart-${name}.json`),JSON.stringify({schema:RESTART_REQUEST_SCHEMA,at:Number.isFinite(at)?at:null,source:file,requestSha256:sha256Of(Buffer.from(text,'utf8'))})+'\n',{mode:0o600});
    return out;
   }catch{return null;}
  };
@@ -1462,7 +1488,7 @@ export async function runReviewRun(args,deps={}){
  if(owed){
   const v=owed.status.review.verdict;
   if(v.high+v.medium>0){
-   if(runDesignEscalation(owed)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
+   if(runDesignEscalation(owed)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT,escalationRestart(restart(owed)));return done(2);}
    stdout.push(chain.broken
     ?`ASC review-run: --restartを受け付けない。使える最後のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、その後の記録（${chain.broken.outputDir}）は使えない（${oneLine(chain.broken.problem,200)}）。新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。使えない記録を元に戻して、--restartなしで再確認する（戻せなければ、未解決の指摘と使えない記録を判断者へ報告する）: ${cmd('next')}`
     :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${atLimit(owed)?limitReport(restart()):`指摘を直し、--restartなしで再確認する: ${cmd('fix')}`}`,
@@ -1497,7 +1523,7 @@ export async function runReviewRun(args,deps={}){
  const firstHead=firstRun?.status.targetHead,firstStart=firstRun?.status.diff?.mergeBase;
  if(recheck&&originMerged&&lastBase===recordedBase&&firstHead&&firstStart&&git(worktree,['merge-base',originBase,firstHead])!==firstStart)
   stdout.push(`ASC review-run: この鎖の初回は作った時のbase（${recordedBase}）から始まっている。そのbaseは${originBase}へmerge済みで、PRのbaseが${originBase}なら、merge-checkはこの鎖を受け付けない（PRのmerge baseから始まる初回だけを受け付ける）。High・Mediumを解決した後に${o.base!==undefined?`--baseを外して（または--base ${originBase}にして）`:''}--restartを付けて実行すると、${originBase}からの新しい初回になる。PRのbaseが${recordedBase}のままなら、この鎖を続ける。`);
- if(recheck&&(o.preCommit||retryHead!==last.status.targetHead)&&runDesignEscalation(last)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT);return done(2);}
+ if(recheck&&(o.preCommit||retryHead!==last.status.targetHead)&&runDesignEscalation(last)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT,escalationRestart(restart(last)));return done(2);}
  if(o.inScopeQuestions?.length&&!recheck){stdout.push('ASC review-run: --in-scope-question を確認する前回のレビューが無い。');return done(2);}
  if(o.unreachedQuestions?.length&&!recheck){stdout.push('ASC review-run: --unreached-question を確かめる前回のレビューが無い。');return done(2);}
  // #2471: a re-check that spends a round names a disposition for each question of its chain; host-session stops one
