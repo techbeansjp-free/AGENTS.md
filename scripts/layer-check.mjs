@@ -207,7 +207,9 @@ export function uses(file,text){
   const {parent,key}=up.get(node)??{};
   if(kind==='getBuiltinModule'&&parent?.type==='CallExpression'&&key==='callee'){
    const name=literalOf(parent.arguments[0]);
-   if(name!==null)builtins.push({module:name,line});else unread(line,'getBuiltinModule の引数',parent.arguments[0]?.type??'（引数が無い）');
+   if(name===null)unread(line,'getBuiltinModule の引数',parent.arguments[0]?.type??'（引数が無い）');
+   else if(builtinName(name)==='process')unread(line,'node:process を値として読み込む','getBuiltinModule');
+   else builtins.push({module:name,line});
    return;
   }
   if(MEMBER.has(parent?.type)&&key==='object'){
@@ -240,9 +242,13 @@ export function uses(file,text){
   const line=node.loc?.start.line??0;
   if((node.type==='ImportDeclaration'||node.type==='ExportAllDeclaration'||node.type==='ExportNamedDeclaration')&&node.source){
    const s=node.source.value;if(!s.startsWith('.')&&!s.startsWith('/'))builtins.push({module:s,line});
+   // Passing node:process on (export … from) gives process to code the check does not read.
+   if(node.type!=='ImportDeclaration'&&builtinName(s)==='process')unread(line,'node:process を export する',node.type);
   }else if(node.type==='ImportExpression'||node.type==='CallExpression'&&(node.callee.type==='Import'||node.callee.type==='Identifier'&&node.callee.name==='require')){
    const s=literalOf(node.type==='ImportExpression'?node.source:node.arguments[0]);
    if(s!==null&&!s.startsWith('.')&&!s.startsWith('/'))builtins.push({module:s,line});
+   // The module object of node:process as a value: what is read from it is not followed.
+   if(s!==null&&builtinName(s)==='process')unread(line,'node:process を値として読み込む',node.type);
   }
   // The ambient roots: process, the global objects and fetch. Every reference to one is followed by use() below, so
   // a form the check does not know is unread by default, never nothing.
@@ -254,12 +260,14 @@ export function uses(file,text){
   // A require made by createRequire loads any module: unread.
   if(node.type==='CallExpression'&&(node.callee.type==='Identifier'&&node.callee.name==='createRequire'||MEMBER.has(node.callee.type)&&propertyName(node.callee)==='createRequire'))
    unreadProcess.push({line,how:'createRequire で作る require',argument:'CallExpression'});
-  // import {env} from 'node:process' reads the environment; any other name for process it gives (import proc from
-  // 'node:process') is followed only when it is named process, so it is unread.
+  // import … from 'node:process': a named import is a property of process taken out (env counts, any other is
+  // unread, as member() does for destructuring); process itself under the name process is followed as a reference;
+  // under any other name (import p, import * as p, import {default as p}) it is unread.
   if(node.type==='ImportDeclaration'&&builtinName(node.source.value)==='process'){
    for(const sp of node.specifiers){
-    if(sp.type==='ImportSpecifier'&&(sp.imported.name??sp.imported.value)==='env')env.push({line});
-    else if(sp.type!=='ImportSpecifier'&&sp.local.name!=='process')unreadProcess.push({line,how:'node:process を別名で読み込む',argument:sp.type});
+    const name=sp.type==='ImportSpecifier'?sp.imported.name??sp.imported.value:'default';
+    if(name!=='default')member(null,'process',name,line,true);
+    else if(sp.local.name!=='process')unread(line,'node:process を別名で読み込む',sp.type);
    }
   }
   // An fs write function or the fs module taken as a value (const w=fs.writeFileSync, helper(fs)) writes where the

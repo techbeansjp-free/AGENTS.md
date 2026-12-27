@@ -156,6 +156,10 @@ test('a form of a root the check does not follow (an alias, a computed name, an 
   "export const e=()=>{const {getBuiltinModule:m}=process;return m('node:fs');};",
   "export const f=()=>process.getBuiltinModule.call(null,'node:fs');",
   'export const g=()=>process.exit(1);',
+  "import {getBuiltinModule} from 'node:process';",
+  "import {default as p} from 'node:process';",
+  "export const h=()=>import('node:process').then(m=>m.env.HOME);",
+  "export {env as environment} from 'node:process';",
  ].join('\n')+'\n';
  const result=run({'src/rule-review.mjs':forms});
  assert.deepEqual(brief(result.violations),['src/rule-review.mjs:3 fetch']);
@@ -166,6 +170,10 @@ test('a form of a root the check does not follow (an alias, a computed name, an 
   '5 process.getBuiltinModule',
   '6 process.getBuiltinModule.call',
   '7 process.exit',
+  '8 process.getBuiltinModule',
+  '9 node:process を別名で読み込む',
+  '10 node:process を値として読み込む',
+  '11 node:process を export する',
  ]);
  // An fs write function or the fs module taken as a value writes where the check cannot see.
  const writes=run({'src/io-review.mjs':"import fs from 'node:fs';\nconst w=fs.writeFileSync;\nexport const save=f=>w(f,'');\nexport const pass=helper=>helper(fs);\n"});
