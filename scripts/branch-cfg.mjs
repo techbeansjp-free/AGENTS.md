@@ -204,9 +204,21 @@ export function fileBranches(rec,facts,babel){
  const reachable=ids=>ids.some(id=>segs.get(id)?.reachable);
  const prevOf=new Map();
  for(const [id,{next}] of segs)for(const n of next){if(!prevOf.has(n))prevOf.set(n,[]);prevOf.get(n).push(id);}
- // A case also runs when the case before it falls through: an edge into it from a reachable segment where its switch
- // does not decide.
- const fallsInto=(b,a)=>{const region=new Set(b.region??b.decision);return a.segments.some(s=>(prevOf.get(s)??[]).some(p=>segs.get(p)?.reachable&&!region.has(p)));};
+ // A case the value does not select still runs when the flow falls through to it from the case it selects (directly or
+ // through other cases), not going back to where the switch decides.
+ const fallsInto=(b,a)=>{
+  const chosen=b.arms.find(x=>x.label===b.decided?.label);
+  if(!chosen||chosen===a)return false;
+  const region=new Set(b.region??b.decision),goal=new Set(a.segments),seen=new Set(),queue=[...chosen.segments];
+  while(queue.length){
+   const x=queue.shift();
+   if(seen.has(x)||!segs.get(x)?.reachable)continue;
+   seen.add(x);
+   if(goal.has(x))return true;
+   for(const n of segs.get(x).next)if(!region.has(n))queue.push(n);
+  }
+  return false;
+ };
 
  // Branch IDs: by unit, kind and condition hash, in source order.
  const counts=new Map();
@@ -215,7 +227,7 @@ export function fileBranches(rec,facts,babel){
   const key=`${unit}\0${b.kind}\0${b.hash}`,n=(counts.get(key)??0)+1;counts.set(key,n);
   const id=idOfBranch(name,file,b.kind,b.hash,n);
   if(b.decided&&!b.arms.some(a=>a.label===b.decided.label))fail(`${file}: ${id} の値で決まる枝 ${b.decided.label} が無い`);
-  return {...b,unit,id,arms:b.arms.map(a=>({...a,id:`arm:${id.slice('branch:'.length)}/${a.label}`,reachable:reachable(a.segments),...(b.decided?{taken:a.label===b.decided.label}:{}),...(b.kind==='switch'&&fallsInto(b,a)?{fallthrough:true}:{})}))};
+  return {...b,unit,id,arms:b.arms.map(a=>({...a,id:`arm:${id.slice('branch:'.length)}/${a.label}`,reachable:reachable(a.segments),...(b.decided?{taken:a.label===b.decided.label}:{}),...(b.kind==='switch'&&b.decided&&fallsInto(b,a)?{fallthrough:true}:{})}))};
  });
  // ---- The definitions the conditions read (only those), by function, name and order: no line number.
  const defIds=(facts.defs??[]).map(d=>{

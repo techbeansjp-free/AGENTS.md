@@ -650,6 +650,13 @@ test('CodeRabbit fixes: default as, a binding read while it is read, fs[\'promis
  assert.match(text,/### 読めない使い方（0 件/);
 });
 
+test('a case the value does not select runs only by falling through from the case it selects',t=>{
+ const falls=text=>build(repo(t,{'src/x.mjs':text})).perFile.get('src/x.mjs').branches.find(b=>b.kind==='switch').arms.filter(a=>a.taken===false&&a.label.startsWith('case')).map(a=>`${a.label.split(':')[0]}${a.condition??''} ${!!a.fallthrough}`);
+ assert.deepEqual(falls('export function k(){ let x=0; switch(1){ case 1: x++; case 2: x++; case 3: x++; } return x; }\n'),['case2 true','case3 true']);
+ // case 3 is fallen into only from case 2, which the value does not select.
+ assert.deepEqual(falls('export function k(){ let x=0; switch(1){ case 1: break; case 2: x++; case 3: x++; } return x; }\n'),['case2 false','case3 false']);
+});
+
 test('a measurement that could not be read is unmeasured, never "no test ran it"',t=>{
  const result=build(repo(t,{'src/x.mjs':"import fs from 'node:fs';\nexport function c(p,ok){ if(ok) fs.rmSync(p); }\n"}));
  const states=m=>guardReport(result,m).passing.map(p=>p.state);
