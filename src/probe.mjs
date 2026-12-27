@@ -219,11 +219,13 @@ const timerBound=(fire,ms)=>{const timer=later(fire,ms);return ()=>clearTimeout(
 /** The supervisor of an endWithCaller run: reads {argv, env} as one line on stdin, runs argv in its own group with its
  * stdout and stderr, and reports on fd 3, as one JSON object, how argv ended ({code, signal}) or that it could not start
  * ({error}). It does not re-raise the signal: one that Node ignores (SIGPIPE) or handles (SIGUSR1) would not end it. It
- * prints nothing itself. Its stdin closing (the caller gone, or done) kills its group: itself and the members, never
+ * prints nothing itself (exported for its test). Its stdin closing (the caller gone, or done) kills its group: itself and the members, never
  * another group, as it is a member. */
-const SUPERVISOR=`'use strict';const {spawn}=require('node:child_process'),fs=require('node:fs');
+export const SUPERVISOR=`'use strict';const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('node:os');
 const end=()=>{try{process.kill(0,'SIGKILL');}catch{}};
-const report=r=>{try{fs.writeSync(3,JSON.stringify(r));}catch{}process.exit(0);};
+// Its own exit carries the end too (the code, 128+n for a signal, 1 for a start that failed), so a report lost on fd 3
+// never turns a failed run into a passed one.
+const report=r=>{try{fs.writeSync(3,JSON.stringify(r));}catch{}process.exit(r.error?1:r.signal?128+(os.constants.signals[r.signal]??0):r.code??1);};
 const fail=e=>report({error:String(e&&e.message||e)});
 let order='',child=null;
 // As text: a character split across two reads is joined before it is read.

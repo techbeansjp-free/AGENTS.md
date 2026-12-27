@@ -6,7 +6,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import fs
 import {spawn,spawnSync} from 'node:child_process';import {pathToFileURL} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {publishSource,waitForFile} from './helpers/peer-file.mjs';
-import {runOnce} from '../src/probe.mjs';
+import {runOnce,SUPERVISOR} from '../src/probe.mjs';
 const posix={skip:process.platform==='win32'};
 // Whether pid still runs: an unreaped zombie answers kill(pid, 0) too, so a process whose threads are all Z or X in
 // Linux /proc is ended (as in test_test_process_group.mjs).
@@ -110,4 +110,17 @@ test('runOnce with endWithCaller: code, signal (one Node ignores or handles too)
   const p=Number(fs.readFileSync(left,'utf8'));t.after(()=>{try{process.kill(p,'SIGKILL');}catch{/* gone */}});
   assert.equal(await gone(p),true,'a worker left in the group after a normal exit is killed');
  }
+});
+
+// A report the supervisor cannot write (fd 3 not open here) is lost; its own exit still tells a failed run from a passed one.
+test('the supervisor exits as the command ended when its report on fd 3 is lost',{...posix,timeout:60000},async()=>{
+ // Detached as runOnce starts it (its stdin closing kills its own group); stdin stays open until it ends.
+ const run=argv=>new Promise(resolve=>{
+  const c=spawn(process.execPath,['-e',SUPERVISOR],{stdio:['pipe','ignore','ignore'],detached:true});
+  c.stdin.on('error',()=>{});c.stdin.write(`${JSON.stringify({argv,env:process.env})}\n`);c.on('exit',code=>resolve(code));
+ });
+ assert.equal(await run([process.execPath,'-e','process.exit(3)']),3);
+ assert.equal(await run([process.execPath,'-e','process.exit(0)']),0);
+ assert.equal(await run(['sh','-c','kill -TERM $$']),143);
+ assert.equal(await run(['asc-no-such-runner-2627']),1);
 });
