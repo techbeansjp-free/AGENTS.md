@@ -470,19 +470,22 @@ function bddPart(root,files,graph){
 /**
  * The known misses of the every-run check (known, check missed-function): a source function the listed test files run
  * (measured) but whose static reach (calls, may_reach, as the comparison reads it) does not get to. One finding per entry
- * that still holds, so the known mechanism marks it known; an entry whose function is gone, or which every listed test
- * now reaches, gives no finding and fails as stale-known. A changed function listed here is reported by the every-run
- * check and not counted; one not listed is counted, so a new miss still fails.
+ * that still holds, so the known mechanism marks it known; an entry whose function is gone, whose listed test file is not
+ * a test file of the graph, or which every listed test now reaches, gives no finding and fails as stale-known. The
+ * every-run check does not count the listed pairs (test file, function) and reports them; any other pair is counted, so
+ * a new miss, of another function or of the same function from another test file, still fails.
  */
 export const MISSED_FUNCTION='missed-function';
 export function missedFunctionFindings(graph,known){
  const byId=new Map(graph.nodes.map(n=>[n.id,n]));
  const next=adjacency(graph.edges,new Set(['calls','may_reach']));
+ const testFiles=new Set(graph.nodes.filter(n=>n.kind==='test').map(n=>n.file));
  const findings=[];
  for(const k of known){
   if(k.check!==MISSED_FUNCTION)continue;
   const node=byId.get(k.node);
-  if(!node)continue;
+  // A function gone, or a listed test file that is not a test file of the graph (renamed, removed, misspelt): stale.
+  if(!node||!k.tests.every(file=>testFiles.has(file)))continue;
   const missing=k.tests.filter(file=>!reach(graph.nodes.filter(n=>n.file===file&&(n.kind==='test'||n.kind==='helper')).map(n=>n.id),next).has(k.node));
   if(missing.length)findings.push({check:MISSED_FUNCTION,node:k.node,detail:`実行されるのに、${missing.join('、')} からの線が届かない（黙った見落とし）`,file:node.file,line:node.line});
  }

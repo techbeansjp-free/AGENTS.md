@@ -227,13 +227,16 @@ export function updateRecord(old,fresh){
 
 /** The static graph against the measurement, per measured test file. */
 // onlyFunctions: only these functions are counted (the pairs, the misses, the false positives); the every-run check counts
-// the affected test files on the functions the change wrote, the misses the change can make.
-export function compareGraph(root,record,{config=readConfig(root),graph=null,onlyFunctions=null}={}){
+// the affected test files on the functions the change wrote, the misses the change can make. skipPairs: the pairs
+// `${test file}\t${function}` not counted (the known misses), and only those: the same function run by another test file
+// is counted.
+export function compareGraph(root,record,{config=readConfig(root),graph=null,onlyFunctions=null,skipPairs=null}={}){
  graph??=staticGraph(root,{files:trackedFiles(root)});
  const byId=new Map(graph.nodes.map(n=>[n.id,n]));
  const isSource=id=>{const n=byId.get(id);return n&&n.kind==='function'&&n.props.role==='source'&&!id.endsWith(`#${MODULE}`);};
  const only=onlyFunctions&&new Set(onlyFunctions);
- const counted=id=>isSource(id)&&(!only||only.has(id));
+ const skip=skipPairs&&new Set(skipPairs);
+ const counted=(id,file)=>isSource(id)&&(!only||only.has(id))&&!skip?.has(`${file}\t${id}`);
  const certainNext=adjacency(graph.edges,CERTAIN),possibleNext=adjacency(graph.edges,POSSIBLE);
  const unreadAt=new Set(graph.unread.map(u=>u.node));
  const totals={compared_runs:0,stale_functions:0,pairs_executed:0,certain:{tp:0,fp:0,fn:0},possible:{tp:0,fp:0,fn:0},misses:{},silent:0,stale:0,lcov:{both:0,graph_only:0,lcov_only:0}};
@@ -255,13 +258,13 @@ export function compareGraph(root,record,{config=readConfig(root),graph=null,onl
   const changed=run.executed.filter(([id,hash])=>!id.endsWith(`#${MODULE}`)&&byId.get(id)?.props.hash!==hash&&(byId.get(id)===undefined||isSource(id)));
   if(changed.length){totals.stale_functions+=changed.length;if(examples.stale.length<10)examples.stale.push(`${file} → ${changed[0][0]}`);}
   totals.compared_runs++;
-  const executed=new Set(run.executed.filter(([id,hash])=>byId.get(id)?.props.hash===hash).map(([id])=>id).filter(counted));
+  const executed=new Set(run.executed.filter(([id,hash])=>byId.get(id)?.props.hash===hash).map(([id])=>id).filter(id=>counted(id,file)));
   const childOnly=new Set(run.childOnly);
   const linkedFiles=new Set([...possible].filter(id=>id.endsWith(`#${MODULE}`)).map(id=>byId.get(id)?.file));
   totals.pairs_executed+=executed.size;
   for(const id of executed)anyExecuted.add(id);
   for(const [kind,set] of [['certain',certain],['possible',possible]]){
-   const source=[...set].filter(counted);
+   const source=[...set].filter(id=>counted(id,file));
    for(const id of source){if(executed.has(id))totals[kind].tp++;else{totals[kind].fp++;if(kind==='possible'&&examples.false_positive.length<10)examples.false_positive.push(`${file} → ${id}`);}}
    for(const id of executed)if(!set.has(id))totals[kind].fn++;
    for(const id of source)(kind==='certain'?anyCertain:anyPossible).add(id);
@@ -334,16 +337,18 @@ export async function everyRunCheck(root,{config=readConfig(root),env=process.en
  const affected=affectedTests(graph,change.files,{exclude:[...config.sample,...exclude],cap:config.affected.cap});
  const written=changedFunctions(root,graph,change.commit,affected.changedSource);
  const failures=[];
- // The known misses (known, check missed-function): a changed function listed there is reported, not counted. A listed
- // entry the graph now reaches, or whose function is gone, fails as stale-known, as the build does.
+ // The known misses (known, check missed-function): a changed function listed there is not counted in the test files the
+ // entry lists, and is reported; the same function run without an edge by another test file is counted. A listed entry
+ // the graph now reaches, whose function is gone, or whose test file is not a test file of the graph, fails as
+ // stale-known, as the build does.
  const knownMissed=config.known.filter(k=>k.check===MISSED_FUNCTION);
  const held=new Set(missedFunctionFindings(graph,knownMissed).map(f=>f.node));
  for(const k of knownMissed)if(!held.has(k.node))failures.push(`stale-known ${MISSED_FUNCTION} ${k.node}: .agent-skill-chain/fn-test-graph.json の known に当たる見落としが無い（関数が無いか、線が届く）。消す`);
- const listed=[...written].filter(id=>held.has(id)).sort(compare);
- const counted=new Set([...written].filter(id=>!held.has(id)));
- const run=async(files,timeoutSeconds,onlyFunctions)=>{
+ const skipPairs=knownMissed.filter(k=>held.has(k.node)&&written.has(k.node)).flatMap(k=>k.tests.map(file=>`${file}\t${k.node}`)).sort(compare);
+ const listed=skipPairs.map(p=>p.replace('\t',' → '));
+ const run=async(files,timeoutSeconds,onlyFunctions,skipPairs=null)=>{
   const record=await measure(root,{files,jobs,graph,timeoutSeconds});
-  const compared=compareGraph(root,record,{config,graph,onlyFunctions});
+  const compared=compareGraph(root,record,{config,graph,onlyFunctions,skipPairs});
   const unusable=record.runs.filter(r=>!usableRun(r)).map(r=>`${r.file}（終了コード ${r.exit}${r.signal?`、${r.signal}`:''}${r.reason?`、${r.reason}`:''}、${r.seconds} 秒）`);
   return {files,record,compared,unusable};
  };
@@ -359,8 +364,8 @@ export async function everyRunCheck(root,{config=readConfig(root),env=process.en
   judge('sample',sample.compared);
  }
  let measured=null;
- if(affected.selected.length&&counted.size){
-  measured=await run(affected.selected.map(s=>s.file),config.affected.timeoutSeconds,counted);
+ if(affected.selected.length&&written.size){
+  measured=await run(affected.selected.map(s=>s.file),config.affected.timeoutSeconds,written,skipPairs);
   // Nothing to compare (every run unusable, or no changed function ran) is listed, not passed silently and not failed.
   measured.notCompared=measured.compared.totals.compared_runs===0||measured.compared.totals.pairs_executed===0;
   if(!measured.notCompared)judge('affected',measured.compared);
@@ -379,7 +384,7 @@ export function everyRunReport(result){
   `sample: ${sample?`${sample.files.length} file、${sample.record.seconds} 秒、${ratio(sample.compared)}`:'無い'}`,
   `影響を受ける試験（候補 ${affected.selected.length+affected.leftOut.length}、上限 ${result.cap}）: ${list(affected.selected.map(s=>`${s.file}（関数 ${s.functions.length}）`))}`,
   `変更が書いた関数（新しいか、本文が base と違う）: ${result.changedFunctions.length}`,
-  `そのうち known の見落とし（${MISSED_FUNCTION}。数えずに出す）: ${list(result.knownMissed??[])}`,
+  `known の見落としで数えなかった組（${MISSED_FUNCTION}。試験の file → 関数）: ${list(result.knownMissed??[])}`,
   ...(measured?[`影響を受ける試験の測定（変更が書いた関数で比べる）: ${measured.record.seconds} 秒、${measured.notCompared?'比べられなかった（使える run が無いか、変更が書いた関数を通った run が無い）':ratio(measured.compared)}`,`影響を受ける試験のうち比べなかった run（測れなかった）: ${list(measured.unusable)}`]:[]),
   `上限を超えて測らなかった試験: ${list(affected.leftOut.map(s=>`${s.file}（関数 ${s.functions.length}）`))}`,
   `sample などで除いた試験: ${list(affected.excluded)}`,
