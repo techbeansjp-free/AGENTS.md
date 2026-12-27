@@ -18,7 +18,8 @@
  *   forgery: that needs a check the server requires. A Host without the hook keeps only the written rule (merge-grant.md).
  *   The hook reads files only (no process, no network), so a base that moved within the expiry is not seen, nor a change
  *   on GitHub that merge-check read: a revoked merge grant, a question decision (asc-question-decision) changed, or a
- *   finding's binding to it (asc-question-finding, #2510) removed, with the HEAD unchanged. A run of merge-check after
+ *   finding's binding to it (asc-question-finding, #2510) or a decision on a finding (asc-finding-decision) removed, with
+ *   the HEAD unchanged. A run of merge-check after
  *   the change removes the pass (it fails); the expiry bounds the rest. A hook
  *   before #2437 does not read the failure records: it refuses the passes this writes (OLD_HOOK_EXPIRY below). */
 import fs from 'node:fs';

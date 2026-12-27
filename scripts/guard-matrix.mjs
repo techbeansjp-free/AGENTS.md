@@ -46,8 +46,9 @@ export const SLOTS={
 };
 const key=(w,p,s)=>`${w}/${p}/${s}`;
 // The rows that do not ask on main, each with the reason. Every other row of the matrix asks on main.
-// A clone does not bring the remote's hooks (git does not copy .git/hooks), so git in the cloned directory passes.
-export const NOT_REACHED=new Map(['literal','variable','relative','cwd'].map(p=>[key('clone',p,'git'),'a clone does not copy hooks; git commit runs none of its files']));
+// #2640 (the decision on alternative 2, PR #2641 comment 8127860151): none. git in the cloned directory passed on main
+// (a clone does not copy .git/hooks), and asks now: git may read a cloned file as its config.
+export const NOT_REACHED=new Map();
 // The gaps of main (step 1): the content reaches the slot, but main passed. Step 3 (#2640) reads the assignments before
 // git (GIT_CONFIG_GLOBAL=f git status): they ask now, as every other row that reaches.
 export const GAPS_CLOSED=new Map([

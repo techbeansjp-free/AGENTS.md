@@ -2,7 +2,7 @@
  * #2640: the synthetic matrix of the external-change guard (scripts/guard-matrix.mjs) and the replay harness
  * (scripts/guard-replay.mjs). Writer form × path form × the slot the content reaches: every row that reaches a slot asks
  * (not denied): after content from outside, every later command that is not a data program asks, and git asks after a
- * clone where an assignment or a value of -c names a path (step 3). Only the rows of NOT_REACHED pass, with their reason; the gaps of main (GAPS_CLOSED) ask; the reported false positives (FALSE_ASKS) pass.
+ * clone too (step 3). NOT_REACHED (the rows that pass, with their reason) is empty; the gaps of main (GAPS_CLOSED) ask; the reported false positives (FALSE_ASKS) pass.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,7 +34,7 @@ test('the matrix covers every writer, path form and slot',()=>{
  for(const k of [...NOT_REACHED.keys(),...GAPS_CLOSED.keys()])assert.ok(all.some(r=>r.key===k),k);
 });
 
-// #2640 (step 3): the gaps of main (GAPS_CLOSED) ask too; only the rows of NOT_REACHED pass
+// #2640 (step 3): the gaps of main (GAPS_CLOSED) ask too, and so does git after a clone (NOT_REACHED is empty)
 test('every row whose content reaches a slot asks (not deny); the rows that pass are listed with the reason',()=>{
  const wrong=[];
  for(const r of rows()){
@@ -96,6 +96,10 @@ test('compare counts transitions, reason changes, regressions and the rows that 
  // the writer and why keep only the words of a trace (TRACE); the consumer is redacted as a command
  assert.deepEqual([r.newlyPassing[0].writer,r.newlyPassing[0].consumer,r.newlyPassing[0].why],['<value> <value> <value>','git','<value> <value> <value>']);
  assert.equal(redactTrace('data-program shell-word /Users/x outside-write not-reached'),'data-program shell-word <value> outside-write <value>');
+ // CodeRabbit: a list of consumers is redacted name by name (a known program after the first is kept, a value hidden)
+ const listed=compare(base,{externalChangeDecision:()=>null,replayTrace:()=>({writer:'outside-write',consumer:['jq','cat','/Users/x/run'],why:'data-program data-program data-program'})},
+  mergeRows([{command:'ac',cwd:null,count:1,tool:'Bash'}]),{realFs:true,fragments});
+ assert.equal(listed.newlyPassing[0].consumer,'jq cat <command>');
  assert.equal(r.newlyPassing[0].baseReason,'実行内容が静的に決まらないcommand…');
  assert.equal(r.traced,true);
  // an exception of the guard stops (the hook asks on it): pass to error is a regression, error to pass newly passes
@@ -263,8 +267,12 @@ test('the patterns of the replay harness are linear; localImports reads the impo
  const t=tempDir('asc-2640-');
  try{
   fs.writeFileSync(path.join(t,'a.mjs'),"import\t'./b.mjs';\nexport {x} from './c.mjs';\nconst y=await import('./d.mjs');\n// import './e.mjs'\n");
-  for(const f of ['b','c','d'])fs.writeFileSync(path.join(t,`${f}.mjs`),'export const x=1;\n');
+  // CodeRabbit: a RegExp whose flags are not a literal leaves the imports read; an import of a name that is not a literal
+  // is refused (it would be missed)
+  for(const f of ['b','c','d'])fs.writeFileSync(path.join(t,`${f}.mjs`),f==='b'?"const flags='i';\nexport const x=RegExp('x',flags);\n":'export const x=1;\n');
   assert.deepEqual(localImports(path.join(t,'a.mjs')).map(f=>path.basename(f)),['a.mjs','b.mjs','c.mjs','d.mjs']);
+  fs.writeFileSync(path.join(t,'e.mjs'),"const m='./b.mjs';\nawait import(m);\n");
+  assert.throws(()=>localImports(path.join(t,'e.mjs')),/the imports cannot be read/);
  }finally{fs.rmSync(t,{recursive:true,force:true});}
 });
 
