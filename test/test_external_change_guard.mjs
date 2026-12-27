@@ -2454,6 +2454,26 @@ test('#2576 (new first review 2 M1, M2): perl division after a method and bundle
  assert.match(decide(`mise exec -qC ${W} -- git reset --hard`,wt)?.reason??'',/別の作業場所/);
  for(const c of [`mise exec -qC ${S} -- git reset --hard`,`pnpm -rC ${S} exec git reset --hard`])assert.equal(decide(c,wt),null,c);
 });
+// #2576 (CodeRabbit on 688c4fedc): a comment between the parts of s{…}{…} or before a word or a / leaves the text as it
+// was or is read past; qx is a command, not perl code; a constant keeps its text (open's mode q{|-} is a pipe); the
+// commands that find runs are read through their launchers (mise exec --cd X), and a launcher's folder that the shell may
+// expand (a glob, ~) is not known.
+test('#2576 (CodeRabbit 688c4fedc): perl comments, qx and constants; launchers under find; expanded folders',t=>{
+ for(const c of ["perl -e 's{x} # note\n {y}; system($cmd); # end'","perl -e 'sub # note\ns { system($cmd) }; 1; &s;'",
+  "perl -e '$o-> # note\ns(system($c)); system($d);'","perl -e '$a # if\n / system($c) / 1'","perl -e 'qx{q#}; system($cmd); #'",
+  `perl -e 'open(my $f, q{|-}, "sort")'`,"perl -e 'open(F, q{-|}) or die'",'find . -exec mise exec --cd X -- gh release create v1 \\;',
+  'find . -name x -exec mise exec -- gh release create v1 \\;'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ["perl -e 's{a} {spawn(x)}g; print 1' f","perl -e 'print 1 # c\n; s/a/spawn(x)/' f",`perl -e 'open(F, q{<}, "x")'`,
+  "perl -e 'my $x = qx{ls}'","perl -e 'print q{it\\'s}'",'find . -exec mise exec --cd X -- npm test \\;'])
+  assert.equal(decide(c),null,c);
+ const dir=tempDir('asc-external-launch-glob-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const wt=path.join(dir,'wt'),work=path.join(dir,'b','work');
+ for(const d of [wt,work])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
+ fs.writeFileSync(path.join(work,'deploy.sh'),'gh release create v1\n');fs.writeFileSync(path.join(wt,'deploy.sh'),'ls\n');
+ for(const c of [`find . -maxdepth 0 -exec mise exec --cd ${sq(work)} -- ./deploy.sh \\;`,`mise exec --cd ${path.join(dir,'b','wor*')} -- ./deploy.sh`])
+  assert.notEqual(decide(c,wt)?.decision??null,null,c);
+});
 // #2576 (CodeRabbit): a here-document in perl code leaves the text as it was (its bounds are not read); a method or a
 // name after spaces ($o-> s(…)) is not the operator; the value of a match, a substitution (s///r) or tr is not a constant
 // (it comes from the input), while q and qw are; a script under mise exec --cd is read in that folder.
