@@ -521,8 +521,36 @@ test('review fixes: def ordinals count every definition; a hoisted function is m
   '  globalThis.fetch(u); globalThis.process.kill(1);',
   '}',''].join('\n')}));
  assert.deepEqual(result.rows.filter(r=>r.check==='sensitive-operation').map(r=>[r.status,r.detail]),[
-  ['matched','delete fsp.rm'],['matched','delete promises.unlink'],['unsure','child_process を require で読む（使う名前を読まない）'],['matched','external globalThis.fetch'],['matched','external globalThis.process.kill'],
+  ['matched','delete fsp.rm'],['matched','delete promises.unlink'],['unsure','child_process を呼び出しの引数に渡す（読み込むなら、使う名前を読まない）'],['matched','external globalThis.fetch'],['matched','external globalThis.process.kill'],
  ]);
+ // Whatever loads a module of the table by its name, and any use of globalThis or process that may take an operation,
+ // is unsure; names that are not in the table (constructor, toString, env) are not operations.
+ const loaders=build(repo(t,{'src/x.mjs':[
+  "import {createRequire} from 'node:module';",
+  'const req=createRequire(import.meta.url);',
+  'export function m(c,u,p,k){',
+  "  req('node:child_process').execSync(c);",
+  "  createRequire(import.meta.url)('child_process');",
+  "  process.getBuiltinModule('node:fs').rmSync(p);",
+  '  const {fetch}=globalThis; fetch(u);',
+  '  const f=globalThis.fetch; f(u);',
+  '  globalThis[k](u); process[k](1);',
+  '  const {kill}=process; const {env}=process;',
+  "  fs.constructor; process.constructor; ({}).toString('constructor');",
+  '  return [process,env];',
+  '}',''].join('\n')}));
+ assert.deepEqual(loaders.rows.filter(r=>r.check==='sensitive-operation').map(r=>[r.line,r.status,r.detail]),[
+  [4,'unsure','child_process を呼び出しの引数に渡す（読み込むなら、使う名前を読まない）'],
+  [5,'unsure','child_process を呼び出しの引数に渡す（読み込むなら、使う名前を読まない）'],
+  [6,'unsure','fs を呼び出しの引数に渡す（読み込むなら、使う名前を読まない）'],
+  [7,'unsure','globalThis を値として使う（呼ぶ名前を読まない）'],
+  [8,'unsure','globalThis.fetch を値として使う（後で呼ぶかもしれない）'],
+  [9,'unsure','globalThis の名前を計算で選ぶ（globalThis[k]）'],[9,'unsure','process の名前を計算で選ぶ（process[k]）'],
+  [10,'unsure','process を分割代入で取り出す（{kill}）'],
+  [12,'unsure','process を値として使う（呼ぶ名前を読まない）'],
+ ]);
+ // A function declared in a block is made where the block starts: the branch around the block guards it.
+ assert.deepEqual(report("import fs from 'node:fs';\nexport function a(p,ok){ if(ok){ function clean(){ fs.rmSync(p); } clean(); } }\n").noCheck,[]);
 });
 
 test('the condition reads are counted on both sides: a read only one side has is a problem',t=>{

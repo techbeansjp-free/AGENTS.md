@@ -32,15 +32,17 @@ export const SOURCES=['param','import','function','literal','call','local'];
  * here: writes and renames of files, SQL, calls through the repository's own functions that do these (the callee's
  * body is not read: cross-function), and modules other than these.
  */
-export const OPERATIONS={
+/** A table read by names from the source: no prototype, so a name such as constructor or toString is not in it. */
+const table=o=>Object.freeze(Object.assign(Object.create(null),o));
+export const OPERATIONS=table({
  fs:{delete:['rm','rmSync','rmdir','rmdirSync','unlink','unlinkSync'],permission:['chmod','chmodSync','chown','chownSync','lchmod','lchmodSync','lchown','lchownSync','fchmod','fchmodSync','fchown','fchownSync']},
  'fs/promises':{delete:['rm','rmdir','unlink'],permission:['chmod','chown','lchmod','lchown']},
  child_process:{external:['spawn','spawnSync','exec','execSync','execFile','execFileSync','fork']},
  http:{external:['request']},
  https:{external:['request']},
-};
+});
 /** Names the language or Node defines that are such operations (not imported). */
-export const GLOBAL_OPERATIONS={fetch:'external',process:{kill:'external',setuid:'permission',setgid:'permission',seteuid:'permission',setegid:'permission',setgroups:'permission'}};
+export const GLOBAL_OPERATIONS=table({fetch:'external',process:table({kill:'external',setuid:'permission',setgid:'permission',seteuid:'permission',setegid:'permission',setgroups:'permission'})});
 const GLOBAL_HOLDERS=new Set(['globalThis','global','self','window']);
 const moduleName=source=>typeof source==='string'?source.replace(/^node:/,''):null;
 const opIn=(module,name)=>{
@@ -310,9 +312,14 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites
   }
   const callee=unwrap(node.type==='TaggedTemplateExpression'?node.tag:node.callee);
   let op=null;
-  // require (or a require made with createRequire) of a module of the table: the names used are not read.
-  if(node.type==='CallExpression'&&callee?.type==='Identifier'&&callee.name==='require'&&node.arguments[0]?.type==='Literal'&&OPERATIONS[moduleName(node.arguments[0].value)])
-   operations.push({...place(node),status:'unsure',op:null,detail:`${moduleName(node.arguments[0].value)} を require で読む（使う名前を読まない）`});
+  // A module of the table named in a call's argument: whatever loads it (require, a require made with createRequire,
+  // process.getBuiltinModule, a function of the repository), the names used are not read. No list of loaders: unsure.
+  for(const arg of node.arguments??[]){
+   const a=unwrap(arg);
+   const value=a?.type==='Literal'?a.value:a?.type==='TemplateLiteral'&&!a.expressions.length?a.quasis[0].value.cooked:null;
+   const m=moduleName(value);
+   if(m&&OPERATIONS[m])operations.push({...place(node),status:'unsure',op:null,detail:`${m} を呼び出しの引数に渡す（読み込むなら、使う名前を読まない）`});
+  }
   if(node.type==='CallExpression'&&callee?.type==='MemberExpression'&&isGlobalHolder(callee.object)){
    const g=GLOBAL_OPERATIONS[memberName(callee)];
    if(typeof g==='string')op=g;
@@ -327,18 +334,41 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites
   if(op)operations.push({...place(node),status:'matched',op,detail:calleeText(callee)});
   return {start:node.range[0],callee:callee?calleeText(callee):'',op};
  });
+ /** A use of a global object that has operations (process): a member named in the table not called, a member chosen by
+  a computation, a destructuring that takes one, or the object passed as a value, is unsure. */
+ const objectUse=(node,g,label)=>{
+  const parent=node.parent;
+  if(parent.type==='MemberExpression'&&parent.object===node){
+   const name=memberName(parent);
+   if(name===null)return `${label} の名前を計算で選ぶ（${calleeText(parent)}）`;
+   return g[name]&&!isCallee(parent)?`${label}.${name} を値として使う（後で呼ぶかもしれない）`:null;
+  }
+  if(parent.type==='VariableDeclarator'&&parent.init===node&&parent.id.type==='ObjectPattern'){
+   const simple=parent.id.properties.every(p=>p.type==='Property'&&!p.computed&&!g[p.key.type==='Identifier'?p.key.name:p.key.value]);
+   return simple?null:`${label} を分割代入で取り出す（${calleeText(parent.id)}）`;
+  }
+  return `${label} を値として使う（呼ぶ名前を読まない）`;
+ };
+ const isCallee=n=>n.parent&&(n.parent.type==='CallExpression'&&unwrap(n.parent.callee)===n||n.parent.type==='ChainExpression'&&n.parent.parent?.type==='CallExpression'&&n.parent.parent.callee===n.parent);
  // A module of the table, or one of its operations, used other than as the callee of a call: it may be called later.
  for(const r of refOf.values()){
   if(!r.isRead()||r.isValueReference===false||inType(r.identifier))continue;
   const id=r.identifier,b=bindingOf(id);
   if(!b)continue;
   const parent=id.parent;
-  const isCallee=n=>n.parent&&(n.parent.type==='CallExpression'&&unwrap(n.parent.callee)===n||n.parent.type==='ChainExpression'&&n.parent.parent?.type==='CallExpression'&&n.parent.parent.callee===n.parent);
   let detail=null;
-  if(b.global){
+  if(b.global&&GLOBAL_HOLDERS.has(b.global)){
+   // globalThis: a property named in the table is read as that global; any other use of the object itself is unsure.
+   if(parent.type==='MemberExpression'&&parent.object===id){
+    const name=memberName(parent),g=name===null?null:GLOBAL_OPERATIONS[name];
+    if(name===null)detail=`${b.global} の名前を計算で選ぶ（${calleeText(parent)}）`;
+    else if(typeof g==='string'&&!isCallee(parent))detail=`${b.global}.${name} を値として使う（後で呼ぶかもしれない）`;
+    else if(g&&typeof g==='object')detail=objectUse(parent,g,`${b.global}.${name}`);
+   }else detail=`${b.global} を値として使う（呼ぶ名前を読まない）`;
+  }else if(b.global){
    const g=GLOBAL_OPERATIONS[b.global];
    if(typeof g==='string'&&!isCallee(id))detail=`${b.global} を値として使う（後で呼ぶかもしれない）`;
-   else if(g&&typeof g==='object'&&parent.type==='MemberExpression'&&parent.object===id){const name=memberName(parent);if(name===null&&parent.computed)detail=null;else if(g[name]&&!isCallee(parent))detail=`${b.global}.${name} を値として使う`;}
+   else if(g&&typeof g==='object')detail=objectUse(id,g,b.global);
   }else if(b.name&&opIn(b.module,b.name)){
    if(!isCallee(id))detail=`${b.module} の ${b.name} を値として使う（後で呼ぶかもしれない）`;
   }else if(b.whole&&OPERATIONS[b.module]){
