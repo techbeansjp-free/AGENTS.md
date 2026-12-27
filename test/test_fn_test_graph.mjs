@@ -1,0 +1,306 @@
+/**
+ * The function-level graph of tests and source (scripts/fn-test-graph.mjs, -extract, -measure).
+ * - Static: every function is a node with its file:line, body hash and its file's role; a test reaches a source
+ *   function by calls (certain) or by may_reach (a callback, a method by name, a CLI started as a process); a result
+ *   given to an assert is covers. What cannot be read (a computed import(), a process started with computed arguments)
+ *   is an unread place, and the test that reaches it is incomplete, never "reaches nothing".
+ * - BDD: a scenario (.feature, SCN ID) → its steps → the step definitions → the source, in the same graph; a scenario
+ *   without an ID and a step without a definition are reported.
+ * - Measured: one run per test file under NODE_V8_COVERAGE (children included) maps V8's function ranges onto the
+ *   nodes; a body changed or a node gone after measuring fails the build; the comparison with the coverage tool counts
+ *   false positives, misses with their causes and silent misses, and fails over the limit.
+ * - The declaration of development.json against the repository; the SQLite of the code graph.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {DatabaseSync} from 'node:sqlite';
+import {build,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,write} from '../scripts/fn-test-graph.mjs';
+import {compareGraph,measure,readLcov,updateRecord} from '../scripts/fn-test-graph-measure.mjs';
+import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+
+const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const FILES={
+ 'src/math.mjs':[
+  'export function add(a,b){return a+b;}',
+  'export const twice=x=>add(x,x);',
+  'export function unused(){return 0;}',
+  'export function viaCallback(xs){return xs.map(x=>inc(x));}',
+  'function inc(x){return x+1;}',
+  'class Box{get size(){return 1;}}',
+  'export function boxSize(){return new Box().size;}',
+  'export async function load(name){return import(`./plugins/${name}.mjs`);}',
+  '',
+ ].join('\n'),
+ 'src/index.mjs':"export {add as plus} from './math.mjs';\nexport * from './more.mjs';\n",
+ 'src/more.mjs':"export function more(){return 'more';}\n",
+ 'bin/cli.mjs':"import {twice} from '../src/math.mjs';\nconsole.log(twice(Number(process.argv[2])));\n",
+ 'test/test_math.mjs':[
+  "import test from 'node:test';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';",
+  "import * as m from '../src/math.mjs';import {plus,more} from '../src/index.mjs';",
+  'const run=args=>spawnSync(process.execPath,args,{encoding:\'utf8\'});',
+  "test('adds',()=>{assert.equal(plus(1,2),3);});",
+  "test('twice through the CLI',()=>{const r=spawnSync(process.execPath,['bin/cli.mjs','2'],{encoding:'utf8'});assert.equal(r.stdout.trim(),'4');});",
+  "test('callback',()=>{const out=m.viaCallback([1]);assert.deepEqual(out,[2]);});",
+  "test('more',()=>{more();});",
+  "test('getter',()=>{m.boxSize();});",
+  "test('computed spawn',()=>{run(['-e','1']);});",
+  '',
+ ].join('\n'),
+ 'features/math.feature':[
+  'Feature: math',
+  '  Scenario: SCN-001 add numbers',
+  '    Given the numbers 1 and 2',
+  '    When they are added',
+  '    Then the result is 3',
+  '  Scenario: no id here',
+  '    Given an undefined step',
+  '',
+ ].join('\n'),
+ 'test/helpers/steps.mjs':[
+  "import {Given,When,Then} from '@cucumber/cucumber';import {add} from '../../src/math.mjs';",
+  "Given('the numbers {int} and {int}',function(a,b){this.a=a;this.b=b;});",
+  "When('they are added',function(){this.r=add(this.a,this.b);});",
+  'Then(/^the result is (\\d+)$/,function(){});',
+  '',
+ ].join('\n'),
+ 'package.json':JSON.stringify({type:'module',scripts:{test:'node --test test/test_*.mjs'}}),
+ '.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],entry:['bin/**'],test:['test/test_*.mjs'],'test-helper':['test/helpers/**'],doc:['features/**'],config:['package.json','.agent-skill-chain/**/*.json']}}),
+ '.agent-skill-chain/project/choices/development.json':JSON.stringify({testRunner:'cucumber-js',gherkinDialect:'en',testLayers:['unit']}),
+};
+function repo(t,files=FILES){
+ const root=tempDir('asc-fn-graph-');
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ for(const [file,text] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true});fs.writeFileSync(path.join(root,file),text);}
+ const p=spawnSync('git',['init','-q'],{cwd:root});assert.equal(p.status,0);
+ return root;
+}
+const ids=(graph,kind)=>graph.edges.filter(e=>e.kind===kind).map(e=>`${e.from} -> ${e.to}`);
+const T=name=>`test:test/test_math.mjs#${name}`,F=name=>`function:src/math.mjs#${name}`;
+
+test('functions are nodes with place, hash and role; links are named no stronger than read',t=>{
+ const seen=[];
+ const graph=staticGraph(repo(t),{onNode:(file,node,{unit})=>{if(node.type==='ReturnStatement')seen.push([file,unit]);}});
+ // One parse gives the function nodes and every syntax node with the unit it stands in (for branches later).
+ assert(seen.some(([file])=>file==='src/math.mjs'));
+ assert(seen.every(([file,unit])=>graph.recs.get(file).units[unit]));
+ const node=id=>graph.nodes.find(n=>n.id===id);
+ assert.deepEqual({kind:node(F('add')).kind,line:node(F('add')).line,role:node(F('add')).props.role},{kind:'function',line:1,role:'source'});
+ assert.match(node(F('add')).props.hash,/^sha256:[0-9a-f]{16}$/);
+ assert.equal(node(T('adds')).props.level,'case');
+ assert.equal(node('test:test/test_math.mjs').props.level,'file');
+ assert.equal(node('helper:test/test_math.mjs#run').props.role,'test');
+ assert.equal(node('function:bin/cli.mjs#<module>').props.role,'entry');
+ const calls=ids(graph,'calls'),may=ids(graph,'may_reach'),covers=ids(graph,'covers');
+ // A name re-exported under another name, a namespace member, a star re-export: all resolve to the one function.
+ assert(calls.includes(`${T('adds')} -> ${F('add')}`));
+ assert(calls.includes(`${T('callback')} -> ${F('viaCallback')}`));
+ assert(calls.includes(`${T('more')} -> function:src/more.mjs#more`));
+ // A callback may run once the function around it made it; a CLI named where node is started may be run.
+ assert(may.includes(`${F('viaCallback')} -> ${F('viaCallback/map:arg')}`));
+ assert(calls.includes(`${F('viaCallback/map:arg')} -> ${F('inc')}`));
+ assert(may.includes(`${T('twice through the CLI')} -> function:bin/cli.mjs#<module>`));
+ assert(calls.includes(`function:bin/cli.mjs#<module> -> ${F('twice')}`));
+ // An assert on the call, or on the name that keeps its result, is covers; a call whose result is not looked at is not.
+ assert(covers.includes(`${T('adds')} -> ${F('add')}`));
+ assert(covers.includes(`${T('callback')} -> ${F('viaCallback')}`));
+ assert(!covers.some(e=>e.startsWith(T('more'))));
+ // What cannot be read is unread, with the unit it is in.
+ const unread=graph.unread.map(u=>[u.cause,u.node]);
+ assert.deepEqual(unread.filter(([c])=>c==='dynamic-import'),[['dynamic-import',F('load')]]);
+ assert(unread.some(([c,n])=>c==='spawn'&&n==='helper:test/test_math.mjs#run'));
+ assert(!unread.some(([,n])=>n===T('twice through the CLI')),'a spawn whose file is named is read');
+});
+
+test('reports: the tests of a function, the functions of a test, and the functions no test reaches',t=>{
+ const {graph}=build(repo(t));
+ const add=testsOf(graph,F('add'));
+ assert(add.certain.includes(T('adds')));
+ assert(add.possible.includes(T('twice through the CLI')),'reached only through the CLI is possible, not certain');
+ assert(add.certain.includes('scenario:SCN-001'),'the scenario reaches the source through its step definition');
+ assert.deepEqual(add.covers,[T('adds')]);
+ const callback=reachedBy(graph,T('callback'));
+ assert.deepEqual(callback.certain,[F('viaCallback')]);
+ assert.deepEqual(callback.possible,[F('inc'),F('viaCallback/map:arg')]);
+ assert.equal(callback.complete,true);
+ const computed=reachedBy(graph,T('computed spawn'));
+ assert.equal(computed.complete,false,'a computed spawn makes the answer incomplete');
+ const rates=coverageRates(graph);
+ const none=rates.functions.filter(f=>!f.possible&&!f.executed).map(f=>f.id).sort();
+ // A getter read on a new object is not a call the graph reads: no test reaches it statically.
+ assert.deepEqual(none,[F('Box.size'),F('load'),F('unused')]);
+ assert.equal(rates.measured,false);
+ // The file rate and the overall rate count the same functions.
+ assert.equal(rates.files.reduce((n,f)=>n+f.total,0),rates.total);
+});
+
+test('BDD: scenario → step → step definition → source; a scenario without an ID and an undefined step are reported',t=>{
+ const {graph,findings}=build(repo(t));
+ const edges=ids(graph,'has_step').concat(ids(graph,'defined_by'));
+ assert(edges.includes('scenario:SCN-001 -> step:SCN-001#2'));
+ assert(edges.includes('step:SCN-001#2 -> helper:test/helpers/steps.mjs#When they are added'));
+ assert(edges.includes('step:SCN-001#1 -> helper:test/helpers/steps.mjs#Given the numbers {int} and {int}'));
+ assert(edges.includes('step:SCN-001#3 -> helper:test/helpers/steps.mjs#Then ^the result is (\\d+)$'));
+ assert(ids(graph,'calls').includes(`helper:test/helpers/steps.mjs#When they are added -> ${F('add')}`));
+ assert.deepEqual(graph.nodes.find(n=>n.id==='scenario:SCN-001').props,{name:'SCN-001 add numbers',scn_id:'SCN-001'});
+ assert(findings.some(f=>f.check==='scenario-without-id'&&f.status==='problem'));
+ assert(graph.unread.some(u=>u.cause==='undefined-step'&&u.what.includes('an undefined step')));
+ assert.deepEqual(parseFeature('Feature: x\n  Background:\n    Given a\n  @SCN-9\n  Scenario: named\n    When b\n    And c\n').map(s=>[s.id,s.steps.map(x=>`${x.keyword} ${x.text}`)]),[['SCN-9',['Given a','When b','When c']]]);
+ assert(expressionRegex('I have {int} cucumber(s) in my belly/stomach').test('I have 5 cucumbers in my stomach'));
+ assert(!expressionRegex('I have {int} cucumber(s)').test('I have five cucumbers'));
+});
+
+test('the declaration of development.json against the repository; a known gap is reported, not failed',t=>{
+ const root=repo(t);
+ const drift=driftFindings(root,trackedFiles(root));
+ assert.deepEqual(drift.map(f=>[f.check,f.node.split('#')[1]]),[['runner-drift','testRunner'],['runner-drift-unsure','testLayers']],'one .feature file: Gherkin is there');
+ assert.match(drift[0].detail,/宣言は cucumber-js、npm test が流すのは node:test/);
+ assert.equal(build(root).findings.find(f=>f.check==='runner-drift').status,'problem');
+ fs.writeFileSync(path.join(root,'.agent-skill-chain/fn-test-graph.json'),JSON.stringify({schema:'fn-test-graph/v1',known:[{check:'runner-drift',node:'declaration:.agent-skill-chain/project/choices/development.json#testRunner',reason:'owner が決める #1'}]}));
+ assert.equal(build(root).findings.find(f=>f.check==='runner-drift').status,'known');
+ // The same check on another node is not hidden, and an entry whose finding is gone fails.
+ fs.writeFileSync(path.join(root,'.agent-skill-chain/fn-test-graph.json'),JSON.stringify({schema:'fn-test-graph/v1',known:[{check:'runner-drift',node:'declaration:x#gone',reason:'owner が決める #1'}]}));
+ const findings=build(root).findings;
+ assert.equal(findings.find(f=>f.check==='runner-drift').status,'problem');
+ assert.equal(findings.find(f=>f.check==='stale-known').status,'problem');
+ fs.writeFileSync(path.join(root,'.agent-skill-chain/fn-test-graph.json'),JSON.stringify({schema:'fn-test-graph/v1',known:[{check:'runner-drift',node:'declaration:x',reason:'番号が無い'}]}));
+ assert.throws(()=>build(root),/Issue の番号/);
+});
+
+test('roles come from the file roles (.agent-skill-chain/file-roles.json); without them nothing is built',t=>{
+ const root=repo(t,{...FILES,'lib/x.mjs':'export function x(){}\n','scripts/y.mjs':'export function y(){}\n','.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**','lib/**'],entry:['bin/**'],test:['test/test_*.mjs'],'test-helper':['test/helpers/**'],script:['scripts/**']}})});
+ const graph=staticGraph(root);
+ assert.equal(graph.nodes.find(n=>n.id==='function:lib/x.mjs#x').props.role,'source');
+ assert.equal(graph.nodes.find(n=>n.id==='function:scripts/y.mjs#y').props.role,'script');
+ const none={...FILES};delete none['.agent-skill-chain/file-roles.json'];
+ assert.throws(()=>staticGraph(repo(t,none)),/file-roles\.json/);
+});
+
+test('the graph is one extractor output of the code graph, and its SQLite answers the reach in SQL',t=>{
+ const root=repo(t);
+ const result=build(root);
+ const output=extractorOutput(result.graph);
+ assert.deepEqual(outputErrors(output),[]);
+ const inspected=inspect(merge([output]),[]);
+ assert.deepEqual(inspected.findings.filter(f=>f.status==='problem'),[],'every kind and every end is in the ontology');
+ const out=path.join(tempDir('asc-fn-out-'),'r');
+ t.after(()=>fs.rmSync(path.dirname(out),{recursive:true,force:true}));
+ const written=write(root,result,out);
+ const db=new DatabaseSync(written.sqlite);
+ try{
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fn_reach_certain WHERE test = ? AND function = ?').get(T('adds'),F('add')).n,1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fn_reach_possible WHERE test = ? AND function = ?').get(T('twice through the CLI'),F('add')).n,1);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM fn_outside").get().n>=3,true);
+  assert.equal(db.prepare("SELECT props ->> 'role' AS role FROM nodes WHERE id = ?").get(F('add')).role,'source');
+ }finally{db.close();}
+ assert.throws(()=>write(root,result,path.join(root,'out')),/repo の外/);
+});
+
+test('measured: V8 ranges of the test process and of the CLI it starts map onto the nodes; stale ones fail; the comparison finds silent misses',async t=>{
+ const root=repo(t);
+ const blocksDir=tempDir('asc-fn-blocks-');
+ t.after(()=>fs.rmSync(blocksDir,{recursive:true,force:true}));
+ const record=await measure(root,{files:['test/test_math.mjs'],jobs:1,timeoutSeconds:120,blocksDir});
+ assert.equal(record.runs.length,1);
+ const [run]=record.runs;
+ assert.equal(run.exit,0);
+ // Every V8 range is kept, not only the functions': the block of a branch that did not run is there with count 0.
+ const blocks=JSON.parse(fs.readFileSync(run.blocks,'utf8'));
+ assert(blocks['src/math.mjs'].length>blocks['src/math.mjs'].filter(([s])=>s===0).length);
+ assert(blocks['bin/cli.mjs'].some(([,,count])=>count>0),'the CLI the test started is kept too');
+ const executed=new Map(run.executed);
+ for(const id of [F('add'),F('twice'),F('viaCallback'),F('inc'),F('boxSize'),F('Box.size')])assert(executed.has(id),id);
+ assert(!executed.has(F('unused')));
+ assert(run.childOnly.includes(F('twice')),'twice ran only in the CLI the test started');
+ assert(run.entered.includes(F('twice'))&&!run.entered.includes(F('viaCallback')));
+ assert.equal(run.unmapped,0);
+ assert(run.processes>=2);
+ // The lcov of the same run agrees with the projection on where each executed function starts.
+ assert(run.lcov.some(([key,hit])=>key.startsWith('src/math.mjs:1\t')&&hit));
+ const file=path.join(tempDir('asc-fn-rec-'),'m.json');
+ t.after(()=>fs.rmSync(path.dirname(file),{recursive:true,force:true}));
+ fs.writeFileSync(file,JSON.stringify(record));
+ const fresh=build(root,{measurement:file});
+ assert.deepEqual(fresh.findings.filter(f=>f.check==='stale-measurement'),[]);
+ assert.deepEqual(inspect(merge([extractorOutput(fresh.graph,{measured:true})]),[]).findings.filter(f=>f.status==='problem'),[],'executed ends are functions and helpers only');
+ assert(!ids(fresh.graph,'executed').some(e=>e.includes('#<module>')||e.endsWith(T('adds'))));
+ // A run killed at its limit measured part of the file: it is not measured, and not compared.
+ const killed=structuredClone(record);killed.runs[0].signal='SIGKILL';killed.runs[0].exit=null;
+ const killedFile=path.join(path.dirname(file),'k.json');fs.writeFileSync(killedFile,JSON.stringify(killed));
+ assert.deepEqual(ids(build(root,{measurement:killedFile}).graph,'executed'),[]);
+ assert(build(root,{measurement:killedFile}).findings.some(f=>f.check==='unmeasured-run'&&f.status==='unsure'));
+ assert.equal(compareGraph(root,killed).totals.pairs_executed,0);
+ assert(ids(fresh.graph,'executed').includes(`test:test/test_math.mjs -> ${F('twice')}`));
+ const rates=coverageRates(fresh.graph);
+ assert.equal(rates.measured,true);
+ assert(rates.functions.find(f=>f.id===F('Box.size')).executed,'measured where the static graph could not read');
+ // Seams: the CLI's call twice → add was run by the same test file; nothing reaches unused from any test.
+ assert(!seams(fresh.graph).some(s=>s.from===F('twice')&&s.to===F('add')));
+ assert(unenteredFunctions(fresh.graph,record).includes(F('viaCallback')));
+ // The comparison: Box.size ran, its file is linked, no edge reaches it: a silent miss.
+ const compared=compareGraph(root,record,{config:{silentMissLimit:{ratio:0,reason:'test'},known:[],sample:[]}});
+ assert.equal(compared.totals.silent,1);
+ assert.equal(compared.over,true);
+ assert(Object.keys(compared.totals.misses).some(c=>c.includes('関数への線が無い')));
+ assert.equal(compared.possible.recall<1,true);
+ assert.equal(compareGraph(root,record,{config:{silentMissLimit:{ratio:0.5,reason:'test'},known:[],sample:[]}}).over,false);
+ // A body changed and a node gone after measuring: the build fails, naming each.
+ const math=path.join(root,'src/math.mjs');
+ fs.writeFileSync(math,fs.readFileSync(math,'utf8').replace('return a+b;','return b+a;').replace(/\binc\b/g,'step'));
+ const stale=build(root,{measurement:file}).findings.filter(f=>f.check==='stale-measurement');
+ assert(stale.some(f=>f.node===F('add')&&f.status==='problem'&&/本文が変わった/.test(f.detail)));
+ assert(stale.some(f=>f.node===F('inc')&&/点が無い/.test(f.detail)));
+});
+
+test('ASC: the static graph of this repository builds with no problem but the known gaps, and fits the code graph',()=>{
+ const {graph,findings}=build(ROOT);
+ assert.deepEqual(findings.filter(f=>f.status==='problem').map(f=>`${f.check} ${f.node}: ${f.detail}`),[]);
+ const output=extractorOutput(graph);
+ assert.deepEqual(outputErrors(output),[]);
+ assert.deepEqual(inspect(merge([output]),[]).findings.filter(f=>f.status==='problem').map(f=>`${f.check} ${f.node}: ${f.detail}`),[]);
+ const rates=coverageRates(graph);
+ assert(rates.total>1000,`source functions: ${rates.total}`);
+ assert(rates.overall.static_possible>=rates.overall.static_certain);
+ assert(graph.nodes.some(n=>n.kind==='test'&&n.props.level==='case'));
+});
+
+test('measured one test at a time, on demand: each test has its own executed edges',async t=>{
+ const root=repo(t);
+ const record=await measure(root,{files:['test/test_math.mjs'],perTest:'test/test_math.mjs',jobs:2,timeoutSeconds:120});
+ const runs=new Map(record.runs.map(r=>[r.test,r]));
+ assert.equal(runs.size,6);
+ const adds=new Set(runs.get(T('adds')).executed.map(([id])=>id));
+ assert(adds.has(F('add'))&&!adds.has(F('twice'))&&!adds.has(F('viaCallback')));
+ assert(new Set(runs.get(T('twice through the CLI')).executed.map(([id])=>id)).has(F('twice')));
+ const file=path.join(tempDir('asc-fn-rec-'),'m.json');
+ t.after(()=>fs.rmSync(path.dirname(file),{recursive:true,force:true}));
+ fs.writeFileSync(file,JSON.stringify(record));
+ const {graph}=build(root,{measurement:file});
+ assert.deepEqual(testsOf(graph,F('viaCallback')).executed,[T('callback')]);
+});
+
+test('a record is updated by the runs measured again; lcov pairs functions by order, not by their names',()=>{
+ const old={started:'a',commit:'c1',runs:[{test:'test:a',x:1},{test:'test:b',x:1}]};
+ const updated=updateRecord(old,{started:'b',commit:'c2',runs:[{test:'test:b',x:2}]});
+ assert.deepEqual(updated.runs,[{test:'test:a',x:1},{test:'test:b',x:2}]);
+ assert.deepEqual(updated.updated_from,{started:'a',commit:'c1',kept:1});
+ const lcov=readLcov('SF:src/x.mjs\nFN:1,blocks\nFN:5,blocks\nFNDA:0,blocks\nFNDA:3,blocks\nend_of_record\n','/r');
+ assert.deepEqual([...lcov],[['src/x.mjs:1\tblocks\t1',false],['src/x.mjs:5\tblocks\t1',true]]);
+ assert.deepEqual([...readLcov('SF:src/x.mjs\nFN:2,f\nFN:2,f\nFNDA:1,f\nFNDA:0,f\n','/r')],[['src/x.mjs:2\tf\t1',true],['src/x.mjs:2\tf\t2',false]],'two functions on one line are two');
+ assert.throws(()=>readLcov('SF:src/x.mjs\nFN:1,a\nFNDA:1,b\n','/r'),/並びが合わない/);
+});
+
+test('ASC: the sample test files are measured and compared on every run; silent misses stay under the limit',async()=>{
+ const config=readConfig(ROOT);
+ assert(config.sample.length>0&&config.silentMissLimit,'sample and silent_miss_limit are set');
+ assert(!config.sample.includes('test/test_fn_test_graph.mjs'),'the sample does not measure itself');
+ const record=await measure(ROOT,{files:config.sample,jobs:1});
+ assert.deepEqual(record.runs.filter(r=>r.exit!==0).map(r=>r.file),[]);
+ const compared=compareGraph(ROOT,record,{config});
+ assert(compared.totals.pairs_executed>0);
+ assert.equal(compared.over,false,`silent misses ${compared.totals.silent} / ${compared.totals.pairs_executed}: ${compared.examples.silent.join('、')}`);
+});

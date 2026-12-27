@@ -94,6 +94,11 @@ const users=kind=>`(
     SELECT DISTINCT substr(u."from", instr(u."from", ':') + 1) AS name FROM edges u
     WHERE u.kind = '${kind}' AND u."to" = nodes.id ORDER BY 1))`;
 
+/** The calls from one source function to another (not to a module's top level): the seams between functions. */
+const seams=`edges e JOIN nodes f ON f.id = e."from" JOIN nodes t ON t.id = e."to"
+ WHERE e.kind = 'calls' AND f.kind = 'function' AND t.kind = 'function' AND t.id NOT LIKE '%#<module>'
+  AND (f.props ->> 'role') IN ('source', 'entry') AND (t.props ->> 'role') IN ('source', 'entry')`;
+
 /** The checks of the system: what is missing and what disagrees. */
 export const checks={
  'undecided-permission':{
@@ -178,6 +183,17 @@ export const checks={
  'uncalled-process':{
   means:'起動の入口からたどれない処理。試験だけが呼ぶものを含む',result:'欠落',subjects:all('process'),
   sql:`SELECT id AS node, '呼ぶ処理が無い' AS detail FROM nodes WHERE kind = 'process' AND NOT props ->> 'live'`,
+ },
+ // A unit test of A and another of B leave the call A → B untried. A warning: only unsure, never a problem. Without a
+ // measurement (no executed edge) it has no subjects, so it is shown as not compared, never as passed.
+ 'untried-seam':{
+  means:'ソースの関数から関数への呼び出しのうち、両端を同じ 1 件の試験が通った実測の無い線（つなぎ目）。警告で、失敗にしない',result:'欠落',
+  subjects:`SELECT DISTINCT e."from" AS id FROM ${seams} AND EXISTS (SELECT 1 FROM edges x WHERE x.kind = 'executed')`,
+  sql:`SELECT NULL AS node, NULL AS detail WHERE 0`,
+  unsure:`SELECT e."from" AS node, '→ ' || e."to" || '（' || e.file || ':' || e.line || '）: 両端を通った試験が無い' AS detail FROM ${seams}
+   AND EXISTS (SELECT 1 FROM edges x WHERE x.kind = 'executed')
+   AND NOT EXISTS (SELECT 1 FROM edges a JOIN edges b ON b."from" = a."from" AND b.kind = 'executed'
+    WHERE a.kind = 'executed' AND a."to" = e."from" AND b."to" = e."to")`,
  },
  'one-sided-state':{
   means:'DB とコードの片方にしか無い値',result:'矛盾',
