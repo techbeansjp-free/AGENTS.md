@@ -200,19 +200,26 @@ process.stdout.write(JSON.stringify({ok:v.ok,message:v.message??null,timing:v.ti
  assert.deepEqual(files(path.join(dir,'slots','held')),[]);
 });
 
-// A run whose lock was broken (it held it past the stale bound) does not remove the lock the breaker took.
-test('the lock: a run removes only its own lock, not the one another run took after breaking it',t=>{
- const dir=scratch(t),a=slotLock(dir,{pid:process.pid}),b=slotLock(dir,{pid:process.pid});
- assert.equal(a.tryLock(),true);assert.equal(b.tryLock(),false,'held by a');
- // b breaks a's lock (as after LOCK_STALE_MS) and takes its own.
- fs.renameSync(path.join(dir,'lock'),path.join(dir,'lock.broken-test'));fs.rmSync(path.join(dir,'lock.broken-test'),{recursive:true});
- assert.equal(b.tryLock(),true);const taken=fs.readFileSync(path.join(dir,'lock','owner.json'),'utf8');
- a.unlock();
- assert.equal(fs.readFileSync(path.join(dir,'lock','owner.json'),'utf8'),taken,"a's unlock leaves b's lock");
- b.unlock();assert.equal(fs.existsSync(path.join(dir,'lock')),false);
- // A stale lock of an ended owner is broken by the next try, and taken by the one after.
- fs.mkdirSync(path.join(dir,'lock'));fs.writeFileSync(path.join(dir,'lock','owner.json'),JSON.stringify({pid:2147483646,token:'x'}));
- assert.equal(a.tryLock(),false);assert.equal(a.tryLock(),true);a.unlock();
+// A run whose lock was broken (it held it past the stale bound) does not remove the lock the breaker took, and a
+// breaker that judged one lock stale does not remove a newer one that took its place.
+test('the lock: only the judged lock is removed, by its owner or by a breaker',t=>{
+ const dir=scratch(t),lock=path.join(dir,'lock.json'),a=slotLock(dir,{pid:process.pid}),b=slotLock(dir,{pid:process.pid});
+ assert.equal(a.tryLock(),true);assert.equal(b.tryLock(),false,'held by a (its owner runs and it is fresh)');
+ // b breaks a's lock (as after LOCK_STALE_MS) and takes its own; a's unlock then leaves b's.
+ fs.unlinkSync(lock);assert.equal(b.tryLock(),true);const taken=fs.readFileSync(lock,'utf8');
+ a.unlock();assert.equal(fs.readFileSync(lock,'utf8'),taken,"a's unlock leaves b's lock");
+ b.unlock();assert.equal(fs.existsSync(lock),false);
+ // A lock of an ended owner is broken by the next try, and taken by the one after.
+ fs.writeFileSync(lock,JSON.stringify({pid:2147483646,token:'dead'}));
+ assert.equal(a.tryLock(),false);assert.equal(fs.existsSync(lock),false,'broken');assert.equal(a.tryLock(),true);a.unlock();
+ // A breaker whose judged lock was replaced (another run broke it and a third took a new one) leaves the new one:
+ // the clock makes the new lock look old to it, and its owner (this process) runs, so only the token tells them apart.
+ const late=slotLock(dir,{pid:process.pid,now:()=>Date.now()+120000});
+ fs.writeFileSync(lock,JSON.stringify({pid:process.pid,token:'new'}));
+ const real=fs.renameSync;let swapped=false;
+ fs.renameSync=(from,to)=>{if(!swapped&&from===lock){swapped=true;real(from,to);/* between its read and its move, the judged lock was replaced by a newer one */fs.writeFileSync(to,JSON.stringify({pid:process.pid,token:'newer'}));return;}return real(from,to);};
+ try{assert.equal(late.tryLock(),false);}finally{fs.renameSync=real;}
+ assert.equal(JSON.parse(fs.readFileSync(lock,'utf8')).token,'newer','the lock that was not judged is put back');
 });
 
 // The repo whose base declares the test command (local-check and the re-check gate read light-path.json).

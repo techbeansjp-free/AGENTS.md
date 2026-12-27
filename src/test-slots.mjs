@@ -12,8 +12,8 @@
  * Each file names its process by pid and start time (the start, so a later process with the same pid is not taken for
  * it): a file whose process has ended is removed by the next run that reads it, so a run that dies (SIGKILL, a crash)
  * leaves no slot taken. A process whose start cannot be read (a probe that timed out) counts as alive while its pid is.
- * Taking a slot (count the live holders, check the queue, write the held file) happens under a short lock (a directory
- * made with mkdir), so two runs never both take the last slot.
+ * Taking a slot (count the live holders, check the queue, write the held file) happens under a short lock (a file made
+ * with the exclusive flag, slotLock), so two runs do not both take the last slot.
  *
  * A run started inside a slot (a test of the run, ASC_TEST_SLOT_HELD set) or inside a node:test test file
  * (NODE_TEST_CONTEXT set: ASC's own tests call review-run) takes no slot of its own: it would wait on the slot its own
@@ -92,36 +92,35 @@ function pidAlive(pid){
 }
 
 /**
- * The short lock of a slot directory (a directory made with mkdir), under which a run counts the holders and takes a
- * slot. tryLock(): true when taken; a lock whose owner ended, or one older than LOCK_STALE_MS, is broken (and false is
- * returned: the next attempt takes it). unlock(): removes the lock only while it is this run's own (its token): a lock
- * another run made after breaking this one stays that run's.
+ * The short lock of a slot directory (a file made with the exclusive flag), under which a run counts the holders and
+ * takes a slot. tryLock(): true when taken. A lock whose owner ended, or one older than LOCK_STALE_MS, is broken and
+ * false returned (the next attempt takes it). unlock(): removes the lock only while it is this run's own (its token).
+ * Breaking and unlocking move the file aside first and read what they moved: a lock that is not the one judged (another
+ * run took a new one in between) is put back with a hard link, which never replaces a lock that is there. What is left
+ * is a lock taken, put aside and replaced between two file operations of another run, while its owner had died holding
+ * it: then one slot too many can be taken once.
  */
 export function slotLock(dir,{pid=process.pid,now=Date.now}={}){
- const lockDir=path.join(dir,'lock');let token=null;
+ const file=path.join(dir,'lock.json');let token=null;
+ // Moves the lock aside if its token is `expected` (null: a lock with no readable token); true when it was removed.
+ const removeIf=expected=>{
+  const moved=`${file}.${randomUUID()}`;
+  try{fs.renameSync(file,moved);}catch{return false;}
+  const seen=readJson(moved)?.token??null;
+  if(seen!==expected){try{fs.linkSync(moved,file);}catch{/* a newer lock is there: it stays */}remove(moved);return false;}
+  remove(moved);return true;
+ };
  return {
   tryLock(){
-   try{fs.mkdirSync(lockDir);}catch(error){
-    if(error.code!=='EEXIST')throw error;
-    const owner=readJson(path.join(lockDir,'owner.json'));let age=0;try{age=now()-fs.statSync(lockDir).mtimeMs;}catch{return false;}
-    // A lock whose owner died, or one held far longer than the few file operations under it take, is broken.
-    if(owner?pidAlive(owner.pid)&&age<LOCK_STALE_MS:age<LOCK_STALE_MS)return false;
-    const broken=`${lockDir}.broken-${randomUUID()}`;
-    try{fs.renameSync(lockDir,broken);fs.rmSync(broken,{recursive:true,force:true});}catch{/* another run broke it */}
-    return false;
-   }
-   token=randomUUID();fs.writeFileSync(path.join(lockDir,'owner.json'),JSON.stringify({pid,token}));
-   return true;
+   const mine=randomUUID();
+   try{fs.writeFileSync(file,JSON.stringify({pid,token:mine}),{flag:'wx',mode:0o600});token=mine;return true;}catch(error){if(error.code!=='EEXIST')throw error;}
+   const owner=readJson(file);let age;try{age=now()-fs.statSync(file).mtimeMs;}catch{return false;}
+   // A lock whose owner died, or one held far longer than the few file operations under it take, is broken.
+   if(owner?pidAlive(owner.pid)&&age<LOCK_STALE_MS:age<LOCK_STALE_MS)return false;
+   removeIf(owner?.token??null);
+   return false;
   },
-  unlock(){
-   if(token===null||readJson(path.join(lockDir,'owner.json'))?.token!==token){token=null;return;}
-   // Renamed first, so the lock read is the lock removed; one that is not ours after all is put back (or left aside).
-   const moved=`${lockDir}.done-${randomUUID()}`;
-   try{fs.renameSync(lockDir,moved);}catch{token=null;return;}
-   if(readJson(path.join(moved,'owner.json'))?.token!==token){try{fs.renameSync(moved,lockDir);}catch{/* a newer lock is there */}}
-   else fs.rmSync(moved,{recursive:true,force:true});
-   token=null;
-  },
+  unlock(){if(token!==null&&readJson(file)?.token===token)removeIf(token);token=null;},
  };
 }
 
