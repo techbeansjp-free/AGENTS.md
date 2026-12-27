@@ -1,0 +1,101 @@
+<!-- evidence-summary: ASC の配るコード 97 file に層と領域を 1 つずつ付け、許す依存の表で検査した。最初の違反は 27 件、merge-guard を責務から業務の処理の層に置き直して 13 件（10 個の例外）、残る違反 0。候補 22、未確認 7（ほかに書き先を読めない書き込み 138） -->
+# #2604 層と領域の依存：この repo での実行結果
+
+## 求め
+
+Issue #2604 の「今ある違反は、数と file・行を記録してから、直すか、理由つきの例外にする」の記録である。この記録は下の作業木に対するもので、今の状態を示さない。今の状態は、repo の直下で `node scripts/layer-check.mjs` を流して作り直す。
+
+## 作り方
+
+main `a22d4e3c2`（#2598 の merge）から分けた作業木に、この PR の変更（`scripts/layer-check.mjs`・`.agent-skill-chain/file-layers.json` 等）を載せ、mise の Node 24 で repo の直下から次を流した。終了値は 0 だった。標準出力の全文は [report.md](report.md) にある。
+
+```sh
+node scripts/layer-check.mjs
+```
+
+層の意味と向きの正本は [docs/development.md「層と領域」](../../development.md) である。ラベルは `file-layers.json` の glob から決め、file の中には書かない。
+
+## 結果
+
+### ラベル
+
+配るコード（file-roles.json の source・entry・vendor のコード）97 file に、層と領域が 1 つずつ付いた。ラベルの無い file と、2 つに当たる file は 0 件。
+
+| 層 | file | 領域 | file |
+| --- | ---: | --- | ---: |
+| rule（規則の判定） | 11 | review | 14 |
+| vendor | 2 | merge | 6 |
+| io（外部の操作） | 22 | guard | 14 |
+| process（業務の処理） | 34 | guidance | 6 |
+| hook（hook の受け口） | 8 | host | 16 |
+| command（命令の処理） | 17 | goal | 21 |
+| entry（入口） | 3 | graph | 4 |
+|  |  | project | 8 |
+|  |  | shared | 3 |
+|  |  | cli | 3 |
+|  |  | vendor | 2 |
+
+### 違反：最初の検査と、その扱い
+
+層は責務で先に決め（docs/development.md の表）、例外を空にして流した。最初の検査では `src/merge-guard.mjs` も規則の層に置いていて、違反は 27 件だった。そのうち 14 件は merge-guard のものである（業務の処理の層の module を 4 つ、外部の操作の層の module を 1 つ読み込む。node:fs を使う。process.env を 8 か所で読む）。
+
+merge-guard は、merge を拒む判定のほかに、提出・レビューの案内を組み立てる。案内の本文は規約の文書から読み（guidance-section・rule-delivery・action-rules・authz-guidance）、一度だけ出す印を file に残し（notice-delivery）、レビューの status.json を読む。これは「規則と外部の操作を組み合わせて案内を作る」業務の処理の責務である。そこで merge-guard を業務の処理の層に置き直した。merge を拒む判定の部分は、規則の層へ分ける候補として残る（行数でも候補に出る）。
+
+delete-guard と external-change-guard は、命令の文字列から削除や外部の変更かを判定することが責務である。file を読むのは対象の実体（symlink・.git・realpath）を確かめるためで、判定の一部である。そのため規則の層に残し、file と環境変数を使う所を例外にした。どちらも分ける候補である。
+
+規則の層に置かなかった判定の module と、その理由：
+
+- `risk-check`：`risk-check` 命令の本体で、Git から差分を読んで出力する。命令の処理の層に置いた。
+- `secret-guard`：UserPromptSubmit の hook の受け口として、入力を読んで止める。hook の受け口の層に置いた。
+- `base-merge`：判定は 1 つだが、Git の一覧を自分で読む（child_process）。判定と外部の操作を組み合わせるので、業務の処理の層に置いた。
+
+置き直した後の違反は 13 件で、10 個の例外にした（例外には件数を書く。同じ file で件数を超えた違反と、件数より減った例外は失敗になる）。どれも直さなかった。直すには関数を別の module へ移すことになり、並行する作業（関数の単位の試験のグラフ等）が触る src の file が変わるためである。
+
+| file:行 | 使うもの | 種類 | 直し方（例外の解消の条件） |
+| --- | --- | --- | --- |
+| src/codex-hook.mjs:154 | src/spec-check.mjs | hook → command | spec-check の hook 用の出力を別の module へ移す |
+| src/delegation-stop.mjs:28 | src/review-run.mjs | hook → command | 残った指摘の読み取り（openChain 等）を業務の処理の層へ移す |
+| src/edit-context.mjs:30 | src/risk-check.mjs | hook → command | light-path.json の読み取り（localConfig・hasTestCommand）を移す |
+| src/git-commit-guard.mjs:6 | src/post-merge-check.mjs | hook → command | parseWorktreeList（副作用の無い解析）を規則の層へ移す |
+| src/worktree-execution.mjs:12 | src/risk-check.mjs | process → command | 上の light-path.json の読み取りと同じ |
+| src/delete-guard.mjs:9 | node:fs | 規則の層の効果 | file の事実を読む部分を外部の操作の層へ分ける |
+| src/delete-guard.mjs:84、85 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
+| src/external-change-guard.mjs:21 | node:fs | 規則の層の効果 | file の事実を読む部分を外部の操作の層へ分ける |
+| src/external-change-guard.mjs:3827、3829、3954 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
+| src/wait-loop.mjs:215 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
+
+新しい違反が落ちることは、`test/test_layer_check.mjs` で確かめた。一時の Git repo で、child_process を使う規則の層の file を足すと終了値 2、ラベルの無い file を足すと 2、表の行が欠けた設定は 1。この repo の表で、規則の層の file が child_process と process.env を使うと違反になる。例外のある file で同じ使い方を 1 か所増やすと、例外では隠れずに違反になる。
+
+### 候補（落とさない）
+
+- 複数の領域が書く状態の file：1 件。`result.json` を goal の 7 か所と review の 1 か所（src/test-process-group.mjs:95）が書く。読んで確かめると、review 側は `fs.mkdtempSync` で作った一時の directory の中の file で、goal の実行の記録の `result.json` とは別の file である。名前だけで照らすための誤りの候補で、直すものは無い。
+- 大きい・依存が多い file：21 件（基準は fan-in 6・fan-out 8・行 750 を超える）。分布は、vendor を除く 95 file で fan-in の中央値 2・90 百分位 6・最大 34、fan-out は 1・8・39、行は 124・751・3,958。基準は 90 百分位から決めた（行は 50 の倍数に丸めた）。それぞれの基準では上位およそ 1 割だが、3 つのどれかを超える file は 21 個（22%）になる。3 つすべてを超えるのは `src/edit-context.mjs`（1,165 行、fan-in 9、fan-out 13）だけ。Issue が挙げた `src/external-change-guard.mjs`（3,958 行、fan-in 9）も候補に出た。
+
+### 未確認（落とさない）
+
+- たどれない依存：7 か所。すべて `src/project-launcher.mjs:44`〜`51` の `import()` で、引数が組み立てた URL である。
+- 書き先の file 名を読めない書き込み：138 か所（29 file）。書き先が関数の引数などで、名前の文字列が式に残らないもの。複数の領域が書く状態の file の候補は、この 138 か所を見ていない。状態の file の名前は basename だけで照らし、変数は file の中の同じ名前の宣言から読む（scope を区別しない）。
+
+### 時間
+
+検査 1 回の時間（`/usr/bin/time -p`）：user 4.85 秒・sys 0.33 秒、壁時計 28.7 秒。このとき Mac の load average は 840 前後（8 core）で、壁時計の大半は CPU の待ちである。別の回では user 5.52 秒・壁時計 45.5 秒だった。`npm test` の中の `test/test_layer_check.mjs`（試験 11 個）は壁時計 54.8 秒だった。
+
+## 見直しの条件
+
+モデルは使っていない（構文木と glob による機械の検査だけ）。結論が変わるのは、配るコードの file・import・`.agent-skill-chain/file-layers.json`・`.agent-skill-chain/file-roles.json`・docs/development.md「層と領域」が変わったときである。
+
+## 対象
+
+| 項目 | 値 |
+| --- | --- |
+| 収集日時 | 2026-12-27T00:53Z（JST 2026-12-27 09:53） |
+| repository | techbeansjp-free/AGENTS.md |
+| main（完全SHA） | `a22d4e3c207acc359644e7760d494dca0a73d3c4`（GitHub の main と一致） |
+| 作業の base | main と同じ。変更はこの PR の commit |
+| 最新release | `v0.5.566`（2026-12-26T23:32:36Z）。main の #2598 の merge を含まない |
+| Host | claude 2.1.353 |
+| Node・Git | Node v24.22.3、Git 2.50.1 |
+
+| 種類 | 番号 | 状態 | 詳細 |
+| --- | --- | --- | --- |
+| Issue | #2604 | OPEN |  |
