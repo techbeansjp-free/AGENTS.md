@@ -22,8 +22,7 @@
  *   node scripts/fn-test-graph.mjs build [--root <repo>] [--measurement <file>] [--out <new dir>]
  *        [--tests-of <function id>] [--reached-by <test id>] [--uncovered] [--seams] [--json]
  *   node scripts/fn-test-graph.mjs extract <repo>      the static graph as a code graph extractor's output (stdout)
- *   node scripts/fn-test-graph.mjs measure ...         see scripts/fn-test-graph-measure.mjs
- *   node scripts/fn-test-graph.mjs compare ...         see scripts/fn-test-graph-measure.mjs
+ *   node scripts/fn-test-graph-measure.mjs measure|compare ...   (its own CLI: it imports this file, so this file does not import it)
  * Exit 0: no problem; 1: could not build; 2: a problem (a stale measurement, a declaration that differs from what the
  * repository has and is not a known gap, a scenario without a unique ID, too many silent misses).
  */
@@ -595,8 +594,7 @@ export async function main(argv){
   process.stdout.write(JSON.stringify(ordered(extractorOutput(graph))));
   return 0;
  }
- if(command==='measure'||command==='compare'){const m=await import('./fn-test-graph-measure.mjs');return m.main(command,rest);}
- if(command!=='build')fail('使い方: build | extract | measure | compare');
+ if(command!=='build')fail('使い方: build | extract（measure・compare は scripts/fn-test-graph-measure.mjs）');
  const options=parseArgs(rest);
  const started=performance.now();
  const result=build(options.root,{measurement:options.measurement});
