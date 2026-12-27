@@ -6,6 +6,7 @@ import path from 'node:path';
 import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
 import {switchedOff} from './external-change-guard.mjs';
 import {startTrace} from './hook-trace.mjs';
+import {guided} from './write-guidance.mjs';
 // (#2380 D3) The tool hooks (edit-context, spec-check) are imported only for a tool event: a Stop or a prompt never
 // loads them.
 
@@ -25,7 +26,8 @@ export function codexToolHook(input,{edit,spec}={}){
  const event=input?.hook_event_name;
  const outputs=edits(input).map(item=>event==='PreToolUse'?edit(item):spec(item,{projectDir:input.cwd})).filter(Boolean).map(text=>JSON.parse(text).hookSpecificOutput).filter(Boolean);
  const decision=outputs.find(output=>['deny','ask'].includes(output.permissionDecision));
- if(decision)return {hookSpecificOutput:{hookEventName:event,permissionDecision:'deny',permissionDecisionReason:decision.permissionDecisionReason+(decision.permissionDecision==='ask'?' Codex does not support a hook permission prompt. Ask the owner to run the confirmed operation in their own terminal.':'')}};
+ // The reason is the guided one of the hook (with the way to write it); an ask becomes a deny here, its way to write kept.
+ if(decision)return {hookSpecificOutput:{hookEventName:event,permissionDecision:decision.permissionDecision==='ask'?'deny':decision.permissionDecision,permissionDecisionReason:decision.permissionDecisionReason+(decision.permissionDecision==='ask'?' Codex does not support a hook permission prompt. Ask the owner to run the confirmed operation in their own terminal.':'')+(decision.additionalContext?`\n${decision.additionalContext}`:'')}};
  const context=[...new Set(outputs.map(output=>output.additionalContext).filter(Boolean))].join('\n\n');
  if(context)return {hookSpecificOutput:{hookEventName:event,additionalContext:context}};
  return null;
@@ -125,7 +127,7 @@ export function stopMayBlock(input,{env=process.env,cwd=process.cwd()}={}){
 
 const EVENTS={'edit-context':'PreToolUse','spec-check':'PostToolUse','resume-context':'SessionStart','secret-guard':'UserPromptSubmit','prompt-context':'UserPromptSubmit','delegation-stop':'Stop'};
 const INPUT_LIMITS={'edit-context':8*1024*1024,'spec-check':8*1024*1024,'secret-guard':4*1024*1024,'prompt-context':1024*1024,'delegation-stop':1024*1024,'resume-context':65536};
-const unreadableToolInput=()=>({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'deny',permissionDecisionReason:'ASC could not read the complete tool request. Shorten the input and retry, or ask the owner to confirm the operation.'}});
+const unreadableToolInput=()=>{const d=guided('deny','check.oversized','ASC could not read the complete tool request. Shorten the input and retry, or ask the owner to confirm the operation.');return {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason}};};
 /** spawn(args, options): starts the CLI for the hooks run by asc-v05.mjs (a test passes a fake). */
 export async function runCodexHook(kind,stream=process.stdin,write=text=>process.stdout.write(text),{spawn=(args,options)=>spawnSync(process.execPath,args,options),env=process.env}={}){
  if(!Object.hasOwn(EVENTS,kind))return;
@@ -158,7 +160,13 @@ async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
   }
   // (#2380 D3) A Stop that delegation-stop could not block does not start it: the shell pre-filter of Claude Code's entry.
   if(kind==='delegation-stop'&&!stopMayBlock(input,{env}))return;
-  const child=spawn([cli,kind,'--hook'],{input:kind==='prompt-context'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024,...(childEnv?{env}:{})});
+  // #2594: a new Codex session gets the short list of the ways to write before its first command (Claude Code's
+  // SessionStart shell prints the same text from src/write-guidance-index.txt).
+  // The child is told so (ASC_WRITE_GUIDANCE_GIVEN=1) and does not print it again.
+  const listed=kind==='resume-context'&&raw.source==='startup';
+  if(listed)write(`${(await import('./write-guidance.mjs')).writeGuidanceIndex({host:'codex'})}\n`);
+  const childOptions=childEnv||listed?{env:{...(childEnv?env:process.env),...(listed?{ASC_WRITE_GUIDANCE_GIVEN:'1'}:{})}}:{};
+  const child=spawn([cli,kind,'--hook'],{input:kind==='prompt-context'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024,...childOptions});
   if(child.status===0&&child.stdout)write(child.stdout);
   else if(child.status!==0)return 'error';
  }catch{
