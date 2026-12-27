@@ -331,10 +331,6 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    // nothing, so as the newest it takes an earlier settlement away (fail closed), the way a newer 対象内 does.
    const why=!match||own.filter(line=>line.split(/\s+/)[0]===named).length!==1?`not "${FINDING_DECISION_FORM}", once per finding`
     :match[2]==='対象内'?null
-    // (CodeRabbit, decided A) An authorization over-permission is fixed in the PR whatever its severity (review.md), so the
-    // decision owner's 対象外 does not settle a finding the review marks as one. (re-check r0-Q1, in scope: review.md also
-    // says such a finding is not left by a record) Nor does 保留.
-    :findings.get(named).overPermission?`${named} is marked by its review as an authorization over-permission, which is fixed in this PR whatever its severity and not left by a record: ${match[2]} does not settle it. Fix it in this PR`
     :issue===null?`${named} ${match[2]} names no Issue that takes it ("#<Issue>")`
     :!quotesOwner(c.body)?'the comment quotes no words of the decision owner (a ">" line)'
     :!(who.created>reviewTimestamp(findings.get(named).raisedAt))?'the comment could not be dated after the review that raised this finding'
@@ -386,6 +382,15 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
   }
   if(new Set(latest.map(r=>`${r.decision} ${r.issue}`)).size>1){ignored.push({where:latest.map(r=>r.where).join(', '),kind:'finding',why:`${id} has conflicting ${FINDING_DECISION_LINE} records at the same update time; the decision owner records a newer unambiguous one`});continue;}
   linked.set(id,latest.at(-1));
+ }
+ // (CodeRabbit, decided A; re-check r0-Q1; escalation of re-check M3, decided (a)) An authorization over-permission is
+ // fixed in the PR whatever its severity and not left by a record (review.md), so no decision settles a finding its review
+ // marks as one, by whatever record it reaches it (asc-finding-decision, asc-question-finding, or the automatic binding of
+ // an unresolved answer): checked once here, where every route ends, the finding stays open.
+ for(const [id,f] of linked){
+  if(!findings.get(id)?.overPermission||!settlingDecision(f))continue;
+  ignored.push({where:f.where,kind:'finding',why:`${id} is marked by its review as an authorization over-permission, which is fixed in this PR whatever its severity and not left by a record: ${f.decision}${f.question?` (through ${f.question})`:''} does not settle it. Fix it in this PR`});
+  linked.set(id,{...f,decision:null,issue:null});
  }
  return {decisions,conflicts,ignored,findings:linked,answers};
 }

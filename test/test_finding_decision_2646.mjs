@@ -150,6 +150,22 @@ test('#2646: neither 対象外 nor 保留 settles a finding the review marks as 
  const held=read([decide(id,'保留 #9')],marked);
  assert.deepEqual(held.slice(0,2),[[],[]],'保留 does not settle a marked finding');assert.match(held[2],/not left by a record: 保留 does not settle it\. Fix it in this PR/);
  assert.deepEqual(read([decide(id,'保留 #9')],plain).slice(0,2),[[id],[id]],'保留 settles an unmarked finding');
+ // (escalation of re-check M3, decided (a)) Every route by which a decision reaches a marked finding is refused, checked
+ // once where a finding is settled: an explicit asc-question-finding binding to a question decided 対象外 or 保留, and the
+ // automatic binding of an unresolved answer (the finding f-<re-check>-r0-Q1 is that question's own).
+ const source='a'.repeat(64);
+ for(const decision of ['対象外','保留']){
+  const q={id:'r0-Q1',source,raisedAt:'2026-12-01T00:00:00Z'},decided=`asc-question-decision r0-Q1 ${decision}\nasc-question-source r0-Q1 ${source}`;
+  for(const [why,list,given] of [['bound',[comment(1,`${decided}\n\n> ${decision}でよい\n\nasc-question-finding ${id} r0-Q1`)],marked],
+   ['unresolved answer',[comment(1,decided)],[{id:findingFullId('b'.repeat(64),'r0-Q1'),raisedAt:'2026-12-02T00:00:00Z',overPermission:true}]]]){
+   const {gh}=github(()=>list),r=questionDecisions(gh,'o/r',7,{},new Map([[q.id,q]]),new Map(given.map(x=>[x.id,x])));
+   assert.equal(settledFindings(r.findings).size,0,`${why} ${decision}`);
+   assert(r.ignored.some(e=>new RegExp(`not left by a record: ${decision} \\(through r0-Q1\\) does not settle it\\. Fix it in this PR`).test(e.why)),JSON.stringify(r.ignored));
+   // Unmarked, the same records settle as before.
+   const {gh:gh2}=github(()=>list),plainGiven=given.map(f=>({id:f.id,raisedAt:f.raisedAt}));
+   assert.equal(settledFindings(questionDecisions(gh2,'o/r',7,{},new Map([[q.id,q]]),new Map(plainGiven.map(x=>[x.id,x]))).findings).size,1,`${why} ${decision} unmarked`);
+  }
+ }
  // The mark is read from the review record: the catalogue of a first review, the open line of a remediation re-check.
  const first={status:{review:{kind:'initial',verdict:{high:0,medium:2}}},result:['## ASC findings','- M1 a guard lets merge through','- M2 a loop',catalogue([{id:'M1',severity:'Medium',overPermission:true},{id:'M2',severity:'Medium'},{id:'L1',severity:'Low',overPermission:true}]),'ASC-REVIEW high=0 medium=2 low=1 question=0'].join('\n')};
  assert.deepEqual([...overPermissionIds(first)],['M1']);
@@ -158,6 +174,12 @@ test('#2646: neither 対象外 nor 保留 settles a finding the review marks as 
  const recheck={status:{review:{kind:'remediation',verdict:{high:0,medium:2}}},result:['## ASC findings','- M1: resolved',`- M2: a wrapper passes the merge through ${OVER_PERMISSION_MARK}`,'- M3: a loop','ASC-REVIEW high=0 medium=2 low=0 question=0'].join('\n')};
  assert.deepEqual([...overPermissionIds(recheck)],['M2']);
  assert.deepEqual([...overPermissionIds({status:{review:{kind:'initial'}},result:'no catalogue'})],[]);
+ // The unresolved answer of a reached question carries its mark on its answer line (written with its alias or its id).
+ const qid=`r0-${'d'.repeat(64)}-Q1`,asked=[{id:qid,statusSha256:'d'.repeat(64),alias:'C1'}];
+ const answered=text=>({status:{review:{kind:'remediation',verdict:{high:0,medium:1},inScopeQuestions:asked}},result:['## ASC findings',text,'ASC-REVIEW high=0 medium=1 low=0 question=0'].join('\n')});
+ assert.deepEqual([...overPermissionIds(answered(`- C1: unresolved (a:1, a guard lets it through) ${OVER_PERMISSION_MARK}`))],[qid]);
+ assert.deepEqual([...overPermissionIds(answered(`- ${qid}: unresolved (a:1, a guard lets it through) ${OVER_PERMISSION_MARK}`))],[qid]);
+ assert.deepEqual([...overPermissionIds(answered('- C1: unresolved (a:1, a loop)'))],[]);
  // (re-check M2) The mark goes on with a finding given to a later Reviewer as decided (review.decidedFindings): a newer
  // 対象外 is refused there too.
  const given=reviewRecord({previous:[],base:'main',round:0,worktree:{tracked:0,untracked:0},decidedFindings:new Map([[id,{id,question:null,issue:9,decision:'保留',raisedAt:'2026-12-02T00:00:00Z',overPermission:true}]])}).decidedFindings;
@@ -167,5 +189,5 @@ test('#2646: neither 対象外 nor 保留 settles a finding the review marks as 
  assert.deepEqual(read([decide(id,'対象外 #9')],carried).slice(0,2),[[],[]],'a marked finding read from decidedFindings');
  // The request asks the Reviewer for the mark in both forms.
  assert.match(verdictSection('initial'),/"overPermission": true only to a High or Medium that is an authorization over-permission/);
- assert(verdictSection('remediation').includes(`Write ${OVER_PERMISSION_MARK} in the line of each new or unresolved High or Medium that is an authorization over-permission`));
+ assert(verdictSection('remediation').includes(`Write ${OVER_PERMISSION_MARK} in the line of each new or unresolved High or Medium (an unresolved answer of a reached question included) that is an authorization over-permission`));
 });
