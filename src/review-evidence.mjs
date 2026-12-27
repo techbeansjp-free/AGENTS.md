@@ -1872,7 +1872,9 @@ export function readReviewEvidenceFile(file,snapshots,{allowMissing=false}={}){
  file=parent===null?file:path.join(parent,path.basename(file));
  const stat=fs.lstatSync(file,{throwIfNoEntry:false});
  if(stat&&!stat.isFile())throw Error(`${file}: the review evidence is not a regular file`);
- const bytes=stat?fs.readFileSync(file):null;
+ // #2610 (CodeRabbit on #2619): a file removed after lstat (another session removing its worktree) is missing, as one
+ // removed before it: for a retained capture that is a change, read again within the bound.
+ let bytes=null;if(stat){try{bytes=fs.readFileSync(file);}catch(error){if(error.code!=='ENOENT')throw error;}}
  if(bytes===null&&!allowMissing)throw Error(`${file}: the review evidence is missing`);
  if(snapshots){
   const fileHash=bytes===null?null:sha256(bytes),previous=snapshots.get(file);

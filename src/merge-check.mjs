@@ -7,7 +7,7 @@ import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,openFindingsDetail,findingQuestion,findingFullId,FINDING_FULL_ID,reviewEndedAt,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
-import {openChain,reviewStateDir} from './review-record.mjs';
+import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
@@ -362,7 +362,9 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
   const [name,...details]=record.split('\0');
   if(!name.startsWith('worktree '))continue;
   const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
-  const owes=openChain(name.slice('worktree '.length),{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots,deferBoundary:true});
+  // #2610: a worktree of another branch removed meanwhile is absent; this PR's branches and detached ones still stop.
+  const other=name.slice('worktree '.length),read=own=>openChain(other,{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots:own,deferBoundary:true});
+  const owes=foreignBranchWorktree(record,branches)&&path.resolve(other)!==path.resolve(worktree)?readForeignWorktree(worktree,other,record,snapshots,read):read(snapshots);
   if(owes)open.push(owes);
  }
  open.push(...readDetachedLedger(worktree,head,mergeBase,branches,snapshots),...readLedger(worktree,branches,{snapshots}));
