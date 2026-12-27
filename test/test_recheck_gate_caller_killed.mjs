@@ -1,0 +1,101 @@
+// host-session's re-check gate runs the declared test in a process group of its own (probe runOnce). A caller stopped by
+// SIGINT or SIGTERM takes the group down; a caller killed by SIGKILL runs no handler, so the test and its children went
+// on beside the next run's test. With endWithCaller the group ends with the caller, whatever stopped it.
+// Real processes: the boundary under test is the death of the caller and the process group itself.
+import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
+import {spawn,spawnSync} from 'node:child_process';import {pathToFileURL} from 'node:url';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {publishSource,waitForFile} from './helpers/peer-file.mjs';
+import {runOnce} from '../src/probe.mjs';
+const posix={skip:process.platform==='win32'};
+// Whether pid still runs: an unreaped zombie answers kill(pid, 0) too, so a process whose threads are all Z or X in
+// Linux /proc is ended (as in test_test_process_group.mjs).
+const running=pid=>{
+ try{process.kill(pid,0);}catch(error){if(error.code==='ESRCH')return false;}
+ const state=file=>{try{const t=fs.readFileSync(file,'utf8');return t.slice(t.lastIndexOf(')')+2).split(' ')[0];}catch{return null;}};
+ const ended=s=>s==='Z'||s==='X';
+ if(!ended(state(`/proc/${pid}/stat`)))return true;
+ let tasks;try{tasks=fs.readdirSync(`/proc/${pid}/task`);}catch{return true;}
+ return tasks.length===0||tasks.some(id=>!ended(state(`/proc/${pid}/task/${id}/stat`)));
+};
+// A process just killed may be there for a moment before it is reaped: waited on for up to 5 s.
+const gone=async pid=>{const until=Date.now()+5000;while(running(pid)){if(Date.now()>=until)return false;await new Promise(r=>setTimeout(r,20));}return true;};
+const HOST_SESSION=pathToFileURL(path.resolve(import.meta.dirname,'..','src','host-session.mjs')).href;
+const PROBE=pathToFileURL(path.resolve(import.meta.dirname,'..','src','probe.mjs')).href;
+// The declared test: a runner that ignores SIGTERM, starts a worker in its group and publishes both pids.
+const RUNNER=`process.on('SIGTERM',()=>{});const {spawn}=require('node:child_process'),path=require('node:path'),dir=process.argv[2];`+
+ `const w=spawn(process.execPath,['-e',${JSON.stringify(`process.on('SIGTERM',()=>{});${publishSource("process.argv[1]",'String(process.pid)')};setInterval(()=>{},1000);`)},path.join(dir,'worker.pid')],{stdio:'ignore'});`+
+ `${publishSource("path.join(dir,'runner.pid')",'String(process.pid)')};setInterval(()=>{},1000);`;
+
+function repo(t){
+ const root=tempDir('asc-gate-killed-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const dir=tempDir('asc-gate-killed-pids-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(dir,'runner.cjs'),RUNNER);
+ const g=(...a)=>{const r=spawnSync('git',['-C',root,...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ g('init','-q','-b','main');g('config','user.email','t@example.com');g('config','user.name','t');g('config','commit.gpgsign','false');
+ fs.mkdirSync(path.join(root,'.agent-skill-chain'));
+ fs.writeFileSync(path.join(root,'.agent-skill-chain','light-path.json'),JSON.stringify({enabled:false,testCommand:[process.execPath,path.join(dir,'runner.cjs'),dir]}));
+ g('add','-A');g('commit','-qm','base');
+ return {root,dir,head:g('rev-parse','HEAD')};
+}
+const pidOf=(dir,name)=>Number(fs.readFileSync(path.join(dir,name),'utf8'));
+function cleanup(t,pids){t.after(()=>{for(const pid of pids())try{process.kill(pid,'SIGKILL');}catch{/* gone */}});}
+
+test('host-session re-check gate: the caller killed by SIGKILL during the test leaves no process of the test',{...posix,timeout:60000},async t=>{
+ const {root,dir,head}=repo(t);
+ const log=path.join(dir,'driver.log'),fd=fs.openSync(log,'w');
+ // The caller: the gate alone, in a process that is killed outright while the test runs.
+ const driver=spawn(process.execPath,['--input-type=module','-e',`const {recheckTestGate}=await import(${JSON.stringify(HOST_SESSION)});await recheckTestGate({targetDirectory:${JSON.stringify(root)},targetHead:${JSON.stringify(head)}});`],{stdio:['ignore',fd,fd]});
+ fs.closeSync(fd);
+ const pids=()=>['runner.pid','worker.pid'].filter(n=>fs.existsSync(path.join(dir,n))).map(n=>pidOf(dir,n));
+ cleanup(t,pids);t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
+ const output=()=>fs.readFileSync(log,'utf8');
+ await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:driver,output});
+ await waitForFile(path.join(dir,'worker.pid'),{what:'the worker pid',peer:driver,output});
+ const [runner,worker]=[pidOf(dir,'runner.pid'),pidOf(dir,'worker.pid')];
+ driver.kill('SIGKILL');
+ assert.equal(await gone(runner),true,`the runner (${runner}) ended with its caller`);
+ assert.equal(await gone(worker),true,`the worker (${worker}) ended with its caller`);
+});
+
+test('runOnce with endWithCaller: the caller killed by SIGKILL ends the run and its worker',{...posix,timeout:60000},async t=>{
+ const {dir}=repo(t);
+ const log=path.join(dir,'driver.log'),fd=fs.openSync(log,'w');
+ const argv=[process.execPath,path.join(dir,'runner.cjs'),dir];
+ const driver=spawn(process.execPath,['--input-type=module','-e',`const {runOnce}=await import(${JSON.stringify(PROBE)});await runOnce(${JSON.stringify(dir)},${JSON.stringify(argv)},{binPath:false,timeoutMs:600000,endWithCaller:true});`],{stdio:['ignore',fd,fd]});
+ fs.closeSync(fd);
+ const pids=()=>['runner.pid','worker.pid'].filter(n=>fs.existsSync(path.join(dir,n))).map(n=>pidOf(dir,n));
+ cleanup(t,pids);t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
+ const output=()=>fs.readFileSync(log,'utf8');
+ await waitForFile(path.join(dir,'worker.pid'),{what:'the worker pid',peer:driver,output});
+ await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:driver,output});
+ const [runner,worker]=[pidOf(dir,'runner.pid'),pidOf(dir,'worker.pid')];
+ driver.kill('SIGKILL');
+ assert.equal(await gone(runner),true,`the runner (${runner}) ended with its caller`);
+ assert.equal(await gone(worker),true,`the worker (${worker}) ended with its caller`);
+});
+
+// The result the gate reads stays as it was: the exit code, the signal, the output's tail, a command that cannot start,
+// the bound (recheckTestBound, #2509) and a worker left in the group after a normal exit.
+test('runOnce with endWithCaller: code, signal, tail, a missing command, the bound and a left worker are as without it',{...posix,timeout:60000},async t=>{
+ const dir=tempDir('asc-gate-run-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ for(const endWithCaller of [false,true]){
+  const o={binPath:false,timeoutMs:60000,tail:true,endWithCaller};
+  const ended=await runOnce(dir,[process.execPath,'-e','console.log("out");console.error("err");process.exit(3)'],o);
+  assert.deepEqual({code:ended.code,signal:ended.signal,timedOut:ended.timedOut},{code:3,signal:null,timedOut:false},String(endWithCaller));
+  assert.match(ended.tail,/out/);assert.match(ended.tail,/err/);
+  const signalled=await runOnce(dir,[process.execPath,'-e','process.kill(process.pid,"SIGTERM")'],o);
+  assert.equal(signalled.signal,'SIGTERM',JSON.stringify(signalled));assert.equal(signalled.code,null);
+  const missing=await runOnce(dir,['asc-no-such-runner-2627','x'],o);
+  assert.match(String(missing.error),/ENOENT/,JSON.stringify(missing));
+  const started=path.join(dir,`started-${endWithCaller}`);
+  const atStart=fire=>{const timer=setInterval(()=>{if(fs.existsSync(started)){clearInterval(timer);fire();}},10);return ()=>clearInterval(timer);};
+  const cut=await runOnce(dir,[process.execPath,'-e',`require('fs').writeFileSync(${JSON.stringify(started)},'');setInterval(()=>{},1000)`],{...o,bound:atStart});
+  assert.equal(cut.timedOut,true,JSON.stringify(cut));
+  const left=path.join(dir,`left-${endWithCaller}.pid`);
+  const leaves=await runOnce(dir,[process.execPath,'-e',`const c=require('child_process').spawn(process.execPath,['-e',${JSON.stringify(`${publishSource('process.argv[1]','String(process.pid)')};setInterval(()=>{},1000)`)},${JSON.stringify(left)}],{stdio:'ignore'});c.unref();const until=Date.now()+20000;while(!require('fs').existsSync(${JSON.stringify(left)})&&Date.now()<until);`],o);
+  assert.equal(leaves.code,0,JSON.stringify(leaves));
+  const p=Number(fs.readFileSync(left,'utf8'));t.after(()=>{try{process.kill(p,'SIGKILL');}catch{/* gone */}});
+  assert.equal(await gone(p),true,'a worker left in the group after a normal exit is killed');
+ }
+});
