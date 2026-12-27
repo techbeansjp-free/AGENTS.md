@@ -26,7 +26,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {MODULE,bodyHash} from './fn-test-graph-extract.mjs';
-import {BuildError,DEFAULT_ROOT,MEASUREMENT_SCHEMA,OUTSIDE,adjacency,affectedTests,changedFiles,changedFunctions,readConfig,readMeasurement,reach,roleSets,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
+import {BuildError,DEFAULT_ROOT,MEASUREMENT_SCHEMA,MISSED_FUNCTION,OUTSIDE,adjacency,affectedTests,changedFiles,changedFunctions,missedFunctionFindings,readConfig,readMeasurement,reach,roleSets,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
 
 const {TEST_SIDE}=roleSets();
 
@@ -334,6 +334,13 @@ export async function everyRunCheck(root,{config=readConfig(root),env=process.en
  const affected=affectedTests(graph,change.files,{exclude:[...config.sample,...exclude],cap:config.affected.cap});
  const written=changedFunctions(root,graph,change.commit,affected.changedSource);
  const failures=[];
+ // The known misses (known, check missed-function): a changed function listed there is reported, not counted. A listed
+ // entry the graph now reaches, or whose function is gone, fails as stale-known, as the build does.
+ const knownMissed=config.known.filter(k=>k.check===MISSED_FUNCTION);
+ const held=new Set(missedFunctionFindings(graph,knownMissed).map(f=>f.node));
+ for(const k of knownMissed)if(!held.has(k.node))failures.push(`stale-known ${MISSED_FUNCTION} ${k.node}: .agent-skill-chain/fn-test-graph.json の known に当たる見落としが無い（関数が無いか、線が届く）。消す`);
+ const listed=[...written].filter(id=>held.has(id)).sort(compare);
+ const counted=new Set([...written].filter(id=>!held.has(id)));
  const run=async(files,timeoutSeconds,onlyFunctions)=>{
   const record=await measure(root,{files,jobs,graph,timeoutSeconds});
   const compared=compareGraph(root,record,{config,graph,onlyFunctions});
@@ -352,13 +359,13 @@ export async function everyRunCheck(root,{config=readConfig(root),env=process.en
   judge('sample',sample.compared);
  }
  let measured=null;
- if(affected.selected.length&&written.size){
-  measured=await run(affected.selected.map(s=>s.file),config.affected.timeoutSeconds,written);
+ if(affected.selected.length&&counted.size){
+  measured=await run(affected.selected.map(s=>s.file),config.affected.timeoutSeconds,counted);
   // Nothing to compare (every run unusable, or no changed function ran) is listed, not passed silently and not failed.
   measured.notCompared=measured.compared.totals.compared_runs===0||measured.compared.totals.pairs_executed===0;
   if(!measured.notCompared)judge('affected',measured.compared);
  }
- return {base:change,cap:config.affected.cap,affected,changedFunctions:[...written].sort(compare),sample,measured,failures};
+ return {base:change,cap:config.affected.cap,affected,changedFunctions:[...written].sort(compare),knownMissed:listed,sample,measured,failures};
 }
 /** What the every-run check measured and left out, for the test's output. */
 export function everyRunReport(result){
@@ -372,6 +379,7 @@ export function everyRunReport(result){
   `sample: ${sample?`${sample.files.length} file、${sample.record.seconds} 秒、${ratio(sample.compared)}`:'無い'}`,
   `影響を受ける試験（候補 ${affected.selected.length+affected.leftOut.length}、上限 ${result.cap}）: ${list(affected.selected.map(s=>`${s.file}（関数 ${s.functions.length}）`))}`,
   `変更が書いた関数（新しいか、本文が base と違う）: ${result.changedFunctions.length}`,
+  `そのうち known の見落とし（${MISSED_FUNCTION}。数えずに出す）: ${list(result.knownMissed??[])}`,
   ...(measured?[`影響を受ける試験の測定（変更が書いた関数で比べる）: ${measured.record.seconds} 秒、${measured.notCompared?'比べられなかった（使える run が無いか、変更が書いた関数を通った run が無い）':ratio(measured.compared)}`,`影響を受ける試験のうち比べなかった run（測れなかった）: ${list(measured.unusable)}`]:[]),
   `上限を超えて測らなかった試験: ${list(affected.leftOut.map(s=>`${s.file}（関数 ${s.functions.length}）`))}`,
   `sample などで除いた試験: ${list(affected.excluded)}`,

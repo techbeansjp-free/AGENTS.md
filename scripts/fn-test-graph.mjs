@@ -85,6 +85,7 @@ export function readConfig(root){
  for(const key of Object.keys(config))if(!['#','schema','known','silent_miss_limit','miss_limit','sample','affected'].includes(key))fail(`${CONFIG_FILE} に定義の無い ${key} がある`);
  const known=config.known??[];
  if(!Array.isArray(known)||!known.every(k=>isObject(k)&&typeof k.check==='string'&&typeof k.node==='string'&&typeof k.reason==='string'&&/#\d+/.test(k.reason)))fail(`${CONFIG_FILE}: known は {check, node, reason} の配列で、reason に直す Issue の番号（#1 の形）が要る`);
+ if(!known.every(k=>k.check!==MISSED_FUNCTION||Array.isArray(k.tests)&&k.tests.length>0&&k.tests.every(t=>typeof t==='string')))fail(`${CONFIG_FILE}: known の ${MISSED_FUNCTION} には、その関数を実行するのに線の届かない試験の file（tests）が要る`);
  const ratioLimit=key=>{
   const limit=config[key]??null;
   if(limit!==null&&!(isObject(limit)&&Number.isFinite(limit.ratio)&&limit.ratio>=0&&limit.ratio<=1&&typeof limit.reason==='string'))fail(`${CONFIG_FILE}: ${key} は {ratio (0〜1), reason}`);
@@ -466,6 +467,27 @@ function bddPart(root,files,graph){
 }
 
 // ---- What the repository declares about its tests (development.json) against what it has.
+/**
+ * The known misses of the every-run check (known, check missed-function): a source function the listed test files run
+ * (measured) but whose static reach (calls, may_reach, as the comparison reads it) does not get to. One finding per entry
+ * that still holds, so the known mechanism marks it known; an entry whose function is gone, or which every listed test
+ * now reaches, gives no finding and fails as stale-known. A changed function listed here is reported by the every-run
+ * check and not counted; one not listed is counted, so a new miss still fails.
+ */
+export const MISSED_FUNCTION='missed-function';
+export function missedFunctionFindings(graph,known){
+ const byId=new Map(graph.nodes.map(n=>[n.id,n]));
+ const next=adjacency(graph.edges,new Set(['calls','may_reach']));
+ const findings=[];
+ for(const k of known){
+  if(k.check!==MISSED_FUNCTION)continue;
+  const node=byId.get(k.node);
+  if(!node)continue;
+  const missing=k.tests.filter(file=>!reach(graph.nodes.filter(n=>n.file===file&&(n.kind==='test'||n.kind==='helper')).map(n=>n.id),next).has(k.node));
+  if(missing.length)findings.push({check:MISSED_FUNCTION,node:k.node,detail:`実行されるのに、${missing.join('、')} からの線が届かない（黙った見落とし）`,file:node.file,line:node.line});
+ }
+ return findings;
+}
 export function driftFindings(root,files){
  const file='.agent-skill-chain/project/choices/development.json';
  if(!files.includes(file))return [];
@@ -636,7 +658,7 @@ export function build(root,{measurement=null}={}){
  const record=measurement?readMeasurement(measurement):null;
  const measured=record?measuredPart(record,graph):{edges:[],findings:[]};
  graph.edges.push(...measured.edges);
- const findings=[...bdd.findings,...measured.findings,...driftFindings(root,graph.files)];
+ const findings=[...bdd.findings,...measured.findings,...driftFindings(root,graph.files),...missedFunctionFindings(graph,config.known)];
  for(const f of findings){
   const known=config.known.find(k=>k.check===f.check&&k.node===f.node);
   if(known)known.used=true;

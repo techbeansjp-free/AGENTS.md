@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {affectedTests,build,changeBase,changedFiles,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
+import {affectedTests,build,changeBase,changedFiles,missedFunctionFindings,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
 import {CODE as FILE_CODE,PARSED as FILE_PARSED,RUNNABLE as FILE_RUNNABLE,TEST_SIDE as FILE_TEST_SIDE} from '../scripts/file-graph-check.mjs';
 import {compareGraph,everyRunCheck,everyRunReport,measure,readLcov,updateRecord} from '../scripts/fn-test-graph-measure.mjs';
 import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
@@ -528,6 +528,40 @@ test('counterexample: a regression only in a test file outside the sample, but a
  const idle=await everyRunCheck(clean.root,{config:CHECK_CONFIG,env:{ASC_FN_TEST_BASE:clean.base},jobs:1});
  assert.deepEqual([idle.changedFunctions,idle.measured.notCompared,idle.failures],[['function:src/b.mjs#b4'],true,[]]);
  assert(everyRunReport(idle).some(l=>l.includes('比べられなかった')));
+});
+
+test('known misses: a listed changed function is reported and not counted, an unlisted one fails, a stale entry fails',async t=>{
+ // The base already has the miss (a getter no edge reaches, run by test_b); the change rewrites the getter's body.
+ const missing='class Box{get size(){return 1;}}\nexport function b3(){return new Box().size;}\n';
+ const files={...CHECK_FILES,'src/b.mjs':CHECK_FILES['src/b.mjs']+missing,
+  'test/test_b.mjs':CHECK_FILES['test/test_b.mjs'].replace('{b1,b2}','{b1,b2,b3}').replace('assert.equal(b2(1),0);','assert.equal(b2(1),0);assert.equal(b3(),1);')};
+ const {root,base}=committed(t,files);
+ fs.writeFileSync(path.join(root,'src/b.mjs'),files['src/b.mjs'].replace('return 1;}}','return 2-1;}}'));
+ const env={ASC_FN_TEST_BASE:base};
+ const entry=(node,tests=['test/test_b.mjs'])=>({check:'missed-function',node,tests,reason:'test #1'});
+ const box='function:src/b.mjs#Box.size';
+ // Not listed: the change wrote a function the graph misses, and it fails.
+ const unlisted=await everyRunCheck(root,{config:CHECK_CONFIG,env,jobs:1});
+ assert.deepEqual(unlisted.changedFunctions,[box]);
+ assert(unlisted.failures.some(f=>f.startsWith('affected: 黙った見落とし 1')),unlisted.failures.join('\n'));
+ // Listed: reported, not counted, no failure.
+ const listed=await everyRunCheck(root,{config:{...CHECK_CONFIG,known:[entry(box)]},env,jobs:1});
+ assert.deepEqual([listed.knownMissed,listed.failures,listed.measured],[[box],[],null]);
+ assert(everyRunReport(listed).some(l=>l.includes(`known の見落とし（missed-function。数えずに出す）: ${box}`)));
+ // A listed function the graph now reaches, and one that is gone: each is stale and fails, here and in the build.
+ const stale=[entry('function:src/b.mjs#b1'),entry('function:src/b.mjs#gone')];
+ const withStale=await everyRunCheck(root,{config:{...CHECK_CONFIG,known:[entry(box),...stale]},env,jobs:1});
+ assert.deepEqual(withStale.failures.map(f=>f.split(':').slice(0,2).join(':')),['stale-known missed-function function:src/b.mjs#b1','stale-known missed-function function:src/b.mjs#gone']);
+ const graph=staticGraph(root);
+ assert.deepEqual(missedFunctionFindings(graph,[entry(box),...stale]).map(f=>f.node),[box]);
+ fs.mkdirSync(path.join(root,'.agent-skill-chain'),{recursive:true});
+ fs.writeFileSync(path.join(root,'.agent-skill-chain/fn-test-graph.json'),JSON.stringify({schema:'fn-test-graph/v1',known:[entry(box),...stale]}));
+ const findings=build(root).findings;
+ assert.equal(findings.find(f=>f.node===box)?.status,'known');
+ assert.deepEqual(findings.filter(f=>f.check==='stale-known').map(f=>f.node).sort(),['missed-function function:src/b.mjs#b1','missed-function function:src/b.mjs#gone']);
+ // An entry without the test files it is missed in is refused.
+ fs.writeFileSync(path.join(root,'.agent-skill-chain/fn-test-graph.json'),JSON.stringify({schema:'fn-test-graph/v1',known:[{check:'missed-function',node:box,reason:'test #1'}]}));
+ assert.throws(()=>readConfig(root),/tests/);
 });
 
 test('the affected test files: most functions first, at most the cap, the rest and the uncovered sources named',t=>{
