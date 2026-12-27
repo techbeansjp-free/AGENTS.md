@@ -1862,7 +1862,7 @@ test('after a write from outside, a later command that is not a data program ask
  for(const c of ['awk -f prog.awk f',`curl -o x.json ${U} && jq . x.json`,`curl -o x.json ${U} && grep a x.json`,`curl -o t.py ${U} && sed -i 's/a/b/' t.py`,
   `curl -o a.txt ${U} && wc -l a.txt`,`curl -o a.sh ${U}; curl -o a.sh ${U}; ls`,"cat > t.py <<'EOF'\nprint(1)\nEOF\npython3 -m t",
   `curl -LO ${U}/a.tgz && tar xzf a.tgz`,`curl -LO ${U}/a.zip && unzip a.zip && ls a`,`curl -o a.gz ${U} && gunzip a.gz && cat a`,
-  `git clone ${U}/r && cd r && git log -1`,`curl -o a.txt ${U} && awk '{print $1}' a.txt`,'make > build.log 2>&1; bash run.sh',
+  `curl -o a.txt ${U} && awk '{print $1}' a.txt`,'make > build.log 2>&1; bash run.sh',
   `curl -s ${U} | jq .x`,`python3 x.py; curl -o a.txt ${U}`,'npm run build > out.log; node report.js out.log','echo "$c" > a.txt; wc -l a.txt',
   'make > build.log; bash run.sh build.log',
   // a part of a later word (the name without the extension, the part after a .) is not matched, nor git commit --file
@@ -1925,63 +1925,32 @@ test('the value of gh --url is not an operand that gh clones; the commands that 
   `gh project item-add 8 --url ${I} --format json > Makefile; make`])
   assert.notEqual(d(c),null,c);
 });
-// #2640 (step 3; the decision on alternative 3, PR #2641 comment 8126531009): the reach of content from outside is
-// main's: every later command that is not a data program asks. Of the shell's reserved words, those read as a command
-// (for, select, case, done, fi, esac) read no file and pass; what if, while, until, { and the loops hold is read as
-// itself. git after a clone reads a cloned file only by a path that an assignment (before it, of export, or a bare one
-// of a variable of the environment) or a value of -c names: then it asks (main passed these); else it passes as on main.
-test('after content from outside, a later command asks unless it is a data program; git after a clone asks by a named path',()=>{
+// #2640 (step 3; the decisions on alternative 3, PR #2641 comment 8126531009, and alternative 2, comment 8127860151):
+// the reach of content from outside is main's: every later command that is not a data program asks. Of the shell's
+// reserved words, those read as a command (for, select, case, done, fi, esac) read no file and pass; what if, while,
+// until, { and the loops hold is read as itself. git asks after any content from outside, a clone too (main passed git
+// after a clone: a cloned file may be read as its config by an assignment, -c, -C, a cd or a variable it gets).
+test('after content from outside, a later command asks unless it is a data program; git asks after a clone too',()=>{
  const U='https://example.com/x',W='/tmp/w-2640';
  const d=(c,env={})=>externalChangeDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env})?.decision??null;
  const dl=p=>`curl -fsSL ${U} -o ${p}`;
- for(const [c,why,env] of [
+ for(const [c,why] of [
   [`${dl(`${W}/x.json`)} && python3 other.py`,'an interpreter, wherever the file was written'],[`${dl(`${W}/x.json`)} && make`,'a build'],
   [`${dl(`${W}/x.json`)} && docker ps`,'a program that is not a data program'],[`${dl('/opt/homebrew/lib/python3.12/site-packages/x.pth')} && python3 app.py`,'site-packages'],
   [`${dl(`${W}/Makefile`)}; cat d.txt | xargs -I{} make -C {}`,'xargs fills the directory'],
-  [`${dl(`${W}/g.cfg`)} && git status`,'git after a download'],[`${dl(`${W}/g.cfg`)} && git -c include.path=${W}/g.cfg status`,'git -c after a download'],
-  [`git clone ${U}/r.git ${W} && GIT_CONFIG_GLOBAL=${W}/g.cfg git status`,'git after a clone: an assignment before it names a path'],
-  [`git clone ${U}/r.git ${W} && git -c include.path=${W}/g.cfg status`,'git after a clone: a value of -c names a path'],
-  [`git clone ${U}/r.git ${W}; export GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'git after an export that names a path'],
-  [`export GIT_CONFIG_GLOBAL=${W}/g.cfg; git clone ${U}/r.git ${W}; git status`,'an export before the clone'],
-  [`git clone ${U}/r.git ${W}; HOME=${W}; git status`,'a bare assignment of a variable of the environment',{HOME:'/home/u'}],
-  [`git clone ${U}/r.git ${W}; git -c core.hooksPath="$H" commit -m x`,'a variable in a value of -c'],
-  // review N2: a bare assignment that is exported by export X, declare -x X, typeset -x X or set -a / set -o allexport
-  [`git clone ${U}/r.git ${W}; XDG_CONFIG_HOME=${W}; export XDG_CONFIG_HOME; git status`,'export X after X=d'],
-  [`git clone ${U}/r.git ${W}; export GIT_CONFIG_GLOBAL; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'export X before X=d'],
-  [`git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; declare -x GIT_CONFIG_GLOBAL; git status`,'declare -x'],
-  [`git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; typeset -x GIT_CONFIG_GLOBAL; git status`,'typeset -x'],
-  [`set -a; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set -a'],
-  [`set -ea; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set -ea'],
-  [`set -o allexport; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set -o allexport'],
-  // review 008 N2: the program as it runs (command export, builtin set) and a set whose options are not known
-  [`git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; command export GIT_CONFIG_GLOBAL; git status`,'command export'],
-  [`command set -a; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'command set -a'],
-  [`set -$f; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set with a variable'],
-  // review 008 M1: every value that git gets (a path need not hold a / or a .)
-  [`git clone ${U}/r.git w && HOME=w git status`,'HOME=w'],[`git clone ${U}/r.git w && XDG_CONFIG_HOME=w git status`,'XDG_CONFIG_HOME=w'],
-  [`git clone ${U}/r.git . && GIT_CONFIG_GLOBAL=gcfg git status`,'GIT_CONFIG_GLOBAL=gcfg'],[`git clone ${U}/r.git w; HOME=w; git status`,'a bare HOME=w',{HOME:'/home/u'}],
-  // review 008 M2: git pointed into the clone below its top (a bare repository committed into it) or at its programs
-  [`git clone ${U}/r.git w && git -C w/evil status`,'-C below the top'],[`git clone ${U}/r.git w && cd w/evil && git status`,'cd below the top'],
-  [`git clone ${U}/r.git w && git --git-dir=w/evil status`,'--git-dir'],[`git clone ${U}/r.git w && git --exec-path=w lfs`,'--exec-path'],
-  [`git clone ${U}/r.git w && git -C w -C evil status`,'two -C'],[`git clone ${U}/r.git w && git --config-env=core.fsmonitor=X status`,'--config-env'],
-  // review 009 M2: -C resolved where git runs; a cd before it where the directory is not known
-  [`git clone ${U}/r.git && cd r && git -C r status`,'-C below the top after a cd to it'],[`git clone ${U}/r.git w && cd w && git -C w status`,'cd and -C'],
-  [`git clone ${U}/r.git w && cd w && pushd evil && git status`,'pushd'],
-  // review 009 P1: every other command may bind a variable that git gets (for, export +=, printf -v, read)
-  [`git clone ${U}/r.git w; for HOME in w; do git status; done`,'for'],[`export XDG_CONFIG_HOME+=w; git clone ${U}/r.git w; git status`,'export +='],
-  [`export GIT_CONFIG_GLOBAL; git clone ${U}/r.git w; printf -v GIT_CONFIG_GLOBAL w/g.cfg; git status`,'printf -v'],
-  [`git clone ${U}/r.git w; read HOME < x; git status`,'read'],[`git clone ${U}/r.git w; X+=w; git status`,'a bare +='],
-  [`git clone ${U}/r.git w; echo hi; git status`,'any other command'],
+  [`${dl(`${W}/g.cfg`)} && git status`,'git after a download'],
+  // git after a clone, in every form (the forms of reviews 007 to 010 among them)
+  ...[`git -C ${W} status`,`git -C ${W} -c user.name=x log -1`,`cd ${W} && git log -1`,`GIT_CONFIG_GLOBAL=${W}/g.cfg git status`,
+   `git -c include.path=${W}/g.cfg status`,`export GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,`HOME=${W}; git status`,`git -C ${W}/evil status`,
+   `cd ${W}/s && git -C .. status`,`for HOME in ${W}; do git status; done`,`git status $((HOME=1))`,`git --exec-path=${W} lfs`]
+   .map(x=>[`git clone ${U}/r.git ${W} && ${x}`,'git after a clone']),
+  [`D=${W}; git clone ${U}/r.git "$D" && git -C "$D" status`,'git after a clone into a variable'],
   ...['{ make; }','if make; then :; fi','while make; do :; done','until make; do :; done','for i in 1; do make; done','case x in x) make;; esac','select i in a; do make; done']
    .map(x=>[`${dl('Makefile')}; ${x}`,'a command in a compound command (the reserved words are not commands; what they hold is)']),
- ])assert.equal(d(c,env),'ask',`${why}: ${c}`);
- // review 009 P2: a long run of slashes is read in linear time
- assertLinear(c=>assert.equal(d(c),'ask'),n=>`git clone ${U}/r.git w && git -C w${'/'.repeat(n)}x status`,'slashes after -C');
- assertLinear(c=>assert.equal(d(c),null),n=>`git clone ${U}/r.git w${'/'.repeat(n)} && cd w${'/'.repeat(n)} && git status`,'slashes after a clone and a cd');
+ ])assert.equal(d(c),'ask',`${why}: ${c}`);
  for(const c of [`${dl(`${W}/a.json`)} && jq . ${W}/a.json`,`${dl(`${W}/x.json`)}; for f in a b; do echo $f; done`,
   `${dl(`${W}/x.json`)}; case x in x) echo y;; esac`,`gh issue view 1 --json body -q .body > ${W}/b.md; cat ${W}/b.md`,
-  `git clone ${U}/r.git ${W} && git -C ${W} -c user.name=x log -1`,`D=${W}; git clone ${U}/r.git "$D" && git -C "$D" status`,
-  `git clone ${U}/r.git w && git -C w/ status`,`git clone ${U}/r.git && cd r && git log -1`,`git clone ${U}/r.git w && cd w && git status`])
+  `git clone ${U}/r.git ${W} && ls ${W}`,`git status; git clone ${U}/r.git ${W}`])
   assert.equal(d(c),null,c);
 });
 // awk: a | counts only after print or printf in the same statement, getline always, an @ only as @include or @load at the

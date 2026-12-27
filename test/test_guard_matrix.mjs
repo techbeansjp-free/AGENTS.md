@@ -2,7 +2,7 @@
  * #2640: the synthetic matrix of the external-change guard (scripts/guard-matrix.mjs) and the replay harness
  * (scripts/guard-replay.mjs). Writer form × path form × the slot the content reaches: every row that reaches a slot asks
  * (not denied): after content from outside, every later command that is not a data program asks, and git asks after a
- * clone where an assignment or a value of -c names a path (step 3). Only the rows of NOT_REACHED pass, with their reason; the gaps of main (GAPS_CLOSED) ask; the reported false positives (FALSE_ASKS) pass.
+ * clone too (step 3). NOT_REACHED (the rows that pass, with their reason) is empty; the gaps of main (GAPS_CLOSED) ask; the reported false positives (FALSE_ASKS) pass.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,7 +34,7 @@ test('the matrix covers every writer, path form and slot',()=>{
  for(const k of [...NOT_REACHED.keys(),...GAPS_CLOSED.keys()])assert.ok(all.some(r=>r.key===k),k);
 });
 
-// #2640 (step 3): the gaps of main (GAPS_CLOSED) ask too; only the rows of NOT_REACHED pass
+// #2640 (step 3): the gaps of main (GAPS_CLOSED) ask too, and so does git after a clone (NOT_REACHED is empty)
 test('every row whose content reaches a slot asks (not deny); the rows that pass are listed with the reason',()=>{
  const wrong=[];
  for(const r of rows()){
