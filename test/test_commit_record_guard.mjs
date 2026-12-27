@@ -246,3 +246,20 @@ test('#2603 (re-check 2 M1, M3, N2): redirections and any command before the com
  }
  for(const c of [`${rr} --pre-commit && true && ${tail}`,`set -o pipefail; ${rr} --pre-commit 2>&1 | tee /tmp/2603.log | tail -3 && ${tail}`,`${rr} --pre-commit && ${tail} && echo done`])assert.equal(decide(c),null,c);
 });
+
+test('#2603 (new first review N2, M6): writes from the check to the commit, code from an expansion, and a check that is only named',async t=>{
+ const f=ascRepo(t);
+ assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ const inside=f.repo;
+ assert.match(commitRecordDecision(call(`git -C ${f.repo} commit -am x >lib/calc.mjs`,inside))?.reason??'',/commitの前に別の命令/,'a write on the commit itself');
+ for(const c of [`git -C ${f.repo} add -A >/dev/null && git -C ${f.repo} commit -m x`,`git -C ${f.repo} commit -am x 2>/dev/null`])assert.equal(commitRecordDecision(call(c,f.root)),null,c);
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a-b;\n');f.failTests(true);assert.equal((await f.run(['--pre-commit'])).exitCode,2);
+ const rr=`node ${cli} review-run ${f.repo}`;
+ for(const c of [`C='git commit -am x'; eval "$C"`,`C='git commit -am x'; $C`,`bash -c "$C" # commit`,`${rr} --pre-commit | tee /tmp/2603-f; eval "$C" # commit`,`echo ${rr} --pre-commit && git -C ${f.repo} commit -am x`]){
+  const d=toolDecision(call(c,inside));assert.equal(d?.decision,'deny',c);
+ }
+ const WT='/r/repo/.worktrees/20261227_000000-1-x',rw=`node /pkg/bin/asc-v05.mjs review-run ${WT}`,tail=`git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rw}`;
+ const decide=command=>commitChainDecision(call(command,'/r/repo'),{commitRules:RULES});
+ for(const c of [`${rw} --pre-commit && git -C ${WT} add -A >${WT}/add.log && git -C ${WT} commit -F /tmp/m`,`set -o pipefail; ${rw} --pre-commit | tee ${WT}/pre.log && ${tail}`,`set -o pipefail; ${rw} --pre-commit | sed s/a/b/ && ${tail}`,`${rw} --pre-commit && eval "$C" # commit`])assert.equal(decide(c)?.decision,'deny',c);
+ for(const c of [`set -o pipefail; ${rw} --pre-commit 2>&1 | tee /tmp/2603.log | tail -3 && ${tail}`,`${rw} --pre-commit && git -C ${WT} add -A >/dev/null && git -C ${WT} commit -F /tmp/m`,`/private/tmp/slot.sh ${rw} --pre-commit && ${tail}`])assert.equal(decide(c),null,c);
+});
