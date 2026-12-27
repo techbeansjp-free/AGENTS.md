@@ -81,7 +81,7 @@ export async function runExecShimHook(stream=process.stdin,{env=process.env}={})
  let text='';
  for await(const chunk of stream){text+=chunk;if(text.length>1<<20)break;}
  try{sessionStart(JSON.parse(text),{env});}
- // On stdout: the registered command sends stderr to /dev/null, and SessionStart's stdout reaches the session.
+ // On stdout: the registered command discards stderr, and SessionStart's stdout reaches the session.
  catch(error){process.stdout.write(`ASCのshim：このsessionではshimを入れられなかった（${error?.message??error}）。gh・gitの起動時の確認は効かない。\n`);}
 }
 

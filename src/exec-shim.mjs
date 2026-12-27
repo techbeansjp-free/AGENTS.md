@@ -175,8 +175,12 @@ const kindsOf=d=>Array.isArray(d?.kind)?d.kind:typeof d?.kind==='string'?[d.kind
 export function shimVerdict({prog,args,decision,defaultBranches}){
  const shape=shimShape(prog,args,{defaultBranches});
  if(shape)return {action:'refuse',row:shape,reason:ROW_REASONS[shape]};
- if(decision?.decision==='deny')return {action:'refuse',row:'deny',reason:decision.reason};
- if(decision?.decision==='ask'){
+ if(decision!==null&&decision!==undefined&&(typeof decision!=='object'||decision.decision!=='ask')){
+  // A deny, and any answer the guards do not give (a malformed decision): refused (fail-closed).
+  if(decision?.decision==='deny'&&typeof decision.reason==='string'&&decision.reason)return {action:'refuse',row:'deny',reason:decision.reason};
+  return {action:'refuse',row:decision?.decision==='deny'?'deny':'failed',reason:decision?.decision==='deny'?'ASCのshim（起動時の確認）：既定のhookがこの呼び出しを拒否した。':failedReason(prog)};
+ }
+ if(decision){
   if(kindsOf(decision).includes('check.failed')&&mayBeStopped(prog,args))return {action:'refuse',row:'failed',reason:failedReason(prog)};
   return {action:'log',row:'ask',reason:decision.reason};
  }
@@ -280,11 +284,11 @@ asc_scan() {
 ${fast}
 ${risky}
 if asc_fast "$@"; then exec "$asc_real" "$@"; fi
-# The judge: no stdin, its output on stderr; the call's own stdin, stdout and stderr go to the real program untouched.
+# The judge: stdin closed (Node opens the null device for it), its output on stderr; the call's own stdin, stdout and stderr go to the real program untouched.
 # NODE_OPTIONS and NODE_PATH of the call never reach the judge (a --require there could make it pass or fail).
-( unset NODE_OPTIONS NODE_PATH; exec "$asc_node" "$asc_judge" "$asc_dir" "$asc_name" "$@" ) </dev/null >&2 &
+( unset NODE_OPTIONS NODE_PATH; exec "$asc_node" "$asc_judge" "$asc_dir" "$asc_name" "$@" ) <&- >&2 &
 asc_pid=$!
-( sleep ${Number(timeout)} & asc_s=$!; trap 'kill $asc_s 2>/dev/null; exit 0' TERM; wait $asc_s; kill -TERM $asc_pid 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+( sleep ${Number(timeout)} & asc_s=$!; trap 'kill $asc_s 2>/dev/null; exit 0' TERM; wait $asc_s; kill -TERM $asc_pid 2>/dev/null ) <&- >&- &
 asc_watch=$!
 wait $asc_pid; asc_rc=$?
 kill -TERM $asc_watch 2>/dev/null; wait $asc_watch 2>/dev/null

@@ -14,7 +14,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {toolDecision} from '../src/edit-context.mjs';
 import {writeEvidence,revokeEvidence,EVIDENCE_TTL_MS} from '../src/merge-evidence.mjs';
-import {launcherText,shimShape,pushShape,gitCall,MARKER,LOG,REFUSED} from '../src/exec-shim.mjs';
+import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,MARKER,LOG,REFUSED} from '../src/exec-shim.mjs';
 import {writeShimDir,sessionStart,envLine,pinnedEnv,codexShim,STALE_MS} from '../src/exec-shim-session.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,EXEC_SHIM_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -329,6 +329,18 @@ test('Codex: the entry carries a literal PATH with the shim first (Codex does no
 
 test('the refusal code is distinct from a failed judgement',()=>{assert.equal(REFUSED,77);});
 
+test('fail-closed verdicts: a deny, a malformed answer and a failed ask of a stoppable call refuse; only null passes',()=>{
+ const issue=['issue','comment','1','--body','x'];
+ assert.equal(shimVerdict({prog:'gh',args:issue,decision:null}).action,'pass');
+ assert.equal(shimVerdict({prog:'gh',args:issue,decision:undefined}).action,'pass');
+ for(const decision of [{decision:'deny',reason:'r'},{decision:'deny'},{decision:'block'},{},'deny',1,{decision:undefined}])
+  assert.equal(shimVerdict({prog:'gh',args:issue,decision}).action,'refuse',JSON.stringify(decision));
+ assert.equal(shimVerdict({prog:'gh',args:issue,decision:{decision:'ask',kind:'external.change',reason:'r'}}).action,'log');
+ assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:{decision:'ask',kind:['check.failed'],reason:'r'}}).action,'refuse');
+ assert.equal(shimVerdict({prog:'gh',args:issue,decision:{decision:'ask',kind:'check.failed',reason:'r'}}).action,'log');
+ assert.equal(shimShape('sh',['x']),null);assert.equal(mayBeStopped('sh',[]),true);
+});
+
 test('the ASC flow runs through the shim without a stop: worktree, pre-commit, commit, push, PR, merge record, bound merge, cleanup',t=>{
  const root=tempDir('asc-exec-shim-flow-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const remote=path.join(root,'remote.git'),repo=path.join(root,'repo'),bin=path.join(root,'fake'),calls=path.join(root,'calls.log');
@@ -337,7 +349,8 @@ test('the ASC flow runs through the shim without a stop: worktree, pre-commit, c
  fs.writeFileSync(path.join(repo,'a.txt'),'a\n');g(repo,'add','.');g(repo,'commit','-qm','init');g(repo,'push','-q','origin','HEAD:main');g(repo,'remote','set-head','origin','main');
  fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nprintf 'gh %s\\n' "$*" >> '${calls}'\ncase "$1 $2" in "pr create") echo https://github.com/o/r/pull/7;; esac\nexit 0\n`,{mode:0o755});
  const shim=path.join(root,'shim');writeShimDir(shim,{env:{}});
- const env={...BASE_ENV,PATH:[shim,bin,...(process.env.PATH??'').split(path.delimiter)].join(path.delimiter)};
+ // CLAUDECODE=1: review-run --pre-commit runs as in a Claude Code Bash call (CI runs outside Claude Code).
+ const env={...BASE_ENV,CLAUDECODE:'1',PATH:[shim,bin,...(process.env.PATH??'').split(path.delimiter)].join(path.delimiter)};
  const run=(cwd,file,args)=>{const r=spawnSync(file,args,{cwd,env,encoding:'utf8',timeout:240000});assert.equal(r.status,0,`${[file,...args].join(' ')}\n${r.stdout}\n${r.stderr}`);return r.stdout;};
  const cli=args=>run(repo,process.execPath,[path.resolve('bin/asc-v05.mjs'),...args]);
  const created=JSON.parse(cli(['worktree-create',repo,'7','feature','flow','main']));
