@@ -72,7 +72,7 @@ export const CHECKS=[...Object.values(OCCURRENCE_CHECKS),OPERATION_CHECK];
 export const OUTSIDE=[
  ['条件の値','一部：条件が読む名前は、同じ関数の定義（引数・import・関数や class の名前・字句の値・呼び出しの結果・その他の値）か、外の関数の定義（capture）か、言語が決める名前（global）か、宣言の無い名前（unknown）かまで結ぶ。定義から先はたどらない。値で枝を決めるのは、字句の値と、同じ関数の const で値が字句のものだけ（let・var・引数・外の関数の const・object は決めない）。値で進まない枝の先にある分岐は決めない。値の出どころのうち DB・要求・環境・file は読まない'],
  ['枝の呼ぶ関数','一部：枝ごとに、その枝のコードにある呼び出しの書き方（呼ぶ式の source）を持つ。呼ぶ先の関数の点への解決は、関数をまたぐ解決の段で足す（関数どうしの呼び出しの線は関数の試験グラフが持つ）'],
- ['確かめずに通れる枝','一部：決めた名前の組（fs と fs/promises の削除と権限の変更、child_process の命令の実行、http・https の request、fetch、process の kill と setuid など）の呼び出しだけを操作とする。同じ関数の中で（callback は、その関数を作る所の前も）、操作へ流れが届く枝と届かない枝を持つ if・三項・短絡・論理代入・switch を「確かめる分岐」とし（ループ・既定値・?. と、値で決まる分岐は数えない）、操作へ通す枝のうち試験が通らなかった枝と、確かめずに通れる操作を出す。確かめずに通れるとは、確かめる分岐のどの枝も操作を支配しない（関数の入口から操作までのすべての道の上には無い）こと。間に読めない呼び出しがあれば、その先で確かめるかもしれないので unsure とする。確かめる分岐の条件が、本当に許可を確かめているかは判断しない（`if (admin)` も `if (x)` も同じ確かめとして数える）。呼ぶ側の確かめ、repository の関数を通した操作、file の書き込みと名前の変更、SQL、他の module は読まない。操作の module を値として渡す所と名前を計算で選ぶ所は unsure として出す。例外の線を通る流れは数えない'],
+ ['確かめずに通れる枝','一部：決めた名前の組（fs と fs/promises の削除と権限の変更、child_process の命令の実行、http・https の request、fetch、process の kill と setuid など）の呼び出しだけを操作とする。同じ関数の中で（callback は、その関数を作る所の前も）、操作へ流れが届く枝と届かない枝を持つ if・三項・短絡・論理代入・switch を「確かめる分岐」とし（ループ・既定値・?. と、値で決まる分岐は数えない）、操作へ通す枝のうち試験が通らなかった枝と、確かめずに通れる操作を出す。確かめずに通れるとは、確かめる分岐のどの枝も操作を支配しない（関数の入口から操作までのすべての道の上には無い）こと。間に読めない呼び出しがあれば、その先で確かめるかもしれないので unsure とする。決めた組み込みの呼び出し（束縛から読んだ fs・path・os・url の関数と ECMAScript の大域の名前、書いた所の字句の値の method）は、渡された関数を呼ばない関数か、引数がどれも関数でない時だけ、確かめでも読めない呼び出しでもない既知の呼び出しとする（fs の access、他の module、eval など、型を読まない値の method、console や process は読めない呼び出しのまま）。確かめる分岐の条件が、本当に許可を確かめているかは判断しない（`if (admin)` も `if (x)` も同じ確かめとして数える）。呼ぶ側の確かめ、repository の関数を通した操作、file の書き込みと名前の変更、SQL、他の module は読まない。操作の module を値として渡す所と名前を計算で選ぶ所は unsure として出す。例外の線を通る流れは数えない'],
  ['関数をまたぐ流れ','呼んだ関数の中の分岐と、呼び先から戻った後の続きは、この線にない（呼び出しの線は関数の試験グラフが持つ）。関数の外へ投げる例外の行き先（呼び側の catch）も持たない'],
  ['暗黙の例外の一部','呼び出し、property の読み、await、yield、throw、反復と分割代入だけを、投げ得る所とする。宣言の前の名前や無い名前を読む ReferenceError と、演算の中の型の変換（valueOf、toString）が投げる例外は線にしない'],
  ['経路の組合せ','枝と、分かれ目から分かれ目への流れだけを持つ。すべての経路の組合せは並べない'],
@@ -397,9 +397,10 @@ export function fileBranches(rec,facts,babel){
  };
  // An arm is taken by the edges from the segments its condition is read in into the segments it starts in.
  const armEdges=(b,a)=>{const region=new Set(b.region??b.decision),out=new Set();for(const s of a.segments)for(const p of prevOf.get(s)??[])if(region.has(p))out.add(`${p}>${s}`);return out;};
- // The calls whose callee is not read (not an operation of the label set) may each check; stage 3 reads them.
+ // The calls whose callee is not read (not an operation of the label set) may each check; stage 3 reads them. A call
+ // that is certainly a built-in (scripts/branch-cfg-values.mjs BUILTIN_*) is known: it neither checks nor is unread.
  const callsByPath=new Map();
- for(const c of facts.occurrences)if(c.class==='call'&&!c.op&&reachable(c.segments)){if(!callsByPath.has(c.path))callsByPath.set(c.path,[]);callsByPath.get(c.path).push(c);}
+ for(const c of facts.occurrences)if(c.class==='call'&&!c.op&&!c.builtin&&reachable(c.segments)){if(!callsByPath.has(c.path))callsByPath.set(c.path,[]);callsByPath.get(c.path).push(c);}
  /**
   * The calls that run before a point on some way from the start of its code path: those in a segment on a way there,
   * and those in the point's own segment that come before it. own(c): a call in the point's segment that runs first.
@@ -762,7 +763,8 @@ export function armReport(result,measured){
  * guard: a branch with an arm whose flow reaches the operation and one whose flow does not). Reported:
  * - an operation that the flow reaches without a check (unchecked): no arm of a check dominates it (lies on every way
  *   from the start of its function to it, and for a callback to where it is made), and some way there calls nothing
- *   whose callee is not read. When every such way calls one, it is unsure (that call may check), never matched.
+ *   whose callee is not read (a call that is certainly a built-in is read: it does not check). When every such way
+   calls one, it is unsure (that call may check), never matched.
  *   Whether the caller checks is not read (cross-function), nor whether a condition really checks a permission;
  * - each arm of a guard that lets the flow pass to the operation, with whether a test ran it (run, not-run, unseen by
  *   V8, or unmeasured when there is no measurement). An arm a test did not run is one that can pass unchecked.
