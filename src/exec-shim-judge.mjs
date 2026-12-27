@@ -32,9 +32,10 @@ const real=(name,globals,progArgs)=>{
 };
 const realGit=(globals,gitArgs)=>real('git',globals,gitArgs);
 // The directory git runs the shell of a ! alias in: the top of the work tree (core.worktree and GIT_WORK_TREE included,
-// as git reads them), or the current directory when there is no work tree (outside a repository, in a .git directory,
-// a bare repository). The commands in the text, a relative -C or --git-dir among them, are judged there. A rev-parse
-// that does not end (no status) is a failed judgement, not "no work tree".
+// as git reads them), or the current directory when there is no work tree (outside a repository, in a .git directory
+// or one under it, a bare repository: git 2.50.1 does not move there). The commands in the text are judged there; a git
+// in it with options that pick a repository is refused (shellGlobals). A rev-parse that does not end (no status) is a
+// failed judgement, not "no work tree".
 function aliasShellDir(config){
  // An alias value does not move the work tree: only the other -c values (core.worktree, …) are passed.
  const r=spawnSync('git',[...config.filter(c=>!/^alias\./i.test(c)).flatMap(c=>['-c',c]),'rev-parse','--show-toplevel'],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});
