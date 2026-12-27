@@ -41,6 +41,7 @@ export const OPERATIONS={
 };
 /** Names the language or Node defines that are such operations (not imported). */
 export const GLOBAL_OPERATIONS={fetch:'external',process:{kill:'external',setuid:'permission',setgid:'permission',seteuid:'permission',setegid:'permission',setgroups:'permission'}};
+const GLOBAL_HOLDERS=new Set(['globalThis','global','self','window']);
 const moduleName=source=>typeof source==='string'?source.replace(/^node:/,''):null;
 const opIn=(module,name)=>{
  const row=OPERATIONS[module];
@@ -257,7 +258,10 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites
  });
 
  // ---- The operations: each call the label set names, and the uses of those modules that cannot be read.
- const bindingOf=id=>{
+ // fs's promises, imported or taken apart by name, is the module fs/promises.
+ const promises=b=>b?.module==='fs'&&b.name==='promises'?{module:'fs/promises',whole:true}:b;
+ const bindingOf=id=>promises(bindingOf1(id));
+ const bindingOf1=id=>{
   const r=refOf.get(id);
   if(!r)return null;
   if(!r.resolved||r.resolved.defs.length===0)return {global:id.name};
@@ -289,8 +293,11 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites
   const o=unwrap(obj);
   if(o?.type==='Identifier'){const b=bindingOf(o);if(b?.whole&&OPERATIONS[b.module])return b.module;if(b?.global==='process')return 'process';return null;}
   if(o?.type==='MemberExpression'&&memberName(o)==='promises'&&moduleOfObject(o.object)==='fs')return 'fs/promises';
+  if(o?.type==='MemberExpression'&&memberName(o)==='process'&&isGlobalHolder(o.object))return 'process';
   return null;
  };
+ /** globalThis (and global, self, window) as the language defines it: its properties are the global names. */
+ const isGlobalHolder=obj=>{const o=unwrap(obj);return o?.type==='Identifier'&&GLOBAL_HOLDERS.has(o.name)&&!!bindingOf1(o)?.global;};
  const opOfMember=(module,name)=>module==='process'?(GLOBAL_OPERATIONS.process[name]??null):opIn(module,name);
  const calleeText=c=>text.slice(c.range[0],c.range[1]).replace(/\s+/g,'').slice(0,80);
  const operations=[];
@@ -303,7 +310,13 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites
   }
   const callee=unwrap(node.type==='TaggedTemplateExpression'?node.tag:node.callee);
   let op=null;
-  if(node.type==='CallExpression'&&callee?.type==='Identifier'){
+  // require (or a require made with createRequire) of a module of the table: the names used are not read.
+  if(node.type==='CallExpression'&&callee?.type==='Identifier'&&callee.name==='require'&&node.arguments[0]?.type==='Literal'&&OPERATIONS[moduleName(node.arguments[0].value)])
+   operations.push({...place(node),status:'unsure',op:null,detail:`${moduleName(node.arguments[0].value)} を require で読む（使う名前を読まない）`});
+  if(node.type==='CallExpression'&&callee?.type==='MemberExpression'&&isGlobalHolder(callee.object)){
+   const g=GLOBAL_OPERATIONS[memberName(callee)];
+   if(typeof g==='string')op=g;
+  }else if(node.type==='CallExpression'&&callee?.type==='Identifier'){
    const b=bindingOf(callee);
    if(b?.global){const g=GLOBAL_OPERATIONS[b.global];op=typeof g==='string'?g:null;}
    else if(b?.name)op=opIn(b.module,b.name);
@@ -341,7 +354,9 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,branchSites
   }
   if(detail)operations.push({...place(id),status:'unsure',op:null,detail});
  }
- // The ordinal of each definition used, among the definitions of the same name in the same function.
+ // The ordinal of each definition used, among all the definitions of the same name in the same function (those no
+ // condition reads too, so a read added elsewhere does not move an ID).
+ for(const scope of scopeManager.scopes)for(const v of scope.variables)defsOf(v);
  const ordinal=new Map(),seen=new Map();
  for(const d of [...all].sort((a,b)=>a.start-b.start)){
   const key=`${groupOf(d.path)}\0${d.name}`,n=(seen.get(key)??0)+1;seen.set(key,n);ordinal.set(d,n);

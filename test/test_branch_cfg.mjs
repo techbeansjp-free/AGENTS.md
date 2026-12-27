@@ -497,6 +497,34 @@ test('the guards of an operation in a catch and in a callback: the branches befo
  assert.deepEqual(g.noCheck,[]);
 });
 
+test('review fixes: def ordinals count every definition; a hoisted function is made where its function starts; every binding form of a module of the table; a loop is not a check',t=>{
+ // The ordinal counts the definitions no condition reads: a read added elsewhere does not move an ID.
+ const outer=`f@if:${H('x')}`;
+ assert.deepEqual(readLines(build(repo(t,{'src/x.mjs':'export function f(a){ for(const x of a){} const x=g(); if(x) return 1; }\nfunction g(){}\n'}))),[`reads_def branch:f@for-of:${H('a')} -> def:f@a`,`reads_def branch:${outer} -> def:f@x~2`]);
+ const more=readLines(build(repo(t,{'src/x.mjs':'export function f(a){ for(const x of a){ if(x) break; } const x=g(); if(x) return 1; }\nfunction g(){}\n'})));
+ assert(more.includes(`reads_def branch:${outer}~2 -> def:f@x~2`),more.join('\n'));
+ assert(more.includes(`reads_def branch:${outer} -> def:f@x`),more.join('\n'));
+ const report=text=>guardReport(build(repo(t,{'src/x.mjs':text})),{runs:[],findings:[],edges:[]});
+ // A function declaration is hoisted: a check written before it does not guard what it does.
+ assert.deepEqual(report("import fs from 'node:fs';\nexport function a(p,ok){ clean(); if(!ok) return; function clean(){ fs.rmSync(p); } }\n").noCheck.map(o=>o.callee),['fs.rmSync']);
+ // A function expression made after the check is guarded by it (it may be called later).
+ assert.deepEqual(report("import fs from 'node:fs';\nexport function a(p,ok){ if(!ok) return; const clean=()=>fs.rmSync(p); clean(); }\n").noCheck,[]);
+ // A loop over a list is not a check.
+ assert.deepEqual(report("import fs from 'node:fs';\nexport function e(list){ for(const f of list) fs.rmSync(f); }\n").noCheck.map(o=>o.callee),['fs.rmSync']);
+ // Every form that binds a module of the table is read, or unsure: never silent.
+ const result=build(repo(t,{'src/x.mjs':[
+  "import fs,{promises as fsp} from 'node:fs';",
+  'export function m(x,c,u){',
+  '  fsp.rm(x);',
+  '  const {promises}=fs; promises.unlink(x);',
+  "  const cp=require('node:child_process'); cp.execSync(c);",
+  '  globalThis.fetch(u); globalThis.process.kill(1);',
+  '}',''].join('\n')}));
+ assert.deepEqual(result.rows.filter(r=>r.check==='sensitive-operation').map(r=>[r.status,r.detail]),[
+  ['matched','delete fsp.rm'],['matched','delete promises.unlink'],['unsure','child_process を require で読む（使う名前を読まない）'],['matched','external globalThis.fetch'],['matched','external globalThis.process.kill'],
+ ]);
+});
+
 test('the condition reads are counted on both sides: a read only one side has is a problem',t=>{
  const root=repo(t,{'src/x.mjs':'export function f(a,b){ if(a&&b.c) return 1; return 0; }\n'});
  const result=build(root);

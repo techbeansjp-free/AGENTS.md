@@ -70,7 +70,7 @@ export const CHECKS=[...Object.values(OCCURRENCE_CHECKS),OPERATION_CHECK];
 export const OUTSIDE=[
  ['条件の値','一部：条件が読む名前は、同じ関数の定義（引数・import・関数や class の名前・字句の値・呼び出しの結果・その他の値）か、外の関数の定義（capture）か、言語が決める名前（global）か、宣言の無い名前（unknown）かまで結ぶ。定義から先はたどらない。値で枝を決めるのは、字句の値と、同じ関数の const で値が字句のものだけ（let・var・引数・外の関数の const・object は決めない）。値で進まない枝の先にある分岐は決めない。値の出どころのうち DB・要求・環境・file は読まない'],
  ['枝の呼ぶ関数','一部：枝ごとに、その枝のコードにある呼び出しの書き方（呼ぶ式の source）を持つ。呼ぶ先の関数の点への解決は、関数をまたぐ解決の段で足す（関数どうしの呼び出しの線は関数の試験グラフが持つ）'],
- ['確かめずに通れる枝','一部：決めた名前の組（fs と fs/promises の削除と権限の変更、child_process の命令の実行、http・https の request、fetch、process の kill と setuid など）の呼び出しだけを操作とする。同じ関数の中で、操作へ流れが届く枝と届かない枝を持つ分岐を「確かめる分岐」とし、操作へ通す枝のうち試験が通らなかった枝と、確かめる分岐の無い操作を出す。呼ぶ側の確かめ、repository の関数を通した操作、file の書き込みと名前の変更、SQL、他の module は読まない。操作の module を値として渡す所と名前を計算で選ぶ所は unsure として出す。例外の線を通る流れは数えない'],
+ ['確かめずに通れる枝','一部：決めた名前の組（fs と fs/promises の削除と権限の変更、child_process の命令の実行、http・https の request、fetch、process の kill と setuid など）の呼び出しだけを操作とする。同じ関数の中で（callback は、その関数を作る所の前も）、操作へ流れが届く枝と届かない枝を持つ if・三項・短絡・論理代入・switch を「確かめる分岐」とし（ループ・既定値・?. と、値で決まる分岐は数えない）、操作へ通す枝のうち試験が通らなかった枝と、確かめる分岐の無い操作を出す。呼ぶ側の確かめ、repository の関数を通した操作、file の書き込みと名前の変更、SQL、他の module は読まない。操作の module を値として渡す所と名前を計算で選ぶ所は unsure として出す。例外の線を通る流れは数えない'],
  ['関数をまたぐ流れ','呼んだ関数の中の分岐と、呼び先から戻った後の続きは、この線にない（呼び出しの線は関数の試験グラフが持つ）。関数の外へ投げる例外の行き先（呼び側の catch）も持たない'],
  ['暗黙の例外の一部','呼び出し、property の読み、await、yield、throw、反復と分割代入だけを、投げ得る所とする。宣言の前の名前や無い名前を読む ReferenceError と、演算の中の型の変換（valueOf、toString）が投げる例外は線にしない'],
  ['経路の組合せ','枝と、分かれ目から分かれ目への流れだけを持つ。すべての経路の組合せは並べない'],
@@ -380,8 +380,10 @@ export function fileBranches(rec,facts,babel){
   // out: a callback is guarded by the branches before the place it is made (it may be called later: closure).
   for(let at={path:o.path,segments:o.segments,closure:false};at;){
    for(const b of branches){
-    // A try decides nothing by a value; a branch whose condition is a lexical constant checks nothing.
-    if(b.path!==at.path||b.kind==='try'||b.decided)continue;
+    // Only a branch that decides on a condition is a check: if, ?:, &&, ||, ??, a logical assignment and switch. A
+    // loop (whether a list is empty), a default value and ?. (whether a value is there) are not; nor a try, nor a
+    // branch whose condition is a lexical constant.
+    if(b.path!==at.path||!GUARD_KINDS.has(b.kind)||b.decided)continue;
     const live=b.arms.filter(a=>a.reachable);
     const pass=live.filter(a=>a.taken!==false&&reaches(a.segments,at.segments)),stop=live.filter(a=>!pass.includes(a));
     if(pass.length&&stop.length)guards.push({branch:b.id,line:b.line,condition:b.condition,inputs:b.inputs,closure:at.closure,pass:pass.map(a=>a.id),stop:stop.map(a=>a.id)});
@@ -549,6 +551,8 @@ export function extractorOutput(result){
 }
 
 // ---- The measured layer: which arms each test ran, from V8's block coverage (scripts/fn-test-graph-measure.mjs).
+/** The branch kinds that check a condition before an operation (guardReport). */
+const GUARD_KINDS=new Set(['if','conditional','logical','logical-assign','switch']);
 /** Branch kinds with two arms, one of which has no code of its own: its count is the branch's less the other's. */
 const DERIVED=new Set(['if','conditional','logical','logical-assign','optional','default']);
 /** The count V8 gives each position: that of the innermost range around it. Ranges nest; positions in any order. */

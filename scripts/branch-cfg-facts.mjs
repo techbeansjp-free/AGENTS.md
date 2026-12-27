@@ -55,7 +55,8 @@ export function eslintFacts(file,text){
   const now=()=>[...top().current].map(s=>s.id).sort();
   return {
    // Where the code path is made in the one around it (a function created, a class field defined): its segments there.
-   onCodePathStart(codePath,node){const p={id:codePath.id,origin:codePath.origin,node,codePath,current:new Set(),upper:stack.length?top().id:null,at:stack.length?now():[]};paths.push(p);stack.push(p);},
+   // A function declaration is made when the code around it starts (hoisted), not where it is written.
+   onCodePathStart(codePath,node){const p={id:codePath.id,origin:codePath.origin,node,codePath,current:new Set(),upper:stack.length?top().id:null,at:!stack.length?[]:node.type==='FunctionDeclaration'?[top().codePath.initialSegment.id]:now()};paths.push(p);stack.push(p);},
    onCodePathEnd(){stack.pop();},
    onCodePathSegmentStart:started,onUnreachableCodePathSegmentStart:started,
    onCodePathSegmentEnd:ended,onUnreachableCodePathSegmentEnd:ended,
