@@ -6,7 +6,33 @@
 
 `src/`と`bin/`はv0.5 runtime、`test/`はv0.5のテストです。`npm test`（別名`npm run test:v05`）と`npm run quality`で検証します。cloneや新しいworktreeでは、検証の前に`npm ci --ignore-scripts`で依存を導入します（CIと同じ手順。導入しないと`tsx`を使うテストが失敗します）。`worktree-create`は依存を自動で導入しません（依存の導入はlockfileとHostの権限に従い、CLIはnpm installを自動実行しないため。[v0.5利用手順](../v05/USAGE.md#owner入力)）。旧Step専用runtime・テスト・Hook・Skill・ビルドスクリプトは現行treeから削除し、旧版の参照はGit履歴で行います。
 
+試験は宣言どおりGherkin（cucumber-js）へ移しています。`test/features/`のシナリオは`npm test`から`test/test_bdd_suite.mjs`を通して流れます。移し方とnode:testの残りの扱いは[移行手順](bdd-migration.md)を参照します。
+
 `scripts/check_project_quality.ts`・`check_source_quality.ts`と`quality-support/`はbase側CIの契約移行に必要な互換検査です。製品runtimeや配布物には含めません。必須CIは`scripts/release.mjs`が要求する8件（`linux`、`linux (engines floor)`、Host protocol・worktreeの各2 OS（Ubuntu・Windows）、`macos`、base validatorで品質自己緩和を拒否）と同一で、GitHub rulesetがmergeの条件として強制します。macOSの検査（Host protocol・worktree・Mac native sandbox）は、macOSのrunnerを1台だけ使うよう`native-verification.yml`の`macos` jobにまとめ、落ちた検査はstep名の接頭辞で示します。runnerが割り当てられずに取り消されたjob（stepが0）は、`rerun-not-acquired.yml`が自動で再実行します。再実行するのは`run_attempt`が8未満のrunだけです。8以上で再実行できないときは、再実行せず、手で流し直す命令をPRへのcomment・errorのannotation・summaryに示します（jobは失敗にしません）。同じbranchに新しいrunがあるとき、またはPOSTの直前に読んだrunが既に次のattemptへ進んでいる・まだ終わっていないときは、再実行しません。
+
+## 層と領域
+
+配るコード（`src/`・`bin/`・`vendor/`と`migration_inspect.mjs`）の各fileに、層と領域のラベルを1つずつ付ける。ラベルはfileの場所（`.agent-skill-chain/file-layers.json`のglob）から決め、fileの中には書かない。手で書くラベルは付け忘れや古いまま残ったものが違反を隠すからである。`node scripts/layer-check.mjs`が検査し、`npm test`（`test/test_layer_check.mjs`）が毎回流す。
+
+層は内側から順に次のとおりで、許す依存は`file-layers.json`の`allowed`の表1か所にだけ書く。決まりを変えるときは、先にこの節を直してから表を直す。
+
+| 層 | 責務 | 読み込んでよい層 |
+| --- | --- | --- |
+| `rule`（規則の判定） | 渡された値から判定を返す。file・process・network・環境変数に触れない | rule・vendor |
+| `vendor` | 外から取り込んで束ねたコード | vendor |
+| `io`（外部の操作） | Git・gh・process・file・networkを読み書きする部品。業務の手順を持たない | rule・vendor・io |
+| `process`（業務の処理） | 規則と外部の操作を組み合わせ、記録・証跡・案内・実行計画を作る | rule・vendor・io・process |
+| `hook`（hookの受け口） | Host・Gitのhookの入力を受けて判定と案内を返す。道具の呼び出しのたびに動くので、命令の処理を読み込まない | rule・vendor・io・process・hook |
+| `command`（命令の処理） | CLIのsubcommandの本体。hookと同じ案内を使うため、hookを読み込んでよい | 上のすべてとcommand |
+| `entry`（入口） | `bin/` | すべて |
+
+検査の結果は3つに分けて出す。
+
+- **違反**（終了値2）：表に無い向きのimportと、`rule`の層が副作用に届くこと。`rule`の層では、届く書き方を数え上げず、moduleと名前の単位で禁じる。`effects.allowedModules`に無いmodule（`node:process`・`fs`・`child_process`・network系など。`node:`の有無・subpath・取り込む名前を問わない）をimport・`export … from`・`import()`・`require()`で取り込むこと、`effects.deniedNames`の名前（`process`・`globalThis`・`fetch`・`eval`など。fileの中で宣言しても）と、fileが宣言せず`effects.allowedGlobals`（言語自身のobject）にも無い大域の名前を、どの形でも参照すること、文字列でない`import()`・`require()`を書くこと、自分の行が許す層の外のfile（層の無い`scripts/`・`test/`のfile、追跡されないfile、絶対pathやURLで指すfile）を読み込むことが違反になる。規則のfileにはこれらをする理由が無いので、`rule`の層ではどれも未確認にしない。今ある違反は、fileと使うものと件数と理由を書いた例外（`exceptions`）にしてある。同じfileで件数を超えた違反と、当たる違反が件数より減った・無くなった例外も失敗にするので、例外は減る向きにだけ動く。
+- **候補**（終了値0）：複数の領域が書く状態のfileと、fan-in・fan-out・行数が基準を超えるfile。基準は計測した分布から決め、決め方を`candidates.basis`に書く。候補は分ける・まとめるかをレビューで決める材料で、違反ではない。
+- **未確認**（終了値0）：`rule`の層の外で、引数が文字列でない`import()`等のたどれない依存と、書き先のfile名を読めない書き込み。違反0件と並べて数を出し、「違反0件」を安全と読まない。
+
+名前も場所も正しいのに責務の考え方が違うmoduleは、機械では分からない。レビューで判断する。`src/`を層ごとのdirectoryに分けることは、importのpath・`src/runtime-files.json`・配布物の変更の費用が大きいので、今は行わない（比べた結果は[記録](evidence/2604-layer-deps/README.md)にある）。
 
 ## 自動リリース
 

@@ -1,0 +1,29 @@
+{
+  "$comment": "node:test files of this migration group still waiting to move to test/features (scripts/bdd-check.mjs reads every file here). The codemod removes a line when it moves the file; never add one.",
+  "nodeTestRemaining": [
+    "test/test_baseline_pin.mjs",
+    "test/test_candidate.mjs",
+    "test/test_commit_chain_guard.mjs",
+    "test/test_edit_context.mjs",
+    "test/test_git_commit_guard.mjs",
+    "test/test_git_failure.mjs",
+    "test/test_issue_run.mjs",
+    "test/test_large_delegation.mjs",
+    "test/test_light_path_allowlist.mjs",
+    "test/test_load_bounds.mjs",
+    "test/test_project_assets.mjs",
+    "test/test_project_edit_hook.mjs",
+    "test/test_project_location.mjs",
+    "test/test_project_protect_hooks.mjs",
+    "test/test_project_read_trigger.mjs",
+    "test/test_project_state_check.mjs",
+    "test/test_project_uninstall.mjs",
+    "test/test_project_verification_observation.mjs",
+    "test/test_question_decisions.mjs",
+    "test/test_research_cas.mjs",
+    "test/test_research_graph_harness.mjs",
+    "test/test_research_uuidv7.mjs",
+    "test/test_reviewer_model.mjs",
+    "test/test_start_hook_registration.mjs"
+  ]
+}
