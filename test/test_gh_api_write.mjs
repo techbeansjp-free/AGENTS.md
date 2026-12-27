@@ -118,6 +118,11 @@ test('criterion 1: other spellings of the same writes are refused too',t=>{
   ['gh api -X DELETE repos/o/r/./git/refs/heads/x','ghapi.unread'],
   // The value of an option of gh repo sync that may split into words (B='x --force').
   ['gh repo sync --branch $B','ghapi.unread'],
+  // A word the shell may change may be repo or sync (S=repo, C=sync, C='sync --force').
+  ['gh $S sync --force','ghapi.unread'],
+  ['gh "$S" sync --force','ghapi.unread'],
+  ['gh repo "$C" --force','ghapi.unread'],
+  ['gh repo $C','ghapi.unread'],
   // Wrappers and nested shells are read as for the merge guard.
   ['env GH_DEBUG= gh api -X DELETE repos/o/r','ghapi.repo'],
   [`sh -c "gh api -X DELETE repos/o/r/git/refs/heads/main"`,'ghapi.default'],
@@ -158,6 +163,7 @@ test('criterion 2: reads, GraphQL queries, a feature branch update without force
   // A quoted value joined to its option keeps the option's name.
   'gh repo sync --branch="$BRANCH"',
   'gh "$S" view 12',
+  'gh "$S" sync',
   // An operation name, an alias or an input key that is a name of the table names no field that runs.
   gql('mutation mergePullRequest{addComment(input:{subjectId:"I",body:"x"}){clientMutationId}}'),
   gql('mutation{deleteRef: addComment(input:{subjectId:"I",body:"x"}){clientMutationId}}'),

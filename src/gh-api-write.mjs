@@ -352,18 +352,25 @@ export function ghWriteShape(cw,options){
 }
 // gh repo sync --force: a hard reset of the destination's branch (row 3). A word the shell may change may be --force.
 function repoSync(cw,shell){
- const pos=[];let force=false,changed=false;
+ // pos: the words that are not options, with ANY for a word the shell may change (it may be repo, sync or --force);
+ // split: such a word may also become several words (it may bring sync and --force itself).
+ const ANY=Symbol('any'),pos=[];let force=false,changed=false,split=false;
  for(let i=1;i<cw.length;i++){
   const w=cw[i];
   const value=/^--(?:repo|branch|source|hostname)=/.test(w);
+  const splits=k=>shell[k]?.split||shell[k]?.brace||shell[k]?.globs;
   // A value joined to its option (--branch="$B") keeps the option's name unless it may split into more words.
-  if(shell[i]?.expand||shell[i]?.brace||shell[i]?.glob){if(!value||shell[i]?.split||shell[i]?.brace||shell[i]?.globs)changed=true;continue;}
+  if(shell[i]?.expand||shell[i]?.brace||shell[i]?.glob){if(value&&!splits(i))continue;changed=true;if(splits(i))split=true;if(!value)pos.push(ANY);continue;}
   if(w==='-h'||w==='--help')return null;
   // The value an option takes may split into more words (--branch $B, B='x --force'): they are not read.
-  if(w==='-R'||w==='--repo'||w==='-b'||w==='--branch'||w==='-s'||w==='--source'||w==='--hostname'){i++;if(shell[i]?.split||shell[i]?.brace||shell[i]?.globs)changed=true;continue;}
+  if(w==='-R'||w==='--repo'||w==='-b'||w==='--branch'||w==='-s'||w==='--source'||w==='--hostname'){i++;if(splits(i))changed=split=true;continue;}
   if(w==='--force'||/^--force=(?!false$)/.test(w))force=true;
   else if(!w.startsWith('-'))pos.push(w);
  }
- if(pos[0]!=='repo'||pos[1]!=='sync')return null;
- return force?{row:'force',what:'gh repo sync --force'}:changed?{row:'unread',what:'gh repo sync'}:null;
+ const is=(k,name)=>pos[k]===name||pos[k]===ANY||pos[k]===undefined&&split&&pos.slice(0,k).includes(ANY);
+ if(!is(0,'repo')||!is(1,'sync'))return null;
+ if(pos[0]==='repo'&&pos[1]==='sync')return force?{row:'force',what:'gh repo sync --force'}:changed?{row:'unread',what:'gh repo sync'}:null;
+ // The words the shell may change may spell repo sync (gh $S sync --force, gh repo "$C" --force, gh repo $C): with
+ // --force, or with a word that may bring it, the call is not read.
+ return force||split?{row:'unread',what:'gh repo sync'}:null;
 }
