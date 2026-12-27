@@ -78,11 +78,11 @@ export function fileRoles(root,files){
 
 export function readConfig(root){
  const file=path.join(root,CONFIG_FILE);
- if(!fs.existsSync(file))return {known:[],silentMissLimit:null,missLimit:null,sample:[]};
+ if(!fs.existsSync(file))return {known:[],silentMissLimit:null,missLimit:null,sample:[],requirements:null};
  let config;
  try{config=JSON.parse(fs.readFileSync(file,'utf8'));}catch{fail(`${CONFIG_FILE} が JSON でない`);}
  if(!isObject(config)||config.schema!==CONFIG_SCHEMA)fail(`${CONFIG_FILE} の schema が ${CONFIG_SCHEMA} でない`);
- for(const key of Object.keys(config))if(!['#','schema','known','silent_miss_limit','miss_limit','sample','affected'].includes(key))fail(`${CONFIG_FILE} に定義の無い ${key} がある`);
+ for(const key of Object.keys(config))if(!['#','schema','known','silent_miss_limit','miss_limit','sample','affected','requirements'].includes(key))fail(`${CONFIG_FILE} に定義の無い ${key} がある`);
  const known=config.known??[];
  if(!Array.isArray(known)||!known.every(k=>isObject(k)&&typeof k.check==='string'&&typeof k.node==='string'&&typeof k.reason==='string'&&/#\d+/.test(k.reason)))fail(`${CONFIG_FILE}: known は {check, node, reason} の配列で、reason に直す Issue の番号（#1 の形）が要る`);
  if(!known.every(k=>k.check!==MISSED_FUNCTION||Array.isArray(k.tests)&&k.tests.length>0&&k.tests.every(t=>typeof t==='string')))fail(`${CONFIG_FILE}: known の ${MISSED_FUNCTION} には、その関数を実行するのに線の届かない試験の file（tests）が要る`);
@@ -97,7 +97,9 @@ export function readConfig(root){
  const affected=config.affected??null;
  const whole=(v,min)=>Number.isInteger(v)&&v>=min;
  if(affected!==null&&!(isObject(affected)&&whole(affected.cap,0)&&whole(affected.timeout_seconds,1)&&typeof affected.reason==='string'))fail(`${CONFIG_FILE}: affected は {cap (0 以上の整数), timeout_seconds (1 以上の整数), reason}`);
- return {known:known.map(k=>({...k})),silentMissLimit:limit,missLimit,sample,affected:affected&&{cap:affected.cap,timeoutSeconds:affected.timeout_seconds,reason:affected.reason}};
+ const requirements=config.requirements??null;
+ if(requirements!==null&&!(isObject(requirements)&&typeof requirements.file==='string'&&requirements.file!==''))fail(`${CONFIG_FILE}: requirements は {file（要件一覧の repo からの path）}`);
+ return {known:known.map(k=>({...k})),silentMissLimit:limit,missLimit,sample,requirements:requirements?.file??null,affected:affected&&{cap:affected.cap,timeoutSeconds:affected.timeout_seconds,reason:affected.reason}};
 }
 
 // ---- The test files a change affects: the npm test measures and compares them besides the sample.
@@ -410,10 +412,15 @@ export function expressionRegex(expression){
  return new RegExp(`^${out}$`);
 }
 const SCN_ID=/^[A-Z]+-[A-Z0-9-]+$/;
-/** The scenarios of one .feature file: {name, id, line, steps:[{keyword, text, line}]}. Background steps come first. */
+/** A requirement ID: REQ-{area}-NNN (the area one or more words of letters and digits). */
+export const REQ_ID=/^REQ-[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z][A-Za-z0-9]*)*-\d{3,}$/;
+const requirementTags=tags=>tags.filter(t=>/^REQ-/.test(t));
+/** The scenarios of one .feature file: {name, id, line, steps:[{keyword, text, line}], requirements}. Background steps
+ * come first. requirements are the @REQ-… tags of the scenario, with those of its Feature and Rule (Gherkin gives a
+ * scenario the tags of both) and of its Examples. */
 export function parseFeature(text){
  const scenarios=[],background=[];
- let current=null,inBackground=false,tags=[],last='Given',docString=false;
+ let current=null,inBackground=false,tags=[],last='Given',docString=false,featureTags=[],ruleTags=[];
  text.split(/\r?\n/).forEach((raw,at)=>{
   const line=raw.trim(),number=at+1;
   if(line.startsWith('"""')||line.startsWith('```')){docString=!docString;return;}
@@ -423,9 +430,13 @@ export function parseFeature(text){
   if(m){
    const [first]=m[2].split(/\s+/);
    const id=SCN_ID.test(first??'')?first:tags.find(t=>/^SCN-/.test(t))??null;
-   current={name:m[2],id,line:number,steps:[...background]};scenarios.push(current);inBackground=false;tags=[];return;
+   const requirements=[...new Set(requirementTags([...featureTags,...ruleTags,...tags]))];
+   current={name:m[2],id,line:number,steps:[...background],requirements};scenarios.push(current);inBackground=false;tags=[];return;
   }
   if(/^Background:/.test(line)){inBackground=true;current=null;tags=[];return;}
+  if(/^Feature:/.test(line))featureTags=tags;
+  if(/^Rule:/.test(line))ruleTags=tags;
+  if(/^(Examples|Scenarios):/.test(line)&&current)for(const t of requirementTags(tags))if(!current.requirements.includes(t))current.requirements.push(t);
   if(/^(Feature|Rule|Examples|Scenarios):/.test(line)){tags=[];if(!/^Examples|^Scenarios/.test(line))current=null;return;}
   m=/^(Given|When|Then|And|But|\*)\s+(.*)$/.exec(line);
   if(m){
@@ -451,7 +462,7 @@ function bddPart(root,files,graph){
    if(!scenario.id)findings.push({check:'scenario-without-id',node:id,detail:`シナリオに一意な SCN ID が無い（${file}:${scenario.line}）。行番号は編集でずれるので、ID で追う`,file,line:scenario.line});
    if(seen.has(id)){findings.push({check:'duplicate-scenario-id',node:id,detail:`同じ ID のシナリオが ${seen.get(id)} にもある`,file,line:scenario.line});continue;}
    seen.set(id,`${file}:${scenario.line}`);
-   nodes.push({id,kind:'scenario',file,line:scenario.line,props:{name:scenario.name,scn_id:scenario.id??''}});
+   nodes.push({id,kind:'scenario',file,line:scenario.line,props:{name:scenario.name,scn_id:scenario.id??'',requirements:scenario.requirements}});
    scenario.steps.forEach((step,at)=>{
     const stepId=`step:${key}#${at+1}`;
     nodes.push({id:stepId,kind:'step',file,line:step.line,props:{keyword:step.keyword,text:step.text}});
@@ -464,6 +475,57 @@ function bddPart(root,files,graph){
   }
  }
  return {nodes,edges,unread,findings};
+}
+
+// ---- Requirements: the rows of the requirement list (the source of truth) against the @REQ-… tags of the scenarios and
+// the REQ IDs in the names of tests. Only when the config names the list (requirements.file); without it, nothing.
+export const REQUIREMENT_STATES=['合意','保留','廃止'];
+const cellsOf=line=>line.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());
+/** The rows of a requirement list: every Markdown table whose header has 要件ID and 状態. [{id, state, line}]. */
+export function readRequirements(text){
+ const rows=[];let columns=null;
+ text.split(/\r?\n/).forEach((raw,at)=>{
+  const line=raw.trim();
+  if(!line.startsWith('|')){columns=null;return;}
+  const cells=cellsOf(line);
+  if(!columns){const id=cells.indexOf('要件ID'),state=cells.indexOf('状態');columns=id>=0&&state>=0?{id,state}:false;return;}
+  if(columns===false||cells.every(c=>/^:?-+:?$/.test(c)))return;
+  rows.push({id:cells[columns.id]??'',state:cells[columns.state]??'',line:at+1});
+ });
+ return rows;
+}
+/** The REQ IDs a test names: the words of its name (the part of its node ID after #) that are requirement IDs. */
+const namedRequirements=node=>node.kind==='test'&&node.props.level==='case'?node.id.slice(node.id.indexOf('#')+1).split(/[\s,()[\]:;/、。]+/).filter(w=>REQ_ID.test(w)):[];
+export function requirementFindings(root,files,file,graph){
+ if(!file)return [];
+ if(!files.includes(file))fail(`${CONFIG_FILE} の requirements.file（${file}）が Git の管理する file に無い。正本を消したなら、設定からも消す`);
+ const rows=readRequirements(fs.readFileSync(path.join(root,file),'utf8'));
+ if(!rows.length)fail(`${file} に要件の行が無い（見出しに 要件ID と 状態 のある表が要る）。0 行では検査できない`);
+ const findings=[],byId=new Map();
+ for(const row of rows){
+  const node=`requirement:${row.id}`;
+  if(!REQ_ID.test(row.id))findings.push({check:'requirement-id-format',node,detail:`要件の ID が REQ-{領域}-NNN の形でない（${file}:${row.line}）`,file,line:row.line});
+  if(!REQUIREMENT_STATES.includes(row.state))findings.push({check:'requirement-state',node,detail:`状態「${row.state}」は ${REQUIREMENT_STATES.join('・')} のどれでもない`,file,line:row.line});
+  if(byId.has(row.id)){findings.push({check:'duplicate-requirement-id',node,detail:`同じ ID の要件が ${file}:${byId.get(row.id).line} にもある。ID は使い回さない`,file,line:row.line});continue;}
+  byId.set(row.id,row);
+ }
+ const linked=new Set();
+ const refer=(from,id,where,place)=>{
+  linked.add(id);
+  const row=byId.get(id);
+  if(!row)findings.push({check:'dangling-requirement-ref',node:`${from} ${id}`,detail:`${id} は ${file} に無い`,...place});
+  else if(row.state==='廃止')findings.push({check:'retired-requirement-ref',node:`${from} ${id}`,detail:`${id} は廃止した要件（${file}:${row.line}）。${where}を今の要件に結び直すか、消す`,...place});
+ };
+ for(const n of graph.nodes){
+  if(n.kind==='scenario'){
+   const place={file:n.file,line:n.line};
+   for(const id of n.props.requirements??[])refer(n.id,id,'シナリオ',place);
+   if(!(n.props.requirements??[]).length)findings.push({check:'scenario-without-requirement',node:n.id,detail:`どの要件（@REQ-… の tag）にも結び付かないシナリオ（${n.file}:${n.line}）`,...place});
+  }
+  for(const id of namedRequirements(n))refer(n.id,id,'試験',{file:n.file,line:n.line});
+ }
+ for(const row of byId.values())if(row.state==='合意'&&!linked.has(row.id))findings.push({check:'requirement-without-scenario',node:`requirement:${row.id}`,detail:`どのシナリオの tag にも試験の名前にも無い要件（${file}:${row.line}）`,file,line:row.line});
+ return findings;
 }
 
 // ---- What the repository declares about its tests (development.json) against what it has.
@@ -661,7 +723,7 @@ export function build(root,{measurement=null}={}){
  const record=measurement?readMeasurement(measurement):null;
  const measured=record?measuredPart(record,graph):{edges:[],findings:[]};
  graph.edges.push(...measured.edges);
- const findings=[...bdd.findings,...measured.findings,...driftFindings(root,graph.files),...missedFunctionFindings(graph,config.known)];
+ const findings=[...bdd.findings,...measured.findings,...driftFindings(root,graph.files),...missedFunctionFindings(graph,config.known),...requirementFindings(root,graph.files,config.requirements,graph)];
  for(const f of findings){
   const known=config.known.find(k=>k.check===f.check&&k.node===f.node);
   if(known)known.used=true;
