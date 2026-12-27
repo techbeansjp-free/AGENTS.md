@@ -57,6 +57,8 @@ import {allowances,inspect,merge,ordered,text as graphText} from '../src/code-gr
 import {extractFile} from './fn-test-graph-extract.mjs';
 import {BuildError,DEFAULT_ROOT,extractorOutput as functionOutput,fileRoles,idOf,readMeasurement,roleSets,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
 import crypto from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {eslintFacts} from './branch-cfg-facts.mjs';
 import {BLOCKS_SCHEMA} from './fn-test-graph-measure.mjs';
 
@@ -633,7 +635,7 @@ export function countsAt(ranges,positions){
  * a switch with no match, V8 does not show it.
  */
 export function measuredArms(result,record){
- const edges=[],findings=[],runs=[],staleFiles=new Set();
+ const edges=[],findings=[],runs=[],staleFiles=new Set(),inData=new Set();
  const seen=new Set();
  let checked=0,usable=0,incomplete=false;
  for(const run of record.runs){
@@ -645,6 +647,7 @@ export function measuredArms(result,record){
   if(data?.schema!==BLOCKS_SCHEMA)fail(`block の範囲の schema が ${BLOCKS_SCHEMA} でない: ${run.blocks}`);
   usable++;
   const executed=new Map(run.executed);
+  for(const file of Object.keys(data.files))inData.add(file);
   for(const [file,processes] of Object.entries(data.files).sort(([a],[b])=>compare(a,b))){
    const part=result.perFile.get(file);
    if(!part)continue;
@@ -702,12 +705,25 @@ export function measuredArms(result,record){
    }
   }
  }
+ // A file no run has counts of was not loaded by any test, or was added or changed after the measurement: only a file
+ // the same as at the measured commit (measured on a clean tree) is one no test ran; any other is unmeasured.
+ if(usable){
+  const changed=record.dirty===false?changedSince(result.root,record.commit):null;
+  for(const file of result.perFile.keys())if(!inData.has(file)&&(changed===null||changed.has(file)))staleFiles.add(file);
+ }
  const keyed=new Map(edges.map(e=>[`${e.from}\0${e.to}`,e]));
  // Nothing compared is not "everything explained".
  if(checked===0)findings.push({check:'v8-nothing-compared',node:null,file:'.',line:1,status:'unsure',detail:'突き合わせた V8 の block の範囲が 0 件（対象なし。合格ではない）'});
  return {edges:[...keyed.values()].sort((a,b)=>compare(a.from,b.from)||compare(a.to,b.to)),findings,runs,checked,usable,incomplete,staleFiles:[...staleFiles].sort()};
 }
 
+/** The files that differ from a commit in the working tree (changed, added, or not tracked), or null when Git cannot say. */
+function changedSince(root,commit){
+ if(typeof commit!=='string'||!/^[0-9a-f]{40,64}$/.test(commit))return null;
+ const git=args=>{const p=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd:root,env:isolatedGitEnv(),encoding:'utf8',maxBuffer:256*1024*1024,timeout:60000});return p.error||p.status!==0?null:p.stdout.split('\0').filter(Boolean);};
+ const diff=git(['diff','--name-only','-z','--no-renames',commit]),others=git(['ls-files','-z','--others','--exclude-standard']);
+ return diff===null||others===null?null:new Set([...diff,...others]);
+}
 /** Whether there is a measurement whose counts were used (a measurement whose runs all failed is none). */
 export const isMeasured=measured=>measured.runs.length>0||(measured.usable??0)>0;
 /**

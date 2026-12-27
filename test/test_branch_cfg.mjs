@@ -674,3 +674,23 @@ test('a measurement that could not be read is unmeasured, never "no test ran it"
  assert.deepEqual(guardReport(result,{runs:[],findings:[],edges:[],usable:1}).untested.length,1);
  assert.match(report(result,{runs:[],findings:[failed],edges:[],usable:0,checked:0}),/未測定（測定はあるが、使える run が無い/);
 });
+
+test('a file no run has counts of is one no test ran only when it is as at the measured commit',t=>{
+ const root=repo(t,{'src/a.mjs':'export const a=1;\n','src/b.mjs':"import fs from 'node:fs';\nexport function c(p,ok){ if(ok) fs.rmSync(p); }\n"});
+ const git=(...args)=>assert.equal(spawnSync('git',['-c','user.name=t','-c','user.email=t@example.com',...args],{cwd:root}).status,0);
+ git('add','-A');git('commit','-q','-m','x');
+ const commit=spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout.trim();
+ const blocksDir=tempDir('asc-branch-cfg-blocks-');
+ t.after(()=>fs.rmSync(blocksDir,{recursive:true,force:true}));
+ const blocks=path.join(blocksDir,'r.json');
+ fs.writeFileSync(blocks,JSON.stringify({schema:'fn-test-graph-blocks/v2',files:{'src/a.mjs':[]}}));
+ const run={test:'test:test/test_a.mjs',file:'test/test_a.mjs',exit:0,processes:1,pass:1,fail:0,blocks,executed:[]};
+ const states=record=>{const result=build(root);return guardReport(result,measuredArms(result,record)).passing.map(p=>p.state);};
+ assert.deepEqual(states({runs:[run],commit,dirty:false}),['not-run']);
+ // Measured on a dirty tree, or with no commit: whether b is as it was is not known.
+ assert.deepEqual(states({runs:[run],commit,dirty:true}),['unmeasured']);
+ assert.deepEqual(states({runs:[run],commit:null,dirty:false}),['unmeasured']);
+ // Changed after the measurement.
+ fs.appendFileSync(path.join(root,'src/b.mjs'),'// changed\n');
+ assert.deepEqual(states({runs:[run],commit,dirty:false}),['unmeasured']);
+});
