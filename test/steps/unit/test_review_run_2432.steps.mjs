@@ -12,7 +12,7 @@ import {git,setup,INITIAL,CLEAN,stateOf,hostReview} from '../../helpers/review-r
 const shape=async(t,{leak=false}={})=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
  // The leak takes in a branch commit before the reviewed HEAD: part of the earlier scope, not all of it (when the base
- // takes the reviewed HEAD itself in, the whole scope is the base's: test_review_run_2502.mjs).
+ // takes the reviewed HEAD itself in, the whole scope is the base's: test/steps/unit/test_review_run_2502.steps.mjs).
  if(leak){f.commit('lib/early.mjs','export const early=1;\n');f.commit('lib/late.mjs','export const late=1;\n');}
  f.review(INITIAL);
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);

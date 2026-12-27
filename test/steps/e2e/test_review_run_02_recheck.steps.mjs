@@ -55,9 +55,9 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
  // at the end of this file).
  // #2349: the two explicit choices from an ambiguous start run as printed in its regression test.
  // #2502: the restart of a chain whose first reviewed HEAD the base took in is built by headInBaseRestart (not a cmd
- // site): the fast-forward test of test_review_run_2489.mjs runs the command it prints, as printed. One more restart
+ // site): the fast-forward test of test/steps/unit/test_review_run_2489.steps.mjs runs the command it prints, as printed. One more restart
  // site: the clean base merges with nothing open name --restart for a merge-check refusal of that kind (the clean merge
- // test of test_review_run_2489.mjs checks it).
+ // test of test/steps/unit/test_review_run_2489.steps.mjs checks it).
  // #2609: one more next, the stop of a re-check whose recorded command the guard stops, which names the --test-command the
  // re-check takes in its place (test_review_run_2609.mjs runs it as printed, the placeholder filled in).
  assert.equal([...source.matchAll(/\bcmd\('/g)].length,31,'the cmd(kind) sites');
@@ -674,7 +674,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  // as it starts (with --test-concurrency=1 the runner starts it only after quick.test.mjs ended); a run cut before that
  // (a loaded machine that had not got so far; #2421 review 002 L2) is run again with a longer time-out and its own
  // marker. A run that has not got so far even at the last time-out is stopped at the bound, apart from a failure of the
- // report under test, in the words test_delegation_check.mjs uses for its own longer time-outs (#2427). stuck.test.mjs
+ // report under test, in the words test/steps/e2e/test_delegation_check.steps.mjs uses for its own longer time-outs (#2427). stuck.test.mjs
  // waits far past every time-out.
  const real=tempDir('asc-review-run-cut-');t.after(()=>fs.rmSync(real,{recursive:true,force:true}));
  fs.writeFileSync(path.join(real,'quick.test.mjs'),"import {test} from 'node:test';test('quick',()=>{});\n");

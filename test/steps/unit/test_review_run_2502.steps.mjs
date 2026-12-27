@@ -54,7 +54,7 @@ Then(...nodeTest('#2502: a re-check stop that sends the parent to a full review 
 // #2502 (decision 3): merge-check's stop names only commands it can state itself, and each way on from it runs as written.
 // With a Medium open: the fix and its re-check (review-run with the same arguments), then --restart once nothing is open.
 // (The approved host-session way into the record's next number is the first test of this file; nothing open is the fast-forward test
-// of test_review_run_2489.mjs.)
+// of test/steps/unit/test_review_run_2489.steps.mjs.)
 Then(...nodeTest('#2502: every way on that the stop of a chain whose reviewed HEAD is in the base names runs as written',undefined,async t=>{
  const {headInBaseWay}=await import('../../../src/review-evidence.mjs');
  const way=headInBaseWay('main');
