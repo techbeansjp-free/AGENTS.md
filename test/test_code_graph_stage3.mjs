@@ -15,7 +15,9 @@ const allow=()=>null;
 const GIT=['-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null'];
 const git=(repo,...args)=>{const p=spawnSync('git',[...GIT,...args],{cwd:repo,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
 // Only the variables a child needs: no Host session (CLAUDE_*), no Git directory of the caller.
-const childEnv=()=>{const env={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR};if(process.platform==='win32')env.SystemRoot=process.env.SystemRoot;return Object.fromEntries(Object.entries(env).filter(([,v])=>v!==undefined));};
+// ASC_TEST_SLOTS 0: the CLI runs here take no machine-wide test slot (this environment drops the marker of the slot the
+// test run is in, and they would wait on it).
+const childEnv=()=>{const env={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,ASC_TEST_SLOTS:'0'};if(process.platform==='win32')env.SystemRoot=process.env.SystemRoot;return Object.fromEntries(Object.entries(env).filter(([,v])=>v!==undefined));};
 const asc=(cwd,...args)=>spawnSync(process.execPath,[cli,...args],{cwd,encoding:'utf8',env:childEnv(),timeout:120000});
 
 // The sample's "source" is graph.json; its extractor prints it. A small application: one guarded operation.
@@ -74,7 +76,7 @@ test('stage 3: in a sample whose base declares the check, review-run --pre-commi
  // Fixed: both pass; the results were written outside the repository, so the clean checkout stays unchanged.
  s.graph(clean());
  const ok=s.preCommit();
- assert.equal(ok.status,0,ok.stdout+ok.stderr);assert.match(ok.stdout,/commitの前のtest 成功（.*。件数の行なし）/);
+ assert.equal(ok.status,0,ok.stdout+ok.stderr);assert.match(ok.stdout,/commitの前のtest 成功（.*。件数の行なし。試験\d+分\d+秒）/);
  const good=s.localCheck(s.commit('fixed'));
  assert.equal(good.status,0,good.log);assert.equal(good.r.passed,true);assert.equal(good.r.unchanged,true);
  assert.doesNotMatch(good.log,/✖/);
@@ -93,13 +95,13 @@ test('stage 3: a check added inside the project\'s test entry stops the PR that 
  s.graph(broken());
  // Before the entry runs the check, the problem goes unseen: the check works only where it is called.
  const unseen=s.preCommit();
- assert.equal(unseen.status,0,unseen.stdout);assert.match(unseen.stdout,/commitの前のtest 成功（.*ℹ tests 1、ℹ pass 1、ℹ fail 0）/);
+ assert.equal(unseen.status,0,unseen.stdout);assert.match(unseen.stdout,/commitの前のtest 成功（.*ℹ tests 1、ℹ pass 1、ℹ fail 0。試験\d+分\d+秒）/);
  fs.writeFileSync(path.join(s.repo,'scripts/verify.mjs'),ENTRY(true));
  const stopped=s.preCommit();
  assert.equal(stopped.status,2,stopped.stdout);assert.match(stopped.stdout,/落ちたtest: ✖ 結果: problem 2[^/]* \/ ✖ uncalled-operation operation:delete0/);
  s.graph(clean());
  const passed=s.preCommit();
- assert.equal(passed.status,0,passed.stdout);assert.match(passed.stdout,/commitの前のtest 成功（.*ℹ tests 1、ℹ pass 1、ℹ fail 0）/);
+ assert.equal(passed.status,0,passed.stdout);assert.match(passed.stdout,/commitの前のtest 成功（.*ℹ tests 1、ℹ pass 1、ℹ fail 0。試験\d+分\d+秒）/);
 });
 
 test('stage 3: a change that deletes the configuration fails the declared check instead of passing it',async t=>{

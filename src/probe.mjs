@@ -209,11 +209,12 @@ export function selectOutcome(kind,cases,{file,name},worktree){
  * characters) instead of its start (#2179: host-session's re-check gate names the end of a failed test run).
  * bound(fire,timeoutMs): when the bound is reached; it calls fire then and returns a function that cancels it. The
  * default is the timer; an in-process test passes its own to reach the bound at an event of the run instead of a
- * time the load decides (#2509). Never set from the command line. */
+ * time the load decides (#2509). Never set from the command line. env: variables added to the run's environment
+ * (the test slot's, #2606). */
 const timerBound=(fire,ms)=>{const timer=later(fire,ms);return ()=>clearTimeout(timer);};
-export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,bound=timerBound}){
+export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,bound=timerBound,env:extraEnv={}}){
  return new Promise(resolve=>{
-  const env={...process.env,CI:'1',NO_COLOR:'1',FORCE_COLOR:'0',PYTHONDONTWRITEBYTECODE:'1'};
+  const env={...process.env,...extraEnv,CI:'1',NO_COLOR:'1',FORCE_COLOR:'0',PYTHONDONTWRITEBYTECODE:'1'};
   // A run started from inside node --test would otherwise report to that parent, not to the requested reporter.
   delete env.NODE_TEST_CONTEXT;
   if(binPath)env.PATH=`${path.join(worktree,'node_modules','.bin')}${path.delimiter}${env.PATH??''}`;
