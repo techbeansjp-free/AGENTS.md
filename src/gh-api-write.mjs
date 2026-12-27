@@ -152,20 +152,31 @@ function argsAt(doc,b,at){
  for(let j=i;j<b.length;j++){if(b[j]==='(')depth++;else if(b[j]===')'&&--depth===0)return {raw:doc.slice(i+1,j),bare:b.slice(i+1,j)};}
  return null;
 }
+// A literal value at the start of text: a string without escapes (not a block string), true, false or null ({value}), a
+// variable ({variable}), or null when it is neither.
+function literalAt(text){
+ const v=/^(?:"((?:[^"\\\n])*)"(?!")|\$([A-Za-z_]\w*)|(true|false|null)(?![\w$]))/.exec(text);
+ if(!v)return null;
+ return v[2]!==undefined?{variable:v[2]}:{value:v[1]??v[3]};
+}
 /**
- * The value of an input key in a mutation call: {absent}, {value} (a literal string, or a variable's value read from the
- * fields) or {unread}. raw: the call's arguments with the strings kept; bareArgs: the same without them.
+ * Every value of an input key in a mutation call: {absent}, {unread} or {values} (literal strings, or a variable's value
+ * read by vars). The key is found where the bare text shows it (not in a string or a comment), and its value is read at
+ * the same place of the call's text; a value that is not a plain literal or a variable is not read, and neither is an
+ * input given whole by one variable (input: $in).
  */
-function inputValue(raw,bareArgs,key,vars){
- // The whole input given by one variable (input: $in) is not read.
+function inputValues(raw,bareArgs,key,vars){
  if(/(?<![\w$])input\s*:\s*\$/.test(bareArgs))return {unread:true};
- const named=new RegExp(`(?<![\\w$])${key}\\s*:`);
- if(!named.test(bareArgs))return {absent:true};
- const m=new RegExp(`(?<![\\w$])${key}\\s*:\\s*(?:"((?:[^"\\\\\\n]|\\\\.)*)"|\\$([A-Za-z_]\\w*)|(true|false|null)(?!\\w))`).exec(raw);
- if(!m)return {unread:true};
- if(m[1]!==undefined)return /\\/.test(m[1])?{unread:true}:{value:m[1]};
- if(m[3]!==undefined)return {value:m[3]};
- return vars(m[2]);
+ const at=new RegExp(`(?<![\\w$])${key}\\s*:\\s*`,'g'),values=[];
+ for(let m;(m=at.exec(bareArgs));){
+  const v=literalAt(raw.slice(m.index+m[0].length));
+  if(!v)return {unread:true};
+  if(v.variable===undefined){values.push(v.value);continue;}
+  const r=vars(v.variable);
+  if(r.unread)return r;
+  if(!r.absent)values.push(r.value);
+ }
+ return values.length?{values}:{absent:true};
 }
 // The branch a ref names: git and GitHub read heads/main and refs/heads/main as the branch main (the shim's branchOf).
 const branchOf=ref=>ref.replace(/^\+/,'').replace(/^refs\//,'').replace(/^heads\//,'');
@@ -175,15 +186,19 @@ const PLACEHOLDER_BRANCH=/\{branch\}/;
 // Compared without case, on the safe side (a host on a file system without case may take Main for main).
 const isDefault=(ref,names)=>{const b=branchOf(ref).toLowerCase();return names.some(n=>n.toLowerCase()===b);};
 // A force value given: only a literal false (typed, or the GraphQL word) or none is not a force.
-const forced=v=>v.absent?false:v.unread?null:!(v.value==='false'||v.value==='null');
+const forced=v=>v.absent?false:v.unread?null:v.values.some(x=>!(x==='false'||x==='null'));
 
 /** The GraphQL kind of the query documents of a call: a row, or null. fields: the fields read (fieldOf). */
 function graphqlShape(docs,fields,names){
- const vars=name=>{
+ // A variable's value: the field that gives it, else the default of its definition in the document ($n:String="x").
+ const vars=(name,doc,b)=>{
   const given=fields.filter(f=>f.key===name&&!f.missing);
-  if(!given.length)return {absent:true};
-  if(given.length>1||given[0].value===null||PLACEHOLDER_BRANCH.test(given[0].value))return {unread:true};
-  return {value:given[0].value};
+  if(given.length>1||given.length&&(given[0].value===null||PLACEHOLDER_BRANCH.test(given[0].value)))return {unread:true};
+  if(given.length)return {value:given[0].value};
+  const def=new RegExp(`\\$${name}\\s*:[^=,)]*=\\s*`,'g');
+  let r={absent:true};
+  for(let m;(m=def.exec(b));){const v=literalAt(doc.slice(m.index+m[0].length));if(!v||v.variable!==undefined)return {unread:true};r={value:v.value};}
+  return r;
  };
  let found=null;
  const worse=r=>{const order=['repoDelete','merge','force','default','refs','unread'];if(found===null||order.indexOf(r)<order.indexOf(found))found=r;};
@@ -197,10 +212,11 @@ function graphqlShape(docs,fields,names){
    if(['merge','repoDelete','refs'].includes(kind)){worse(kind);continue;}
    // The arguments of a field that do not close are not read (the document is not valid GraphQL).
    if(args===null){worse('unread');continue;}
-   if(kind==='updateRef'){const f=forced(inputValue(args.raw,args.bare,'force',vars));worse(f===false?'refs':f===null?'unread':'force');continue;}
-   const v=inputValue(args.raw,args.bare,kind==='createRef'?'name':'base',vars);
+   const read=name=>vars(name,doc,b);
+   if(kind==='updateRef'){const f=forced(inputValues(args.raw,args.bare,'force',read));worse(f===false?'refs':f===null?'unread':'force');continue;}
+   const v=inputValues(args.raw,args.bare,kind==='createRef'?'name':'base',read);
    if(v.unread||v.absent&&kind==='mergeBranch'){worse('unread');continue;}
-   if(v.value!==undefined&&isDefault(v.value,names))worse('default');
+   if(v.values?.some(x=>isDefault(x,names)))worse('default');
   }
  }
  return found;
@@ -217,6 +233,8 @@ function routeOf(text,expand){
  t=t.replace(/[?#].*$/s,'');
  let segs;
  try{segs=t.split('/').filter(s=>s!=='').map(s=>s.includes(VAR)?VAR:decodeURIComponent(s));}catch{return {route:'unknown'};}
+ // GitHub also takes repositories/<id> for repos/<owner>/<repo> (the same routes below it).
+ if(segs[0]?.toLowerCase()==='repositories'&&segs.length>=2)segs=['repos',segs[1],segs[1],...segs.slice(2)];
  const lower=segs.map(s=>s.toLowerCase());
  const vars=segs.filter(s=>s===VAR).length;
  // No literal word besides repos: a variable may name any route.
@@ -245,7 +263,9 @@ function routeOf(text,expand){
  * merge queue, which the merge guard judges). cw: the words from gh on. options.shell: per word, what the shell may do
  * to it (as apiWords; none for argv); options.defaultBranches: more names of default branches (main and master always).
  */
-export function ghWriteShape(cw,{shell=[],defaultBranches=[]}={}){
+export function ghWriteShape(cw,options){
+ // Options that are not an object (null, a string) are read as none.
+ let {shell=[],defaultBranches=[]}=options!==null&&typeof options==='object'?options:{};
  if(!Array.isArray(cw)||!cw.length||base(String(cw[0]))!=='gh')return null;
  cw=cw.map(String);
  // A descriptor list that is not one reads every word as literal; a name of a default branch that is not a plain
@@ -299,7 +319,7 @@ export function ghWriteShape(cw,{shell=[],defaultBranches=[]}={}){
  if(r.route==='merges'||r.route==='refs'){const row=named(r.route==='merges'?'base':'ref');return row?{row,what}:null;}
  // r.route==='ref': delete as git push --delete (a default branch stops), any other write as an update.
  if(method==='DELETE')return !r.refKnown?{row:'unread',what}:isDefault(r.ref,names)?{row:'default',what}:null;
- const f=forced(body('force'));
+ const given=body('force'),f=forced(given.value!==undefined?{values:[given.value]}:given);
  if(f)return {row:'force',what};
  if(f===null||!r.refKnown)return {row:'unread',what};
  return isDefault(r.ref,names)?{row:'default',what}:null;

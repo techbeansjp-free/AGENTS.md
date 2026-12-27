@@ -92,6 +92,18 @@ test('criterion 1: other spellings of the same writes are refused too',t=>{
   [gql('mutation{mergeBranch(input:{repositoryId:"R",base:"main",head:"x"}){clientMutationId}}'),'ghapi.default'],
   [`gh api graphql -f query=${q('mutation($f:Boolean!){updateRef(input:{refId:"R_1",oid:"abc",force:$f}){clientMutationId}}')} -F f=true`,'ghapi.force'],
   [`gh api graphql -f query=${q('mutation($n:String!){createRef(input:{repositoryId:"R",name:$n,oid:"abc"}){clientMutationId}}')} -f n=refs/heads/master`,'ghapi.default'],
+  // A key is read where the document shows it, not inside a string or a comment, and every place it is given counts.
+  [gql('mutation{mergeBranch(input:{repositoryId:"R",commitMessage:"""base:"feature" """,base:"main",head:"x"}){clientMutationId}}'),'ghapi.default'],
+  [gql('mutation{mergeBranch(input:{repositoryId:"R",commitMessage:"base:\\"x\\"",base:"main",head:"x"}){clientMutationId}}'),'ghapi.default'],
+  [gql('mutation{createRef(input:{repositoryId:"R",#name:"refs/heads/x"\n name:"refs/heads/main",oid:"a"}){clientMutationId}}'),'ghapi.default'],
+  // A variable without a field takes the default of its definition.
+  [gql('mutation($n:String="refs/heads/main"){createRef(input:{repositoryId:"R",name:$n,oid:"a"}){clientMutationId}}'),'ghapi.default'],
+  [gql('mutation($f:Boolean=true){updateRef(input:{refId:"R",oid:"a",force:$f}){clientMutationId}}'),'ghapi.force'],
+  [gql('mutation($n:String=$m){createRef(input:{repositoryId:"R",name:$n,oid:"a"}){clientMutationId}}'),'ghapi.unread'],
+  // GitHub takes repositories/<id> for repos/<owner>/<repo>.
+  ['gh api -X DELETE repositories/123','ghapi.repo'],
+  ['gh api -X DELETE "repositories/$ID"','ghapi.unread'],
+  ['gh api -X DELETE repositories/123/git/refs/heads/main','ghapi.default'],
   // Wrappers and nested shells are read as for the merge guard.
   ['env GH_DEBUG= gh api -X DELETE repos/o/r','ghapi.repo'],
   [`sh -c "gh api -X DELETE repos/o/r/git/refs/heads/main"`,'ghapi.default'],
@@ -124,6 +136,9 @@ test('criterion 2: reads, GraphQL queries, a feature branch update without force
   gql('mutation{resolveReviewThread(input:{threadId:"T"}){thread{id}}}'),
   // A string or a comment that names a mutation is not one.
   gql('mutation{addComment(input:{subjectId:"I",body:"deleteRef and mergePullRequest"}){clientMutationId}}'),
+  gql('mutation{mergeBranch(input:{repositoryId:"R",commitMessage:"base: main",base:"feature-x",head:"main"}){clientMutationId}}'),
+  gql('mutation($n:String="refs/heads/feature-x"){createRef(input:{repositoryId:"R",name:$n,oid:"a"}){clientMutationId}}'),
+  'gh api -X DELETE repositories/123/issues/comments/4',
   'gh repo sync',
   'gh repo sync o/fork --branch main',
  ])assert.equal(decide(root,command),null,command);
@@ -200,7 +215,7 @@ test('criterion 4 (hook side): the hook judges each gh call by ghWriteShape of s
 
 test('inputs that are missing or malformed do not let a write through',()=>{
  const del=['gh','api','-X','DELETE','repos/o/r/git/refs/heads/main'];
- for(const opts of [undefined,{},{shell:null},{shell:'x'},{defaultBranches:null},{defaultBranches:[undefined,null,'',' ',1]},{defaultBranches:'main'}])
+ for(const opts of [undefined,null,'x',7,{},{shell:null},{shell:'x'},{defaultBranches:null},{defaultBranches:[undefined,null,'',' ',1]},{defaultBranches:'main'}])
   assert.equal(ghWriteShape(del,opts)?.row,'default',JSON.stringify(opts));
  // Case does not hide a default branch, a route or a method.
  for(const argv of [['gh','api','-X','delete','Repos/o/r/GIT/REFS/heads/Main'],['gh','api','-X','PATCH','repos/o/r/git/refs/heads/MASTER','-F','sha=a']])
