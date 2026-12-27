@@ -972,7 +972,7 @@ function reviewChain(specs,{runs=false}={}){
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
   const covered=[...new Set(specs.filter((part,offset)=>(part.round??offset)===(spec.round??index)&&(part.head??HEAD)===(spec.head??HEAD)).flatMap(part=>part.covered??['a','b']))].sort();
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),...('promptFile' in spec?{promptFile:spec.promptFile}:{}),
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),...('promptFile' in spec?{promptFile:spec.promptFile}:{}),...('promptSha256' in spec?{promptSha256:spec.promptSha256}:{}),
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??sha256(covered.join('\0')),coveredPathList:spec.covered??['a','b'],...(spec.split?{split:spec.split}:{})},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:path.dirname(e.file),statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
@@ -3664,17 +3664,29 @@ test('#2611: the request of a new first review is shown as review-run\'s, change
  const state=path.join(common,'asc-review');fs.mkdirSync(state,{recursive:true});
  const prompt=path.join(state,'restart-002.md'),text='元要求\n';fs.writeFileSync(prompt,text);
  fs.writeFileSync(path.join(state,'restart-002.json'),JSON.stringify({schema:'asc-review-restart-request/v1',at:null,source:'/x/request.md',requestSha256:sha256(Buffer.from(text))}));
- const check=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:prompt}])},{runner:runner(w),sleep:()=>{}});
+ // The review's status.json names the digest of the bytes it read (host-session's promptSha256); `read` overrides it.
+ const check=(read=sha256(Buffer.from(text)))=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:prompt,...(read?{promptSha256:read}:{})}])},{runner:runner(w),sleep:()=>{}});
  let r=check();assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  assert.match(detail(r,'reviewEvidence'),/新しい初回の依頼（.*restart-002\.md）の出所: review-runが書いたもの（変えていない）/);
  fs.appendFileSync(prompt,'手で足した行\n');
- r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた後に変えたもの/);
+ // The review read what review-run wrote; the file changed after it.
+ r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いたもの（変えていない）.*今: レビューが読んだ後に変わった/);
+ // The review read other bytes (the file changed before the review and was restored after): changed at use.
+ fs.writeFileSync(prompt,text);
+ r=check(sha256(Buffer.from('別の依頼\n')));assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた後に変えたもの/);
+ // A status.json of an older host-session (no digest): its own origin.
+ r=check(null);assert.match(detail(r,'reviewEvidence'),/出所: 古い版のhost-sessionの記録/);
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  fs.rmSync(path.join(state,'restart-002.json'));
  r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた記録が無い（手で作ったか、古い版のreview-runが書いた）/);
+ // #2611 (3): the origin is shown, never judged: a request without review-run's record still passes (the original request,
+ // the scope and the carried findings decide).
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  // A first review that carried open findings, asked with a request written by hand outside the record.
  const byHand=path.join(root,'req.md');fs.writeFileSync(byHand,'手で書いた依頼\n');
  r=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:byHand,review:{carried:{statusSha256:['a'.repeat(64)],high:0,medium:1}}}])},{runner:runner(w),sleep:()=>{}});
  assert.match(detail(r,'reviewEvidence'),/req\.md）の出所: review-runが書いた記録が無い/,detail(r,'reviewEvidence'));
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
 });
 
 // CodeRabbit on #2507: one judgement shares the reads of a branch mapping only within one worktree. With

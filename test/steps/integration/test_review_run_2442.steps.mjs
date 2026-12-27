@@ -29,8 +29,10 @@ async function capped(t,{captured}={}){
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix 1');assert.equal((await plain(f)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix 2');assert.equal((await plain(f)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||NaN;\n','fix 3');
- const stop=await runReviewRun([f.repo,'--base','main','--restart'],f.deps);
- assert.equal(stop.exitCode,2,stop.stdout);
+ // #2611 (4): the call without --restart (a --restart after the fix commit starts the new first review itself when its
+ // conditions hold; test_review_run_self_restart.mjs): the stop names the decision owner's host-session path.
+ const stop=await runReviewRun([f.repo,'--base','main'],f.deps);
+ assert.notEqual(stop.exitCode,0,stop.stdout);
  assert.match(stop.stdout,/2回の再確認を終えてもHigh・Mediumが残っている/);
  return {f,line:stop.stdout.split('\n').find(l=>l.includes(' host-session claude '))};
 }

@@ -1819,7 +1819,8 @@ export async function runHostSession(options){
  // Claude's Reviewers have only Read, Glob and Grep: asking them to check HEAD with git made them call Bash, which the Host
  // refuses (#2193). ASC checks the HEAD and the diff itself, before and after the review.
  const headNote=rules=>host==='codex'?`Use absolute paths (or git -C targetDirectory). ${rules} Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout.`:`Use absolute paths. ${rules} Only Read, Glob and Grep are available: do not run git or other commands. For a Git target, its HEAD and diff are given in this request, and ASC checks the HEAD again after the review.`;
- const prompt=fs.readFileSync(options.promptFile,'utf8');
+ // #2611 (5): the digest of the bytes read here is the request this review was asked with (status.json promptSha256).
+ const promptBytes=fs.readFileSync(options.promptFile),prompt=promptBytes.toString('utf8'),promptSha256=createHash('sha256').update(promptBytes).digest('hex');
  // #2179: a parent passed the null device (an empty request) as the request file.
  if(!prompt.trim())throw Error(`Empty session prompt: the request file ${JSON.stringify(options.promptFile)} is empty. Write the review request (procedure, requirement, target and independent checks) to a new file and pass it with --prompt-file`);
  // A re-check (--previous-review) continues a completed review: its diff is the remediation since that review's HEAD.
@@ -1971,7 +1972,7 @@ export async function runHostSession(options){
  // the size of its request, for the cost of splitting.
  if(part){state.split={root:part.root,index:part.index,count:part.count,name:part.name};state.requestBytes=Buffer.byteLength(request);}
  // The request file of this run, for the next re-check command in the result (remediationNote).
- if(review)state.promptFile=path.resolve(options.promptFile);
+ if(review){state.promptFile=path.resolve(options.promptFile);state.promptSha256=promptSha256;}
  // (CodeRabbit 5th on cddaf73c3) The Git directory of the reviewed worktree, so merge-check reads the record of that
  // worktree and not of another one now at the same path (a worktree moved and an empty directory of its parent left).
  if(targetHead){const gitDir=gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir']));try{state.gitDir=fs.realpathSync(gitDir);}catch{state.gitDir=gitDir;}}
