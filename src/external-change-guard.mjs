@@ -1423,9 +1423,10 @@ function scriptCommands(n,x){
 }
 // The files that a sed or awk script writes (sed w and W and the w flag of s; '*' for awk with print or printf before a
 // >, whose names are not read). The standard streams are not files.
+const streamDevice=x=>/^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(x);
 function scriptWrites(n,t){
  const out=/^g?sed$/.test(n)?sedScan(t).writes:awkPrints(t)?['*']:[];
- return out.filter(x=>!/^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(x));
+ return out.filter(x=>!streamDevice(x));
 }
 // The options of sed and awk (GNU, BSD, gawk, mawk) by their kinds: code, the value is the program; file, a script file;
 // value, a value that is not code; suffix, the suffix of sed -i (BSD sed takes it from the next word when not glued). A
@@ -2696,7 +2697,12 @@ const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
 // Only the programs that open the path and write through it (curl, wget, tee, dd, a redirection): the copiers (cp, mv,
 // ln, install, rsync, ditto, scp) may replace the path itself (with root; cp by many options), so their target counts
 // as before.
-const nullSink=(bound,raw)=>/^\/dev\/[^/]+(?:\/[^/]+)*$/.test(P.normalize(raw))||bound.nulDevice===true&&/^nul$/i.test(raw);
+// #2640 (review 011 H1): only the null device and the standard streams hold no file; any other path under /dev may be one
+// (/dev/shm is a tmpfs). A stream is a file when an exec in the command may have moved it (exec 1>Makefile), fail-closed.
+const nullSink=(bound,raw)=>{
+ const p=P.normalize(raw);
+ return p==='/dev/null'||streamDevice(p)&&bound.streamsMoved!==true||bound.nulDevice===true&&/^nul$/i.test(raw);
+};
 const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(raw),texts,raw);};
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
 // unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
@@ -4120,7 +4126,7 @@ export function externalChangeDecision(input,options={}){
  const env=options.env??process.env;
  if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
+ const bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:/\bexec\b/.test(command),expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
