@@ -1484,11 +1484,12 @@ function ownerDecisions(target,branch,previous,carriedQuestions,findings,options
  * "asc-question <id> 対象内: <reason>" lines in the body of the branch's open PR. Before the PR is made, without a GitHub
  * origin or a readable body, none is given and stderr says so; the request is then as before.
  */
-function parentInScopeReasons(target,branch,previous,options){
+export function parentInScopeReasons(target,branch,previous,options){
  const ids=(previous?.inScope??[]).map(q=>q.id);
- if(!ids.length||!validBranchName(branch))return new Map();
- const found=originRepository(args=>{try{return git(target,args);}catch{return '';}});
+ if(!ids.length)return new Map();
  const say=why=>process.stderr.write(`ASC: the parent's reasons for the in-scope questions were not read (${why}); the Reviewer is asked about them without the reasons.\n`);
+ if(!validBranchName(branch)){say('the worktree has no branch to find its PR by (a detached HEAD)');return new Map();}
+ const found=originRepository(args=>{try{return git(target,args);}catch{return '';}});
  if(found.host!=='github.com'||!found.repo){say('the origin is not a github.com repository');return new Map();}
  const {reasons,note}=inScopeReasons(options.gh??readOnlyGh(githubComRunner()),found.repo,branch,ids);
  if(note)say(note);

@@ -3440,3 +3440,35 @@ test('#2617: a reason with a fence mark or a verdict line stays inside the fence
  assert.equal(text.split('\n').some(line=>/^ASC-REVIEW /.test(line)&&line!=='ASC-REVIEW high=0 medium=0 low=0 question=1'),false);
  assert.equal(recheckSection({round:1,previous,inScope}).includes('進行役が対象内とした理由'),false,'no reasons: no block');
 });
+
+// #2617 (review L2): a re-check split into parts reads the reasons once and gives them to every part's request.
+test('#2617: a split re-check gives the parent\'s reason to its parts, read once',async t=>{
+ const f=recheckFixture(t);git(f.primary,'remote','add','origin','https://github.com/o/r.git');
+ const branch=git(f.target,'rev-parse','--abbrev-ref','HEAD');
+ const first=await f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n',{diffBase:f.branch,gh:bodyGh(branch,'')});
+ assert.equal(first.result.status,'completed',first.result.error);
+ bigChange(f,Object.fromEntries(['a.txt','b.txt','c.txt','d.txt','e.txt'].map(file=>[file,splitLines(file,70)])));
+ let reads=0;const read=bodyGh(branch,'asc-question r0-Q1 対象内: 要求の文が求めている\n'),gh=args=>{if(args[1].startsWith('repos/o/r/pulls?'))reads++;return read(args);};
+ const before=reads,run=await f.review('- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],inScopeQuestions:['r0-Q1'],diffMaxBytes:12000,gh});
+ assert.equal(run.result.status,'completed',JSON.stringify(run.result.failure));
+ assert(run.status.parts.length>1,'split into parts');
+ assert(run.sent.includes(REASON_LABEL)&&run.sent.includes('r0-Q1: 要求の文が求めている'),'a part request gives the reason');
+ // One read for the reasons and one for the decided questions, whatever the number of parts.
+ assert(reads-before<=2,`read ${reads-before} times for ${run.status.parts.length} parts`);
+});
+// #2617 (review L1): on a detached HEAD there is no branch to find the PR by; stderr says so, as for the other reasons,
+// and GitHub is not read. (A re-check on a detached HEAD outside review-run's record is refused before this; review-run's
+// own record allows it.)
+test('#2617: the reasons are not read on a detached HEAD, and stderr says why',async t=>{
+ const {parentInScopeReasons}=await import('../src/host-session.mjs');
+ const f=recheckFixture(t);git(f.primary,'remote','add','origin','https://github.com/o/r.git');
+ const previous={inScope:[{id:'r0-Q1'}]},stderr=[],write=process.stderr.write;
+ const gh=()=>{throw Error('GitHub is not read without a branch');};
+ process.stderr.write=chunk=>{stderr.push(String(chunk));return true;};
+ let reasons;try{reasons=parentInScopeReasons(f.target,null,previous,{gh});}finally{process.stderr.write=write;}
+ assert.equal(reasons.size,0);
+ assert.match(stderr.join(''),/reasons for the in-scope questions were not read \(the worktree has no branch to find its PR by/);
+ // With a branch the same call reads the PR body.
+ const branch=git(f.target,'rev-parse','--abbrev-ref','HEAD');
+ assert.deepEqual([...parentInScopeReasons(f.target,branch,previous,{gh:bodyGh(branch,'asc-question r0-Q1 対象内: x')})],[['r0-Q1','x']]);
+});
