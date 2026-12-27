@@ -17,6 +17,8 @@ jobs:
     # 下限の版にない挙動（ESM構文の自動判定等）に頼るテストや製品コードを検出できない。下限を変えるときはこの版も変える。
     # 24の脚のcheck名は必須checkの「linux」のまま。下限の脚のcheck名は版を含めず、下限を変えても必須checkの設定を直さずに済むようにする。
     # release.mjsが数えるcheckoutの数も変えない。
+    # 時間の上限は両方の脚で25分（#2567）。下限の脚もnpm testの全件を1つのjobで流し、遅いrunnerでは同じ試験に
+    # 1.5〜2倍の時間がかかる。15分では、PRで12分で通ったHEADがmerge queueで打ち切られた。
     name: ${{ matrix.check }}
     strategy:
       fail-fast: false
@@ -29,7 +31,7 @@ jobs:
           - check: linux (engines floor)
             node: "22.13.0"
             floor: true
-            timeout: 15
+            timeout: 25
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.timeout }}
     steps:

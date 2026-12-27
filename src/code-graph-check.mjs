@@ -10,6 +10,8 @@ import {setTimeout,clearTimeout} from 'node:timers';
 import {startedCommandDecision} from './edit-context.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
 import {allowances,appendAll,confirm,inspect,merge,outputErrors,text} from './code-graph.mjs';
+import {checks as builtinChecks,broken} from './code-graph-checks.mjs';
+import {projectDeclarations} from './code-graph-ontology.mjs';
 
 export const CONFIG_FILE='.agent-skill-chain/code-graph.json';
 export const CONFIG_SCHEMA='code-graph-config/v1';
@@ -37,7 +39,10 @@ export function globMatcher(pattern){
 }
 const anyOf=patterns=>{const tests=patterns.map(globMatcher);return file=>tests.some(t=>t(file));};
 
-/** The configuration, checked: every key is known and every value has its shape, or it fails. */
+/**
+ * The configuration, checked: every key is known and every value has its shape, or it fails. project: the kinds and
+ * checks the project adds (prefix, kinds, checks), checked by projectDeclarations; NO_PROJECT when there are none.
+ */
 export function readConfig(root){
  const file=path.join(root,CONFIG_FILE);
  let raw,config;
@@ -45,7 +50,7 @@ export function readConfig(root){
  try{config=JSON.parse(raw);}catch{fail(`${CONFIG_FILE} が JSON でない`);}
  const wrong=what=>fail(`${CONFIG_FILE}: ${what}`);
  if(!isObject(config))wrong('object でない');
- for(const key of Object.keys(config))if(!['schema','extractors','ignored','annotated'].includes(key))wrong(`定義の無い ${key} がある`);
+ for(const key of Object.keys(config))if(!['schema','extractors','ignored','annotated','prefix','kinds','checks'].includes(key))wrong(`定義の無い ${key} がある`);
  if(config.schema!==CONFIG_SCHEMA)wrong(`schema が ${CONFIG_SCHEMA} でない`);
  if(!Array.isArray(config.extractors)||config.extractors.length===0)wrong('extractors が 1 つ以上の配列でない');
  const names=new Set();
@@ -64,7 +69,8 @@ export function readConfig(root){
  if(!Array.isArray(ignored)||!ignored.every(x=>isObject(x)&&Object.keys(x).every(k=>k==='files'||k==='reason')&&validGlob(x.files)&&nonEmpty(x.reason)))wrong('ignored が {files, reason} の配列でない（理由が要る）');
  const annotated=config.annotated??[];
  if(!Array.isArray(annotated)||!annotated.every(validGlob))wrong('annotated が repo の根からの path の配列でない');
- return {extractors,ignored,annotated};
+ const project=projectDeclarations(config,wrong,{...broken,...builtinChecks,'stale-allow':true});
+ return {extractors,ignored,annotated,project};
 }
 
 // ---- Starting one extractor: argv (no shell), the repository root as the working directory and the last argument,
@@ -181,6 +187,8 @@ function sourceFiles(root,config){
  const annotatedTest=anyOf(config.annotated);
  return {tracked,listed,annotated:listed.files.filter(file=>annotatedTest(file)&&isFileAt(root,file)).sort()};
 }
+/** The exceptions written in the files the configuration's annotated patterns name (review-run compares them). */
+export const exceptionsOf=(root,config)=>allowances(root,sourceFiles(root,config).annotated);
 // Size, modification and change times and inode of each file that may hold exceptions. The change time is set by the
 // system on every write, so a write that restores the modification time is still seen.
 function sourceState(root,config){
@@ -223,12 +231,12 @@ export async function extractGraph(root,config,decide){
   try{output=JSON.parse(run.stdout);}catch{fail(`抽出器 ${extractor.name} の出力が JSON でない`);}
   const errors=outputErrors(output);
   if(errors.length)fail(`抽出器 ${extractor.name} の出力の形が違う: ${errors.slice(0,10).join('、')}${errors.length>10?` ほか ${errors.length-10} 件`:''}`);
-  try{output.nodes.forEach(confirm);}catch(error){fail(`抽出器 ${extractor.name} の出力の点が違う: ${error.message}`);}
+  try{for(const node of output.nodes)confirm(node,config.project);}catch(error){fail(`抽出器 ${extractor.name} の出力の点が違う: ${error.message}`);}
   parts.push(output);
   summary.push({name:extractor.name,nodes:output.nodes.length,edges:output.edges.length,unread:output.unread.length});
   for(const key of Object.keys(chained))appendAll(chained[key],output[key]??[]);
  }
- try{return {summary,graph:merge(parts)};}catch(error){fail(`抽出器の出力をまとめられない: ${error.message}`);}
+ try{return {summary,graph:merge(parts,config.project)};}catch(error){fail(`抽出器の出力をまとめられない: ${error.message}`);}
 }
 export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
  const root=repositoryRoot(repo);
@@ -262,7 +270,7 @@ export async function codeGraphCheck(repo,{outputDir=null,decide}={}){
  const after=sourceState(root,config);
  if(after.key!==before.key)fail(`検査の間に、例外を読む file が変わった（${changedFile(before,after)}）。抽出器と例外が同じソースを見たと言えないため検査しない。抽出器が file を書き換えていないかも確かめる`);
  const dir=outputDir===null?fs.mkdtempSync(path.join(parent,'asc-code-graph-')):(fs.mkdirSync(outputDir),fs.realpathSync(outputDir));
- const inspected=inspect(graph,allowed,path.join(dir,'code-graph.sqlite'));
+ const inspected=inspect(graph,allowed,path.join(dir,'code-graph.sqlite'),config.project);
  fs.writeFileSync(path.join(dir,'code-graph.json'),text(graph,inspected));
  const problems=inspected.findings.some(f=>f.status==='problem');
  return {exitCode:problems?2:0,report:report({root,extractors:summary,graph,inspected,unhandled,unreadable:listed.unreadable,outputDir:dir}),outputDir:dir};
