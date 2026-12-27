@@ -172,7 +172,8 @@ const branchOf=ref=>ref.replace(/^\+/,'').replace(/^refs\//,'').replace(/^heads\
 // gh fills {owner}, {repo} and {branch} in the endpoint and in -F values from the repository of the directory: {branch}
 // is the current branch, which may be a default one.
 const PLACEHOLDER_BRANCH=/\{branch\}/;
-const isDefault=(ref,names)=>names.includes(branchOf(ref));
+// Compared without case, on the safe side (a host on a file system without case may take Main for main).
+const isDefault=(ref,names)=>{const b=branchOf(ref).toLowerCase();return names.some(n=>n.toLowerCase()===b);};
 // A force value given: only a literal false (typed, or the GraphQL word) or none is not a force.
 const forced=v=>v.absent?false:v.unread?null:!(v.value==='false'||v.value==='null');
 
@@ -247,7 +248,10 @@ function routeOf(text,expand){
 export function ghWriteShape(cw,{shell=[],defaultBranches=[]}={}){
  if(!Array.isArray(cw)||!cw.length||base(String(cw[0]))!=='gh')return null;
  cw=cw.map(String);
- const names=[...new Set([...DEFAULT_BRANCHES,...defaultBranches])];
+ // A descriptor list that is not one reads every word as literal; a name of a default branch that is not a plain
+ // non-empty string is left out (main and master stay).
+ if(!Array.isArray(shell))shell=[];
+ const names=[...new Set([...DEFAULT_BRANCHES,...(Array.isArray(defaultBranches)?defaultBranches:[]).filter(n=>typeof n==='string'&&n.trim()!=='')])];
  const sync=repoSync(cw,shell);
  if(sync)return sync;
  const call=apiWords(cw,shell);

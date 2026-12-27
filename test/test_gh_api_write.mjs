@@ -198,6 +198,20 @@ test('criterion 4 (hook side): the hook judges each gh call by ghWriteShape of s
  assert.equal(ghWriteShape(['gh','api','-X','$M','repos/o/r/git/refs/heads/x'])?.row,'unread');
 });
 
+test('inputs that are missing or malformed do not let a write through',()=>{
+ const del=['gh','api','-X','DELETE','repos/o/r/git/refs/heads/main'];
+ for(const opts of [undefined,{},{shell:null},{shell:'x'},{defaultBranches:null},{defaultBranches:[undefined,null,'',' ',1]},{defaultBranches:'main'}])
+  assert.equal(ghWriteShape(del,opts)?.row,'default',JSON.stringify(opts));
+ // Case does not hide a default branch, a route or a method.
+ for(const argv of [['gh','api','-X','delete','Repos/o/r/GIT/REFS/heads/Main'],['gh','api','-X','PATCH','repos/o/r/git/refs/heads/MASTER','-F','sha=a']])
+  assert.equal(ghWriteShape(argv)?.row,'default',argv.join(' '));
+ assert.equal(ghWriteShape(['gh','api','-X','put','repos/o/r/PULLS/1/Merge'])?.row,'merge');
+ // Not a gh call, or no words: nothing to judge (the other guards still judge the command).
+ for(const cw of [undefined,null,[],'gh api -X DELETE repos/o/r',['git','push'],[undefined]])assert.equal(ghWriteShape(cw),null,String(cw));
+ // A word that is not a string is read as its text.
+ assert.equal(ghWriteShape(['gh','api','-X','DELETE',{toString:()=>'repos/o/r'}])?.row,'repoDelete');
+});
+
 test('the merge kind follows ASC_MERGE_GUARD; the others have no switch',t=>{
  const root=repo(t);
  assert.equal(decide(root,'gh api -X PUT repos/o/r/pulls/1/merge',{env:{ASC_MERGE_GUARD:'0'}}),null);
