@@ -681,7 +681,7 @@ const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
 // The simple commands of the top level, in order: {words (lexed, redirection targets left out), op (the operator after
 // it: &&, |, ;, a newline…, or null at the end)}.
 // writes: an output redirection to a file (`>f`, `>>f`, `&>f`, `>&f`; not a duplication such as `2>&1` or `>&-`, nor a
-// device such as /dev/null).
+// null device).
 const OUTPUT_REDIRS=new Set(['>','>>','>|','&>','&>>','<>','>&']);
 function simpleCommandsWithOps(command){
  const out=[];let cur=[],skip=false,writes=false,target=null;
@@ -702,7 +702,6 @@ function simpleCommandsWithOps(command){
  if(cur.length||writes)out.push({words:cur,op:null,writes});
  return out;
 }
-const simpleCommands=command=>simpleCommandsWithOps(command).map(c=>c.words);
 // Whether a top-level `set` turns pipefail on (set -o pipefail, set -euo pipefail) or off (+o).
 function pipefailOf(words,on){
  if(words[0]?.v!=='set')return on;
