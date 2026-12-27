@@ -1201,6 +1201,74 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 
 **Codex**：Codex CLI 0.171.0の`codex execpolicy check`で、`.rules`の`prefix_rule(pattern=["terraform", "apply"], decision="prompt")`が`terraform apply`に`prompt`を返し、`terraform plan`・`bash -c "terraform apply"`・`kubectl -n x apply`（規則は`["kubectl", ["apply","delete"]]`）には当たらないことを確かめた。接頭辞の一致であり、取りこぼす経路はClaude Codeの`permissions.ask`と同じ形である。規則fileを読み込む場所、実際のsessionで確認が出ること、`codex exec`での扱いは未確認である。ASCのhookはCodexには対応しない。
 
+## gh・gitの起動時の確認
+
+既定のhookは、Agentが書いたBashのcommandの文字を読んで判定する。文字から読めない形（shellの関数が`shift`の繰り返しで引数を組み替えるもの、pythonやnodeから起動するもの、Agentが書いたscriptの中）は、hookには見えない。この確認は、`gh`と`git`が実際に起動される時の引数を判定する。PATHの先頭に`gh`・`git`という名前の小さなscript（shim）を置き、本物を起動する前に判定する。
+
+**既定では無効（opt-in）**。入れていない利用者のPATHと動作は何も変わらない。
+
+**止めるもの**：
+
+| # | 操作 | 判定 |
+| --- | --- | --- |
+| 1 | `gh pr merge`と、GraphQLの`enqueuePullRequest`。merge-checkに合格した有効な記録が無いもの | 止める（既定のhookと同じ判定） |
+| 2 | `gh pr merge --admin` | 止める |
+| 3 | force push（`--force`・`-f`・`-fu`のような組合せ・`--force-with-lease`・`+`の付いたrefspec・`--mirror`） | 止める |
+| 4 | 既定のbranchへのpush（refspecの行き先が既定のbranch、`HEAD:main`・`:main`・`--delete main`・`--all`・既定のbranchに当たる`refs/heads/*`・両方にあるbranchをすべて送る`:`、既定のbranchにいる時の`git push`・`git push origin HEAD`） | 止める |
+| 5 | `gh repo delete` | 止める |
+| 6 | 既定のhookが確認を求めるもの（`gh release create`・`git reset --hard`など） | 通し、記録だけ残す |
+| 7 | それ以外 | 通す |
+
+- 既定のhookが拒否するもの（1のほか、確認に合格していない内容の`git commit`など）は、そのまま拒否する。それ以外で、既定のhookより厳しく止めるのは2〜5だけである。2〜5は、直接書いたcommandでも起動時に止まる。
+- pushの行き先は、gitと同じく短い名前を`refs/heads/`の下でも照合して読む（`heads/main`は`main`）。
+- 既定のbranchは、`main`・`master`と、pushの宛先のremoteの`refs/remotes/<remote>/HEAD`が指すbranchである。宛先がremoteの名前でない（URL・path）か、そのremoteの`HEAD`が分からない時は、すべてのremoteの`HEAD`が指すbranchとする。`refs/remotes/<remote>/HEAD`が無いrepository（cloneせずに`git remote add`したもの等）では、`main`・`master`以外の既定のbranchを拾えない。`git remote set-head <remote> -a`を実行して、remoteの既定のbranchを記録しておく。
+- refspecの無いpushと`HEAD`のpushは、gitと同じく設定から行き先を読む（`remote.<名前>.push`・`remote.<名前>.mirror`・`push.default`・今のbranchとそのupstream。設定fileと環境変数と`-c`の値）。
+- 3と4は、`push`のほか、remoteのrefを書き換えるすべての`git`の命令に当てはめる。`send-pack`はそのoption（省略形・組合せ・位置の後のoptionを含む）で、`http-push`はそれが読む形で判定する。refの無い`send-pack`・`http-push`は、両方にあるbranchをすべて送るので止める。書き換えるrefが引数に無いもの（`receive-pack`・`remote-<helper>`・refを標準入力から読む`send-pack`・知らないoptionの付いたもの・`svn dcommit`等・`p4 submit`）は止める。ただし、https等のpushでremote helperが起動する`send-pack --stateless-rpc --helper-status … --stdin <url>`は通す（標準入出力だけでhelperと話し、自分ではremoteに届かない。親のpushは判定済みである）。
+- 止めたときは、理由と進め方をstderrに出し、終了コード1で終わる。本物の`gh`・`git`は起動しない。
+- 判定に使う切替え（`ASC_MERGE_GUARD`などの`ASC_*`と`CLAUDE_PROJECT_DIR`）は、shimを作った時の値を固定して使う（Claude Codeはsessionの始め、Codexは`exec-shim --codex`を実行した時）。commandの中で`ASC_MERGE_GUARD=0 gh pr merge …`のように書いても効かない。呼び出しの`NODE_OPTIONS`・`NODE_PATH`も判定には渡さない。
+- 読むだけと分かっている形（`git status`・`git log`・`git -C <dir> diff`・`gh pr view`など）は、Nodeを起動せずにそのまま本物を起動する。それ以外はすべて判定に回す。この形に付けてよい`-c`は、programを起動しない表示の設定（`core.quotepath`・`color.ui`等の決まった一覧）だけである。ほかの`-c`（commandを値に持つ`core.sshCommand`等と、一覧に無い設定）、`--config-env`、環境変数で渡した設定（`GIT_CONFIG_PARAMETERS`・`GIT_CONFIG_COUNT`）があれば判定に回す。判定は、環境変数で渡した設定を同じ`-c`として読み、既定のhookと同じく判定する（読めなければ止める）。どの語に`push`・`merge`・`commit`・`api`・`delete`などがあっても判定に回す（`git -C x -c k=v push`のような前のoptionがあるため）。
+- `git`の別名（`alias.pf = push --force`）は、gitと同じように展開して判定する（20段まで。それより長い連鎖と輪は止める）。`git push`の長いoptionは、gitと同じく省略形（`--force-w`は`--force-with-lease`）も読む。
+- gitが自分で起動するprogramの中の`git`は、gitが自分のdirectory（exec-path）をPATHの先頭に置くので、この確認を通らない。そのため、次のように扱う。
+  - `!`で始まる別名は、本文（呼び出しの語を後ろに足したもの）のすべての命令が、変数・置換・関数の無い`git`・`gh`の命令か、programを起動しない命令（`echo`・`cd`・`head`等）である時だけ通す。命令はpathの付かない名前の時だけ読む（`./git`は止める）。中の`git`・`gh`は上の表で判定し、本文全体を既定のhookと同じくBashのcommandとして判定する。それ以外の命令（`python3 w.py`・`./w.sh`等）を含む別名は止める。本文は、gitがshellを動かす場所（worktreeの最上位。worktreeの外・`.git`とその下のdirectory・bareのrepositoryでは今のdirectory）で判定する。gitはshellに呼び出したrepositoryを環境変数（linked worktreeでは`GIT_DIR`）で渡し、判定はそれを再現しないので、中の`git`に`-c`と表示のoption（`--no-pager`等）以外のglobal option（`-C`・`--git-dir`・`--work-tree`・`--namespace`・`--bare`等）がある別名は止める。本文は実行の前の状態で判定するので、命令が2つ以上ある別名（`&&`・`;`・`|`でつないだもの）と、外に`-c`以外の`-C`・`--git-dir`・`--work-tree`・`--config-env`等が付いた別名も止める。別名を読み取れないとき（`git config --get`の時間切れ等）は、判定の失敗として扱う。
+  - 組込みでないsubcommand（`git <名前>`でgitが`git-<名前>`を起動するもの）は、PATHにあるもの（`git-lfs`を除く）を止める。git付属のもの（`git submodule`等）は、語に`push`が無ければ通す。
+- `gh`の別名（`gh alias set`）は、`gh alias list`の値で展開して判定する。`!`の別名と拡張（`gh-<名前>`）は、中の`gh`・`git`がこの確認を通る。
+- 判定に失敗したとき（判定の異常終了・15秒の時間切れ・Nodeが無い・`gh alias list`の失敗）は、1〜5に当たり得る操作（`push`を含む語・`send-pack`・`receive-pack`・`remote-<helper>`・`svn`・`p4`のある`git`と、組込みの一覧に無いsubcommand（別名かもしれない）の`git`、`merge`・`delete`・`api`・`--admin`の語のある`gh`と、知らない先頭の語の`gh`）を止め、それ以外は通して記録する。
+- 標準入力・標準出力・標準エラー・終了コードは、本物の`gh`・`git`のものをそのまま渡す。判定は標準入力を読まない。
+- 記録：shimのdirectoryの`log.jsonl`に、止めたもの・確認を求められて通したもの・判定に失敗して通したものを1行ずつ残す（引数の語を含む。directoryは本人だけが読める）。
+- 既定のhookが、sessionの最初の`gh pr merge`やモデルを指定した起動を一度だけ拒否して規則を示す動作（`ruleGate`）は、この確認では使わない。規則を届けるのは既定のhookの役目で、起動時の確認は止めるかどうかだけを判定するためである（意図した動作）。
+
+**入れ方（Claude Code）**：`project-assets <project> --register-claude-skill --exec-shim-hook --apply`。`.claude/settings.json`の`SessionStart`（matcher `startup|resume|clear|compact`）へ`exec-shim --hook`の1項目を足す。`--exec-shim-hook`を付けない`--apply`は足さない（`execShimHook`として案だけ示す）。辞退は`--no-exec-shim-hook`。新しいsessionから効く。sessionごとに、本人だけが読めるdirectory（一時directoryの`asc-exec-shim-<uid>/<session>`。親のdirectoryが本人のものでない・linkである場合は作らない）へshimを作り、`CLAUDE_ENV_FILE`へPATHの1行を足す。Bash tool（subagentのBashを含む）の呼び出しに効き、Claude Code自身が呼ぶ`git`には効かない。最後に使われてから（shimの起動・判定の記録・`SessionStart`）14日を過ぎたsessionのdirectoryは、次のsessionの始めに消す。shimを入れられなかったときは、その理由をsessionへ1行示す。止めるには、その`SessionStart`の項目を取り除き、新しいsessionを始める。`uninstall --apply`も、ASCが足したこの項目を取り除く。
+
+確かめたこと（Claude Code 2.1.353、macOS、2026-12-27）：この項目で始めたsessionの本体とsubagentのBashで、shellの関数を通すwrapper（`bash g.sh pr merge 1`）とpythonのwrapper（`python3 w.py gh pr merge 1`）の`gh pr merge`が止まった（終了コード1。shimの記録に`refused`が4行）。`gh pr view 7`は本物（試験用の偽の`gh`）に届いた。
+
+**入れ方（Codex）**：`asc exec-shim --codex`を実行する。利用者のdirectory（`$XDG_STATE_HOME`、無ければ`~/.local/state`の`asc-exec-shim/codex`）へshimを作り、Codexの設定に足す`[shell_environment_policy]`の`set = { PATH = "…" }`をJSONの`toml`で示す。設定fileはASCが書き換えない。自分だけが使う設定（利用者の設定、またはcommitしない信頼済みのprojectの`.codex/config.toml`）へ手で足す。確かめたこと（Codex CLI 0.177.3、macOS）：
+- 信頼済みのprojectの`.codex/config.toml`に書いた`set`は効き、shimがPATHの先頭（Codex自身のdirectoryの次）に入った。信頼していないprojectの`.codex/config.toml`は読まれなかった。
+- `set`の値の`$PATH`は展開されない。`PATH = "<shim>:$PATH"`と書くと、PATHが壊れて`cut`等が見つからなくなった。そのため`exec-shim --codex`は、実行した時点のPATHを書き写した値を示す。PATHを変えたら再実行して書き直す。
+- 親からPATHを引き継ぐだけでは効かない（login shellの設定読込みで、shimがPATHの後ろへ下がる）。
+- 示された`PATH`を`set`に与えたsession（`codex exec -c shell_environment_policy.set=…`、2026-12-27）で、上と同じ2つのwrapperの`gh pr merge`が止まり（終了コード1。shimの記録に`refused`が2行）、`gh pr view 7`は届いた。
+
+**限界**：
+- 絶対path（`/usr/bin/git push --force`）での起動と、commandの中でPATHを付け替えた後の起動（`PATH=/usr/bin:$PATH git …`、`export PATH=…`の後）は、shimを通らない。Claude Codeでは、force pushと既定のbranchへのpushは、権限の`deny`規則でも止める。
+- 6（確認を求めるもの）は、起動時には止めない。同じ引数が、利用者が承認した直接のcommandから来たのか、読めないwrapperから来たのかを、引数だけでは区別できないためである。そのため、確認を求める操作は、wrapperを通すと確認なしで実行される（記録には残る）。
+- git自身が起動するcommandの中の`git`は、gitのexec-pathが先頭に来るため、この確認を通らない。`!`の別名と外部のsubcommandのほかに、次のものがある。
+  - hook（`.git/hooks`・`core.hooksPath`）と、引数でcommandを渡す形（`git submodule foreach`・`git rebase --exec`・`git bisect run`・`git filter-branch --tree-filter`・`git difftool -x`等）。
+  - commandを値に持つ設定（`core.sshCommand`・`core.fsmonitor`・`core.pager`・`diff.external`・`credential.helper`・`filter.*`等）。呼び出しの`-c`・`--config-env`・環境変数（`GIT_CONFIG_*`・`GIT_SSH_COMMAND`等）で与えたものと、設定fileに書いたものの両方である。判定に回すのは、値を既定のhookが拒否する形（shellが展開する`$SSH`等）を止めるためで、読める値のcommandの中の`git`は通る。
+- pushの行き先を決める設定は読むが、`remote.<名前>.receivepack`・`--receive-pack`等で受け手のprogramを替えた時、そのprogramが書き換えるrefは読まない。
+- 14日を超えて続き、その間に`gh`・`git`を一度も起動せず、再開・要約も無いsessionでは、shimのdirectoryが他のsessionの始めに消され、確認なしで本物が起動する。
+- `git branch -D`・`git clean -fdx`・`gh api -X DELETE`は止めない。
+- 命令が2つ以上ある`!`の別名は、前の命令がすべて読むだけでも止める。前の命令が、後の命令の動くbranch・設定・directory・fileを変えるかを、subcommandの名前からは決められない（`git log --output=<file>`は書く）ためである。中の`git`がshimを通らないので、実行の時に1つずつ判定することもできない。複数の命令は、別名にせず直接書く。
+- 上乗せの時間：読むだけの形は、shellの判定だけで済む。判定に回す呼び出しは、Nodeの起動と判定の読込みの分が掛かる（下の表）。
+
+**実測**（macOS、Intel Core i7（4 core）、Node 24.22.3、2026-12-27、load average 約15）：実際の作業のcommand 217件から、gh・gitの呼び出し93件を引数の形で取り出し、記録だけする偽の`gh`・`git`に向けてshimを通した。直接の起動は、同じ偽の`gh`・`git`をshimなしで起動した時間である。
+
+| 呼び出し | 件数 | 中央値 | 95パーセンタイル |
+| --- | --- | --- | --- |
+| 直接の起動（shimなし） | 93 | 11 ms | 16 ms |
+| 読むだけの形（Nodeを起動しない） | 18 | 23 ms | 40 ms |
+| 判定に回した呼び出し | 75 | 277 ms | 510 ms |
+
+この93件では、`git add`・`git commit`・`gh issue comment`等の書く操作が多く、81%が判定に回った。
+
 ## 止まったことを通知する
 
 長い作業を任せている間に、Agentが確認待ち・入力待ちで止まったことを、画面を見に行かなくても知るためのhookである。`notify --hook`がOSの通知（macOSは`osascript`、Linuxは`notify-send`）で「<project名>で確認待ち」等を出す。project名は`CLAUDE_PROJECT_DIR`（無ければsessionの作業directory）の名前である。通知文はproject名と場面だけで、入力・会話・応答の本文は送らない。
