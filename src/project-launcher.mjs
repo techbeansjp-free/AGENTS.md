@@ -17,6 +17,8 @@ const specCheckHook=process.argv.length===4&&process.argv[2]==='spec-check'&&pro
 const delegationStopHook=process.argv.length===4&&process.argv[2]==='delegation-stop'&&process.argv[3]==='--hook';
 // The UserPromptSubmit rule hook (#2179) only adds context; any error lets the prompt through.
 const promptContextHook=process.argv.length===4&&process.argv[2]==='prompt-context'&&process.argv[3]==='--hook';
+// The opt-in SessionStart hook of the exec-time shim never fails the session; on an error it starts without the shim.
+const execShimHook=process.argv.length===4&&process.argv[2]==='exec-shim'&&process.argv[3]==='--hook';
 // The trace of an in-process hook, ended as error when the hook fails (the catch below turns the exit code to 0).
 let hookTrace;
 try {
@@ -48,10 +50,11 @@ try {
  else if(specCheckHook){const {runSpecCheckHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/spec-check.mjs')).href);await runSpecCheckHook(process.stdin);}
  else if(delegationStopHook){const {runDelegationStopHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/delegation-stop.mjs')).href);await runDelegationStopHook(process.stdin);}
  else if(promptContextHook){const {runPromptContextHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/prompt-context.mjs')).href);await runPromptContextHook(process.stdin);}
+ else if(execShimHook){const {runExecShimHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/exec-shim-session.mjs')).href);await runExecShimHook(process.stdin);}
  else if(secretGuardHook){const {runSecretGuardHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/secret-guard.mjs')).href);await runSecretGuardHook(process.stdin);}
  else{
  const result=spawnSync(process.execPath,[cli,...process.argv.slice(2)],{stdio:'inherit',env:process.env});
  if(result.error)throw result.error;
  process.exitCode=result.status ?? 1;
  }
-}catch(error){if(editHook||notifyHook||secretGuardHook||specCheckHook||delegationStopHook||promptContextHook){try{hookTrace?.end('error');}catch{/* fail open */}process.exitCode=0;}else{console.error(error.message);process.exitCode=1;}}
+}catch(error){if(editHook||notifyHook||execShimHook||secretGuardHook||specCheckHook||delegationStopHook||promptContextHook){try{hookTrace?.end('error');}catch{/* fail open */}process.exitCode=0;}else{console.error(error.message);process.exitCode=1;}}
