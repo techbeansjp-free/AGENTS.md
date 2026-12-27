@@ -3189,10 +3189,11 @@ function writtenRuns(bound,ctx){
     // #2609 (C): a wrapper whose "$@" is the literal words of its call is read with them in its place (expandPositional);
     // the command they make is judged by every guard as if written directly (positional: src/edit-context.mjs)
     // only where the place it runs is known (r.dir): elsewhere the words would be judged where it does not run (cd "$D")
-    const shown=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositional(t,r.args):null;
+    // #2631: and a "$@" that gives them to another command (gh "$@") makes that command (made), judged as written directly
+    const made=[],shown=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositional(t,r.args,made):null;
     // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
     // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
-    if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
+    if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;(bound.positional??=[]).push(...made.map(command=>({command,cwd:r.dir})));}
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
     if(d)return d;
@@ -3222,6 +3223,11 @@ const shellWord=w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w.replaceAll("'","'\\''")}'`
 // not read here may change them), a here-document or a case (not followed by this reading), cd, pushd and popd (the words
 // would run elsewhere than where the guards judge them). A "$@" in single quotes, $'…', inside other double quotes or
 // joined to other text in one word is not replaced. A text whose quotes do not close is not replaced.
+// made (when given) receives the command that each "$@" replaced makes, as the guards judge it written directly: the words
+// of the call where "$@" is the command; #2631: where "$@" is the words of another command (gh "$@", exec git "$@" -q),
+// that command with them, only when the words before "$@" in it are literals (no quote, variable or substitution: $T "$@"
+// stays not known), and the words after it hold no substitution (they are kept as written, quotes and variables included).
+// The command ends at ;, &, |, a newline, ), a backquote or a comment (2>&1 and <&0 are part of it).
 const POSITIONAL_HIDES=/(?:^|[\s;&|(){}`!])(?:function|shift|source|eval|alias|cd|pushd|popd|case|\.)(?=$|[\s;&|()])|[\w.:-]\s*\(\s*\)|<<(?!<)/m;
 function setChangesArgs(t){
  for(const m of t.matchAll(/(?:^|[\s;&|(){}`!])set(?=$|[\s;&|()])([^\n;&|)]*)/gm)){
@@ -3234,7 +3240,27 @@ function setChangesArgs(t){
  }
  return false;
 }
-export function expandPositional(t,args){
+const POSITIONAL_KEYWORDS=new Set(['if','then','do','else','elif','while','until','!','{']);
+// #2631: the words after "$@" (from i) to the end of its command: [end, text], or null when one holds a substitution or
+// its quotes do not close in the command
+function positionalTail(t,i,mode){
+ let k=i;
+ for(;k<t.length;k++){
+  const c=t[k];
+  if(c==='\\'){if(t[k+1]==='\n')return null;k++;continue;}
+  if(c==="'"){const e=t.indexOf("'",k+1);if(e<0||t.slice(k,e).includes('\n'))return null;k=e;continue;}
+  if(c==='"'){let e=k+1;for(;e<t.length&&t[e]!=='"';e++){if(t[e]==='\\')e++;else if(t[e]==='`'||t[e]==='$'&&t[e+1]==='('||t[e]==='\n')return null;}if(e>=t.length)return null;k=e;continue;}
+  if(c==='$'&&(t[k+1]==='('||t[k+1]==="'")||c==='('||c==='{'&&t[k-1]!=='$'||c==='}'&&!/\$\{[\w@*#?!-]*$/.test(t.slice(i,k)))return null;
+  // ) and a backquote end it only inside a subshell or substitution, or backquotes (elsewhere one is a substitution)
+  if(c===')')if(mode==='cmd'||mode==='par')break;else return null;
+  if(c==='`')if(mode==='bq')break;else return null;
+  if('\n;|'.includes(c))break;
+  if(c==='&'&&!/[<>]/.test(t[k-1]))break;
+  if(c==='#'&&/\s/.test(t[k-1]))break;
+ }
+ return [k,t.slice(i,k).trimEnd()];
+}
+export function expandPositional(t,args,made){
  if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t))return null;
  const words=args.map(shellWord).join(' '),stack=[],L=t.length,END=/[\s;&|)`]/;
  // the text before it (back over spaces and tabs, then the word before them; read from the end, once per "$@")
@@ -3255,9 +3281,18 @@ export function expandPositional(t,args){
   // unquoted (the script's top level, a substitution, a subshell, backquotes): the same arguments
   if(c==='"'){
    const m=/^"\$(?:@|\{@\})"/.exec(t.slice(i));
-   // only as the command (at the start of a command, or after exec): as the words of another command (gh "$@") the
-   // guards would read the words apart from it
-   if(m&&commandStart(out)&&(i+m[0].length>=L||END.test(t[i+m[0].length]))){out+=words;i+=m[0].length;any=true;continue;}
+   const after=i+m?.[0].length;
+   if(m&&(after>=L||END.test(t[after]))){
+    // as the command (at the start of a command, or after exec): the words are the command
+    if(commandStart(out)){const tail=positionalTail(t,after,mode);out+=words;i=after;any=true;made?.push(tail?`${words}${tail[1]}`:words);continue;}
+    // #2631: as the words of another command (gh "$@"): the command is the literal words before it, these words and the
+    // words after it (the guards judge it as written; read from the start of the command)
+    const b=Math.max(...['\n',';','&','|','(','`'].map(x=>out.lastIndexOf(x)))+1,pre=out.slice(b).trim().split(/[ \t]+/);
+    while(pre.length&&POSITIONAL_KEYWORDS.has(pre[0]))pre.shift();
+    const tail=/[ \t]$/.test(out)&&pre.length&&pre.every(w=>/^[\w@%+=:,./-]+$/.test(w))?positionalTail(t,after,mode):null;
+    if(tail){out+=words;i=after;any=true;made?.push(`${pre.join(' ')} ${words}${tail[1]}`);continue;}
+   }
+
    stack.push('dq');out+=c;i++;continue;
   }
   if(c==="'"){stack.push('sq');out+=c;i++;continue;}
