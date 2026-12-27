@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {affectedTests,build,changeBase,changedFiles,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
 import {CODE as FILE_CODE,PARSED as FILE_PARSED,RUNNABLE as FILE_RUNNABLE,TEST_SIDE as FILE_TEST_SIDE} from '../scripts/file-graph-check.mjs';
@@ -545,6 +545,9 @@ test('the affected test files: most functions first, at most the cap, the rest a
  assert.deepEqual(capped.selected.map(s=>s.file),['test/test_ab.mjs','test/test_b.mjs']);
  assert.deepEqual(capped.leftOut.map(s=>s.file),['test/test_b2.mjs'],'over the cap: named, not dropped');
  assert.deepEqual(capped.excluded,['test/test_a.mjs']);
+ // The files not compared come with the command that measures and compares them without the limit.
+ const report=everyRunReport({base:{commit:'c',how:'h',files:changed},cap:2,affected:capped,changedFunctions:[],sample:null,measured:null,failures:[]});
+ assert(report.some(l=>l.includes('measure --out <記録> --file test/test_b2.mjs の後に compare')),report.join('\n'));
  assert.deepEqual(affectedTests(graph,[]).selected,[]);
 });
 
@@ -571,4 +574,27 @@ test('the base of the change: given, from the CI event (fetched when missing), o
  assert.equal(fetched.how.includes(ahead),true);
  fs.writeFileSync(event,JSON.stringify({pull_request:{base:{sha:'0'.repeat(40)}}}));
  assert.throws(()=>changeBase(root,{env:{GITHUB_EVENT_PATH:event}}),/取れない/);
+});
+
+test('a one-commit-deep CI checkout of a branch behind its base is deepened to the merge base, not read against the tip',t=>{
+ // The remote: base B, the branch H on B, and the base moved on to M (a change of src/a.mjs the branch did not make).
+ const remote=committed(t,CHECK_FILES);
+ remote.g('config','uploadpack.allowReachableSHA1InWant','true');
+ remote.g('checkout','-qb','feature');
+ fs.writeFileSync(path.join(remote.root,'src/b.mjs'),CHECK_FILES['src/b.mjs'].replace('x-1','x-2+1'));remote.g('commit','-qam','branch');
+ remote.g('checkout','-q','-');
+ fs.writeFileSync(path.join(remote.root,'src/a.mjs'),CHECK_FILES['src/a.mjs'].replace('x+1','x+2-1'));remote.g('commit','-qam','base moved on');
+ const tip=remote.g('rev-parse','HEAD');
+ const clone=tempDir('asc-fn-graph-clone-');
+ t.after(()=>fs.rmSync(clone,{recursive:true,force:true}));
+ const p=spawnSync('git',['clone','-q','--depth=1','--branch','feature',pathToFileURL(remote.root).href,clone],{encoding:'utf8'});
+ assert.equal(p.status,0,p.stderr);
+ const event=path.join(clone,'..',`${path.basename(clone)}-event.json`);
+ t.after(()=>fs.rmSync(event,{force:true}));
+ fs.writeFileSync(event,JSON.stringify({pull_request:{base:{sha:tip}}}));
+ const env={GITHUB_EVENT_PATH:event};
+ const base=changeBase(clone,{env});
+ assert.equal(base.commit,remote.base);
+ assert.match(base.how,/merge base/);
+ assert.deepEqual(changedFiles(clone,{env}).files,['src/b.mjs'],'what the base changed since is not read as the branch\'s');
 });

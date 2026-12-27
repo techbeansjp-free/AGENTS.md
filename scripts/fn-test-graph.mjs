@@ -108,9 +108,10 @@ const commitOf=(root,ref)=>gitOut(root,['rev-parse','--verify','-q',`${ref}^{com
 /**
  * The commit the change is read from, and how it was found. In order: ASC_FN_TEST_BASE (a commit); the CI event's base
  * (pull_request.base.sha, merge_group.base_sha), fetched when the checkout does not have it (a CI checkout is one commit
- * deep); the merge base of HEAD and origin/HEAD (origin/main without it). A base taken from the event of a shallow
- * checkout is the tip of the base branch, not the merge base: files changed on the base since the branch began are read
- * as changed too (more test files, never fewer). Fails when none is found: no base is not "nothing changed".
+ * deep); the merge base of HEAD and origin/HEAD (origin/main without it). The event's base is read as its merge base
+ * with HEAD, the shallow checkout deepened (50, 500, then 5000 commits) until one is found; only when none is, the tip of
+ * the base branch is used, and files changed on the base since the branch began are read as changed too (more test
+ * files, never fewer), as the result says. Fails when no base is found: no base is not "nothing changed".
  */
 export function changeBase(root,{env=process.env}={}){
  if(env.ASC_FN_TEST_BASE){
@@ -126,7 +127,16 @@ export function changeBase(root,{env=process.env}={}){
    if(!/^[0-9a-f]{40}$/.test(sha))fail(`CI の event の base が commit の名前でない（${sha}）`);
    if(!commitOf(root,sha)&&gitOut(root,['fetch','--no-tags','--no-recurse-submodules','--depth=1','origin',sha],{timeout:120000})===null)fail(`CI の event の base ${sha} を取れない（git fetch origin ${sha}）`);
    if(!commitOf(root,sha))fail(`CI の event の base ${sha} を取れない`);
-   const merged=gitOut(root,['merge-base',sha,'HEAD'])?.trim();
+   const mergeBase=()=>gitOut(root,['merge-base',sha,'HEAD'])?.trim()||null;
+   let merged=mergeBase();
+   // A CI checkout is one commit deep, so it has no merge base: both sides are deepened until one is found, so a branch
+   // behind its base is not read as changing what the base changed since.
+   const head=commitOf(root,'HEAD');
+   for(const depth of [50,500,5000]){
+    if(merged||gitOut(root,['rev-parse','--is-shallow-repository'])?.trim()!=='true')break;
+    if(gitOut(root,['fetch','--no-tags','--no-recurse-submodules',`--deepen=${depth}`,'origin',sha,head],{timeout:300000})===null)break;
+    merged=mergeBase();
+   }
    return merged?{commit:merged,how:`CI の event の base ${sha} との merge base`}:{commit:sha,how:`CI の event の base ${sha}（浅い checkout で merge base が無いので、base の先端と比べる）`};
   }
  }
