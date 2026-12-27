@@ -298,3 +298,13 @@ fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid));process.kill(pr
  const info=lease.hold();t.after(()=>lease.release());
  assert.equal(info.active,1);assert.deepEqual(lines,[],'it did not wait');
 });
+
+// A slot that comes free only after the limit is not taken: the test does not start past the wait it was given.
+test('a slot freed after the wait limit is not taken; the run stops instead',t=>{
+ const dir=scratch(t),held=path.join(dir,'slots','held');fs.mkdirSync(held,{recursive:true,mode:0o700});fs.chmodSync(path.join(dir,'slots'),0o700);
+ const live=path.join(held,'live.json');fs.writeFileSync(live,JSON.stringify({pid:process.pid,start:processIdentity(process.pid)}));
+ let clock=0;
+ const lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'1000'}),now:()=>clock,sleep:()=>{clock+=1100;fs.rmSync(live,{force:true});},pollMs:1100,report:()=>{}});
+ assert.throws(()=>lease.hold(),e=>e.code==='ASC_TEST_SLOT_WAIT');
+ assert.deepEqual(files(held),[],'no slot was taken');
+});

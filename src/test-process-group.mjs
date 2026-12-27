@@ -30,13 +30,13 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {setTimeout,clearTimeout} from 'node:timers';
+import {setTimeout,clearTimeout,setInterval,clearInterval} from 'node:timers';
 import {endedState,readStat} from './proc-stat.mjs';
 
 /** How long the group has after SIGTERM, before SIGKILL. */
 export const TERM_GRACE_MS=10000;
 // After SIGKILL the group is waited on for at most this long; the members are then being reaped.
-const KILL_WAIT_MS=5000,POLL_MS=50;
+const KILL_WAIT_MS=5000,POLL_MS=50,PARENT_POLL_MS=500;
 const SELF=fileURLToPath(import.meta.url);
 
 /**
@@ -109,13 +109,17 @@ function main(){
  const waitGone=(ms,done)=>{const until=Date.now()+ms;const check=()=>{if(!groupAlive()||Date.now()>=until)return done();later(POLL_MS,check);};check();};
  // A signal to the helper ends the group and waits for it, bounded, as the other paths do; a second signal adds nothing.
  const onSignal=signal=>{
-  if(stopping)return;stopping=true;finished=true;for(const t of timers)clearTimeout(t);timers.clear();
+  if(stopping)return;stopping=true;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);timers.clear();
   signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>process.exit(signal==='SIGINT'?130:signal==='SIGHUP'?129:143));
  };
  for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.on(name,onSignal);
+ // #2606: the caller (review-run) killed outright (SIGKILL sends no signal here) leaves the helper with another parent.
+ // The test then ends with it, as on a signal: its slot of the machine-wide test slots (src/test-slots.mjs) is freed when
+ // the caller is gone, so its test must not go on beside the next one.
+ const parent=process.ppid,watch=setInterval(()=>{if(process.ppid!==parent)onSignal('SIGTERM');},PARENT_POLL_MS);
  // groupLeft: the group still had members when the wait after SIGKILL ended (its stop is not confirmed).
  const finish=extra=>{
-  if(finished)return;finished=true;for(const t of timers)clearTimeout(t);
+  if(finished)return;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);
   for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.off(name,onSignal);
   report({pid:child.pid,status:exit?.code??null,signal:exit?.signal??null,...(groupAlive()&&{groupLeft:true}),...extra});
   // The result is written: a direct child still there (groupLeft) must not hold the helper to the outer limit.

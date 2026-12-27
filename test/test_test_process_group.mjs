@@ -1,6 +1,6 @@
 // #2430: review-run's test command leads its own process group; at the limit the group gets SIGTERM and then SIGKILL,
 // and none of its processes is left behind. Real processes: the boundary under test is the process group itself.
-import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
+import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {setTimeout} from 'node:timers';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {publishSource,waitForFile} from './helpers/peer-file.mjs';
 import {groupSpawnSync,liveMembers} from '../src/test-process-group.mjs';
@@ -187,4 +187,23 @@ test('the helper returns groupLeft at once when its direct child outlives SIGKIL
  if(Number.isSafeInteger(r.pid)&&r.pid>1)try{process.kill(-r.pid,'SIGKILL');}catch{/* gone */}
  assert.equal(r.error?.code,'ETIMEDOUT',JSON.stringify(r));assert.equal(r.groupLeft,true,JSON.stringify(r));
  assert(elapsed<20000,`the helper must not wait for the outer limit (${elapsed} ms)`);
+});
+
+// #2606: the caller killed outright (SIGKILL: no signal reaches the helper) frees its slot of the machine-wide test slots,
+// so its test must not go on: the helper sees its parent change and ends the test's group.
+test('the caller killed with SIGKILL: the helper ends the test group',{...posix,timeout:60000},async t=>{
+ const g=setup(t);
+ const {spawn}=await import('node:child_process');
+ const moduleUrl=new URL('../src/test-process-group.mjs',import.meta.url).href;
+ const driver=`const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
+groupSpawnSync(${JSON.stringify(`${node} stubborn.cjs pid & wait`)},{cwd:${JSON.stringify(g.dir)},stdio:'ignore',shell:true,timeout:60000});`;
+ const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','ignore','inherit']});
+ const closed=new Promise(resolve=>child.on('close',resolve));
+ await waitForFile(path.join(g.dir,'pid'),{what:'the stubborn member started',peer:child,bound:30000,interval:50});
+ const member=g.pid('pid');
+ // Only the driver (the caller) is killed: the helper is its child in the same group, and is left running.
+ process.kill(child.pid,'SIGKILL');await closed;
+ const until=Date.now()+30000;
+ while(running(fs,member)&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
+ assert.equal(running(fs,member),false,`the member (${member}) of the killed caller's test must end`);
 });

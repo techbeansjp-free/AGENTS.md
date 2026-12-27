@@ -188,7 +188,7 @@ export function testSlotLease(options={}){
   if(settings.slots===0){info={skipped:'off',waitedMs:0};return {done:true};}
   dir=slotDirectory(env);
   const record={pid,start:identity(pid),label:String(label).slice(0,200),at:new Date(now()).toISOString()};
-  const name=`${String(now()).padStart(15,'0')}-${String(process.hrtime.bigint()%1000000n).padStart(6,'0')}-${pid}-${randomUUID().slice(0,8)}.json`;
+  const name=`${String(now()).padStart(15,'0')}-${String(process.hrtime.bigint()).padStart(20,'0')}-${pid}-${randomUUID().slice(0,8)}.json`;
   ticket=path.join(dir,'queue',name);
   fs.writeFileSync(ticket,JSON.stringify(record),{flag:'wx',mode:0o600});
   process.on('exit',exitRelease);
@@ -200,7 +200,8 @@ export function testSlotLease(options={}){
   const ahead=waiting.indexOf(s.name);
   if(ahead<0){fs.writeFileSync(ticket,JSON.stringify(s.record),{flag:'w',mode:0o600});return {done:false};}
   if(s.firstAhead===null)s.firstAhead=ahead;
-  if(ahead<s.settings.slots-holders.length&&tryLock()){
+  // Past the limit no slot is taken, even one that came free just now: the test does not start late.
+  if(now()-s.began<s.settings.waitMs&&ahead<s.settings.slots-holders.length&&tryLock()){
    try{
     // Counted again under the lock: another run may have taken a slot since.
     const count=heldNow();
