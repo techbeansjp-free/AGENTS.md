@@ -2664,7 +2664,7 @@ const WRITE_OPS=new Set(['>','>>','>|','&>','&>>']),WRITERS=/^(?:tee|curl|wget|c
 const pathKey=v=>{const b=v.replace(/\/+$/,'').split('/').at(-1)??'';return !b||/[$`*?[{]/.test(b)?'*':b;};
 const urlKey=v=>pathKey(v.replace(/[?#].*$/,''));
 const WRITTEN=UNKNOWN_CODE('同じBash commandの中で、外からの入力・変数で決まる内容を書いたfileをscriptとして実行する');
-function wrote(bound,key,texts,raw){
+function wrote(bound,key,texts,raw,place=raw){
  const m=(bound.written??=new Map());
  let w=m.get(key);
  if(!w){w={unknown:false,texts:new Set()};m.set(key,w);}
@@ -2681,7 +2681,7 @@ function wrote(bound,key,texts,raw){
   w.unknown=true;bound.writtenUnknown=true;bound.known?.delete(key);
   // after a fetch from another host, what is written may come from it (writtenUse); git reads what is written there unless
   // only a clone wrote it
-  if(bound.fetched){bound.outside=true;if(!bound.cloning)bound.gitRead=true;}
+  if(bound.fetched){bound.outside=true;if(!bound.cloning)bound.gitRead=true;addPlace(bound,writtenPlace(bound,place));}
   // else its name is matched by the later words, and its name without the extension by a module name (python3 -m t loads
   // t.py)
   else if(key!=='*'){(bound.unknownNames??=new Set()).add(key);const d=key.lastIndexOf('.');if(d>0&&MODULE_EXT.test(key.slice(d)))(bound.unknownModules??=new Set()).add(key.slice(0,d));}
@@ -2690,13 +2690,64 @@ function wrote(bound,key,texts,raw){
  }
 }
 const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
-// #2640: a write through the null device (its whole path; NUL only on Windows, a file elsewhere) is not written content:
-// nothing reads or runs it later, as a redirection to it. Each target alone (curl -o to it with -O u/x still writes x).
+// #2640: where content from outside was written (wrote, writtenPlace): its real path, or null where that is not known (any name: a
+// clone, an unpacked archive, curl -O, -J, gh pr checkout; the target of a copy or a move; a variable, ~, a substitution or a glob in it; the directory
+// of the command not known) or where a program reads it without naming it: a directory on PATH (and any bin or sbin), a
+// dot file or directory (~/.gitconfig, .git/hooks, .envrc). bound.at: the directory where the writing command runs.
+const realPath=p=>{try{return fs.realpathSync(p);}catch{const d=P.dirname(p);return d===p?p:P.join(realPath(d),P.basename(p));}};
+function writtenPlace(bound,raw){
+ if(raw==null||/[$`~*?[{]/.test(raw)||!P.isAbsolute(raw)&&typeof bound.at!=='string')return null;
+ const p=realPath(P.resolve(String(bound.at),raw));
+ return /\/(?:\.|s?bin(?:\/|$))/.test(p)||bound.pathDirs?.includes(P.dirname(p))?null:p;
+}
+// #2640: the places are kept so that each check is linear: the directories written in (placeDirs), every directory
+// above them (above), the last parts written (names), and whether a place is not known (unplaced). Paths are lower case
+// (a file system may ignore the case). ups: a directory and those above it.
+const ups=p=>{const out=[p.toLowerCase()];while(out.at(-1)!==P.dirname(out.at(-1)))out.push(P.dirname(out.at(-1)));return out;};
+const near=(bound,r)=>{const u=ups(r);return bound.unplaced===true||bound.above?.has(u[0])===true||u.some(d=>bound.placeDirs?.has(d));};
+// the paths that a word names (a part between separators, after an option's letters, before a glob, holding a / or a .:
+// git -c user.name=x names none), real and resolved where the command runs; true for one not known (a variable, a
+// substitution, ~, a relative path where the command's directory is not known)
+const wordPaths=(w,run)=>w.split(/[\s=:,;'"()]+/).map(t=>t.replace(/^-+[A-Za-z]*/,'').replace(/[*?[{].*$/s,'')).filter(x=>/[/.$`~]/.test(x))
+ .map(x=>/[$`~]/.test(x)||typeof run!=='string'&&!P.isAbsolute(x)?true:realPath(P.resolve(String(run),x)));
+function addPlace(bound,p){
+ if(p===null){bound.unplaced=true;return;}
+ const u=ups(P.dirname(p));
+ (bound.names??=new Set()).add(P.basename(p).toLowerCase());
+ (bound.placeDirs??=new Set()).add(u[0]);
+ for(const d of u)(bound.above??=new Set()).add(d);
+ // an assignment before it that names a path above or below it (addSets)
+ if(bound.setAbove?.has(u[0])||u.some(d=>bound.setPaths?.has(d)))bound.setNear=true;
+}
+// #2640: an assignment in the Bash command (bare, before a command, of export and the like: X=v, PATH=d:$PATH) may give a
+// later command a path near a place (PYTHONPATH, NODE_OPTIONS, BASH_ENV): setNear, kept from both sides as above
+function addSets(bound,words,run){
+ for(const w of words)if(/^[A-Za-z_]\w*=/.test(w))for(const x of wordPaths(w.slice(w.indexOf('=')+1),run)){
+  if(x===true||near(bound,x)){bound.setNear=true;continue;}
+  const u=ups(x);
+  (bound.setPaths??=new Set()).add(u[0]);
+  for(const d of u)(bound.setAbove??=new Set()).add(d);
+ }
+}
+// #2640: whether content from outside written before reaches a command that may run or load what it reads (not a data
+// program): it runs where that content was written or in a directory above or below it (a build, a test run, a lookup of
+// a default name: Makefile, conftest.py, .envrc, a module next to the script) or where that is not known; it is named by
+// a last part written (a program found on PATH); an assignment before names a path near it (setNear); or a word or a
+// redirection of the command names a path near it or one not known. A place not known reaches every such command. For
+// git (git: true) only the words given (the assignments before it, the values of -c) are read: git runs no file of a
+// clone or a download by where it runs (NOT_REACHED).
+function reaches(bound,ws,run,n,git){
+ const hit=w=>wordPaths(w,run).some(x=>x===true||near(bound,x));
+ if(git)return bound.setNear===true||ws.some(hit);
+ return typeof run!=='string'||bound.unplaced===true||bound.setNear===true||near(bound,realPath(run))||bound.names?.has(n.toLowerCase())===true||ws.some(hit);
+}
+// #2640: a write through a device (/dev/null, /dev/stdout, /dev/stderr …: a path under /dev once normalized, not ending in
+// a /: /dev/../tmp/x is /tmp/x, /dev/null/ is no device; NUL only on Windows, a file elsewhere) is not written content: no
+// later command reads or runs it as a file, as a redirection to it. Each target alone (curl -o to it with -O u/x still writes x).
 // Only the programs that open the path and write through it (curl, wget, tee, dd, a redirection): the copiers (cp, mv,
 // ln, install, rsync, ditto, scp) may replace the path itself (with root; cp by many options), so their target counts
 // as before.
-const NULL_DEVICE=/^\/dev\/null$/;
-const nullSink=(bound,raw)=>NULL_DEVICE.test(raw)||bound.nulDevice===true&&/^nul$/i.test(raw);
+const nullSink=(bound,raw)=>/^\/dev\/[^/]+(?:\/[^/]+)*$/.test(P.normalize(raw))||bound.nulDevice===true&&/^nul$/i.test(raw);
 const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(raw),texts,raw);};
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
 // unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
@@ -2716,9 +2767,10 @@ const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(ra
 // a script of a shell or an interpreter (node report.js out.log) are not matched, the script files of sed and awk, the
 // --x=… values and the values of git -c are (of git only the values of -c: git commit --file=m.txt reads a message). A
 // file that the command itself writes again is not loaded by it.
-const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で外から来る内容を書いた後に、dataとして読むだけと分からないcommandを実行する');
-const WRITTEN_NAME=UNKNOWN_CODE('同じBash commandの中で、変数・出力等で決まる内容を書いたfileを、後のcommandが語・optionの値で読み込み得る');
-const AFTER_WRITE_SAFE=new Set(('kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
+const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で外から来る内容・変数等で決まる内容を書いたfileに、後のcommandが届き得る（その場所で動く・語や値で名指す・場所が分からない）');
+// #2640: git (its own rule in writtenUse) and the reserved words of the shell that open or close a compound command (for
+// x in …, done, fi: they read no file)
+const AFTER_WRITE_SAFE=new Set(('for while until select case if { } done fi esac git kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
  'host say printenv getconf defaults plutil tree bat stat hostname sw_vers pgrep tput clear lsblk du df ps lsof '+
  'shellcheck shfmt gofmt clang-format hadolint yamllint').split(' '));
 const LOADS=new Map([['curl',/^(?:--engine|--config|-[^-]*K)/],['wget',/^(?:--use-askpass|--config|--execute|-[^-]*e)/],['zip',/^(?:-TT|--unzip-command)/],
@@ -2727,7 +2779,6 @@ function afterWriteData(cw,bound){
  const n=base(cw[0]);
  if(bound.fns?.has(cw[0])||cw[0].includes('/'))return false;
  if(/^(?:g?sed|[gmn]?awk)$/.test(n))return !scriptWords(n,cw).some(x=>x.file);
- if(n==='git')return !bound.gitRead;
  if(LOADS.get(n)&&cw.some(x=>LOADS.get(n).test(x)))return false;
  if(DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||AFTER_WRITE_SAFE.has(n))return true;
  if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw);
@@ -2756,12 +2807,15 @@ function moduleNames(n,ws){
  }
  return out;
 }
-function writtenUse(cmd,v,bound,text){
+function writtenUse(cmd,v,bound,text,run,words){
  const {cw}=v;
  if(!cw.length)return null;
  const n=base(cw[0]),fn=bound.fns?.has(cw[0]);
- if(n==='git'&&!fn&&bound.gitRead)return WRITTEN_USE;
- if(bound.outside&&!afterWriteData(cw,bound))return WRITTEN_USE;
+ // #2640: git reads a file from outside by an assignment before it or a value of -c (GIT_CONFIG_GLOBAL=f git status)
+ if(n==='git'&&!fn&&(bound.gitRead||bound.outside&&reaches(bound,[...words.slice(0,words.indexOf(cw[0])),...gitSettings(cw).pairs.map(p=>p.value??'')],run,n,true)))return WRITTEN_USE;
+ const data=afterWriteData(cw,bound);
+ if(bound.outside&&!data&&reaches(bound,words,run,n))return WRITTEN_USE;
+ if(bound.outside)tracing?.push({consumer:n,why:!data?'not-reached':CLOSERS.has(cw[0])||Object.hasOwn(OPENERS,cw[0])?'shell-word':'data-program'});
  const names=bound.unknownNames??new Set();
  // #2538: the files written with a known text (a here-document, a literal echo or printf) that a later word or option
  // value names as above (awk -f p.awk, node -r ./w.js, python3 -m t, make -f x.mk) are read as the code the command may
@@ -2804,12 +2858,12 @@ function writtenName(cmd,v,bound,names,own,load){
   if(INTERP.test(n)){
    const mn=moduleNames(n,ws);
    for(const k of mn)load(k,true);
-   if(mods?.size&&mn.some(k=>mods.has(k)&&![...(own.written?.keys()??[])].some(x=>x.startsWith(`${k}.`))))return WRITTEN_NAME;
+   if(mods?.size&&mn.some(k=>mods.has(k)&&![...(own.written?.keys()??[])].some(x=>x.startsWith(`${k}.`))))return WRITTEN_USE;
   }
  }
  const data=!fn&&DATA_CONSUMERS.has(n);
  for(let j=0;j<ws.length;j++)if(data||j>0&&(ws[j].startsWith('-')||!fn&&SHORT_LOADS.get(n)?.test(ws[j-1])||LOAD_LONG.test(ws[j-1])))for(const k of useKeys(ws[j]))load(k);
- return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_NAME:null;
+ return ws.some(w=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)))?WRITTEN_USE:null;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
 // #2548 (review M1): the programs that write, copy, move, link or unpack files named by their words, and the git
@@ -2881,7 +2935,7 @@ function recordWrites(cmd,vs,bound,text,piped){
  bound.cloning=vs.some(v=>v.cw.length)&&vs.every(v=>!v.cw.length||clones(base(v.cw[0]),v.cw));
  const own=cmd.words.length?pipeText(cmd,text).texts:undefined;
  for(const r of cmd.redirs){
-  if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||/^\/dev\//.test(r.target.v)||nullSink(bound,r.target.v))continue;
+  if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||nullSink(bound,r.target.v))continue;
   const fresh=(r.op==='>'||r.op==='>|'||r.op==='&>')&&(r.fd==null||r.fd===1);
   wroteAt(bound,r.target.v,fresh?own:undefined);
  }
@@ -2896,6 +2950,9 @@ function recordWrites(cmd,vs,bound,text,piped){
   }
   if(!WRITERS.test(n))continue;
   const f=filler(v,text),ops=[];
+  // #2640: a program writes the files its words name where it runs (after env -C, sudo -D: v.runAt); with a directory
+  // option of curl (--output-dir) where is not known (writtenPlace)
+  bound.at=cw.some(x=>/^--output-dir(?:=|$)/.test(x))?null:v.runAt;
   for(let i=1;i<cw.length;i++)if(!cw[i].startsWith('-')||cw[i]==='-')ops.push(i);
   // #2538: tee writes its standard input: a known text (its own here-document or here-string, a known pipe) unless it
   // appends (-a, --append) or a word of it is filled
@@ -2926,7 +2983,9 @@ function recordWrites(cmd,vs,bound,text,piped){
    if(!unknown&&!texts.length)continue;
    const keys=[pathKey(dst)];
    if(/\/$|^\.\.?$/.test(dst)||f.filled(ops.at(-1)))for(const i of src)keys.push(pathKey(cw[i]));
-   for(const k of keys)wrote(bound,k,unknown?undefined:texts,dst);
+   // #2640: what a copy or a move carries is read where it lands by name (the decision: such a target reaches): its place
+   // is not known (writtenPlace)
+   for(const k of keys)wrote(bound,k,unknown?undefined:texts,dst,null);
   }else if(n==='dd')for(const x of cw)if(x.startsWith('of='))wroteAt(bound,x.slice(3));
  }
  // N3: a clone or a download writes files from another host, and a program that unpacks, builds or converts a file written
@@ -2941,7 +3000,7 @@ function recordWrites(cmd,vs,bound,text,piped){
    continue;
   }
   // gh, aws, gcloud and the like may write what they get from their service under a name not known (aws s3 cp, gh pr checkout)
-  if(OUTBOUND.test(n)&&!cw[0].includes('/')&&!ghNoFiles(n,cw,positionals(cw.slice(1)))&&positionals(cw.slice(1)).some(x=>REMOTE.test(x)||OUTBOUND_WRITES.test(x))){wrote(bound,'*');continue;}
+  if(OUTBOUND.test(n)&&!cw[0].includes('/')&&operands(n,cw).some(x=>REMOTE.test(x)||OUTBOUND_WRITES.test(x))){wrote(bound,'*');continue;}
   // an archive or a patch after a fetch may unpack it from its standard input (curl … | tar xz)
   if(bound.fetched&&UNPACKER.test(n)){wrote(bound,'*');continue;}
   if(!bound.writtenUnknown||WRITERS.test(n)||DATA_CONSUMERS.has(n)||SHELL.test(n)||OTHER_SHELL.test(n)||INTERP.test(n)||cw[0].includes('/'))continue;
@@ -2957,19 +3016,15 @@ function recordWrites(cmd,vs,bound,text,piped){
 // rake db:migrate).
 const URL_ARG=/^[a-z][\w+.-]*:\/\//i,USER_HOST_PATH=/^[\w.-]+@[\w.-]+:(?![\\/])\S/;
 const REMOTE_PATH_FETCHERS=/^(?:scp|rsync|sftp|rcp|pscp|psftp|rclone|lftp|unison|rdiff-backup|borg|restic|sshfs)$/;
+// #2640: the value of gh --url names an Issue, a PR or a project item (gh project item-add --url URL): it is not an
+// operand that gh clones or downloads
+const operands=(n,cw)=>positionals(cw.slice(1),cw[0]==='gh'?/^--url$/:undefined);
 function clones(n,cw){
- const ps=positionals(cw.slice(1));
+ const ps=operands(n,cw);
  const copier=REMOTE_PATH_FETCHERS.test(n)||cw.slice(1).some(w=>REMOTE_PATH_FETCHERS.test(base(w)));
  return /^(?:aria2c|axel)$/.test(n)||(n==='git'||!DATA_CONSUMERS.has(n)&&!NAMES_ONLY.has(n))&&ps.slice(0,2).some(x=>/^(?:clone|download)$/.test(x))||
-  !operandsData(n,cw)&&!ghNoFiles(n,cw,ps)&&ps.some(x=>URL_ARG.test(x)||USER_HOST_PATH.test(x)||copier&&REMOTE.test(x));
+  !operandsData(n,cw)&&ps.some(x=>URL_ARG.test(x)||USER_HOST_PATH.test(x)||copier&&REMOTE.test(x));
 }
-// #2640: a URL that gh is given in a command group that writes no local file names an Issue, a PR or a project item
-// (gh issue view URL, gh project item-add --url URL), not a clone: its output is still from outside (fetches). The group is
-// its first positional word (an option value before it, gh --repo o/r issue, is not read: as before); checkout and
-// download (gh pr checkout, gh run download, gh release download) write files, and the other groups (repo, gist,
-// extension …) may clone or install code.
-const GH_NO_FILES=/^(?:issue|pr|project|label|search|browse|status|api|workflow|run|release|cache|secret|variable|ruleset)$/;
-const ghNoFiles=(n,cw,ps)=>n==='gh'&&!cw[0].includes('/')&&GH_NO_FILES.test(ps[0]??'')&&!ps.some(x=>/^(?:checkout|download)$/.test(x));
 // A command that fetches from another host (the above, curl, wget, ssh, a copy of a remote file): what is written after
 // it in the Bash command may come from there (writtenUse).
 const UNPACKER=/^(?:(?:g|bsd)?tar|unzip|7za?|unrar|cpio|g?patch)$/;
@@ -3910,8 +3965,13 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)return u;found.set(v,u);}if(depth===0)recordData(v,cmd,u,list[ci+1],rec);}
   if(depth===0)noteWords(cmd,rec,bound);
   // H2: a file written from outside before this command, named by its words
-  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)unsure(bound,u);}
-  // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
+  // #2640: the words, then the redirection targets, the here-documents and the known texts piped in (code an interpreter
+  // reads from its standard input: echo "…" | python3), once for the command (it may have many readings)
+  const given=[...words,...cmd.redirs.flatMap(x=>[x.target?.v??'',x.heredoc??'']),...pipeIn?.texts??[]];
+  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command,run,given);if(u)unsure(bound,u);}
+  addSets(bound,words,run);
+  // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read); #2640: where (writtenPlace)
+  bound.at=run;
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
   // are read (covered: writtenRuns); any other code not read is not read (unsure)
@@ -4120,7 +4180,7 @@ export function externalChangeDecision(input,options={}){
  const env=options.env??process.env;
  if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
+ const bound={left:READ_LIMIT,pathDirs:`${env.PATH}`.split(':').filter(d=>P.isAbsolute(d)),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
@@ -4130,6 +4190,20 @@ export function externalChangeDecision(input,options={}){
  if(to==='allow')return null;
  if(to==='deny')return externalDeny(op,cls,command,bound);
  return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。`);
+}
+
+// #2640: the replay (scripts/guard-replay.mjs) asks why a command passes: for each command after content from outside was
+// written, the program and why it was not reached (a data program, or no place
+// reached); with no such command, no content from outside was written.
+let tracing=null;
+export function replayTrace(input,options={}){
+ tracing=[];
+ try{
+  externalChangeDecision(input,options);
+  // each command after the write with its reason, in order (consumer and why have the same number of words)
+  const all=k=>tracing.map(x=>x[k]).join(' ');
+  return tracing.length?{writer:'outside-write',consumer:all('consumer'),why:all('why')}:{writer:null,consumer:null,why:'no-outside-write'};
+ }finally{tracing=null;}
 }
 
 // #2560: the reasons that a reading gives for code that is all the text of files given to it (recordRuns: fed): its

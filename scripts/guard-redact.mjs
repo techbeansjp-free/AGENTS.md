@@ -34,9 +34,13 @@ export const VARIABLES=new Set(('HOME PATH PWD CI LANG LC_ALL TERM SHELL USER TM
 export const OPERATORS=new Set(['&&','||',';;','|&','|','&',';','(',')','{','}','!','&>','&>>',
  ...['','1','2'].flatMap(f=>['>','>>','<','<<','<<<','>|','<&','>&','>&1','>&2'].map(o=>f+o))]);
 export const MARKERS=new Set(['<value>','<command>','<var>','<here-document>','<hidden>','…']);
+// #2640 (step 3): the words of a guard's trace (replayTrace: why a command passes), kept in the why and writer of a report
+export const TRACE=new Set(['outside-write','no-outside-write','data-program','not-reached','shell-word']);
+/** A trace text: each word of TRACE kept, every other word <value> (fail-closed as redact). */
+export const redactTrace=s=>String(s).split(/\s+/).filter(Boolean).map(w=>TRACE.has(w)?w:'<value>').join(' ');
 /** Whether a token may be written: a listed name, an operator, a marker, -x, a flag or variable glued to a marker. */
 export function allowed(t){
- if(COMMANDS.has(t)||FLAGS.has(t)||OPERATORS.has(t)||MARKERS.has(t))return true;
+ if(COMMANDS.has(t)||FLAGS.has(t)||OPERATORS.has(t)||MARKERS.has(t)||TRACE.has(t))return true;
  if(/^-[A-Za-z]$/.test(t))return true;
  let m=/^(-[A-Za-z]|--[a-z][a-z-]*)(=?)<value>$/.exec(t);
  if(m)return /^-[A-Za-z]$/.test(m[1])||FLAGS.has(m[1]);
