@@ -3194,6 +3194,10 @@ function writtenRuns(bound,ctx){
     // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
     // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
     if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;(bound.positional??=[]).push(...made.map(command=>({command,cwd:r.dir})));}
+    // review 003 M2: an argument of the call that the reading above leaves as a value (gh $@, gh "${@:1}", shift; gh "$@",
+    // cd …; gh "$@", a=("$@"); gh "${a[@]}", a function's "$@") may still make a merge: each command that holds one is also
+    // judged as its literal words before it with all the call's words after them (gh pr merge 1), whatever the form
+    if(run.kind!=='interp'&&r.args?.length)(bound.positional??=[]).push(...unreadPositional(t,r.args).map(command=>({command,...typeof r.dir==='string'?{cwd:r.dir}:{}})));
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
     if(d)return d;
@@ -3279,6 +3283,35 @@ function setChangesArgs(t){
   }
  }
  return false;
+}
+// review 003 M2: a word that may hold the words of the call where the reading of "$@" does not replace them: $@, $*, $1…,
+// ${@…}, ${*…}, ${1…} and an array's ${a[@]} or ${a[*]} (it may be a copy of them), outside single quotes
+const POSITIONAL_REF=/\$(?:[@*1-9]|\{(?:[@*1-9]|#?\w+\[[@*]\]))/;
+// review 003 M2: the commands of shell code t that hold such a word, each as its literal words before the first word that
+// is not a literal (control words left out) followed by the call's words (args); a command with no literal word before
+// it is left out (its name is not known here, and the words of the call are not a command of their own there).
+function unreadPositional(t,args){
+ const out=[],words=args.map(shellWord).join(' ');
+ const read=s=>{
+  let cur=[];
+  const raw=w=>w.start!==undefined?s.slice(w.start,w.adjacent):w.v;
+  const end=()=>{
+   const ws=cur.filter(w=>w.t==='w');cur=[];
+   let k=0;while(k<ws.length&&POSITIONAL_KEYWORDS.has(raw(ws[k])))k++;
+   const own=ws.slice(k);
+   if(!own.some(w=>w.expand&&POSITIONAL_REF.test(raw(w))))return;
+   const lit=[];for(const w of own){if(w.expand||!/^[\w@%+=:,./-]+$/.test(raw(w)))break;lit.push(raw(w));}
+   if(lit.length)out.push(`${lit.join(' ')} ${words}`);
+  };
+  for(const x of lex(s)){
+   if(x.t==='op'){end();continue;}
+   cur.push(x);
+   if(x.t==='w')for(const code of x.subs??[])read(code);
+  }
+  end();
+ };
+ read(t);
+ return out;
 }
 export function expandPositional(t,args,made){
  if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t)||t.includes(POSITIONAL_MARK))return null;

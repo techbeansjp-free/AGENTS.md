@@ -126,3 +126,21 @@ test('a "$@" wrapper with a redirection, a pipe, a list or a subshell around it 
  put('cr.sh','#!/bin/bash\ncargo "$@" >|/tmp/cargo.log 2>&1 || exit 1\n');
  for(const c of ['bash cr.sh test','bash c.sh test','bash c2.sh test --locked'])assert.equal(decide(c,dir),null,c);
 });
+
+// review 003 M2: an argument that the reading of "$@" leaves as a value (another spelling, shift, cd, a copy in an array,
+// a function) still reaches the command: it is judged as its literal words before it with all the call's words.
+test('a wrapper that forwards its words in a form not replaced is judged with the call words after the command\'s literal words',t=>{
+ const dir=setupDir(t);
+ const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
+ const refuse=['gh $@','gh "${@:1}"','gh $*','a=("$@"); gh "${a[@]}"','sub=$1; shift; gh "$sub" "$@"','cd "$(dirname "$0")"; gh "$@"','f(){ gh "$@"; }; f "$@"','x=$(gh "${@}")'];
+ const plain=decide('gh pr merge 1',dir);
+ refuse.forEach((b,k)=>{
+  put(`u${k}.sh`,`#!/bin/bash\n${b}\n`);
+  const d=decide(`bash u${k}.sh pr merge 1`,dir);
+  assert.equal(d?.decision,plain.decision,b);assert(d.reason.includes(plain.reason),b);
+ });
+ // still pass: the same forms giving a test, and scripts that read their words without forwarding a merge
+ const pass=[['shift; cargo "$@"','x test'],['cargo $@','test'],['cargo "${@:1}"','test --locked'],['for f in "$@"; do echo "$f"; done','a b'],['R=$1; echo "$R"','x'],
+  ['[ -n "$1" ] && node --test "$1"','a.mjs'],['cd "$(dirname "$0")"; cargo "$@"','test'],['echo "$*"','pr merge 1'],['git -C "$1" status','.']];
+ pass.forEach(([b,a],k)=>{put(`p${k}.sh`,`#!/bin/bash\n${b}\n`);assert.equal(decide(`bash p${k}.sh ${a}`,dir),null,b);});
+});
