@@ -17,11 +17,18 @@
  *    send-pack reading them from stdin) is refused, except the send-pack a remote helper starts for an https push (it
  *    talks only through its stdin and stdout, so it reaches no repository itself).
  *  5 `gh repo delete`: refused
+ *  Rows 3 to 5 hold for the GitHub API too: a `gh api` call (REST or GraphQL) or `gh repo sync --force` that forces a
+ *  ref, writes a default branch, deletes the repository, names a ref by an id, or cannot be read is refused by the one
+ *  table the hook also uses (src/gh-api-write.mjs ghWriteShape, given the argv and the default branches read here).
+ *  Its merge row is row 1: left to the hook's decision, which follows ASC_MERGE_GUARD.
  *  6 what the hook asks to confirm: run, and logged
  *  7 the rest: run
  * Any other refusal of the hook (its deny) is kept as it is. ruleGate (the review gate of the static hook) does not apply
  * here: that is intended.
  */
+
+import {ghWriteShape,WRITE_ROWS,WRITE_KINDS} from './gh-api-write.mjs';
+import {howOf} from './write-guidance.mjs';
 
 // The exit code the judge gives the launcher for a refusal. 0 runs the program; any other code is a failed judgement.
 export const REFUSED=77;
@@ -314,6 +321,7 @@ export const ROW_REASONS={
  repoDelete:'ASCのshim（起動時の確認）：`gh repo delete`はrepositoryを取り消せない形で消すため止めた。消すなら、利用者が判断して自分の端末で行う。',
  aliasUnread:'ASCのshim（起動時の確認）：別名の本文を読み切れないため止めた（変数・置換・関数・quoteの読めない本文、展開が20段を超える・輪になる別名、命令が2つ以上ある`!`の別名（`&&`・`;`・`|`でつないだもの）、外に`-C`・`--git-dir`・`--config-env`等の付いた`!`の別名、別名の読み取りの失敗）。gitは`!`の別名のshellのPATHの先頭に自分のdirectoryを置くので、中の`git`はshimを通らない。別名を使わずに命令を直接書く。',
  configUnread:'ASCのshim（起動時の確認）：環境変数で渡したgitの設定（`GIT_CONFIG_PARAMETERS`・`GIT_CONFIG_COUNT`）を読み切れないため止めた。設定は`-c <名前>=<値>`で命令に直接書く。',
+ ...Object.fromEntries(Object.entries(WRITE_KINDS).filter(([row])=>row!=='merge').map(([row,kind])=>[kind,`ASCのshim（起動時の確認）：${WRITE_ROWS[row]}ため止めた。${howOf(kind)}`])),
  programUnread:'ASCのshim（起動時の確認）：gitが起動する別のprogram（`!`の別名の本文の`git`・`gh`以外の命令、PATHにある`git-<名前>`の外部command、`push`の語のあるgit付属の外部command）は中で`git`を起動し得るが、gitは自分のdirectoryをPATHの先頭に置くので、その`git`はshimを通らない。そのため止めた。そのprogramを別名を通さず直接起動するか、`git`の命令を直接書く。',
 };
 const failedReason=name=>`ASCのshim（起動時の確認）：判定に失敗した（判定の異常終了・時間切れ・Nodeが無い等）。この${name}の呼び出しは、止める操作（merge・push・repositoryの削除・gh api）に当たり得るため止めた。判定が動く状態に直してから再実行する（shimを切るには、新しいsessionでopt-inを外す）。`;
@@ -328,7 +336,9 @@ export function shimShape(prog,args,{defaultBranches=['main','master'],config,cu
   const g=ghCall(args);
   if(g.cmd==='pr'&&g.sub==='merge'&&g.words.some(w=>w==='--admin'||w.startsWith('--admin=')))return 'admin';
   if(g.cmd==='repo'&&g.sub==='delete')return 'repoDelete';
-  return null;
+  // gh api and gh repo sync --force: the hook's table, on the argv as gh gets it (no shell descriptor).
+  const write=ghWriteShape(['gh',...g.words],{defaultBranches});
+  return write&&write.row!=='merge'?WRITE_KINDS[write.row]:null;
  }
  if(prog==='git'){
   const g=gitCall(args);
@@ -356,7 +366,7 @@ export function shimShape(prog,args,{defaultBranches=['main','master'],config,cu
  * launcher holds the same test in shell (launcherText) for the case where the judge cannot even start. */
 export function mayBeStopped(prog,args){
  const a=words(args);
- if(prog==='gh')return a.some(w=>w==='merge'||w==='delete'||w==='api'||w==='--admin')||!GH_COMMANDS.has(ghCall(a).cmd??'help');
+ if(prog==='gh')return a.some(w=>w==='merge'||w==='delete'||w==='api'||w==='sync'||w==='--admin')||!GH_COMMANDS.has(ghCall(a).cmd??'help');
  if(prog==='git'){const g=gitCall(a);return a.some(REMOTE_WRITE_WORD)||g.sub!==null&&!GIT_BUILTIN.has(g.sub)||g.option!==undefined;}
  return true;
 }
@@ -456,7 +466,7 @@ export function launcherText({name,dir,node,judge,timeout=JUDGE_TIMEOUT_SECONDS}
  case " ${[...GIT_BUILTIN].join(' ')} " in *" $1 "*) return 1;; esac
  return 0
 }`:`asc_risky() {
- for w do case $w in merge|delete|api|--admin) return 0;; esac; done
+ for w do case $w in merge|delete|api|sync|--admin) return 0;; esac; done
  asc_skip=
  for w do
   if [ -n "$asc_skip" ]; then asc_skip=; continue; fi

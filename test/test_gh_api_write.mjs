@@ -12,7 +12,8 @@ import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {toolDecision} from '../src/edit-context.mjs';
 import {writeCalls,ghWriteDecision} from '../src/merge-guard.mjs';
-import {ghWriteShape,WRITE_ROWS} from '../src/gh-api-write.mjs';
+import {ghWriteShape,WRITE_ROWS,WRITE_KINDS} from '../src/gh-api-write.mjs';
+import {shimShape,shimVerdict} from '../src/exec-shim.mjs';
 import {writeEvidence} from '../src/merge-evidence.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -217,7 +218,7 @@ test('criterion 5: a feature branch is written as git push does: its force updat
  assert.equal(ghWriteShape(['gh','api','-X','DELETE','repos/o/r/git/refs/heads/trunk'],{defaultBranches:['trunk']})?.row,'default');
 });
 
-test('criterion 4 (hook side): the hook judges each gh call by ghWriteShape of src/gh-api-write.mjs, which takes argv as the shim gets it',t=>{
+test('criterion 4: the hook and the shim judge each gh call by ghWriteShape of src/gh-api-write.mjs, with the same result',t=>{
  const root=repo(t);
  const argvs=[
   ...STOPPED.filter(([,k])=>k.startsWith('ghapi.')).map(([c])=>c),
@@ -229,8 +230,17 @@ test('criterion 4 (hook side): the hook judges each gh call by ghWriteShape of s
   // The hook's reading of the Bash text gives the same row as the module on the argv.
   assert.deepEqual(writeCalls(command).map(w=>w.row),shape?[shape.row]:[],command);
   assert.equal(ghWriteDecision({tool_name:'Bash',tool_input:{command}},{env:{}})?.decision??null,shape?'deny':null,command);
-  assert.equal(decide(root,command)?.decision??null,shape?'deny':null,command);
+  const hook=decide(root,command);
+  assert.equal(hook?.decision??null,shape?'deny':null,command);
+  // The shim reads the argv by the same function: its row is the hook's kind (the merge row is row 1, which the shim
+  // leaves to the hook's decision), and its verdict refuses where the hook denies.
+  assert.equal(shimShape('gh',argv.slice(1)),shape&&shape.row!=='merge'?WRITE_KINDS[shape.row]:null,command);
+  if(shape)assert.ok(kindsOf(hook).includes(WRITE_KINDS[shape.row]),command);
+  assert.equal(shimVerdict({prog:'gh',args:argv.slice(1),decision:hook}).action,shape?'refuse':'pass',command);
  }
+ // Both import the one function: neither holds a table of its own.
+ for(const file of ['src/merge-guard.mjs','src/exec-shim.mjs'])
+  assert.match(fs.readFileSync(new URL(`../${file}`,import.meta.url),'utf8'),/^import \{[^}]*\bghWriteShape\b[^}]*\} from '\.\/gh-api-write\.mjs';$/m,file);
  // A literal argv is read literally: a word holding $ is a name, not a variable (no shell between); a method gh does not
  // know is not read.
  assert.equal(ghWriteShape(['gh','api','-X','DELETE','repos/o/r/issues/comments/$1']),null);

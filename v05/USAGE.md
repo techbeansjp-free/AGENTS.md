@@ -1064,7 +1064,7 @@ Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確�
 
 ### `gh api`でのrefの書換え・merge・repositoryの削除を止める
 
-同じhookは、GitHubのAPIを直接呼ぶ`gh api`と`gh repo sync --force`のうち、次のものを拒否（`permissionDecision: "deny"`）する。理由には通る書き方が入る。判定の表は1つのmodule（`src/gh-api-write.mjs`）にあり、命令の語（argv）だけを読む。起動時のshim（まだ入っていない）も同じ表を使えるように作ってある。
+同じhookは、GitHubのAPIを直接呼ぶ`gh api`と`gh repo sync --force`のうち、次のものを拒否（`permissionDecision: "deny"`）する。理由には通る書き方が入る。判定の表は1つのmodule（`src/gh-api-write.mjs`）にあり、命令の語（argv）だけを読む。「gh・gitの起動時の確認」の節のshimを入れていれば、shimも起動時の引数を同じ表で判定し、hookの読めないwrapperの中の呼出しも止める。
 
 - mergeの経路：RESTの`pulls/<番号>/merge`への書込み、GraphQLの`mergePullRequest`・`enablePullRequestAutoMerge`。合格した`merge-check`の記録と確認済みHEADを照合できないため、常に拒否する。ASCのmergeは`gh pr merge … --match-head-commit <完全SHA>`か、`merge-check`の`next`の`enqueuePullRequest`で行う（`enqueuePullRequest`は前の節のとおり記録と照合し、記録があれば通す）。`ASC_MERGE_GUARD=0`で、この項目だけ外れる。
 - force：RESTの`git/refs/<ref>`の`force`（`-F force=false`と無い場合を除く。`-f force=…`の文字列もforceとみなす）、GraphQLの`updateRef`の`force: true`、`gh repo sync --force`。作業用のbranchでも拒否する（`git push --force`と同じ扱い）。
@@ -1073,7 +1073,7 @@ Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確�
 - GraphQLでrefをidで指すもの：`updateRef`（forceなし）・`deleteRef`・`updateRefs`。どのbranchかを命令の文字から読めないため拒否する。refは`git push`か、RESTで作業用のbranchを字句で書いて書き換える。
 - 読めない形：method（`-X "$M"`・知らないmethod）、本文（`--input`、`@file`の値、shellが変え得る値）、GraphQLのquery（`-f query=@file`も、安全の側で読めないとみなす）、置換・変数だけのendpoint（`"$URL"`・`repos/$R`）、repositoryの下の資源の位置が変数のendpoint（`repos/o/r/$RESOURCE`）。引用しない変数は語が増えて`-X`を足し得るので、それを含むendpointが上の経路（repositoryそのもの・`git/refs`・merge）か読めない経路なら、`-X`が無くても読めない形とする（`gh api $URL`・`gh api repos/$R`・`gh api repos/o/r/git/refs/heads/$B`。`"repos/$R"`と引用すれば読取りとして通る）。endpointの字句で上のどれにも当たらないと分かるもの（`repos/$R/pulls/<番号>/comments`のように、変数を名前・番号として読んだ上で別の資源を指すもの。置換・変数だけのendpointでも、POSTはGraphQLのquery・`ref`・`base`の値で判定する）は止めない。`-f`・`-F`・`--input`・`-X`の無い呼出しはGETなので、endpointが変数でも通す。
 
-GETの読取り、GraphQLのquery（mutationでない文書）、上に無いmutation（`addComment`・`resolveReviewThread`等。operation名・aliasに上の名前を使っても、実行するfieldで読む）と、ref・repository以外のRESTの書込み・削除（issue・commentの作成・削除等）は止めない。`{branch}`（ghが今のbranchで埋める）を含むref・値は、既定のbranchになり得るため読めない形とする。hookはGitを読まないので、既定のbranchは`main`・`master`だけで、remoteのHEADが別の名前を指すrepositoryではその名前のbranchを見分けない。前置き・`bash -c`・`eval`・`$(…)`の中も前の節と同じく読み、入れ子の深さを超えたコードに`gh`と`api`・`sync`等の語があれば拒否する。`git push`そのもののforce・既定のbranchへのpushは、このhookでは判定しない（今はHostの許可設定が扱う。起動時のshimで扱う予定だが、そのshimはまだ入っていない）。次のものは同じ効果になり得るが、まだ判定しない：RESTの`contents/<path>`への書込み、GraphQLの`createCommitOnBranch`、`merge-upstream`、branchの改名、`PATCH repos/<owner>/<repo>`での既定のbranchの変更。
+GETの読取り、GraphQLのquery（mutationでない文書）、上に無いmutation（`addComment`・`resolveReviewThread`等。operation名・aliasに上の名前を使っても、実行するfieldで読む）と、ref・repository以外のRESTの書込み・削除（issue・commentの作成・削除等）は止めない。`{branch}`（ghが今のbranchで埋める）を含むref・値は、既定のbranchになり得るため読めない形とする。hookはGitを読まないので、既定のbranchは`main`・`master`だけで、remoteのHEADが別の名前を指すrepositoryではその名前のbranchを見分けない。前置き・`bash -c`・`eval`・`$(…)`の中も前の節と同じく読み、入れ子の深さを超えたコードに`gh`と`api`・`sync`等の語があれば拒否する。`git push`そのもののforce・既定のbranchへのpushは、このhookでは判定しない（Hostの許可設定と、入れていれば起動時のshimが扱う）。次のものは同じ効果になり得るが、まだ判定しない：RESTの`contents/<path>`への書込み、GraphQLの`createCommitOnBranch`、`merge-upstream`、branchの改名、`PATCH repos/<owner>/<repo>`での既定のbranchの変更。
 
 ### PRの作成と独立レビューの起動に規則を差し込む
 
@@ -1229,10 +1229,11 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 | 3 | force push（`--force`・`-f`・`-fu`のような組合せ・`--force-with-lease`・`+`の付いたrefspec・`--mirror`） | 止める |
 | 4 | 既定のbranchへのpush（refspecの行き先が既定のbranch、`HEAD:main`・`:main`・`--delete main`・`--all`・既定のbranchに当たる`refs/heads/*`・両方にあるbranchをすべて送る`:`、既定のbranchにいる時の`git push`・`git push origin HEAD`） | 止める |
 | 5 | `gh repo delete` | 止める |
+| 3〜5 | `gh api`（REST・GraphQL）と`gh repo sync --force`で、refをforceで書き換える・既定のbranchを書き換える・repositoryを消す・refをidで指す・読めないもの（「`gh api`でのrefの書換え・merge・repositoryの削除を止める」の節の表。mergeの経路は1と同じく既定のhookの判定） | 止める |
 | 6 | 既定のhookが確認を求めるもの（`gh release create`・`git reset --hard`など） | 通し、記録だけ残す |
 | 7 | それ以外 | 通す |
 
-- 既定のhookが拒否するもの（1のほか、確認に合格していない内容の`git commit`など）は、そのまま拒否する。それ以外で、既定のhookより厳しく止めるのは2〜5だけである。2〜5は、直接書いたcommandでも起動時に止まる。
+- 既定のhookが拒否するもの（1のほか、確認に合格していない内容の`git commit`など）は、そのまま拒否する。それ以外で、既定のhookより厳しく止めるのは2〜5だけである。2〜5は、直接書いたcommandでも起動時に止まる。`gh api`の表は、hookと同じ関数（`src/gh-api-write.mjs`の`ghWriteShape`）で読み、既定のbranchには下のremoteの`HEAD`が指すbranchも入る（起動したdirectoryのrepositoryのすべてのremoteの`HEAD`）。
 - pushの行き先は、gitと同じく短い名前を`refs/heads/`の下でも照合して読む（`heads/main`は`main`）。
 - 既定のbranchは、`main`・`master`と、pushの宛先のremoteの`refs/remotes/<remote>/HEAD`が指すbranchである。宛先がremoteの名前でない（URL・path）か、そのremoteの`HEAD`が分からない時は、すべてのremoteの`HEAD`が指すbranchとする。`refs/remotes/<remote>/HEAD`が無いrepository（cloneせずに`git remote add`したもの等）では、`main`・`master`以外の既定のbranchを拾えない。`git remote set-head <remote> -a`を実行して、remoteの既定のbranchを記録しておく。
 - refspecの無いpushと`HEAD`のpushは、gitと同じく設定から行き先を読む（`remote.<名前>.push`・`remote.<名前>.mirror`・`push.default`・今のbranchとそのupstream。設定fileと環境変数と`-c`の値）。

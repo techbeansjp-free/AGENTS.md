@@ -1,9 +1,9 @@
 /**
  * #2663: the one table of the `gh` calls that write the refs or the repository of GitHub, or merge, through the API
- * (`gh api`) or `gh repo sync --force`, with the reading of the words of a `gh api` call it needs. The PreToolUse hook
- * imports it (src/merge-guard.mjs ghWriteDecision, from the lexed Bash command). It is written so that the exec-time
- * shim, not yet in this tree, can import ghWriteShape too (argv as gh gets it, with no shell descriptor). It reads
- * words only: no file, process, network or environment.
+ * (`gh api`) or `gh repo sync --force`, with the reading of the words of a `gh api` call it needs. Both moments that
+ * stop a call import ghWriteShape: the PreToolUse hook (src/merge-guard.mjs ghWriteDecision, from the lexed Bash
+ * command) and the exec-time shim (src/exec-shim.mjs shimShape, on the argv as gh gets it, with no shell descriptor and
+ * the default branches the remotes' HEAD names). It reads words only: no file, process, network or environment.
  *
  * The kinds are those #2637 decided for the shim (row 1: a merge without evidence, row 3: force, row 4: the default
  * branch, row 5: deleting the repository), and a form whose effect cannot be read from its words, which is stopped:
@@ -132,6 +132,8 @@ export const fieldOf=f=>{
 };
 
 // --- the table ---
+/** The kind of each row in src/write-guidance.mjs: the way to write the call, which the hook and the shim both give. */
+export const WRITE_KINDS=Object.freeze({merge:'ghapi.merge',force:'ghapi.force',default:'ghapi.default',repoDelete:'ghapi.repo',refs:'ghapi.refs',unread:'ghapi.unread'});
 /** The kinds, each with the reason the moment that stops a call gives (the hook adds the way to write it). */
 export const WRITE_ROWS=Object.freeze({
  merge:'`gh api`でmergeの経路を直接呼ぶ（RESTの`pulls/<番号>/merge`、GraphQLの`mergePullRequest`・`enablePullRequestAutoMerge`）と、合格したmerge-checkの記録と確認済みHEADとを照合できない',

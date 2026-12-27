@@ -38,7 +38,7 @@ import {ruleText} from './rule-delivery.mjs';
 import {entryOutput,actionRules} from './action-rules.mjs';
 import {validNoticeContext} from './notice-delivery.mjs';
 import {guided,howOf} from './write-guidance.mjs';
-import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,WRITE_ROWS} from './gh-api-write.mjs';
+import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,WRITE_ROWS,WRITE_KINDS as WRITE_KIND} from './gh-api-write.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -343,8 +343,6 @@ export function writeCalls(command,depth=0){
  if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
  return ghVisit(command,depth,(cw,tokens,code)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code))}),WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
 }
-// The way to write each kind (src/write-guidance.mjs) and the reason of the refusal.
-const WRITE_KIND={merge:'ghapi.merge',force:'ghapi.force',default:'ghapi.default',repoDelete:'ghapi.repo',refs:'ghapi.refs',unread:'ghapi.unread'};
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
  * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's
  * rows, have no switch. enqueuePullRequest is left to mergeDecision and mergeEvidenceDecision. */
