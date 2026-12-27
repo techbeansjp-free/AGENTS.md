@@ -11,15 +11,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-import {externalChangeDecision} from '../src/external-change-guard.mjs';
+import util from 'node:util';
 import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_ON_MAIN,FALSE_ASKS,CONTROLS} from '../scripts/guard-matrix.mjs';
 import {allowed} from '../scripts/guard-redact.mjs';
-import {compare,decide,mergeRows,metrics,reasonFragments,reasonKey,redact,stubFs,stubReaches,localImports,withFs,installForwarders,ENV} from '../scripts/guard-replay.mjs';
+import {compare,decide,mergeRows,metrics,reasonFragments,reasonKey,redact,stubFs,stubReaches,localImports,withFs,installForwarders,loadGuard,ENV} from '../scripts/guard-replay.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const ROOT=path.dirname(path.dirname(new URL(import.meta.url).pathname));
-const guard={externalChangeDecision};
+// as the replay loads it: the forwarders are installed before the guard is loaded (a function it copied out of node:fs
+// at load time is a forwarder too)
+const guard=await loadGuard(ROOT);
 const d=c=>decide(guard,{command:c,cwd:'/r/repo'}).decision;
 
 test('the matrix covers every writer, path form and slot',()=>{
@@ -163,6 +165,15 @@ test('the stub reaches node:fs however a module loads it or copies a function ou
   assert.throws(()=>m.dirs(gone),{code:'ENOENT'});
   assert.throws(()=>c.dirs(gone),{code:'ENOENT'});
   assert.equal(m.dirs(t).every(Boolean),true);
+  // under a row, a function the stub does not have throws, whatever its name (computed, template, Reflect, fs/promises)
+  const esc=path.join(t,'e.mjs');
+  fs.writeFileSync(esc,["import fs from 'node:fs';","import {stat} from 'node:fs/promises';","import util from 'node:util';","const k='prom'+'ises';",
+   "export const calls=[()=>fs[`promises`].stat('/'),()=>fs[k].readFile('/'),()=>Reflect.get(fs,k).lstat('/'),()=>stat('/'),()=>fs.writeFileSync('/x',''),",
+   " ()=>fs.stat('/',()=>{}),()=>util.promisify(fs.exists)('/')];",""].join('\n'));
+  const e=await import(pathToFileURL(esc).href);
+  for(const [n,f] of e.calls.entries())assert.throws(()=>withFs(stubFs(t),f),{code:'ESTUB'},String(n));
+  assert.equal(typeof fs.exists[util.promisify.custom],'function');
+  assert.equal(await util.promisify(fs.exists)(t),true);
   // nested rows restore the row before
   const outer=stubFs(t);
   assert.equal(withFs(outer,()=>{withFs(stubFs(null),()=>0);return fs.existsSync(path.join(t,'.git'));}),true);

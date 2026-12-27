@@ -81,28 +81,49 @@ export function stubFs(cwd){
   readSync:()=>0,closeSync:()=>{},
  };
 }
-// Forwarders (the root of the reach of the stub): before a guard is loaded, every function of node:fs is replaced by a
-// forwarder that calls the function of the active row's stub, or the saved real function when no row is active (or the
-// stub has none). syncBuiltinESMExports() carries the forwarders to the named exports and the namespace. A function
-// that a module copies out of node:fs when it is loaded, in whatever form (import, require, createRequire,
-// process.getBuiltinModule, module.require, const {statSync}=fs), is then a forwarder, so the stub reaches every call.
-const REAL={};
+// Forwarders (the root of the reach of the stub): before a guard is loaded, every function of node:fs and of
+// node:fs/promises (fs.promises) is replaced by a forwarder, and syncBuiltinESMExports() carries them to the named
+// exports and the namespaces. With no active row a forwarder calls the saved real function. With an active row it
+// calls the row's stub of that function, and when the stub has none (an async or callback function, fs.promises, a
+// write) it throws (fail-closed: the decision is an error in the report, never a silent read of the real file
+// system). A function that a module copies out when it is loaded, in whatever form (import, require, createRequire,
+// process.getBuiltinModule, module.require, const {statSync}=fs, a computed name), is then a forwarder.
 let active=null,installed=false;
+const notStubbed=k=>{throw Object.assign(new Error(`the replay stub has no fs ${k} (the replay covers the synchronous reads only; use --real-fs)`),{code:'ESTUB'});};
+const isClass=(k,f)=>/^[A-Z]/.test(k)||/^class\b/.test(Function.prototype.toString.call(f));
+const FORWARDED=new WeakMap();
+function forwarder(real,pick,k){
+ // a function met again (a property that refers back to its function) is forwarded once
+ if(FORWARDED.has(real))return FORWARDED.get(real);
+ const fw=function(...a){
+  if(active===null)return real.apply(this,a);
+  const f=pick();
+  return f?f.apply(this,a):notStubbed(k);
+ };
+ FORWARDED.set(real,fw);
+ // own properties of the real function, symbols included (realpathSync.native, util.promisify.custom of exists, …):
+ // a function among them is forwarded the same way (native to the stub's native, or the stub itself)
+ for(const p of Reflect.ownKeys(real)){
+  if(p==='length'||p==='name'||p==='prototype')continue;
+  const d=Object.getOwnPropertyDescriptor(real,p);
+  if(typeof d.value==='function')d.value=forwarder(d.value,()=>{const s=pick();return p==='native'&&s?s.native??s:null;},`${k}.${String(p)}`);
+  Object.defineProperty(fw,p,d);
+ }
+ Object.defineProperty(fw,'name',{value:real.name});
+ return fw;
+}
 /** Installs the forwarders once (idempotent). Classes (fs.Stats, fs.ReadStream, …) are left as they are. */
 export function installForwarders(){
  if(installed)return;
  installed=true;
+ const fsp=fs.promises;
  for(const k of Object.keys(fs)){
   const real=fs[k];
-  if(typeof real!=='function'||/^[A-Z]/.test(k))continue;
-  REAL[k]=real;
-  const fw=function(...a){const f=active&&typeof active[k]==='function'?active[k]:real;return f.apply(this,a);};
-  // own properties of the real function (realpathSync.native, promisify.custom of exists, …) are kept; native is
-  // forwarded too
-  for(const [p,d] of Object.entries(Object.getOwnPropertyDescriptors(real)))if(!['length','name','prototype'].includes(p))Object.defineProperty(fw,p,d);
-  if(typeof real.native==='function'){const rn=real.native;fw.native=function(...a){const s=active&&typeof active[k]==='function'?active[k]:null;return (s?s.native??s:rn).apply(this,a);};}
-  Object.defineProperty(fw,'name',{value:real.name});
-  fs[k]=fw;
+  if(typeof real==='function'&&!isClass(k,real))fs[k]=forwarder(real,()=>typeof active?.[k]==='function'?active[k]:null,k);
+ }
+ for(const k of Object.keys(fsp)){
+  const real=fsp[k];
+  if(typeof real==='function'&&!isClass(k,real))fsp[k]=forwarder(real,()=>null,`promises.${k}`);
  }
  syncBuiltinESMExports();
 }
@@ -115,9 +136,9 @@ export function withFs(stub,f){
 }
 
 // --- decisions ---
-// The forwarders reach every function of node:fs, however it is loaded or copied. They do not reach another module of
-// the file system (fs/promises or another fs/ subpath) nor fs.promises (an object, not a function): a module that uses
-// either, or that does not parse, is refused (fail-closed), so the replay stays deterministic.
+// The forwarders reach every function of node:fs and fs/promises, however it is loaded, copied or named; under a row
+// a function the stub does not have throws. stubReaches only says early, by name, what would throw: a module that
+// names fs/promises (or another fs/ subpath) or promises, or that does not parse, is refused.
 export function stubReaches(src){
  let ast;
  try{ast=parse(src,{sourceType:'module',allowReturnOutsideFunction:true,allowAwaitOutsideFunction:true});}catch{return false;}
