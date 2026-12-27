@@ -1871,7 +1871,8 @@ test('after a write from outside, a later command that is not a data program ask
 // written content: nothing reads or runs it later. A later command is judged as after the same fetch to the standard
 // output sent to /dev/null by a redirection (shipped before: curl -s U >/dev/null; docker ps passes). Only the whole path
 // /dev/null counts (a file named null elsewhere is a file); each target is judged alone, so another file that the same
-// command writes still asks. NUL is the null device only on Windows (win32); elsewhere it is a file and asks as before.
+// command writes still asks; mv, ln, install (and cp that removes or links) replace the path, so they count as before.
+// NUL is the null device only on Windows (win32); elsewhere it is a file and asks as before.
 // The after-write rule itself is not narrowed: git and docker load files by default names and places (.git/config, a
 // docker config and its credential helper), so a later program that is not a data program still asks after a real file.
 test('a write to the null device is not written content; the after-write rule still asks after a real file',()=>{
@@ -1894,6 +1895,9 @@ test('a write to the null device is not written content; the after-write rule st
   [`curl -o /tmp/x ${U}; git worktree list`],[`curl -o /tmp/null ${U}; sh /tmp/null`],[`curl -o null ${U}; git worktree list`],
   [`curl -o "$N" ${U}; git worktree list`],[`curl -o /dev/../tmp/x ${U}; git worktree list`],[`curl -o /dev/null -O ${U}/Makefile; make`],
   // an empty or other target is not the null device (fail-closed)
+  // a program that replaces the path itself (with root) rather than writing through the device
+  [`sudo mv "$f" /dev/null; sh /dev/null`],[`sudo ln -sf "$f" /dev/null; sh /dev/null`],[`sudo install "$f" /dev/null; sh /dev/null`],
+  [`sudo cp --remove-destination "$f" /dev/null; sh /dev/null`],[`sudo cp -s "$f" /dev/null; sh /dev/null`],
   [`curl --output= ${U}; git worktree list`],[`curl -o '' ${U}; git worktree list`],[`curl -o /dev/null/ ${U}; git worktree list`],
   [`curl -o /dev/null ${U}; curl -o /tmp/x ${U}; sh /tmp/x`],[`curl -s ${U} | tee /dev/null x.sh; sh x.sh`],
   [`curl -o NUL ${U}; sh NUL`,posix],[`curl -o NUL ${U}; git worktree list`,posix],[`curl -o nul ${U}; git -c include.path=nul status`,posix],

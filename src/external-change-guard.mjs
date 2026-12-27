@@ -2689,10 +2689,14 @@ function wrote(bound,key,texts,raw){
  }
 }
 const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
-// #2640: a write to the null device (the whole path /dev/null; NUL only on Windows, a file elsewhere) is not written
-// content: nothing reads or runs it later, as a redirection to /dev/null. Each target alone (curl -o /dev/null -O u/x
-// still writes x).
-const nullSink=(bound,raw)=>raw==='/dev/null'||bound.nulDevice===true&&/^nul$/i.test(raw);
+// cp that removes the target or links to the source in its place (not through the device)
+const CP_REPLACES=/^--(?:remove-destination|link|symbolic-link)$|^-[^-]*[lsR]|^--recursive$/;
+// #2640: a write through the null device (its whole path; NUL only on Windows, a file elsewhere) is not written content:
+// nothing reads or runs it later, as a redirection to it. Each target alone (curl -o to it with -O u/x still writes x).
+// Only the programs that open the path and write through it (curl, wget, tee, dd, cp without replacing or linking): mv,
+// ln, install, rsync, ditto and scp replace the path itself (with root), so their target counts as before.
+const NULL_DEVICE=/^\/dev\/null$/;
+const nullSink=(bound,raw)=>NULL_DEVICE.test(raw)||bound.nulDevice===true&&/^nul$/i.test(raw);
 const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(raw),texts,raw);};
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
 // unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
@@ -2919,7 +2923,7 @@ function recordWrites(cmd,vs,bound,text,piped){
    const from=i=>f.filled(i)||streamPath(cw[i])||cw[i]==='-'||(n==='rsync'||n==='scp')&&/^[^/]*:/.test(cw[i]);
    const unknown=src.some(i=>from(i)||bound.written?.get(pathKey(cw[i]))?.unknown);
    const texts=src.flatMap(i=>[...bound.written?.get(pathKey(cw[i]))?.texts??[]]);
-   if(!unknown&&!texts.length||nullSink(bound,dst))continue;
+   if(!unknown&&!texts.length||n==='cp'&&!cw.some(x=>CP_REPLACES.test(x))&&nullSink(bound,dst))continue;
    const keys=[pathKey(dst)];
    if(/\/$|^\.\.?$/.test(dst)||f.filled(ops.at(-1)))for(const i of src)keys.push(pathKey(cw[i]));
    for(const k of keys)wrote(bound,k,unknown?undefined:texts,dst);
