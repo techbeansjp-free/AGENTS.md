@@ -19,7 +19,7 @@ const setupDir=t=>{
  put('eg.sh','#!/bin/bash\nif true; then exec gh "$@" --repo o/r; fi\n');put('v.sh','#!/bin/bash\n$T "$@"\n');put('qg.sh','#!/bin/bash\ngh "$@" "$R"\n');
  // a command continued over lines, and a redirection before "$@"
  put('g2.sh','#!/bin/bash\nexec gh \\\n  --repo o/r \\\n  "$@"\n');put('g3.sh','#!/bin/bash\nexec gh \\\n  -R o/r "$@"\n');put('g4.sh','#!/bin/bash\ngh 2>&1 pr "$@"\n');
- put('g5.sh','#!/bin/bash\ngh "$@" \\\n  --repo o/r\n');put('c2.sh','#!/bin/bash\ncargo \\\n  "$@" \\\n  --locked\n');
+ put('g5.sh','#!/bin/bash\ngh "$@" \\\n  --repo o/r\n');put('g6.sh','#!/bin/bash\ngh >|/tmp/log pr "$@"\n');put('c2.sh','#!/bin/bash\ncargo \\\n  "$@" \\\n  --locked\n');
  put('shift.sh','#!/bin/bash\nshift\n"$@"\n');put('set.sh','#!/bin/bash\nset -- rm -rf /\n"$@"\n');put('one.sh','#!/bin/bash\n$1 "$@"\n');
  return dir;
 };
@@ -41,7 +41,7 @@ test('a "$@" wrapper called with a merge, a deletion or an external change is ju
   ['bash g.sh pr merge 1','gh pr merge 1'],['./g.sh pr merge 1 --merge','gh pr merge 1 --merge'],['bash eg.sh pr merge 1','gh pr merge 1 --repo o/r'],
   ['bash rm.sh /','rm -rf /'],['bash qg.sh pr merge 1','gh pr merge 1 "$R"'],
   ['bash g2.sh pr merge 1','gh --repo o/r pr merge 1'],['bash g3.sh pr merge 1','gh -R o/r pr merge 1'],['bash g4.sh merge 1','gh 2>&1 pr merge 1'],
-  ['bash g5.sh pr merge 1','gh pr merge 1 --repo o/r'],['bash w.sh bash g.sh pr merge 1','gh pr merge 1'],['bash c.sh test; bash g.sh pr merge 1','gh pr merge 1'],['bash w.sh cargo test; bash w.sh rm -rf /','rm -rf /']]){
+  ['bash g5.sh pr merge 1','gh pr merge 1 --repo o/r'],['bash g6.sh merge 1','gh >|/tmp/log pr merge 1'],['bash w.sh bash g.sh pr merge 1','gh pr merge 1'],['bash c.sh test; bash g.sh pr merge 1','gh pr merge 1'],['bash w.sh cargo test; bash w.sh rm -rf /','rm -rf /']]){
   const d=decide(wrapped,dir),plain=decide(direct,dir);
   assert(plain,direct);assert.equal(d?.decision,plain.decision,wrapped);
   assert(d.reason.includes(plain.reason),wrapped);
@@ -74,10 +74,55 @@ test('expandPositional replaces a "$@" that is the command or the words of a com
  assert.equal(expandPositional('{ echo hi gh "$@"; }',['ls'],bang),'{ echo hi gh ls; }');
  // the words before it are kept as written (the guards judge a variable, a quote or a redirection there as written)
  for(const x of ['echo hi! gh "$@"','$T "$@"','"$1" "$@"','echo "a;b" gh "$@"','gh 2>&1 pr "$@"','exec gh \\\n  --repo o/r \\\n  "$@"'])expandPositional(x,['ls'],bang);
- assert.deepEqual(bang,['echo hi gh ls','echo hi! gh ls','$T ls','"$1" ls','echo "a;b" gh ls','gh 2>&1 pr ls','exec gh    --repo o/r ls']);
+ assert.deepEqual(bang,['echo hi gh ls','echo hi! gh ls','$T ls','"$1" ls','echo "a;b" gh ls','gh 2>&1 pr ls','exec gh --repo o/r ls']);
  // a substitution in its command, or "$@" joined to other text: not replaced (as before)
- for(const t of ['x"$@"','gh "$@"x','gh "$@" $(id)','gh "$@" `id`','gh "$@" "a','x=$(id) gh "$@"','gh `id` "$@"'])assert.equal(expandPositional(t,['ls']),null,t);
+ for(const t of ['x"$@"','gh "$@"x','gh "$@" "a'])assert.equal(expandPositional(t,['ls']),null,t);
+ // a substitution in its command is kept as written (the guards judge it), not left as a "$@" no guard reads
+ const subs=[];
+ for(const t of ['gh "$@" $(id)','gh "$@" `id`','x=$(id) gh "$@"','gh `id` "$@"','gh "$@" > >(tee l)'])assert.notEqual(expandPositional(t,['ls'],subs),null,t);
+ assert.deepEqual(subs,['gh ls $(id)','gh ls `id`','x=$(id) gh ls','gh `id` ls','gh ls > >(tee l)']);
  for(const t of ["echo '\"$@\"'",'echo "x $@"','f() { "$@"; }','shift; "$@"','set -- a; "$@"','cat <<E\n"$@"\nE','cd /; "$@"','eval x; "$@"','. ./e; "$@"','case $1 in a) "$@";; esac','"$@'])
   assert.equal(expandPositional(t,['ls']),null,t);
  assert.equal(expandPositional('set -euo pipefail\nset -e -o errexit\n"$@"',['ls']),'set -euo pipefail\nset -e -o errexit\nls');
+});
+
+// #2631: where the command that holds "$@" starts and ends is read by the shell's tokenizer, so a redirection, a pipe, a
+// list, a continued line or a subshell around it gives the command the shell runs (no hand-written boundary rule).
+test('expandPositional takes the command that holds "$@" by the shell tokenizer: redirections, pipes, lists, continued lines and subshells',async()=>{
+ const {expandPositional}=await import('../src/external-change-guard.mjs');
+ const cases=[
+  // redirections before, between and after the words (each keeps the command whole)
+  ['gh >log pr "$@"',['gh >log pr merge 1']],['gh >>log pr "$@"',['gh >>log pr merge 1']],['gh >|/tmp/log pr "$@"',['gh >|/tmp/log pr merge 1']],
+  ['gh 2>&1 pr "$@"',['gh 2>&1 pr merge 1']],['gh &>log pr "$@"',['gh &>log pr merge 1']],['gh &>>log pr "$@"',['gh &>>log pr merge 1']],['gh <in pr "$@"',['gh <in pr merge 1']],
+  ['>log gh pr "$@"',['>log gh pr merge 1']],['gh pr "$@" >|log 2>&1',['gh pr merge 1 >|log 2>&1']],['gh pr "$@">log',['gh pr merge 1 >log']],
+  // pipes and lists end it
+  ['echo x | gh pr "$@" | tee l',['gh pr merge 1']],['gh pr "$@" |& tee l',['gh pr merge 1']],['true; gh pr "$@"; false',['gh pr merge 1']],
+  ['true && gh pr "$@" && false',['gh pr merge 1']],['false || gh pr "$@" || true',['gh pr merge 1']],['gh pr "$@" & wait',['gh pr merge 1']],
+  // a continued line is the same command
+  ['gh \\\n  pr \\\n  "$@" \\\n  --repo o/r',['gh pr merge 1 --repo o/r']],
+  // a subshell, a group, a substitution and control words
+  ['(gh pr "$@")',['gh pr merge 1']],['( cd_ok=1; gh pr "$@" )',['gh pr merge 1']],['{ gh pr "$@"; }',['gh pr merge 1']],['x=$(gh pr "$@")',['gh pr merge 1']],
+  ['x="$(gh pr "$@")"',['gh pr merge 1']],['x=`gh pr "$@"`',['gh pr merge 1']],['diff <(gh pr "$@") f',['gh pr merge 1']],
+  ['if gh pr "$@"; then :; fi',['gh pr merge 1']],['while true; do gh pr "$@"; done',['gh pr merge 1']],['! gh pr "$@"',['gh pr merge 1']],
+  // as the command
+  ['"$@" 2>&1 | tee l',['pr merge 1 2>&1']],['exec "$@" >|log',['exec pr merge 1 >|log']],
+ ];
+ for(const [t,want] of cases){const made=[];assert.notEqual(expandPositional(t,['pr','merge','1'].slice(t.includes('gh')?1:0),made),null,t);assert.deepEqual(made,want,t);}
+ // not replaced: a "$@" that is a redirection's target or quoted, or code that does not close
+ for(const t of ['gh pr >"$@"','gh pr \'"$@"\'','(gh pr "$@"','gh pr "$@")','gh pr "$@" "$(id'])assert.equal(expandPositional(t,['merge','1']),null,t);
+});
+
+test('a "$@" wrapper with a redirection, a pipe, a list or a subshell around it is judged as the command written directly',t=>{
+ const dir=setupDir(t);
+ const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
+ const forms=['gh pr "$@" $(true)',['gh `true` pr "$@"','gh `true` pr merge 1'],'gh pr "$@" > >(tee /tmp/l)','cargo "$@" || true\ngh pr "$@" $(true)','gh >|/tmp/log pr "$@"','gh &>/tmp/log pr "$@"','gh </dev/null pr "$@"','true && gh pr "$@" || true','echo x | gh pr "$@" | tee /tmp/l','(gh pr "$@")','x=$(gh pr "$@")','gh \\\n pr \\\n "$@"'];
+ forms.forEach((x,k)=>{
+  const [f,direct]=Array.isArray(x)?x:[x,'gh pr merge 1'];
+  put(`f${k}.sh`,`#!/bin/bash\n${f}\n`);
+  const d=decide(`bash f${k}.sh merge 1`,dir),plain=decide(direct,dir);assert(plain,direct);
+  assert.equal(d?.decision,plain.decision,f);assert(d.reason.includes(plain.reason),f);
+ });
+ // a plain wrapper still passes (no new stop)
+ put('cr.sh','#!/bin/bash\ncargo "$@" >|/tmp/cargo.log 2>&1 || exit 1\n');
+ for(const c of ['bash cr.sh test','bash c.sh test','bash c2.sh test --locked'])assert.equal(decide(c,dir),null,c);
 });

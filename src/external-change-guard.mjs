@@ -3223,11 +3223,55 @@ const shellWord=w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w.replaceAll("'","'\\''")}'`
 // not read here may change them), a here-document or a case (not followed by this reading), cd, pushd and popd (the words
 // would run elsewhere than where the guards judge them). A "$@" in single quotes, $'…', inside other double quotes or
 // joined to other text in one word is not replaced. A text whose quotes do not close is not replaced.
+// #2631: the words that start a command and are not its name (if gh "$@"; then …)
+const POSITIONAL_KEYWORDS=new Set(['if','then','elif','else','do','while','until','!','{']);
+const POSITIONAL_MARK='__ascpositional';
+// #2631: the commands of shell code s that hold a mark of "$@" as a word of their own, read with the shell's tokenizer
+// (lex: the same words, quotes, redirections and separators as the guards read): each command is its tokens between two
+// separators (;, &, |, &&, ||, a newline, ( and )); the code of a substitution in a word ($(…), `…`, <(…)) is read the same
+// way. Each command with a mark gets its marks (chosen) and its text (made: its words and redirections as written, the
+// control words before its name left out). false: a quote, substitution or parenthesis in s does not close.
+function positionalCommands(s,chosen,made){
+ const tokens=lex(s);let cur=[],depth=0;
+ const raw=w=>w.start!==undefined?s.slice(w.start,w.adjacent):w.v;
+ const isMark=w=>w?.t==='w'&&new RegExp(`^${POSITIONAL_MARK}\\d+_$`).test(raw(w));
+ const end=()=>{
+  let k=0;while(k<cur.length&&cur[k].t==='w'&&POSITIONAL_KEYWORDS.has(raw(cur[k])))k++;
+  const own=cur.slice(k);cur=[];
+  // a mark that is a redirection's target is not a word of the command
+  const marks=own.filter((w,j)=>isMark(w)&&own[j-1]?.t!=='redir');
+  if(!marks.length)return;
+  const first=own[0]?.t==='w'&&raw(own[0])==='exec'?1:0;
+  // as the command (at the start of a command, or after exec): the words are the command, as before
+  const command=isMark(own[first])&&own[first-1]?.t!=='redir';
+  // review (#2631): a "$@" given to another command is replaced whatever else is in it, and the command is judged with a
+  // substitution as written (gh pr "$@" $(true) as gh pr merge 1 $(true)); a "$@" left in place there would be a value
+  // not known that no guard reads as a merge. As the command, a substitution after it is left out, as before.
+  const sub=command&&own.some(w=>w.t==='w'&&w.subs?.length);
+  for(const w of marks)chosen.add(raw(w));
+  const text=[];
+  for(let j=0;j<own.length;j++){
+   const w=own[j];
+   // a target that starts with < or > (a process substitution) stays apart from the operator (> >(tee l), not >>(tee l))
+   if(w.t==='redir'){const n=own[j+1]?.t==='w'?raw(own[j+1]):'';text.push(`${w.fd??''}${w.v}${/^[<>]/.test(n)?' ':''}${n}`);if(n)j++;continue;}
+   text.push(raw(w));
+  }
+  made.push(sub?`${first?'exec ':''}${raw(own[first])}`:text.join(' '));
+ };
+ for(const t of tokens){
+  if(t.t==='w'&&t.open)return false;
+  if(t.t==='op'){if(t.v==='(')depth++;else if(t.v===')'&&--depth<0)return false;end();continue;}
+  cur.push(t);
+  if(t.t==='w')for(const code of t.subs??[])if(positionalCommands(code,chosen,made)===false)return false;
+ }
+ end();
+ return depth===0;
+}
 // made (when given) receives the command that each "$@" replaced makes, as the guards judge it written directly: the words
-// of the call where "$@" is the command; #2631: where "$@" is the words of another command (gh "$@", exec git "$@" -q),
-// that command with them, only when the words before "$@" in it are literals (no quote, variable or substitution: $T "$@"
-// stays not known), and the words after it hold no substitution (they are kept as written, quotes and variables included).
-// The command ends at ;, &, |, a newline, ), a backquote or a comment (2>&1 and <&0 are part of it).
+// of the call where "$@" is the command; #2631: where "$@" is a word of another command (gh "$@", exec git "$@" -q,
+// gh >|log pr "$@"), that command with them, its other words, variables, quotes, substitutions and redirections kept as
+// written. Where the command starts and ends is read by the shell's tokenizer (lex), as the guards
+// read the command line: each "$@" is first marked by a word of its own, and the commands that hold a mark are taken.
 const POSITIONAL_HIDES=/(?:^|[\s;&|(){}`!])(?:function|shift|source|eval|alias|cd|pushd|popd|case|\.)(?=$|[\s;&|()])|[\w.:-]\s*\(\s*\)|<<(?!<)/m;
 function setChangesArgs(t){
  for(const m of t.matchAll(/(?:^|[\s;&|(){}`!])set(?=$|[\s;&|()])([^\n;&|)]*)/gm)){
@@ -3240,77 +3284,16 @@ function setChangesArgs(t){
  }
  return false;
 }
-// #2631: the words that start a command and are not its name (if gh "$@"; then …)
-const POSITIONAL_KEYWORDS=/^(?:(?:if|then|do|else|elif|while|until|!|\{)[ \t]+)*/;
-// #2631: the words after "$@" (from i) to the end of its command, as one line (a line continued by \ is joined): [end,
-// text], or null when one holds a substitution or its quotes do not close in the command
-function positionalTail(t,i,mode){
- let k=i,text='';
- for(;k<t.length;k++){
-  const c=t[k];
-  if(c==='\\'){if(t[k+1]==='\n'){text+=' ';k++;continue;}text+=t.slice(k,k+2);k++;continue;}
-  if(c==="'"){const e=t.indexOf("'",k+1);if(e<0||t.slice(k,e).includes('\n'))return null;text+=t.slice(k,e+1);k=e;continue;}
-  if(c==='"'){let e=k+1;for(;e<t.length&&t[e]!=='"';e++){if(t[e]==='\\')e++;else if(t[e]==='`'||t[e]==='$'&&t[e+1]==='('||t[e]==='\n')return null;}if(e>=t.length)return null;text+=t.slice(k,e+1);k=e;continue;}
-  if(c==='$'&&(t[k+1]==='('||t[k+1]==="'")||c==='('||c==='{'&&t[k-1]!=='$'||c==='}'&&!/\$\{[\w@*#?!-]*$/.test(t.slice(i,k)))return null;
-  // ) and a backquote end it only inside a subshell or substitution, or backquotes (elsewhere one is a substitution)
-  if(c===')')if(mode==='cmd'||mode==='par')break;else return null;
-  if(c==='`')if(mode==='bq')break;else return null;
-  if('\n;|'.includes(c))break;
-  // & ends it, but not in a redirection (2>&1, <&0, &>log)
-  if(c==='&'&&!/[<>]/.test(t[k-1])&&t[k+1]!=='>')break;
-  if(c==='#'&&/\s/.test(t[k-1]))break;
-  text+=c;
- }
- return [k,text.trimEnd()];
-}
 export function expandPositional(t,args,made){
- if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t))return null;
- const words=args.map(shellWord).join(' '),stack=[],L=t.length,END=/[\s;&|)`]/;
- // #2631: where the command being read starts in out, one for each level (the top, and each subshell, substitution or
- // backquotes): a newline, ;, | or & (not in a redirection) outside quotes starts the next command. A line continued by \
- // is the same command (its \ and newline are copied together, not read as a newline).
- const starts=[0];
- let out='',i=0,any=false;
- const top=()=>stack.at(-1)??'top';
- const open=(m,s)=>{stack.push(m);out+=s;if(m!=='dq'&&m!=='sq')starts.push(out.length);};
- const close=s=>{const m=stack.pop();out+=s;if(m!=='dq'&&m!=='sq')starts.pop();};
- while(i<L){
-  const c=t[i],mode=top();
-  if(mode==='sq'){out+=c;i++;if(c==="'")stack.pop();continue;}
-  if(c==='\\'){out+=t.slice(i,i+2);i+=2;continue;}
-  if(mode==='dq'){
-   if(c==='"'){stack.pop();out+=c;i++;continue;}
-   if(c==='$'&&t[i+1]==='('){open('cmd','$(');i+=2;continue;}
-   if(c==='`'){open('bq',c);i++;continue;}
-   out+=c;i++;continue;
-  }
-  // unquoted (the script's top level, a substitution, a subshell, backquotes): the same arguments
-  if(c==='"'){
-   const m=/^"\$(?:@|\{@\})"/.exec(t.slice(i));
-   const after=i+m?.[0].length;
-   if(m&&(after>=L||END.test(t[after]))){
-    // the words of its command before it (control words such as if and then left out, a continued line joined)
-    const raw=out.slice(starts.at(-1)),pre=raw.replace(/\\\n/g,' ').replace(/^[ \t]+/,'').replace(POSITIONAL_KEYWORDS,'').trimEnd();
-    const tail=positionalTail(t,after,mode);
-    // as the command (at the start of a command, or after exec): the words are the command
-    if(!pre||pre==='exec'){out+=words;i=after;any=true;made?.push(`${pre?'exec ':''}${words}${tail?tail[1]:''}`);continue;}
-    // #2631: as the words of another command (gh "$@"): the command is the words before it, these words and the words
-    // after it, judged as written; only when no substitution is in it and "$@" is a word of its own
-    if(tail&&/[ \t]$|\\\n$/.test(raw)&&!/\$\(|`/.test(pre)){out+=words;i=after;any=true;made?.push(`${pre} ${words}${tail[1]}`);continue;}
-   }
-   stack.push('dq');out+=c;i++;continue;
-  }
-  if(c==="'"){stack.push('sq');out+=c;i++;continue;}
-  if(c==='$'&&t[i+1]==="'"){const e=t.indexOf("'",i+2);if(e<0)return null;let k=i+2;for(;k<L&&t[k]!=="'";k++)if(t[k]==='\\')k++;if(k>=L)return null;out+=t.slice(i,k+1);i=k+1;continue;}
-  if(c==='#'&&(i===0||/[\s;&|(]/.test(t[i-1]))){const e=t.indexOf('\n',i);const j=e<0?L:e;out+=t.slice(i,j);i=j;continue;}
-  if(c==='$'&&t[i+1]==='('){open('cmd','$(');i+=2;continue;}
-  if(c==='('){open('par',c);i++;continue;}
-  if(c===')'){if(mode!=='cmd'&&mode!=='par')return null;close(c);i++;continue;}
-  if(c==='`'){if(mode==='bq')close(c);else open('bq',c);i++;continue;}
-  out+=c;i++;
-  if(c==='\n'||c===';'||c==='|'||c==='&'&&!/[<>]/.test(t[i-2])&&t[i]!=='>')starts[starts.length-1]=out.length;
- }
- return any&&!stack.length?out:null;
+ if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t)||t.includes(POSITIONAL_MARK))return null;
+ const words=args.map(shellWord).join(' '),found=new Map();
+ // each "$@" (or "${@}") is marked by a word; a mark in quotes, in $'…' or joined to other text is not a word of its own
+ const marked=t.replace(/"\$(?:@|\{@\})"/g,m=>{const k=`${POSITIONAL_MARK}${found.size}_`;found.set(k,m);return k;});
+ const chosen=new Set(),texts=[];
+ if(!found.size||positionalCommands(marked,chosen,texts)===false||!chosen.size)return null;
+ const put=x=>x.replace(new RegExp(`${POSITIONAL_MARK}\\d+_`,'g'),k=>chosen.has(k)?words:found.get(k));
+ made?.push(...texts.map(put));
+ return put(marked);
 }
 // The code of a script run (r) read as its program reads it: a shell's as shell code (a listed operation in it is named),
 // an interpreter's as its code (a sign of the list in it asks; code that evaluates or starts a process from a value not
