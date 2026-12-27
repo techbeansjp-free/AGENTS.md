@@ -9,6 +9,9 @@
  * - Measured: one run per test file under NODE_V8_COVERAGE (children included) maps V8's function ranges onto the
  *   nodes; a body changed or a node gone after measuring fails the build; the comparison with the coverage tool counts
  *   false positives, misses with their causes and silent misses, and fails over the limit.
+ * - Requirements: the rows of the requirement list against the @REQ-… tags of the scenarios and the REQ IDs in test
+ *   names; duplicate, malformed, dangling and retired IDs, an agreed requirement no scenario names and a scenario with no
+ *   requirement are reported, only when the config names the list.
  * - The declaration of development.json against the repository; the SQLite of the code graph.
  */
 import {test} from 'node:test';
@@ -18,7 +21,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {affectedTests,build,changeBase,changedFiles,missedFunctionFindings,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
+import {adjacency,affectedTests,build,cellsOf,reach,readRequirements,changeBase,changedFiles,missedFunctionFindings,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
 import {CODE as FILE_CODE,PARSED as FILE_PARSED,RUNNABLE as FILE_RUNNABLE,TEST_SIDE as FILE_TEST_SIDE} from '../scripts/file-graph-check.mjs';
 import {compareGraph,everyRunCheck,everyRunReport,measure,readLcov,updateRecord} from '../scripts/fn-test-graph-measure.mjs';
 import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
@@ -151,12 +154,107 @@ test('BDD: scenario → step → step definition → source; a scenario without 
  assert(edges.includes('step:SCN-001#1 -> helper:test/helpers/steps.mjs#Given the numbers {int} and {int}'));
  assert(edges.includes('step:SCN-001#3 -> helper:test/helpers/steps.mjs#Then ^the result is (\\d+)$'));
  assert(ids(graph,'calls').includes(`helper:test/helpers/steps.mjs#When they are added -> ${F('add')}`));
- assert.deepEqual(graph.nodes.find(n=>n.id==='scenario:SCN-001').props,{name:'SCN-001 add numbers',scn_id:'SCN-001'});
+ assert.deepEqual(graph.nodes.find(n=>n.id==='scenario:SCN-001').props,{name:'SCN-001 add numbers',scn_id:'SCN-001',requirements:[]});
  assert(findings.some(f=>f.check==='scenario-without-id'&&f.status==='problem'));
  assert(graph.unread.some(u=>u.cause==='undefined-step'&&u.what.includes('an undefined step')));
  assert.deepEqual(parseFeature('Feature: x\n  Background:\n    Given a\n  @SCN-9\n  Scenario: named\n    When b\n    And c\n').map(s=>[s.id,s.steps.map(x=>`${x.keyword} ${x.text}`)]),[['SCN-9',['Given a','When b','When c']]]);
  assert(expressionRegex('I have {int} cucumber(s) in my belly/stomach').test('I have 5 cucumbers in my stomach'));
  assert(!expressionRegex('I have {int} cucumber(s)').test('I have five cucumbers'));
+});
+
+const REQUIREMENT_CHECKS=new Set(['duplicate-requirement-id','requirement-id-format','requirement-state','dangling-requirement-ref','retired-requirement-ref','requirement-without-scenario','scenario-without-requirement']);
+const REQ_LIST='docs/specs/details/02_要件/00_要件一覧.md';
+const reqTable=(...rows)=>['# 要件一覧','','| 要件ID | 種別 | 要件 | 状態 |','|---|---|---|---|',...rows.map(([id,state])=>`| ${id} | 機能 | 要件の文 | ${state} |`),''].join('\n');
+const REQ_ROWS=[['REQ-MATH-001','合意'],['REQ-MATH-002','廃止'],['REQ-MATH-003','保留']];
+const TAGGED=FILES['features/math.feature'].replace('  Scenario: SCN-001','  @REQ-MATH-001\n  Scenario: SCN-001');
+/** A repository that names its requirement list, with the files changed by `change`. */
+function requirementRepo(t,change={}){
+ const files={...FILES,'features/math.feature':TAGGED,[REQ_LIST]:reqTable(...REQ_ROWS),
+  '.agent-skill-chain/fn-test-graph.json':JSON.stringify({schema:'fn-test-graph/v1',requirements:{file:REQ_LIST}}),...change};
+ return repo(t,Object.fromEntries(Object.entries(files).filter(([,text])=>text!==undefined)));
+}
+const requirementFindings=root=>build(root).findings.filter(f=>REQUIREMENT_CHECKS.has(f.check)||f.check==='stale-known').map(f=>`${f.status} ${f.check} ${f.node}`).sort();
+
+test('requirements: the list against the scenario tags and test names; counterexamples: a removed link, a removed row, a stale known gap',t=>{
+ // Linked: the tagged scenario names an agreed requirement; the scenario without a tag is the only gap. A held (保留) or
+ // retired (廃止) requirement needs no scenario.
+ assert.deepEqual(requirementFindings(requirementRepo(t)),['problem scenario-without-requirement scenario:features/math.feature#no id here']);
+ assert.deepEqual(readRequirements(reqTable(...REQ_ROWS)).map(r=>[r.id,r.state,r.line]),[['REQ-MATH-001','合意',5],['REQ-MATH-002','廃止',6],['REQ-MATH-003','保留',7]]);
+ // Counterexample: the tag deleted. Both ends of the link fail.
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':FILES['features/math.feature']})),[
+  'problem requirement-without-scenario requirement:REQ-MATH-001',
+  'problem scenario-without-requirement scenario:SCN-001',
+  'problem scenario-without-requirement scenario:features/math.feature#no id here',
+ ]);
+ // Counterexample: the row deleted while the scenario still names it.
+ assert.deepEqual(requirementFindings(requirementRepo(t,{[REQ_LIST]:reqTable(...REQ_ROWS.slice(1))})),[
+  'problem dangling-requirement-ref scenario:SCN-001 REQ-MATH-001',
+  'problem scenario-without-requirement scenario:features/math.feature#no id here',
+ ]);
+ // Retired, duplicate, malformed and unknown states; a test name that names a requirement links it like a tag does.
+ const named=FILES['test/test_math.mjs'].replace("test('more',","test('REQ-MATH-004 more',").replace("test('getter',","test('getter REQ-MATH-009',");
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':TAGGED.replace('@REQ-MATH-001','@REQ-MATH-002'),'test/test_math.mjs':named,
+  [REQ_LIST]:reqTable(...REQ_ROWS,['REQ-MATH-001','合意'],['REQ-1','合意'],['REQ-MATH-005','済み'],['REQ-MATH-004','合意'])})),[
+  'problem dangling-requirement-ref test:test/test_math.mjs#getter REQ-MATH-009 REQ-MATH-009',
+  'problem duplicate-requirement-id requirement:REQ-MATH-001',
+  'problem requirement-id-format requirement:REQ-1',
+  'problem requirement-state requirement:REQ-MATH-005',
+  'problem requirement-without-scenario requirement:REQ-1',
+  'problem requirement-without-scenario requirement:REQ-MATH-001',
+  'problem retired-requirement-ref scenario:SCN-001 REQ-MATH-002',
+  'problem scenario-without-requirement scenario:features/math.feature#no id here',
+ ]);
+ // A Feature tag is every scenario's tag (as cucumber gives it); an Examples tag is its scenario's.
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':'@REQ-MATH-001\n'+FILES['features/math.feature']})),[]);
+ assert.deepEqual(parseFeature('@REQ-A-001\nFeature: x\n  Rule: r\n  @REQ-B-001\n  Scenario: SCN-1 a\n    Given a\n  Rule: s\n  Scenario Outline: SCN-2 b\n    Given <v>\n    @REQ-C-001\n    Examples:\n      | v |\n').map(s=>[s.id,s.requirements]),[['SCN-1',['REQ-A-001','REQ-B-001']],['SCN-2',['REQ-A-001','REQ-C-001']]]);
+ // A REQ token in a test name counts whatever text is around it; a malformed one is dangling, as a malformed tag is.
+ const around=FILES['test/test_math.mjs'].replace("test('more',","test('REQ-MATH-001の判定',").replace("test('getter',","test('「REQ-MATH-009」と see REQ-1.',").replace("test('callback',","test('REQ--MATH-001 と REQ-MATH-001- の判定',");
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':FILES['features/math.feature'],'test/test_math.mjs':around})),[
+  'problem dangling-requirement-ref test:test/test_math.mjs#REQ--MATH-001 と REQ-MATH-001- の判定 REQ--MATH-001',
+  'problem dangling-requirement-ref test:test/test_math.mjs#REQ--MATH-001 と REQ-MATH-001- の判定 REQ-MATH-001-',
+  'problem dangling-requirement-ref test:test/test_math.mjs#「REQ-MATH-009」と see REQ-1. REQ-1',
+  'problem dangling-requirement-ref test:test/test_math.mjs#「REQ-MATH-009」と see REQ-1. REQ-MATH-009',
+  'problem scenario-without-requirement scenario:SCN-001',
+  'problem scenario-without-requirement scenario:features/math.feature#no id here',
+ ]);
+ // A | in a code span or escaped is text, so the state column stays in place; an unclosed backtick is text.
+ assert.deepEqual(cellsOf('| REQ-A-001 | `a|b` と a\\|b | 合意 |'),['REQ-A-001','`a|b` と a|b','合意']);
+ assert.deepEqual(cellsOf('| REQ-A-001 | `a | 合意 |'),['REQ-A-001','`a','合意']);
+ assert.deepEqual(cellsOf('| REQ-A-001 | `a|b` と ` | 合意 |'),['REQ-A-001','`a|b` と `','合意'],'a closed span stays a span when a later backtick is unclosed');
+ assert.deepEqual(cellsOf('| REQ-A-001 | ``a`|`b`` | 合意 |'),['REQ-A-001','``a`|`b``','合意']);
+ // A table in a code fence is an example, not a row: a list whose only table is fenced has no row.
+ assert.deepEqual(readRequirements('```\n| 要件ID | 状態 |\n|---|---|\n| REQ-A-001 | 合意 |\n```\n~~~~\n| 要件ID | 状態 |\n| REQ-A-002 | 合意 |\n~~~\n~~~~\n'),[]);
+ assert.deepEqual(readRequirements('```md\n| 要件ID | 状態 |\n```\n| 要件ID | 状態 |\n|---|---|\n| REQ-123-001 | 合意 |\n').map(r=>r.id),['REQ-123-001']);
+ assert.deepEqual(requirementFindings(requirementRepo(t,{[REQ_LIST]:reqTable(...REQ_ROWS).replace('| REQ-MATH-001 | 機能 | 要件の文 |','| REQ-MATH-001 | 機能 | `x|y` を返す |')})),['problem scenario-without-requirement scenario:features/math.feature#no id here']);
+ // An Examples tag is only its own rows': an outline with an untagged Examples block is still a gap.
+ const outline='Feature: o\n  Scenario Outline: SCN-OUT-001 o\n    Given the numbers <a> and 2\n    @REQ-MATH-001\n    Examples:\n      | a |\n      | 1 |\n    Examples:\n      | a |\n      | 3 |\n';
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/outline.feature':outline})),[
+  'problem scenario-without-requirement scenario:SCN-OUT-001',
+  'problem scenario-without-requirement scenario:features/math.feature#no id here',
+ ]);
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/outline.feature':outline.replace('    Examples:\n      | a |\n      | 3 |\n','    @REQ-MATH-001\n    Examples:\n      | a |\n      | 3 |\n')})),['problem scenario-without-requirement scenario:features/math.feature#no id here']);
+ // Counterexample: a known gap that no longer happens fails as stale-known.
+ const knownGap=JSON.stringify({schema:'fn-test-graph/v1',requirements:{file:REQ_LIST},known:[{check:'scenario-without-requirement',node:'scenario:features/math.feature#no id here',reason:'要件を書くのは #1'}]});
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'.agent-skill-chain/fn-test-graph.json':knownGap})),['known scenario-without-requirement scenario:features/math.feature#no id here']);
+ const allTagged=TAGGED.replace('  Scenario: no id here','  @REQ-MATH-001\n  Scenario: no id here');
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'.agent-skill-chain/fn-test-graph.json':knownGap,'features/math.feature':allTagged})),['problem stale-known scenario-without-requirement scenario:features/math.feature#no id here']);
+ // A changed expectation (the scenario now expects 4) keeps every link: whether the expectation still matches the
+ // requirement's text is the independent review's judgement, so the machine checks say nothing new here.
+ assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':TAGGED.replace('the result is 3','the result is 4')})),requirementFindings(requirementRepo(t)));
+});
+
+test('requirements: without requirements in the config nothing is reported; a named list that is gone or has no row is a problem, and the graph still builds',t=>{
+ // The exempt case: a repository that does not name a list gets no new output, even with REQ tags and a list file.
+ assert.deepEqual(requirementFindings(repo(t,{...FILES,'features/math.feature':TAGGED.replace('@REQ-MATH-001','@REQ-NOPE-001'),[REQ_LIST]:reqTable(['REQ-1','x'])})),[]);
+ assert.deepEqual(requirementFindings(repo(t)),[]);
+ // Named but deleted, or named with no table: a problem (the build exits 2), never a silent "no requirement, no gap";
+ // the graph itself still builds, so extract and query keep working.
+ const gone=build(requirementRepo(t,{[REQ_LIST]:undefined}));
+ assert.deepEqual(gone.findings.filter(f=>f.check.startsWith('requirement')).map(f=>`${f.status} ${f.check}`),['problem requirement-list-missing']);
+ assert(gone.graph.nodes.some(n=>n.id==='scenario:SCN-001'));
+ const empty=build(requirementRepo(t,{[REQ_LIST]:'# 要件一覧\n\nまだ無い。\n'}));
+ assert.deepEqual(empty.findings.filter(f=>f.check.startsWith('requirement')).map(f=>`${f.status} ${f.check} ${f.node}`),[`problem requirement-list-empty requirements:${REQ_LIST}`]);
+ assert.throws(()=>build(requirementRepo(t,{'.agent-skill-chain/fn-test-graph.json':JSON.stringify({schema:'fn-test-graph/v1',requirements:'docs/x.md'})})),/requirements は/);
 });
 
 test('the declaration of development.json against the repository; a known gap is reported, not failed',t=>{
@@ -215,8 +313,12 @@ test('measured: V8 ranges of the test process and of the CLI it starts map onto 
  assert.equal(run.exit,0);
  // Every V8 range is kept, not only the functions': the block of a branch that did not run is there with count 0.
  const blocks=JSON.parse(fs.readFileSync(run.blocks,'utf8'));
- assert(blocks['src/math.mjs'].length>blocks['src/math.mjs'].filter(([s])=>s===0).length);
- assert(blocks['bin/cli.mjs'].some(([,,count])=>count>0),'the CLI the test started is kept too');
+ assert.equal(blocks.schema,'fn-test-graph-blocks/v2');
+ // Per process and per function, the function's own range first: not summed by range across processes.
+ const ranges=file=>blocks.files[file].flat(2);
+ assert(blocks.files['src/math.mjs'].every(p=>p.every(fn=>fn.length>=1)));
+ assert(ranges('src/math.mjs').length>ranges('src/math.mjs').filter(([s])=>s===0).length);
+ assert(ranges('bin/cli.mjs').some(([,,count])=>count>0),'the CLI the test started is kept too');
  const executed=new Map(run.executed);
  for(const id of [F('add'),F('twice'),F('viaCallback'),F('inc'),F('boxSize'),F('Box.size')])assert(executed.has(id),id);
  assert(!executed.has(F('unused')));
@@ -289,6 +391,11 @@ test('ASC: the static graph of this repository builds with no problem but the kn
  assert(rates.total>1000,`source functions: ${rates.total}`);
  assert(rates.overall.static_possible>=rates.overall.static_certain);
  assert(graph.nodes.some(n=>n.kind==='test'&&n.props.level==='case'));
+ // The first requirement of this repository reaches its code: REQ-BDD-001 → its scenario → the steps → bdd-run's verdict.
+ const scenario=graph.nodes.find(n=>n.id==='scenario:SCN-UNIT-BDD-FOUNDATION-001');
+ assert.deepEqual(scenario.props.requirements,['REQ-BDD-001']);
+ assert(reach([scenario.id],adjacency(graph.edges,new Set(['has_step','defined_by','calls']))).has('function:scripts/bdd-run.mjs#verdict'));
+ assert(!findings.some(f=>f.node==='requirement:REQ-BDD-001'),'REQ-BDD-001 has its scenario');
 });
 
 test('measured one test at a time, on demand: each test has its own executed edges',async t=>{
@@ -410,6 +517,18 @@ test('names hold in their blocks; a default export is the function itself; an ex
  // The first spawn names its file; the second does not, and stays unread though they are in one test.
  assert(ids(graph,'may_reach').includes(`${M('two spawns')} -> function:bin/cli.mjs#<module>`));
  assert(graph.unread.some(u=>u.cause==='spawn'&&u.node===M('two spawns')));
+});
+
+test('a destructuring pattern names bindings: declaring them reaches nothing; reading them does',t=>{
+ const roles=FILES['.agent-skill-chain/file-roles.json'];
+ const graph=staticGraph(repo(t,{'.agent-skill-chain/file-roles.json':roles,
+  'src/m.mjs':'export function f(){return 1;}\nexport function g(){return 2;}\n',
+  'src/use.mjs':"export async function only(){const {f}=await import('./m.mjs');return 0;}\nexport async function read(){const {g}=await import('./m.mjs');return g;}\nexport function bound({f}){return 0;}\n"}));
+ // import() loads the module (the edge to its <module>); the names it binds are not reads of the functions.
+ const reach=[...ids(graph,'may_reach'),...ids(graph,'calls')].filter(e=>!e.endsWith('#<module>'));
+ assert(!reach.some(e=>e.startsWith('function:src/use.mjs#only ->')),reach.join('\n'));
+ assert(!reach.some(e=>e.startsWith('function:src/use.mjs#bound ->')),reach.join('\n'));
+ assert(reach.includes('function:src/use.mjs#read -> function:src/m.mjs#g'),reach.join('\n'));
 });
 
 test('measured from a directory with a space, static methods included',async t=>{
