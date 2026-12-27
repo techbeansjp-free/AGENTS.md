@@ -466,7 +466,8 @@ test('ground truth: the calls in each arm, and the operations of the label set r
   `6 remove: ${not} pass else; ${tmp} pass then`,`6 fs.promises.rm: ${not} pass else; ${tmp} pass then`,`6 cp.spawnSync: ${not} pass else; ${tmp} pass else`,
   `7 unlinkSync: ${not} pass else`,`8 fs.chmodSync: ${not} pass else`,`9 fetch: ${not} pass else`,'16 fs.rmSync: ',
  ]);
- assert.deepEqual(g.noCheck.map(o=>o.line),[16]);
+ assert.deepEqual(g.operations.map(o=>`${o.line} ${o.callee} ${o.check}`),['6 remove matched','6 fs.promises.rm matched','6 cp.spawnSync matched','7 unlinkSync matched','8 fs.chmodSync matched','9 fetch matched','16 fs.rmSync unchecked']);
+ assert.deepEqual(g.unchecked.map(o=>o.line),[16]);
  assert.equal(g.measured,false);
  assert(g.passing.every(p=>p.state==='unmeasured'));
  // With a measurement: an arm a test ran is run; the others that pass to an operation are reported.
@@ -477,10 +478,10 @@ test('ground truth: the calls in each arm, and the operations of the label set r
  // One change: without the early return, the operations after it lose that guard.
  const without=build(repo(t,{'src/x.mjs':text.replace("  if(!force) return log('skip');\n",'')}));
  assert(guardReport(without,{runs:[],findings:[],edges:[]}).operations.every(o=>o.guards.every(x=>!x.branch.includes(H('!force')))));
- assert.deepEqual(guardReport(without,{runs:[],findings:[],edges:[]}).noCheck.map(o=>o.callee),['unlinkSync','fs.chmodSync','fetch','fs.rmSync']);
+ assert.deepEqual(guardReport(without,{runs:[],findings:[],edges:[]}).operations.map(o=>`${o.callee} ${o.check}`),['remove matched','fs.promises.rm matched','cp.spawnSync matched','unlinkSync unchecked','fs.chmodSync unchecked','fetch unchecked','fs.rmSync unchecked']);
  // A constant condition checks nothing: it is not a guard.
  const constant=build(repo(t,{'src/x.mjs':"import fs from 'node:fs';\nexport function k(){ const DRY=false; if(DRY) return; fs.rmSync('x'); }\n"}));
- assert.deepEqual(guardReport(constant,{runs:[],findings:[],edges:[]}).noCheck.map(o=>o.callee),['fs.rmSync']);
+ assert.deepEqual(guardReport(constant,{runs:[],findings:[],edges:[]}).unchecked.map(o=>o.callee),['fs.rmSync']);
 });
 
 test('the guards of an operation in a catch and in a callback: the branches before the try, and before the place the callback is made',t=>{
@@ -494,7 +495,11 @@ test('the guards of an operation in a catch and in a callback: the branches befo
   ['fs.rmSync',[`a@if:${H('!ok')} pass else`]],
   ['fs.unlinkSync',[`b/forEach:arg@if:${H('x')} pass then`,`b@if:${H('!ok')} (closure) pass else`]],
  ]);
- assert.deepEqual(g.noCheck,[]);
+ assert.deepEqual(g.operations.map(o=>[o.callee,o.check,o.dominators.map(d=>d.arm.replace('arm:src/x.mjs#',''))]),[
+  ['fs.rmSync','matched',[`a@if:${H('!ok')}/else`]],
+  ['fs.unlinkSync','matched',[`b/forEach:arg@if:${H('x')}/then`,`b@if:${H('!ok')}/else`]],
+ ]);
+ assert.deepEqual(g.unchecked,[]);
 });
 
 test('review fixes: def ordinals count every definition; a hoisted function is made where its function starts; every binding form of a module of the table; a loop is not a check',t=>{
@@ -506,11 +511,11 @@ test('review fixes: def ordinals count every definition; a hoisted function is m
  assert(more.includes(`reads_def branch:${outer} -> def:f@x`),more.join('\n'));
  const report=text=>guardReport(build(repo(t,{'src/x.mjs':text})),{runs:[],findings:[],edges:[]});
  // A function declaration is hoisted: a check written before it does not guard what it does.
- assert.deepEqual(report("import fs from 'node:fs';\nexport function a(p,ok){ clean(); if(!ok) return; function clean(){ fs.rmSync(p); } }\n").noCheck.map(o=>o.callee),['fs.rmSync']);
+ assert.deepEqual(report("import fs from 'node:fs';\nexport function a(p,ok){ clean(); if(!ok) return; function clean(){ fs.rmSync(p); } }\n").unchecked.map(o=>o.callee),['fs.rmSync']);
  // A function expression made after the check is guarded by it (it may be called later).
- assert.deepEqual(report("import fs from 'node:fs';\nexport function a(p,ok){ if(!ok) return; const clean=()=>fs.rmSync(p); clean(); }\n").noCheck,[]);
+ assert.deepEqual(report("import fs from 'node:fs';\nexport function a(p,ok){ if(!ok) return; const clean=()=>fs.rmSync(p); clean(); }\n").unchecked,[]);
  // A loop over a list is not a check.
- assert.deepEqual(report("import fs from 'node:fs';\nexport function e(list){ for(const f of list) fs.rmSync(f); }\n").noCheck.map(o=>o.callee),['fs.rmSync']);
+ assert.deepEqual(report("import fs from 'node:fs';\nexport function e(list){ for(const f of list) fs.rmSync(f); }\n").unchecked.map(o=>o.callee),['fs.rmSync']);
  // Every form that binds a module of the table is read, or unsure: never silent.
  const result=build(repo(t,{'src/x.mjs':[
   "import fs,{promises as fsp} from 'node:fs';",
@@ -550,7 +555,57 @@ test('review fixes: def ordinals count every definition; a hoisted function is m
   [12,'unsure','process を値として使う（呼ぶ名前を読まない）'],
  ]);
  // A function declared in a block is made where the block starts: the branch around the block guards it.
- assert.deepEqual(report("import fs from 'node:fs';\nexport function a(p,ok){ if(ok){ function clean(){ fs.rmSync(p); } clean(); } }\n").noCheck,[]);
+ assert.deepEqual(report("import fs from 'node:fs';\nexport function a(p,ok){ if(ok){ function clean(){ fs.rmSync(p); } clean(); } }\n").unchecked,[]);
+});
+
+test('a function declaration is made where the scope that holds its name starts: a switch after its discriminant, the module for export, the block it is in',t=>{
+ const report=text=>guardReport(build(repo(t,{'src/x.mjs':`import fs from 'node:fs';\n${text}`})),{runs:[],findings:[],edges:[]});
+ const checks=r=>r.operations.map(o=>`${o.line} ${o.check} guards ${o.guards.length}`);
+ // A case is not entered before its function is made: the cases are one scope, made after the discriminant.
+ assert.deepEqual(checks(report("export function a(m,p){ switch(m){ case 'x': return run(); default: function run(){ fs.rmSync(p); } } }\n")),['2 unchecked guards 0']);
+ assert.deepEqual(checks(report("export function a(m,p){ switch(m){ case 'x': return run(); case 'y': function run(){ fs.rmSync(p); } } }\n")),['2 unchecked guards 0']);
+ // In a block of its own in a case, it is made when that block is entered: the case guards it.
+ assert.deepEqual(checks(report("export function a(m,p){ switch(m){ case 'x': { function run(){ fs.rmSync(p); } return run(); } } }\n")),['2 matched guards 1']);
+ // export does not change where it is made: the module's start, before the check at the top of the module.
+ const plain=report("let ready=false;\nif(!ready) throw Error('not ready');\nfunction f(p){ fs.rmSync(p); }\nexport {f};\n");
+ const exported=report("let ready=false;\nif(!ready) throw Error('not ready');\nexport function f(p){ fs.rmSync(p); }\n");
+ assert.deepEqual([checks(plain),checks(exported)],[['4 unchecked guards 0'],['4 unchecked guards 0']]);
+ // A function expression made after the check at the top of the module is guarded by it.
+ assert.deepEqual(checks(report("let ready=false;\nif(!ready) throw Error('not ready');\nexport const f=p=>fs.rmSync(p);\n")),['4 matched guards 1']);
+ // Nested blocks: made where the innermost block around it is entered, after the check in the outer block.
+ assert.deepEqual(checks(report("export function a(p,ok){ { if(!ok) return; { function g(){ fs.rmSync(p); } g(); } } }\n")),['2 matched guards 1']);
+ assert.deepEqual(checks(report("export function a(p,ok){ { { function g(){ fs.rmSync(p); } g(); } if(!ok) return; } }\n")),['2 unchecked guards 0']);
+});
+
+test('an operation reached without a check: no arm of a check dominates it; a call on every way there makes it unsure, never matched',t=>{
+ const report=text=>guardReport(build(repo(t,{'src/x.mjs':`import fs from 'node:fs';\n${text}\nfunction check(){}\n`})),{runs:[],findings:[],edges:[]});
+ const one=text=>{const o=report(text).operations.at(-1);return [o.check,o.calls];};
+ // Dominated: inside the arm, after an early return or throw, behind && and in a case.
+ assert.deepEqual(one('export function a(p,ok){ if(ok){ fs.rmSync(p); } }'),['matched',[]]);
+ assert.deepEqual(one('export function a(p,ok){ if(!ok) return; fs.rmSync(p); }'),['matched',[]]);
+ assert.deepEqual(one("export function a(p,ok){ if(!ok) throw Error('no'); fs.rmSync(p); }"),['matched',[]]);
+ assert.deepEqual(one('export function a(p,ok){ return ok && fs.rmSync(p); }'),['matched',[]]);
+ assert.deepEqual(one('export function a(p,a1,b1){ if(!a1||!b1) return; fs.rmSync(p); }'),['matched',[]]);
+ assert.deepEqual(one('export function a(p,a1,b1){ if(a1||b1){ fs.rmSync(p); } }'),['matched',[]]);
+ assert.deepEqual(one("export function a(p,m){ switch(m){ case 'x': fs.rmSync(p); } }"),['matched',[]]);
+ // A way around the check: the check is on one way only, or both arms lead to the operation.
+ assert.deepEqual(one('export function a(p,admin){ if (admin) check(); fs.rmSync(p); }'),['unchecked',[]]);
+ assert.deepEqual(one('export function a(p,ok){ if(ok){ p=1; } else { p=2; } fs.rmSync(p); }'),['unchecked',[]]);
+ assert.deepEqual(one('export function a(p,a1,b1){ const ok=a1&&b1; fs.rmSync(p); }'),['unchecked',[]]);
+ assert.deepEqual(one('export function a(p,a1,b1){ if(a1&&b1) p=1; fs.rmSync(p); }'),['unchecked',[]]);
+ // A fallthrough reaches the next case without its test: that case does not dominate.
+ assert.deepEqual(one("export function a(p,m){ switch(m){ case 'x': p=1; case 'y': fs.rmSync(p); } }"),['unchecked',[]]);
+ // A call whose callee is not read may check (it may throw): unsure, with the calls named.
+ assert.deepEqual(one('export function a(p){ check(p); fs.rmSync(p); }'),['unsure',['check']]);
+ assert.deepEqual(one('export function a(p){ fs.rmSync(check(p)); }'),['unsure',['check']]);
+ assert.deepEqual(one('export function a(p,admin){ if(admin) check(); else check(); fs.rmSync(p); }'),['unsure',['check']]);
+ // A call that runs after the operation, or one around it, does not.
+ assert.deepEqual(one('export function a(p){ fs.rmSync(p); check(p); }'),['unchecked',[]]);
+ assert.deepEqual(one('export function a(p,c){ return Promise.all([fs.promises.rm(p), c?.x]); }'),['unchecked',[]]);
+ // A callback: the call it is passed to may check before calling it.
+ assert.deepEqual(one('export function a(list){ list.forEach(f=>fs.rmSync(f)); }'),['unsure',['list.forEach']]);
+ // An operation of the label set is not a check.
+ assert.deepEqual(one('export function a(p){ fs.unlinkSync(p); fs.rmSync(p); }'),['unchecked',[]]);
 });
 
 test('the condition reads are counted on both sides: a read only one side has is a problem',t=>{

@@ -2,7 +2,14 @@
 Feature: bdd_foundation
   The Gherkin suite accepts only scenarios that really ran, and the codemod moves node:test files 1:1.
 
+  @REQ-BDD-001
   Scenario: SCN-UNIT-BDD-FOUNDATION-001 A skipped scenario counts only when it declares a conditional skip
+    Given a scenario result "PASSED" with tags ""
+    Then the result counts as passing
+    Given a scenario result "FAILED" with tags "@conditional-skip"
+    Then the result is rejected as "failed"
+    Given a scenario result "PENDING" with tags ""
+    Then the result is rejected as "pending"
     Given a scenario result "SKIPPED" with tags "@conditional-skip"
     Then the result counts as passing
     Given a scenario result "SKIPPED" with tags ""

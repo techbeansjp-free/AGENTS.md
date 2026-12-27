@@ -70,7 +70,7 @@ export const CHECKS=[...Object.values(OCCURRENCE_CHECKS),OPERATION_CHECK];
 export const OUTSIDE=[
  ['条件の値','一部：条件が読む名前は、同じ関数の定義（引数・import・関数や class の名前・字句の値・呼び出しの結果・その他の値）か、外の関数の定義（capture）か、言語が決める名前（global）か、宣言の無い名前（unknown）かまで結ぶ。定義から先はたどらない。値で枝を決めるのは、字句の値と、同じ関数の const で値が字句のものだけ（let・var・引数・外の関数の const・object は決めない）。値で進まない枝の先にある分岐は決めない。値の出どころのうち DB・要求・環境・file は読まない'],
  ['枝の呼ぶ関数','一部：枝ごとに、その枝のコードにある呼び出しの書き方（呼ぶ式の source）を持つ。呼ぶ先の関数の点への解決は、関数をまたぐ解決の段で足す（関数どうしの呼び出しの線は関数の試験グラフが持つ）'],
- ['確かめずに通れる枝','一部：決めた名前の組（fs と fs/promises の削除と権限の変更、child_process の命令の実行、http・https の request、fetch、process の kill と setuid など）の呼び出しだけを操作とする。同じ関数の中で（callback は、その関数を作る所の前も）、操作へ流れが届く枝と届かない枝を持つ if・三項・短絡・論理代入・switch を「確かめる分岐」とし（ループ・既定値・?. と、値で決まる分岐は数えない）、操作へ通す枝のうち試験が通らなかった枝と、確かめる分岐の無い操作を出す。呼ぶ側の確かめ、repository の関数を通した操作、file の書き込みと名前の変更、SQL、他の module は読まない。操作の module を値として渡す所と名前を計算で選ぶ所は unsure として出す。例外の線を通る流れは数えない'],
+ ['確かめずに通れる枝','一部：決めた名前の組（fs と fs/promises の削除と権限の変更、child_process の命令の実行、http・https の request、fetch、process の kill と setuid など）の呼び出しだけを操作とする。同じ関数の中で（callback は、その関数を作る所の前も）、操作へ流れが届く枝と届かない枝を持つ if・三項・短絡・論理代入・switch を「確かめる分岐」とし（ループ・既定値・?. と、値で決まる分岐は数えない）、操作へ通す枝のうち試験が通らなかった枝と、確かめずに通れる操作を出す。確かめずに通れるとは、確かめる分岐のどの枝も操作を支配しない（関数の入口から操作までのすべての道の上には無い）こと。間に読めない呼び出しがあれば、その先で確かめるかもしれないので unsure とする。確かめる分岐の条件が、本当に許可を確かめているかは判断しない（`if (admin)` も `if (x)` も同じ確かめとして数える）。呼ぶ側の確かめ、repository の関数を通した操作、file の書き込みと名前の変更、SQL、他の module は読まない。操作の module を値として渡す所と名前を計算で選ぶ所は unsure として出す。例外の線を通る流れは数えない'],
  ['関数をまたぐ流れ','呼んだ関数の中の分岐と、呼び先から戻った後の続きは、この線にない（呼び出しの線は関数の試験グラフが持つ）。関数の外へ投げる例外の行き先（呼び側の catch）も持たない'],
  ['暗黙の例外の一部','呼び出し、property の読み、await、yield、throw、反復と分割代入だけを、投げ得る所とする。宣言の前の名前や無い名前を読む ReferenceError と、演算の中の型の変換（valueOf、toString）が投げる例外は線にしない'],
  ['経路の組合せ','枝と、分かれ目から分かれ目への流れだけを持つ。すべての経路の組合せは並べない'],
@@ -367,18 +367,50 @@ export function fileBranches(rec,facts,babel){
  const operations=[];
  // Reaching an operation counts the exception edges too: an operation in a catch is passed to by what comes before the try.
  const nextOf=id=>(segs.get(id)?.next??[]).filter(n=>segs.get(n)?.reachable);
- const reaches=(starts,targets)=>{
-  const goal=new Set(targets),seen=new Set(),queue=starts.filter(x=>segs.get(x)?.reachable);
-  while(queue.length){const x=queue.shift();if(seen.has(x))continue;seen.add(x);if(goal.has(x))return true;for(const n of nextOf(x))queue.push(n);}
+ const prevOf=new Map();
+ for(const [id,{next}] of segs)for(const n of next){if(!prevOf.has(n))prevOf.set(n,[]);prevOf.get(n).push(id);}
+ /** Whether the flow from starts reaches a target, not taking a blocked edge (`from>to`) nor entering a blocked segment. */
+ const reaches=(starts,targets,{edges=null,blocked=null}={})=>{
+  const goal=new Set(targets),seen=new Set(),queue=starts.filter(x=>segs.get(x)?.reachable&&!blocked?.has(x));
+  while(queue.length){
+   const x=queue.shift();if(seen.has(x))continue;seen.add(x);if(goal.has(x))return true;
+   for(const n of nextOf(x))if(!edges?.has(`${x}>${n}`)&&!blocked?.has(n))queue.push(n);
+  }
   return false;
+ };
+ // An arm is taken by the edges from the segments its condition is read in into the segments it starts in.
+ const armEdges=(b,a)=>{const region=new Set(b.region??b.decision),out=new Set();for(const s of a.segments)for(const p of prevOf.get(s)??[])if(region.has(p))out.add(`${p}>${s}`);return out;};
+ // The calls whose callee is not read (not an operation of the label set): any of them may check (stage 3 reads them).
+ const callsByPath=new Map();
+ for(const c of facts.occurrences)if(c.class==='call'&&!c.op&&reachable(c.segments)){if(!callsByPath.has(c.path))callsByPath.set(c.path,[]);callsByPath.get(c.path).push(c);}
+ /**
+  * The calls that run before a point on some way from the start of its code path: those in a segment on a way there,
+  * and those in the point's own segment that come before it. own(c): a call in the point's segment that runs first.
+  * after(c): a call that runs after the point wherever it starts (one around the operation). free: whether some way
+  * gets there without any of them.
+  */
+ const before=(level,own,after)=>{
+  const calls=(callsByPath.get(level.path)??[]).filter(c=>!after(c)),targets=new Set(level.segments);
+  const first=calls.filter(c=>c.segments.some(x=>targets.has(x))&&own(c));
+  const other=calls.filter(c=>!c.segments.some(x=>targets.has(x)));
+  const blocked=new Set(other.flatMap(c=>c.segments));
+  const initial=paths.get(level.path).initial;
+  const free=!first.length&&reaches([initial],level.segments,{blocked});
+  const onWay=other.filter(c=>reaches([initial],c.segments)&&reaches(c.segments,level.segments));
+  return {free,calls:[...first,...onWay]};
  };
  for(const o of facts.operations??[]){
   rows.push({check:OPERATION_CHECK,class:'operation',file,line:o.line,key:`${o.start}:${o.end}`,node:rec.ids[unitOfPath.get(o.path)],status:o.status,detail:o.status==='unsure'?o.detail:`${o.op} ${o.detail}`,name:o.op});
   if(o.status!=='matched'||!reachable(o.segments))continue;
-  const guards=[];
+  const guards=[],dominators=[],ways=[];
   // In the operation's code path, then where that function (or class field) is made in the one around it, and so on
   // out: a callback is guarded by the branches before the place it is made (it may be called later: closure).
-  for(let at={path:o.path,segments:o.segments,closure:false};at;){
+  // own: the calls in the same segment that run before the operation (before it, or in its arguments; not a call
+  // around it, which runs after it), or before the function is made (before it, or a call it is passed to, which may
+  // check before calling it).
+  const around=c=>c.start<=o.start&&c.end>=o.end;
+  for(let at={path:o.path,segments:o.segments,closure:false,own:c=>c.end<=o.start||(c.start>=o.start&&c.end<=o.end),after:around};at;){
+   const initial=paths.get(at.path).initial;
    for(const b of branches){
     // Only a branch that decides on a condition is a check: if, ?:, &&, ||, ??, a logical assignment and switch. A
     // loop (whether a list is empty), a default value and ?. (whether a value is there) are not; nor a try, nor a
@@ -387,11 +419,19 @@ export function fileBranches(rec,facts,babel){
     const live=b.arms.filter(a=>a.reachable);
     const pass=live.filter(a=>a.taken!==false&&reaches(a.segments,at.segments)),stop=live.filter(a=>!pass.includes(a));
     if(pass.length&&stop.length)guards.push({branch:b.id,line:b.line,condition:b.condition,inputs:b.inputs,closure:at.closure,pass:pass.map(a=>a.id),stop:stop.map(a=>a.id)});
+    // An arm dominates the operation when every way from the start of the code path to it takes the arm.
+    for(const a of pass)if(!reaches([initial],at.segments,{edges:armEdges(b,a)}))dominators.push({branch:b.id,arm:a.id,line:b.line,condition:b.condition,closure:at.closure});
    }
+   ways.push(before(at,at.own,at.after));
    const p=paths.get(at.path);
-   at=p?.upper!=null&&reachable(p.at??[])?{path:p.upper,segments:p.at,closure:true}:null;
+   const made=p.atOffset??p.start;
+   at=p?.upper!=null&&reachable(p.at??[])?{path:p.upper,segments:p.at,closure:true,own:c=>c.end<=made||(!p.hoisted&&c.start<=p.start&&c.end>=p.end),after:()=>false}:null;
   }
-  operations.push({file,line:o.line,op:o.op,callee:o.detail,node:rec.ids[unitOfPath.get(o.path)],role,guards});
+  // The check: matched when an arm of a check dominates it; unchecked when a way gets there with no check and no call
+  // whose callee is not read; unsure when every such way calls one (it may check: whether it does is not read here).
+  const check=dominators.length?'matched':ways.every(w=>w.free)?'unchecked':'unsure';
+  const calls=check==='unsure'?[...new Set(ways.flatMap(w=>w.calls.map(c=>c.callee??'?')))].sort():[];
+  operations.push({file,line:o.line,op:o.op,callee:o.detail,node:rec.ids[unitOfPath.get(o.path)],role,guards,check,dominators,calls});
  }
  return {nodes,edges,unread,rows,branches,operations};
 }
@@ -670,7 +710,10 @@ export function armReport(result,measured){
 /**
  * The operations of the label set in source and entry files, and the branches before them in the same function (a
  * guard: a branch with an arm whose flow reaches the operation and one whose flow does not). Reported:
- * - an operation with no such branch in its function (whether the caller checks is not read: cross-function);
+ * - an operation that the flow reaches without a check (unchecked): no arm of a check dominates it (lies on every way
+ *   from the start of its function to it, and for a callback to where it is made), and some way there calls nothing
+ *   whose callee is not read. When every such way calls one, it is unsure (that call may check), never matched.
+ *   Whether the caller checks is not read (cross-function), nor whether a condition really checks a permission;
  * - each arm of a guard that lets the flow pass to the operation, with whether a test ran it (run, not-run, unseen by
  *   V8, or unmeasured when there is no measurement). An arm a test did not run is one that can pass unchecked.
  */
@@ -683,9 +726,9 @@ export function guardReport(result,measured){
   for(const a of b.arms)state.set(a.id,!measuredAny?'unmeasured':ran.has(a.id)?'run':visible(a)?'not-run':'unseen');
  }
  const operations=result.operations.filter(o=>['source','entry'].includes(o.role));
- const noCheck=operations.filter(o=>!o.guards.length);
+ const unchecked=operations.filter(o=>o.check==='unchecked'),unsure=operations.filter(o=>o.check==='unsure');
  const passing=operations.flatMap(o=>o.guards.flatMap(g=>g.pass.map(arm=>({...o,guard:g,arm,state:state.get(arm)}))));
- return {operations,noCheck,passing,untested:passing.filter(p=>p.state!=='run'),measured:measuredAny};
+ return {operations,unchecked,unsure,passing,untested:passing.filter(p=>p.state!=='run'),measured:measuredAny};
 }
 
 /** Writes the graph into the code graph's SQLite and JSON (a new directory outside the repository). */
@@ -709,7 +752,7 @@ export function write(root,result,measured,outputDir){
    CREATE TABLE br_findings ("check" TEXT, node TEXT, file TEXT, line INTEGER, status TEXT, detail TEXT);
    CREATE TABLE br_arm_runs (test TEXT, arm TEXT, count INTEGER, how TEXT);
    CREATE TABLE br_outside (topic TEXT PRIMARY KEY, reason TEXT) WITHOUT ROWID;
-   CREATE TABLE br_operations (file TEXT, line INTEGER, op TEXT, callee TEXT, node TEXT, guards INTEGER);
+   CREATE TABLE br_operations (file TEXT, line INTEGER, op TEXT, callee TEXT, node TEXT, guards INTEGER, "check" TEXT, dominator TEXT, calls TEXT);
    CREATE TABLE br_guards (file TEXT, line INTEGER, op TEXT, callee TEXT, branch TEXT, arm TEXT, state TEXT);`);
   const tx=(sql,rows,f)=>{const st=db.prepare(sql);db.exec('BEGIN');for(const r of rows)st.run(...f(r));db.exec('COMMIT');};
   tx('INSERT INTO br_occurrences VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',result.rows,r=>[r.check,r.file,r.line,r.key,r.node,r.name,r.status,r.detail,r.reason??null]);
@@ -718,7 +761,7 @@ export function write(root,result,measured,outputDir){
   tx('INSERT INTO br_arm_runs VALUES (?, ?, ?, ?)',measured.runs,r=>[r.test,r.arm,r.count,r.how]);
   tx('INSERT INTO br_outside VALUES (?, ?)',OUTSIDE,o=>o);
   const guards=guardReport(result,measured);
-  tx('INSERT INTO br_operations VALUES (?, ?, ?, ?, ?, ?)',result.operations,o=>[o.file,o.line,o.op,o.callee,o.node,o.guards.length]);
+  tx('INSERT INTO br_operations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',result.operations,o=>[o.file,o.line,o.op,o.callee,o.node,o.guards.length,o.check,o.dominators[0]?.arm??null,o.calls.join(' ')]);
   tx('INSERT INTO br_guards VALUES (?, ?, ?, ?, ?, ?, ?)',guards.passing,p=>[p.file,p.line,p.op,p.callee,p.guard.branch,p.arm,p.state]);
  }finally{db.close();}
  fs.writeFileSync(path.join(dir,'branch-cfg.json'),graphText(merged,inspected));
@@ -748,8 +791,9 @@ export function report(result,measured,{seconds=null,written=null,memory=null}={
   const g=guardReport(result,measured);
   const by=Object.entries(Object.groupBy(g.operations,o=>o.op)).map(([k,v])=>`${k} ${v.length}`).join('、')||'なし';
   const unsure=result.rows.filter(r=>r.check===OPERATION_CHECK&&r.status==='unsure');
-  lines.push('',`## 権限・削除・外部の変更の前の分岐（関数の中。ソースと入口の file。決めた名前の組だけ）: 操作 ${g.operations.length}（${by}）、読めない使い方 ${unsure.length}`);
-  lines.push(`### 関数の中に確かめる分岐の無い操作（${g.noCheck.length} 件。呼ぶ側の確かめは読まない。上から 100 件）`,...g.noCheck.slice(0,100).map(o=>`- ${o.file}:${o.line} ${o.op} ${o.callee}`));
+  lines.push('',`## 権限・削除・外部の変更の前の分岐（関数の中。ソースと入口の file。決めた名前の組だけ）: 操作 ${g.operations.length}（${by}）、確かめる枝に支配される ${g.operations.length-g.unchecked.length-g.unsure.length}、確かめずに通れる ${g.unchecked.length}、unsure ${g.unsure.length}、読めない使い方 ${unsure.length}`);
+  lines.push(`### 確かめずに通れる操作（${g.unchecked.length} 件。関数の入口からの道のどれかが、確かめる分岐のどの枝も通らず、読めない呼び出しも通らない。呼ぶ側の確かめは読まない。上から 100 件）`,...g.unchecked.slice(0,100).map(o=>`- ${o.file}:${o.line} ${o.op} ${o.callee}`));
+  lines.push(`### 確かめたかを決められない操作（unsure ${g.unsure.length} 件。確かめる分岐の枝に支配されず、道の上に読めない呼び出しがある。その先で確かめるかは読まない。上から 100 件）`,...g.unsure.slice(0,100).map(o=>`- ${o.file}:${o.line} ${o.op} ${o.callee}（間の呼び出し: ${o.calls.slice(0,5).join('、')}${o.calls.length>5?' …':''}）`));
   lines.push(g.measured?`### 操作へ通す枝で、どの試験も通らなかった枝（${g.untested.length} 件。上から 100 件）`:`### 操作へ通す枝（${g.passing.length} 件。試験が通ったかは未測定。上から 100 件）`,
    ...(g.measured?g.untested:g.passing).slice(0,100).map(p=>`- ${p.file}:${p.line} ${p.op} ${p.callee} ← ${p.arm}（条件: ${p.guard.condition}${p.guard.inputs?`、読む物: ${p.guard.inputs}`:''}${p.guard.closure?'、関数を作る所の前':''}）${g.measured?` [${p.state}]`:''}`));
   lines.push(`### 読めない使い方（${unsure.length} 件。上から 50 件）`,...unsure.slice(0,50).map(r=>`- ${r.file}:${r.line} ${r.detail}`));

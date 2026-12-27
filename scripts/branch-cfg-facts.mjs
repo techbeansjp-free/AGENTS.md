@@ -53,10 +53,36 @@ export function eslintFacts(file,text){
   const started=segment=>{top().current.add(segment);if(!segments.has(segment.id))segments.set(segment.id,{segment,path:top().id});};
   const ended=segment=>{top().current.delete(segment);};
   const now=()=>[...top().current].map(s=>s.id).sort();
+  // A function declaration is made when the scope that holds its name (from the scope manager) starts: a block or a
+  // static block when it is entered, a switch after its discriminant (its cases are one scope), a function or the module
+  // where its body starts. One rule for every shape (a case, export, a nested block); a scope it has no rule for fails.
+  const hoisted=node=>{
+   const variable=source.getDeclaredVariables(node).find(v=>v.defs.some(d=>d.node===node&&d.type==='FunctionName'));
+   let block=variable?.scope.block;
+   if(!variable&&node.parent?.type==='ExportDefaultDeclaration'&&!node.id)block=node.parent.parent;
+   if(!block)throw Error(`関数の宣言（${node.range[0]}）の名前を持つ scope が無い`);
+   const outer=top();
+   if(block===outer.node){
+    const body=isFunctionNode(block)?block.body:block;
+    return {at:[outer.codePath.initialSegment.id],offset:body.range[0]};
+   }
+   if(block.type==='SwitchStatement'){
+    const at=exit.get(block.discriminant);
+    if(!at)throw Error(`switch（${block.range[0]}）の discriminant の所が無い`);
+    return {at,offset:block.discriminant.range[1]};
+   }
+   const at=enter.get(block);
+   if(!at||pathOf.get(block)!==outer.id)throw Error(`関数の宣言（${node.range[0]}）を作る scope（${block.type}）の始まりが、外の code path に無い`);
+   return {at,offset:block.range[0]};
+  };
   return {
-   // Where the code path is made in the one around it (a function created, a class field defined): its segments there.
-   // A function declaration is made when the block around it starts (hoisted), not where it is written.
-   onCodePathStart(codePath,node){const p={id:codePath.id,origin:codePath.origin,node,codePath,current:new Set(),upper:stack.length?top().id:null,at:!stack.length?[]:node.type==='FunctionDeclaration'?(enter.get(node.parent)??[top().codePath.initialSegment.id]):now()};paths.push(p);stack.push(p);},
+   // Where the code path is made in the one around it (a function created, a class field defined): its segments there,
+   // and the offset it is made at. A function declaration is made where the scope that holds its name starts (hoisted).
+   onCodePathStart(codePath,node){
+    const made=!stack.length?{at:[],offset:0}:node.type==='FunctionDeclaration'?hoisted(node):{at:now(),offset:node.range[0]};
+    const p={id:codePath.id,origin:codePath.origin,node,codePath,current:new Set(),upper:stack.length?top().id:null,at:made.at,atOffset:made.offset,hoisted:node.type==='FunctionDeclaration'};
+    paths.push(p);stack.push(p);
+   },
    onCodePathEnd(){stack.pop();},
    onCodePathSegmentStart:started,onUnreachableCodePathSegmentStart:started,
    onCodePathSegmentEnd:ended,onUnreachableCodePathSegmentEnd:ended,
@@ -99,6 +125,7 @@ function collect({source,paths,segments,enter,exit,pathOf,order}){
  const branches=[],occurrences=[],throwables=[],tries=[],continuations=[],patterns=[],sites=[],callNodes=[],callOccurrences=[];
  // A catch is entered only by a throw: the edges ESLint draws into it are exception edges, never an arm's way.
  const catchEntries=new Set(order.filter(n=>n.type==='CatchClause').flatMap(n=>enter.get(n)));
+ const indexOf=new Map(order.map((n,i)=>[n,i]));
  for(const node of order){
   const row=syntaxOf(node);
   // A for-of throws where it asks its iterator for the next value: at its decision, as part of the branch (own).
@@ -203,10 +230,19 @@ function collect({source,paths,segments,enter,exit,pathOf,order}){
    a.at=a.start??endOf(cond);
    a.window=[from,a.start??node.range[1]];
   }
+  const ranges=row.branch==='switch'?[node.discriminant,...node.cases.filter(c=>c.test).map(c=>c.test)]:cond?[cond]:[];
+  // The segments the condition is read in (where it is decided, and on the way there): an arm is taken by an edge
+  // from one of them into the arm's start, never by one from another arm (a fallthrough, the end of the other arm).
+  const region=new Set(decision);
+  for(const c of ranges)for(let k=indexOf.get(c);k<order.length&&order[k].range[0]<c.range[1];k++){
+   if(order[k].range[1]>c.range[1])continue;
+   for(const id of enter.get(order[k])??[])region.add(id);
+   for(const id of exit.get(order[k])??[])region.add(id);
+  }
   sites.push({kind:row.branch,node,cond,path:pathOf.get(node),ranges:row.branch==='switch'?[node.discriminant.range,...node.cases.filter(c=>c.test).map(c=>c.test.range)]:cond?[cond.range]:[]});
   branches.push({kind:row.branch,start:node.range[0],end:node.range[1],line:lineOf(node),endLine:node.loc.end.line,path:pathOf.get(node),
    condition:condition.length>CONDITION_LIMIT?`${condition.slice(0,CONDITION_LIMIT)}…`:condition,hash:conditionHash(condition),
-   conditionStart:cond?.range[0]??null,conditionEnd:cond?.range[1]??null,decision,
+   conditionStart:cond?.range[0]??null,conditionEnd:cond?.range[1]??null,decision,region:[...region].sort(),
    arms:arms.map(({label,start,end,line,endLine,segments:s,implicit:i,shared,condition:c,caseTest,at,window})=>({label,start,end,line,endLine,segments:[...new Set(s??[])].sort(),implicit:i,shared:!!shared,at:at??null,window:window??null,...(c===undefined?{}:{condition:c}),...(caseTest?{testEnd:caseTest.range[1]}:{})}))});
  }
  // Every read of a name the scope manager resolves or not, outside types.
@@ -236,7 +272,7 @@ function collect({source,paths,segments,enter,exit,pathOf,order}){
  values.calls.forEach((c,i)=>{callOccurrences[i].callee=c.callee;if(c.op)callOccurrences[i].op=c.op;});
  return {
   defs:values.defs,operations:values.operations,
-  paths:paths.map(p=>({id:p.id,origin:p.origin,start:ownerRange(p.node)[0],end:ownerRange(p.node)[1],function:isFunctionNode(p.node),initial:p.codePath.initialSegment.id,upper:p.upper,at:p.at,
+  paths:paths.map(p=>({id:p.id,origin:p.origin,start:ownerRange(p.node)[0],end:ownerRange(p.node)[1],function:isFunctionNode(p.node),initial:p.codePath.initialSegment.id,upper:p.upper,at:p.at,atOffset:p.atOffset,hoisted:p.hoisted,
    segments:[...segments.values()].filter(s=>s.path===p.id).map(({segment:s})=>[s.id,s.reachable,s.nextSegments.map(n=>n.id).sort()]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0)})),
   branches,patterns,continuations:[...new Set(continuations)].sort((a,b)=>a-b),occurrences:occurrences.sort((a,b)=>a.start-b.start||a.end-b.end||(a.class<b.class?-1:1)),throwables,tries,
  };
