@@ -2180,9 +2180,10 @@ export async function runReviewRun(args,deps={}){
   if(recheck&&ranDeclared(verification,r.head,localConfig(worktree,r.head)))options.recheckTestDone=r.head;
   // (CodeRabbit 3rd on 970122229) What host-session's gate found is this run's verification: a declared test it could not
   // start (Windows) or that ran past its bound is not a passed one, in the completion and when the same HEAD is shown again.
-  // #2606: the gate's test time and slot wait are kept in the same record (timing), as this run's own test's are.
+  // #2606: the gate's test time and slot wait are kept in the same record beside this run's own (recheckTiming and
+  // timing): the gate's does not replace the run's.
   options.onRecheckTest=gate=>{
-   const kept=gate.timing?{timing:gate.timing}:timing;
+   const kept={...timing,...(gate.timing?{recheckTiming:gate.timing}:{})};
    if(gate.unconfirmed&&verified==='run'){verified=HOST_UNCONFIRMED;fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,why:gate.unconfirmed,...adoptedTest,...kept})+'\n',{mode:0o600});}
    else if(gate.timing)fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest,...kept})+'\n',{mode:0o600});
   };

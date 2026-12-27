@@ -15,9 +15,7 @@ const allow=()=>null;
 const GIT=['-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null'];
 const git=(repo,...args)=>{const p=spawnSync('git',[...GIT,...args],{cwd:repo,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
 // Only the variables a child needs: no Host session (CLAUDE_*), no Git directory of the caller.
-// ASC_TEST_SLOTS 0: the CLI runs here take no machine-wide test slot (this environment drops the marker of the slot the
-// test run is in, and they would wait on it).
-const childEnv=()=>{const env={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,ASC_TEST_SLOTS:'0'};if(process.platform==='win32')env.SystemRoot=process.env.SystemRoot;return Object.fromEntries(Object.entries(env).filter(([,v])=>v!==undefined));};
+const childEnv=()=>{const env={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR};if(process.platform==='win32')env.SystemRoot=process.env.SystemRoot;return Object.fromEntries(Object.entries(env).filter(([,v])=>v!==undefined));};
 const asc=(cwd,...args)=>spawnSync(process.execPath,[cli,...args],{cwd,encoding:'utf8',env:childEnv(),timeout:120000});
 
 // The sample's "source" is graph.json; its extractor prints it. A small application: one guarded operation.
