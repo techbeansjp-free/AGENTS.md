@@ -234,17 +234,22 @@ function questionOf(byId,named,sources){
  * decision now; it settles the finding only when that is a valid 対象外 or 保留 (settledFindings).
  */
 // The Issue a finding decision names, read once per number: an Issue (not a PR) of `repo` under that number, or why not.
-function targetIssueProblem(gh,repo,number,cache){
+// (r0-Q1, decided B) 対象外 is a promise to fix the finding in #N, so #N must be open: a closed Issue cannot take that
+// promise (the finding would settle unfixed). 保留 keeps the decision open and is no promise, so it takes any Issue.
+function targetIssueProblem(gh,repo,number,cache,decision){
  if(!cache.has(number)){
-  let why=null;
+  let why=null,state=null;
   try{
    const data=gh(['api',`repos/${repo}/issues/${number}`]);
    if(!data||typeof data!=='object'||Array.isArray(data)||data.number!==number)why=`#${number} is not an Issue of ${repo}`;
    else if(data.pull_request!==undefined&&data.pull_request!==null)why=`#${number} is a pull request, not an Issue`;
+   else state=data.state;
   }catch(error){why=`#${number} cannot be read as an Issue of ${repo} (${String(error?.message??error).slice(0,200)})`;}
-  cache.set(number,why);
+  cache.set(number,{why,state});
  }
- return cache.get(number);
+ const {why,state}=cache.get(number);
+ if(why||decision!=='対象外'||state==='open')return why;
+ return `#${number} is ${typeof state==='string'?state.slice(0,20):'not open'}: 対象外 needs an open Issue that takes the fix. Reopen #${number}, name a new open Issue in a new record, or fix the finding in this PR (a new record \"対象内\") and settle it with the evidence of the fix (a review that confirms it)`;
 }
 export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
  const decisions=new Map(),conflicts=new Set(),ignored=[],bound=new Map(),direct=new Map(),issues=new Map();
@@ -298,7 +303,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
     :issue===null?`${named} ${match[2]} names no Issue that takes it ("#<Issue>")`
     :!quotesOwner(c.body)?'the comment quotes no words of the decision owner (a ">" line)'
     :!(who.created>reviewTimestamp(findings.get(named).raisedAt))?'the comment could not be dated after the review that raised this finding'
-    :targetIssueProblem(gh,repo,issue,issues);
+    :targetIssueProblem(gh,repo,issue,issues,match[2]);
    if(why)ignored.push({where,kind:'finding',why:`${why}; it settles nothing and, as the newest record of ${named}, takes an earlier one away`});
    const settling=!why&&match[2]!=='対象内';
    if(!direct.has(named))direct.set(named,[]);

@@ -22,6 +22,8 @@ const github=comments=>{
   if(route.startsWith('repos/o/r/pulls?'))return [{number:7,head:{ref:'feature',repo:{full_name:'o/r'}}}];
   if(route==='repos/o/r/issues/7')return {number:7,comments:comments().length,pull_request:{url:'x'}};
   if(route==='repos/o/r/issues/9')return {number:9,state:'open'};
+  if(route==='repos/o/r/issues/11')return {number:11,state:'closed'};
+  if(route==='repos/o/r/issues/12')return {number:12};
   if(route.startsWith('repos/o/r/issues/7/comments?'))return comments();
   throw Error(`gh api ${route} failed: HTTP 404`);
  };
@@ -47,6 +49,14 @@ test('#2646: a Medium no question names, decided 対象外 or 保留 with an Iss
   ['twice in one comment',[comment(1,`> はい\n\nasc-finding-decision ${id} 対象外 #9\nasc-finding-decision ${id} 保留 #9`)]],
   ['conflict',[decide(id,'対象外 #9'),{...decide(id,'保留 #9'),id:2}]]];
  for(const [why,list] of cases)assert.deepEqual(read(list),[[],[]],why);
+ // (r0-Q1, decided B) 対象外 promises the fix in #N, so #N must be open: a closed Issue or one with no state is refused,
+ // with the three ways on; an open one is taken. 保留 promises no fix and takes a closed Issue as before.
+ for(const rest of ['対象外 #11','対象外 #12'])assert.deepEqual(read([decide(id,rest)]),[[],[]],rest);
+ assert.deepEqual(read([decide(id,'保留 #11')]),[[id],[id]],'保留 with a closed Issue');
+ {const {gh}=github(()=>[decide(id,'対象外 #11')]);const why=questionDecisions(gh,'o/r',7,{},new Map(),new Map(findings.map(x=>[x.id,x]))).ignored.map(e=>e.why).join('\n');
+  assert.match(why,/#11 is closed: 対象外 needs an open Issue that takes the fix\. Reopen #11, name a new open Issue in a new record, or fix the finding in this PR/);}
+ // A closed Issue read once for 保留 is still refused for 対象外 in the same read (the cache keeps the state, not the verdict).
+ assert.deepEqual(read([decide(id,'保留 #11'),{...decide(two,'対象外 #11'),id:2}],both),[[id],[id]]);
  // A newer 対象内 revokes; a newer 対象外 after it settles again.
  const later=t=>({created_at:t,updated_at:t});
  assert.deepEqual(read([decide(id,'対象外 #9'),{...decide(id,'対象内'),id:2,...later('2099-01-02T00:00:00Z')}]),[[],[]]);
