@@ -105,8 +105,10 @@ test('runOnce with endWithCaller: code, signal (one Node ignores or handles too)
   const atStart=fire=>{const timer=setInterval(()=>{if(fs.existsSync(started)){clearInterval(timer);fire();}},10);return ()=>clearInterval(timer);};
   const cut=await runOnce(dir,[process.execPath,'-e',`${publishSource(JSON.stringify(started),"''")};setInterval(()=>{},1000)`],{...o,bound:atStart});
   assert.equal(cut.timedOut,true,JSON.stringify(cut));
+  // The wait is bounded below the test's timeout: a worker that never publishes fails here, naming the wait (an unreaped
+  // worker still answers kill(pid, 0), so a peer check would not see it end).
   const left=path.join(dir,`left-${endWithCaller}.pid`);
-  const leaves=await runOnce(dir,[process.execPath,'-e',`const c=require('child_process').spawn(process.execPath,['-e',${JSON.stringify(`${publishSource('process.argv[1]','String(process.pid)')};setInterval(()=>{},1000)`)},${JSON.stringify(left)}],{stdio:'ignore'});c.unref();${waitSource({file:JSON.stringify(left),what:'the left worker pid',peer:'c.pid'})};`],o);
+  const leaves=await runOnce(dir,[process.execPath,'-e',`const c=require('child_process').spawn(process.execPath,['-e',${JSON.stringify(`${publishSource('process.argv[1]','String(process.pid)')};setInterval(()=>{},1000)`)},${JSON.stringify(left)}],{stdio:'ignore'});c.unref();${waitSource({file:JSON.stringify(left),what:'the left worker pid',bound:15000})};`],o);
   assert.equal(leaves.code,0,JSON.stringify(leaves));
   const p=Number(fs.readFileSync(left,'utf8'));t.after(()=>{try{process.kill(p,'SIGKILL');}catch{/* gone */}});
   assert.equal(await gone(p),true,'a worker left in the group after a normal exit is killed');
