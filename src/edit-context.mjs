@@ -714,6 +714,8 @@ function pipefailOf(words,on){
 // Inside a compound command opened after the check (`&& if …; then git commit …; fi`), a `;` or newline runs only when
 // the && before the compound did: allowed there. `cmds`: the simple commands from the check to the commit.
 const PIPE_READERS=new Set(['tail','head','grep','cat']);
+// Whether `file` is outside the directory `dir` (a name inside it that starts with `..`, such as `..log`, is inside).
+const outside=(dir,file)=>{const rel=path.relative(dir,file);return rel==='..'||rel.startsWith(`..${path.sep}`)||path.isAbsolute(rel);};
 const OPENS=new Set(['if','while','until','for','case','{']),CLOSES=new Set(['fi','done','esac','}']);
 // A pipe matters only on the check's own pipeline (before the first &&): one after it cannot hide the check's failure.
 function chainOperatorProblem(cmds,pipefail){
@@ -744,18 +746,15 @@ function gitCall(words){
  return {dirs,redirected,sub:words[i]?.v,rest:words.slice(i+1)};
 }
 const sameDir=(cwd,a,b)=>path.resolve(cwd,a)===path.resolve(cwd,b);
-// #2603 (review M6): the word after `review-run` of a call of the ASC CLI's `review-run … --pre-commit` (the CLI found
-// by ascArgs, directly or after a wrapper such as a `*.sh` slot script), or null; words that only name it (`echo
-// review-run … --pre-commit`) are not the check.
-const CHECK_WRAPPERS=new Set(['env','nice','nohup','time','timeout','caffeinate','command','exec']);
+// #2603 (review M6): the word after `review-run` of a call of the ASC CLI's `review-run … --pre-commit` (found by
+// ascArgs at the command's own position, commandWords: after env, nice, time… with their options), or null. Words that
+// only name it (`echo review-run … --pre-commit`, `env echo …`, `x.sh echo …`) are not the check, nor is a script the
+// hook cannot read that runs it (its exit code need not be the check's).
 function preCommitCheck(own){
- const v=own.map(w=>w.v);
- for(let i=0;i<v.length;i++){
-  if(i>0&&!(CHECK_WRAPPERS.has(path.basename(v[0]))||/\.sh$/.test(v[0])))return null;
-  const a=ascArgs(commandWords(own.slice(i)).map(w=>w.v));
-  if(a){const words=commandWords(own.slice(i)),args=a.map(j=>words[j]);return args[0]?.v==='review-run'&&args.some(w=>w.v==='--pre-commit')?args[1]??{v:'',expand:true}:null;}
- }
- return null;
+ const words=commandWords(own),a=ascArgs(words.map(w=>w.v));
+ if(!a)return null;
+ const args=a.map(j=>words[j]);
+ return args[0]?.v==='review-run'&&args.some(w=>w.v==='--pre-commit')?args[1]??{v:'',expand:true}:null;
 }
 // The refusal of a chain, with the chain to write.
 // how null (#2603): the chain's operators, not its worktree; false: a command between the check and the commit.
@@ -798,7 +797,7 @@ export function commitChainDecision(input,options={}){
   // review N2 (new first review): a write to a file (not a device) anywhere from the check to the commit, the chain's
   // git included, and a pipeline command after the check other than one that only reads (tail, head, grep, cat) or a
   // tee to files outside the worktree.
-  const pipeOk=piped&&(PIPE_READERS.has(path.basename(own[0]?.v??''))&&!own.slice(1).some(w=>w.expand)||path.basename(own[0]?.v??'')==='tee'&&own.slice(1).every(w=>!w.expand&&(w.v.startsWith('-')||DEVICE.test(w.v)||(path.isAbsolute(w.v)||!moved)&&Boolean(wt.v)&&!wt.expand&&path.relative(path.resolve(cwd,wt.v),path.resolve(cwd,w.v)).startsWith('..'))));
+  const pipeOk=piped&&(PIPE_READERS.has(path.basename(own[0]?.v??''))&&!own.slice(1).some(w=>w.expand)||path.basename(own[0]?.v??'')==='tee'&&own.slice(1).every(w=>!w.expand&&(w.v.startsWith('-')||DEVICE.test(w.v)||(path.isAbsolute(w.v)||!moved)&&Boolean(wt.v)&&!wt.expand&&outside(path.resolve(cwd,wt.v),path.resolve(cwd,w.v)))));
   if(!committed&&between===null&&(writes||own.length&&(piped?!pipeOk:!chainGit&&!feeds&&!['set','true',':',...MOVES].includes(own[0].v)&&!ascArgs(commandWords(own).map(w=>w.v)))))between=own.map(w=>w.v).join(' ')||'（出力の向け先）';
   if(!own.length)continue;
   // review M1 (initial 6): the ASC CLI's own arguments (--uncertain '… git …', --test-command 'git diff …') run no git here.
@@ -893,8 +892,8 @@ function commitForm(rest){
 }
 const ASSIGNMENT=/^[A-Za-z_][A-Za-z0-9_]*=/;
 // A git commit this hook cannot place: a command name that expands ($G commit), a path to git (/usr/bin/git commit), a
-// wrapper before git (command, env, nice, sudo, xargs…), or a shell's -c code that commits. Words that are only data
-// (echo 'git commit', a PR body) are not.
+// wrapper before git (command, env, nice, sudo, xargs…), and any eval or shell -c code (in a call whose text names
+// commit: its code is not read for what it runs). Words that are only data (echo 'git commit', a PR body) are not.
 const WRAPPERS=new Set(['command','builtin','exec','env','nice','nohup','time','sudo','doas','xargs','noglob','timeout','caffeinate','chronic','stdbuf','ionice','taskset','mise','npx']);
 const SHELLS=new Set(['sh','bash','zsh','dash','ksh']);
 const isGit=w=>!w.expand&&(w.v==='git'||/\/git$/.test(w.v));
@@ -906,7 +905,6 @@ function hiddenCommit(own){
  if(SHELLS.has(name)&&own.some(w=>/^-[a-z]*c/.test(w.v)))return true;
  if(isGit(own[0]))return own.some(w=>w.v==='commit');
  if(WRAPPERS.has(name))return own.some(isGit)&&own.some(w=>w.v==='commit');
-
  return false;
 }
 // The top-level `git commit` calls of `command`: {dir (null: the place cannot be read), form, fallback (the directory
@@ -916,7 +914,6 @@ function commitTargets(command,cwd){
  for(const {words,writes} of simpleCommandsWithOps(command)){
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
   let own=words.slice(k);
-  const v=own.map(w=>w.v);
   if(preCommitCheck(own)){chain=true;continue;}
   // review M1 (re-check 2): before a commit only a `cd` and exactly `git add -A` keep what the hook read; any other
   // command, and any output redirection, may change the tree after the hook read it.

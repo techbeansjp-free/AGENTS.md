@@ -261,5 +261,9 @@ test('#2603 (new first review N2, M6): writes from the check to the commit, code
  const WT='/r/repo/.worktrees/20261227_000000-1-x',rw=`node /pkg/bin/asc-v05.mjs review-run ${WT}`,tail=`git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rw}`;
  const decide=command=>commitChainDecision(call(command,'/r/repo'),{commitRules:RULES});
  for(const c of [`${rw} --pre-commit && git -C ${WT} add -A >${WT}/add.log && git -C ${WT} commit -F /tmp/m`,`set -o pipefail; ${rw} --pre-commit | tee ${WT}/pre.log && ${tail}`,`set -o pipefail; ${rw} --pre-commit | sed s/a/b/ && ${tail}`,`${rw} --pre-commit && eval "$C" # commit`])assert.equal(decide(c)?.decision,'deny',c);
- for(const c of [`set -o pipefail; ${rw} --pre-commit 2>&1 | tee /tmp/2603.log | tail -3 && ${tail}`,`${rw} --pre-commit && git -C ${WT} add -A >/dev/null && git -C ${WT} commit -F /tmp/m`,`/private/tmp/slot.sh ${rw} --pre-commit && ${tail}`])assert.equal(decide(c),null,c);
+ for(const c of [`set -o pipefail; ${rw} --pre-commit 2>&1 | tee /tmp/2603.log | tail -3 && ${tail}`,`${rw} --pre-commit && git -C ${WT} add -A >/dev/null && git -C ${WT} commit -F /tmp/m`])assert.equal(decide(c),null,c);
+ assert.equal(decide(`set -o pipefail; ${rw} --pre-commit | tee ${WT}/..pre.log && ${tail}`)?.decision,'deny','a name inside the worktree that starts with ..');
+ // Only named, or run by a script the hook cannot read: not the check, so the record decides (failed here).
+ for(const c of [`env echo ${rr} --pre-commit && git -C ${f.repo} commit -am x`,`nice echo ${rr} --pre-commit && git -C ${f.repo} commit -am x`,`/tmp/x.sh echo ${rr} --pre-commit && git -C ${f.repo} commit -am x`,`/tmp/slot.sh ${rr} --pre-commit && git -C ${f.repo} add -A && git -C ${f.repo} commit -m x`])assert.equal(toolDecision(call(c,f.root))?.decision,'deny',c);
+ assert.equal(commitChainDecision(call(`env ${rw} --pre-commit && ${tail}`,'/r/repo'),{commitRules:RULES}),null,'env before the CLI is the check');
 });
