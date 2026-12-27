@@ -3,7 +3,7 @@
 // on beside the next run's test. With endWithCaller the group ends with the caller, whatever stopped it.
 // Real processes: the boundary under test is the death of the caller and the process group itself.
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
-import {spawn,spawnSync} from 'node:child_process';import {pathToFileURL} from 'node:url';
+import {spawn,spawnSync} from 'node:child_process';import {pathToFileURL} from 'node:url';import {setTimeout,setInterval,clearInterval} from 'node:timers';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {publishSource,waitForFile} from './helpers/peer-file.mjs';
 import {runOnce,SUPERVISOR} from '../src/probe.mjs';
@@ -29,7 +29,11 @@ const RUNNER=`process.on('SIGTERM',()=>{});const {spawn}=require('node:child_pro
 
 function repo(t){
  const root=tempDir('asc-gate-killed-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const dir=tempDir('asc-gate-killed-pids-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ // The processes that published a pid are killed before their directory goes: a failed test leaves none of them.
+ const dir=tempDir('asc-gate-killed-pids-');t.after(()=>{
+  for(const n of ['runner.pid','worker.pid'])try{process.kill(Number(fs.readFileSync(path.join(dir,n),'utf8')),'SIGKILL');}catch{/* none, or gone */}
+  fs.rmSync(dir,{recursive:true,force:true});
+ });
  fs.writeFileSync(path.join(dir,'runner.cjs'),RUNNER);
  const g=(...a)=>{const r=spawnSync('git',['-C',root,...a],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  g('init','-q','-b','main');g('config','user.email','t@example.com');g('config','user.name','t');g('config','commit.gpgsign','false');
@@ -39,7 +43,6 @@ function repo(t){
  return {root,dir,head:g('rev-parse','HEAD')};
 }
 const pidOf=(dir,name)=>Number(fs.readFileSync(path.join(dir,name),'utf8'));
-function cleanup(t,pids){t.after(()=>{for(const pid of pids())try{process.kill(pid,'SIGKILL');}catch{/* gone */}});}
 
 test('host-session re-check gate: the caller killed by SIGKILL during the test leaves no process of the test',{...posix,timeout:60000},async t=>{
  const {root,dir,head}=repo(t);
@@ -47,8 +50,7 @@ test('host-session re-check gate: the caller killed by SIGKILL during the test l
  // The caller: the gate alone, in a process that is killed outright while the test runs.
  const driver=spawn(process.execPath,['--input-type=module','-e',`const {recheckTestGate}=await import(${JSON.stringify(HOST_SESSION)});await recheckTestGate({targetDirectory:${JSON.stringify(root)},targetHead:${JSON.stringify(head)}});`],{stdio:['ignore',fd,fd]});
  fs.closeSync(fd);
- const pids=()=>['runner.pid','worker.pid'].filter(n=>fs.existsSync(path.join(dir,n))).map(n=>pidOf(dir,n));
- cleanup(t,pids);t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
+ t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
  const output=()=>fs.readFileSync(log,'utf8');
  await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:driver,output});
  await waitForFile(path.join(dir,'worker.pid'),{what:'the worker pid',peer:driver,output});
@@ -64,8 +66,7 @@ test('runOnce with endWithCaller: the caller killed by SIGKILL ends the run and 
  const argv=[process.execPath,path.join(dir,'runner.cjs'),dir];
  const driver=spawn(process.execPath,['--input-type=module','-e',`const {runOnce}=await import(${JSON.stringify(PROBE)});await runOnce(${JSON.stringify(dir)},${JSON.stringify(argv)},{binPath:false,timeoutMs:600000,endWithCaller:true});`],{stdio:['ignore',fd,fd]});
  fs.closeSync(fd);
- const pids=()=>['runner.pid','worker.pid'].filter(n=>fs.existsSync(path.join(dir,n))).map(n=>pidOf(dir,n));
- cleanup(t,pids);t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
+ t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
  const output=()=>fs.readFileSync(log,'utf8');
  await waitForFile(path.join(dir,'worker.pid'),{what:'the worker pid',peer:driver,output});
  await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:driver,output});
