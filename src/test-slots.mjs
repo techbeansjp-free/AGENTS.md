@@ -46,6 +46,8 @@ export const DEFAULT_WAIT_MS=2*60*60*1000,MAX_SLOTS=256;
 const POLL_MS=1000,REPORT_EVERY_MS=60*1000,IDENTITY_TTL_MS=30*1000,PROBE_TIMEOUT_MS=15000;
 
 const settingError=message=>Object.assign(Error(message),{code:'ASC_TEST_SLOT_SETTING'});
+// A slot directory that cannot be made, read or written stops the run as a setting does (the test has not started).
+const ioError=(dir,error)=>settingError(`試験の枠のdirectory（${dir}）を作れないか、書けない（${error?.code??'error'}）。親のdirectoryがあり、この利用者が読み書きできるようにするか、${DIR_ENV}に別のdirectoryを指定する。`);
 /** {slots, waitMs} from the environment; throws ASC_TEST_SLOT_SETTING on a value that is set and not valid. */
 export function slotSettings(env=process.env){
  const read=(name,min,max,fallback)=>{
@@ -60,12 +62,12 @@ export function slotSettings(env=process.env){
 export function slotDirectory(env=process.env){
  const user=typeof process.getuid==='function'?String(process.getuid()):String(os.userInfo().username).replace(/[^\w.-]/g,'_');
  const dir=env[DIR_ENV]?path.resolve(env[DIR_ENV]):path.join(fs.realpathSync(os.tmpdir()),`asc-test-slots-${user}`);
- try{fs.mkdirSync(dir,{mode:0o700});}catch(error){if(error.code!=='EEXIST')throw error;}
- const st=fs.lstatSync(dir);
+ try{fs.mkdirSync(dir,{mode:0o700});}catch(error){if(error.code!=='EEXIST')throw ioError(dir,error);}
+ let st;try{st=fs.lstatSync(dir);}catch(error){throw ioError(dir,error);}
  // Another user's (or a link's) directory on a shared /tmp would let them hold or free our slots.
  if(!st.isDirectory()||typeof process.getuid==='function'&&(st.uid!==process.getuid()||(st.mode&0o077)!==0))
   throw settingError(`試験の枠のdirectory（${dir}）が、この利用者だけのdirectoryでない（linkか、他の利用者のもの、または他の利用者が書ける）。消すか、${DIR_ENV}に自分だけのdirectoryを指定する。`);
- try{fs.mkdirSync(path.join(dir,'waiting'),{mode:0o700});}catch(error){if(error.code!=='EEXIST')throw error;}
+ try{fs.mkdirSync(path.join(dir,'waiting'),{mode:0o700});}catch(error){if(error.code!=='EEXIST')throw ioError(dir,error);}
  return dir;
 }
 
@@ -83,13 +85,15 @@ export function processIdentity(pid,platform=process.platform){
 }
 
 /**
- * Whether pid is running: false when it is not there, and on Linux when it has ended and is not yet reaped (a zombie,
- * Z or X: kill(pid,0) still answers for it); on EPERM true (it is there).
+ * Whether pid is running: false when it is not there, and when it has ended and is not yet reaped (a zombie: kill(pid,0)
+ * still answers for it; Linux reads Z or X from /proc, macOS Z from ps); on EPERM true (it is there). A state that
+ * cannot be read counts as running.
  */
 function pidAlive(pid){
  if(!Number.isSafeInteger(pid)||pid<1)return false;
  try{process.kill(pid,0);}catch(error){return error.code==='EPERM';}
  if(process.platform==='linux'){const st=readStat(`/proc/${pid}/stat`);if(st&&endedState(st.state))return false;}
+ if(process.platform==='darwin'){const p=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8',timeout:PROBE_TIMEOUT_MS,env:{...process.env,LC_ALL:'C',LANG:'C'}});if(p.status===0&&/^Z/.test(p.stdout.trim()))return false;}
  return true;
 }
 
@@ -183,10 +187,16 @@ export function testSlotLease(options={}){
   const token=randomUUID(),record={pid,start:identity(pid),token,label:String(label).slice(0,200),at:new Date(now()).toISOString()},bytes=JSON.stringify(record);
   process.on('exit',exitRelease);
   // The record is written whole before it can be seen in a slot (the directory is renamed there with it).
-  pending=path.join(dir,`pending-${pid}-${token}`);
-  fs.mkdirSync(pending,{mode:0o700});fs.writeFileSync(path.join(pending,`${token}.json`),bytes,{flag:'wx',mode:0o600});
-  marker=path.join(dir,'waiting',`${pid}-${token}.json`);
-  fs.writeFileSync(marker,bytes,{flag:'wx',mode:0o600});
+  // What it made before a failure (no space, no permission) is removed: the run stops and leaves nothing.
+  try{
+   pending=path.join(dir,`pending-${pid}-${token}`);
+   fs.mkdirSync(pending,{mode:0o700});fs.writeFileSync(path.join(pending,`${token}.json`),bytes,{flag:'wx',mode:0o600});
+   marker=path.join(dir,'waiting',`${pid}-${token}.json`);
+   fs.writeFileSync(marker,bytes,{flag:'wx',mode:0o600});
+  }catch(error){
+   try{release();}catch{/* the stop names the first error */}
+   throw ioError(dir,error);
+  }
   return {done:false,settings,token,began:now(),lastReport:null,lastPlace:null,firstWaiting:null};
  }
  // One attempt: {done:true} with the slot taken, or {done:false} after the waiting line (when one is due).
@@ -196,7 +206,7 @@ export function testSlotLease(options={}){
   for(const n of free){
    // Past the limit no slot is taken, even one that came free just now: the test does not start late.
    if(now()-s.began>=s.settings.waitMs)break;
-   try{fs.renameSync(pending,slotPath(n));}catch(error){if(TAKEN.has(error.code))continue;throw error;}
+   try{fs.renameSync(pending,slotPath(n));}catch(error){if(TAKEN.has(error.code))continue;throw ioError(dir,error);}
    heldDir=slotPath(n);heldFile=path.join(heldDir,`${s.token}.json`);pending=null;remove(marker);marker=null;
    const waitedMs=now()-s.began,active=held+1;
    info={skipped:null,slots:s.settings.slots,active,waitedMs,waiting:s.firstWaiting,dir};

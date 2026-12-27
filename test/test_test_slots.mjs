@@ -333,8 +333,13 @@ test("host-session's re-check gate runs the declared test inside a slot, and pas
  assert.equal(fs.existsSync(out),false,'the test did not run');
 });
 
-// A holder that ended and is not yet reaped (a zombie: kill(pid,0) still answers) holds no slot (Linux reads its state).
-test('the slot of a holder that ended but is not reaped yet is taken by the next run',{skip:process.platform!=='linux'&&'the state of an unreaped process is read from /proc'},async t=>{
+// A holder that ended and is not yet reaped (a zombie: kill(pid,0) still answers) holds no slot (Linux reads its state
+// from /proc, macOS from ps).
+const zombie=pid=>{
+ if(process.platform==='linux'){try{return /\)\s+[ZX]\s/.test(fs.readFileSync(`/proc/${pid}/stat`,'utf8'));}catch{return false;}}
+ const p=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'});return p.status===0&&/^Z/.test(p.stdout.trim());
+};
+test('the slot of a holder that ended but is not reaped yet is taken by the next run',{skip:!['linux','darwin'].includes(process.platform)&&'the state of an unreaped process is read from /proc or ps'},async t=>{
  const dir=scratch(t),holder=path.join(dir,'holder.mjs'),pidFile=path.join(dir,'pid');
  fs.writeFileSync(holder,`import fs from 'node:fs';import {testSlotLease} from ${JSON.stringify(MODULE)};
 testSlotLease({env:{ASC_TEST_SLOT_DIR:process.env.ASC_TEST_SLOT_DIR,ASC_TEST_SLOTS:'1'}}).hold();
@@ -346,7 +351,7 @@ fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid));process.kill(pr
  t.after(()=>parent.kill('SIGKILL'));
  await until(()=>fs.existsSync(pidFile)&&fs.readFileSync(pidFile,'utf8')!=='','the holder taking the slot');
  const pid=Number(fs.readFileSync(pidFile,'utf8'));
- await until(()=>{try{return /\)\s+[ZX]\s/.test(fs.readFileSync(`/proc/${pid}/stat`,'utf8'));}catch{return false;}},'the holder ended and unreaped');
+ await until(()=>zombie(pid),'the holder ended and unreaped');
  assert.doesNotThrow(()=>process.kill(pid,0),'kill(pid,0) still answers for it');
  const lines=[],lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'60000'}),pollMs:50,report:l=>lines.push(l)});
  const info=lease.hold();t.after(()=>lease.release());
@@ -360,6 +365,21 @@ test('a slot freed after the wait limit is not taken; the run stops instead',t=>
  const lease=testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'1000'}),now:()=>clock,sleep:()=>{clock+=1100;fs.rmSync(live,{force:true});},pollMs:1100,report:()=>{}});
  assert.throws(()=>lease.hold(),e=>e.code==='ASC_TEST_SLOT_WAIT');
  assert.deepEqual(holders(dir),[],'no slot was taken');
+});
+
+// A slot directory that cannot be made or written stops the run as a setting does (review-run: no test, the guided stop),
+// and what the run made before is removed.
+test('a slot directory that cannot be made or written stops the run before its test',{skip:(process.platform==='win32'||process.getuid?.()===0)&&'no mode bits that refuse the owner'},t=>{
+ const dir=scratch(t),missing={ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_DIR:path.join(dir,'no-parent','slots')};
+ assert.throws(()=>testSlotLease({env:missing}).hold(),e=>e.code==='ASC_TEST_SLOT_SETTING'&&/を作れないか、書けない（ENOENT）/.test(e.message));
+ const r=repo(t);let ran=0;
+ const v=runVerification({worktree:r.dir,base:'HEAD',head:r.head,o:{testCommand:'node --test'},config:null,run:()=>{ran++;return {status:0,signal:null};},decide:()=>null,slot:testSlotLease({env:missing})});
+ assert.equal(ran,0);assert.equal(v.ok,false);assert.match(v.message,/を始めていない。試験の枠のdirectory.*testの失敗ではない。/);
+ // The waiting marker cannot be written: the directory the run prepared is removed too.
+ slotDirectory(machine(dir));const waiting=path.join(dir,'slots','waiting');fs.chmodSync(waiting,0o500);
+ try{assert.throws(()=>testSlotLease({env:machine(dir,{ASC_TEST_SLOTS:'1'})}).hold(),e=>e.code==='ASC_TEST_SLOT_SETTING'&&/（EACCES）/.test(e.message));}
+ finally{fs.chmodSync(waiting,0o700);}
+ assert.deepEqual(fs.readdirSync(path.join(dir,'slots')).filter(n=>n.startsWith('pending-')),[],'nothing is left behind');
 });
 
 // A slot directory that cannot be listed stops the run (it is not read as empty, which would wait past any limit).
