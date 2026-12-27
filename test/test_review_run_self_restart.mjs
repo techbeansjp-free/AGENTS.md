@@ -12,7 +12,8 @@ import {loadReviewStatus,carriedProblem,DESIGN_ESCALATION_HEADING} from '../src/
 import {sessionOptions} from '../src/host-session.mjs';
 import * as reviewRun from '../src/review-run.mjs';
 const {reviewRuns,openChain}=reviewRun;
-import {git,setup,INITIAL,CLEAN,stateOf} from './helpers/review-run-fixtures.mjs';
+import {mergeCheck} from '../src/merge-check.mjs';
+import {git,setup,INITIAL,CLEAN,stateOf,reviewStatusLists} from './helpers/review-run-fixtures.mjs';
 
 const OPEN='## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")\nASC-REVIEW high=0 medium=1 low=0\n';
 
@@ -26,6 +27,19 @@ async function capped(t,{testCommand}={}){
  const limit=await f.run([]);assert.equal(limit.exitCode,0,limit.stdout);assert.match(limit.stdout,/2回目の再確認でもHigh・Mediumが残った/);
  return f;
 }
+/** merge-check's reviewEvidence for the chain review-run names (its --review-status list), on a PR at HEAD from main. */
+const mergeEvidence=(f,stdout)=>{
+ if(!git(f.repo,'remote'))git(f.repo,'remote','add','origin','https://github.com/o/r.git');
+ const files=reviewStatusLists(stdout).at(-1),head=git(f.repo,'rev-parse','HEAD'),start=git(f.repo,'merge-base','main','HEAD');
+ assert(files?.length,stdout);
+ const pr={number:7,state:'OPEN',isDraft:false,merged:false,headRefOid:head,headRefName:'feature',headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:start,mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,isInMergeQueue:false,body:'Relates to #1',closingIssuesReferences:{totalCount:0,nodes:[]}};
+ const ok=data=>({status:0,stdout:JSON.stringify(data),stderr:''});
+ const runner=asked=>{const args=asked[0]==='api'&&asked[1]==='--hostname'?[asked[0],...asked.slice(3)]:asked;
+  if(args[1]==='graphql'&&/pullRequest\(/.test(args[3]??'')&&!/commits\(first|reviews\(first/.test(args[3]))return ok({data:{repository:{pullRequest:{...pr,reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}});
+  if(/^repos\/o\/r\/compare\/main\.\.\./.test(args[1]??''))return ok({status:'ahead',ahead_by:1,behind_by:0,files:[],merge_base_commit:{sha:start}});
+  return {status:1,stdout:'',stderr:'HTTP 404'};};
+ return {files,evidence:mergeCheck({repo:'o/r',pr:7,head,base:'main',reviewStatus:loadReviewStatus(files)},{runner,sleep:()=>{}}).items.find(i=>i.name==='reviewEvidence')};
+};
 const restart=(f,extra=[])=>f.run(['--request-file',f.requestFile,'--restart',...extra]);
 const refusedWithout=async(f,extra,why)=>{
  const launches=f.launches().length,runs=reviewRuns(stateOf(f)).length,r=await restart(f,extra);
@@ -59,6 +73,10 @@ test('#2611: given the re-check limit and a fix commit whose test passes, when -
  // The chain the CLI started is the one merge-check takes: the new first review carried every open finding and resolved them.
  assert.equal(carriedProblem([entry],[entry],before),null,'it took the open findings over');
  assert.equal(openChain(f.repo),null,'nothing is left open after the clean new first review');
+ // (review M1) merge-check itself takes the chain review-run names: its groups, base, scope and carried findings.
+ const {files,evidence}=mergeEvidence(f,r.stdout);
+ assert(files.at(-1).startsWith(run.outputDir),JSON.stringify(files));
+ assert.equal(evidence?.status,'pass',JSON.stringify(evidence));
 });
 
 test('#2611: given the re-check limit, when no fix commit follows the findings (same HEAD, an empty commit, or only a base merge), then --restart is refused',async t=>{
@@ -99,6 +117,31 @@ test('#2611: given a chain started by such a restart that reached the limit agai
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||-2;\n','fix 5');
  const limit=await f.run([]);assert.equal(limit.exitCode,0,limit.stdout);assert.match(limit.stdout,/2回目の再確認でもHigh・Mediumが残った/);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||-3;\n','fix 6');f.review(CLEAN);
+ await refusedWithout(f,[],/進展が無い/);
+});
+
+// (review Q1) A first review that takes over a failed re-check of the started chain (partialInitialRetry) carries its
+// findings without a record of its own; the count goes on from the earlier start, not from the beginning.
+test('#2611: given a started chain continued by a new first review over a failed re-check, when it reaches the limit again with as many findings open, then --restart is refused as no progress',async t=>{
+ const f=await capped(t);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||NaN;\n','fix 3');
+ // The started first review resolves the Medium and asks a question; its re-check then fails on the answer line.
+ f.review('## ASC findings\n- M1 add ignores strings: resolved\n## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ const started=await restart(f);assert.equal(started.exitCode,0,started.stdout);assert.match(started.stdout,/新しい初回のレビューを自分で起動した/);
+ // The re-check fails on its question evidence (a malformed answer line), and the HEAD moves on.
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||-1;\n','fix 4');
+ f.review('## ASC findings\n- r0-Q1: unresolved\n- M1 add ignores strings: unresolved (lib/calc.mjs:1)\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
+ const failed=await f.run(['--in-scope-question','r0-Q1']);assert.equal(failed.exitCode,2,failed.stdout);
+ {const [entry]=loadReviewStatus([reviewRuns(stateOf(f)).at(-1).outputDir]);assert.equal(entry.status.failure?.cause,'review-question-evidence',failed.stdout);}
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||-2;\n','fix 5');f.review(OPEN);
+ const retried=await restart(f);assert.equal(retried.exitCode,0,retried.stdout);
+ const retry=reviewRuns(stateOf(f)).at(-1);
+ assert.equal(retry.status.review.kind,'initial');assert(retry.status.review.carried?.statusSha256?.length,'it carried the failed re-check');
+ assert.equal(fs.existsSync(path.join(retry.dir,reviewRun.SELF_RESTART_FILE)),false,'not a start after the limit');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||-3;\n','fix 6');assert.equal((await f.run([])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||-4;\n','fix 7');
+ const limit=await f.run([]);assert.equal(limit.exitCode,0,limit.stdout);assert.match(limit.stdout,/2回目の再確認でもHigh・Mediumが残った/);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||-5;\n','fix 8');f.review(CLEAN);
  await refusedWithout(f,[],/進展が無い/);
 });
 

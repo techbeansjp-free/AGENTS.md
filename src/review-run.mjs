@@ -478,9 +478,18 @@ export function limitSelfRestart({worktree,runs,history,owed,chain,untrusted,bas
  if(!adopted&&!declared)return refuse('この鎖の検証の命令が無い（testCommandの宣言も、記録した--test-commandも無い）');
  if(o.testCommand!==undefined&&adopted&&!declared&&o.testCommand!==adopted)return refuse(`鎖の検証の命令（${oneLine(adopted,200)}）と違う--test-commandが渡された`);
  conditions.push({id:'test',detail:`鎖の検証の命令（${declared?'testCommandの宣言':oneLine(adopted,200)}）をHEAD ${head} で起動の前に実行し、通った場合だけ起動する`});
- // progress: a chain that began with such a start must have fewer High and Medium open than that start carried.
- const before=path.join(runs[start].dir,SELF_RESTART_FILE);
- if(fs.existsSync(before)){
+ // progress: a chain that began with such a start must have fewer High and Medium open than that start carried. The
+ // start is looked for back along the carried line: a first review that carried findings (another start that took over
+ // a failed re-check, partialInitialRetry) continues the chain before it, so the count is not begun again there. A first
+ // review that carried nothing ends the line.
+ let before=null;
+ for(let i=start;i>=0&&!before;i--){
+  const run=runs[i];
+  if(!usable(run)||run.status.review.kind!=='initial')continue;
+  if(fs.existsSync(path.join(run.dir,SELF_RESTART_FILE)))before=path.join(run.dir,SELF_RESTART_FILE);
+  else if(!(Array.isArray(run.status.review.carried?.statusSha256)&&run.status.review.carried.statusSha256.length))break;
+ }
+ if(before){
   const prior=readJson(before),was=prior?.schema===SELF_RESTART_SCHEMA?Number(prior.open?.high)+Number(prior.open?.medium):NaN;
   if(!Number.isSafeInteger(was))return refuse(`前の自分での起動の記録（${before}）を読めない`);
   if(v.high+v.medium>=was)return refuse(`進展が無い（前の自分での起動はHigh・Medium ${was}件を引き継ぎ、今も${v.high+v.medium}件が未解決）`);
