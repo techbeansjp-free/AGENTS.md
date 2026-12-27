@@ -1,9 +1,9 @@
 /**
  * #2663: the one table of the `gh` calls that write the refs or the repository of GitHub, or merge, through the API
- * (`gh api`) or `gh repo sync --force`, with the reading of the words of a `gh api` call it needs. Both moments that stop
- * a call import it: the PreToolUse hook (src/merge-guard.mjs ghWriteDecision, from the lexed Bash command) and the
- * exec-time shim (argv as gh gets it; it imports ghWriteShape with no shell descriptor). It reads words only: no file,
- * process, network or environment.
+ * (`gh api`) or `gh repo sync --force`, with the reading of the words of a `gh api` call it needs. The PreToolUse hook
+ * imports it (src/merge-guard.mjs ghWriteDecision, from the lexed Bash command). It is written so that the exec-time
+ * shim, not yet in this tree, can import ghWriteShape too (argv as gh gets it, with no shell descriptor). It reads
+ * words only: no file, process, network or environment.
  *
  * The kinds are those #2637 decided for the shim (row 1: a merge without evidence, row 3: force, row 4: the default
  * branch, row 5: deleting the repository), and a form whose effect cannot be read from its words, which is stopped:
@@ -21,8 +21,8 @@
  *   do not show, where the readable part leaves one of the kinds possible. Without -f, -F, --input and -X a call is a GET
  *   and passes. A variable in the endpoint is read as standing for a name or an id (repos/$R/pulls/1/comments is a
  *   comment): the route words (git/refs, merge, merges) and the repository root are read from the literal text; an
- *   endpoint whose literal text names no route that rules them out (repos/o/r/$RESOURCE) is not read, and when it
- *   may split into words (gh api $URL) neither is its method.
+ *   endpoint whose literal text names no route that rules them out (repos/o/r/$RESOURCE) is not read. An unquoted
+ *   variable may split into words with a method: on a route of the table, or one not read, the method is not read.
  * The default branches are main, master and those the caller passes (the shim reads the remote's HEAD; the hook reads
  * no Git).
  */
@@ -295,10 +295,11 @@ export function ghWriteShape(cw,options){
  // The method gh sends: the last -X (pflag keeps the last), else POST with a body, else GET.
  const last=call.method.at(-1);
  // A method that is not a word of HTTP gh knows is not read.
- // An endpoint that is only an unquoted variable (gh api $URL, URL='repos/o/r -X DELETE') may bring a method too; a
- // variable with literal text around it (repos/$r) is read as a name, as above.
+ // An unquoted variable in the endpoint may split into words that bring a method (gh api $URL with
+ // URL='repos/o/r -X DELETE', gh api repos/o/r/git/refs/heads/$B with B='main -X DELETE'): where the literal route is
+ // one of the table's (or not read), the method is not read either. Another route (repos/$R/pulls/$N) still passes.
  const r=routeOf(call.endpoint.text,call.endpoint.expand);
- let method=call.unknown||last?.expand||call.endpoint.split&&r.route==='unknown'&&call.endpoint.text.replace(VARIABLE,'').replace(/["']/g,'')===''?'?':last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
+ let method=call.unknown||last?.expand||call.endpoint.split&&r.route!=='other'?'?':last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
  if(!METHODS.has(method))method='?';
  if(method==='GET'||method==='HEAD')return null;
  const read=call.fields.map(fieldOf);

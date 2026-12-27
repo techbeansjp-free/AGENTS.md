@@ -180,6 +180,9 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh "$S" --method=PATCH repos/o/r/git/refs/heads/main','ghapi.unread','新しく止まる'],
   // An unquoted endpoint may split into words that bring a method (URL='repos/o/r -X DELETE').
   ['gh api $URL','ghapi.unread','新しく止まる'],
+  // Literal text around it does not stop the split (R='o/r -X DELETE', B='main -X DELETE').
+  ['gh api repos/$R','ghapi.unread','新しく止まる'],
+  ['gh api repos/o/r/git/refs/heads/$B','ghapi.unread','新しく止まる'],
   // A variable at the place of the resource under a repository may name any route (RESOURCE=git/refs/heads/main).
   ['gh api -X PATCH "repos/o/r/$RESOURCE" -F sha=abc','ghapi.unread','新しく止まる'],
   ['gh api -X DELETE "repos/$R/$RESOURCE"','ghapi.unread','新しく止まる'],

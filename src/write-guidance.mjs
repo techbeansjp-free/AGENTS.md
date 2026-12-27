@@ -70,7 +70,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'ghapi.default':entry('external','既定のbranchを直接書き換えず、作業用のbranchへpushしてPRを作り、mergeの手順を通す。作業用のbranchのrefの作成・forceなしの更新・削除は`gh api`でも止めない。'),
  'ghapi.repo':entry('external','repositoryは消さない。消すなら利用者が判断して自分の端末で行う。'),
  'ghapi.refs':entry('external','refの書換えは`git push <remote> <作業用のbranch>`で行う（RESTなら作業用のbranchの`git/refs/heads/<名前>`を字句で書く）。'),
- 'ghapi.unread':entry('external','method（`-X`）・endpoint・本文の値・GraphQLのqueryを字句で直接書く（`--input`・`@file`・変数・command置換を使わない。他のoptionの変数は`"$X"`と引用する）。'),
+ 'ghapi.unread':entry('external','method（`-X`）・endpoint・本文の値・GraphQLのqueryを字句で直接書く（`--input`・`@file`・変数・command置換を使わない。endpointと他のoptionの変数は`"repos/$R"`・`"$X"`と引用する）。'),
  'merge.evidence':entry('merge','このrepositoryのcheckout（worktreeでもよい）で`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status <status.json>...`（軽い道は`--light`）を実行し、exit 0を確かめてから'),
  'gate.merge-grant':entry('merge','許可がある場合だけ同じ`gh pr merge`を再実行する'),
  'gate.model-selection':entry('session','規則に沿うようにモデル・起動の仕方を見直して起動し直す'),
