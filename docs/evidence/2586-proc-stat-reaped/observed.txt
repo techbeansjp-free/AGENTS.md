@@ -1,0 +1,26 @@
+7.0.12-linuxkit
+v24.24.0
+{
+ "{\"states\":[\"R\",\"Z\",\"gone:ENOENT\"],\"sameStart\":true}": 56,
+ "{\"states\":[\"R\",\"gone:ENOENT\"],\"sameStart\":true}": 30,
+ "{\"states\":[\"R\",\"gone:ESRCH\"],\"sameStart\":true}": 26,
+ "{\"states\":[\"Z\",\"gone:ENOENT\"],\"sameStart\":true}": 150,
+ "{\"states\":[\"S\",\"R\",\"Z\",\"gone:ENOENT\"],\"sameStart\":true}": 17,
+ "{\"states\":[\"R\",\"Z\",\"X\",\"gone:ENOENT\"],\"sameStart\":true}": 8,
+ "{\"states\":[\"R\",\"S\",\"R\",\"Z\",\"gone:ENOENT\"],\"sameStart\":true}": 73,
+ "{\"states\":[\"S\",\"R\",\"Z\",\"gone:ESRCH\"],\"sameStart\":true}": 2,
+ "{\"states\":[\"S\",\"R\",\"Z\",\"X\",\"gone:ENOENT\"],\"sameStart\":true}": 1,
+ "{\"states\":[\"gone:ESRCH\"],\"sameStart\":true}": 33,
+ "{\"states\":[\"R\",\"S\",\"R\",\"Z\",\"gone:ESRCH\"],\"sameStart\":true}": 18,
+ "{\"states\":[\"R\",\"S\",\"R\",\"Z\",\"X\",\"gone:ENOENT\"],\"sameStart\":true}": 10,
+ "{\"states\":[\"gone:ENOENT\"],\"sameStart\":true}": 6,
+ "{\"states\":[\"R\",\"S\",\"R\",\"gone:ESRCH\"],\"sameStart\":true}": 5,
+ "{\"states\":[\"R\",\"Z\",\"gone:ESRCH\"],\"sameStart\":true}": 7,
+ "{\"states\":[\"Z\",\"X\",\"gone:ENOENT\"],\"sameStart\":true}": 23,
+ "{\"states\":[\"Z\",\"gone:ESRCH\"],\"sameStart\":true}": 28,
+ "{\"states\":[\"R\",\"S\",\"R\",\"D\",\"R\",\"gone:ESRCH\"],\"sameStart\":true}": 1,
+ "{\"states\":[\"S\",\"Z\",\"X\",\"gone:ENOENT\"],\"sameStart\":true}": 1,
+ "{\"states\":[\"R\",\"S\",\"R\",\"gone:ENOENT\"],\"sameStart\":true}": 3,
+ "{\"states\":[\"R\",\"S\",\"R\",\"D\",\"R\",\"Z\",\"X\",\"gone:ENOENT\"],\"sameStart\":true}": 1,
+ "{\"states\":[\"S\",\"R\",\"gone:ESRCH\"],\"sameStart\":true}": 1
+}

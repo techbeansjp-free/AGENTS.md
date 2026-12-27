@@ -12,9 +12,11 @@ const posix={skip:process.platform==='win32'};
 const running=(fs,pid,procDir='/proc')=>{
  try{process.kill(pid,0);}catch(error){if(error.code==='ESRCH')return false;}
  const state=file=>{try{const t=fs.readFileSync(file,'utf8');return t.slice(t.lastIndexOf(')')+2).split(' ')[0];}catch{return null;}};
- if(state(procDir+'/'+pid+'/stat')!=='Z')return true;
+ // #2586: X (being reaped) is ended as Z is (src/proc-stat.mjs endedState; written out here, as this runs in the driver).
+ const ended=s=>s==='Z'||s==='X';
+ if(!ended(state(procDir+'/'+pid+'/stat')))return true;
  let tasks;try{tasks=fs.readdirSync(procDir+'/'+pid+'/task');}catch{return true;}
- return tasks.length===0||tasks.some(id=>state(procDir+'/'+pid+'/task/'+id+'/stat')!=='Z');
+ return tasks.length===0||tasks.some(id=>!ended(state(procDir+'/'+pid+'/task/'+id+'/stat')));
 };
 // A process just sent SIGKILL may be there for a moment before it is reaped: it is waited on for up to 2 s.
 const alive=pid=>{const until=Date.now()+2000;while(running(fs,pid)){if(Date.now()>=until)return true;Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);}return false;};
@@ -122,6 +124,9 @@ test('the tests liveness check: a zombie is ended, a Z main thread with a runnin
  assert.equal(running(fs,me,path.join(dir,'none')),true,'no /proc: the signal answers');
  put(`${me}/stat`,`${me} (a) Z (b) Z 1 7 7 0 -1`);put(`${me}/task/${me}/stat`,`${me} (a) Z (b) Z 1 7 7 0 -1`);
  assert.equal(running(fs,me,dir),false,'a zombie whose threads are all Z is ended');
+ put(`${me}/stat`,`${me} (a) X 1 7 7 0 -1`);put(`${me}/task/${me}/stat`,`${me} (a) X 1 7 7 0 -1`);
+ assert.equal(running(fs,me,dir),false,'a process being reaped (X) is ended (#2586)');
+ put(`${me}/stat`,`${me} (a) Z (b) Z 1 7 7 0 -1`);put(`${me}/task/${me}/stat`,`${me} (a) Z (b) Z 1 7 7 0 -1`);
  put(`${me}/task/99999/stat`,'99999 (a) S 1 7 7 0 -1');
  assert.equal(running(fs,me,dir),true,'a running thread keeps it running');
  fs.rmSync(path.join(dir,String(me),'task'),{recursive:true});
@@ -155,6 +160,9 @@ test('liveMembers counts the members of the group that are not zombies, and says
  // A zombie's task list holds its main thread alone, in Z.
  put('1001/task/1001','1001 (a) Z (b) Z 1 777 777 0 -1');put('1002/task/1002','1002 (x) Z 1 777 777 0 -1');
  assert.equal(liveMembers(777,dir),false,'zombies only, whatever their command name holds');
+ // #2586: a member being reaped reads X a moment after Z: it is ended too, not a live member.
+ put(1006,'1006 (w) X 1 777 777 0 -1');put('1006/task/1006','1006 (w) X 1 777 777 0 -1');
+ assert.equal(liveMembers(777,dir),false,'a member being reaped (X) is not a live one');
  // A process whose main thread ended while another thread runs shows Z in its own stat but is alive.
  put('1002/task/1005','1005 (x) S 1 777 777 0 -1');
  assert.equal(liveMembers(777,dir),true,'a Z main thread with a running thread is alive');
