@@ -2468,6 +2468,38 @@ test('#2576: mise exec reads its value options and -c, and a task name host:path
  for(const c of ['scp host:x ./d && ./d','./fetch.sh u@host:x && ./run.sh','./d u@h:b; ./d u@h:b','./d a:b > ./d','curl -o ./d https://x && ./d'])
   assert.notEqual(decide(c)?.decision??null,null,c);
 });
+// #2669: mise exec [FLAGS] [TOOL@VERSION]… -- COMMAND: the tools before -- are not commands. Where the words before the
+// -- are read (literal, known options), the command after it is judged as written without mise (the same decision: not
+// looser, and no stop that the command alone does not get); otherwise each operand is still read as a command.
+test('#2669: a command after mise exec … -- is judged as the same command without mise',()=>{
+ const same=[['node bin/x.mjs start $PWD','mise exec node@24 -- '],['ffmpeg -ss $t -i in.mp4 o$t.png','mise exec conda:ffmpeg -- '],
+  ["echo x | node -e 'process.stdin.pipe(process.stdout)'",null],['node -v','mise x node@24 -- '],['node a.mjs $PWD','rtx exec node@20 -- '],
+  ['node x.mjs $PWD','mise exec --cd=/x node@24 -- '],['node x.mjs $PWD',"mise exec 'node@24' python@3.13 -- "],['node x.mjs $PWD','mise x -E prod -j 4 node@24 -- '],
+  // the same stop as without mise
+  ['"$c"','mise exec node@24 -- '],['$C','mise exec node@24 -- '],['sh -c "$X"','mise exec node@24 -- '],['npm publish','mise exec node@24 -- '],
+  ['gh release create v1','mise exec node@24 -- '],['bash -c "$(cat f)"','mise exec node@24 -- ']];
+ for(const [c,pre] of same){
+  const w=pre===null?"echo x | mise exec node@24 -- node -e 'process.stdin.pipe(process.stdout)'":pre+c;
+  assert.equal(decide(w)?.decision??null,decide(c)?.decision??null,w);
+ }
+ assert.equal(decide('mise exec node@24 -- node bin/x.mjs start $PWD'),null);
+ assert.equal(decide('for t in 1 2; do mise exec conda:ffmpeg -- ffmpeg -ss $t -i in.mp4 o$t.png; done'),null);
+ assert.equal(decide('mise -C /x exec node@24 -- node x.mjs $PWD'),null);
+ // the grammar is not read (each operand is still a command): no --, an expansion, glob or ~ before it (it may become
+ // -c CODE or more words), an option not known or a bundle of letters (it may take the next word)
+ for(const c of ['mise exec node@24 node x.mjs $PWD','mise exec $T -- node x.mjs','mise exec $OPTS -- node x.mjs','mise exec "$T" -- node x.mjs',
+  'mise exec n* -- node x.mjs','mise exec node@24 -E $E -- node x.mjs $PWD','mise exec node@24 --unknown -- node x.mjs $PWD',
+  'mise exec -q node@24 -- node x.mjs $PWD','mise exec -qj 4 node@24 -- node x.mjs $PWD','mise exec $(echo node@24) -- node x.mjs',
+  'mise exec --cd $D node@24 -- node x.mjs'])
+  assert.notEqual(decide(c)?.decision??null,null,c);
+ // a command that is not read, or changes the outside, after -- still stops
+ for(const c of ['mise exec node@24 -- "$c"','mise exec node@24 -- sh -c "$X"']){
+  const d=decide(c);assert.notEqual(d?.decision??null,null,c);
+ }
+ for(const c of ['mise exec node@24 -- npm publish','mise exec node@24 -- gh release create v1',"mise exec node@24 -c 'gh release create v1' -- node -v",
+  'mise -C /x exec node@24 -- gh release create v1'])
+  assert.equal(decide(c)?.decision,'ask',c);
+});
 // #2576 (review H1): the directory that a launcher's option moves the command to (mise exec -C/--cd, uv run --directory,
 // conda run --cwd) is where the command runs, as for env -C: a reset there and a script named relative to it are read there.
 test('#2576 (review H1): a launcher\'s directory option moves the command it starts',t=>{
