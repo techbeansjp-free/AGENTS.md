@@ -212,20 +212,20 @@ export function selectOutcome(kind,cases,{file,name},worktree){
  * time the load decides (#2509). Never set from the command line.
  * endWithCaller (POSIX): the run ends with the caller however the caller ends, SIGKILL too (no handler runs then). The
  * group is then led by a small supervisor (SUPERVISOR) that starts the command in its group and kills the group when
- * its stdin, a pipe only the caller holds, closes. The group number, the bound, the output and the result are as
+ * its stdin, a pipe only the caller holds, closes, also after the command ended while a worker it left is there. The group number, the bound, the output and the result are as
  * without it. host-session's re-check gate sets it: its test slot is freed when the caller is gone, so its test must
  * not go on beside the next one. */
 const timerBound=(fire,ms)=>{const timer=later(fire,ms);return ()=>clearTimeout(timer);};
-/** The supervisor of an endWithCaller run: reads {argv, env} as one line on stdin, runs argv in its own group with its
- * stdout and stderr, and reports on fd 3, as one JSON object, how argv ended ({code, signal}) or that it could not start
- * ({error}). It does not re-raise the signal: one that Node ignores (SIGPIPE) or handles (SIGUSR1) would not end it. It
- * prints nothing itself (exported for its test). Its stdin closing (the caller gone, or done) kills its group: itself and the members, never
- * another group, as it is a member. */
-export const SUPERVISOR=`'use strict';const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('node:os');
+/** The supervisor of an endWithCaller run (exported for its test): reads {argv, env} as one line on stdin, runs argv in
+ * its own group with its stdout and stderr, and reports on fd 3, as one JSON object, how argv ended ({code, signal}) or
+ * that it could not start ({error}). It does not re-raise the signal: one that Node ignores (SIGPIPE) or handles
+ * (SIGUSR1) would not end it. It prints nothing itself. Once it has reported it closes its stdout, stderr and fd 3 and
+ * stays: a worker argv left in the group may still hold the output, and the group must still end with the caller then.
+ * Its stdin closing (the caller gone, or done) kills its group: itself and the members, never another group, as it is a
+ * member. A report it cannot write kills the group at once, so the caller reads no result, never a pass. */
+export const SUPERVISOR=`'use strict';const {spawn}=require('node:child_process'),fs=require('node:fs');
 const end=()=>{try{process.kill(0,'SIGKILL');}catch{}};
-// Its own exit carries the end too (the code, 128+n for a signal, 1 for a start that failed), so a report lost on fd 3
-// never turns a failed run into a passed one.
-const report=r=>{try{fs.writeSync(3,JSON.stringify(r));}catch{}process.exit(r.error?1:r.signal?128+(os.constants.signals[r.signal]??0):r.code??1);};
+const report=r=>{try{fs.writeSync(3,JSON.stringify(r));}catch{return end();}for(const fd of [1,2,3])try{fs.closeSync(fd);}catch{}};
 const fail=e=>report({error:String(e&&e.message||e)});
 let order='',child=null;
 // As text: a character split across two reads is joined before it is read.
@@ -273,15 +273,22 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
   const cancelBound=bound(()=>{if(done)return;timedOut=true;kill();grace=later(()=>{closePipes();finish({code:null,signal:'SIGKILL',timedOut,tail:out.slice(-2000)});},3000);},timeoutMs);
   child.on('error',error=>finish({error:error.message}));
   // A runner that ended normally can leave children behind in its group (no pipe held): take the group down too (POSIX).
-  child.on('close',(code,signal)=>{
-   if(timedOut||process.platform!=='win32')kill();
-   // The supervisor's report: how the command ended, or that it did not start (as spawn's error without it). With no
-   // report (the supervisor killed at the bound or from outside) its own end stands.
-   let ended=null;if(supervised&&report)try{ended=JSON.parse(report);}catch{ended={error:`the run's supervisor gave no readable result: ${report.slice(0,200)}`};}
-   if(ended?.error&&!timedOut)return finish({error:ended.error});
-   if(ended&&!ended.error&&!timedOut)({code,signal}=ended);
-   finish({code,signal,timedOut,tail:out.slice(-2000)});
-  });
+  const ended=(code,signal)=>{if(timedOut||process.platform!=='win32')kill();finish({code,signal,timedOut,tail:out.slice(-2000)});};
+  if(!supervised){child.on('close',ended);return;}
+  // Supervised, the supervisor stays after its report (it holds the group to the caller), so its 'close' does not come:
+  // the run has ended once the output and fd 3 are closed, as 'close' is once the output is. The supervisor's report
+  // tells how the command ended, or that it did not start (as spawn's error without it). No report (the supervisor
+  // killed at the bound or from outside, or it could not write the report) is no result, never a pass.
+  let open=3;
+  const closed=()=>{
+   if(--open>0)return;
+   let r;try{r=report?JSON.parse(report):null;}catch{r=null;}
+   if(timedOut)return ended(null,'SIGKILL');
+   if(r&&typeof r.error==='string'){kill();return finish({error:r.error});}
+   if(!r||!('code' in r)){kill();return finish({error:`the run's supervisor gave no result${report?`: ${report.slice(0,200)}`:''}`});}
+   ended(r.code,r.signal);
+  };
+  for(const stream of [child.stdout,child.stderr,child.stdio[3]])stream.on('close',closed);
  });
 }
 

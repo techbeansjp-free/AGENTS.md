@@ -115,15 +115,36 @@ test('runOnce with endWithCaller: code, signal (one Node ignores or handles too)
  }
 });
 
-// A report the supervisor cannot write (fd 3 not open here) is lost; its own exit still tells a failed run from a passed one.
-test('the supervisor exits as the command ended when its report on fd 3 is lost',{...posix,timeout:60000},async()=>{
+// A report the supervisor cannot write (fd 3 not open here) is lost: it then ends its group at once, so the caller reads
+// no result, and never a pass.
+test('the supervisor kills its group when its report on fd 3 is lost, whatever the command returned',{...posix,timeout:60000},async()=>{
  // Detached as runOnce starts it (its stdin closing kills its own group); stdin stays open until it ends.
  const run=argv=>new Promise(resolve=>{
   const c=spawn(process.execPath,['-e',SUPERVISOR],{stdio:['pipe','ignore','ignore'],detached:true});
-  c.stdin.on('error',()=>{});c.stdin.write(`${JSON.stringify({argv,env:process.env})}\n`);c.on('exit',code=>resolve(code));
+  c.stdin.on('error',()=>{});c.stdin.write(`${JSON.stringify({argv,env:process.env})}\n`);c.on('exit',(code,signal)=>resolve({code,signal}));
  });
- assert.equal(await run([process.execPath,'-e','process.exit(3)']),3);
- assert.equal(await run([process.execPath,'-e','process.exit(0)']),0);
- assert.equal(await run(['sh','-c','kill -TERM $$']),143);
- assert.equal(await run(['asc-no-such-runner-2627']),1);
+ for(const argv of [[process.execPath,'-e','process.exit(3)'],[process.execPath,'-e','process.exit(0)'],['asc-no-such-runner-2627']])
+  assert.deepEqual(await run(argv),{code:null,signal:'SIGKILL'},JSON.stringify(argv));
+});
+
+// The command ended, and a worker it left holds the output: runOnce waits for the output to close, and the supervisor
+// stays (CodeRabbit on this change). The caller killed then still ends the worker.
+const LEAVER=`const {spawn}=require('node:child_process'),path=require('node:path'),dir=process.argv[2];`+
+ `const w=spawn(process.execPath,['-e',${JSON.stringify(`${publishSource("process.argv[1]",'String(process.pid)')};setInterval(()=>{},1000);`)},path.join(dir,'worker.pid')],{stdio:['ignore','inherit','inherit']});`+
+ `${waitSource({file:"path.join(dir,'worker.pid')",what:'the worker pid',bound:15000})};${publishSource("path.join(dir,'runner.pid')",'String(process.pid)')};process.exit(0);`;
+test('runOnce with endWithCaller: the caller killed after the command ended ends the worker that holds the output',{...posix,timeout:60000},async t=>{
+ const {dir}=repo(t);
+ fs.writeFileSync(path.join(dir,'leaver.cjs'),LEAVER);
+ const log=path.join(dir,'driver.log'),fd=fs.openSync(log,'w');
+ const argv=[process.execPath,path.join(dir,'leaver.cjs'),dir];
+ const driver=spawn(process.execPath,['--input-type=module','-e',`const {runOnce}=await import(${JSON.stringify(PROBE)});await runOnce(${JSON.stringify(dir)},${JSON.stringify(argv)},{binPath:false,timeoutMs:600000,endWithCaller:true});`],{stdio:['ignore',fd,fd]});
+ fs.closeSync(fd);
+ t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
+ const output=()=>fs.readFileSync(log,'utf8');
+ await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:driver,output});
+ const [runner,worker]=[pidOf(dir,'runner.pid'),pidOf(dir,'worker.pid')];
+ assert.equal(await gone(runner),true,`the command (${runner}) ended by itself`);
+ assert.equal(running(worker),true,'the worker it left is still there');
+ driver.kill('SIGKILL');
+ assert.equal(await gone(worker),true,`the worker (${worker}) ended with its caller`);
 });
