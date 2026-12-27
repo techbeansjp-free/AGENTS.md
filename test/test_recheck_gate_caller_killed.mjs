@@ -128,6 +128,16 @@ test('runOnce with endWithCaller: a command that signals its own group ends as w
  }
 });
 
+// The command's fd 3 is not the supervisor's report: what the command writes there does not change the result, and the
+// run does not wait for the bound.
+test('runOnce with endWithCaller: a command that writes to its fd 3 ends as without it',{...posix,timeout:60000},async t=>{
+ const dir=tempDir('asc-gate-run-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const argv=['sh','-c','echo garbage >&3; exit 2'],o={binPath:false,timeoutMs:20000,tail:true};
+ const plain=await runOnce(dir,argv,o),supervised=await runOnce(dir,argv,{...o,endWithCaller:true});
+ assert.deepEqual({code:supervised.code,signal:supervised.signal,timedOut:supervised.timedOut,error:supervised.error},{code:2,signal:null,timedOut:false,error:undefined},JSON.stringify(supervised));
+ assert.equal(plain.code,2,JSON.stringify(plain));
+});
+
 // A report the supervisor cannot write (fd 3 not open here) is lost: it then ends its group at once, so the caller reads
 // no result, and never a pass.
 test('the supervisor kills its group when its report on fd 3 is lost, whatever the command returned',{...posix,timeout:60000},async()=>{

@@ -236,7 +236,10 @@ let order='',child=null;
 process.stdin.setEncoding('utf8');
 process.stdin.on('data',d=>{if(child)return;order+=d;const i=order.indexOf('\\n');if(i<0)return;
  let argv,env;try{({argv,env}=JSON.parse(order.slice(0,i)));}catch(e){return fail(e);}
- try{child=spawn(argv[0],argv.slice(1),{env,stdio:['ignore','inherit','inherit']});}catch(e){return fail(e);}
+ // fd 3 of the command is a pipe of its own, read and dropped here: the report's fd 3 (not close-on-exec) would
+ // otherwise be inherited by the command and its workers, which could write into the report or hold it open.
+ try{child=spawn(argv[0],argv.slice(1),{env,stdio:['ignore','inherit','inherit','pipe']});}catch(e){return fail(e);}
+ child.stdio[3].on('error',()=>{});child.stdio[3].resume();
  child.on('error',fail);
  child.on('exit',(code,signal)=>report({code,signal}));
 });
@@ -292,6 +295,8 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
    if(timedOut)return ended(null,'SIGKILL');
    if(r&&typeof r.error==='string'){kill();return finish({error:r.error});}
    if(r&&'code' in r)return ended(r.code,r.signal);
+   // A report that cannot be read is no result: a failed run, not one left to the bound.
+   if(report)return ended(null,null);
    if(exited)ended(exited.code===0?null:exited.code,exited.signal);
   };
   child.on('exit',(code,signal)=>{exited={code,signal};settle();});
