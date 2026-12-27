@@ -108,6 +108,7 @@
    "files": [
     "src/adaptive-run.mjs",
     "src/code-graph-check.mjs",
+    "src/code-graph-query.mjs",
     "src/docker-cleanup-plan.mjs",
     "src/goal-propose.mjs",
     "src/goal-restart.mjs",
@@ -395,6 +396,6 @@
   "fanIn": 6,
   "fanOut": 8,
   "lines": 750,
-  "basis": "2026-12-27 の main（source と entry のコード 95 file。vendor を除く）の分布の 90 百分位（fan-in 6・fan-out 8・行 751）を、行は 50 の倍数に丸めて使う。それぞれの基準で上位およそ 1 割になり、3 つのどれかを超える file はこの時点で 21 個（22%）。分布が大きく変わったら、docs/evidence に分布を残してから基準を直す"
+  "basis": "2026-12-27 の main（source と entry のコード 96 file。vendor を除く）の分布の 90 百分位（fan-in 6・fan-out 8・行 751）を、行は 50 の倍数に丸めて使う。それぞれの基準で上位およそ 1 割になり、3 つのどれかを超える file はこの時点で 21 個（22%）。分布が大きく変わったら、docs/evidence に分布を残してから基準を直す"
  }
 }

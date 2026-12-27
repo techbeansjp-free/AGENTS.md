@@ -5,7 +5,7 @@
 未確認が 0 でない限り、違反 0 件は「読めた範囲に違反が無い」というだけで、安全の証拠ではない。
 
 ## 層（file の数）
-- command: 17
+- command: 18
 - entry: 3
 - hook: 8
 - io: 22
@@ -16,7 +16,7 @@
 ## 領域（file の数）
 - cli: 3
 - goal: 21
-- graph: 4
+- graph: 5
 - guard: 14
 - guidance: 6
 - host: 16
@@ -38,9 +38,9 @@
 - src/delete-guard.mjs:85 process.env：options.env・options.projectDir が渡されないときの既定として、環境変数（CLAUDE_PROJECT_DIR 等）を読む。呼び出し側が必ず渡すようにするまで
 - src/edit-context.mjs:30 → src/risk-check.mjs（hook → command）：light-path.json の読み取り（localConfig・hasTestCommand）が risk-check の中にある。この読み取りを業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない
 - src/external-change-guard.mjs:21 node:fs：命令の対象の実体（realpath・.git・起動する script の中身）を確かめるため、判定の中で file を読む。file の事実を読む部分を外部の操作の層へ分けるまで（大きさでも分ける候補）
-- src/external-change-guard.mjs:3827 process.env：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで
-- src/external-change-guard.mjs:3829 process.env：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで
-- src/external-change-guard.mjs:3954 process.env：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで
+- src/external-change-guard.mjs:4016 process.env：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで
+- src/external-change-guard.mjs:4018 process.env：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで
+- src/external-change-guard.mjs:4143 process.env：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで
 - src/git-commit-guard.mjs:6 → src/post-merge-check.mjs（hook → command）：git worktree list の解析（parseWorktreeList、副作用の無い関数）が post-merge-check の中にある。この解析を業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない
 - src/wait-loop.mjs:215 process.env：options.env が渡されないときの既定として、切り替え（ASC_WAIT_GUIDANCE）を読む。呼び出し側が必ず渡すようにするまで
 - src/worktree-execution.mjs:12 → src/risk-check.mjs（process → command）：light-path.json の読み取り（localConfig・hasTestCommand）が risk-check の中にある。この読み取りを業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない
@@ -50,22 +50,22 @@
 
 ## 候補：大きい・依存が多い file: 21
 
-基準：fan-in 6・fan-out 8・行 750 を超える。2026-12-27 の main（source と entry のコード 92 file。vendor を除く）の分布の 90 百分位（fan-in 6・fan-out 8・行 751）を、行は 50 の倍数に丸めて使う。それぞれの基準で上位およそ 1 割になり、3 つのどれかを超える file はこの時点で 21 個（23%）。分布が大きく変わったら、docs/evidence に分布を残してから基準を直す
-分布（中央値／90 百分位／最大）：fan-in 2／6／34、fan-out 1／8／39、行 124／751／3958
+基準：fan-in 6・fan-out 8・行 750 を超える。2026-12-27 の main（source と entry のコード 95 file。vendor を除く）の分布の 90 百分位（fan-in 6・fan-out 8・行 751）を、行は 50 の倍数に丸めて使う。それぞれの基準で上位およそ 1 割になり、3 つのどれかを超える file はこの時点で 21 個（22%）。分布が大きく変わったら、docs/evidence に分布を残してから基準を直す
+分布（中央値／90 百分位／最大）：fan-in 2／6／34、fan-out 2／8／40、行 124／751／4147
 
 | file | 層 | 領域 | 行 | fan-in | fan-out | 超えた基準 |
 |---|---|---|---:|---:|---:|---|
 | src/edit-context.mjs | hook | guard | 1165 | 9 | 13 | fan-in、fan-out、lines |
-| src/external-change-guard.mjs | rule | guard | 3958 | 9 | 1 | fan-in、lines |
+| src/external-change-guard.mjs | rule | guard | 4147 | 9 | 1 | fan-in、lines |
 | src/host-session.mjs | command | host | 2195 | 2 | 20 | fan-out、lines |
 | src/review-evidence.mjs | process | review | 2169 | 12 | 3 | fan-in、lines |
 | src/review-run.mjs | command | review | 2140 | 4 | 15 | fan-out、lines |
 | src/merge-check.mjs | command | merge | 1202 | 1 | 11 | fan-out、lines |
 | src/review-ledger.mjs | process | review | 1527 | 4 | 4 | lines |
-| src/project-assets.mjs | process | project | 1028 | 5 | 5 | lines |
+| src/project-assets.mjs | process | project | 1029 | 5 | 5 | lines |
 | src/merge-guard.mjs | process | merge | 827 | 2 | 7 | lines |
 | src/delete-guard.mjs | rule | guard | 751 | 1 | 1 | lines |
-| bin/asc-v05.mjs | entry | cli | 527 | 0 | 39 | fan-out |
+| bin/asc-v05.mjs | entry | cli | 533 | 0 | 40 | fan-out |
 | src/guidance-section.mjs | process | guidance | 417 | 16 | 1 | fan-in |
 | src/risk-check.mjs | command | review | 397 | 8 | 5 | fan-in |
 | src/controller.mjs | process | goal | 319 | 15 | 4 | fan-in |

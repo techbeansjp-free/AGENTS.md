@@ -1,4 +1,4 @@
-<!-- evidence-summary: ASC の配るコード 97 file に層と領域を 1 つずつ付け、許す依存の表で検査した。最初の違反は 27 件、merge-guard を責務から業務の処理の層に置き直して 13 件（10 個の例外）、残る違反 0。候補 22、未確認 7（ほかに書き先を読めない書き込み 138） -->
+<!-- evidence-summary: ASC の配るコード 98 file に層と領域を 1 つずつ付け、許す依存の表で検査した。最初の違反は 27 件、merge-guard を責務から業務の処理の層に置き直して 13 件（10 個の例外）、残る違反 0。候補 22、未確認 7（ほかに書き先を読めない書き込み 138） -->
 # #2604 層と領域の依存：この repo での実行結果
 
 ## 求め
@@ -7,7 +7,7 @@ Issue #2604 の「今ある違反は、数と file・行を記録してから、
 
 ## 作り方
 
-main `a22d4e3c2`（#2598 の merge）から分けた作業木に、この PR の変更（`scripts/layer-check.mjs`・`.agent-skill-chain/file-layers.json` 等）を載せ、mise の Node 24 で repo の直下から次を流した。終了値は 0 だった。標準出力の全文は [report.md](report.md) にある。
+main `a22d4e3c2`（#2598 の merge）から分けた作業木にこの PR の変更を載せ、main `d081a8956` を merge した後の作業木で、mise の Node 24 で repo の直下から次を流した。終了値は 0 だった。標準出力の全文は [report.md](report.md) にある。
 
 ```sh
 node scripts/layer-check.mjs
@@ -19,7 +19,7 @@ node scripts/layer-check.mjs
 
 ### ラベル
 
-配るコード（file-roles.json の source・entry・vendor のコード）97 file に、層と領域が 1 つずつ付いた。ラベルの無い file と、2 つに当たる file は 0 件。
+配るコード（file-roles.json の source・entry・vendor のコード）98 file に、層と領域が 1 つずつ付いた。ラベルの無い file と、2 つに当たる file は 0 件。
 
 | 層 | file | 領域 | file |
 | --- | ---: | --- | ---: |
@@ -28,8 +28,8 @@ node scripts/layer-check.mjs
 | io（外部の操作） | 22 | guard | 14 |
 | process（業務の処理） | 34 | guidance | 6 |
 | hook（hook の受け口） | 8 | host | 16 |
-| command（命令の処理） | 17 | goal | 21 |
-| entry（入口） | 3 | graph | 4 |
+| command（命令の処理） | 18 | goal | 21 |
+| entry（入口） | 3 | graph | 5 |
 |  |  | project | 8 |
 |  |  | shared | 3 |
 |  |  | cli | 3 |
@@ -61,7 +61,7 @@ delete-guard と external-change-guard は、命令の文字列から削除や�
 | src/delete-guard.mjs:9 | node:fs | 規則の層の効果 | file の事実を読む部分を外部の操作の層へ分ける |
 | src/delete-guard.mjs:84、85 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
 | src/external-change-guard.mjs:21 | node:fs | 規則の層の効果 | file の事実を読む部分を外部の操作の層へ分ける |
-| src/external-change-guard.mjs:3827、3829、3954 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
+| src/external-change-guard.mjs:4016、4018、4143 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
 | src/wait-loop.mjs:215 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
 
 新しい違反が落ちることは、`test/test_layer_check.mjs` で確かめた。一時の Git repo で、child_process を使う規則の層の file を足すと終了値 2、ラベルの無い file を足すと 2、表の行が欠けた設定は 1。この repo の表で、規則の層の file が child_process と process.env を使うと違反になる。例外のある file で同じ使い方を 1 か所増やすと、例外では隠れずに違反になる。
@@ -69,7 +69,7 @@ delete-guard と external-change-guard は、命令の文字列から削除や�
 ### 候補（落とさない）
 
 - 複数の領域が書く状態の file：1 件。`result.json` を goal の 7 か所と review の 1 か所（src/test-process-group.mjs:95）が書く。読んで確かめると、review 側は `fs.mkdtempSync` で作った一時の directory の中の file で、goal の実行の記録の `result.json` とは別の file である。名前だけで照らすための誤りの候補で、直すものは無い。
-- 大きい・依存が多い file：21 件（基準は fan-in 6・fan-out 8・行 750 を超える）。分布は、vendor を除く 95 file で fan-in の中央値 2・90 百分位 6・最大 34、fan-out は 1・8・39、行は 124・751・3,958。基準は 90 百分位から決めた（行は 50 の倍数に丸めた）。それぞれの基準では上位およそ 1 割だが、3 つのどれかを超える file は 21 個（22%）になる。3 つすべてを超えるのは `src/edit-context.mjs`（1,165 行、fan-in 9、fan-out 13）だけ。Issue が挙げた `src/external-change-guard.mjs`（3,958 行、fan-in 9）も候補に出た。
+- 大きい・依存が多い file：21 件（基準は fan-in 6・fan-out 8・行 750 を超える）。分布は、vendor を除く 96 file で fan-in の中央値 2・90 百分位 6・最大 34、fan-out は 2・8・40、行は 124・751・4,147。基準は 90 百分位から決めた（行は 50 の倍数に丸めた）。それぞれの基準では上位およそ 1 割だが、3 つのどれかを超える file は 21 個（22%）になる。3 つすべてを超えるのは `src/edit-context.mjs`（1,165 行、fan-in 9、fan-out 13）だけ。Issue が挙げた `src/external-change-guard.mjs`（4,147 行、fan-in 9）も候補に出た。
 
 ### 未確認（落とさない）
 
@@ -78,7 +78,7 @@ delete-guard と external-change-guard は、命令の文字列から削除や�
 
 ### 時間
 
-検査 1 回の時間（`/usr/bin/time -p`）：user 4.85 秒・sys 0.33 秒、壁時計 28.7 秒。このとき Mac の load average は 840 前後（8 core）で、壁時計の大半は CPU の待ちである。別の回では user 5.52 秒・壁時計 45.5 秒だった。`npm test` の中の `test/test_layer_check.mjs`（試験 11 個）は壁時計 54.8 秒だった。
+検査 1 回の時間（`/usr/bin/time -p`）：user 4.95 秒・sys 0.33 秒、壁時計 10.9 秒。Mac の load average は 800〜880（8 core）で、壁時計の大半は CPU の待ちである。ほかの回では user 4.85〜5.52 秒・壁時計 28.7〜45.5 秒だった。`npm test` の中の `test/test_layer_check.mjs`（試験 11 個）は壁時計 54.8 秒だった。
 
 ## 見直しの条件
 
@@ -88,10 +88,10 @@ delete-guard と external-change-guard は、命令の文字列から削除や�
 
 | 項目 | 値 |
 | --- | --- |
-| 収集日時 | 2026-12-27T00:53Z（JST 2026-12-27 09:53） |
+| 収集日時 | 2026-12-27T01:54Z（JST 2026-12-27 10:54） |
 | repository | techbeansjp-free/AGENTS.md |
-| main（完全SHA） | `a22d4e3c207acc359644e7760d494dca0a73d3c4`（GitHub の main と一致） |
-| 作業の base | main と同じ。変更はこの PR の commit |
+| main（完全SHA） | `d081a895648902381d215201475125cf5e3c0308` を merge 済み（分岐は `a22d4e3c207acc359644e7760d494dca0a73d3c4`） |
+| 作業の base | 上の main。変更はこの PR の commit |
 | 最新release | `v0.5.566`（2026-12-26T23:32:36Z）。main の #2598 の merge を含まない |
 | Host | claude 2.1.353 |
 | Node・Git | Node v24.22.3、Git 2.50.1 |
