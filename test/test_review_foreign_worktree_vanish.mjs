@@ -56,6 +56,22 @@ test('#2610: given another branch\'s worktree removed in the middle of reading i
  assert(removed);assert.equal(open?.medium,1);
 });
 
+test('#2610: given another branch\'s worktree moved (git worktree move) while openChain reads the worktrees, when this branch is judged, then it is not skipped: the judgement is read again and reads it at its new path',async t=>{
+ const {f,a,b}=await worktrees(t);
+ const waits=[];t.mock.method(concurrentRetry,'sleep',ms=>{waits.push(ms);});
+ const read=fs.readdirSync,states=new Map([[reviewStateDir(a),b],[reviewStateDir(b),a]]),after=new Map();let moved=null;
+ t.mock.method(fs,'readdirSync',(dir,...rest)=>{
+  const other=states.get(String(dir));
+  if(moved!==null&&other!==undefined)after.set(String(dir),(after.get(String(dir))??0)+1);
+  if(other&&moved===null){moved=other;git(f.repo,'worktree','move',other,`${other}-moved`);}
+  return read(dir,...rest);
+ });
+ const open=openChain(f.repo,{required:true});
+ assert(moved);assert.equal(open?.medium,1);
+ assert.equal(waits.length,1,'the move is a change: the judgement is read again once');
+ assert(after.get(reviewStateDir(`${moved}-moved`))>=1,'the moved worktree is read at its new path');
+});
+
 test('#2610: given a detached worktree removed during the judgement, when this branch is judged, then it still stops (whose records it held cannot be told)',async t=>{
  const {f,a,b}=await worktrees(t,{detached:true});noWaits(t);const removed=removeOtherOnFirstRead(t,f,a,b);
  assert.throws(()=>openChain(f.repo,{required:true}),/the review record of .*cannot be found/);
@@ -74,15 +90,18 @@ test('#2610: given this worktree\'s own record cannot be found, when this branch
  assert.throws(()=>openChain(a,{required:true}),/cannot be found/);
 });
 
-test('#2610: vanishedWorktree tells removed (gone), being removed (its .git gone, still listed) and still there; foreignBranchWorktree only names another named branch',async t=>{
+test('#2610: vanishedWorktree tells removed (gone), moved (its branch at another path), being removed (its .git gone, still listed) and still there; foreignBranchWorktree only names another named branch',async t=>{
  const {f,a,b}=await worktrees(t);
- const entry=dir=>git(f.repo,'worktree','list','--porcelain','-z').split('\0\0').map(record=>record.split('\0')[0]).find(line=>line.startsWith('worktree ')&&fs.realpathSync(line.slice(9))===fs.realpathSync(dir));
+ const entry=dir=>git(f.repo,'worktree','list','--porcelain','-z').split('\0\0').find(record=>record.startsWith('worktree ')&&fs.realpathSync(record.split('\0')[0].slice(9))===fs.realpathSync(dir));
  const entryA=entry(a),entryB=entry(b);
  assert.equal(vanishedWorktree(f.repo,a,entryA),null,'a worktree still there');
  fs.rmSync(path.join(a,'.git'));
  assert.equal(vanishedWorktree(f.repo,a,entryA),'removing','listed, its .git gone');
  git(f.repo,'worktree','remove','--force',b);
  assert.equal(vanishedWorktree(f.repo,b,entryB),'gone');
+ const c=path.join(f.root,'c');git(f.repo,'worktree','add','-q','-b','c',c,'main');const entryC=entry(c);
+ git(f.repo,'worktree','move',c,path.join(f.root,'c-moved'));
+ assert.equal(vanishedWorktree(f.repo,c,entryC),'moved','its branch is listed under another path');
  assert.equal(foreignBranchWorktree('worktree /x\0HEAD 1\0branch refs/heads/other',['feature']),true);
  assert.equal(foreignBranchWorktree('worktree /x\0HEAD 1\0branch refs/heads/feature',['feature']),false);
  assert.equal(foreignBranchWorktree('worktree /x\0HEAD 1\0detached',['feature']),false);
@@ -91,7 +110,7 @@ test('#2610: vanishedWorktree tells removed (gone), being removed (its .git gone
 
 test('#2610: readForeignWorktree (merge-check reads each worktree with it too): a read that fails because the worktree is gone is absent; one that fails while it is there stops; captures of a worktree removed before the boundary are a change read again',async t=>{
  const {f,a,b}=await worktrees(t);
- const entry=dir=>git(f.repo,'worktree','list','--porcelain','-z').split('\0\0').map(record=>record.split('\0')[0]).find(line=>line.startsWith('worktree ')&&fs.realpathSync(line.slice(9))===fs.realpathSync(dir));
+ const entry=dir=>git(f.repo,'worktree','list','--porcelain','-z').split('\0\0').find(record=>record.startsWith('worktree ')&&fs.realpathSync(record.split('\0')[0].slice(9))===fs.realpathSync(dir));
  const entryA=entry(a),entryB=entry(b);
  assert.throws(()=>readForeignWorktree(f.repo,a,entryA,new Map(),()=>{throw Error('unreadable');}),/unreadable/,'still there: stops');
  const waits=[];t.mock.method(concurrentRetry,'sleep',ms=>{waits.push(ms);});

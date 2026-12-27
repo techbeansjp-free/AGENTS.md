@@ -364,7 +364,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
   const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
   // #2610: a worktree of another branch removed meanwhile is absent; this PR's branches and detached ones still stop.
   const other=name.slice('worktree '.length),read=own=>openChain(other,{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots:own,deferBoundary:true});
-  const owes=foreignBranchWorktree(record,branches)&&path.resolve(other)!==path.resolve(worktree)?readForeignWorktree(worktree,other,name,snapshots,read):read(snapshots);
+  const owes=foreignBranchWorktree(record,branches)&&path.resolve(other)!==path.resolve(worktree)?readForeignWorktree(worktree,other,record,snapshots,read):read(snapshots);
   if(owes)open.push(owes);
  }
  open.push(...readDetachedLedger(worktree,head,mergeBase,branches,snapshots),...readLedger(worktree,branches,{snapshots}));
