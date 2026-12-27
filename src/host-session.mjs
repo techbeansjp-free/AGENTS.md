@@ -16,7 +16,7 @@ import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {probeNotApplicable,runOnce} from './probe.mjs';
-import {localConfig,localAuthorizationPaths,hasTestCommand} from './risk-check.mjs';
+import {localConfig,localAuthorizationPaths,hasTestCommand,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -1678,19 +1678,28 @@ export function targetRelativePaths(targetDirectory,paths){
 // that is not a non-empty argv of strings) and a command that cannot start stop too (fail closed, #2179 review M1), except
 // that on Windows a command that cannot start warns and launches: spawn without a shell cannot start npm's .cmd there, and
 // a stop would leave no re-check at all. No file, or no testCommand (absent or null), runs nothing.
-export const RECHECK_TEST_TIMEOUT_MS=10*60*1000;
-// provisional: #2179（時間超過の扱いはownerの決定待ち）. Over the bound: warn and launch; 'stop' makes it stop.
+// The bound is review-run's (testTimeout): the base's testTimeoutMs, 30 minutes without one (#2639: a fixed 10 minutes cut
+// a correct, slower suite on every re-check). Read at `base` (the first review's), not at HEAD: the change under review
+// cannot lengthen its own limit. timeoutMs (the in-process option recheckTestTimeout, for tests only) replaces it.
+// Over the bound: warn and launch, the result recorded as unconfirmed (status.json recheckTest, the request, review-run's
+// verification.json), never as passed (#2639: kept; 'stop' would make it stop).
 const RECHECK_TEST_UNDECIDED='warn';
 const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
 /** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. bound: runOnce's
  * (the in-process option recheckTestBound, for tests only). */
-export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS,platform=process.platform,decide,bound}){
+export async function recheckTestGate({targetDirectory,targetHead,base=null,timeoutMs,platform=process.platform,decide,bound}){
  let root=null,config;
  try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
  if(config===null||(!config.invalid&&(config.testCommand===undefined||config.testCommand===null)))return {ran:false};
  if(!root)throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（gitでworktreeの根を読めない）。gitで対象のworktreeを読めることを確かめてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  if(config.invalid||!hasTestCommand(config))throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（${config.invalid?'JSONのobjectとして読めない':'testCommandが空でない文字列の配列でない'}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const shown=config.testCommand.map(x=>shellArg(x)).join(' ');
+ if(timeoutMs===undefined){
+  const limit=testTimeout(base?localConfig(root,base):null);
+  if(limit.stop)throw Error(`${RECHECK_STOP}${limit.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}${RECHECK_UNUSED}`);
+  timeoutMs=limit.ms;
+ }
+ const started=Date.now();
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
  // confirm inside this CLI) stops before anything starts.
@@ -1717,7 +1726,8 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  }
  if(run.timedOut){
   if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）が${timeoutMs} msで終わらなかった。${RECHECK_UNUSED}`);
-  process.stderr.write(`ASC: 宣言されたtest（${shown}）の結果が分からないまま再確認を起動する（${timeoutMs} msで止めた。provisional: #2179）。\n`);
+  const extend=timeoutMs<TEST_TIMEOUT_MAX_MS?`testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。`:`この上限はbaseのtestTimeoutMsで宣言できる最大（${minutesSeconds(TEST_TIMEOUT_MAX_MS)}）で、これより延ばせない。`;
+  process.stderr.write(`ASC: 宣言されたtest（${shown}）が上限${minutesSeconds(timeoutMs)}（${timeoutMs} ms）で終わらず止めた（経過${minutesSeconds(Date.now()-started)}）。結果が分からないまま再確認を起動し、この検証は未確認として記録する（合格としない）。${extend}\n`);
   return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`};
  }
  return {ran:true};
@@ -1854,7 +1864,7 @@ export async function runHostSession(options){
    throw error;
   }
  };
- const split=(testDone,gateNote='')=>runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote});
+ const split=(testDone,gateNote='',gateUnconfirmed=null)=>runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote,gateUnconfirmed});
  let diff;try{diff=makeDiff();}catch(error){if(error.splitReview)return split(false);throw error;}
  if(options.retryInitialBase!==undefined&&diff?.record.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
  let worktree=targetHead?worktreeState(targetDirectory):null;
@@ -1875,16 +1885,16 @@ export async function runHostSession(options){
  // (CodeRabbit 5th on cddaf73c3) A gate that could not confirm the test (it could not start, or ran past its bound) is said
  // in the request too: the Reviewer may hold a passed verification of an earlier HEAD from the request file.
  // The parts of a split re-check share the one run of runSplitReview, and its note (splitPart.gateNote).
- let gateNote=part?.gateNote??'';
+ let gateNote=part?.gateNote??'',gateUnconfirmed=part?.gateUnconfirmed??null;
  if(previous&&!part&&options.recheckTestDone!==targetHead){
-  const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
+  const gate=await recheckTestGate({targetDirectory,targetHead,base:previous.base,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
   options.onRecheckTest?.(gate);
-  if(gate.unconfirmed)gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);
+  if(gate.unconfirmed){gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);gateUnconfirmed=gate.unconfirmed;}
   if(gate.ran){
    // (#2179 split review part-02 M1) With --expect-clean the caller verified the committed HEAD only, so a file the test
    // left stops the launch here, before any output, as each part of a split re-check stops at its first check.
    if(options.expectClean){const after=worktreeState(targetDirectory);if(after.tracked+after.untracked>0)throw unclean(after,'after the declared test');}
-   try{diff=makeDiff();}catch(error){if(error.splitReview)return split(true,gateNote);throw error;}
+   try{diff=makeDiff();}catch(error){if(error.splitReview)return split(true,gateNote,gateUnconfirmed);throw error;}
    worktree=worktreeState(targetDirectory);
   }
  }
@@ -1969,6 +1979,9 @@ export async function runHostSession(options){
   const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
   state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
  }
+ // #2639: a declared test the gate could not confirm (past its bound, or not started on Windows) is recorded as such:
+ // never a passed verification of this HEAD.
+ if(gateUnconfirmed)state.recheckTest={verification:'unconfirmed',why:gateUnconfirmed};
  if(diff){state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
  // #2471: the questions this re-check was told were not reached stay without a confirmation: the next command names them again.
  if(review&&options.unreachedQuestions?.length)state.unreachedQuestions=[...options.unreachedQuestions];
@@ -2123,7 +2136,7 @@ function partTokens(dir){
  }
  return null;
 }
-async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote=''}){
+async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote='',gateUnconfirmed=null}){
  // The checks runHostSession makes before any output, made once here (the parts would each fail on them).
  const before=worktreeState(targetDirectory);
  if(options.expectClean&&before.tracked+before.untracked>0)throw Error(`The target worktree has ${before.tracked} uncommitted tracked and ${before.untracked} untracked file(s) when the diff was taken, and --expect-clean was given (the caller verified the committed HEAD only). Nothing was launched; commit or remove them, verify again and run again`);
@@ -2136,9 +2149,9 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   // #2179: as in runHostSession, not when the caller ran the declared test at this HEAD (options.recheckTestDone), and
   // the gate's result goes to the caller (onRecheckTest) and an unconfirmed one into every part's request.
   if(options.recheckTestDone!==targetHead){
-   const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
+   const gate=await recheckTestGate({targetDirectory,targetHead,base:previous.base,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
    options.onRecheckTest?.(gate);
-   if(gate.unconfirmed)gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);
+   if(gate.unconfirmed){gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);gateUnconfirmed=gate.unconfirmed;}
   }
  }
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
@@ -2175,7 +2188,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const states=await inPool(count,REVIEW_SPLIT_CONCURRENCY,async index=>{
   const dir=path.join(outputDir,names[index]),item=plan.parts[index];
   const record={id,planSchema:SPLIT_PLAN_SCHEMA,index:index+1,count,scopePaths:plan.scope.paths,scopeSha256:plan.scope.sha256,maxBytes};
-  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,baseCommit:plan.baseCommit,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,carriedQuestions,decidedQuestions,decidedFindings,inScopeReasons,branch,targetHead,detachedBranches}});}
+  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,baseCommit:plan.baseCommit,record,root:outputDir,index:index+1,count,name:options.name,gateNote,gateUnconfirmed,carried,carriedQuestions,decidedQuestions,decidedFindings,inScopeReasons,branch,targetHead,detachedBranches}});}
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
  const verdicts=states.map(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence'?state.review?.verdict??null:null);
@@ -2189,7 +2202,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const first=states.find(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence');
  const state={schema:SPLIT_REVIEW_SCHEMA,host:options.host,targetDirectory,targetHead,status:completed?'completed':'failed',outputDir,startedAt,finishedAt:new Date().toISOString(),
   split:{id,planSchema:SPLIT_PLAN_SCHEMA,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},
-  ...(failure?{failure}:{}),...(states.find(s=>s.authorizationRemediation)?{authorizationRemediation:states.find(s=>s.authorizationRemediation).authorizationRemediation}:{}),...(first?.modelChoice?{modelChoice:first.modelChoice}:{})};
+  ...(failure?{failure}:{}),...(states.find(s=>s.authorizationRemediation)?{authorizationRemediation:states.find(s=>s.authorizationRemediation).authorizationRemediation}:{}),...(first?.modelChoice?{modelChoice:first.modelChoice}:{}),...(gateUnconfirmed?{recheckTest:{verification:'unconfirmed',why:gateUnconfirmed}}:{})};
  // The joined result: each part's result under its heading, then one re-check line for the whole review and the summed verdict.
  const read=dir=>{try{return fs.readFileSync(path.join(dir,'result.txt'),'utf8').trim();}catch{return '';}};
  const guidance=completed&&verdict?`Pass ${outputDir} (all parts) to --previous-review and merge-check --review-status.`:'This split review has incomplete or unusable evidence. Retry the same review with a new output directory.';

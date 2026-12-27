@@ -30,7 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {groupSpawnSync} from './test-process-group.mjs';
-import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand} from './risk-check.mjs';
+import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
 import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,findingFullId,reviewEndedAt,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD} from './review-evidence.mjs';
@@ -87,21 +87,8 @@ export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（comm
 const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree>";
 const FIX_AND_CHAIN=`直し、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（testが通ってからcommitする）`;
 const LINE_MAX=320;
-export const TEST_TIMEOUT_MS=30*60*1000,TEST_TIMEOUT_MIN_MS=60*1000,TEST_TIMEOUT_MAX_MS=4*60*60*1000;
-/**
- * The time limit of the test review-run runs (the declared testCommand, a --test-command, the convention test): the base's
- * light-path.json may declare testTimeoutMs (an integer of milliseconds, 1 minute to 4 hours), so a suite that is correct
- * but slower than the default on a loaded machine completes instead of being cut every time (a re-check reuses the chain's
- * command, so narrowing it is no way forward there). Read at the base only, as testCommand: the change under review cannot
- * lengthen its own limit. `config` is localConfig at the base. Returns {ms} or {stop} (a declared value out of range).
- * An unreadable file keeps the default (the shorter limit; testCommand and testConventionCommand stop on it themselves).
- */
-export function testTimeout(config){
- const v=config&&!config.invalid?config.testTimeoutMs:undefined;
- if(v===undefined)return {ms:TEST_TIMEOUT_MS};
- if(Number.isInteger(v)&&v>=TEST_TIMEOUT_MIN_MS&&v<=TEST_TIMEOUT_MAX_MS)return {ms:v};
- return {stop:`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestTimeoutMs（${oneLine(JSON.stringify(v)??String(v),60)}）が、${TEST_TIMEOUT_MIN_MS}以上${TEST_TIMEOUT_MAX_MS}以下の整数（testの上限のミリ秒。1分から4時間）でない。testしていない。Reviewerを起動していない。baseの宣言を直すか消す（消せば上限は${minutesSeconds(TEST_TIMEOUT_MS)}）。`};
-}
+// The rule and its reader live beside localConfig, so host-session's re-check gate and local-check use the same one.
+export {TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout} from './risk-check.mjs';
 
 /** #2518: the options that continue an existing chain (a re-check's question dispositions). The check refuses them beside
  * --restart, and the restart command drops them with their values (reviewRunCommands): one list for both. */
@@ -811,7 +798,6 @@ export function interruptedTests(log){
   names.push((/^(.+?)\s+\(\1:\d+:\d+\)$/.exec(item)??/^(.+?)\s+\([^()]*:\d+:\d+\)$/.exec(item)??[item,item])[1]);}
  return [...new Set(names)];
 }
-const minutesSeconds=ms=>`${Math.floor(ms/60000)}分${Math.floor(ms%60000/1000)}秒`;
 /** The last line of the log that reports a test (✔ ✖ ok not ok PASS FAIL), or null: where a cut run had got to. */
 const lastProgress=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(l=>/^(?:✔|✖|ok\b|not ok\b|PASS\b|FAIL\b)/.test(l)).at(-1)??null;
 /** The line of a test that could not start or failed (`then`: what the parent does next), or null when it passed. */
