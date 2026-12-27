@@ -343,7 +343,7 @@ export async function everyRunCheck(root,{config=readConfig(root),env=process.en
  // stale-known, as the build does.
  const knownMissed=config.known.filter(k=>k.check===MISSED_FUNCTION);
  const held=new Set(missedFunctionFindings(graph,knownMissed).map(f=>f.node));
- for(const k of knownMissed)if(!held.has(k.node))failures.push(`stale-known ${MISSED_FUNCTION} ${k.node}: .agent-skill-chain/fn-test-graph.json の known に当たる見落としが無い（関数が無いか、線が届く）。消す`);
+ for(const k of knownMissed)if(!held.has(k.node))failures.push(`stale-known ${MISSED_FUNCTION} ${k.node}: .agent-skill-chain/fn-test-graph.json の known に当たる見落としが無い（関数が無いか、線が届くか、tests の file が試験の file でない）。消すか直す`);
  const skipPairs=knownMissed.filter(k=>held.has(k.node)&&written.has(k.node)).flatMap(k=>k.tests.map(file=>`${file}\t${k.node}`)).sort(compare);
  const listed=skipPairs.map(p=>p.replace('\t',' → '));
  const run=async(files,timeoutSeconds,onlyFunctions,skipPairs=null)=>{
