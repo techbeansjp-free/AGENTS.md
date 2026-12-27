@@ -11,7 +11,7 @@ import {startedCommandDecision} from './edit-context.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
 import {allowances,appendAll,confirm,inspect,merge,outputErrors,text} from './code-graph.mjs';
 import {checks as builtinChecks,broken} from './code-graph-checks.mjs';
-import {projectDeclarations} from './code-graph-ontology.mjs';
+import {globMatcher,projectDeclarations} from './code-graph-ontology.mjs';
 
 export const CONFIG_FILE='.agent-skill-chain/code-graph.json';
 export const CONFIG_SCHEMA='code-graph-config/v1';
@@ -27,16 +27,9 @@ const nonEmpty=v=>typeof v==='string'&&v!=='';
 
 // ---- Paths in the configuration: `*` and `?` within one part, `**` for any number of parts, from the repository root.
 const validGlob=v=>nonEmpty(v)&&!v.startsWith('/')&&!/^[A-Za-z]:/.test(v)&&!v.includes('\\')&&!v.split('/').includes('..');
-export function globMatcher(pattern){
- const parts=pattern.split('/'),last=parts.length-1;
- const source=parts.map((part,at)=>{
-  if(part==='**')return at===last?'.*':'(?:[^/]*/)*';
-  const one=part.replace(/[.+^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'[^/]*').replace(/\?/g,'[^/]');
-  return at===last?one:`${one}/`;
- }).join('');
- const re=new RegExp(`^${source}$`,'s');
- return file=>re.test(file);
-}
+// The matcher is in the ontology (a rule file with no imports), so the scripts that only match paths do not load the
+// whole check: re-exported here for the callers of this file.
+export {globMatcher};
 const anyOf=patterns=>{const tests=patterns.map(globMatcher);return file=>tests.some(t=>t(file));};
 
 /**

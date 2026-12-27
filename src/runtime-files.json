@@ -80,6 +80,7 @@
   "src/review-run.mjs",
   "src/test-process-group.mjs",
   "src/proc-stat.mjs",
+  "src/test-slots.mjs",
   "src/review-ledger.mjs",
   "src/review-record.mjs",
   "src/session-request.mjs",

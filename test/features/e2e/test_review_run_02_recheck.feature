@@ -151,3 +151,6 @@ Feature: test_review_run_02_recheck
 
   Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-050 CodeRabbit 4th (same kind): a broken record newer than the review in force, and an unreadable result.txt, stop openChain instead of reading "nothing open"
     Then CodeRabbit 4th (same kind): a broken record newer than the review in force, and an unreadable result.txt, stop openChain instead of reading "nothing open"
+
+  Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-051 #2606: the record of a re-check keeps its own test time and the gate's apart
+    Then #2606: the record of a re-check keeps its own test time and the gate's apart

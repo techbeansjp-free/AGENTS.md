@@ -32,7 +32,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {parse} from '@babel/parser';
-import {globMatcher} from '../src/code-graph-check.mjs';
+import {globMatcher} from '../src/code-graph-ontology.mjs';
 import {distinct,ordered} from '../src/code-graph.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {readSeconds,testFiles} from './test-shard.mjs';

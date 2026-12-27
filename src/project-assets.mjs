@@ -86,9 +86,10 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The code graph's difference for review-run (src/code-graph-diff.mjs), the networked check of the gap Issues
 // (src/code-graph-gaps.mjs) and the clean checkout local-check and the difference share (src/clean-checkout.mjs): 379.
 // Both: 381.
-// The opt-in exec-time shim for gh and git (src/exec-shim.mjs, src/exec-shim-judge.mjs, src/exec-shim-session.mjs): 384
+// The machine-wide slot of a test run, src/test-slots.mjs: 382 (same reserve).
+// The opt-in exec-time shim for gh and git (src/exec-shim.mjs, src/exec-shim-judge.mjs, src/exec-shim-session.mjs): 385
 // (same reserve).
-const maxAssets=384;
+const maxAssets=385;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
