@@ -139,14 +139,17 @@ test('#2646: review-run and the next re-check take the decision; revoking it sto
 
 // (CodeRabbit, decided A) An authorization over-permission is fixed in the PR whatever its severity (review.md), so 対象外
 // does not settle a finding its review marks as one ("overPermission": true in the catalogue, the mark in a re-check line);
-// an unmarked finding (and every record before the mark) settles as before, and 保留 is not changed.
-test('#2646: 対象外 does not settle a finding the review marks as authorization over-permission; unmarked ones and 保留 settle as before',()=>{
+// an unmarked finding (and every record before the mark) settles as before. (re-check r0-Q1) 保留 does not settle a marked
+// finding either: such a finding is not left by a record.
+test('#2646: neither 対象外 nor 保留 settles a finding the review marks as authorization over-permission; unmarked ones settle as before',()=>{
  const id=findingFullId('b'.repeat(64),'M1'),marked=[{id,raisedAt:'2026-12-02T00:00:00Z',overPermission:true}],plain=[{id,raisedAt:'2026-12-02T00:00:00Z'}];
  const read=(list,given)=>{const {gh}=github(()=>list);const r=questionDecisions(gh,'o/r',7,{},new Map(),new Map(given.map(x=>[x.id,x])));return [[...settledFindings(r.findings).keys()],[...settledQuestionDecisions(gh,'o/r','feature',[],given).findings.keys()],r.ignored.map(e=>e.why).join('\n')];};
  const refused=read([decide(id,'対象外 #9')],marked);
- assert.deepEqual(refused.slice(0,2),[[],[]]);assert.match(refused[2],/marked by its review as an authorization over-permission, which is fixed in this PR whatever its severity: 対象外 does not settle it\. Fix it in this PR/);
+ assert.deepEqual(refused.slice(0,2),[[],[]]);assert.match(refused[2],/marked by its review as an authorization over-permission, which is fixed in this PR whatever its severity and not left by a record: 対象外 does not settle it\. Fix it in this PR/);
  assert.deepEqual(read([decide(id,'対象外 #9')],plain).slice(0,2),[[id],[id]],'unmarked');
- assert.deepEqual(read([decide(id,'保留 #9')],marked).slice(0,2),[[id],[id]],'保留 is not changed');
+ const held=read([decide(id,'保留 #9')],marked);
+ assert.deepEqual(held.slice(0,2),[[],[]],'保留 does not settle a marked finding');assert.match(held[2],/not left by a record: 保留 does not settle it\. Fix it in this PR/);
+ assert.deepEqual(read([decide(id,'保留 #9')],plain).slice(0,2),[[id],[id]],'保留 settles an unmarked finding');
  // The mark is read from the review record: the catalogue of a first review, the open line of a remediation re-check.
  const first={status:{review:{kind:'initial',verdict:{high:0,medium:2}}},result:['## ASC findings','- M1 a guard lets merge through','- M2 a loop',catalogue([{id:'M1',severity:'Medium',overPermission:true},{id:'M2',severity:'Medium'},{id:'L1',severity:'Low',overPermission:true}]),'ASC-REVIEW high=0 medium=2 low=1 question=0'].join('\n')};
  assert.deepEqual([...overPermissionIds(first)],['M1']);

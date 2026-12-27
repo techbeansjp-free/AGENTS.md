@@ -332,8 +332,9 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
    const why=!match||own.filter(line=>line.split(/\s+/)[0]===named).length!==1?`not "${FINDING_DECISION_FORM}", once per finding`
     :match[2]==='対象内'?null
     // (CodeRabbit, decided A) An authorization over-permission is fixed in the PR whatever its severity (review.md), so the
-    // decision owner's 対象外 does not settle a finding the review marks as one. 保留 is not changed here.
-    :match[2]==='対象外'&&findings.get(named).overPermission?`${named} is marked by its review as an authorization over-permission, which is fixed in this PR whatever its severity: 対象外 does not settle it. Fix it in this PR`
+    // decision owner's 対象外 does not settle a finding the review marks as one. (re-check r0-Q1, in scope: review.md also
+    // says such a finding is not left by a record) Nor does 保留.
+    :findings.get(named).overPermission?`${named} is marked by its review as an authorization over-permission, which is fixed in this PR whatever its severity and not left by a record: ${match[2]} does not settle it. Fix it in this PR`
     :issue===null?`${named} ${match[2]} names no Issue that takes it ("#<Issue>")`
     :!quotesOwner(c.body)?'the comment quotes no words of the decision owner (a ">" line)'
     :!(who.created>reviewTimestamp(findings.get(named).raisedAt))?'the comment could not be dated after the review that raised this finding'

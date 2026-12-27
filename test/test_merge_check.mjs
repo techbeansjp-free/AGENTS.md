@@ -3524,11 +3524,14 @@ test('#2646: two Mediums no question names, decided 対象外 with an Issue in o
   const r=directDecisionCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,reason,why);assert.match(r.evidence.detail,/Reopen #9, name a new open Issue in a new record, or fix the finding in this PR/,why);
  }
  // (CodeRabbit, decided A) A finding the review marks as authorization over-permission is not settled by 対象外 (fix it in
- // this PR); 保留 is not changed.
+ // this PR), nor by 保留 (re-check r0-Q1: such a finding is not left by a record).
  const over=directDecisionCase({over:['M1']});
  assert.equal(over.evidence.status,'fail');assert.match(over.evidence.detail,/marked by its review as an authorization over-permission[^\n]*Fix it in this PR/);
  assert.match(over.evidence.detail,new RegExp(`not settled by a decision of the decision owner \\(f-${over.sha}-M1\\)`));
- assert.equal(directDecisionCase({over:['M1'],rest:'保留 #9'}).evidence.status,'pass');
+ const heldOver=directDecisionCase({over:['M1'],rest:'保留 #9'});
+ assert.equal(heldOver.evidence.status,'fail');assert.match(heldOver.evidence.detail,/an authorization over-permission, which is fixed in this PR whatever its severity and not left by a record: 保留 does not settle it\. Fix it in this PR/);
+ // The unmarked M2 of the same comment still settles with 保留 (only the marked finding stops).
+ assert.match(heldOver.evidence.detail,new RegExp(`not settled by a decision of the decision owner \\(f-${heldOver.sha}-M1\\)`));
  // (r0-Q1, decided B) 保留 is no promise to fix: a closed Issue still holds it.
  const heldClosed=directDecisionCase({rest:'保留 #9',issueState:'closed'});assert.equal(heldClosed.evidence.status,'pass',heldClosed.evidence.detail);assert.equal(held.evidence.status,'pass',held.evidence.detail);assert.match(held.evidence.detail,/2 of them 保留: the decision is still open/);
  const none=directDecisionCase({decide:[]});
