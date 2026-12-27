@@ -690,6 +690,9 @@ test('a file no run has counts of is one no test ran only when it is as at the m
  // Measured on a dirty tree, or with no commit: whether b is as it was is not known.
  assert.deepEqual(states({runs:[run],commit,dirty:true}),['unmeasured']);
  assert.deepEqual(states({runs:[run],commit:null,dirty:false}),['unmeasured']);
+ // A record that kept runs measured at an earlier commit (measure --update): those runs may lack b's counts.
+ assert.deepEqual(states({runs:[run],commit,dirty:false,updated_from:{commit:null,kept:1}}),['unmeasured']);
+ assert.deepEqual(states({runs:[run],commit,dirty:false,updated_from:{commit:null,kept:0}}),['not-run']);
  // Changed after the measurement.
  fs.appendFileSync(path.join(root,'src/b.mjs'),'// changed\n');
  assert.deepEqual(states({runs:[run],commit,dirty:false}),['unmeasured']);

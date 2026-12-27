@@ -706,9 +706,11 @@ export function measuredArms(result,record){
   }
  }
  // A file no run has counts of was not loaded by any test, or was added or changed after the measurement: only a file
- // the same as at the measured commit (measured on a clean tree) is one no test ran; any other is unmeasured.
+ // the same as at the measured commit (measured on a clean tree) is one no test ran; any other is unmeasured. A record
+ // that kept runs of an earlier measurement (measure --update) has runs of other commits, which it does not name all of.
  if(usable){
-  const changed=record.dirty===false?changedSince(result.root,record.commit):null;
+  const kept=(record.updated_from?.kept??0)>0;
+  const changed=record.dirty===false&&!kept?changedSince(result.root,record.commit):null;
   for(const file of result.perFile.keys())if(!inData.has(file)&&(changed===null||changed.has(file)))staleFiles.add(file);
  }
  const keyed=new Map(edges.map(e=>[`${e.from}\0${e.to}`,e]));
