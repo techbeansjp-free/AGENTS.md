@@ -230,6 +230,12 @@ test('the lock: only the judged lock is removed, by its owner or by a breaker',t
  const late=slotLock(dir,{pid:process.pid,now:()=>Date.now()+120000});
  fs.writeFileSync(lock,JSON.stringify({pid:process.pid,token:'live'}));
  assert.equal(late.tryLock(),false);assert.equal(JSON.parse(fs.readFileSync(lock,'utf8')).token,'live','an old lock of a running owner stays');
+ // An old lock whose owner's pid now names another process (another start) is broken; a new one is not read for it.
+ fs.writeFileSync(lock,JSON.stringify({pid:process.pid,start:'not this process',token:'reused'}));
+ const fresh=slotLock(dir,{pid:process.pid,identity:()=>assert.fail('a fresh lock is not probed')});
+ assert.equal(fresh.tryLock(),false);assert.equal(JSON.parse(fs.readFileSync(lock,'utf8')).token,'reused','a fresh lock of a running pid stays');
+ const lateRead=slotLock(dir,{pid:process.pid,now:()=>Date.now()+120000,identity:()=>'this process'});
+ assert.equal(lateRead.tryLock(),false);assert.equal(fs.existsSync(lock),false,'an old lock of a reused pid is broken');
  // A breaker whose judged lock (of an ended owner) was replaced by a newer one before it moved it leaves the newer one.
  fs.writeFileSync(lock,JSON.stringify({pid:2147483646,token:'new'}));
  const real=fs.renameSync;let swapped=false;

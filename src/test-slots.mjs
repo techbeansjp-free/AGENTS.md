@@ -106,7 +106,7 @@ function pidAlive(pid){
  * is a lock taken, put aside and replaced between two file operations of another run, while its owner had died holding
  * it: then one slot too many can be taken once.
  */
-export function slotLock(dir,{pid=process.pid,now=Date.now}={}){
+export function slotLock(dir,{pid=process.pid,start=null,now=Date.now,identity=processIdentity}={}){
  const file=path.join(dir,'lock.json');let token=null;
  // Moves the lock aside if its token is `expected` (null: a lock with no readable token); true when it was removed.
  const removeIf=expected=>{
@@ -119,11 +119,14 @@ export function slotLock(dir,{pid=process.pid,now=Date.now}={}){
  return {
   tryLock(){
    const mine=randomUUID();
-   try{fs.writeFileSync(file,JSON.stringify({pid,token:mine}),{flag:'wx',mode:0o600});token=mine;return true;}catch(error){if(error.code!=='EEXIST')throw error;}
+   try{fs.writeFileSync(file,JSON.stringify({pid,start,token:mine}),{flag:'wx',mode:0o600});token=mine;return true;}catch(error){if(error.code!=='EEXIST')throw error;}
    const owner=readJson(file);let age;try{age=now()-fs.statSync(file).mtimeMs;}catch{return false;}
    // A lock whose owner ended is broken; one whose owner runs is never (it may only be paused, and would go on under
-   // it). A lock without a readable owner (being written, or left by a crash between its two writes) after LOCK_STALE_MS.
-   if(owner?pidAlive(owner.pid):age<LOCK_STALE_MS)return false;
+   // it). A lock older than LOCK_STALE_MS has its owner's start read too: a pid now of another process (the owner died
+   // under the lock and its pid was reused) is an ended owner. A lock without a readable owner (being written, or left
+   // by a crash between its creation and its write) is broken after LOCK_STALE_MS.
+   const reused=()=>{if(age<LOCK_STALE_MS||typeof owner.start!=='string')return false;const read=identity(owner.pid);return read!==null&&read!==owner.start;};
+   if(owner?pidAlive(owner.pid)&&!reused():age<LOCK_STALE_MS)return false;
    removeIf(owner?.token??null);
    return false;
   },
@@ -147,7 +150,7 @@ const remove=file=>{try{fs.unlinkSync(file);}catch{/* gone already */}};
  */
 export function testSlotLease(options={}){
  const {env=process.env,cpus=cpuCount(),pid=process.pid,identity=processIdentity,now=Date.now,report=line=>process.stderr.write(`${line}\n`),pollMs=POLL_MS,label=''}=options;
- let info=null,heldFile=null,ticket=null,dir=null;
+ let info=null,heldFile=null,ticket=null,dir=null,ownStart=null;
  const known=new Map();
  // A holder or a waiter is alive while its pid runs and (when both can be read) its start is the recorded one.
  const alive=record=>{
@@ -170,7 +173,7 @@ export function testSlotLease(options={}){
   remove(file);return false;
  });
  let lock=null;
- const tryLock=()=>(lock??=slotLock(dir,{pid,now})).tryLock(),unlock=()=>lock.unlock();
+ const tryLock=()=>(lock??=slotLock(dir,{pid,start:ownStart,now,identity})).tryLock(),unlock=()=>lock.unlock();
  // Under the lock only the cheap check (the pid runs): no start-time probe, which may take seconds on a loaded machine,
  // so the lock is held for a few file operations. A file whose pid was reused counts as held here: never one slot too many.
  const heldNow=()=>listJson(path.join(dir,'held')).filter(name=>{const r=readJson(path.join(dir,'held',name));return r===null||pidAlive(r.pid);}).length;
@@ -187,7 +190,8 @@ export function testSlotLease(options={}){
   const settings=slotSettings(env,cpus);
   if(settings.slots===0){info={skipped:'off',waitedMs:0};return {done:true};}
   dir=slotDirectory(env);
-  const record={pid,start:identity(pid),label:String(label).slice(0,200),at:new Date(now()).toISOString()};
+  ownStart=identity(pid);
+  const record={pid,start:ownStart,label:String(label).slice(0,200),at:new Date(now()).toISOString()};
   const name=`${String(now()).padStart(15,'0')}-${String(process.hrtime.bigint()).padStart(20,'0')}-${pid}-${randomUUID().slice(0,8)}.json`;
   ticket=path.join(dir,'queue',name);
   fs.writeFileSync(ticket,JSON.stringify(record),{flag:'wx',mode:0o600});
