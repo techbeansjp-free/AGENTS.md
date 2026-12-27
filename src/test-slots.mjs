@@ -91,6 +91,40 @@ function pidAlive(pid){
  try{process.kill(pid,0);return true;}catch(error){return error.code==='EPERM';}
 }
 
+/**
+ * The short lock of a slot directory (a directory made with mkdir), under which a run counts the holders and takes a
+ * slot. tryLock(): true when taken; a lock whose owner ended, or one older than LOCK_STALE_MS, is broken (and false is
+ * returned: the next attempt takes it). unlock(): removes the lock only while it is this run's own (its token): a lock
+ * another run made after breaking this one stays that run's.
+ */
+export function slotLock(dir,{pid=process.pid,now=Date.now}={}){
+ const lockDir=path.join(dir,'lock');let token=null;
+ return {
+  tryLock(){
+   try{fs.mkdirSync(lockDir);}catch(error){
+    if(error.code!=='EEXIST')throw error;
+    const owner=readJson(path.join(lockDir,'owner.json'));let age=0;try{age=now()-fs.statSync(lockDir).mtimeMs;}catch{return false;}
+    // A lock whose owner died, or one held far longer than the few file operations under it take, is broken.
+    if(owner?pidAlive(owner.pid)&&age<LOCK_STALE_MS:age<LOCK_STALE_MS)return false;
+    const broken=`${lockDir}.broken-${randomUUID()}`;
+    try{fs.renameSync(lockDir,broken);fs.rmSync(broken,{recursive:true,force:true});}catch{/* another run broke it */}
+    return false;
+   }
+   token=randomUUID();fs.writeFileSync(path.join(lockDir,'owner.json'),JSON.stringify({pid,token}));
+   return true;
+  },
+  unlock(){
+   if(token===null||readJson(path.join(lockDir,'owner.json'))?.token!==token){token=null;return;}
+   // Renamed first, so the lock read is the lock removed; one that is not ours after all is put back (or left aside).
+   const moved=`${lockDir}.done-${randomUUID()}`;
+   try{fs.renameSync(lockDir,moved);}catch{token=null;return;}
+   if(readJson(path.join(moved,'owner.json'))?.token!==token){try{fs.renameSync(moved,lockDir);}catch{/* a newer lock is there */}}
+   else fs.rmSync(moved,{recursive:true,force:true});
+   token=null;
+  },
+ };
+}
+
 const sleepSync=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
 const sleepAsync=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const seconds=ms=>`${Math.floor(ms/60000)}分${Math.floor(ms%60000/1000)}秒`;
@@ -125,21 +159,11 @@ export function testSlotLease(options={}){
   if(alive(record))return true;
   remove(file);return false;
  });
- const lockDir=()=>path.join(dir,'lock');
- const tryLock=()=>{
-  try{fs.mkdirSync(lockDir());}catch(error){
-   if(error.code!=='EEXIST')throw error;
-   const owner=readJson(path.join(lockDir(),'owner.json'));let age=0;try{age=now()-fs.statSync(lockDir()).mtimeMs;}catch{return false;}
-   // A lock whose owner died, or one held far longer than the few file operations under it take, is broken.
-   if(owner?pidAlive(owner.pid)&&age<LOCK_STALE_MS:age<LOCK_STALE_MS)return false;
-   const broken=`${lockDir()}.broken-${randomUUID()}`;
-   try{fs.renameSync(lockDir(),broken);fs.rmSync(broken,{recursive:true,force:true});}catch{/* another run broke it */}
-   return false;
-  }
-  fs.writeFileSync(path.join(lockDir(),'owner.json'),JSON.stringify({pid}));
-  return true;
- };
- const unlock=()=>fs.rmSync(lockDir(),{recursive:true,force:true});
+ let lock=null;
+ const tryLock=()=>(lock??=slotLock(dir,{pid,now})).tryLock(),unlock=()=>lock.unlock();
+ // Under the lock only the cheap check (the pid runs): no start-time probe, which may take seconds on a loaded machine,
+ // so the lock is held for a few file operations. A file whose pid was reused counts as held here: never one slot too many.
+ const heldNow=()=>listJson(path.join(dir,'held')).filter(name=>{const r=readJson(path.join(dir,'held',name));return r===null||pidAlive(r.pid);}).length;
  const exitRelease=()=>release();
  function release(){
   if(heldFile){remove(heldFile);heldFile=null;}
@@ -169,7 +193,7 @@ export function testSlotLease(options={}){
   if(ahead<s.settings.slots-holders.length&&tryLock()){
    try{
     // Counted again under the lock: another run may have taken a slot since.
-    const count=live('held').length;
+    const count=heldNow();
     if(count<s.settings.slots){
      const file=path.join(dir,'held',`${randomUUID()}.json`);
      fs.writeFileSync(file,JSON.stringify(s.record),{flag:'wx',mode:0o600});
@@ -189,7 +213,9 @@ export function testSlotLease(options={}){
   // A line when the wait starts, when the place or the number testing changes, and once a minute.
   const place=`${ahead}/${holders.length}`;
   if(s.lastReport===null||place!==s.lastAhead||now()-s.lastReport>=REPORT_EVERY_MS){
-   report(`ASC: 試験の枠を待っている（同じ機械で同時に試験を流す数${s.settings.slots}を、${holders.length}本が使っている。前に${ahead}本。待った時間${seconds(waited)}、上限${seconds(s.settings.waitMs)}）。${SLOTS_ENV}で数を変えられる。`);
+   // The first line also names the case of a run started by a test of another run that dropped the marker of its slot:
+   // it would wait on that run.
+   report(`ASC: 試験の枠を待っている（同じ機械で同時に試験を流す数${s.settings.slots}を、${holders.length}本が使っている。前に${ahead}本。待った時間${seconds(waited)}、上限${seconds(s.settings.waitMs)}）。${SLOTS_ENV}で数を変えられる。${s.lastReport===null?`試験の中から起動したASCなら、外側のrunの枠を待っている。試験の環境に${HELD_ENV}を残すか、${SLOTS_ENV}=0を渡す。`:''}`);
    s.lastReport=now();s.lastAhead=place;
   }
   return {done:false};
