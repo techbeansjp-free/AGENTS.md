@@ -45,7 +45,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {performance} from 'node:perf_hooks';
-import {globMatcher} from '../src/code-graph-check.mjs';
+import {globMatcher} from '../src/code-graph-ontology.mjs';
 import {extractFile,resolveSource} from './fn-test-graph-extract.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {CONFIG_FILE as GRAPH_CONFIG_FILE,MISSED_FUNCTION,changedFiles,idOf,readConfig as readGraphConfig,readMeasurement,reach,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
