@@ -3193,15 +3193,18 @@ function writtenRuns(bound,ctx){
     const made=[],shown=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositional(t,r.args,made):null;
     // review 003 M2: an argument of the call that the reading above leaves as a value (gh $@, gh "${@:1}", shift; gh "$@",
     // cd …; gh "$@", a=("$@"); gh "${a[@]}") may still make a merge: each command that holds one is also read
-    // (forwardedReadings). #2631 (decision 3): past the bound of the readings the wrapper is not read: as a call that is
-    // not expanded (#2609), its "$@" stays a value not known, and the reason is given as code that is not read (unsure)
+    // (forwardedReadings). #2631 (decision 4): only readings that are made exactly are judged; where none can be (a shift
+    // not read) or they would be past the bound, the script is read as before this reading (#2609: expandPositionalCommand),
+    // so no wrapper is stopped that was not stopped before
     const u=run.kind!=='interp'&&r.args?.length?forwardedReadings(t,r.args,shown!==null?made:[]):null;
-    if(u?.over||u?.unread)unsure(bound,u.over?FORWARDED_OVER:SHIFT_UNREAD);
-    else{
-     // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
-     // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
+    // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
+    // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
+    if(u&&!u.over&&!u.unread){
      if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;}
-     if(u?.commands.length)(bound.positional??=[]).push(...u.commands.map(command=>({command,...typeof r.dir==='string'?{cwd:r.dir}:{}})));
+     if(u.commands.length)(bound.positional??=[]).push(...u.commands.map(command=>({command,...typeof r.dir==='string'?{cwd:r.dir}:{}})));
+    }else{
+     const before=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositionalCommand(t,r.args):null;
+     if(before!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=before;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
     }
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
@@ -3295,16 +3298,18 @@ const POSITIONAL_REF=/\$(?:[@*1-9]|\{(?:[@*1-9]|#?\w+\[[@*]\]))/;
 // #2631 (decision 3): the bound of the readings of a wrapper's forwarding commands, counted before any is made: their number
 // (MAX_READINGS, the commands the replaced "$@" made included) and the characters of them all
 const MAX_READ_CHARS=256*1024;
-const FORWARDED_OVER=UNKNOWN_CODE(`wrapperのscriptが呼出しの引数を渡す命令の読み方が上限（${MAX_READINGS}個・合計${MAX_READ_CHARS/1024}KiB）を超える`);
 // #2631 (decision 3): the shift of shell code t that the readings follow, before the words of the call (n of them) are
 // read: none ({drop:0}); the one shift command of t when it is the literal shift or shift N with N at most n ({drop:N});
 // sure: it runs whenever the code after it runs (a command of its own at the top level, not after && or || or in a pipe,
-// an if, a loop, a group, a subshell or a substitution); one that may not run is read both ways. Any other shift (two or
-// more, a word that is not a number, past the words of the call) is not read: null.
+// an if, a group, a subshell or a substitution); one that may not run is read both ways. Any other shift (two or more, a
+// word that is not a number, past the words of the call, in a loop's body or in a script that defines a function: it may
+// run more than once) is not read: null.
 function literalShift(t,n){
  if(!/\bshift\b/.test(t))return {drop:0,sure:true};
- const found=[];let depth=0,prev=null,cur=[];
- const OPEN=new Set(['if','while','until','for','case','select','{']),CLOSE=new Set(['fi','done','esac','}']);
+ // #2631 review 006 M1: a function may run its shift any number of times
+ if(/(?:^|[\s;&|(){}])function(?=[\s])|[\w.:-]\s*\(\s*\)/m.test(t))return null;
+ const found=[];let depth=0,loop=0,prev=null,cur=[];
+ const OPEN=new Set(['if','while','until','for','case','select','{']),CLOSE=new Set(['fi','done','esac','}']),LOOP=new Set(['while','until','for','select']);
  const nested=s=>{
   let c=[];
   const end=()=>{const ws=c.filter((w,j)=>w.t==='w'&&c[j-1]?.t!=='redir').map(w=>w.v);c=[];const k=ws.indexOf('shift');if(k>=0&&ws.slice(0,k).every(w=>POSITIONAL_KEYWORDS.has(w)))found.push({words:ws.slice(k+1),sure:false});};
@@ -3313,10 +3318,10 @@ function literalShift(t,n){
  };
  const end=next=>{
   const ws=cur.filter((w,j)=>w.t==='w'&&cur[j-1]?.t!=='redir').map(w=>w.v);cur=[];
-  let k=0;while(k<ws.length&&POSITIONAL_KEYWORDS.has(ws[k])){if(OPEN.has(ws[k]))depth++;k++;}
-  if(ws[k]==='shift')found.push({words:ws.slice(k+1),sure:depth===0&&k===0&&![prev,next].some(o=>['&&','||','|','|&'].includes(o))});
-  else if(OPEN.has(ws[k]))depth++;
-  else if(CLOSE.has(ws[k]))depth=Math.max(0,depth-1);
+  let k=0;while(k<ws.length&&POSITIONAL_KEYWORDS.has(ws[k])){if(OPEN.has(ws[k]))depth++;if(LOOP.has(ws[k]))loop++;k++;}
+  if(ws[k]==='shift')found.push({words:ws.slice(k+1),loop:loop>0,sure:depth===0&&k===0&&![prev,next].some(o=>['&&','||','|','|&'].includes(o))});
+  else if(OPEN.has(ws[k])){depth++;if(LOOP.has(ws[k]))loop++;}
+  else if(CLOSE.has(ws[k])){depth=Math.max(0,depth-1);if(ws[k]==='done')loop=Math.max(0,loop-1);}
  };
  for(const x of lex(t)){
   if(x.t==='op'){
@@ -3329,12 +3334,10 @@ function literalShift(t,n){
  }
  end(null);
  if(found.length===0)return {drop:0,sure:true};
- if(found.length>1)return null;
+ if(found.length>1||found[0].loop)return null;
  const [{words,sure}]=found,drop=words.length===0?1:words.length===1&&/^\d+$/.test(words[0])?Number(words[0]):NaN;
  return Number.isSafeInteger(drop)&&drop<=n?{drop,sure}:null;
 }
-// #2631 (decision 3): a wrapper whose shift is not read is not read either (as past the bound)
-const SHIFT_UNREAD=UNKNOWN_CODE('wrapperのscriptが、字句のshift・shift Nの1つだけでないshiftの後に呼出しの引数を渡す');
 // review 003 M2, #2631 (decision 3): the commands of shell code t that hold such a word (redirections and control words left
 // out), each read two ways and judged by every guard (toolDecision) as written directly: as written with the call's words
 // (args; after the literal shift (literalShift) in the order of the code, without the words it drops) in place of each such word (gh -R "$REPO" pr merge 1), and as its literal
@@ -3350,6 +3353,8 @@ function forwardedReadings(t,args,made=[]){
  // the words before the shift and after it; a variable that only takes one word of the call (sub=$1, sub="${2}", in a
  // command of its own) is that word where a forwarding command names it as a whole word ("$sub")
  const before=args.map(shellWord),after=before.slice(shift.drop),found=[],vars=new Map();
+ // review 006 r0-Q1: the call's words are joined once (not once for each forwarding command)
+ const beforeWords=before.join(' '),afterWords=after.join(' ');
  let shifted=false;
  const read=s=>{
   let cur=[];
@@ -3374,7 +3379,7 @@ function forwardedReadings(t,args,made=[]){
    if(own[n].ref)return;
    const lit=[];for(const w of own.slice(n)){if(!w.literal)break;lit.push(w.raw);}
    // a shift that may not run: the words both with and without it
-   for(const c of new Set([call,...shifted&&!shift.sure?[before]:[]]))found.push({own,lit,words:c.join(' ')});
+   for(const words of new Set([shifted?afterWords:beforeWords,...shifted&&!shift.sure?[beforeWords]:[]]))found.push({own,lit,words});
   };
   for(const x of lex(s)){
    if(x.t==='op'){end();continue;}
@@ -3398,6 +3403,42 @@ function forwardedReadings(t,args,made=[]){
   if(lit.length)add(`${lit.join(' ')} ${words}`);
  }
  return {commands:out,over:false};
+}
+// #2609, kept as it was (#2631 decision 4): the reading of a "$@" that is the command only, for a script whose forwarding
+// commands are not read (a shift not read, or past the bound): such a script is read as before
+function expandPositionalCommand(t,args){
+ if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t))return null;
+ const words=args.map(shellWord).join(' '),stack=[],L=t.length,END=/[\s;&|)`]/;
+ // the text before it (back over spaces and tabs, then the word before them; read from the end, once per "$@")
+ const commandStart=o=>{let e=o.length;while(e>0&&(o[e-1]===' '||o[e-1]==='\t'))e--;if(e===0||'\n;&|(`!{'.includes(o[e-1]))return true;
+  let b=e;while(b>0&&/[a-z]/.test(o[b-1]))b--;return ['exec','then','do','else'].includes(o.slice(b,e))&&(b===0||/[\s;&|(`!{]/.test(o[b-1]));};
+ let out='',i=0,any=false;
+ const top=()=>stack.at(-1)??'top';
+ while(i<L){
+  const c=t[i],mode=top();
+  if(mode==='sq'){out+=c;i++;if(c==="'")stack.pop();continue;}
+  if(c==='\\'){out+=t.slice(i,i+2);i+=2;continue;}
+  if(mode==='dq'){
+   if(c==='"'){stack.pop();out+=c;i++;continue;}
+   if(c==='$'&&t[i+1]==='('){stack.push('cmd');out+='$(';i+=2;continue;}
+   if(c==='`'){stack.push('bq');out+=c;i++;continue;}
+   out+=c;i++;continue;
+  }
+  if(c==='"'){
+   const m=/^"\$(?:@|\{@\})"/.exec(t.slice(i));
+   if(m&&commandStart(out)&&(i+m[0].length>=L||END.test(t[i+m[0].length]))){out+=words;i+=m[0].length;any=true;continue;}
+   stack.push('dq');out+=c;i++;continue;
+  }
+  if(c==="'"){stack.push('sq');out+=c;i++;continue;}
+  if(c==='$'&&t[i+1]==="'"){const e=t.indexOf("'",i+2);if(e<0)return null;let k=i+2;for(;k<L&&t[k]!=="'";k++)if(t[k]==='\\')k++;if(k>=L)return null;out+=t.slice(i,k+1);i=k+1;continue;}
+  if(c==='#'&&(i===0||/[\s;&|(]/.test(t[i-1]))){const e=t.indexOf('\n',i);const j=e<0?L:e;out+=t.slice(i,j);i=j;continue;}
+  if(c==='$'&&t[i+1]==='('){stack.push('cmd');out+='$(';i+=2;continue;}
+  if(c==='('){stack.push('par');out+=c;i++;continue;}
+  if(c===')'){if(mode!=='cmd'&&mode!=='par')return null;stack.pop();out+=c;i++;continue;}
+  if(c==='`'){if(mode==='bq')stack.pop();else stack.push('bq');out+=c;i++;continue;}
+  out+=c;i++;
+ }
+ return any&&!stack.length?out:null;
 }
 export function expandPositional(t,args,made){
  if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t)||t.includes(POSITIONAL_MARK))return null;

@@ -172,13 +172,40 @@ test('a forwarding command after an assignment, a cd or a literal shift is judge
   ['bash es.sh x merge','eslint merge'],['bash es.sh x src/merge-guard.mjs','eslint src/merge-guard.mjs'],['bash rl.sh test','cargo test'],['bash c.sh test','cargo test'],['bash g.sh pr view 1','gh pr view 1'],['bash cc.sh -- test','cargo test'],['bash cc.sh test','cargo test']]){
   assert.equal(decide(direct,dir),null,direct);assert.equal(decide(c,dir),null,c);
  }
- // any other shift (two, a word that is not a number, past the call's words) is not read: the wrapper is judged as one not
- // read: asked where the code holds a sign of the list, else refused (as bash w.sh "$X"), whatever command it forwards
- put('ss.sh','#!/bin/bash\nshift; shift; gh "$@"\n');put('so.sh','#!/bin/bash\nshift $((OPTIND-1)); gh "$@"\n');put('sc.sh','#!/bin/bash\nshift; shift; cargo "$@"\n');put('s9.sh','#!/bin/bash\nshift 9; cargo "$@"\n');
- for(const c of ['bash ss.sh a b pr merge 1','bash so.sh pr merge 1','bash sc.sh a b test','bash s9.sh test']){const d=decide(c,dir);assert(d,c);assert.match(d.reason,/shift/,c);}
+ // #2631 (decision 4): a shift not read here (two or more, a word that is not a number, past the call's words, in a loop or
+ // a function) makes no reading: the wrapper is read as before (it passes as it did, no new stop)
+ put('sc.sh','#!/bin/bash\nshift; shift; cargo "$@"\n');put('s9.sh','#!/bin/bash\nshift 9; cargo "$@"\n');
+ for(const c of ['bash sc.sh a b test','bash s9.sh test','bash s9.sh 1 2 3 4 5 6 7 8 9 test'])assert.equal(decide(c,dir),null,c);
 });
 
-test('the readings of a forwarding command are bounded before they are made: a large literal call stays under the bound, and past it the wrapper is not read',t=>{
+// #2631 (decision 4): the table measured on main and this branch. Each wrapper is judged as on main (expected), except
+// where the reading made here stops the command it makes as that command written directly would (stricter).
+test('a wrapper is judged as before, except where the command its reading makes is stopped when written directly',t=>{
+ const dir=setupDir(t);
+ const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
+ const lines=(n,l)=>Array.from({length:n},(_,i)=>l.replaceAll('#',String(i))).join('\n');
+ const same=[
+  ['ARGS="$*"; cargo $ARGS','test',null],['ARGS="$*"; gh $ARGS','pr merge 1','ask'],['ARGS="$@"; gh $ARGS','pr merge 1','ask'],
+  ['shift; shift; cargo "$@"','a b test',null],['shift 9; cargo "$@"','test',null],['shift 9; cargo "$@"','1 2 3 4 5 6 7 8 9 test',null],
+  ['while getopts v o; do V=1; done\nshift $((OPTIND-1))\ncargo "$@"','-v test',null],['while getopts v o; do V=1; done\nshift $((OPTIND-1))\ncargo build','-v',null],
+  [lines(40,'echo "$1"'),'v1',null],[lines(40,'echo "deploying $1"'),'v1',null],
+  // past the bound of the readings: read as before (the "$@" that is the command is still its words)
+  [lines(80,'"$@"'),'cargo test',null],[lines(80,'t# "$@"'),'a b','deny'],
+  ['shift; cargo "$@"','x test',null],['cargo "$@"','test',null],['gh "$@"','pr view 1',null],
+ ];
+ same.forEach(([body,args,want],k)=>{
+  put(`t${k}.sh`,`#!/bin/bash\n${body}\n`);
+  assert.equal(decide(`bash t${k}.sh ${args}`,dir)?.decision??null,want,body.slice(0,60));
+ });
+ const stricter=[['gh "$@"','pr merge 1','gh pr merge 1'],['cd "$(dirname "$0")"; GH_TOKEN="$(cat ~/.gh_token)" gh pr "$@"','merge 1','GH_TOKEN="$(cat ~/.gh_token)" gh pr merge 1']];
+ stricter.forEach(([body,args,direct],k)=>{
+  put(`d${k}.sh`,`#!/bin/bash\n${body}\n`);
+  const d=decide(`bash d${k}.sh ${args}`,dir),plain=decide(direct,dir);
+  assert.equal(plain?.decision,'deny',direct);assert.equal(d?.decision,plain.decision,body);assert(d.reason.includes(plain.reason),body);
+ });
+});
+
+test('the readings of a forwarding command are bounded before they are made: a large literal call stays under the bound, and past it the wrapper is read as before',t=>{
  const dir=setupDir(t);
  const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
  put('es.sh','#!/bin/bash\nshift; eslint "$@"\n');
@@ -187,16 +214,20 @@ test('the readings of a forwarding command are bounded before they are made: a l
  assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${files}`}},{env:{}, positional}),null);
  assert(positional.length>0&&positional.length<=2,`${positional.length} readings`);
  assert.equal(decide(`bash es.sh x ${files}`,dir),null);
- // more forwarding commands than the bound: none is made, and the wrapper is judged as one not read (as bash w.sh "$X")
+ // more forwarding commands than the bound: none is made, and the wrapper is read as before (its "$@" a value not known)
  put('many.sh',`#!/bin/bash\n${Array.from({length:80},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
  const many=[];
- const d=externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash many.sh a b'}},{env:{},positional:many});
+ externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash many.sh a b'}},{env:{},positional:many});
  assert.equal(many.length,0);
- const unread=decide('bash w.sh "$X"',dir);
- assert.equal(d?.decision,unread.decision);assert.match(d.reason,/上限/);
- assert.equal(decide('bash many.sh pr merge 1',dir)?.decision,unread.decision);
- // under 64 readings but past the bound of their characters (two readings of about 600 KiB)
+ assert.doesNotMatch(decide('bash many.sh pr merge 1',dir)?.reason??'',/上限/);
+ // under 64 readings but past the bound of their characters (two readings of about 600 KiB): none is made, and it passes
+ // as before
  const big=['a'.repeat(150*1024),'b'.repeat(150*1024)].join(' '),large=[];
- const l=externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${big}`}},{env:{},positional:large});
- assert.equal(large.length,0);assert.equal(l?.decision,unread.decision);assert.match(l.reason,/上限/);
+ assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${big}`}},{env:{},positional:large}),null);
+ assert.equal(large.length,0);
+ // review 006 r0-Q1: many forwarding commands with large words: the words are joined once, and the bound is met first
+ put('wide.sh',`#!/bin/bash\n${Array.from({length:2000},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
+ const wide=[],w0=Date.now();
+ externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash wide.sh ${'c'.repeat(200*1024)}`}},{env:{},positional:wide});
+ assert.equal(wide.length,0);assert(Date.now()-w0<20000,`${Date.now()-w0} ms`);
 });
