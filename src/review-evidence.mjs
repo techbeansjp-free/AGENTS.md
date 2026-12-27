@@ -1309,7 +1309,7 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,delta
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
   ...(carried?{carried:{statusSha256:carried.statusSha256,files:carried.files,high:carried.high,medium:carried.medium}}:{}),
   // #2510: the earlier findings this request gave as settled by the decision owner; merge-check verifies each again.
-  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,raisedAt:f.raisedAt??null}))}:{}),
+  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,raisedAt:f.raisedAt??null,...(f.overPermission===true?{overPermission:true}:{})}))}:{}),
   // #2179 independent review M1: the questions this re-check was asked to confirm, by the review that raised them (the
   // hash of its status.json) and their number there; merge-check matches them. Only when given: no field otherwise.
   // #2400: with the alias its request showed for an id that carries a hash (questionAliases).

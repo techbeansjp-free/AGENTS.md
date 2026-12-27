@@ -96,7 +96,9 @@ export function chainFindingList(items=[],records=[]){
   const match=FINDING_FULL_ID.exec(typeof record?.id==='string'?record.id:'');
   if(!match){malformed.push({file:entry.file??null,id:record?.id});continue;}
   const questionSource=answeredQuestionSource(record.id,{recorded:record.question});
-  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{})});
+  // (re-check M2) The over-permission mark goes on with a finding given to a later Reviewer as decided, so a newer 対象外
+  // is refused there as on the first path.
+  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{}),...(record.overPermission===true?{overPermission:true}:{})});
  }
  return {findings,unread,malformed};
 }
@@ -243,15 +245,17 @@ function questionOf(byId,named,sources){
 // closer that cannot be read, is refused as before.
 function closedByMergedPr(gh,repo,number){
  const [owner,name]=repo.split('/');
- const data=gh(['api','graphql','-f',`query={repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}){issue(number:${number}){state stateReason timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{stateReason closer{__typename ... on PullRequest{number merged repository{nameWithOwner}}}}}}}}}`]);
+ const data=gh(['api','graphql','-f',`query={repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}){issue(number:${number}){state stateReason timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{createdAt stateReason closer{__typename ... on PullRequest{number merged repository{nameWithOwner}}}}}}}}}`]);
  const issue=data?.data?.repository?.issue,event=issue?.timelineItems?.nodes?.at(-1),closer=event?.closer;
  if(issue?.state!=='CLOSED'||issue.stateReason!=='COMPLETED')return {why:`closed as ${String(issue?.stateReason??'unknown').toLowerCase().slice(0,20)}`};
  if(!event)return {why:'no closed event of it names its closer'};
  if(event.stateReason!=='COMPLETED')return {why:`its last closed event is ${String(event.stateReason??'unknown').toLowerCase().slice(0,20)}`};
  if(closer?.__typename!=='PullRequest'||closer.merged!==true||closer.repository?.nameWithOwner!==repo||!Number.isSafeInteger(closer.number))return {why:'closed as completed, but not by a merged pull request of this repository'};
- return {pr:closer.number};
+ const at=reviewTimestamp(event.createdAt);
+ if(!Number.isFinite(at))return {why:'its closed event could not be dated'};
+ return {pr:closer.number,at};
 }
-function targetIssueProblem(gh,repo,number,cache,decision){
+function targetIssueProblem(gh,repo,number,cache,decision,raisedAt=null){
  if(!cache.has(number)){
   let why=null,state=null,reason=null;
   try{
@@ -271,7 +275,12 @@ function targetIssueProblem(gh,repo,number,cache,decision){
   try{entry.closer=closedByMergedPr(gh,repo,number);}
   catch(error){entry.closer={why:`its closer cannot be read (${String(error?.message??error).slice(0,200)})`};}
  }
- return entry.closer.why?`#${number} is closed, ${entry.closer.why}: ${ways}`:null;
+ if(entry.closer.why)return `#${number} is closed, ${entry.closer.why}: ${ways}`;
+ // (re-check M1) A close before the review raised the finding is no evidence of its fix (an old Issue, a mistyped number):
+ // the close must come after the finding, compared for each finding (the cache keeps one read per Issue).
+ const raised=reviewTimestamp(raisedAt);
+ if(!Number.isFinite(raised)||!(entry.closer.at>raised))return `#${number} is closed by merged pull request #${entry.closer.pr}, but ${Number.isFinite(raised)?'before the review raised this finding':'the review that raised this finding could not be dated'}, so the close is no evidence of its fix: ${ways}`;
+ return null;
 }
 export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
  const decisions=new Map(),conflicts=new Set(),ignored=[],bound=new Map(),direct=new Map(),issues=new Map();
@@ -328,7 +337,7 @@ export function questionDecisions(gh,repo,pr,prData,byId,findings=new Map()){
     :issue===null?`${named} ${match[2]} names no Issue that takes it ("#<Issue>")`
     :!quotesOwner(c.body)?'the comment quotes no words of the decision owner (a ">" line)'
     :!(who.created>reviewTimestamp(findings.get(named).raisedAt))?'the comment could not be dated after the review that raised this finding'
-    :targetIssueProblem(gh,repo,issue,issues,match[2]);
+    :targetIssueProblem(gh,repo,issue,issues,match[2],findings.get(named).raisedAt);
    if(why)ignored.push({where,kind:'finding',why:`${why}; it settles nothing and, as the newest record of ${named}, takes an earlier one away`});
    const settling=!why&&match[2]!=='対象内';
    if(!direct.has(named))direct.set(named,[]);

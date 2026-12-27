@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {loadReviewStatus,findingFullId,verifyEvidenceChain} from '../src/review-evidence.mjs';
 import {questionDecisions,settledQuestionDecisions,settledFindings,chainFindingList} from '../src/question-decisions.mjs';
-import {overPermissionIds,OVER_PERMISSION_MARK,verdictSection} from '../src/review-evidence.mjs';
+import {overPermissionIds,OVER_PERMISSION_MARK,verdictSection,reviewRecord} from '../src/review-evidence.mjs';
 import {reviewRuns,chainFindingDecisions} from '../src/review-run.mjs';
 import {setup,git,catalogue,CLEAN,stateOf} from './helpers/review-run-fixtures.mjs';
 
@@ -27,11 +27,11 @@ const github=comments=>{
   if(route==='repos/o/r/issues/12')return {number:12};
   // 13: closed as completed by merged PR 5 of o/r; 14: closed as not planned; 15: closed as completed by hand; 16: the
   // closer cannot be read.
-  for(const [n,reason] of [[13,'completed'],[14,'not_planned'],[15,'completed'],[16,'completed']])if(route===`repos/o/r/issues/${n}`)return {number:n,state:'closed',state_reason:reason};
+  for(const [n,reason] of [[13,'completed'],[14,'not_planned'],[15,'completed'],[16,'completed'],[17,'completed']])if(route===`repos/o/r/issues/${n}`)return {number:n,state:'closed',state_reason:reason};
   if(route==='graphql'){
    const n=Number(/issue\(number:(\d+)\)/.exec(args[3])?.[1]),pr={__typename:'PullRequest',number:5,merged:true,repository:{nameWithOwner:'o/r'}};
    if(n===16)throw Error('gh api graphql failed: HTTP 502');
-   const event={13:{stateReason:'COMPLETED',closer:pr},14:{stateReason:'NOT_PLANNED',closer:pr},15:{stateReason:'COMPLETED',closer:null}}[n];
+   const late='2026-12-20T00:00:00Z',event={13:{createdAt:late,stateReason:'COMPLETED',closer:pr},14:{createdAt:late,stateReason:'NOT_PLANNED',closer:pr},15:{createdAt:late,stateReason:'COMPLETED',closer:null},17:{createdAt:'2025-01-01T00:00:00Z',stateReason:'COMPLETED',closer:pr}}[n];
    return {data:{repository:{issue:{state:'CLOSED',stateReason:n===14?'NOT_PLANNED':'COMPLETED',timelineItems:{nodes:event?[event]:[]}}}}};
   }
   if(route.startsWith('repos/o/r/issues/7/comments?'))return comments();
@@ -68,7 +68,8 @@ test('#2646: a Medium no question names, decided 対象外 or 保留 with an Iss
  // A closed Issue is the proof of the fix only when a merged PR of this repository closed it as completed (13); closed
  // as not planned (14), closed by hand (15) or a closer that cannot be read (16) is refused.
  assert.deepEqual(read([decide(id,'対象外 #13')]),[[id],[id]],'closed by a merged PR');
- for(const n of [14,15,16]){assert.deepEqual(read([decide(id,`対象外 #${n}`)]),[[],[]],`#${n}`);
+ // (re-check M1) 17: closed by a merged PR before the review raised the finding (an old Issue): no evidence of the fix.
+ for(const n of [14,15,16,17]){assert.deepEqual(read([decide(id,`対象外 #${n}`)]),[[],[]],`#${n}`);
   const {gh}=github(()=>[decide(id,`対象外 #${n}`)]);assert.match(questionDecisions(gh,'o/r',7,{},new Map(),new Map(findings.map(x=>[x.id,x]))).ignored.map(e=>e.why).join('\n'),new RegExp(`#${n} is closed[^\\n]*Reopen #${n}, name a new open Issue`));}
  // A closed Issue read once for 保留 is still refused for 対象外 in the same read (the cache keeps the state, not the verdict).
  assert.deepEqual(read([decide(id,'保留 #11'),{...decide(two,'対象外 #11'),id:2}],both),[[id],[id]]);
@@ -154,6 +155,13 @@ test('#2646: 対象外 does not settle a finding the review marks as authorizati
  const recheck={status:{review:{kind:'remediation',verdict:{high:0,medium:2}}},result:['## ASC findings','- M1: resolved',`- M2: a wrapper passes the merge through ${OVER_PERMISSION_MARK}`,'- M3: a loop','ASC-REVIEW high=0 medium=2 low=0 question=0'].join('\n')};
  assert.deepEqual([...overPermissionIds(recheck)],['M2']);
  assert.deepEqual([...overPermissionIds({status:{review:{kind:'initial'}},result:'no catalogue'})],[]);
+ // (re-check M2) The mark goes on with a finding given to a later Reviewer as decided (review.decidedFindings): a newer
+ // 対象外 is refused there too.
+ const given=reviewRecord({previous:[],base:'main',round:0,worktree:{tracked:0,untracked:0},decidedFindings:new Map([[id,{id,question:null,issue:9,decision:'保留',raisedAt:'2026-12-02T00:00:00Z',overPermission:true}]])}).decidedFindings;
+ assert.deepEqual(given,[{id,question:null,issue:9,decision:'保留',raisedAt:'2026-12-02T00:00:00Z',overPermission:true}]);
+ const carried=chainFindingList([],[{status:{review:{decidedFindings:given}}}]).findings;
+ assert.equal(carried[0].overPermission,true);
+ assert.deepEqual(read([decide(id,'対象外 #9')],carried).slice(0,2),[[],[]],'a marked finding read from decidedFindings');
  // The request asks the Reviewer for the mark in both forms.
  assert.match(verdictSection('initial'),/"overPermission": true only to a High or Medium that is an authorization over-permission/);
  assert(verdictSection('remediation').includes(`Write ${OVER_PERMISSION_MARK} in the line of each new or unresolved High or Medium that is an authorization over-permission`));

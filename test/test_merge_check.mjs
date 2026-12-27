@@ -3514,12 +3514,13 @@ test('#2646: two Mediums no question names, decided 対象外 with an Issue in o
  const held=directDecisionCase({rest:'保留 #9'});
  // A closed Issue that a merged PR of this repository closed as completed is the proof of the fix: 対象外 settles. Closed
  // as not planned, closed by hand, or by a PR not merged, is refused with the three ways on.
- const prCloser={stateReason:'COMPLETED',closer:{__typename:'PullRequest',number:5,merged:true,repository:{nameWithOwner:REPO}}};
+ const prCloser={createdAt:'2026-12-20T00:00:00Z',stateReason:'COMPLETED',closer:{__typename:'PullRequest',number:5,merged:true,repository:{nameWithOwner:REPO}}};
  const fixed=directDecisionCase({issueState:'closed',issueReason:'completed',closer:prCloser});assert.equal(fixed.evidence.status,'pass',fixed.evidence.detail);
  for(const [why,spec,reason] of [['not planned',{issueState:'closed',issueReason:'not_planned',closer:{...prCloser,stateReason:'NOT_PLANNED'}},/#9 is closed as not_planned: 対象外 needs an open Issue/],
   ['closed by hand',{issueState:'closed',issueReason:'completed',closer:{stateReason:'COMPLETED',closer:null}},/#9 is closed, closed as completed, but not by a merged pull request of this repository: 対象外 needs/],
   ['a PR not merged',{issueState:'closed',issueReason:'completed',closer:{...prCloser,closer:{...prCloser.closer,merged:false}}},/not by a merged pull request of this repository/],
-  ['no closed event read',{issueState:'closed',issueReason:'completed'},/#9 is closed, no closed event of it names its closer: 対象外 needs/]]){
+  ['no closed event read',{issueState:'closed',issueReason:'completed'},/#9 is closed, no closed event of it names its closer: 対象外 needs/],
+  ['closed before the review raised it',{issueState:'closed',issueReason:'completed',closer:{...prCloser,createdAt:'2020-01-01T00:00:00Z'}},/#9 is closed by merged pull request #5, but before the review raised this finding, so the close is no evidence of its fix/]]){
   const r=directDecisionCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,reason,why);assert.match(r.evidence.detail,/Reopen #9, name a new open Issue in a new record, or fix the finding in this PR/,why);
  }
  // (CodeRabbit, decided A) A finding the review marks as authorization over-permission is not settled by 対象外 (fix it in
