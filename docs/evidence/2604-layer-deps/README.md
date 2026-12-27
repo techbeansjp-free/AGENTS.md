@@ -78,7 +78,21 @@ delete-guard と external-change-guard は、命令の文字列から削除や�
 
 ### 時間
 
-検査 1 回の時間（`/usr/bin/time -p`）：user 4.95 秒・sys 0.33 秒、壁時計 10.9 秒。Mac の load average は 800〜880（8 core）で、壁時計の大半は CPU の待ちである。ほかの回では user 4.85〜5.52 秒・壁時計 28.7〜45.5 秒だった。`npm test` の中の `test/test_layer_check.mjs`（試験 11 個）は壁時計 54.8 秒だった。
+検査 1 回の時間（`/usr/bin/time -p`）：最後の回（report.md を作った回）は user 5.23 秒・sys 0.31 秒、壁時計 3.7 秒。ほかの回では user 4.85〜5.52 秒・壁時計 10.9〜45.5 秒だった。Mac の load average は 800〜880（8 core）の時間が長く、壁時計の差の大半は CPU の待ちである。`npm test` の中の `test/test_layer_check.mjs`（試験 11 個）は壁時計 54.8 秒だった。
+
+### src を層ごとの directory に分ける案との比較
+
+今は分けない。分けると、ラベルの glob は `src/rule/**` 等の数個になる。しかし検査の強さは変わらない。今の案（平らな src と path の一覧）でも、ラベルの無い file と 2 つに当たる file は失敗になる。
+
+| 項目 | 今の案 | 分ける案 |
+| --- | --- | --- |
+| ラベルの付け方 | file ごとに path を並べる（約 95 行）。新しい file は一覧に足すまで失敗する | glob 数個 |
+| import の path | 変わらない | src の 92 file の相対 import と、試験・`bin/` の import が変わる |
+| `src/runtime-files.json` | 変わらない | src の行がすべて変わり、それを読む試験も変わる |
+| 配布物 | 変わらない | 利用者の project に入った hook の command（`src/...` の path）が変わり、更新の前後で path が合わなくなる恐れがある。移す手順が要る |
+| 並行する作業 | 衝突しない | src を触る open の PR・worktree（この時点で 10 個ほど）がすべて衝突する |
+
+分けるのは、例外を解消する関数の移動が進み、層ごとの file が安定してからがよいと考える。
 
 ## 見直しの条件
 

@@ -137,21 +137,32 @@ const WRITE_FLAG=/^[wa]|\+/;
 const FILE_NAME=/(?:^|\/)([A-Za-z0-9_][A-Za-z0-9_.-]*\.[A-Za-z0-9]+)$/;
 
 function walk(root,visit){
- const stack=[[root,null]];
+ const stack=[[root,null,null]];
  while(stack.length){
-  const [node,parent]=stack.pop();
-  if(Array.isArray(node)){for(const item of node)stack.push([item,parent]);continue;}
+  const [node,parent,key]=stack.pop();
+  if(Array.isArray(node)){for(const item of node)stack.push([item,parent,key]);continue;}
   if(!isObject(node)||typeof node.type!=='string')continue;
-  visit(node,parent);
-  for(const [key,value] of Object.entries(node)){
-   if(key==='loc'||key==='leadingComments'||key==='trailingComments'||key==='innerComments'||key==='extra')continue;
-   if(value&&typeof value==='object')stack.push([value,node]);
+  visit(node,parent,key);
+  for(const [k,value] of Object.entries(node)){
+   if(k==='loc'||k==='leadingComments'||k==='trailingComments'||k==='innerComments'||k==='extra')continue;
+   if(value&&typeof value==='object')stack.push([value,node,k]);
   }
  }
 }
 
+const MEMBER=new Set(['MemberExpression','OptionalMemberExpression']);
+const GLOBAL_OBJECTS=new Set(['globalThis','global','window','self']);
+/** An identifier that is only a name here (a property after a dot, a key of an object, a name in an import or export),
+ * not a reference to a variable. */
+const onlyName=(parent,key)=>MEMBER.has(parent?.type)&&key==='property'&&!parent.computed
+ ||(parent?.type==='ObjectProperty'||parent?.type==='ObjectMethod'||parent?.type==='ClassMethod'||parent?.type==='ClassProperty')&&key==='key'&&!parent.computed
+ ||/^(?:Import|Export)(?:Default|Namespace)?Specifier$/.test(parent?.type??'');
+/** process, or globalThis.process (and global, window, self). */
+const isProcess=node=>node.type==='Identifier'&&node.name==='process'
+ ||MEMBER.has(node.type)&&node.object.type==='Identifier'&&GLOBAL_OBJECTS.has(node.object.name)&&propertyName(node)==='process';
+
 /** What one code file uses beside its relative imports, read from its syntax tree: the Node built-in modules it imports
- * (with the line), its reads of process.env, its calls of fetch, the files it writes and the places none of these can be
+ * (with the line, also through process.getBuiltinModule), its reads of process.env, its references to fetch, the files it writes and the places none of these can be
  * read. A file that does not parse fails the run. */
 export function uses(file,text){
  let ast;
@@ -159,7 +170,20 @@ export function uses(file,text){
  catch(error){fail(`${file} を構文として読めない（${error.message}）。読めない file を飛ばさない`);}
  const builtins=[],env=[],fetches=[],writes=[],unreadProcess=[],unreadWrites=[];
  const declared=new Map();
- walk(ast.program,node=>{if(node.type==='VariableDeclarator'&&node.id.type==='Identifier'&&node.init)declared.set(node.id.name,node.init);});
+ // The fs functions a file calls by a bare name (import {writeFileSync} from 'node:fs', const {rmSync}=fs) and the
+ // names it gives the fs module itself (import fs, import * as fs).
+ const fsCall=new Map(),fsModule=new Set();
+ walk(ast.program,node=>{
+  if(node.type==='VariableDeclarator'&&node.id.type==='Identifier'&&node.init)declared.set(node.id.name,node.init);
+  if(node.type==='ImportDeclaration'&&builtinName(node.source.value)==='fs')for(const sp of node.specifiers){
+   if(sp.type==='ImportSpecifier'){const name=sp.imported.name??sp.imported.value;if(WRITES.has(name))fsCall.set(sp.local.name,name);}
+   else fsModule.add(sp.local.name);
+  }
+  if(node.type==='VariableDeclarator'&&node.id.type==='ObjectPattern')for(const p of node.id.properties){
+   const name=p.type==='ObjectProperty'?(p.computed?literalOf(p.key):p.key.name??p.key.value):null;
+   if(name&&WRITES.has(name)&&p.value.type==='Identifier')fsCall.set(p.value.name,name);
+  }
+ });
  // The file names a write's target expression holds: its literals, and those of the variables it names (two steps).
  const names=(expr,depth=0)=>{
   const found=[];
@@ -170,7 +194,7 @@ export function uses(file,text){
   });
   return found;
  };
- walk(ast.program,node=>{
+ walk(ast.program,(node,parent,key)=>{
   const line=node.loc?.start.line??0;
   if((node.type==='ImportDeclaration'||node.type==='ExportAllDeclaration'||node.type==='ExportNamedDeclaration')&&node.source){
    const s=node.source.value;if(!s.startsWith('.')&&!s.startsWith('/'))builtins.push({module:s,line});
@@ -178,24 +202,44 @@ export function uses(file,text){
    const s=literalOf(node.type==='ImportExpression'?node.source:node.arguments[0]);
    if(s!==null&&!s.startsWith('.')&&!s.startsWith('/'))builtins.push({module:s,line});
   }
-  if(node.type==='MemberExpression'&&node.object.type==='Identifier'&&node.object.name==='process'){
-   const name=propertyName(node);
-   if(name==='env')env.push({line});
-   else if(name===null)unreadProcess.push({line,how:'process の計算した名前の参照',argument:node.property.type});
+  // process: its env is the environment; any use the check cannot read (a computed name, process given as a value,
+  // another name for it) is unread, never nothing. The other named properties (cwd, platform, ...) are no effect here.
+  if(isProcess(node)&&!(node.type==='Identifier'&&onlyName(parent,key))){
+   if(MEMBER.has(parent?.type)&&key==='object'){
+    const name=propertyName(parent);
+    if(name==='env')env.push({line});
+    else if(name===null)unreadProcess.push({line,how:'process の計算した名前の参照',argument:parent.property.type});
+   }else if(parent?.type==='VariableDeclarator'&&key==='init'&&parent.id.type==='ObjectPattern'){
+    for(const p of parent.id.properties){
+     const name=p.type==='ObjectProperty'?(p.computed?literalOf(p.key):p.key.name??p.key.value):null;
+     if(name==='env')env.push({line});
+     else if(name===null)unreadProcess.push({line,how:'process から計算した名前・残りを取り出す',argument:p.type});
+    }
+   }else if(!(MEMBER.has(node.type)&&MEMBER.has(parent?.type)&&key==='object'))unreadProcess.push({line,how:'process を値として使う',argument:parent?.type??'（無し）'});
   }
-  // import {env} from 'node:process' reads the environment; a default or namespace import of it is another name for
-  // process, whose env the check cannot follow.
+  // process.getBuiltinModule('node:fs') loads a module as an import does; with a name not written out, it is unread.
+  if(node.type==='CallExpression'&&MEMBER.has(node.callee.type)&&isProcess(node.callee.object)&&propertyName(node.callee)==='getBuiltinModule'){
+   const name=literalOf(node.arguments[0]);
+   if(name!==null)builtins.push({module:name,line});else unreadProcess.push({line,how:'getBuiltinModule の引数',argument:node.arguments[0]?.type??'（引数が無い）'});
+  }
+  // A require made by createRequire loads any module: unread.
+  if(node.type==='CallExpression'&&(node.callee.type==='Identifier'&&node.callee.name==='createRequire'||MEMBER.has(node.callee.type)&&propertyName(node.callee)==='createRequire'))
+   unreadProcess.push({line,how:'createRequire で作る require',argument:'CallExpression'});
+  // import {env} from 'node:process' reads the environment; any other name for process it gives (import proc from
+  // 'node:process') is followed only when it is named process, so it is unread.
   if(node.type==='ImportDeclaration'&&builtinName(node.source.value)==='process'){
    for(const sp of node.specifiers){
     if(sp.type==='ImportSpecifier'&&(sp.imported.name??sp.imported.value)==='env')env.push({line});
-    else if(sp.type!=='ImportSpecifier')unreadProcess.push({line,how:'node:process を別名で読み込む',argument:sp.type});
+    else if(sp.type!=='ImportSpecifier'&&sp.local.name!=='process')unreadProcess.push({line,how:'node:process を別名で読み込む',argument:sp.type});
    }
   }
-  // const {env}=process
-  if(node.type==='VariableDeclarator'&&node.init?.type==='Identifier'&&node.init.name==='process'&&node.id.type==='ObjectPattern'&&node.id.properties.some(p=>p.key?.name==='env'))env.push({line});
-  if(node.type==='CallExpression'&&node.callee.type==='Identifier'&&node.callee.name==='fetch')fetches.push({line});
-  if(node.type==='CallExpression'&&node.callee.type==='MemberExpression'){
-   const method=propertyName(node.callee);
+  // fetch: any reference to it, also globalThis.fetch, is the network.
+  if(node.type==='Identifier'&&node.name==='fetch'&&!onlyName(parent,key))fetches.push({line});
+  if(MEMBER.has(node.type)&&node.object.type==='Identifier'&&GLOBAL_OBJECTS.has(node.object.name)&&propertyName(node)==='fetch')fetches.push({line});
+  if(node.type==='CallExpression'&&MEMBER.has(node.callee.type)&&node.callee.object.type==='Identifier'&&fsModule.has(node.callee.object.name)&&propertyName(node.callee)===null)
+   unreadWrites.push({line,how:'fs の計算した名前の呼び出し',argument:node.callee.property.type});
+  if(node.type==='CallExpression'&&(MEMBER.has(node.callee.type)||node.callee.type==='Identifier'&&fsCall.has(node.callee.name))){
+   const method=node.callee.type==='Identifier'?fsCall.get(node.callee.name):propertyName(node.callee);
    if(method!==null&&WRITES.has(method)&&node.arguments.length>WRITES.get(method)){
     if(method.startsWith('open')){
      const flag=literalOf(node.arguments[1]);

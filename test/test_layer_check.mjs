@@ -120,6 +120,33 @@ test('the rule layer may not use processes, files, the network, fetch or process
  assert.equal(builtinName('node:fs/promises'),'fs');
 });
 
+test('every form of process, fetch and a built-in module the rule layer may use is a violation or unread, never nothing',()=>{
+ const forms=[
+  "export const a=()=>process.getBuiltinModule('node:child_process').spawnSync('git');",
+  "export const b=()=>process.getBuiltinModule('fs');",
+  'export const c=()=>process?.env.X;',
+  'export const d=()=>globalThis.process.env.X;',
+  'export const e=u=>globalThis.fetch(u);',
+  "const {['env']:f}=process;",
+  'export const g=()=>{const p=process;return p.env.X;};',
+  'export const h=name=>process.getBuiltinModule(name);',
+  'export const i={get:fetch};',
+ ].join('\n')+'\n';
+ const result=run({'src/rule-review.mjs':forms,'src/io-review.mjs':forms,'src/rule-merge.mjs':'export const cwd=()=>process.cwd()+process.platform;\n'});
+ assert.deepEqual(brief(result.violations),[
+  'src/rule-review.mjs:1 node:child_process',
+  'src/rule-review.mjs:2 node:fs',
+  'src/rule-review.mjs:3 process.env',
+  'src/rule-review.mjs:4 process.env',
+  'src/rule-review.mjs:5 fetch',
+  'src/rule-review.mjs:6 process.env',
+  'src/rule-review.mjs:9 fetch',
+ ]);
+ assert.deepEqual(result.unread.map(u=>`${u.file}:${u.line} ${u.how}`),['src/rule-review.mjs:7 process を値として使う','src/rule-review.mjs:8 getBuiltinModule の引数']);
+ // The same text in a string is no use; process.env written with ?. or without is the same read.
+ assert.deepEqual(run({'src/rule-review.mjs':"export const n='process.getBuiltinModule(\\'fs\\') globalThis.fetch';\n"}).violations,[]);
+});
+
 test('an exception covers only its file and what it names, with its reason; one nothing needs is a problem',()=>{
  const tree={
   'src/rule-review.mjs':"import fs from 'node:fs';\nexport const home=()=>process.env.HOME;\n",
@@ -173,6 +200,15 @@ test('a state file written by code of two domains is a candidate; a target with 
  assert.equal(result.count,0);
  // An open for reading is no write.
  assert.equal(uses('src/x.mjs',"import fs from 'node:fs';\nfs.openSync('a.json','r');\n").writes.length,0);
+});
+
+test('a write through a bare fs name or a destructured one is a write; a computed fs call is unread',()=>{
+ const result=run({
+  'src/io-review.mjs':"import {writeFileSync as put} from 'node:fs';\nexport const save=(dir,v)=>put(dir+'/state.json',v);\n",
+  'src/io-merge.mjs':"import fs from 'node:fs';\nconst {appendFileSync}=fs;\nexport const save=(dir,v)=>appendFileSync(`${dir}/state.json`,v);\nexport const any=(m,v)=>fs[m]('x.json',v);\n",
+ });
+ assert.deepEqual(result.candidates.sharedState,[{name:'state.json',domains:['merge','review'],places:['src/io-merge.mjs:3','src/io-review.mjs:2']}]);
+ assert.deepEqual(result.unreadWrites.map(u=>`${u.file}:${u.line} ${u.how}`),['src/io-merge.mjs:4 fs の計算した名前の呼び出し']);
 });
 
 test('a file over a threshold of fan-in, fan-out or lines is a candidate with what it is over',()=>{
