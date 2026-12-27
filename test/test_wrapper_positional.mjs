@@ -132,15 +132,19 @@ test('a "$@" wrapper with a redirection, a pipe, a list or a subshell around it 
 test('a wrapper that forwards its words in a form not replaced is judged with the call words after the command\'s literal words',t=>{
  const dir=setupDir(t);
  const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
- const refuse=['gh $@','gh "${@:1}"','gh $*','a=("$@"); gh "${a[@]}"','sub=$1; shift; gh "$sub" "$@"','cd "$(dirname "$0")"; gh "$@"','f(){ gh "$@"; }; f "$@"','x=$(gh "${@}")'];
+ const refuse=['gh $@','gh "${@:1}"','gh $*','a=("$@"); gh "${a[@]}"','sub=$1; shift; gh "$sub" "$@"','cd "$(dirname "$0")"; gh "$@"','f(){ gh "$@"; }; f "$@"','x=$(gh "${@}")',
+  // review 004: a redirection and its target, and a value option before the words, in a form not replaced
+  'cd "$(dirname "$0")"; gh 2>&1 pr "$@"','cd "$(dirname "$0")"; gh >/tmp/log pr "$@"','cd "$(dirname "$0")"; gh -R "$REPO" pr "$@"'];
  const plain=decide('gh pr merge 1',dir);
  refuse.forEach((b,k)=>{
   put(`u${k}.sh`,`#!/bin/bash\n${b}\n`);
-  const d=decide(`bash u${k}.sh pr merge 1`,dir);
+  const d=decide(`bash u${k}.sh ${b.includes(' pr "$@"')?'merge 1':'pr merge 1'}`,dir);
   assert.equal(d?.decision,plain.decision,b);assert(d.reason.includes(plain.reason),b);
  });
+ put('sr.sh','#!/bin/bash\nshift; gh --repo "$R" pr "$@"\n');
+ {const d=decide('bash sr.sh x merge 1',dir);assert.equal(d?.decision,plain.decision);assert(d.reason.includes(plain.reason));}
  // still pass: the same forms giving a test, and scripts that read their words without forwarding a merge
  const pass=[['shift; cargo "$@"','x test'],['cargo $@','test'],['cargo "${@:1}"','test --locked'],['for f in "$@"; do echo "$f"; done','a b'],['R=$1; echo "$R"','x'],
-  ['[ -n "$1" ] && node --test "$1"','a.mjs'],['cd "$(dirname "$0")"; cargo "$@"','test'],['echo "$*"','pr merge 1'],['git -C "$1" status','.']];
+  ['[ -n "$1" ] && node --test "$1"','a.mjs'],['cd "$(dirname "$0")"; cargo "$@"','test'],['echo "$*"','pr merge 1'],['git -C "$1" status','.'],['cd "$(dirname "$0")"; cargo 2>&1 "$@"','test'],['shift; cargo --manifest-path "$M" "$@"','x test']];
  pass.forEach(([b,a],k)=>{put(`p${k}.sh`,`#!/bin/bash\n${b}\n`);assert.equal(decide(`bash p${k}.sh ${a}`,dir),null,b);});
 });

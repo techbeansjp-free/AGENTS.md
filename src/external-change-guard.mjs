@@ -3287,21 +3287,32 @@ function setChangesArgs(t){
 // review 003 M2: a word that may hold the words of the call where the reading of "$@" does not replace them: $@, $*, $1…,
 // ${@…}, ${*…}, ${1…} and an array's ${a[@]} or ${a[*]} (it may be a copy of them), outside single quotes
 const POSITIONAL_REF=/\$(?:[@*1-9]|\{(?:[@*1-9]|#?\w+\[[@*]\]))/;
-// review 003 M2: the commands of shell code t that hold such a word, each as its literal words before the first word that
-// is not a literal (control words left out) followed by the call's words (args); a command with no literal word before
-// it is left out (its name is not known here, and the words of the call are not a command of their own there).
+// review 003 M2: the commands of shell code t that hold such a word (redirections and control words left out), each judged
+// as written with the call's words (args) in place of each such word, and as its literal words before the first word
+// that is not a literal followed by the call's words, each also with the call's words from each place on (a shift may have
+// dropped those before); a command with no literal word first is left out (its name is not
+// known here, and the words of the call are not a command of their own there).
 function unreadPositional(t,args){
- const out=[],words=args.map(shellWord).join(' ');
+ const out=[],tails=args.map((_,i)=>args.slice(i).map(shellWord).join(' '));
  const read=s=>{
   let cur=[];
   const raw=w=>w.start!==undefined?s.slice(w.start,w.adjacent):w.v;
   const end=()=>{
-   const ws=cur.filter(w=>w.t==='w');cur=[];
+   // the words of the command in order, a redirection and its target left out (review 004: gh 2>&1 pr "$@")
+   const ws=cur.filter((w,j)=>w.t==='w'&&cur[j-1]?.t!=='redir');cur=[];
    let k=0;while(k<ws.length&&POSITIONAL_KEYWORDS.has(raw(ws[k])))k++;
-   const own=ws.slice(k);
-   if(!own.some(w=>w.expand&&POSITIONAL_REF.test(raw(w))))return;
+   const own=ws.slice(k),ref=w=>w.expand&&POSITIONAL_REF.test(raw(w));
+   if(!own.some(ref))return;
    const lit=[];for(const w of own){if(w.expand||!/^[\w@%+=:,./-]+$/.test(raw(w)))break;lit.push(raw(w));}
-   if(lit.length)out.push(`${lit.join(' ')} ${words}`);
+   if(!lit.length)return;
+   // judged two ways: as written with the call's words for each word that refers to them (gh -R "$REPO" pr merge 1), and
+   // as its literal words before the first that is not with the call's words after them (sub=$1; shift; gh "$sub" "$@"
+   // as gh pr merge 1, where the value that holds a word of the call is not followed)
+   // and with the call's words from each place on (shift; gh --repo "$R" pr "$@" called with x merge 1 runs gh … pr merge 1)
+   for(const words of tails){
+    const whole=own.map(w=>ref(w)?words:raw(w)).join(' '),head=`${lit.join(' ')} ${words}`;
+    for(const c of [whole,head])if(!out.includes(c))out.push(c);
+   }
   };
   for(const x of lex(s)){
    if(x.t==='op'){end();continue;}
