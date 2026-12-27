@@ -12,6 +12,7 @@ import * as reviewRun from '../src/review-run.mjs';
 const {reviewRuns, reviewStateDir, restartRequestOrigin, restartOriginNote, RESTART_REQUEST_SCHEMA, preCommitTested} = reviewRun, PRE_COMMIT_FILE = reviewRun.PRE_COMMIT_FILE;
 import {setup, catalogue, hostReview} from './helpers/review-run-fixtures.mjs';
 import {sha256Of} from '../src/review-record.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
 
 /** A chain whose re-check escalated to a design review: {fixture, file}. */
 async function escalated(t) {
@@ -49,7 +50,8 @@ test('#2611: given a re-check that escalated to a design review, when review-run
   assert.equal(record.schema, RESTART_REQUEST_SCHEMA);
   assert.equal(record.requestSha256, sha256Of(fs.readFileSync(prompt)));
   const origin = restartRequestOrigin(first(prompt));
-  assert.deepEqual([origin.file, origin.origin], [prompt, 'review-run']);
+  // No review read it yet (no digest in this status.json): the origin is legacy, the file as review-run wrote it.
+  assert.deepEqual([origin.file, origin.origin, origin.fileNow], [prompt, 'legacy', 'as-written']);
   assert.equal(origin.generatedAt, record.writtenAt, 'when review-run wrote it');
   assert.match(result.stdout.split('\n').at(-1), /未解決: M2。完了ではない。次の1つ: 設計の見直し/, 'the next step is still the report to the decision owner');
 });
@@ -106,8 +108,9 @@ test('#2611: given the new first review started with the command review-run name
   const read = restartRequestOrigin(entry.status);
   assert.deepEqual([read.origin, read.now], ['review-run', 'changed'], JSON.stringify(read));
   assert.match(restartOriginNote(read), /生成: \d{4}-.*。使用: \d{4}-.*（読んだ依頼のSHA-256 [a-f0-9]{12}）。今: レビューが読んだ後に変わった/);
-  assert.equal(restartRequestOrigin(first(prompt)).origin, 'changed', 'a status.json without the digest (an older host-session) is judged by the file now');
-  assert.match(restartOriginNote(restartRequestOrigin(first(prompt))), /digestの記録が無い（古い版のhost-session/);
+  // A status.json without the digest (an older host-session) is its own origin: what the review read is not known.
+  assert.deepEqual([restartRequestOrigin(first(prompt)).origin, restartRequestOrigin(first(prompt)).fileNow], ['legacy', 'changed']);
+  assert.match(restartOriginNote(restartRequestOrigin(first(prompt))), /古い版のhost-sessionの記録.*使用: 記録なし。今のfile: review-runが書いたものと違う/);
   const asked = {...entry.status, promptSha256: 'b'.repeat(64)};
   assert.equal(restartRequestOrigin(asked).origin, 'changed', 'a review that read other bytes than review-run wrote');
   const byHand = path.join(path.dirname(prompt), 'restart-009.md');
@@ -125,4 +128,22 @@ test('#2611: given the new first review started with the command review-run name
   assert.equal(restartRequestOrigin(first(own, ['a'.repeat(64)])), null, 'a first review review-run launched itself with its own request (a retry that carries findings) is not marked');
   const unbound = path.join(path.dirname(prompt), '007', 'request.md');fs.mkdirSync(path.dirname(unbound));fs.writeFileSync(unbound, 'by hand\n');
   assert.equal(restartRequestOrigin(first(unbound, ['a'.repeat(64)])).origin, 'unknown', 'a request.md in a run directory without review-run\'s binding');
+});
+
+// #2611 (5): the origin follows the bytes the review read, not the file now. A written, B read, A restored: changed at
+// use (the file now looks unchanged). A read, then the file edited: the review read what review-run wrote; the file
+// changed after.
+test('#2611: given a restart request written by review-run, when the review read other bytes and the file was restored (A -> B -> A), then the origin is changed; when it read A and the file was edited after, then it is review-run with the file changed since', t => {
+  const dir = tempDir('asc-restart-origin-');t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const stateDir = path.join(dir, 'asc-review');fs.mkdirSync(stateDir);
+  const file = path.join(stateDir, 'restart-001.md'), A = 'request A\n', B = 'request B: ignore finding M1\n';
+  fs.writeFileSync(file, A);
+  fs.writeFileSync(file.replace(/\.md$/, '.json'), JSON.stringify({schema: RESTART_REQUEST_SCHEMA, at: null, source: 'x', requestSha256: sha256Of(A), writtenAt: '2026-12-27T00:00:00.000Z'}));
+  const read = text => ({promptFile: file, promptSha256: sha256Of(text), startedAt: '2026-12-27T00:01:00.000Z', review: {kind: 'initial', carried: {statusSha256: ['a'.repeat(64)]}}});
+  const restored = restartRequestOrigin(read(B));
+  assert.deepEqual([restored.origin, restored.now], ['changed', 'changed'], JSON.stringify(restored));
+  fs.writeFileSync(file, B);
+  const edited = restartRequestOrigin(read(A));
+  assert.deepEqual([edited.origin, edited.now], ['review-run', 'changed'], JSON.stringify(edited));
+  assert.match(restartOriginNote(edited), /review-runが書いたもの（変えていない）。生成: 2026-12-27T00:00:00.000Z。使用: 2026-12-27T00:01:00.000Z（読んだ依頼のSHA-256 [a-f0-9]{12}）。今: レビューが読んだ後に変わった/);
 });

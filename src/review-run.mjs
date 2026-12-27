@@ -264,8 +264,9 @@ const RESTART_REQUEST=/^restart-(\d{3,})\.md$/;
  * null when it is no restart (it carried no open finding and was not asked with a restart request of the record,
  * restart-<NNN>.md), or when it is a first review review-run launched itself with its own request (request.md of a run
  * directory of the record that holds review-run's binding.json: the retry of a re-check whose question evidence failed);
- * else {file, origin}: 'review-run' (the request review-run wrote, unchanged: its restart-<NNN>.json
- * names its digest), 'changed' (review-run wrote it and it was changed after), 'unknown' (no such record: a request
+ * else {file, origin}: 'review-run' (the review read the request review-run wrote, unchanged: its restart-<NNN>.json
+ * names its digest and the review's status.json the digest of what it read), 'changed' (the review read other bytes than
+ * review-run wrote), 'legacy' (a status.json of an older host-session, without the digest of what the review read), 'unknown' (no such record: a request
  * written by hand, by an older review-run, or a carrying first review asked with any other file than those above),
  * 'missing' (gone).
  * It shows what the record says; a record written by hand to look like review-run's is not told apart.
@@ -288,13 +289,17 @@ export function restartRequestOrigin(status){
  if(bytes===null&&!used)return {file:promptFile,origin:'missing'};
  const record=readJson(promptFile.replace(/\.md$/,'.json'));
  if(record?.schema!==RESTART_REQUEST_SCHEMA||typeof record.requestSha256!=='string')return {file:promptFile,origin:'unknown',...(used?times(null):{})};
- return {file:promptFile,origin:record.requestSha256===(used??sha256Of(bytes))?'review-run':'changed',...times(record)};
+ // A status.json of an older host-session (no digest of what the review read): what the review read is not known, so the
+ // origin is 'legacy', with whether the file now is what review-run wrote (not what the review read).
+ if(!used)return {file:promptFile,origin:'legacy',generatedAt:when(record.writtenAt),fileNow:bytes===null?'missing':record.requestSha256===sha256Of(bytes)?'as-written':'changed'};
+ return {file:promptFile,origin:record.requestSha256===used?'review-run':'changed',...times(record)};
 }
-const RESTART_ORIGIN_TEXT={'review-run':'review-runが書いたもの（変えていない）',changed:'review-runが書いた後に変えたもの',unknown:'review-runが書いた記録が無い（手で作ったか、古い版のreview-runが書いた）',missing:'依頼のfileが無い'};
+const RESTART_ORIGIN_TEXT={'review-run':'review-runが書いたもの（変えていない）',changed:'review-runが書いた後に変えたもの（レビューはreview-runが書いたものと違う依頼を読んだ）',legacy:'古い版のhost-sessionの記録（レビューが読んだ依頼のdigestが無く、読んだものは分からない）',unknown:'review-runが書いた記録が無い（手で作ったか、古い版のreview-runが書いた）',missing:'依頼のfileが無い'};
 /** #2611: the line merge-check adds for each new first review of the chain asked with a restart request. */
 // #2611 (5): when review-run wrote it, when the review read it (and its digest), and the file now, told apart.
 const NOW_TEXT={same:'レビューが読んだものと同じ',changed:'レビューが読んだ後に変わった',missing:'fileが無い'};
-export const restartOriginNote=({file,origin,generatedAt,usedSha256,usedAt,now})=>`新しい初回の依頼（${file}）の出所: ${RESTART_ORIGIN_TEXT[origin]}${origin==='missing'?'':`。生成: ${generatedAt??'記録なし'}。使用: ${usedSha256?`${usedAt??'時刻の記録なし'}（読んだ依頼のSHA-256 ${usedSha256.slice(0,12)}）。今: ${NOW_TEXT[now]}`:'レビューが読んだ依頼のdigestの記録が無い（古い版のhost-session。今のfileで判定した）'}`}`;
+const FILE_NOW_TEXT={'as-written':'review-runが書いたものと同じ',changed:'review-runが書いたものと違う',missing:'fileが無い'};
+export const restartOriginNote=({file,origin,generatedAt,usedSha256,usedAt,now,fileNow})=>`新しい初回の依頼（${file}）の出所: ${RESTART_ORIGIN_TEXT[origin]}${origin==='missing'?'':`。生成: ${generatedAt??'記録なし'}。使用: ${usedSha256?`${usedAt??'時刻の記録なし'}（読んだ依頼のSHA-256 ${usedSha256.slice(0,12)}）。今: ${NOW_TEXT[now]}`:`記録なし。今のfile: ${FILE_NOW_TEXT[fileNow]??'記録なし'}`}`}`;
 /** The state of the chain: {last} (the run a re-check continues), {last:null} (none: a first review), or {last:null, broken}
  * (the newest record cannot be trusted: nothing is concluded from it). A --restart run that did not complete ends the
  * older chain (independent review L1). */
