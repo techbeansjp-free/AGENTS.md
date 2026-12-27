@@ -547,7 +547,7 @@ test('the affected test files: most functions first, at most the cap, the rest a
  assert.deepEqual(capped.excluded,['test/test_a.mjs']);
  // The files not compared come with the command that measures and compares them without the limit.
  const report=everyRunReport({base:{commit:'c',how:'h',files:changed},cap:2,affected:capped,changedFunctions:[],sample:null,measured:null,failures:[]});
- assert(report.some(l=>l.includes('measure --out <記録> --file test/test_b2.mjs の後に compare')),report.join('\n'));
+ assert(report.some(l=>l.includes('measure --out <記録> --file test/test_b2.mjs の後に node scripts/fn-test-graph-measure.mjs compare --measurement <記録>')&&l.includes('既定の 900 秒')),report.join('\n'));
  assert.deepEqual(affectedTests(graph,[]).selected,[]);
 });
 

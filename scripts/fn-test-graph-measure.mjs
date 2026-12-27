@@ -363,8 +363,8 @@ export async function everyRunCheck(root,{config=readConfig(root),env=process.en
 /** What the every-run check measured and left out, for the test's output. */
 export function everyRunReport(result){
  const {base,affected,sample,measured}=result,list=xs=>xs.length?xs.join('、'):'なし';
- // The test files the run did not compare (over the cap, or stopped at the limit or failed): named, with the command that
- // compares them without the limit.
+ // The test files the run did not compare (over the cap, or stopped at the limit or failed): named, with the commands that
+ // measure them at measure's own limit and compare them.
  const left=[...affected.leftOut.map(s=>s.file),...(measured?measured.record.runs.filter(r=>!usableRun(r)).map(r=>r.file):[])];
  const ratio=c=>`見落とし ${c.miss_count} / ${c.totals.pairs_executed}（${pct(c.miss_ratio)}）、黙った見落とし ${c.totals.silent}（${pct(c.silent_ratio)}）`;
  return [
@@ -376,7 +376,7 @@ export function everyRunReport(result){
   `上限を超えて測らなかった試験: ${list(affected.leftOut.map(s=>`${s.file}（関数 ${s.functions.length}）`))}`,
   `sample などで除いた試験: ${list(affected.excluded)}`,
   `covers の線が届かない、変わったソース: ${list(affected.uncovered)}`,
-  ...(left.length?[`比べなかった試験を手で測って比べる（時間の上限なし）: node scripts/fn-test-graph-measure.mjs measure --out <記録> ${left.map(f=>`--file ${f}`).join(' ')} の後に compare --measurement <記録>`]:[]),
+  ...(left.length?[`比べなかった試験を手で測って比べる（1 file の時間の上限は measure の既定の ${DEFAULT_TIMEOUT_SECONDS} 秒。--timeout-seconds で変えられる）: node scripts/fn-test-graph-measure.mjs measure --out <記録> ${left.map(f=>`--file ${f}`).join(' ')} の後に node scripts/fn-test-graph-measure.mjs compare --measurement <記録>`]:[]),
  ];
 }
 const sourceFiles=new WeakMap();
