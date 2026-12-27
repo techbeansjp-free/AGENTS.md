@@ -4,19 +4,21 @@
  * stops for the user's approval each time, and the Agent is told the right way only after it is asked.
  * memoryWriteDecision refuses such a command with that guidance (never ask, never allow: the user is not involved and no
  * permission widens), and MEMORY_WRITE_LINE gives the same text before the first command (the SessionStart hook).
- * Derived from the hook input's transcript_path (<config>/projects/<project>/<session>.jsonl); a session started in a
- * worktree has its own <project> while the memory lives under the repository's, so any <project>/memory/ under the same
- * projects directory is the memory. Without an absolute transcript_path in that layout (Codex, a missing field, a
+ * Derived from the hook input's transcript_path (<config>/projects/<project>/<session>.jsonl) and cwd: the memory of the
+ * transcript's <project>, of the working directory's and of its main checkout's (a session started in a worktree has
+ * its own <project> while Claude Code keeps the memory under the repository's), and the autoMemoryDirectory of the user's
+ * and the project's settings; another project's memory is not judged.
+ * Without an absolute transcript_path in that layout (Codex, a missing field, a
  * directory that cannot be read) nothing changes. A deletion (rm, unlink, shred, the source of mv) is left to the Host:
  * Write and Edit cannot delete, so the guidance would not hold. Reads only the command text and the directory's
- * existence; no process, no network. */
+ * existence, and the .git entries above the working directory; no process, no network. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {readCommand,simpleCommands,lex,commandWords} from './bash-writes.mjs';
 
 // One text for both the note before the first command and the refusal after it.
-export const MEMORY_WRITE_GUIDANCE='Claude Codeのmemory（…/projects/*/memory/）はWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。';
+export const MEMORY_WRITE_GUIDANCE='Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。';
 export const MEMORY_WRITE_LINE=`ASC: ${MEMORY_WRITE_GUIDANCE}`;
 
 /** The Claude Code projects directory the session's transcript is in, or null (not that layout, or not readable). */
@@ -28,65 +30,100 @@ export function claudeProjectsDir(transcriptPath){
  return projects;
 }
 const real=p=>{try{return fs.realpathSync(p);}catch{return null;}};
-// Whether p (absolute, normalized) is a project's memory directory under projects, or below it.
-function inMemory(p,projects){
- for(const root of new Set([projects,real(projects)].filter(Boolean))){
-  const rel=path.relative(root,p);
-  if(!rel||rel.startsWith('..')||path.isAbsolute(rel))continue;
-  const parts=rel.split(path.sep);
-  if(parts.length>=2&&parts[1]==='memory')return true;
+// macOS and Windows disks ignore case by default: Memory/ is memory/ there.
+const fold=p=>process.platform==='darwin'||process.platform==='win32'?p.toLowerCase():p;
+// Claude Code's directory name for a project: its path with every character but an ASCII letter or digit as '-'.
+const slug=p=>p.replace(/[^A-Za-z0-9]/g,'-');
+// The main checkout of the repository dir is in (a linked worktree's .git file names <main>/.git/worktrees/<name>), or null.
+function mainCheckout(dir){
+ for(let d=dir;;d=path.dirname(d)){
+  const git=path.join(d,'.git');
+  try{
+   const st=fs.statSync(git);
+   if(st.isDirectory())return d;
+   const m=/^gitdir:\s*(.+)$/m.exec(fs.readFileSync(git,'utf8'));if(!m)return null;
+   const g=path.resolve(d,m[1].trim()),i=g.lastIndexOf(`${path.sep}.git${path.sep}worktrees${path.sep}`);
+   return i>=0?g.slice(0,i):null;
+  }catch{/* not here: the parent */}
+  if(d===path.dirname(d))return null;
  }
- return false;
 }
+/** The memory directories of this session's project (the transcript's, the working directory's and its main checkout's:
+ * Claude Code keeps a worktree's memory under the repository's project), folded for comparison. */
+export function sessionMemoryDirs(transcriptPath,cwd,home=os.homedir()){
+ const projects=claudeProjectsDir(transcriptPath);
+ if(!projects||typeof cwd!=='string'||!path.isAbsolute(cwd))return [];
+ const names=new Set([path.basename(path.dirname(path.resolve(transcriptPath))),slug(cwd)]);
+ const main=mainCheckout(cwd);if(main)names.add(slug(main));
+ const roots=new Set([projects,real(projects)].filter(Boolean));
+ const dirs=[...roots].flatMap(r=>[...names].map(n=>path.join(r,n,'memory')));
+ // autoMemoryDirectory (an absolute path or ~/…) in the user's or the project's settings moves the memory there.
+ const config=path.dirname(projects),tops=[...new Set([cwd,main].filter(Boolean))];
+ for(const file of [path.join(config,'settings.json'),...tops.flatMap(t=>[path.join(t,'.claude','settings.json'),path.join(t,'.claude','settings.local.json')])]){
+  let v;try{v=JSON.parse(fs.readFileSync(file,'utf8'))?.autoMemoryDirectory;}catch{continue;}
+  if(typeof v!=='string')continue;
+  const d=v.startsWith('~/')?path.join(home,v.slice(2)):v;
+  if(path.isAbsolute(d)){dirs.push(path.resolve(d));const r=real(d);if(r)dirs.push(r);}
+ }
+ return [...new Set(dirs.map(fold))];
+}
+const within=(p,dirs)=>{const f=fold(p);return dirs.some(d=>f===d||f.startsWith(d+path.sep));};
 // The nearest existing ancestor resolved through symlinks, with the rest appended (a link into the memory is the memory).
 function resolved(p){
  let head=p;const tail=[];
  while(head!==path.dirname(head)){const r=real(head);if(r)return path.join(r,...tail);tail.unshift(path.basename(head));head=path.dirname(head);}
  return p;
 }
+const expandHome=(p,home)=>p==='~'?home:p.startsWith('~/')?path.join(home,p.slice(2)):p;
+const absolute=(w,cwd,home)=>{
+ if(typeof w.path!=='string'||typeof w.base!=='string')return null;
+ return path.resolve(path.resolve(cwd,expandHome(w.base,home)),expandHome(w.path,home));
+};
 const REMOVERS=new Set(['rm','unlink','shred','rmdir','trash']);
-// A command that removes a file, or moves one out of a memory directory: left as before (the Write and Edit tools
-// cannot delete or rename). A relative source of mv after a cd, or one with an expansion, counts as such a move.
-function removes(command,inside,cwd,home,moved){
+// Whether the command removes a file of the memory or moves one out of it (rm and the like on it, a source of mv in it):
+// left as before, as the Write and Edit tools cannot delete or rename. The directory follows each literal cd; an operand
+// that cannot be placed (an expansion, a relative path after a cd that is not literal) counts as in the memory.
+function removesMemory(command,inside,cwd,home){
+ let base=cwd;
  for(const cmd of simpleCommands(lex(command))){
   const cw=commandWords(cmd.words);
   const name=Array.isArray(cw)&&cw[0]?String(cw[0].v).split('/').at(-1):'';
-  if(REMOVERS.has(name))return true;
-  if(name!=='mv')continue;
-  const args=cw.slice(1),files=[];let end=false,target=false;
-  for(const a of args){if(!end&&a.v==='--'){end=true;continue;}if(!end&&/^-(?:t|-target-directory(?:=.*)?)$/.test(a.v)){target=!a.v.includes('=');continue;}if(target){target=false;continue;}if(!end&&a.v.startsWith('-'))continue;files.push(a);}
-  const sources=args.some(a=>/^-(?:t|-target-directory)/.test(a.v))?files:files.slice(0,-1);
-  for(const s of sources){
-   if(s.expand)return true;
-   if(!/^[/~]/.test(s.v)&&moved)return true;
-   const p=absolute({path:s.v,base:'.'},cwd,home);
-   if(p===null||inside(p))return true;
+  const args=Array.isArray(cw)?cw.slice(1):[];
+  const at=a=>a.expand||(base===null&&!/^[/~]/.test(a.v))?null:path.resolve(base??cwd,expandHome(a.v,home));
+  if(name==='cd'){
+   const d=args.find(a=>!/^-[LPe@]*$/.test(a.v));
+   base=!d?home:d.v==='-'||d.expand?null:at(d);
+   continue;
   }
+  if(!REMOVERS.has(name)&&name!=='mv')continue;
+  const files=[];let end=false,target=false,targetGiven=false;
+  for(const a of args){
+   if(target){target=false;continue;}
+   if(!end&&a.v==='--'){end=true;continue;}
+   if(!end&&(a.v==='-t'||a.v==='--target-directory')){target=true;targetGiven=true;continue;}
+   if(!end&&a.v.startsWith('--target-directory=')){targetGiven=true;continue;}
+   if(!end&&a.v.startsWith('-'))continue;
+   files.push(a);
+  }
+  const operands=name==='mv'&&!targetGiven?files.slice(0,-1):files;
+  if(operands.some(a=>{const p=at(a);return p===null||inside(p);}))return true;
  }
  return false;
 }
-const absolute=(w,cwd,home)=>{
- if(typeof w.path!=='string'||typeof w.base!=='string')return null;
- const expand=p=>p==='~'?home:p.startsWith('~/')?path.join(home,p.slice(2)):p;
- const base=path.resolve(cwd,expand(w.base));
- return path.resolve(base,expand(w.path));
-};
 
-/** The PreToolUse decision on a Bash command that writes into a Claude Code memory directory: a deny with the guidance,
- * or null. Any failure gives null (an ask would bring back the approval this removes). */
+/** The PreToolUse decision on a Bash command that writes into this session's Claude Code memory: a deny with the
+ * guidance, or null. Any failure gives null (an ask would bring back the approval this removes). */
 export function memoryWriteDecision(input,{home=os.homedir()}={}){
  try{
   if(input?.tool_name!=='Bash'||input?.asc_host==='codex')return null;
   const command=input.tool_input?.command;
-  if(typeof command!=='string'||!/memory/.test(command))return null;
-  const projects=claudeProjectsDir(input.transcript_path);
-  if(!projects)return null;
+  if(typeof command!=='string'||!/memory/i.test(command))return null;
   const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
-  if(!cwd)return null;
-  const inside=p=>inMemory(p,projects)||inMemory(resolved(p),projects);
-  const {writes,cd}=readCommand(command);
-  const hit=writes.some(w=>{const p=absolute(w,cwd,home);return p!==null&&inside(p);});
-  if(!hit||removes(command,inside,cwd,home,cd!=='.'))return null;
+  const dirs=sessionMemoryDirs(input.transcript_path,cwd,home);
+  if(!dirs.length)return null;
+  const inside=p=>within(p,dirs)||within(resolved(p),dirs);
+  const hit=readCommand(command).writes.some(w=>{const p=absolute(w,cwd,home);return p!==null&&inside(p);});
+  if(!hit||removesMemory(command,inside,cwd,home))return null;
   return {decision:'deny',reason:`${MEMORY_WRITE_GUIDANCE}同じ内容をWrite（新しいfile・全体の書換え）かEdit（一部の書換え）で書き直す。`};
  }catch{return null;}
 }

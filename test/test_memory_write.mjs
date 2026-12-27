@@ -12,11 +12,18 @@ import {toolDecision,preToolUse} from '../src/edit-context.mjs';
 import {projectAssets,resumeHookEntry,previousResumeHookEntry,RESUME_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+const GIT_ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
+const slug=p=>p.replace(/[^A-Za-z0-9]/g,'-');
+// A repository with a linked worktree; the session runs in the worktree, so its transcript is under the worktree's
+// project while Claude Code keeps the memory under the repository's.
 function layout(t){
  const home=fs.realpathSync(tempDir('asc-memory-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
- const projects=path.join(home,'.claude','projects'),repo=path.join(projects,'-r-repo'),wt=path.join(projects,'-r-repo--worktrees-x');
- fs.mkdirSync(path.join(repo,'memory'),{recursive:true});fs.mkdirSync(wt,{recursive:true});
- return {home,projects,memory:path.join(repo,'memory'),transcript:path.join(wt,'s.jsonl'),cwd:path.join(home,'work')};
+ const repo=path.join(home,'r','repo'),cwd=path.join(repo,'.worktrees','x');fs.mkdirSync(repo,{recursive:true});
+ const git=(...a)=>spawnSync('git',['-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null',...a],{cwd:repo,encoding:'utf8',env:GIT_ENV});
+ git('init','-q');fs.writeFileSync(path.join(repo,'a'),'x');git('add','a');git('commit','-qm','b');git('worktree','add','-q','-b','x',cwd);
+ const projects=path.join(home,'.claude','projects'),main=path.join(projects,slug(repo)),wt=path.join(projects,slug(cwd)),other=path.join(projects,'-other-B','memory');
+ for(const d of [path.join(main,'memory'),wt,other])fs.mkdirSync(d,{recursive:true});
+ return {home,projects,memory:path.join(main,'memory'),other,transcript:path.join(wt,'s.jsonl'),cwd};
 }
 const bash=(l,command,extra={})=>({session_id:'s',cwd:l.cwd,transcript_path:l.transcript,tool_name:'Bash',tool_input:{command},...extra});
 
@@ -30,8 +37,11 @@ test('Bash writes into a memory directory are refused with the Write/Edit guidan
   `cp /tmp/draft.md ${M}/note.md`,
   `mv /tmp/draft.md ${M}/`,
   `cd ${M} && echo x > note.md`,
-  `echo x > ~/.claude/projects/-r-repo/memory/note.md`,
-  `echo x > "$HOME/.claude/projects/-r-repo/memory/note.md"`,
+  `echo x > ~/.claude/projects/${path.basename(path.dirname(M))}/memory/note.md`,
+  `echo x > "$HOME/.claude/projects/${path.basename(path.dirname(M))}/memory/note.md"`,
+  `echo x >> ${M}/MEMORY.md && rm -f /tmp/draft.md`,
+  `cd /tmp && mv draft.md ${M}/`,
+  ...(process.platform==='darwin'?[`echo x > ${path.dirname(M)}/Memory/note.md`]:[]),
  ];
  for(const command of forms){
   const d=memoryWriteDecision(bash(l,command),{home:l.home});
@@ -44,13 +54,20 @@ test('Bash writes into a memory directory are refused with the Write/Edit guidan
 
 test('reads, writes elsewhere, deletions, moves out and other layouts are unchanged',t=>{
  const l=layout(t),M=l.memory;
- for(const command of [`cat ${M}/MEMORY.md`,`grep -n x ${M}/*.md`,`echo x > /tmp/memory.md`,`echo x > ${l.cwd}/memory/a.md`,`rm ${M}/old.md`,`mv ${M}/a.md ${M}/b.md`,`mv ${M}/a.md /tmp/`,`ls ${M}`])
+ for(const command of [`cat ${M}/MEMORY.md`,`grep -n x ${M}/*.md`,`echo x > /tmp/memory.md`,`echo x > ${l.cwd}/memory/a.md`,`rm ${M}/old.md`,`mv ${M}/a.md ${M}/b.md`,`mv ${M}/a.md /tmp/`,`cd ${M} && rm old.md && echo x > new.md`,`ls ${M}`,`echo x >> ${l.other}/MEMORY.md`])
   assert.equal(memoryWriteDecision(bash(l,command),{home:l.home}),null,command);
  const write=`echo x >> ${M}/MEMORY.md`;
- for(const extra of [{transcript_path:undefined},{transcript_path:'rel/s.jsonl'},{transcript_path:path.join(l.home,'nowhere','projects','p','s.jsonl')},{transcript_path:path.join(l.home,'.codex','sessions','2026','12','r.jsonl')},{asc_host:'codex'},{cwd:'relative'}])
+ for(const extra of [{transcript_path:undefined},{transcript_path:'rel/s.jsonl'},{transcript_path:path.join(l.home,'nowhere','projects','p','s.jsonl')},{cwd:path.join(l.home,'elsewhere')},{transcript_path:path.join(l.home,'.codex','sessions','2026','12','r.jsonl')},{asc_host:'codex'},{cwd:'relative'}])
   assert.equal(memoryWriteDecision(bash(l,write,extra),{home:l.home}),null,JSON.stringify(extra));
  assert.equal(claudeProjectsDir(l.transcript),l.projects);
  assert.equal(claudeProjectsDir(path.join(l.home,'x.jsonl')),null);
+});
+
+test('a memory moved by autoMemoryDirectory in the user settings is judged too',t=>{
+ const l=layout(t),moved=path.join(l.home,'mem');fs.mkdirSync(moved);
+ fs.writeFileSync(path.join(l.home,'.claude','settings.json'),JSON.stringify({autoMemoryDirectory:'~/mem'}));
+ assert.equal(memoryWriteDecision(bash(l,`echo x >> ${moved}/MEMORY.md`),{home:l.home})?.decision,'deny');
+ assert.equal(memoryWriteDecision(bash(l,`cat ${moved}/MEMORY.md`),{home:l.home}),null);
 });
 
 test('the PreToolUse hook output is a deny with the guidance, and Write/Edit into the memory pass',t=>{
