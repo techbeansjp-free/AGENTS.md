@@ -1967,12 +1967,15 @@ test('after content from outside, a later command asks unless it is a data progr
   ...['{ make; }','if make; then :; fi','while make; do :; done','until make; do :; done','for i in 1; do make; done','case x in x) make;; esac','select i in a; do make; done']
    .map(x=>[`${dl('Makefile')}; ${x}`,'a command in a compound command (the reserved words are not commands; what they hold is)']),
   // CodeRabbit: a reserved word that is quoted, escaped, after a wrapper or an assignment is a program of that name
-  ...['"for"','\\for',"f''or",'command for','A=1 for','env done']
+  ...['"for"','\\for',"f''or",'command for','A=1 for','env done','do command for','then A=1 for']
    .map(x=>[`curl -o for ${U}; chmod +x for; PATH=.:$PATH ${x}`,'a word that names a program, not a reserved word']),
  ])assert.equal(d(c),'ask',`${why}: ${c}`);
  for(const c of [`${dl(`${W}/a.json`)} && jq . ${W}/a.json`,`${dl(`${W}/x.json`)}; for f in a b; do echo $f; done`,
   `${dl(`${W}/x.json`)}; case x in x) echo y;; esac`,`gh issue view 1 --json body -q .body > ${W}/b.md; cat ${W}/b.md`,
-  `git clone ${U}/r.git ${W} && ls ${W}`,`git status; git clone ${U}/r.git ${W}`])
+  `git clone ${U}/r.git ${W} && ls ${W}`,`git status; git clone ${U}/r.git ${W}`,
+  // review 017 M1: a reserved word after reserved words only (do for, do case, then for, { for) is one too
+  `${dl(`${W}/x`)}; for a in 1; do for b in 2; do echo $b; done; done`,`${dl(`${W}/x`)}; while read l; do case x in a) echo;; esac; done < ${W}/x`,
+  `${dl(`${W}/x`)}; if true; then for l in a; do echo; done; fi`,`${dl(`${W}/x`)}; { for i in a; do echo; done; }`])
   assert.equal(d(c),null,c);
 });
 // #2640 (CodeRabbit): the replay's trace tells a write from outside apart from the commands after it: a write with no

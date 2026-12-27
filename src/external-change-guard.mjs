@@ -2774,9 +2774,11 @@ function writtenUse(cmd,v,bound,text){
  // too (main passed git after a clone: a cloned file may be read as git's config by an assignment, -c, -C or a cd)
  if(n==='git'&&!fn&&(bound.gitRead||bound.outside))return WRITTEN_USE;
  // #2640: a reserved word of the shell that is read as a command (for, select, case, done, fi, esac) reads no file. Only
- // as written, unquoted, where the command starts (CodeRabbit: "for", \for, command for or A=1 for run a program named
- // for: they are judged as one)
- const w0=cmd.words[0],reserved=/^(?:for|select|case|done|fi|esac)$/.test(cw[0])&&w0!==undefined&&word(w0)===cw[0]&&w0.adjacent-w0.start===cw[0].length;
+ // as written, unquoted, where a command starts: first, or after reserved words only (do for, then case, { for; review
+ // 017 M1). CodeRabbit: "for", \for, command for, A=1 for or do env done run a program named for or done, judged as one.
+ const lit=t=>t!==undefined&&t.adjacent-t.start===word(t).length,at=cmd.words.length-cw.length,w0=cmd.words[at];
+ const reserved=/^(?:for|select|case|done|fi|esac)$/.test(cw[0])&&at>=0&&lit(w0)&&word(w0)===cw[0]&&
+  cmd.words.slice(0,at).every(t=>lit(t)&&/^(?:do|then|else|elif|\{|!|if|while|until|time)$/.test(word(t)));
  if(bound.outside&&!reserved&&!afterWriteData(cw,bound))return WRITTEN_USE;
  if(bound.outside)tracing?.push({consumer:n,why:reserved?'shell-word':'data-program'});
  const names=bound.unknownNames??new Set();
