@@ -3,18 +3,18 @@ import {createHash} from 'node:crypto';
 import {settles} from './question-decisions.mjs';
 import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
-import {testEvidence as defaultTestEvidence} from './review-run.mjs';
+import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,questionRecordLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,openFindingsDetail,findingQuestion,findingFullId,FINDING_FULL_ID,reviewEndedAt,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,openFindingsDetail,findingQuestion,findingFullId,FINDING_FULL_ID,reviewEndedAt,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
 import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
-import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
+import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_LINE,markedLines,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
 
 export {defaultGhRunner,githubComGh,readOnlyGh};
 
@@ -448,6 +448,8 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // name; with neither, the branch's record cannot be read, so the evidence fails before it (fail closed).
  if(!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
  let open,openContext;const notes=[];
+ // #2611: each new first review asked with a restart request of review-run's record says where that request came from.
+ for(const entry of entries){const origin=restartRequestOrigin(entry.status);if(origin&&!notes.includes(restartOriginNote(origin)))notes.push(restartOriginNote(origin));}
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  try{
   const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,prBaseTip:baseTip,repo:headRepo,mergedPrBranch:mergedPrBranchOf(gh,repo,headRepo,mergedPrBranches),snapshots,deferBoundary:true}];
@@ -506,8 +508,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  * records. The parent writes one line per question in the PR body; the decision owner answers an unconfirmed one in a
  * PR comment. Both are read at a line start outside fenced code, like the revocation line.
  */
-export const QUESTION_LINE='asc-question';
-export {QUESTION_DECISION_LINE};
+export {QUESTION_LINE,QUESTION_DECISION_LINE,markedLines};
 const DISPOSITIONS=['対象内','未確認'];
 // Identify protected areas by the reviewed paths as an extra check on the project's opt-in.
 const STOP_AREA=/billing|payment|invoice|checkout|refund|pric(?:e|ing)|currenc|subscription|ledger|accounting|payout|wallet|(?:^|[^a-z])(?:tax(?:es)?|fees?|pay|charges?|amounts?|money|orders?|cart)(?:[^a-z]|$)|migrat|schema|\.sql$|prisma|(?:^|\/)db\/|database|金額|請求|決済|料金|課金|移行/i;
@@ -516,17 +517,6 @@ export const stopArea=file=>{
  const words=String(file).replace(/([a-z0-9])([A-Z])/g,'$1_$2');
  return STOP_AREA.test(words)||PROTECTED_REVIEW_PATH.test(words)||PROTECTED.some(rule=>rule.pattern.test(file));
 };
-
-/** The text after `marker` of each line that starts with it (after blanks, quote, list, heading or emphasis marks), outside fenced code. */
-export function markedLines(text,marker){
- const hits=[];
- for(const line of questionRecordLines(text)){
-  // #2471: questionLines already keeps code blocks out, so any indent is a visible line here (a nested list item).
-  const match=/^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?(asc-question(?:-decision|-source)?)(?![\w-])(.*)$/.exec(line);
-  if(match&&match[1]===marker)hits.push(match[2].replace(/[*_`\s]+$/,'').trim());
- }
- return hits;
-}
 
 function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastReview,settledQuestions=[]){
  // #2428 (CodeRabbit on #2431): a settled carried id (no question under the current rule) owes nothing, but a decision the
