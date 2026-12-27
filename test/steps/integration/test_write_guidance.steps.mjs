@@ -18,7 +18,9 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {WRITE_GUIDANCE,GUIDANCE_GROUPS,howOf,guided,kindsOf,askGuidance,writeGuidanceIndex,UNREAD_PREFIX,unreadWay} from '../../../src/write-guidance.mjs';
-import {toolDecision,preToolUse,commitRuleDecision,reviewWaitDecision,FAILED_CHECK,OVERSIZED_CHECK} from '../../../src/edit-context.mjs';
+import {toolDecision,preToolUse,commitRuleDecision,commitChainDecision,commitRecordDecision,reviewWaitDecision,FAILED_CHECK,OVERSIZED_CHECK} from '../../../src/edit-context.mjs';
+import {recordOrigin} from '../../../src/review-run.mjs';
+import {setup} from '../../helpers/review-run-fixtures.mjs';
 import {DENY_KINDS} from '../../../src/external-change-guard.mjs';
 import {mergeDecision,ruleGate} from '../../../src/merge-guard.mjs';
 import {resumeContext} from '../../../src/resume-context.mjs';
@@ -35,13 +37,16 @@ const q=s=>`'${s.replaceAll("'","'\\''")}'`;
 // code four levels of sh -c deep: past the depth the guards read (3)
 const nest=c=>[1,2,3,4].reduce(x=>`sh -c ${q(x)}`,c);
 
-// One call per kind, each giving a decision of that kind. dir: a directory with ok.sh (the external examples read files).
-function examples(dir){
+// One call per kind, each giving a decision of that kind. dir: a directory with ok.sh (the external examples read files);
+// ctx: the test (the commit record example makes an ASC worktree).
+function examples(dir,ctx){
  const t=c=>toolDecision(bash(c,dir),{env:ENV});
  const once=Object.assign(()=>true,{given:()=>false,state:()=>'none',source:()=>null});
  const ids={session_id:'s-2594',tool_use_id:'t-2594'};
  const settings=path.join(dir,'settings.json');
  fs.writeFileSync(settings,JSON.stringify({permissions:{deny:['Bash(git commit:*)']}}));
+ const WT='/r/repo/.worktrees/20261227_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`,tail=`git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`;
+ const commitRules={env:{CLAUDE_CONFIG_DIR:dir},platform:'linux',managed:path.join(dir,'no-managed.json')};
  return {
   'delete.rewrite':()=>t('rm -rf "$X"'),
   'delete.root':()=>t('rm -rf /'),
@@ -59,7 +64,15 @@ function examples(dir){
   'gate.merge-grant':()=>ruleGate({...bash(`gh pr merge 1 --merge --match-head-commit ${SHA}`,dir),...ids},{once,env:{}}),
   'gate.model-selection':()=>ruleGate({tool_name:'Agent',tool_input:{model:'opus',prompt:'x'},...ids},{once,env:{}}),
   'gate.unconfirmed':()=>ruleGate(bash(`gh pr merge 1 --merge --match-head-commit ${SHA}`,dir),{once,env:{}}),
-  'commit.chain':()=>t(`review-run ${dir} --pre-commit && git add -A && git commit -m x`),
+  'commit.chain':()=>t(`node /pkg/bin/asc-v05.mjs review-run ${dir} --pre-commit && git add -A && git commit -m x`),
+  'commit.operators':()=>commitChainDecision(bash(`${rr} --pre-commit; ${tail}`,'/r/repo'),{commitRules}),
+  'commit.between':()=>commitChainDecision(bash(`${rr} --pre-commit && touch ${WT}/f && ${tail}`,'/r/repo'),{commitRules}),
+  'commit.record':()=>{
+   // an ASC worktree (its origin record) with a change and no passed --pre-commit
+   const f=setup(ctx);recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
+   fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
+   return commitRecordDecision({...bash(`git -C ${f.repo} commit -am x`,f.root),session_id:'s'});
+  },
   'commit.rule':()=>commitRuleDecision(dir,dir,{files:[settings]}),
   'review.wait':()=>reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x'}},{env:ENV}),
   'review.prepare':()=>reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x',run_in_background:false}},{env:ENV}),
@@ -89,7 +102,7 @@ function examples(dir){
 Then(...nodeTest('#2594: every kind has an example whose decision carries the kind and whose reason holds its way',undefined,t=>{
  const dir=tempDir('asc-write-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  fs.writeFileSync(path.join(dir,'ok.sh'),'echo ok\n');
- const ex=examples(dir);
+ const ex=examples(dir,t);
  assert.deepEqual(Object.keys(ex).sort(),Object.keys(WRITE_GUIDANCE).sort(),'an example per kind');
  for(const [kind,call] of Object.entries(ex)){
   const d=call();

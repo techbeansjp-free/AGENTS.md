@@ -4984,6 +4984,18 @@
    "code": "code:src/edit-context.mjs#commitChainDecision"
   },
   {
+   "kind": "commit.operators",
+   "code": "code:src/edit-context.mjs#commitChainDecision"
+  },
+  {
+   "kind": "commit.between",
+   "code": "code:src/edit-context.mjs#commitChainDecision"
+  },
+  {
+   "kind": "commit.record",
+   "code": "code:src/edit-context.mjs#commitRecordDecision"
+  },
+  {
    "kind": "commit.rule",
    "code": "code:src/edit-context.mjs#commitRuleDecision"
   },
