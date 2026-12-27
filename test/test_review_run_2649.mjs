@@ -102,7 +102,7 @@ test('#2649 (CodeRabbit on 1ca54b5d5): the recorded command given again after th
 });
 
 /** The state the re-check (002) kept of its verification. */
-const kept=f=>JSON.parse(fs.readFileSync(path.join(stateOf(f),'002','verification.json'),'utf8'));
+const kept=f=>{const {verification,addedVerification}=JSON.parse(fs.readFileSync(path.join(stateOf(f),'002','verification.json'),'utf8'));return {verification,...(addedVerification===undefined?{}:{addedVerification})};};
 const ADDED_UNCONFIRMED=/追加の命令（--test-command）はexit 0だが、testが走った証拠（件数の行）が出力に無い/;
 
 test('#2649 (CodeRabbit on 1ca54b5d5): an added command whose output showed no count before the commit is kept and said as unconfirmed, not as a pass',async t=>{

@@ -30,7 +30,8 @@ test('re-check gate: the base declares testTimeoutMs 20 minutes, and a test of 1
  const c=clock();
  const {value}=await quiet(()=>recheckTestGate({targetDirectory:root,targetHead:head,base:'main',bound:c.bound}));
  assert.deepEqual(c.seen,[20*MIN],'the limit is the base\'s testTimeoutMs, not a fixed 10 minutes');
- assert.deepEqual(value,{ran:true});
+ // The gate also returns its own test time and slot wait (src/test-slots.mjs); the slots are off here.
+ assert.deepEqual({...value,timing:{...value.timing,testMs:0}},{ran:true,timing:{testMs:0,slotWaitMs:0,slots:null,activeAtStart:null}});
 });
 
 test('re-check gate: without a declaration the limit is review-run\'s default (30 minutes)',async t=>{
@@ -38,7 +39,8 @@ test('re-check gate: without a declaration the limit is review-run\'s default (3
  const c=clock();
  const {value}=await quiet(()=>recheckTestGate({targetDirectory:root,targetHead:head,base:'main',bound:c.bound}));
  assert.deepEqual(c.seen,[TEST_TIMEOUT_MS]);assert.equal(TEST_TIMEOUT_MS,30*MIN);
- assert.deepEqual(value,{ran:true});
+ // The gate also returns its own test time and slot wait (src/test-slots.mjs); the slots are off here.
+ assert.deepEqual({...value,timing:{...value.timing,testMs:0}},{ran:true,timing:{testMs:0,slotWaitMs:0,slots:null,activeAtStart:null}});
 });
 
 test('re-check gate: a declaration on the work branch only does not lengthen the limit (read at the base)',async t=>{

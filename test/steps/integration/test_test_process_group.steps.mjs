@@ -2,7 +2,7 @@
 const __origUrl=new URL('../../test_test_process_group.mjs',import.meta.url).href;
 // #2430: review-run's test command leads its own process group; at the limit the group gets SIGTERM and then SIGKILL,
 // and none of its processes is left behind. Real processes: the boundary under test is the process group itself.
-import {Then,nodeTest} from '../../support/node-test.mjs';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
+import {Then,nodeTest} from '../../support/node-test.mjs';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {setTimeout} from 'node:timers';
 import {tempDir} from '../../helpers/temp-dir.mjs';
 import {publishSource,waitForFile} from '../../helpers/peer-file.mjs';
 import {groupSpawnSync,liveMembers} from '../../../src/test-process-group.mjs';
@@ -53,6 +53,8 @@ Then(...nodeTest('at the limit the whole group gets SIGTERM, then SIGKILL after 
  const r=groupSpawnSync(command,{cwd:g.dir,stdio:['ignore',g.fd,g.fd],shell:true,timeout:3000,graceMs:500});
  const elapsed=Date.now()-started;
  assert.equal(r.error?.code,'ETIMEDOUT',JSON.stringify(r));assert.equal(r.status,null);
+ // As spawnSync: a run cut at the limit names SIGTERM (local-check's record and merge-check read it).
+ assert.equal(r.signal,'SIGTERM',JSON.stringify(r));
  assert.match(g.log(),/ready/);
  const stubborn=g.pid('pid');
  assert.equal(alive(stubborn),false,`the process that ignored SIGTERM (${stubborn}) must be killed`);
@@ -189,4 +191,38 @@ Then(...nodeTest('the helper returns groupLeft at once when its direct child out
  if(Number.isSafeInteger(r.pid)&&r.pid>1)try{process.kill(-r.pid,'SIGKILL');}catch{/* gone */}
  assert.equal(r.error?.code,'ETIMEDOUT',JSON.stringify(r));assert.equal(r.groupLeft,true,JSON.stringify(r));
  assert(elapsed<20000,`the helper must not wait for the outer limit (${elapsed} ms)`);
+},{mayskip:true}));
+
+// #2606: the caller killed outright (SIGKILL: no signal reaches the helper) frees its slot of the machine-wide test slots,
+// so its test must not go on: the helper sees its parent change and ends the test's group.
+Then(...nodeTest('the caller killed with SIGKILL: the helper ends the test group',{...posix,timeout:60000},async t=>{
+ const g=setup(t);
+ const {spawn}=await import('node:child_process');
+ const moduleUrl=new URL('../../../src/test-process-group.mjs',import.meta.url).href;
+ const driver=`const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
+groupSpawnSync(${JSON.stringify(`${node} stubborn.cjs pid & wait`)},{cwd:${JSON.stringify(g.dir)},stdio:'ignore',shell:true,timeout:60000});`;
+ const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','ignore','inherit']});
+ const closed=new Promise(resolve=>child.on('close',resolve));
+ await waitForFile(path.join(g.dir,'pid'),{what:'the stubborn member started',peer:child,bound:30000,interval:50});
+ const member=g.pid('pid');
+ // Only the driver (the caller) is killed: the helper is its child in the same group, and is left running.
+ process.kill(child.pid,'SIGKILL');await closed;
+ const until=Date.now()+30000;
+ while(running(fs,member)&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
+ assert.equal(running(fs,member),false,`the member (${member}) of the killed caller's test must end`);
+},{mayskip:true}));
+
+// #2606: the caller names its pid in the order, so a helper whose parent is already another process when it starts (its
+// caller was killed before the helper first read its parent) ends the test's group too.
+Then(...nodeTest('a helper whose caller is not its parent from the start ends the test group',{...posix,timeout:60000},async t=>{
+ const g=setup(t);
+ const {spawnSync}=await import('node:child_process');
+ const helper=new URL('../../../src/test-process-group.mjs',import.meta.url).pathname,resultFile=path.join(g.dir,'result.json');
+ // The caller named is a pid that is not the helper's parent (this test process is): as a caller already gone.
+ const order={command:`${node} stubborn.cjs pid & wait`,args:[],shell:true,timeout:60000,graceMs:1000,slots:['ignore','ignore','ignore'],resultFile,caller:1};
+ const started=Date.now();
+ const r=spawnSync(process.execPath,[helper],{cwd:g.dir,input:JSON.stringify(order),encoding:'utf8',timeout:50000});
+ assert.equal(r.status,143,`the helper stops as on SIGTERM (${r.status} ${r.signal} ${r.stderr})`);
+ assert(Date.now()-started<40000,'it does not run to the limit');
+ if(fs.existsSync(path.join(g.dir,'pid')))assert.equal(alive(g.pid('pid')),false,'the member of the test group must end');
 },{mayskip:true}));
