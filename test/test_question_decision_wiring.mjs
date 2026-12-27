@@ -6,7 +6,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import {sessionOptions} from '../src/host-session.mjs';
 import {runReviewRun,reviewRuns} from '../src/review-run.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
