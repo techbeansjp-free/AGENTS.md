@@ -36,18 +36,15 @@ import {inspect,merge,ordered,text as graphText} from '../src/code-graph.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {performance} from 'node:perf_hooks';
 import {GLOBAL_RECEIVERS,MODULE,extractFile,resolveSource} from './fn-test-graph-extract.mjs';
-import {CONFIG_FILE as ROLES_FILE,loadRoles} from './file-graph-check.mjs';
+import {CODE,CONFIG_FILE as ROLES_FILE,PARSED as FILE_PARSED,RUNNABLE,TEST_SIDE,loadRoles} from './file-graph-check.mjs';
 
 const HERE=path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT=path.resolve(HERE,'..');
 export const CONFIG_FILE='.agent-skill-chain/fn-test-graph.json';
 export const CONFIG_SCHEMA='fn-test-graph/v1';
 export const MEASUREMENT_SCHEMA='fn-test-graph-measurement/v1';
-/** Roles whose code is read for functions. Vendor code is someone else's and fixtures are data. */
-const PARSED=new Set(['source','entry','script','harness','test','test-helper']);
-/** Roles a test can start as a process: a string naming one of their files may be a run. */
-const RUNNABLE=new Set(['entry','script','harness','source']);
-const CODE=/\.(?:mjs|cjs|js|ts|mts|cts)$/;
+/** Roles whose code is read for functions: the file graph's, less vendor code, which is someone else's. */
+const PARSED=new Set([...FILE_PARSED].filter(role=>role!=='vendor'));
 /** What this graph cannot see. Every report carries it, so an empty list of candidates is never read as "none". */
 export const OUTSIDE=[
  ['順番と同時の操作','どちらが先に動くか、同時に動いたらどうなるかは、呼び出しの線にも coverage にも出ない'],
@@ -81,18 +78,22 @@ export function fileRoles(root,files){
 
 export function readConfig(root){
  const file=path.join(root,CONFIG_FILE);
- if(!fs.existsSync(file))return {known:[],silentMissLimit:null,sample:[]};
+ if(!fs.existsSync(file))return {known:[],silentMissLimit:null,missLimit:null,sample:[]};
  let config;
  try{config=JSON.parse(fs.readFileSync(file,'utf8'));}catch{fail(`${CONFIG_FILE} が JSON でない`);}
  if(!isObject(config)||config.schema!==CONFIG_SCHEMA)fail(`${CONFIG_FILE} の schema が ${CONFIG_SCHEMA} でない`);
- for(const key of Object.keys(config))if(!['#','schema','known','silent_miss_limit','sample'].includes(key))fail(`${CONFIG_FILE} に定義の無い ${key} がある`);
+ for(const key of Object.keys(config))if(!['#','schema','known','silent_miss_limit','miss_limit','sample'].includes(key))fail(`${CONFIG_FILE} に定義の無い ${key} がある`);
  const known=config.known??[];
  if(!Array.isArray(known)||!known.every(k=>isObject(k)&&typeof k.check==='string'&&typeof k.node==='string'&&typeof k.reason==='string'&&/#\d+/.test(k.reason)))fail(`${CONFIG_FILE}: known は {check, node, reason} の配列で、reason に直す Issue の番号（#1 の形）が要る`);
- const limit=config.silent_miss_limit??null;
- if(limit!==null&&!(isObject(limit)&&Number.isFinite(limit.ratio)&&limit.ratio>=0&&limit.ratio<=1&&typeof limit.reason==='string'))fail(`${CONFIG_FILE}: silent_miss_limit は {ratio (0〜1), reason}`);
+ const ratioLimit=key=>{
+  const limit=config[key]??null;
+  if(limit!==null&&!(isObject(limit)&&Number.isFinite(limit.ratio)&&limit.ratio>=0&&limit.ratio<=1&&typeof limit.reason==='string'))fail(`${CONFIG_FILE}: ${key} は {ratio (0〜1), reason}`);
+  return limit;
+ };
+ const limit=ratioLimit('silent_miss_limit'),missLimit=ratioLimit('miss_limit');
  const sample=config.sample??[];
  if(!Array.isArray(sample)||!sample.every(s=>typeof s==='string'))fail(`${CONFIG_FILE}: sample は試験の file の配列`);
- return {known:known.map(k=>({...k})),silentMissLimit:limit,sample};
+ return {known:known.map(k=>({...k})),silentMissLimit:limit,missLimit,sample};
 }
 
 // ---- Linking the units of every file into one graph.
@@ -245,7 +246,10 @@ export function staticGraph(root,{files=trackedFiles(root),onNode=null}={}){
  for(const run of pendingRuns)if(starting.has(run.from))edge('may_reach',run.from,run.to,run.file,run.line);
  return {nodes:nodes.sort((a,b)=>compare(a.id,b.id)),edges:[...edges.values()],unread,rolesFrom:ROLES_FILE,files,roleOf,recs};
 }
-const TEST_SIDE_ROLES=new Set(['test','test-helper']);
+/** The test side whose asserts make covers edges: the file graph's, less fixtures, which are data and not parsed. */
+const TEST_SIDE_ROLES=new Set([...TEST_SIDE].filter(role=>PARSED.has(role)));
+/** The role sets this graph uses, all taken from the file graph's (for the tests). */
+export const roleSets=()=>({PARSED,RUNNABLE,CODE,TEST_SIDE:TEST_SIDE_ROLES});
 /** The test a call inside an assert belongs to: the nearest test around it, or the unit itself. */
 function assertingTest(rec,unit){
  for(let at=unit;at>0;at=rec.units[at].parent)if(rec.units[at].kind==='test')return rec.ids[at];
@@ -367,14 +371,21 @@ export function readMeasurement(file){
  if(record?.schema!==MEASUREMENT_SCHEMA||!Array.isArray(record.runs))fail(`測定の記録の schema が ${MEASUREMENT_SCHEMA} でない: ${file}`);
  return record;
 }
-/** A run that finished and wrote coverage. A run killed at its limit, or failed, measures only part of the file. */
-export const usableRun=run=>run.exit===0&&!run.signal&&run.processes>0;
+/**
+ * A run that finished, wrote coverage and ran at least one test (exactly the expected number, when one was set). A run
+ * killed at its limit, or failed, measures only part of the file; one that ran no test measures none of it. A run of one
+ * test must show that test by name: a name pattern that matches nothing still reports the file as one test.
+ */
+export const usableRun=run=>{
+ const ran=Number(run.pass)+Number(run.fail);
+ return run.exit===0&&!run.signal&&run.processes>0&&ran>=1&&(run.expected==null||ran===run.expected)&&run.matched!==false;
+};
 /** The measured edges still true of the source, and a finding for each that is not: a node gone, a body changed. */
 export function measuredPart(record,graph){
  const byId=new Map(graph.nodes.map(n=>[n.id,n]));
  const edges=[],findings=[];
  for(const run of record.runs){
-  if(!usableRun(run)){findings.push({check:'unmeasured-run',node:run.test,detail:`測れなかった（終了コード ${run.exit}${run.signal?`、${run.signal}`:''}、coverage の file ${run.processes}）。この試験の実測の線は無い。「通らない」と読まない`,file:run.file,line:1,unsure:true});continue;}
+  if(!usableRun(run)){findings.push({check:'unmeasured-run',node:run.test,detail:`測れなかった（${run.reason??`終了コード ${run.exit}${run.signal?`、${run.signal}`:''}、coverage の file ${run.processes}、走った試験 ${Number(run.pass)+Number(run.fail)}${run.expected==null?'':` / ${run.expected}`}${run.matched===false?'、名前の当たる試験が無い':''}`}）。この試験の実測の線は無い。「通らない」と読まない`,file:run.file,line:1,unsure:true});continue;}
   const from=byId.get(run.test);
   if(!from){findings.push({check:'stale-measurement',node:run.test,detail:'測った試験の点が無い（消えたか、名前が変わった）。測り直す',file:run.file,line:1});continue;}
   if(run.hash&&from.props.hash!==run.hash){findings.push({check:'stale-measurement',node:run.test,detail:`測った後に試験の本文が変わった（${run.hash} → ${from.props.hash}）。測り直す`,file:from.file,line:from.line});continue;}
@@ -448,10 +459,14 @@ export function reachedBy(graph,id){
 }
 
 /**
- * Seams: static calls from one source function to another where no single test run is measured passing both ends.
+ * Seams: static calls from one source function to another where no single test is measured passing both ends.
  * A unit test of A and another of B leaves the call A → B untried. Warnings, never a failure. Without a measurement
  * every seam is "unmeasured", not "untried". Entry, permission and deletion first.
+ * Only one test (a case, a scenario) passing both ends takes a seam off the list. A run of a whole file passing both
+ * may be two tests, one per end: the seam stays, as "file-only", until it is measured test by test (--per-test).
  */
+/** One test: a case or a scenario, not a file or a suite, which run many. */
+const oneTest=node=>node?.kind==='scenario'||(node?.kind==='test'&&node.props.level==='case');
 const PRIORITY=/guard|permission|authz|approv|grant|delet|remov|merge|secret|protect|deny|refus|uninstall|cleanup/i;
 export function seams(graph){
  const byId=new Map(graph.nodes.map(n=>[n.id,n]));
@@ -465,9 +480,9 @@ export function seams(graph){
   const a=byId.get(e.from),b=byId.get(e.to);
   if(!a||!b||a.kind!=='function'||b.kind!=='function'||!['source','entry'].includes(a.props.role)||!['source','entry'].includes(b.props.role)||b.id.endsWith(`#${MODULE}`))continue;
   const both=[...(runs.get(a.id)??[])].filter(t=>runs.get(b.id)?.has(t));
-  if(both.length)continue;
+  if(both.some(t=>oneTest(byId.get(t))))continue;
   const entry=a.props.role==='entry',risky=PRIORITY.test(a.id)||PRIORITY.test(b.id);
-  rows.push({from:a.id,to:b.id,file:e.file,line:e.line,status:!measured?'unmeasured':unreadAt.has(a.id)?'unknown':'untried',priority:entry?0:risky?1:2});
+  rows.push({from:a.id,to:b.id,file:e.file,line:e.line,status:!measured?'unmeasured':unreadAt.has(a.id)?'unknown':both.length?'file-only':'untried',priority:entry?0:risky?1:2});
  }
  return rows.sort((x,y)=>x.priority-y.priority||compare(x.from,y.from)||compare(x.to,y.to));
 }

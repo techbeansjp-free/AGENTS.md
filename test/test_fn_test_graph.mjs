@@ -18,7 +18,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {build,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,write} from '../scripts/fn-test-graph.mjs';
+import {build,readConfig,coverageRates,driftFindings,expressionRegex,extractorOutput,parseFeature,reachedBy,roleSets,seams,staticGraph,testsOf,trackedFiles,unenteredFunctions,usableRun,write} from '../scripts/fn-test-graph.mjs';
+import {CODE as FILE_CODE,PARSED as FILE_PARSED,RUNNABLE as FILE_RUNNABLE,TEST_SIDE as FILE_TEST_SIDE} from '../scripts/file-graph-check.mjs';
 import {compareGraph,measure,readLcov,updateRecord} from '../scripts/fn-test-graph-measure.mjs';
 import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -79,6 +80,10 @@ function repo(t,files=FILES){
  const p=spawnSync('git',['init','-q'],{cwd:root});assert.equal(p.status,0);
  return root;
 }
+/** The seams of a graph as the SQL check (untried-seam) of the code graph lists them: [from, to]. */
+const sqlSeams=graph=>inspect(merge([extractorOutput(graph,{measured:true})]),[]).findings.filter(f=>f.check==='untried-seam')
+ .map(f=>[f.node,/^→ (\S+)（/.exec(f.detail)[1]]).sort();
+const jsSeams=graph=>seams(graph).map(s=>[s.from,s.to]).sort();
 const ids=(graph,kind)=>graph.edges.filter(e=>e.kind===kind).map(e=>`${e.from} -> ${e.to}`);
 const T=name=>`test:test/test_math.mjs#${name}`,F=name=>`function:src/math.mjs#${name}`;
 
@@ -238,8 +243,11 @@ test('measured: V8 ranges of the test process and of the CLI it starts map onto 
  const rates=coverageRates(fresh.graph);
  assert.equal(rates.measured,true);
  assert(rates.functions.find(f=>f.id===F('Box.size')).executed,'measured where the static graph could not read');
- // Seams: the CLI's call twice → add was run by the same test file; nothing reaches unused from any test.
- assert(!seams(fresh.graph).some(s=>s.from===F('twice')&&s.to===F('add')));
+ // Seams: the CLI's call twice → add was run by the same test file, which may be two tests, one per end: it stays,
+ // said to be measured by file. The SQL check of the code graph lists the same seams.
+ assert.equal(seams(fresh.graph).find(s=>s.from===F('twice')&&s.to===F('add'))?.status,'file-only');
+ assert.deepEqual(sqlSeams(fresh.graph),jsSeams(fresh.graph));
+ assert(jsSeams(fresh.graph).length>0);
  assert(unenteredFunctions(fresh.graph,record).includes(F('viaCallback')));
  // The comparison: Box.size ran, its file is linked, no edge reaches it: a silent miss.
  const compared=compareGraph(root,record,{config:{silentMissLimit:{ratio:0,reason:'test'},known:[],sample:[]}});
@@ -248,6 +256,12 @@ test('measured: V8 ranges of the test process and of the CLI it starts map onto 
  assert(Object.keys(compared.totals.misses).some(c=>c.includes('関数への線が無い')));
  assert.equal(compared.possible.recall<1,true);
  assert.equal(compareGraph(root,record,{config:{silentMissLimit:{ratio:0.5,reason:'test'},known:[],sample:[]}}).over,false);
+ // All misses, whatever their cause, have a limit of their own: a miss an unread place explains still counts there.
+ const misses=compareGraph(root,record,{config:{silentMissLimit:{ratio:0.5,reason:'test'},missLimit:{ratio:0,reason:'test'},known:[],sample:[]}});
+ assert.equal(misses.miss_count,Object.values(misses.totals.misses).reduce((a,b)=>a+b,0));
+ assert(misses.miss_count>=1);
+ assert.deepEqual([misses.over,misses.over_miss,misses.over_silent],[true,true,false]);
+ assert.equal(compareGraph(root,record,{config:{silentMissLimit:{ratio:0.5,reason:'test'},missLimit:{ratio:0.9,reason:'test'},known:[],sample:[]}}).over,false);
  // A body changed and a node gone after measuring: the build fails, naming each.
  const math=path.join(root,'src/math.mjs');
  fs.writeFileSync(math,fs.readFileSync(math,'utf8').replace('return a+b;','return b+a;').replace(/\binc\b/g,'step'));
@@ -281,6 +295,53 @@ test('measured one test at a time, on demand: each test has its own executed edg
  fs.writeFileSync(file,JSON.stringify(record));
  const {graph}=build(root,{measurement:file});
  assert.deepEqual(testsOf(graph,F('viaCallback')).executed,[T('callback')]);
+ // One test ran both ends of twice → add: measured test by test, the seam is tried. SQL and JS agree.
+ assert(!seams(graph).some(s=>s.from===F('twice')&&s.to===F('add')));
+ assert.deepEqual(sqlSeams(graph),jsSeams(graph));
+});
+
+const NAMES=[
+ "import test,{describe} from 'node:test';import {add} from '../src/math.mjs';import '../bin/cli.mjs';",
+ "const label='x';",
+ "test(`fails on ${label}`,()=>{add(1,1);});",
+ "describe('group',()=>{test('same',()=>{add(1,2);});});",
+ "describe('other',()=>{test('same',()=>{add(2,2);});});",
+ "test('alone',()=>{add(3,3);});",
+ '',
+].join('\n');
+test('a test is run alone only when Node can match its name to it alone; a bin imported by a test is not an entry',async t=>{
+ const root=repo(t,{...FILES,'test/test_names.mjs':NAMES});
+ const N=name=>`test:test/test_names.mjs#${name}`;
+ const record=await measure(root,{files:['test/test_names.mjs'],perTest:'test/test_names.mjs',jobs:2,timeoutSeconds:120});
+ const runs=new Map(record.runs.map(r=>[r.test,r]));
+ // A template title, and a title two tests have, are not measured: recorded with the reason, never as passing nothing.
+ assert.match(runs.get(N('fails on ${label}')).reason,/template/);
+ assert.match(runs.get(N('group > same')).reason,/同じ題/);
+ assert.match(runs.get(N('other > same')).reason,/同じ題/);
+ const alone=runs.get(N('alone'));
+ assert.deepEqual([alone.matched,alone.expected,usableRun(alone)],[true,1,true]);
+ const file=path.join(tempDir('asc-fn-rec-'),'m.json');
+ t.after(()=>fs.rmSync(path.dirname(file),{recursive:true,force:true}));
+ fs.writeFileSync(file,JSON.stringify(record));
+ const built=build(root,{measurement:file});
+ assert.deepEqual(built.findings.filter(f=>f.check==='unmeasured-run').map(f=>[f.node,f.status]).sort(),[[N('fails on ${label}'),'unsure'],[N('group > same'),'unsure'],[N('other > same'),'unsure']]);
+ assert.deepEqual(testsOf(built.graph,F('add')).executed,[N('alone')]);
+ // A pattern that matched no test still reports one test (the file): without the name in the TAP it is not measured.
+ assert.equal(usableRun({...alone,matched:false}),false);
+ assert.equal(usableRun({...alone,pass:0,fail:0,expected:null}),false,'a run that ran no test');
+ assert.equal(usableRun({...alone,pass:2}),false,'more tests ran than the one asked for');
+ // The test file imports bin/ in its own process: what it runs there is not entered from an entry.
+ const whole=await measure(root,{files:['test/test_names.mjs'],jobs:1,timeoutSeconds:120});
+ assert(new Map(whole.runs[0].executed).has(F('twice')),'the bin ran in the test process');
+ assert.deepEqual(whole.runs[0].entered,[]);
+});
+
+test('the role sets are the file graph\'s: a role changed there changes the function graph too',()=>{
+ const sets=roleSets();
+ assert.equal(sets.RUNNABLE,FILE_RUNNABLE);
+ assert.equal(sets.CODE,FILE_CODE);
+ assert.deepEqual([...sets.PARSED].sort(),[...FILE_PARSED].filter(r=>r!=='vendor').sort());
+ assert.deepEqual([...sets.TEST_SIDE].sort(),[...FILE_TEST_SIDE].filter(r=>sets.PARSED.has(r)).sort());
 });
 
 test('a record is updated by the runs measured again; lcov pairs functions by order, not by their names',()=>{
@@ -294,13 +355,13 @@ test('a record is updated by the runs measured again; lcov pairs functions by or
  assert.throws(()=>readLcov('SF:src/x.mjs\nFN:1,a\nFNDA:1,b\n','/r'),/並びが合わない/);
 });
 
-test('ASC: the sample test files are measured and compared on every run; silent misses stay under the limit',async()=>{
+test('ASC: the sample test files are measured and compared on every run; silent misses and all misses stay under the limits',async()=>{
  const config=readConfig(ROOT);
- assert(config.sample.length>0&&config.silentMissLimit,'sample and silent_miss_limit are set');
+ assert(config.sample.length>0&&config.silentMissLimit&&config.missLimit,'sample, silent_miss_limit and miss_limit are set');
  assert(!config.sample.includes('test/test_fn_test_graph.mjs'),'the sample does not measure itself');
  const record=await measure(ROOT,{files:config.sample,jobs:1});
  assert.deepEqual(record.runs.filter(r=>r.exit!==0).map(r=>r.file),[]);
  const compared=compareGraph(ROOT,record,{config});
  assert(compared.totals.pairs_executed>0);
- assert.equal(compared.over,false,`silent misses ${compared.totals.silent} / ${compared.totals.pairs_executed}: ${compared.examples.silent.join('、')}`);
+ assert.equal(compared.over,false,`silent misses ${compared.totals.silent}, all misses ${compared.miss_count} / ${compared.totals.pairs_executed}: ${compared.examples.silent.join('、')}`);
 });

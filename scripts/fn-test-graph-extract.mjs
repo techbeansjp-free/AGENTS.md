@@ -110,10 +110,10 @@ export function extractFile(file,text,role,{onNode=null}={}){
  const declare=(unit,name,binding)=>{if(!units[unit].scope.has(name))units[unit].scope.set(name,binding);};
  const shadow=(unit,names)=>{for(const name of names)declare(unit,name,{shadow:true});};
 
- function newUnit(node,parent,name,{kind,level=null,title=null,member=null,step=null}={}){
+ function newUnit(node,parent,name,{kind,level=null,title=null,own=null,literal=null,member=null,step=null}={}){
   const fullName=parent===0?name:`${units[parent].name}/${name}`;
   const unitKind=kind??(testFile||helperFile?'helper':'function');
-  const index=units.push({name:unique(parent,fullName),kind:unitKind,level,parent,start:node.start,end:node.end,line:lineAt(node.start),endLine:lineAt(node.end),hash:bodyHash(text.slice(node.start,node.end)),scope:new Map(),title,member,step})-1;
+  const index=units.push({name:unique(parent,fullName),kind:unitKind,level,parent,start:node.start,end:node.end,line:lineAt(node.start),endLine:lineAt(node.end),hash:bodyHash(text.slice(node.start,node.end)),scope:new Map(),title,own,literal,member,step})-1;
   shadow(index,node.params?.flatMap(p=>patternNames(p))??[]);
   return index;
  }
@@ -130,9 +130,11 @@ export function extractFile(file,text,role,{onNode=null}={}){
   if((parent.type==='CallExpression'||parent.type==='NewExpression')&&key==='arguments'){
    const callee=dotted(parent.callee)??'<call>',base=callee.split('.')[0],last=callee.split('.').at(-1);
    const named=parent.arguments[0]&&parent.arguments[0]!==node?titleOf(parent.arguments[0],text):null;
+   // Whether the title is known as Node will match it: a literal. A template's ${...} is filled in only when it runs.
+   const literal=named!==null&&literalOf(parent.arguments[0])!==null;
    if(testFile||helperFile){
-    if((TEST_CALLEES.has(base)||(last==='test'&&callee!=='test'))&&named!==null)return {name:named,kind:'test',level:'case',title:named};
-    if(SUITE_CALLEES.has(base)&&named!==null)return {name:named,kind:'test',level:'suite',title:named};
+    if((TEST_CALLEES.has(base)||(last==='test'&&callee!=='test'))&&named!==null)return {name:named,kind:'test',level:'case',title:named,literal};
+    if(SUITE_CALLEES.has(base)&&named!==null)return {name:named,kind:'test',level:'suite',title:named,literal};
     if(HOOK_CALLEES.has(base)||HOOK_CALLEES.has(last))return {name:last,kind:'helper'};
    }
    if(STEP_CALLEES.has(callee)&&parent.arguments[0]&&parent.arguments[0]!==node){
@@ -158,7 +160,7 @@ export function extractFile(file,text,role,{onNode=null}={}){
    if(direct)name=`${cls.name}.${name}`;
    if(found.kind==='test')name=titled(unit,found.name);
    // A test's ID carries the titles of the suites around it, not the names of the functions around it.
-   here=newUnit(node,found.kind==='test'?0:unit,name,{kind:found.kind,level:found.level,title:found.kind==='test'?name:null,member:found.member??null,step:found.step??null});
+   here=newUnit(node,found.kind==='test'?0:unit,name,{kind:found.kind,level:found.level,title:found.kind==='test'?name:null,own:found.kind==='test'?found.name:null,literal:found.kind==='test'?found.literal:null,member:found.member??null,step:found.step??null});
    if(found.kind==='test')units[here].parent=unit;
    // How the unit around it comes to run this one. A function bound to a name runs when the name is called (read from
    // the references); one called where it is written (an IIFE) runs with it; any other (a callback, a returned or

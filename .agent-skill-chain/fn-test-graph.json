@@ -1,10 +1,11 @@
 {
- "#": "関数の試験グラフ（scripts/fn-test-graph.mjs）の設定。known は分かっている抜け（検査と点の組、直す Issue の番号つき）で、失敗にせず出し続ける。当たる指摘が無くなった known は失敗にする。sample は npm test の中で毎回測って比べる試験の file、silent_miss_limit はその比較で失敗にする黙った見落としの割合。配布しない。",
+ "#": "関数の試験グラフ（scripts/fn-test-graph.mjs）の設定。known は分かっている抜け（検査と点の組、直す Issue の番号つき）で、失敗にせず出し続ける。当たる指摘が無くなった known は失敗にする。sample は npm test の中で毎回測って比べる試験の file、silent_miss_limit はその比較で失敗にする黙った見落としの割合、miss_limit は原因によらない見落とし全体の割合。配布しない。",
  "schema": "fn-test-graph/v1",
  "known": [
   {"check": "runner-drift", "node": "declaration:.agent-skill-chain/project/choices/development.json#testRunner", "reason": "宣言は cucumber-js、npm test は node:test。どちらに合わせるかは owner が #2602 で決める"},
   {"check": "runner-drift", "node": "declaration:.agent-skill-chain/project/choices/development.json#gherkinDialect", "reason": "Gherkin を宣言しているが .feature が 0 件。どちらに合わせるかは owner が #2602 で決める"}
  ],
  "sample": ["test/test_authz_guidance.mjs", "test/test_verification_output.mjs", "test/test_rule_gate_unknown.mjs"],
+ "miss_limit": {"ratio": 0.03, "reason": "2026-12-27 の全体の実測（比べた 171 file、実測の組 44263）で、原因によらない見落としは 845 件（1.91%）、sample の 3 file では 11 / 600 件（1.83%）だった。3% はその上に約 1.1 ポイントの余裕を置いた値。callback などの線を落とす後退（直す前は見落としが 5 割を超えた）も、動的 import・起動の見落としの増加も落とす"},
  "silent_miss_limit": {"ratio": 0.01, "reason": "2026-12-27 の全体の実測（187 file のうち比べた 171 file、実測の組 44263）で黙った見落としは 318 件（0.72%）、sample の 3 file では 4 / 600 件（0.67%）だった。1% はその上に約 0.3 ポイントの余裕を置いた値で、抽出器が callback などの線を落とす後退（直す前は数 % になった）を落とす"}
 }

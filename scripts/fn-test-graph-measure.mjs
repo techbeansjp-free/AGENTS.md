@@ -13,7 +13,8 @@
  * compare: for every measured test file, the source functions the static graph says it reaches against the ones it
  * executed. A function reached but not executed is a false positive; executed but not reached is a miss, with its
  * cause. A miss in a test whose static reach has no unread place is silent: nothing told the reader the graph was
- * incomplete. Over the limit in .agent-skill-chain/fn-test-graph.json (silent_miss_limit), it fails (exit 2).
+ * incomplete. Over either limit in .agent-skill-chain/fn-test-graph.json (silent_miss_limit for silent misses,
+ * miss_limit for all misses whatever their cause), it fails (exit 2).
  * It also checks the graph's measured edges against the lcov of the same run (the projection of V8's ranges onto the
  * functions), and gives both rates.
  */
@@ -35,12 +36,12 @@ const POSSIBLE=new Set(['calls','may_reach']),CERTAIN=new Set(['calls']);
 const jst=date=>new Date(date.getTime()+9*3600e3).toISOString().replace('T',' ').replace(/\.\d+Z$/,' JST');
 function git(root,...args){const p=spawnSync('git',args,{cwd:root,encoding:'utf8'});return p.status===0?p.stdout.trim():null;}
 
-/** The V8 range of every unit of the parsed files: `${file}` → Map(`${start}:${end}` → {id, hash}). */
+/** The V8 range of every unit of the parsed files: `${file}` → Map(`${start}:${end}` → {id, hash, module, testSide}). */
 function rangeIndex(graph){
  const index=new Map();
  for(const rec of graph.recs.values()){
-  const m=new Map();
-  rec.units.forEach((u,i)=>m.set(`${u.start}:${u.end}`,{id:rec.ids[i],hash:u.hash,module:i===0}));
+  const m=new Map(),testSide=['test','test-helper'].includes(graph.roleOf.get(rec.file));
+  rec.units.forEach((u,i)=>m.set(`${u.start}:${u.end}`,{id:rec.ids[i],hash:u.hash,module:i===0,testSide}));
   index.set(rec.file,m);
  }
  return index;
@@ -55,7 +56,7 @@ export function readCoverage(dir,root,index,testFile){
   try{data=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
   processes++;
   const here=new Set();
-  let main=false,entry=false;
+  let main=false,entry=false,testSide=false;
   for(const script of data.result??[]){
    const url=script.url??'';
    const rel=url.startsWith(prefix)?url.slice(prefix.length):url.startsWith(alt)?url.slice(alt.length):null;
@@ -76,9 +77,12 @@ export function readCoverage(dir,root,index,testFile){
     here.add(unit.id);executed.set(unit.id,unit.hash);
     if(unit.module&&file===testFile)main=true;
     if(unit.module&&file.startsWith('bin/'))entry=true;
+    if(unit.module&&unit.testSide)testSide=true;
    }
   }
-  for(const id of here){if(main)inMain.add(id);if(entry)entered.add(id);}
+  // Entered from an entry: a process that ran a bin file and loaded no test file. A test that imports bin/ in its own
+  // process calls the functions itself; that is not a real start from the entry.
+  for(const id of here){if(main)inMain.add(id);if(entry&&!testSide)entered.add(id);}
  }
  return {executed,inMain,entered,processes,unmapped,blocks};
 }
@@ -104,6 +108,11 @@ export function readLcov(text,root){
 /** The file and the `file:line` of an lcov key (`file:line`, or `file:line<TAB>name<TAB>n` for one function). */
 const lineOfKey=key=>key.split('\t')[0];
 const fileOfKey=key=>{const at=lineOfKey(key);return at.slice(0,at.lastIndexOf(':'));};
+/** Whether a TAP report has a test point of this name (TAP escapes \\, # and new lines in names). */
+const tapHas=(text,name)=>{
+ const escaped=name.replace(/\\/g,'\\\\').replace(/#/g,'\\#').replace(/\n/g,'\\n');
+ return text.split(/\r?\n/).some(line=>/^\s*(?:not )?ok \d+ - /.test(line)&&line.replace(/^\s*(?:not )?ok \d+ - /,'').replace(/ # (?:SKIP|TODO).*$/,'')===escaped);
+};
 const tapCount=(text,word)=>Number(new RegExp(`^# ${word} (\\d+)`,'m').exec(text)?.[1]??NaN);
 
 function runOne(root,file,{pattern=null,timeoutMs}){
@@ -125,6 +134,26 @@ function runOne(root,file,{pattern=null,timeoutMs}){
  });
 }
 
+/**
+ * One run per test case of a file, picked by --test-name-pattern. Node matches the pattern against the name each test
+ * has when it runs, and runs every test whose own name, or a suite's around it, matches. A case is run alone only when
+ * its title is a literal no other test or suite of the file has; any other (a template, a title used twice) is
+ * recorded as not measured, never as a run that passed nothing. A case with no test inside must report one test.
+ */
+function perTestJobs(file,rec){
+ const tests=rec.units.map((u,i)=>({u,i})).filter(({u})=>u.kind==='test'&&(u.level==='case'||u.level==='suite'));
+ const uses=new Map();for(const {u} of tests)uses.set(u.own,(uses.get(u.own)??0)+1);
+ const templated=tests.some(({u})=>!u.literal);
+ const inside=i=>tests.some(({u})=>{let at=u.parent;while(at>0){if(at===i)return true;at=rec.units[at].parent;}return false;});
+ return tests.filter(({u})=>u.level==='case').map(({u,i})=>{
+  const job={file,test:rec.ids[i],hash:u.hash,pattern:null,expected:inside(i)?null:1};
+  if(!u.literal)return {...job,reason:'題が template なので、Node が照合する名前が実行するまで決まらない'};
+  if(uses.get(u.own)>1)return {...job,reason:'同じ題の試験か suite が file に他にもあり、1 件だけを走らせられない'};
+  if(templated&&!job.expected)return {...job,reason:'題が template の試験が file にあり、この試験の中の試験と同じ名前になり得る'};
+  return {...job,own:u.own,pattern:`^${u.own.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}$`};
+ });
+}
+
 /** Measures the given test files (all of npm test's when none is given). Returns the record. */
 // Two files at a time by default: each file may start many processes of its own, and a shared machine bears the sum.
 export async function measure(root,{files=null,jobs=2,blocksDir=null,perTest=null,timeoutSeconds=DEFAULT_TIMEOUT_SECONDS}={}){
@@ -136,20 +165,22 @@ export async function measure(root,{files=null,jobs=2,blocksDir=null,perTest=nul
  for(const file of testFiles){
   const rec=graph.recs.get(file);
   if(!rec)fail(`試験の file として読めない: ${file}`);
-  if(perTest===file){
-   rec.units.forEach((u,i)=>{if(u.kind==='test'&&u.level==='case'){const leaf=u.title.split(' > ').at(-1);jobsList.push({file,test:rec.ids[i],hash:u.hash,pattern:`^${leaf.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}$`});}});
-  }else jobsList.push({file,test:rec.ids[0],hash:rec.units[0].hash,pattern:null});
+  if(perTest===file)jobsList.push(...perTestJobs(file,rec));
+  else jobsList.push({file,test:rec.ids[0],hash:rec.units[0].hash,pattern:null,expected:null});
  }
  const runs=[];let next=0;
  const worker=async()=>{
   while(next<jobsList.length){
    const job=jobsList[next++];
+   if(job.reason){runs.push({test:job.test,file:job.file,hash:job.hash,exit:null,signal:null,seconds:0,processes:0,unmapped:0,reason:job.reason,executed:[],childOnly:[],entered:[],lcov:[]});continue;}
    const out=await runOne(root,job.file,{pattern:job.pattern,timeoutMs:timeoutSeconds*1000});
    const cov=readCoverage(out.cov,root,index,job.file);
    const lcov=fs.existsSync(out.lcov)?readLcov(fs.readFileSync(out.lcov,'utf8'),root):new Map();
    const tap=fs.existsSync(out.tap)?fs.readFileSync(out.tap,'utf8'):'';
    runs.push({test:job.test,file:job.file,hash:job.hash,exit:out.code,signal:out.signal,seconds:Number(out.seconds.toFixed(2)),processes:cov.processes,unmapped:cov.unmapped,
-    pass:tapCount(tap,'pass'),fail:tapCount(tap,'fail'),skipped:tapCount(tap,'skipped'),
+    pass:tapCount(tap,'pass'),fail:tapCount(tap,'fail'),skipped:tapCount(tap,'skipped'),expected:job.expected,
+    // A pattern that matches no test still reports one: the file itself. The case must be in the TAP by its name.
+    ...(job.own===undefined?{}:{matched:tapHas(tap,job.own)}),
     executed:[...cov.executed].sort(([a],[b])=>compare(a,b)),childOnly:[...cov.executed.keys()].filter(id=>!cov.inMain.has(id)).sort(),entered:[...cov.entered].sort(),
     lcov:[...lcov].filter(([key])=>index.has(fileOfKey(key))).sort(([a],[b])=>compare(a,b))});
    if(blocksDir){
@@ -241,9 +272,13 @@ export function compareGraph(root,record,{config=readConfig(root)}={}){
  const denominator=graph.nodes.filter(n=>n.kind==='function'&&n.props.role==='source'&&!n.id.endsWith(`#${MODULE}`)).length;
  const lcovSource=[...lcovHit];
  const silentRatio=totals.pairs_executed?totals.silent/totals.pairs_executed:0;
- const limit=config.silentMissLimit;
- return {totals,examples,certain:metric('certain'),possible:metric('possible'),silent_ratio:silentRatio,limit,
-  over:limit!==null&&silentRatio>limit.ratio,skippedRuns,
+ // All misses, whatever their cause, against a limit of their own: unread places that explain a miss still hide it.
+ const missCount=Object.values(totals.misses).reduce((a,b)=>a+b,0);
+ const missRatio=totals.pairs_executed?missCount/totals.pairs_executed:0;
+ const limit=config.silentMissLimit??null,missLimit=config.missLimit??null;
+ const overSilent=limit!==null&&silentRatio>limit.ratio,overMiss=missLimit!==null&&missRatio>missLimit.ratio;
+ return {totals,examples,certain:metric('certain'),possible:metric('possible'),silent_ratio:silentRatio,limit,miss_count:missCount,miss_ratio:missRatio,miss_limit:missLimit,
+  over:overSilent||overMiss,over_silent:overSilent,over_miss:overMiss,skippedRuns,
   rates:{denominator,graph_certain:anyCertain.size,graph_possible:anyPossible.size,executed:anyExecuted.size,
    tool_functions:lcovSource.length,tool_hit:lcovSource.filter(([,hit])=>hit).length,tool_keys:lcovSource.some(([key])=>key.includes('\t'))?'function':'line'}};
 }
@@ -265,7 +300,7 @@ export function compareReport(result,record){
  lines.push(`- 呼ぶ式でつながる線だけ（calls）: 適合率 ${pct(result.certain.precision)}、再現率 ${pct(result.certain.recall)}（一致 ${t.certain.tp}、誤検出 ${t.certain.fp}、見落とし ${t.certain.fn}）`);
  lines.push(`- かもしれないを含む: 適合率 ${pct(result.possible.precision)}、再現率 ${pct(result.possible.recall)}（一致 ${t.possible.tp}、誤検出 ${t.possible.fp}、見落とし ${t.possible.fn}）`);
  lines.push('- 誤検出の例（グラフでは届くのに実行されていない）:',...result.examples.false_positive.map(x=>`  - ${x}`));
- lines.push('- 見落とし（実行されたのに線が無い）の原因:');
+ lines.push(`- 見落とし（実行されたのに線が無い）: ${result.miss_count} 件、実測の組の ${pct(result.miss_ratio)}${result.miss_limit?`（基準 ${pct(result.miss_limit.ratio)}: ${result.miss_limit.reason}）`:'（基準は未設定）'}。原因:`);
  for(const [cause,n] of Object.entries(t.misses).sort((a,b)=>b[1]-a[1]))lines.push(`  - ${cause}: ${n} 件。例: ${(result.examples.miss[cause]??[]).slice(0,3).join('、')}`);
  lines.push(`- 黙った見落とし（file はつながるのに関数への線が無いか、読めない所も無いのに線が無い）: ${t.silent} 件、実測の組の ${pct(result.silent_ratio)}${result.limit?`（基準 ${pct(result.limit.ratio)}: ${result.limit.reason}）`:'（基準は未設定）'}`);
  for(const x of result.examples.silent.slice(0,10))lines.push(`  - ${x}`);
@@ -278,7 +313,8 @@ export function compareReport(result,record){
  lines.push(`- 率の差（道具 − グラフ、グラフの分母で）: 呼ぶ式でつながる線 ${pct((r.tool_hit-r.graph_certain)/r.denominator)}、かもしれないを含む ${pct((r.tool_hit-r.graph_possible)/r.denominator)}`);
  lines.push('','道具が測るのは「実行された」ことで、「確かめた（assert）」ことではない。coverage の率が高くても、結果を確かめているとは限らない。');
  lines.push('','## このグラフで見えない物',...OUTSIDE.map(([k,v])=>`- ${k}: ${v}`));
- if(result.over)lines.push('',`✖ 黙った見落としが基準を超えた（${pct(result.silent_ratio)} > ${pct(result.limit.ratio)}）。抽出器を直すか、読めない所として出す`);
+ if(result.over_silent)lines.push('',`✖ 黙った見落としが基準を超えた（${pct(result.silent_ratio)} > ${pct(result.limit.ratio)}）。抽出器を直すか、読めない所として出す`);
+ if(result.over_miss)lines.push('',`✖ 見落とし（原因によらず）が基準を超えた（${pct(result.miss_ratio)} > ${pct(result.miss_limit.ratio)}）。抽出器を直す`);
  return lines.join('\n')+'\n';
 }
 

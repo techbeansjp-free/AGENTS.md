@@ -94,6 +94,9 @@ const users=kind=>`(
     SELECT DISTINCT substr(u."from", instr(u."from", ':') + 1) AS name FROM edges u
     WHERE u.kind = '${kind}' AND u."to" = nodes.id ORDER BY 1))`;
 
+/** A run (`r`) that executed both ends of the seam `e`, and meets the condition. */
+const bothEnds=condition=>`SELECT 1 FROM edges a JOIN edges b ON b."from" = a."from" AND b.kind = 'executed' JOIN nodes r ON r.id = a."from"
+    WHERE a.kind = 'executed' AND a."to" = e."from" AND b."to" = e."to" AND (${condition})`;
 /** The calls from one source function to another (not to a module's top level): the seams between functions. */
 const seams=`edges e JOIN nodes f ON f.id = e."from" JOIN nodes t ON t.id = e."to"
  WHERE e.kind = 'calls' AND f.kind = 'function' AND t.kind = 'function' AND t.id NOT LIKE '%#<module>'
@@ -190,10 +193,12 @@ export const checks={
   means:'ソースの関数から関数への呼び出しのうち、両端を同じ 1 件の試験が通った実測の無い線（つなぎ目）。警告で、失敗にしない',result:'欠落',
   subjects:`SELECT DISTINCT e."from" AS id FROM ${seams} AND EXISTS (SELECT 1 FROM edges x WHERE x.kind = 'executed')`,
   sql:`SELECT NULL AS node, NULL AS detail WHERE 0`,
-  unsure:`SELECT e."from" AS node, '→ ' || e."to" || '（' || e.file || ':' || e.line || '）: 両端を通った試験が無い' AS detail FROM ${seams}
+  // Only one test (a case, a scenario) passing both ends takes the seam off; a whole file's run may be two tests.
+  unsure:`SELECT e."from" AS node, '→ ' || e."to" || '（' || e.file || ':' || e.line || '）: '
+    || CASE WHEN EXISTS (${bothEnds('1')}) THEN '両端を同じ試験の file が通ったが、同じ 1 件の試験とは限らない（試験ごとに測ると分かる）'
+       ELSE '両端を通った試験が無い' END AS detail FROM ${seams}
    AND EXISTS (SELECT 1 FROM edges x WHERE x.kind = 'executed')
-   AND NOT EXISTS (SELECT 1 FROM edges a JOIN edges b ON b."from" = a."from" AND b.kind = 'executed'
-    WHERE a.kind = 'executed' AND a."to" = e."from" AND b."to" = e."to")`,
+   AND NOT EXISTS (${bothEnds(`r.kind = 'scenario' OR (r.kind = 'test' AND (r.props ->> 'level') = 'case')`)})`,
  },
  'one-sided-state':{
   means:'DB とコードの片方にしか無い値',result:'矛盾',

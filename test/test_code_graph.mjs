@@ -94,7 +94,7 @@ const clean=()=>({
   N(ADMIN,'state','db.sql',9,{held:'stored',column:'members.role',in_db:true,in_rust:true,rust:'Role'}),
   ...['create','list','close','reopen','purge'].map((name,at)=>N(`process:ThingStore::${name}`,'process','store.rs',10*at+1,{live:true})),
   N('process:MemberStore::grant','process','store.rs',60,{live:true}),
-  N('test:things_refused','test','tests.rs',1),N('test:rules_covered','test','tests.rs',10),N('fixture:seed','fixture','tests.rs',20),
+  N('test:things_refused','test','tests.rs',1,{level:'case'}),N('test:rules_covered','test','tests.rs',10,{level:'case'}),N('fixture:seed','fixture','tests.rs',20),
   N('function:src/a.mjs#run','function','src/a.mjs',1,{role:'source',hash:'sha256:1'}),N('function:src/b.mjs#step','function','src/b.mjs',1,{role:'source',hash:'sha256:2'}),
   N('screen:/things','screen','App.tsx',1),N('layer:adapter','layer','src.rs',1),N('layer:domain','layer','src.rs',2),
   N('setting:DATABASE_URL','setting','config.rs',1),N('provider:.env.example','provider','.env.example',1),
@@ -549,7 +549,13 @@ test('untried-seam warns, never fails: a call whose two ends no single test was 
  const seam=['function:src/a.mjs#run','→ function:src/b.mjs#step（src.rs:1）: 両端を通った試験が無い'];
  const runs=[['両端を同じ試験が通った',g=>g,[]],
   ['片方だけを通った',without(E('executed','test:rules_covered','function:src/b.mjs#step')),[seam]],
-  ['別々の試験が通った',g=>{without(E('executed','test:rules_covered','function:src/b.mjs#step'))(g);g.edges.push(E('executed','test:things_refused','function:src/b.mjs#step'));},[seam]]];
+  ['別々の試験が通った',g=>{without(E('executed','test:rules_covered','function:src/b.mjs#step'))(g);g.edges.push(E('executed','test:things_refused','function:src/b.mjs#step'));},[seam]],
+  // A whole file's run passing both ends may be two tests, one per end: still a seam, said to be measured by file.
+  ['試験の file の run だけが両端を通った',g=>{
+   for(const end of ['function:src/a.mjs#run','function:src/b.mjs#step'])without(E('executed','test:rules_covered',end))(g);
+   g.nodes.push(N('test:tests.rs','test','tests.rs',1,{level:'file'}));
+   g.edges.push(E('executed','test:tests.rs','function:src/a.mjs#run'),E('executed','test:tests.rs','function:src/b.mjs#step'));
+  },[[seam[0],'→ function:src/b.mjs#step（src.rs:1）: 両端を同じ試験の file が通ったが、同じ 1 件の試験とは限らない（試験ごとに測ると分かる）']]]];
  for(const [name,change,expected] of runs){
   const output=clean();change(output);
   const f=fixture(t,{plans:[{json:output}],git:false});
