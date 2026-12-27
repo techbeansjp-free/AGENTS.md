@@ -168,6 +168,7 @@ export function extractFile(file,text,role,{onNode=null}={}){
  function visit(node,parent,key,unit,classInfo){
   if(Array.isArray(node)){for(const item of node)visit(item,parent,key,unit,classInfo);return;}
   if(!isObject(node)||typeof node.type!=='string')return;
+  if(node.type==='ObjectPattern')for(const p of node.properties)if(p.type==='ObjectProperty')PATTERN_PROPERTIES.add(p);
   let here=unit,cls=classInfo;
   if(FUNCTION_TYPES.has(node.type)){
    const found=context(node,parent,key);
@@ -357,11 +358,13 @@ function isCallee(node,parent,key){
  return (parent?.type==='CallExpression'||parent?.type==='OptionalCallExpression'||parent?.type==='NewExpression')&&key==='callee'
   ||parent?.type==='TaggedTemplateExpression'&&key==='tag';
 }
+// The properties of a destructuring pattern: their value names a binding, not a read (`const {f}=x` reads no `f`).
+const PATTERN_PROPERTIES=new WeakSet();
 function isReference(node,parent,key){
  if(!parent)return false;
  switch(parent.type){
   case 'MemberExpression':case 'OptionalMemberExpression':return key==='object'||parent.computed;
-  case 'ObjectProperty':return key==='value'||parent.computed&&key==='key';
+  case 'ObjectProperty':return PATTERN_PROPERTIES.has(parent)?parent.computed&&key==='key':key==='value'||parent.computed&&key==='key';
   case 'ClassProperty':case 'ClassMethod':case 'ObjectMethod':case 'ClassPrivateProperty':return key==='value'||(parent.computed&&key==='key');
   case 'VariableDeclarator':return key==='init';
   case 'FunctionDeclaration':case 'FunctionExpression':case 'ArrowFunctionExpression':return key==='body';

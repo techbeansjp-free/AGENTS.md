@@ -416,6 +416,18 @@ test('names hold in their blocks; a default export is the function itself; an ex
  assert(graph.unread.some(u=>u.cause==='spawn'&&u.node===M('two spawns')));
 });
 
+test('a destructuring pattern names bindings: declaring them reaches nothing; reading them does',t=>{
+ const roles=FILES['.agent-skill-chain/file-roles.json'];
+ const graph=staticGraph(repo(t,{'.agent-skill-chain/file-roles.json':roles,
+  'src/m.mjs':'export function f(){return 1;}\nexport function g(){return 2;}\n',
+  'src/use.mjs':"export async function only(){const {f}=await import('./m.mjs');return 0;}\nexport async function read(){const {g}=await import('./m.mjs');return g;}\nexport function bound({f}){return 0;}\n"}));
+ // import() loads the module (the edge to its <module>); the names it binds are not reads of the functions.
+ const reach=[...ids(graph,'may_reach'),...ids(graph,'calls')].filter(e=>!e.endsWith('#<module>'));
+ assert(!reach.some(e=>e.startsWith('function:src/use.mjs#only ->')),reach.join('\n'));
+ assert(!reach.some(e=>e.startsWith('function:src/use.mjs#bound ->')),reach.join('\n'));
+ assert(reach.includes('function:src/use.mjs#read -> function:src/m.mjs#g'),reach.join('\n'));
+});
+
 test('measured from a directory with a space, static methods included',async t=>{
  const parent=tempDir('asc fn space ');
  t.after(()=>fs.rmSync(parent,{recursive:true,force:true}));

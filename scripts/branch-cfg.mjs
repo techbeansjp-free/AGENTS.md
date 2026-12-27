@@ -56,7 +56,9 @@ const compare=(a,b)=>a<b?-1:a>b?1:0;
 export const OCCURRENCE_CHECKS={branch:'branch-occurrence',call:'call-occurrence',reference:'reference-occurrence'};
 /** What this graph does not answer. It goes with every report, so no edge is read as "no such path". */
 export const OUTSIDE=[
- ['条件の値','条件の式は source のまま持つ。どの値でどちらへ進むかは、ESLint の code path が到達しないとする枝のほかは読まない（値の出どころと字句の伝播は、後の段で足す）'],
+ ['条件の値','条件の式は source のまま持つ。どの値でどちらへ進むかは、ESLint の code path が到達しないとする枝（return・throw・break の後、条件の無いループや while(true) を抜ける側）のほかは読まない。if(false) や字句の定数との比較で枝を決めることと、値の出どころ（引数・DB・要求・環境）の記録は、後の段で足す'],
+ ['枝の呼ぶ関数','枝ごとの呼ぶ関数は持たない。呼び出しは code path の上に置いて数えるだけで、呼ぶ先の解決は後の段で足す（関数どうしの呼び出しの線は関数の試験グラフが持つ）'],
+ ['確かめずに通れる枝','権限・削除・外部の変更の前にある分岐で、確かめずに通れる枝の報告は無い。条件の値と呼ぶ先が要るので、後の段で足す'],
  ['関数をまたぐ流れ','呼んだ関数の中の分岐と、呼び先から戻った後の続きは、この線にない（呼び出しの線は関数の試験グラフが持つ）。関数の外へ投げる例外の行き先（呼び側の catch）も持たない'],
  ['暗黙の例外の一部','呼び出し、property の読み、await、yield、throw、反復と分割代入だけを、投げ得る所とする。宣言の前の名前や無い名前を読む ReferenceError と、演算の中の型の変換（valueOf、toString）が投げる例外は線にしない'],
  ['経路の組合せ','枝と、分かれ目から分かれ目への流れだけを持つ。すべての経路の組合せは並べない'],

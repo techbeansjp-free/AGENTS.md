@@ -29,7 +29,7 @@ export const nodeKinds={
  function:'ソースの関数。module の上の段（読み込んだ時に動く所）を含む。role は、その file の役割',
  helper:'試験だけが使う補助の関数。step の定義、試験の前後の処理、試験の file の中の関数を含む',
  branch:'関数の中の分かれ目（if、switch、三項、短絡、optional chaining、引数の既定値、ループ、try）。条件は source のまま持ち、値は読まない',
- arm:'分かれ目の枝の 1 つ。reachable は、関数の制御の流れ（code path）で届くか。字句の定数で届かない枝は false',
+ arm:'分かれ目の枝の 1 つ。reachable は、関数の制御の流れ（ESLint の code path）で届くか。return・throw・break の後と、条件の無いループや while(true) を抜ける側は false。if(false) や定数との比較では決めず、どちらも true',
 };
 
 /**
