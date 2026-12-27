@@ -199,8 +199,9 @@ function gitContext(words){
 // repository the call is started in (gh fills {owner}/{repo} from it; another repository named in the words may have
 // one of these names, so they are all kept: stricter, never looser).
 function ghContext(words){
- const g=ghCall(words);
- if(g.cmd!=='api'&&g.cmd!=='repo')return {};
+ // Not by ghCall's command: gh takes the options of api before it too (gh -X DELETE api …), so ghCall may name a value
+ // as the command. A call that is gh api or gh repo sync has the word api or repo itself in its argv.
+ if(!words.includes('api')&&!words.includes('repo'))return {};
  const names=new Set(['main','master']);
  for(const name of (realGit([],['for-each-ref','--format=%(symref:lstrip=3)','refs/remotes/*/HEAD'])??'').split('\n'))if(name)names.add(name);
  return {defaultBranches:[...names]};

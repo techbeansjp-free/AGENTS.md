@@ -245,6 +245,13 @@ test('#2663 criteria 1 and 3 at exec time: the gh api writes of the table are re
  s.clear();
  const r=s.sh(line(['gh','api','-X','DELETE','repos/o/r/git/refs/heads/trunk']));
  assert.notEqual(r.status,0,r.stderr);assert.match(r.stderr,/既定のbranch/);
+ // Also with gh api's options before api (gh takes them there): the remote's HEAD is read for these calls too.
+ for(const argv of [['gh','-X','DELETE','api','repos/o/r/git/refs/heads/trunk'],['gh','-H','x','api','-X','DELETE','repos/o/r/git/refs/heads/trunk'],['gh','-f','ref=refs/heads/trunk','-f','sha=a','api','repos/o/r/git/refs']]){
+  s.clear();
+  const b=s.sh(line(argv));
+  assert.notEqual(b.status,0,`${argv.join(' ')}\n${b.stderr}`);assert.match(b.stderr,/既定のbranch/,argv.join(' '));
+  assert(!s.called().includes(argv.slice(1).join(' ')),argv.join(' '));
+ }
  assert.equal(shimShape('gh',['api','-X','DELETE','repos/o/r/git/refs/heads/trunk']),null);
  assert.equal(shimShape('gh',['api','-X','DELETE','repos/o/r/git/refs/heads/trunk'],{defaultBranches:['main','master','trunk']}),'ghapi.default');
 });
