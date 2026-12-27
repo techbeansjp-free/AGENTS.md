@@ -252,14 +252,19 @@ test('runs racing for two slots, some killed holding one: never more than two ho
  const racer=path.join(dir,'racer.mjs');
  fs.writeFileSync(racer,`import fs from 'node:fs';import path from 'node:path';import {testSlotLease} from ${JSON.stringify(MODULE)};
 const [marks,over,rounds,victim]=process.argv.slice(2);
-const live=pid=>{try{process.kill(pid,0);return true;}catch(e){return e.code==='EPERM';}};
+import {spawnSync} from 'node:child_process';
+// A killed run is a zombie until the test reaps it, and kill(pid,0) still answers for it: read its state (here, not
+// through the module under test) and do not count a zombie, whose slot the others may rightly take.
+const state=pid=>{if(process.platform==='linux'){try{return fs.readFileSync('/proc/'+pid+'/stat','utf8').replace(/^.*\\) /s,'')[0];}catch{return '-';}}
+ const ps=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'});return ps.status===0?ps.stdout.trim()[0]||'-':'-';};
+const live=pid=>{try{process.kill(pid,0);}catch(e){if(e.code!=='EPERM')return false;}return !['Z','X','-'].includes(state(pid));};
 const nap=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
 for(let i=0;i<Number(rounds);i++){
  const lease=testSlotLease({env:{ASC_TEST_SLOT_DIR:process.env.ASC_TEST_SLOT_DIR,ASC_TEST_SLOTS:'2'},pollMs:5,report:()=>{}});
  lease.hold();
  const mine=path.join(marks,String(process.pid));fs.writeFileSync(mine,'');
  const holding=fs.readdirSync(marks).filter(n=>live(Number(n)));
- if(holding.length>2)fs.writeFileSync(over+'-'+process.pid,holding.join(' '));
+ if(holding.length>2)fs.writeFileSync(over+'-'+process.pid,holding.map(n=>n+':'+state(Number(n))).join(' '));
  if(victim==='1'&&i===Number(rounds)-1)process.kill(process.pid,'SIGKILL');
  nap(5+Math.floor(Math.random()*20));
  fs.unlinkSync(mine);lease.release();
