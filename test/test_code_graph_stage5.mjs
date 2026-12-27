@@ -119,6 +119,7 @@ test('stage 5: secondStatement and sqlMistake read quotes and comments',()=>{
  assert.equal(secondStatement("SELECT ';' AS a, \"x;y\", [a;b], `c;d` /* ; */"),-1);
  assert.ok(secondStatement('SELECT 1; SELECT 2')>0);assert.ok(secondStatement('SELECT 1;/* c */SELECT 2')>0);
  assert.equal(sqlMistake('  -- note\n  with x as (select 1) select * from x'),undefined);
+ assert.match(sqlMistake('/* unclosed'),/SELECT か WITH/);assert.equal(sqlMistake(`${'-- c\n'.repeat(20000)}SELECT 1`),undefined);
  assert.match(sqlMistake('ATTACH DATABASE "x" AS y'),/SELECT か WITH/);assert.match(sqlMistake(''),/空でない/);
 });
 
@@ -142,6 +143,8 @@ test('stage 5: code-graph gaps reports each gap Issue: open is 0, closed is 2, u
  const s=sample(t,{graph:graphOf()});
  const gaps=lines=>s.write('src/app.js',lines.join('\n')+'\n');
  assert.deepEqual(issueRefs('直す #12 と other/x#3'),[{repo:null,number:12},{repo:'other/x',number:3}]);
+ assert.deepEqual(issueRefs('abc#12'),[{repo:null,number:12}],'a word right before # is not a repository name');
+ assert.deepEqual(issueRefs(`${'a'.repeat(50000)}/x`),[],'a long name is read once (no square time)');
  gaps(['// code-graph-gap(undecided-permission): #12 で直す','const a=1;','// code-graph-gap(uncalled-operation): other/x#3 を待つ','const b=1;']);
  const open=codeGraphGaps(s.repo,{gh:fakeGh({'github.com/acme/app#12':'OPEN','github.com/other/x#3':'OPEN'}),git:origin});
  assert.equal(open.exitCode,0,open.report);assert.match(open.report,/結果: gap 2、Issue が閉じた 0、確かめられない 0、開いている 2/);

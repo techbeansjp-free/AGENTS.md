@@ -8,7 +8,8 @@ import {defaultGh,defaultGit,originRepository} from './delegation-check.mjs';
 import {exceptionsOf,readConfig,repositoryRoot} from './code-graph-check.mjs';
 
 export const GAPS_SCHEMA='code-graph-gaps/v1';
-const REF=/(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#(\d+)\b/g;
+// A repository name starts where no name character is before it, so a long run of name characters is read once.
+const REF=/(?:(?<![A-Za-z0-9_.\/-])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#(\d+)\b/g;
 const oneLine=text=>String(text).replace(/\s+/g,' ').trim().slice(0,200);
 
 /** The Issues one reason names: {repo (owner/name, or null for this repository), number}. */

@@ -120,14 +120,7 @@ const isObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
  */
 export function secondStatement(sql){
  let at=0;
- const skip=()=>{
-  for(;;){
-   while(at<sql.length&&/\s/.test(sql[at]))at++;
-   if(sql.startsWith('--',at)){const end=sql.indexOf('\n',at);at=end<0?sql.length:end+1;continue;}
-   if(sql.startsWith('/*',at)){const end=sql.indexOf('*/',at+2);at=end<0?sql.length:end+2;continue;}
-   return;
-  }
- };
+ const skip=()=>{at=pastBlanks(sql,at);};
  const close={"'":"'",'"':'"','`':'`','[':']'};
  while(at<sql.length){
   const c=sql[at];
@@ -138,8 +131,17 @@ export function secondStatement(sql){
  }
  return -1;
 }
+/** Where the blanks and comments from at end (one scan; an unclosed comment runs to the end). */
+function pastBlanks(sql,at){
+ for(;;){
+  while(at<sql.length&&/\s/.test(sql[at]))at++;
+  if(sql.startsWith('--',at)){const end=sql.indexOf('\n',at);at=end<0?sql.length:end+1;continue;}
+  if(sql.startsWith('/*',at)){const end=sql.indexOf('*/',at+2);at=end<0?sql.length:end+2;continue;}
+  return at;
+ }
+}
 /** The first word of an SQL text, after blanks and comments, in upper case. */
-const firstWord=sql=>/^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*([A-Za-z]+)/.exec(sql)?.[1]?.toUpperCase()??'';
+const firstWord=sql=>/^[A-Za-z]+/.exec(sql.slice(pastBlanks(sql,0)))?.[0]?.toUpperCase()??'';
 /** Why a project's SQL text is refused, or undefined: one SELECT (or WITH ... SELECT) statement only. */
 export function sqlMistake(sql){
  if(!nonEmpty(sql))return '空でない SQL の文字列でない';
