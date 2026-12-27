@@ -2689,7 +2689,11 @@ function wrote(bound,key,texts,raw){
  }
 }
 const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
-const wroteAt=(bound,raw,texts)=>wrote(bound,pathKey(raw),texts,raw);
+// #2640: a write to the null device (the whole path /dev/null; NUL only on Windows, a file elsewhere) is not written
+// content: nothing reads or runs it later, as a redirection to /dev/null. Each target alone (curl -o /dev/null -O u/x
+// still writes x).
+const nullSink=(bound,raw)=>raw==='/dev/null'||bound.nulDevice===true&&/^nul$/i.test(raw);
+const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(raw),texts,raw);};
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
 // unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
 // does not run what it reads: a program may load a written file by an option (awk -f, node -r, make -f) or by a default
@@ -2873,7 +2877,7 @@ function recordWrites(cmd,vs,bound,text,piped){
  bound.cloning=vs.some(v=>v.cw.length)&&vs.every(v=>!v.cw.length||clones(base(v.cw[0]),v.cw));
  const own=cmd.words.length?pipeText(cmd,text).texts:undefined;
  for(const r of cmd.redirs){
-  if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||/^\/dev\//.test(r.target.v))continue;
+  if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||/^\/dev\//.test(r.target.v)||nullSink(bound,r.target.v))continue;
   const fresh=(r.op==='>'||r.op==='>|'||r.op==='&>')&&(r.fd==null||r.fd===1);
   wroteAt(bound,r.target.v,fresh?own:undefined);
  }
@@ -2915,7 +2919,7 @@ function recordWrites(cmd,vs,bound,text,piped){
    const from=i=>f.filled(i)||streamPath(cw[i])||cw[i]==='-'||(n==='rsync'||n==='scp')&&/^[^/]*:/.test(cw[i]);
    const unknown=src.some(i=>from(i)||bound.written?.get(pathKey(cw[i]))?.unknown);
    const texts=src.flatMap(i=>[...bound.written?.get(pathKey(cw[i]))?.texts??[]]);
-   if(!unknown&&!texts.length)continue;
+   if(!unknown&&!texts.length||nullSink(bound,dst))continue;
    const keys=[pathKey(dst)];
    if(/\/$|^\.\.?$/.test(dst)||f.filled(ops.at(-1)))for(const i of src)keys.push(pathKey(cw[i]));
    for(const k of keys)wrote(bound,k,unknown?undefined:texts,dst);
@@ -4094,7 +4098,8 @@ export const switchedOff=value=>/^(?:0|off|false|no)$/i.test(value??'');
 export const switchedOn=value=>/^(?:1|on|true|yes)$/i.test(value??'');
 
 /** The hook decision on a tool call: an ask for a listed operation in a Bash command, else null. options.env: the
- * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false, no) turns the list off. */
+ * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false, no) turns the list off. options.platform:
+ * the platform (default process.platform); on win32 NUL is the null device. */
 export function externalChangeDecision(input,options={}){
  // #2560: Claude Code gives the command of the Monitor tool to the hooks of Bash as a Bash call; a Monitor call given
  // under its own name is read the same way
@@ -4103,7 +4108,7 @@ export function externalChangeDecision(input,options={}){
  if(typeof command!=='string'||!hinted(command)&&!RUNS_CODE.test(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
+ const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
