@@ -726,7 +726,7 @@ function chainGuardStop(chainTest,worktree,decide,restart){
  * that passes is a --test-command, which the re-check takes in its place and names to the Reviewer (recheckTestCommand).
  */
 export const recordedGuardStop=(message,next)=>message.replace(/testだけを実行する命令を--test-commandに渡す（[^）]*）。$/,'')
- +`この鎖が記録した命令は今のASCのguardが止めるので、再確認は--test-commandに渡した命令に差し替えて検証し、新旧の命令と差し替えの理由をReviewerへの依頼に書く。testだけを実行する命令（guardが止めない形。scriptの"$@"へ渡す引数は字句で書く）を付けて${next?`実行する: ${next} --test-command '<testの命令>'`:"、同じ命令を実行する（--test-command '<testの命令>'）"}`;
+ +`この鎖が記録した命令は今のASCのguardが止めるので、再確認は--test-commandに渡した命令に差し替えて検証し、新旧の命令と差し替えの理由をReviewerへの依頼に書く。testだけを実行する命令（guardが止めない形。scriptの"$@"へ渡す引数は字句で書く）を付けて${next?`実行する: ${next} --test-command '<testの命令>'`:"、同じ命令を実行する。--pre-commitと、commitの後のreview-runの両方に、同じ--test-command '<testの命令>'を付ける（commitの後のreview-runは、同じ命令ならcommitの前のtestの結果を使う）"}`;
 /** #2179: the checks of a --test-command before it runs (a masked failure, a command that verifies nothing, a guard's stop): the line of the stop, or null. */
 function givenTestStop(command,worktree,decide){
  const masked=maskedFailure(command);

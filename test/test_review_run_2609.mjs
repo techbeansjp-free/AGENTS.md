@@ -5,7 +5,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {runReviewRun} from '../src/review-run.mjs';
-import {setup,INITIAL,RESOLVED_ALL,shellWords} from './helpers/review-run-fixtures.mjs';
+import {setup,git,INITIAL,RESOLVED_ALL,shellWords} from './helpers/review-run-fixtures.mjs';
 
 const RECHECK_OPEN='## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")\nASC-REVIEW high=0 medium=1 low=0\n';
 /** The guard of the ASC the first review ran under (lets every command run) and of the updated one (stops `stopped`). */
@@ -52,7 +52,7 @@ test('a re-check whose recorded command the guard lets run keeps it: a --test-co
  assert(f.launches()[1].input.includes(`\`${recorded}\``),'the recorded command still ran');
 });
 
-test('--pre-commit of a re-check whose recorded command the guard stops: the stop names the --test-command, and with it the new command runs once',async t=>{
+test('--pre-commit of a re-check whose recorded command the guard stops: the stop names the --test-command for both calls of the chain, and with it the chain reaches the re-check',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const recorded=`${f.given} --recorded`;
  assert.equal((await f.run(['--request-file',f.requestFile,'--test-command',recorded])).exitCode,0);
@@ -61,6 +61,12 @@ test('--pre-commit of a re-check whose recorded command the guard stops: the sto
  const stopped=await runReviewRun([f.repo,'--pre-commit'],deps);
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.match(stopped.stdout,/commitしていない/);
  assert.match(stopped.stdout,/再確認は--test-commandに渡した命令に差し替えて検証し/);assert.equal(f.testRuns(),1);
+ assert.match(stopped.stdout,/--pre-commitと、commitの後のreview-runの両方に、同じ--test-command '<testの命令>'を付ける/);
  const pre=await runReviewRun([f.repo,'--pre-commit','--test-command',f.given],deps);
  assert.equal(pre.exitCode,0,pre.stdout);assert.equal(f.testRuns(),2);
+ // The chain as the stop names it: the call after the commit with the same --test-command takes the test --pre-commit ran.
+ git(f.repo,'add','-A');git(f.repo,'commit','-qm','fix');
+ const recheck=await runReviewRun([f.repo,'--test-command',f.given],{...f.deps,toolDecision:updatedGuard(recorded)});
+ assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.testRuns(),2,'the --pre-commit result is used');
+ assert.match(f.launches()[1].input,/検証の命令の差し替え：この鎖が記録した検証の命令は、今のASCのguardが止める命令/);
 });

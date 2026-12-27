@@ -41,7 +41,7 @@ test('a "$@" wrapper called with a merge, a deletion or an external change is ju
 test('a "$@" wrapper stays not known where its words are not literals, or the wrapper may change or hide its arguments',t=>{
  const dir=setupDir(t);
  for(const c of ['bash w.sh "$X"','bash w.sh cargo $(echo test)','bash w.sh `echo cargo` test','bash w.sh cargo *.rs',"echo 'pr merge 1' | xargs bash w.sh gh",
-  'ls | xargs -I X bash w.sh X','find . -exec bash w.sh {} \\;','bash fn.sh','bash sq.sh','bash cd.sh ls','bash shift.sh x rm -rf /','bash set.sh ls','bash one.sh cargo test','source w.sh cargo test'])
+  'ls | xargs -I X bash w.sh X',`cd "$D" && bash ${dir}/w.sh rm -rf build`,`cd "$D" && bash ${dir}/w.sh cargo test`,`cd - && bash ${dir}/w.sh cargo test`,'find . -exec bash w.sh {} \\;','bash fn.sh','bash sq.sh','bash cd.sh ls','bash shift.sh x rm -rf /','bash set.sh ls','bash one.sh cargo test','source w.sh cargo test'])
   assert.equal(decide(c,dir)?.decision,'deny',c);
  // The external-change guard alone (a caller that does not judge the words) reads "$@" as before: not known.
  assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash w.sh cargo test'}},{env:{}})?.decision,'deny');

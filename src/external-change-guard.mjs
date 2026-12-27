@@ -3187,9 +3187,10 @@ function writtenRuns(bound,ctx){
     // only for a listed operation in a literal of a call that starts a process (launchLiterals)
     // #2609 (C): a wrapper whose "$@" is the literal words of its call is read with them in its place (expandPositional);
     // the command they make is judged by every guard as if written directly (positional: src/edit-context.mjs)
-    const shown=run.kind!=='interp'&&r.args?expandPositional(t,r.args):null;
+    // only where the place it runs is known (r.dir): elsewhere the words would be judged where it does not run (cd "$D")
+    const shown=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositional(t,r.args):null;
     if(again&&shown===null)continue;
-    if(shown!==null){t=shown;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:typeof r.dir==='string'?r.dir:null});}
+    if(shown!==null){t=shown;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
     if(d)return d;
@@ -4103,7 +4104,7 @@ export function externalChangeDecision(input,options={}){
  const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
- if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]).map(x=>({...x,cwd:x.cwd??cwd})));
+ if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];
