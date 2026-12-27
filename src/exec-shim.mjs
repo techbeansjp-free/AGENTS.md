@@ -9,8 +9,13 @@
  *    own decision, src/merge-guard.mjs and src/merge-evidence.mjs)
  *  2 `gh pr merge --admin`: refused
  *  3 a force push (--force, -f in a cluster such as -fu, --force-with-lease, a +refspec, --mirror): refused
- *  4 a push to the default branch written as a refspec or a flag (main, HEAD:main, :main, --all): refused. A push whose
- *    destination comes from the upstream or push.default (git push, git push origin, git push origin HEAD) is not judged.
+ *  4 a push to the default branch (main, HEAD:main, :main, --all, the matching refspec :): refused. A push without a
+ *    refspec, or with HEAD, has its destination read as git reads it (remote.<name>.push, remote.<name>.mirror,
+ *    push.default, the current branch and its upstream).
+ *    Rows 3 and 4 hold for every git command that writes the refs of another repository, not only push: send-pack and
+ *    http-push are read by their own options; one whose refs are not in its words (receive-pack, remote-<helper>, a
+ *    send-pack reading them from stdin) is refused, except the send-pack a remote helper starts for an https push (it
+ *    talks only through its stdin and stdout, so it reaches no repository itself).
  *  5 `gh repo delete`: refused
  *  6 what the hook asks to confirm: run, and logged
  *  7 the rest: run
@@ -114,15 +119,119 @@ export function pushShape(rest){
  return out;
 }
 
+// The long options of git send-pack (git send-pack -h). flag: what it turns on (--no-<name> turns it off again); value:
+// the next word is its value (unless given with =); the others take a value only with =. git's option parser takes a
+// unique prefix of a long option and reads options after the positionals too.
+const SEND_PACK_LONG={verbose:{},quiet:{},'receive-pack':{value:true},exec:{value:true},remote:{value:true},all:{flag:'all'},
+ 'dry-run':{},mirror:{flag:'mirror'},force:{flag:'force'},signed:{},'push-option':{value:true},progress:{},thin:{},atomic:{},
+ 'stateless-rpc':{flag:'stateless'},stdin:{flag:'stdin'},'helper-status':{},'force-with-lease':{flag:'lease'},'force-if-includes':{}};
+const SEND_PACK_SHORT={v:null,q:null,n:null,f:'force'};
+/** Reads a git send-pack's words after `send-pack`: {force, all, stateless, stdin, unread, repository, refspecs}. An
+ * option it does not know (or an ambiguous prefix) makes it unread. */
+export function sendPackShape(rest){
+ const on={all:false,mirror:false,force:false,stateless:false,stdin:false,lease:false},positional=[],r=words(rest);
+ let unread=false;
+ for(let i=0;i<r.length;i++){
+  const w=r[i];
+  if(w==='--'){positional.push(...r.slice(i+1));break;}
+  if(!w.startsWith('-')||w==='-'){positional.push(w);continue;}
+  if(w.startsWith('--')){
+   const body=w.slice(2).split('=')[0],negated=body.startsWith('no-'),name=negated?body.slice(3):body;
+   const names=Object.hasOwn(SEND_PACK_LONG,name)?[name]:name?Object.keys(SEND_PACK_LONG).filter(o=>o.startsWith(name)):[];
+   if(names.length!==1){unread=true;continue;}
+   const option=SEND_PACK_LONG[names[0]];
+   if(option.flag)on[option.flag]=!negated;
+   if(option.value&&!negated&&!w.includes('='))i++;
+   continue;
+  }
+  for(const c of w.slice(1)){
+   if(!Object.hasOwn(SEND_PACK_SHORT,c)){unread=true;break;}
+   if(SEND_PACK_SHORT[c])on[SEND_PACK_SHORT[c]]=true;
+  }
+ }
+ const refspecs=positional.slice(1);
+ // Without a ref (and without --all, --mirror or --stdin), send-pack updates every ref both sides have (the default
+ // branch among them).
+ return {force:on.force||on.mirror||on.lease,all:on.all||on.mirror,stateless:on.stateless,stdin:on.stdin,unread,delete:false,
+  matching:!refspecs.length&&!on.all&&!on.mirror&&!on.stdin,repository:positional[0]??null,refspecs};
+}
+/** Reads a git http-push's words after `http-push`, as http-push reads them: options (exact words) up to the first ref,
+ * the first other word is the repository, every word from the next one on is a ref. */
+export function httpPushShape(rest){
+ const out={force:false,all:false,delete:false,unread:false,repository:null,refspecs:[]},r=words(rest);
+ for(let i=0;i<r.length;i++){
+  const w=r[i];
+  if(w.startsWith('-')){
+   if(w==='--all')out.all=true;
+   else if(w==='--force')out.force=true;
+   else if(w==='-d')out.delete=true;
+   else if(w==='-D')out.delete=out.force=true;
+   else if(!['--dry-run','--verbose','--helper-status'].includes(w))out.unread=true;
+   continue;
+  }
+  if(out.repository===null){out.repository=w;continue;}
+  out.refspecs=r.slice(i);break;
+ }
+ out.matching=!out.refspecs.length&&!out.all;
+ if(out.refspecs.some(s=>s.startsWith('+')))out.force=true;
+ return out;
+}
+// git svn and git p4 commands that write to the other repository.
+const SVN_WRITE=new Set(['dcommit','set-tree','commit-diff','branch','tag']);
+/**
+ * The shape of a git call that writes the refs of another repository, or null for a subcommand that writes none. A
+ * command whose refs are not in its words (receive-pack and the remote helpers read them from stdin) is unread.
+ */
+export function remoteWriteShape(sub,rest){
+ if(sub==='push'){const shape=pushShape(rest);return {...shape,matching:shape.refspecs.some(s=>s.replace(/^\+/,'')===':')};}
+ if(sub==='send-pack')return sendPackShape(rest);
+ if(sub==='http-push')return httpPushShape(rest);
+ const first=words(rest)[0];
+ if(sub==='receive-pack'||/^remote-./.test(sub??'')||sub==='svn'&&SVN_WRITE.has(first)||sub==='p4'&&first==='submit')return {unread:true,refspecs:[]};
+ return null;
+}
+// The words that may start a command remoteWriteShape reads, for the loose tests (mayBeStopped, the launcher's asc_risky).
+const REMOTE_WRITE_WORD=w=>w.includes('push')||w==='send-pack'||w==='receive-pack'||/^remote-./.test(w)||w==='svn'||w==='p4';
+
+// A git configuration key as git compares it: the section and the name in lower case, a subsection as written.
+const configKey=key=>{const a=key.indexOf('.'),b=key.lastIndexOf('.');return a<0?key.toLowerCase():a===b?key.toLowerCase():`${key.slice(0,a).toLowerCase()}${key.slice(a,b)}${key.slice(b).toLowerCase()}`;};
+/** A `name=value` (or `name`, which is true) as a [key, value] pair. */
+export const configPair=text=>{const s=String(text),eq=s.indexOf('=');return eq<0?[configKey(s),undefined]:[configKey(s.slice(0,eq)),s.slice(eq+1)];};
+const truthy=value=>value===undefined||!/^(?:false|no|off|0+|)$/i.test(value);
+/**
+ * What a push without a refspec sends, as git reads its configuration: {mirror, refspecs}. config: [key, value] pairs,
+ * a later one winning (the order git config --list prints, the -c values last); current: the current branch, or null.
+ * remote.<name>.push gives the refspecs; else push.default: matching is every branch both sides have (:), current the
+ * current branch, upstream its upstream, simple (the default) the current branch or its upstream (both are read).
+ */
+export function impliedPush(config,{repository=null,current=null}={}){
+ const pairs=config.map(([k,v])=>[configKey(k),v]);
+ const get=key=>{let found;for(const [k,v] of pairs)if(k===key)found=[v];return found;};
+ const value=key=>get(key)?.[0];
+ const remote=repository??(current&&value(`branch.${current}.pushremote`))??value('remote.pushdefault')??(current&&value(`branch.${current}.remote`))??'origin';
+ const mirror=get(`remote.${remote}.mirror`)!==undefined&&truthy(value(`remote.${remote}.mirror`));
+ const configured=pairs.filter(([k,v])=>k===`remote.${remote}.push`&&v!==undefined).map(([,v])=>v);
+ if(configured.length)return {mirror,refspecs:configured};
+ const mode=(value('push.default')??'simple').toLowerCase();
+ if(mode==='nothing')return {mirror,refspecs:[]};
+ if(mode==='matching')return {mirror,refspecs:[':']};
+ if(!current)return {mirror,refspecs:[]};
+ const merge=value(`branch.${current}.merge`),upstream=merge?`${current}:${merge}`:null;
+ if(mode==='current')return {mirror,refspecs:[current]};
+ if(mode==='upstream'||mode==='tracking')return {mirror,refspecs:upstream?[upstream]:[]};
+ return {mirror,refspecs:[current,...upstream?[upstream]:[]]};
+}
+
 const branchOf=ref=>ref.replace(/^\+/,'').replace(/^refs\/heads\//,'');
 /** The destination branches a push names by its refspecs (src:dst, :dst, or a name that is its own destination). A
- * refspec of HEAD or @ alone names its destination by the upstream or push.default: it is not read (null). */
-export function pushDestinations(shape){
+ * refspec of HEAD or @ alone goes to the branch of the same name as the current one (current; not read without it). */
+export function pushDestinations(shape,{current=null}={}){
  const out=[];
  for(const spec of shape.refspecs){
   const s=spec.replace(/^\+/,''),colon=s.lastIndexOf(':');
   if(colon>=0){out.push(branchOf(s.slice(colon+1)));continue;}
-  if(s==='HEAD'||s==='@'||s==='')continue;
+  if(s==='HEAD'||s==='@'){if(current)out.push(current);continue;}
+  if(s==='')continue;
   out.push(branchOf(s));
  }
  return out;
@@ -132,6 +241,51 @@ export function pushDestinations(shape){
 // program git-<name> (run before an alias of that name) or an alias: the judge reads which (it asks the real git for
 // its whole builtin list), and a failed judgement treats it as possibly stopped.
 export const GIT_BUILTIN=new Set(['add','am','apply','archive','bisect','blame','branch','bundle','checkout','cherry','cherry-pick','clean','clone','commit','config','diff','difftool','fetch','format-patch','fsck','gc','grep','help','init','log','ls-remote','maintenance','merge','mv','notes','pull','push','range-diff','rebase','reflog','remote','repack','replace','reset','restore','revert','rm','shortlog','show','sparse-checkout','stash','status','switch','tag','version','worktree','rev-parse','rev-list','cat-file','ls-files','ls-tree','merge-base','describe','for-each-ref','show-ref','symbolic-ref','update-ref','var','check-ignore','check-ref-format','name-rev','count-objects','hash-object','read-tree','write-tree','commit-tree','update-index','diff-tree','diff-index','diff-files','verify-commit','verify-tag','whatchanged']);
+
+// One word quoted as git's sq_quote writes it, from i: [text, the index after it], or null.
+function sqWord(text,i){
+ if(text[i]!=='\'')return null;
+ let out='';
+ for(i++;;){
+  const end=text.indexOf('\'',i);
+  if(end<0)return null;
+  out+=text.slice(i,end);i=end+1;
+  if(text.startsWith("\\''",i)){out+="'";i+=3;continue;}
+  return [out,i];
+ }
+}
+// The configuration the call carries in its environment (GIT_CONFIG_PARAMETERS, then GIT_CONFIG_COUNT with
+// GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>, as git reads them), as -c words: the guards read it as written in the
+// command. null when it cannot be read.
+export function envConfigWords(env){
+ const out=[];
+ const params=env.GIT_CONFIG_PARAMETERS;
+ if(params){
+  // As git writes it: words separated by spaces, each 'key'='value', 'key' or 'key=value' (an older git), quoted by
+  // sq_quote (a ' inside is '\''). Anything else is not read (git itself rejects it).
+  for(let i=0;;){
+   while(params[i]===' ')i++;
+   if(i>=params.length)break;
+   const key=sqWord(params,i);
+   if(!key)return null;
+   i=key[1];
+   let pair=key[0];
+   if(params[i]==='='){const value=sqWord(params,i+1);if(!value)return null;pair=`${key[0]}=${value[0]}`;i=value[1];}
+   if(i<params.length&&params[i]!==' ')return null;
+   out.push('-c',pair);
+  }
+ }
+ if(env.GIT_CONFIG_COUNT!==undefined&&env.GIT_CONFIG_COUNT!==''){
+  const count=Number(env.GIT_CONFIG_COUNT);
+  if(!Number.isInteger(count)||count<0||count>1000)return null;
+  for(let i=0;i<count;i++){
+   const key=env[`GIT_CONFIG_KEY_${i}`],value=env[`GIT_CONFIG_VALUE_${i}`];
+   if(!key||value===undefined)return null;
+   out.push('-c',`${key}=${value}`);
+  }
+ }
+ return out;
+}
 
 // --- gh ---
 const GH_VALUE=new Set(['-R','--repo','--hostname']);
@@ -153,15 +307,21 @@ export const GH_COMMANDS=new Set(['auth','browse','codespace','gist','issue','or
 export const ROW_REASONS={
  admin:'ASCのshim（起動時の確認）：`gh pr merge --admin`は、branchの保護と必須のcheckを迂回してmergeするため止めた。`--admin`を外し、merge-checkに合格したHEADを`--match-head-commit <完全なSHA>`で渡してmergeする。迂回が本当に要るなら、利用者が判断して自分の端末で行う。',
  force:'ASCのshim（起動時の確認）：force push（`--force`・`-f`・`--force-with-lease`・`+`の付いたrefspec・`--mirror`）は、remoteの履歴を書き換えるため止めた。履歴を書き換えずに新しいcommitを足して通常のpushをする。書き換えが本当に要るなら、利用者が判断して自分の端末で行う。',
- default:'ASCのshim（起動時の確認）：既定のbranchへの直接のpush（refspecの行き先が既定のbranch、`--all`、既定のbranchの削除）は止めた。作業用のbranchへpushし、PRを作ってmergeの手順を通す。',
+ default:'ASCのshim（起動時の確認）：既定のbranchへの直接のpush（refspecの行き先が既定のbranch、`--all`、両方にあるbranchをすべて送る形（refspecの`:`、refの無い`send-pack`・`http-push`、`push.default=matching`）、既定のbranchの削除、既定のbranchにいる時のrefspecの無いpush・`HEAD`のpush）は止めた。作業用のbranchへpushし、PRを作ってmergeの手順を通す。',
+ remoteUnread:'ASCのshim（起動時の確認）：remoteのrefを書き換える命令のうち、書き換えるrefを引数から読めないもの（`receive-pack`、`remote-<helper>`、refを標準入力から読む`send-pack`、知らないoptionの付いた`send-pack`・`http-push`、`svn dcommit`等・`p4 submit`）は、force pushや既定のbranchへのpushに当たるかを読めないため止めた。`git push <remote> <作業用のbranch>`の形でpushする。',
  repoDelete:'ASCのshim（起動時の確認）：`gh repo delete`はrepositoryを取り消せない形で消すため止めた。消すなら、利用者が判断して自分の端末で行う。',
  aliasUnread:'ASCのshim（起動時の確認）：別名の本文を読み切れないため止めた（変数・置換・関数・quoteの読めない本文、展開が20段を超える・輪になる別名）。gitは`!`の別名のshellのPATHの先頭に自分のdirectoryを置くので、中の`git`はshimを通らない。別名を使わずに命令を直接書く。',
+ configUnread:'ASCのshim（起動時の確認）：環境変数で渡したgitの設定（`GIT_CONFIG_PARAMETERS`・`GIT_CONFIG_COUNT`）を読み切れないため止めた。設定は`-c <名前>=<値>`で命令に直接書く。',
  programUnread:'ASCのshim（起動時の確認）：gitが起動する別のprogram（`!`の別名の本文の`git`・`gh`以外の命令、PATHにある`git-<名前>`の外部command、`push`の語のあるgit付属の外部command）は中で`git`を起動し得るが、gitは自分のdirectoryをPATHの先頭に置くので、その`git`はshimを通らない。そのため止めた。そのprogramを別名を通さず直接起動するか、`git`の命令を直接書く。',
 };
 const failedReason=name=>`ASCのshim（起動時の確認）：判定に失敗した（判定の異常終了・時間切れ・Nodeが無い等）。この${name}の呼び出しは、止める操作（merge・push・repositoryの削除・gh api）に当たり得るため止めた。判定が動く状態に直してから再実行する（shimを切るには、新しいsessionでopt-inを外す）。`;
 
-/** The row 2–5 shape of a call, or null. `defaultBranches`: the names a push must not name as its destination. */
-export function shimShape(prog,args,{defaultBranches=['main','master']}={}){
+/**
+ * The row 2–5 shape of a call, or null. `defaultBranches`: the names a push must not name as its destination; `config`:
+ * the git configuration as [key, value] pairs (the judge passes what git config --list gives; without it, the -c values
+ * of the call); `current`: the current branch (for HEAD and a push without a refspec).
+ */
+export function shimShape(prog,args,{defaultBranches=['main','master'],config,current=null}={}){
  if(prog==='gh'){
   const g=ghCall(args);
   if(g.cmd==='pr'&&g.sub==='merge'&&g.words.some(w=>w==='--admin'||w.startsWith('--admin=')))return 'admin';
@@ -170,14 +330,22 @@ export function shimShape(prog,args,{defaultBranches=['main','master']}={}){
  }
  if(prog==='git'){
   const g=gitCall(args);
-  if(g.sub!=='push')return null;
-  const shape=pushShape(g.rest);
-  if(shape.force)return 'force';
-  if(shape.all&&!shape.delete)return 'default';
+  const shape=remoteWriteShape(g.sub,g.rest);
+  if(!shape)return null;
+  if(shape.unread)return 'remoteUnread';
+  // The send-pack a remote helper starts for an https push (send-pack --stateless-rpc --helper-status … --stdin <url>)
+  // talks only through its stdin and stdout: the helper does the network, for a push already judged. Any other
+  // stateless form is not that child.
+  if(shape.stateless)return shape.force?'force':shape.stdin&&!shape.all&&!shape.refspecs.length?null:'remoteUnread';
+  if(shape.stdin)return 'remoteUnread';
+  let refspecs=shape.refspecs,mirror=false;
+  if(g.sub==='push'&&!refspecs.length&&!shape.all&&!shape.mirror)({mirror,refspecs}=impliedPush(config??g.config.map(configPair),{repository:shape.repository,current}));
+  if(shape.force||mirror||refspecs.some(s=>s.startsWith('+')))return 'force';
+  if(shape.all&&!shape.delete||shape.matching||refspecs.some(s=>s.replace(/^\+/,'')===':'))return 'default';
   // A destination with * (refs/heads/*:refs/heads/*) names every branch it matches.
- const names=b=>b.includes('*')?defaultBranches.some(d=>new RegExp(`^${b.split('*').map(x=>x.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*')}$`).test(d)):defaultBranches.includes(b);
- if(pushDestinations(shape).some(names))return 'default';
-  if(shape.delete&&shape.refspecs.some(s=>defaultBranches.includes(branchOf(s))))return 'default';
+  const names=b=>b.includes('*')?defaultBranches.some(d=>new RegExp(`^${b.split('*').map(x=>x.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*')}$`).test(d)):defaultBranches.includes(b);
+  if(pushDestinations({refspecs},{current}).some(names))return 'default';
+  if(shape.delete&&refspecs.some(s=>defaultBranches.includes(branchOf(s))))return 'default';
  }
  return null;
 }
@@ -187,7 +355,7 @@ export function shimShape(prog,args,{defaultBranches=['main','master']}={}){
 export function mayBeStopped(prog,args){
  const a=words(args);
  if(prog==='gh')return a.some(w=>w==='merge'||w==='delete'||w==='api'||w==='--admin')||!GH_COMMANDS.has(ghCall(a).cmd??'help');
- if(prog==='git'){const g=gitCall(a);return a.some(w=>w.includes('push'))||g.sub!==null&&!GIT_BUILTIN.has(g.sub)||g.option!==undefined;}
+ if(prog==='git'){const g=gitCall(a);return a.some(REMOTE_WRITE_WORD)||g.sub!==null&&!GIT_BUILTIN.has(g.sub)||g.option!==undefined;}
  return true;
 }
 
@@ -196,8 +364,8 @@ const kindsOf=d=>Array.isArray(d?.kind)?d.kind:typeof d?.kind==='string'?[d.kind
  * The shim's verdict on one call. decision: what the guards (toolDecision) answered for the call written as one Bash
  * command, or null. Returns {action:'refuse'|'log'|'pass', row, reason}.
  */
-export function shimVerdict({prog,args,decision,defaultBranches}){
- const shape=shimShape(prog,args,{defaultBranches});
+export function shimVerdict({prog,args,decision,defaultBranches,config,current}){
+ const shape=shimShape(prog,args,{defaultBranches,config,current});
  if(shape)return {action:'refuse',row:shape,reason:ROW_REASONS[shape]};
  if(decision!==null&&decision!==undefined&&(typeof decision!=='object'||decision.decision!=='ask')){
   // A deny, and any answer the guards do not give (a malformed decision): refused (fail-closed).
@@ -216,6 +384,11 @@ export const failedJudgeReason=failedReason;
 const sq=s=>`'${String(s).replace(/'/g,`'\\''`)}'`;
 // The read-only forms the launcher runs without starting Node. Each is a form the guards answer null for (a test holds
 // this over the fixtures); anything else, also an unknown form, goes to the judge.
+// The -c keys the launcher passes on its fast path: display settings that start no program and do not change which
+// configuration is read. Any other key (a command such as core.sshCommand or core.pager, one this list does not know,
+// another spelling of a listed one), a -c without a value and --config-env go to the judge.
+export const GIT_FAST_CONFIG=['core.quotepath','core.quotePath','core.abbrev','color.ui','color.diff','color.status','color.branch','log.decorate','log.date','status.short','status.branch'];
+const GIT_FAST_CONFIG_CASE=GIT_FAST_CONFIG.map(k=>`${k}=*`).join('|');
 const GIT_READ='status|log|diff|show|rev-parse|ls-files|ls-tree|cat-file|rev-list|merge-base|describe|for-each-ref|show-ref|blame|shortlog|grep|var|check-ignore|name-rev|count-objects|help|version|--version';
 const GH_READ='"pr view"|"pr list"|"pr status"|"pr checks"|"pr diff"|"issue view"|"issue list"|"issue status"|"repo view"|"run view"|"run list"|"release view"|"release list"|"auth status"|"workflow list"|"workflow view"|"label list"|"search "*|"version "|"--version "|"help "*';
 // The words that send any call to the judge, wherever they stand (git -C x -c k=v push has its subcommand late).
@@ -230,9 +403,12 @@ const DANGER='push|merge|commit|delete|--delete|--admin|api|reset|clean|graphql|
 export function launcherText({name,dir,node,judge,timeout=JUDGE_TIMEOUT_SECONDS}){
  if(name!=='gh'&&name!=='git')throw Error('launcherText: name must be gh or git');
  const fast=name==='git'?`asc_fast() {
+ # Configuration carried in the environment (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT) is read by the judge.
+ [ -z "\${GIT_CONFIG_PARAMETERS-}" ] && [ -z "\${GIT_CONFIG_COUNT-}" ] || return 1
  while [ $# -gt 0 ]; do
   case $1 in
-   -C|-c|--git-dir|--work-tree|--namespace) [ $# -ge 2 ] || return 1; shift 2;;
+   -c) [ $# -ge 2 ] || return 1; case $2 in ${GIT_FAST_CONFIG_CASE}) ;; *) return 1;; esac; shift 2;;
+   -C|--git-dir|--work-tree|--namespace) [ $# -ge 2 ] || return 1; shift 2;;
    -P|--no-pager|--no-optional-locks|--literal-pathspecs|--no-advice|--git-dir=*|--work-tree=*|--namespace=*) shift;;
    -*) case $1 in --version|--help) return 0;; esac; return 1;;
    *) break;;
@@ -266,7 +442,7 @@ export function launcherText({name,dir,node,judge,timeout=JUDGE_TIMEOUT_SECONDS}
  asc_scan "$@"
 }`;
  const risky=name==='git'?`asc_risky() {
- for w do case $w in *push*) return 0;; esac; done
+ for w do case $w in *push*|send-pack|receive-pack|remote-?*|svn|p4) return 0;; esac; done
  while [ $# -gt 0 ]; do
   case $1 in
    -C|-c|--git-dir|--work-tree|--namespace|--config-env|--super-prefix|--exec-path|--list-cmds|--attr-source) shift; [ $# -gt 0 ] && shift;;

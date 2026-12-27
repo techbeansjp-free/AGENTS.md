@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,shimShape,shimVerdict} from './exec-shim.mjs';
+import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,remoteWriteShape,shimShape,shimVerdict,envConfigWords} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
 
 const FAILED=70;
@@ -62,7 +62,8 @@ function resolveGit(words,depth=0){
  // git-lfs pushes large-file objects, not refs. Git's own external commands are read by their words (a push among them
  // is refused); another program on PATH is not read.
  if(where==='path')return g.sub==='lfs'?{words}:{words,refuse:'programUnread'};
- if(where==='exec')return words.some(w=>w.includes('push'))?{words,refuse:'programUnread'}:{words};
+ // A command of git's own that writes the refs of another repository (http-push, remote-<helper>) is read by the table.
+ if(where==='exec')return remoteWriteShape(g.sub,g.rest)||!words.some(w=>w.includes('push'))?{words}:{words,refuse:'programUnread'};
  const given=[...g.config].reverse().find(c=>c.toLowerCase().startsWith(`alias.${g.sub.toLowerCase()}=`));
  const value=given!==undefined?given.slice(given.indexOf('=')+1):realGit(g.global,['config','--get',`alias.${g.sub}`]);
  // Neither a command nor an alias: git refuses it.
@@ -98,7 +99,7 @@ function shellShape(text,depth,config=[]){
   const name=c.words[0].v,rest=c.words.slice(1).map(w=>w.v);
   if(name==='git'){
    const r=resolveGit([...config.flatMap(c=>['-c',c]),...rest],depth+1);
-   const shape=r.refuse??(r.shell!==undefined?shellShape(r.shell,depth+1,r.config):shimShape('git',r.words,{defaultBranches:defaultBranches(r.words)}));
+   const shape=r.refuse??(r.shell!==undefined?shellShape(r.shell,depth+1,r.config):shimShape('git',r.words,gitContext(r.words)));
    if(shape)return shape;
    continue;
   }
@@ -131,16 +132,28 @@ function resolveGh(words){
  if(!split)return {words,refuse:'aliasUnread'};
  return {words:[...before,...split,...after.filter((_,k)=>!used.has(k))]};
 }
-// The default branch of the remote a push names (refs/remotes/<remote>/HEAD), with main and master.
-function defaultBranches(words){
+// What the table needs to read a git call that writes the refs of another repository: the default branches of its
+// destination (main, master and refs/remotes/<remote>/HEAD of the remote it names; for a URL, a path, or a remote whose
+// HEAD is not known, the HEAD of every remote), and, for a push whose destination is not in its words (no refspec, or
+// HEAD), the current branch and the configuration git reads (git config --list: the files, the environment and -c).
+function gitContext(words){
  const g=gitCall(words),names=new Set(['main','master']);
- if(g.sub!=='push')return [...names];
- const remote=pushShape(g.rest).repository??'origin';
- if(/^[A-Za-z0-9._-]+$/.test(remote)){
-  const head=realGit(g.global,['symbolic-ref','--quiet','--short',`refs/remotes/${remote}/HEAD`]);
-  if(head?.startsWith(`${remote}/`))names.add(head.slice(remote.length+1));
- }
- return [...names];
+ const shape=remoteWriteShape(g.sub,g.rest);
+ if(!shape||shape.unread)return {defaultBranches:[...names]};
+ const remote=g.sub==='push'?shape.repository??'origin':null;
+ const head=remote&&/^[A-Za-z0-9._-]+$/.test(remote)?realGit(g.global,['symbolic-ref','--quiet','--short',`refs/remotes/${remote}/HEAD`]):null;
+ if(head?.startsWith(`${remote}/`))names.add(head.slice(remote.length+1));
+ else for(const name of (realGit(g.global,['for-each-ref','--format=%(symref:lstrip=3)','refs/remotes/*/HEAD'])??'').split('\n'))if(name)names.add(name);
+ const out={defaultBranches:[...names]};
+ if(g.sub!=='push')return out;
+ const push=pushShape(g.rest);
+ if(push.refspecs.length&&!push.refspecs.some(s=>['HEAD','@'].includes(s.replace(/^\+/,''))))return out;
+ out.current=realGit(g.global,['symbolic-ref','--quiet','--short','HEAD']);
+ const listed=spawnSync('git',[...g.global,'config','-z','--list'],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});
+ // Unread configuration is a failed judgement: the launcher refuses the push.
+ if(listed.status!==0)throw Error('git config --list failed');
+ out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
+ return out;
 }
 
 function log(entry){
@@ -150,11 +163,14 @@ function log(entry){
 async function main(){
  if(!dir||!path.isAbsolute(dir)||(prog!=='gh'&&prog!=='git'))throw Error('usage: exec-shim-judge.mjs <shim dir> <gh|git> <words…>');
  pin();
- const resolved=prog==='git'?resolveGit(args):resolveGh(args);
- const words=resolved.words;
+ // Configuration carried in the environment is read as -c words before the call's own (git reads it first).
+ const carried=prog==='git'?envConfigWords(process.env):[];
  const refuse=row=>{log({action:'refused',row,args});process.stderr.write(`${ROW_REASONS[row]}\n`);return REFUSED;};
+ if(carried===null)return refuse('configUnread');
+ const resolved=prog==='git'?resolveGit([...carried,...args]):resolveGh(args);
+ const words=resolved.words;
  if(resolved.refuse)return refuse(resolved.refuse);
- const branches=prog==='git'?defaultBranches(words):undefined;
+ const context=prog==='git'?gitContext(words):{};
  // A shell alias: its git and gh commands by the table, then its text as the Bash command it is.
  const shell=resolved.shell;
  if(shell!==undefined){
@@ -163,12 +179,12 @@ async function main(){
  }
  // Rows 2–5 need no guard: refuse before loading them.
  let decision=null;
- if(!shimShape(prog,words,{defaultBranches:branches})){
+ if(!shimShape(prog,words,context)){
   const {toolDecision,startedCommandDecision}=await import('./edit-context.mjs');
   const decide=input=>toolDecision(input,{env:process.env});
   decision=shell!==undefined?decide({tool_name:'Bash',cwd:process.cwd(),tool_input:{command:shell}}):startedCommandDecision([prog,...words],process.cwd(),decide);
  }
- const verdict=shimVerdict({prog,args:words,decision,defaultBranches:branches});
+ const verdict=shimVerdict({prog,args:words,decision,...context});
  if(verdict.action==='refuse'){
   log({action:'refused',row:verdict.row,args});
   process.stderr.write(`${verdict.reason}\n`);

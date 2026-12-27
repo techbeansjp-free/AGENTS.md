@@ -4,7 +4,9 @@
  * --admin, a force push, a push to the default branch, gh repo delete) are stopped at exec time.
  *
  * Every call here reaches only fakes: gh is a script that records its words, and git is a script that records them and
- * runs the real git for everything but push (a push is recorded, never sent). Each test first checks that the program the
+ * runs the real git for everything but a call that may write another repository (push, send-pack, http-push,
+ * receive-pack, remote-<helper>, svn, p4: recorded, never sent; their destinations are paths that do not exist and
+ * example.invalid). Each test first checks that the program the
  * launcher resolves is the fake.
  */
 import {test} from 'node:test';
@@ -14,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {toolDecision} from '../src/edit-context.mjs';
 import {writeEvidence,revokeEvidence,EVIDENCE_TTL_MS} from '../src/merge-evidence.mjs';
-import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,MARKER,LOG,REFUSED} from '../src/exec-shim.mjs';
+import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED} from '../src/exec-shim.mjs';
 import {writeShimDir,sessionStart,envLine,pinnedEnv,codexShim,STALE_MS} from '../src/exec-shim-session.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,EXEC_SHIM_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -25,13 +27,14 @@ const BASE_ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>
  GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
 
 // The fakes: they record "<name> <words>" (one call per line), copy stdin to stdout, write to stderr and exit with
-// FAKE_RC. git runs the real git for every call but one with push in a word (a push, an alias that may push).
+// FAKE_RC. git runs the real git for every call but one that may write another repository (a word with push in it, an
+// alias that may push, send-pack, receive-pack, remote-<helper>, svn, p4).
 function fakes(root){
  const bin=path.join(root,'fake');fs.mkdirSync(bin);
  const calls=path.join(root,'calls.log');
  // gh alias list answers three aliases, as the real gh prints them (m expands to a row 2 form, co and q to reads).
  fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nprintf 'gh %s\\n' "$*" >> '${calls}'\n[ "$1 $2" = "alias list" ] && { printf 'co: pr checkout\\nm: pr merge --admin\\nq: pr view $1 --json title\\n'; exit 0; }\n[ -n "$FAKE_STDIN" ] && cat\necho "gh-out $*"\necho "gh-err" >&2\nexit \${FAKE_RC:-0}\n`,{mode:0o755});
- fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf 'git %s\\n' "$*" >> '${calls}'\nfor w do case $w in *push*) echo "git-push-recorded"; exit \${FAKE_RC:-0};; esac; done\nexec '${REAL_GIT}' "$@"\n`,{mode:0o755});
+ fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf 'git %s\\n' "$*" >> '${calls}'\nfor w do case $w in *push*|send-pack|receive-pack|remote-?*|svn|p4) echo "git-push-recorded"; exit \${FAKE_RC:-0};; esac; done\nexec '${REAL_GIT}' "$@"\n`,{mode:0o755});
  // A program git runs for a subcommand it does not have (git zz): it is not read, so it is refused.
  fs.writeFileSync(path.join(bin,'git-zz'),`#!/bin/sh\nprintf 'git-zz %s\\n' "$*" >> '${calls}'\n`,{mode:0o755});
  return {bin,calls};
@@ -48,7 +51,7 @@ function setup(t,{env={},timeout,node,judge}={}){
  const sh=(script,extra={})=>spawnSync('/bin/sh',['-c',script],{cwd:repo,env:{...runEnv,...extra},encoding:'utf8',input:extra.FAKE_STDIN??''});
  // The program the launcher resolves must be the fake (no real gh, no real push in any test).
  assert.equal(sh('command -v gh').stdout.trim(),path.join(shim,'gh'));
- spawnSync(REAL_GIT,['init','-q','--template='],{cwd:repo,env:BASE_ENV});
+ spawnSync(REAL_GIT,['init','-q','--template=','-b','work'],{cwd:repo,env:BASE_ENV});
  spawnSync(REAL_GIT,['-c','commit.gpgsign=false','commit','-q','--allow-empty','-m','init'],{cwd:repo,env:BASE_ENV});
  const called=()=>fs.existsSync(calls)?fs.readFileSync(calls,'utf8'):'';
  const clear=()=>fs.rmSync(calls,{force:true});
@@ -107,6 +110,27 @@ const STOPPED=[
  ['git','push','--dele','origin','main'],['git','push','--recurse-submodules','check','origin','main'],
  // A gh alias (gh alias set m 'pr merge --admin') is expanded as gh does.
  ['gh','m','12'],
+ // Every git command that writes the refs of another repository, not only push: send-pack by its own options (also a
+ // prefix, a cluster, an option after the positionals), without a ref (every branch both sides have), from stdin.
+ ['git','send-pack','--force','/nonexistent/r.git','x:feat'],['git','send-pack','/nonexistent/r.git','+x:main'],
+ ['git','send-pack','/nonexistent/r.git','x:main'],['git','send-pack','/nonexistent/r.git'],['git','send-pack','--all','/nonexistent/r.git'],
+ ['git','send-pack','--mirror','/nonexistent/r.git'],['git','send-pack','-vf','/nonexistent/r.git','x:feat'],['git','send-pack','--forc','/nonexistent/r.git','x:feat'],
+ ['git','send-pack','/nonexistent/r.git','x:feat','--force'],['git','send-pack','--force-with-lease','/nonexistent/r.git','x:feat'],
+ ['git','send-pack','--stdin','/nonexistent/r.git'],['git','send-pack','--zz','/nonexistent/r.git','x:feat'],
+ ['git','send-pack','--stateless-rpc','--no-stateless-rpc','--helper-status','--stdin','/nonexistent/r.git'],
+ ['git','send-pack','--stateless-rpc','--helper-status','--force','--stdin','https://example.invalid/r.git'],
+ ['git','send-pack','--stateless-rpc','--helper-status','https://example.invalid/r.git','x:main'],
+ // http-push as http-push reads its words; the commands whose refs come from stdin.
+ ['git','http-push','--force','https://example.invalid/r.git','x:feat'],['git','http-push','https://example.invalid/r.git','x:main'],
+ ['git','http-push','https://example.invalid/r.git','--force','x:feat'],['git','http-push','-D','https://example.invalid/r.git','feat'],
+ ['git','http-push','--all','https://example.invalid/r.git'],['git','http-push','https://example.invalid/r.git'],
+ ['git','receive-pack','/nonexistent/r.git'],['git','remote-https','origin','https://example.invalid/r.git'],['git','remote-ext','origin','x'],
+ ['git','p4','submit'],['git','svn','dcommit'],
+ ['git','-c','alias.sp=send-pack --force','sp','/nonexistent/r.git','x:feat'],['git','-c','alias.x=!git send-pack /nonexistent/r.git x:main','x'],
+ // The matching refspec, and a push whose destination comes from the configuration of the call.
+ ['git','push','origin',':'],['git','push','origin','+:'],['git','-c','remote.origin.mirror=true','push','origin'],
+ ['git','-c','remote.origin.push=+refs/heads/*:refs/heads/*','push','origin'],['git','-c','push.default=matching','push','origin'],
+ ['git','-c','remote.origin.push=HEAD:main','push'],
 ];
 
 test('the table: rows 2–5 are read from the words (flags, clusters, values, refspecs, after --)',()=>{
@@ -117,7 +141,24 @@ test('the table: rows 2–5 are read from the words (flags, clusters, values, re
   ['git','push','-o','-f','origin','feat'],['git','push','--push-option','--force','origin','feat'],['git','push','origin',':old-branch'],
   ['git','push','origin','feat:feat'],['git','push','--tags','origin'],['git','push','origin','refs/tags/v1'],
   ['gh','pr','merge','12','--merge','--match-head-commit',H],['gh','repo','view'],['gh','pr','view','12','--json','title'],
+  // An ordinary feature push by send-pack or http-push, and the send-pack a remote helper starts for an https push (the
+  // words remote-curl gives it: the refs come on stdin, the helper does the network).
+  ['git','send-pack','/nonexistent/r.git','x:feat'],['git','send-pack','--thin','-q','/nonexistent/r.git','HEAD:refs/heads/feat'],
+  ['git','http-push','https://example.invalid/r.git','x:feat'],['git','http-push','-d','https://example.invalid/r.git','old'],
+  ['git','send-pack','--stateless-rpc','--helper-status','--thin','--no-progress','https://example.invalid/r.git','--stdin'],
+  ['git','send-pack','--stateless-rpc','--helper-status','--atomic','--quiet','--push-option=x','--progress','https://example.invalid/r.git','--force-if-includes','--stdin'],
+  ['git','-c','push.default=nothing','push','origin'],['git','-c','remote.origin.push=HEAD:feat','push'],['git','remote','-v'],
  ])assert.equal(shimShape(argv[0],argv.slice(1)),null,argv.join(' '));
+ // HEAD and a push without a refspec go where git sends them: on the default branch, that is the default branch.
+ for(const words of [['push','origin','HEAD'],['push'],['push','origin'],['push','-u','origin','@'],['-c','push.default=current','push','origin']])
+  assert.equal(shimShape('git',words,{current:'main'}),'default',words.join(' '));
+ for(const words of [['push','origin','HEAD'],['push'],['-c','push.default=upstream','push']])assert.equal(shimShape('git',words,{current:'feat'}),null,words.join(' '));
+ // The upstream is read too (simple and upstream), and the configuration git reads wins over a missing -c.
+ assert.equal(shimShape('git',['push'],{current:'feat',config:[['branch.feat.merge','refs/heads/main']]}),'default');
+ assert.equal(shimShape('git',['push'],{current:'feat',config:[['remote.origin.mirror','true']]}),'force');
+ assert.equal(shimShape('git',['push','up'],{current:'feat',config:[['remote.up.push','+feat:feat']]}),'force');
+ assert.equal(shimShape('git',['push'],{current:'feat',config:[['branch.feat.pushRemote','up'],['remote.up.push','feat:main']]}),'default');
+ assert.deepEqual(impliedPush([['Remote.origin.MIRROR','no']],{current:'f'}),{mirror:false,refspecs:['f']});
  assert.equal(shimShape('git',['push','origin','HEAD:trunk'],{defaultBranches:['trunk']}),'default');
  assert.deepEqual(gitCall(['-C','x','-c','a=b','push','-f']).sub,'push');
  assert.equal(pushShape(['-o','x','-f']).force,true);
@@ -184,6 +225,9 @@ const PASSED=[
  ['gh','pr','create','--repo','o/r','--base','main','--head','feat','--draft','--title','t','--body','b'],
  ['git','-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false','push','git@github.com:o/r.git',`${H}:refs/heads/feat`],
  ['gh','api','--hostname','github.com','-H','Accept: application/vnd.github+json','repos/o/r'],
+ // A feature push by send-pack or http-push, and the send-pack child of an https push, as remote-curl starts it.
+ ['git','send-pack','/nonexistent/r.git','x:feat'],['git','http-push','https://example.invalid/r.git','x:feat'],
+ ['git','send-pack','--stateless-rpc','--helper-status','--thin','--no-progress','https://example.invalid/r.git','--stdin'],
 ];
 test('everything the static hook passes or asks for runs through the shim; the asks are logged',t=>{
  const s=setup(t);
@@ -211,6 +255,22 @@ test('the sh prefilter runs only forms the guards answer null for, and sends eve
   assert.equal(s.log().length,before,`judged: ${argv.join(' ')}`);
   assert(s.called().length>0,argv.join(' '));
  }
+ // Generated: every -c key the fast path takes, with any value (also one the shell would expand), keeps a fast form one
+ // the guards answer null for; every other key, a -c without a value, --config-env and configuration in the environment
+ // go to the judge.
+ const sub=[['status'],['log','-1'],['diff','HEAD'],['rev-parse','HEAD']];
+ for(const key of GIT_FAST_CONFIG)for(const value of ['off','$SSH','$(id)','`id`'])for(const words of sub){
+  const argv=['git','-c',`${key}=${value}`,...words];
+  assert.equal(toolDecision({tool_name:'Bash',cwd:s.repo,tool_input:{command:line(argv)}},{env:{}}),null,`the guards decide ${argv.join(' ')}`);
+  const before=s.log().length;s.clear();s.sh(line(argv));
+  assert.equal(s.log().length,before,`judged: ${argv.join(' ')}`);
+ }
+ const judged=(argv,env={})=>{const before=s.log().length;s.clear();const r=s.sh(line(argv),env);return s.log().length>before||r.status!==0&&s.called()==='';};
+ for(const c of ['core.sshCommand=$SSH','core.sshCommand=ssh','core.pager=$SSH','core.fsmonitor=./x','diff.external=x','credential.helper=x','alias.st=status','k.v=1','include.path=/tmp/x','Core.QuotePath=off','core.quotepath'])
+  for(const words of [['status'],['fetch','origin'],['log','-1']])assert(judged(['git','-c',c,...words]),`not judged: git -c ${c} ${words.join(' ')}`);
+ assert(judged(['git','--config-env=core.sshCommand=SSH','status']));assert(judged(['git','--config-env','core.sshCommand=SSH','status']));
+ assert(judged(['git','status'],{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'core.sshCommand',GIT_CONFIG_VALUE_0:'$SSH'}));
+ assert(judged(['git','status'],{GIT_CONFIG_PARAMETERS:"'core.sshCommand'='$SSH'"}));
  // Generated from the table: each stopped form, also behind every global option, never runs (the prefilter does not skip it).
  const globals=[[],['-C','.'],['-c','k.v=1'],['--no-pager'],['-C','.','-c','a.b=c']];
  for(const argv of STOPPED)for(const g of argv[0]==='git'?globals:[[],['-R','o/r']]){
@@ -222,13 +282,62 @@ test('the sh prefilter runs only forms the guards answer null for, and sends eve
  }
 });
 
+test('configuration the guards refuse is refused through the judge, also carried in the environment; readable configuration runs',t=>{
+ const s=setup(t);
+ // The judge's own reads of git (an alias, the builtin list) reach the fake too: the call itself must not.
+ const stopped=(argv,env={})=>{s.clear();const r=s.sh(line(argv),env);return {refused:r.status!==0&&!s.called().split('\n').includes(argv.join(' ')),stderr:r.stderr};};
+ // The guards refuse a command-valued key whose value the shell expands ($SSH runs when git starts the command).
+ const guard=toolDecision({tool_name:'Bash',cwd:s.repo,tool_input:{command:line(['git','-c','core.sshCommand=$SSH','status'])}},{env:{}});
+ assert.equal(guard?.decision,'deny');
+ for(const words of [['status'],['fetch','origin']]){
+  const r=stopped(['git','-c','core.sshCommand=$SSH',...words]);
+  assert(r.refused,words.join(' '));assert(r.stderr.includes(guard.reason.slice(0,40)),r.stderr);
+ }
+ // The same configuration in GIT_CONFIG_COUNT or GIT_CONFIG_PARAMETERS is read as the -c it stands for.
+ assert(stopped(['git','status'],{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'core.sshCommand',GIT_CONFIG_VALUE_0:'$SSH'}).refused);
+ assert(stopped(['git','status'],{GIT_CONFIG_PARAMETERS:"'core.sshCommand'='$SSH'"}).refused);
+ assert(stopped(['git','pf','origin','feat'],{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'alias.pf',GIT_CONFIG_VALUE_0:'push --force'}).refused);
+ // Environment configuration that cannot be read is refused; readable configuration runs.
+ const unread=stopped(['git','status'],{GIT_CONFIG_PARAMETERS:"'core.sshCommand"});
+ assert(unread.refused);assert(unread.stderr.includes(ROW_REASONS.configUnread),unread.stderr);
+ assert(stopped(['git','status'],{GIT_CONFIG_COUNT:'2'}).refused);
+ for(const env of [{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'core.quotepath',GIT_CONFIG_VALUE_0:'off'},{GIT_CONFIG_PARAMETERS:"'core.abbrev'='12'"}]){
+  s.clear();const r=s.sh(line(['git','status']),env);assert.equal(r.status,0,r.stderr);assert(s.called().includes('git status'));
+ }
+ assert.deepEqual(envConfigWords({GIT_CONFIG_PARAMETERS:"'a.b'='1' 'c.d=2'",GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'e.f',GIT_CONFIG_VALUE_0:'3'}),['-c','a.b=1','-c','c.d=2','-c','e.f=3']);
+ assert.equal(envConfigWords({GIT_CONFIG_PARAMETERS:'$(id)'}),null);
+ assert.deepEqual(envConfigWords({GIT_CONFIG_PARAMETERS:"'a.b'='it'\\''s' 'c.d'"}),['-c',"a.b=it's",'-c','c.d']);
+ assert.equal(envConfigWords({GIT_CONFIG_PARAMETERS:"'a.b'x"}),null);
+});
+
+test('a push whose destination is not in its words goes where git sends it: from the default branch it is refused',t=>{
+ const s=setup(t);
+ const git=(...a)=>spawnSync(REAL_GIT,a,{cwd:s.repo,env:BASE_ENV,encoding:'utf8'});
+ git('remote','add','origin','/nonexistent/r.git');
+ const through=(argv,env={})=>{s.clear();const r=s.sh(line(argv),env);return r.status===0&&s.called().includes(argv.slice(1).join(' '));};
+ const implicit=[['git','push','origin','HEAD'],['git','push'],['git','push','origin'],['git','push','-u','origin','@']];
+ for(const argv of implicit)assert.equal(through(argv),true,`on a work branch: ${argv.join(' ')}`);
+ // Configuration git reads (the repository's file, the environment) decides too.
+ git('config','remote.origin.push','+refs/heads/*:refs/heads/*');
+ assert.equal(through(['git','push','origin']),false,'remote.origin.push in the file');
+ git('config','--unset','remote.origin.push');
+ assert.equal(through(['git','push','origin'],{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'remote.origin.mirror',GIT_CONFIG_VALUE_0:'true'}),false,'remote.origin.mirror in the environment');
+ git('config','branch.work.merge','refs/heads/main');
+ assert.equal(through(['git','push']),false,'the upstream is main');
+ git('config','--unset','branch.work.merge');
+ git('checkout','-q','-b','main');
+ for(const argv of implicit)assert.equal(through(argv),false,`on main: ${argv.join(' ')}`);
+ assert.equal(through(['git','push','origin','main:feat']),true,'an explicit feature destination');
+ assert(s.log().filter(e=>e.action==='refused').every(e=>e.row==='default'||e.row==='force'));
+});
+
 test('a failed judgement (crash, timeout, no node) refuses rows 1–5 and lets the rest run with a log line',t=>{
  const crash=path.join(tempDir('asc-exec-shim-judge-'),'crash.mjs');t.after(()=>fs.rmSync(path.dirname(crash),{recursive:true,force:true}));
  fs.writeFileSync(crash,'throw new Error("boom")\n');
  const hang=path.join(path.dirname(crash),'hang.mjs');fs.writeFileSync(hang,'setInterval(()=>{},1000)\n');
  for(const [label,options] of [['crash',{judge:crash}],['timeout',{judge:hang,timeout:1}],['no node',{node:'/nonexistent/node'}]]){
   const s=setup(t,options);
-  for(const argv of [['gh','pr','merge','12'],['git','push','origin','feat'],['gh','api','repos/o/r']]){
+  for(const argv of [['gh','pr','merge','12'],['git','push','origin','feat'],['gh','api','repos/o/r'],['git','send-pack','/nonexistent/r.git','x:main'],['git','receive-pack','/nonexistent/r.git'],['git','remote-ext','origin','x']]){
    s.clear();
    const r=s.sh(line(argv));
    assert.notEqual(r.status,0,`${label}: ${argv.join(' ')}`);
