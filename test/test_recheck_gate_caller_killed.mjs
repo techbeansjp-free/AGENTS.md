@@ -5,7 +5,7 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';import {pathToFileURL} from 'node:url';import {setTimeout,setInterval,clearInterval} from 'node:timers';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {publishSource,waitForFile} from './helpers/peer-file.mjs';
+import {publishSource,waitForFile,waitSource} from './helpers/peer-file.mjs';
 import {runOnce,SUPERVISOR} from '../src/probe.mjs';
 const posix={skip:process.platform==='win32'};
 // Whether pid still runs: an unreaped zombie answers kill(pid, 0) too, so a process whose threads are all Z or X in
@@ -103,10 +103,10 @@ test('runOnce with endWithCaller: code, signal (one Node ignores or handles too)
   assert.match(String(missing.error),/ENOENT/,JSON.stringify(missing));
   const started=path.join(dir,`started-${endWithCaller}`);
   const atStart=fire=>{const timer=setInterval(()=>{if(fs.existsSync(started)){clearInterval(timer);fire();}},10);return ()=>clearInterval(timer);};
-  const cut=await runOnce(dir,[process.execPath,'-e',`require('fs').writeFileSync(${JSON.stringify(started)},'');setInterval(()=>{},1000)`],{...o,bound:atStart});
+  const cut=await runOnce(dir,[process.execPath,'-e',`${publishSource(JSON.stringify(started),"''")};setInterval(()=>{},1000)`],{...o,bound:atStart});
   assert.equal(cut.timedOut,true,JSON.stringify(cut));
   const left=path.join(dir,`left-${endWithCaller}.pid`);
-  const leaves=await runOnce(dir,[process.execPath,'-e',`const c=require('child_process').spawn(process.execPath,['-e',${JSON.stringify(`${publishSource('process.argv[1]','String(process.pid)')};setInterval(()=>{},1000)`)},${JSON.stringify(left)}],{stdio:'ignore'});c.unref();const until=Date.now()+20000;while(!require('fs').existsSync(${JSON.stringify(left)})&&Date.now()<until);`],o);
+  const leaves=await runOnce(dir,[process.execPath,'-e',`const c=require('child_process').spawn(process.execPath,['-e',${JSON.stringify(`${publishSource('process.argv[1]','String(process.pid)')};setInterval(()=>{},1000)`)},${JSON.stringify(left)}],{stdio:'ignore'});c.unref();${waitSource({file:JSON.stringify(left),what:'the left worker pid',peer:'c.pid'})};`],o);
   assert.equal(leaves.code,0,JSON.stringify(leaves));
   const p=Number(fs.readFileSync(left,'utf8'));t.after(()=>{try{process.kill(p,'SIGKILL');}catch{/* gone */}});
   assert.equal(await gone(p),true,'a worker left in the group after a normal exit is killed');
