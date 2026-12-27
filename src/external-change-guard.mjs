@@ -3037,7 +3037,9 @@ function setChangesArgs(t){
 export function expandPositional(t,args){
  if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t))return null;
  const words=args.map(shellWord).join(' '),stack=[],L=t.length,END=/[\s;&|)`]/;
- const commandStart=o=>{const x=o.replace(/[ \t]+$/,'');return x===''||/[\n;&|(`!{]$/.test(x)||/(?:^|[\s;&|(`!{])(?:exec|then|do|else)$/.test(x);};
+ // the text before it (back over spaces and tabs, then the word before them; read from the end, once per "$@")
+ const commandStart=o=>{let e=o.length;while(e>0&&(o[e-1]===' '||o[e-1]==='\t'))e--;if(e===0||'\n;&|(`!{'.includes(o[e-1]))return true;
+  let b=e;while(b>0&&/[a-z]/.test(o[b-1]))b--;return ['exec','then','do','else'].includes(o.slice(b,e))&&(b===0||/[\s;&|(`!{]/.test(o[b-1]));};
  let out='',i=0,any=false;
  const top=()=>stack.at(-1)??'top';
  while(i<L){
