@@ -1095,7 +1095,7 @@
    },
    "label": "asc-question (pr-body)",
    "refs": [
-    "code:src/merge-check.mjs#QUESTION_LINE",
+    "code:src/question-decisions.mjs#QUESTION_LINE",
     "doc:skills/asc/references/review.md#質問の処置"
    ]
   },
@@ -1109,7 +1109,7 @@
    },
    "label": "asc-question-source (pr-body)",
    "refs": [
-    "code:src/merge-check.mjs#markedLines",
+    "code:src/question-decisions.mjs#markedLines",
     "doc:skills/asc/references/review.md#質問の処置"
    ]
   },

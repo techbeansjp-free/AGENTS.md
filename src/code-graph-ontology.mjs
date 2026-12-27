@@ -102,3 +102,109 @@ export const outside={
  '書いていない呼び出し':'型の変換、後始末、表示など、呼び出しの形で書かない処理をたどらない',
  '外の package':'外の package の中を読まない。経路に付けた外の package の共通の検査も含む',
 };
+
+// ---- What a project adds (the prefix, kinds and checks of .agent-skill-chain/code-graph.json). The built-in kinds and
+// checks stay as they are; a project's own names start with its prefix and an underscore, so they never take a name the
+// built-ins have or may have, and two projects' declarations read apart.
+/** No project declarations: the built-ins only. */
+export const NO_PROJECT=Object.freeze({prefix:null,nodeKinds:{},edgeKinds:{},requiredProps:{},checks:{}});
+/** The first part of every built-in name with an underscore (may, has, ...): a prefix that would read as a built-in. */
+const builtinHeads=()=>new Set([...Object.keys(nodeKinds),...Object.keys(edgeKinds)].filter(name=>name.includes('_')).map(name=>name.split('_')[0]));
+const PROP_TYPES=new Set(['string','boolean','number']);
+const nonEmpty=v=>typeof v==='string'&&v.trim()!=='';
+const isObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+/**
+ * Where an SQL text stops being one statement: the index of the first `;` outside quotes and comments that has more
+ * than blanks and comments after it, or -1. node:sqlite runs the first statement and drops the rest without a word, so
+ * a second statement must be refused before it is ever prepared.
+ */
+export function secondStatement(sql){
+ let at=0;
+ const skip=()=>{at=pastBlanks(sql,at);};
+ const close={"'":"'",'"':'"','`':'`','[':']'};
+ while(at<sql.length){
+  const c=sql[at];
+  if(close[c]){const end=sql.indexOf(close[c],at+1);at=end<0?sql.length:end+1;continue;}
+  if(sql.startsWith('--',at)||sql.startsWith('/*',at)){skip();continue;}
+  if(c===';'){const cut=at;at++;skip();if(at<sql.length)return cut;continue;}
+  at++;
+ }
+ return -1;
+}
+/** Where the blanks and comments from at end (one scan; an unclosed comment runs to the end). */
+function pastBlanks(sql,at){
+ for(;;){
+  while(at<sql.length&&/\s/.test(sql[at]))at++;
+  if(sql.startsWith('--',at)){const end=sql.indexOf('\n',at);at=end<0?sql.length:end+1;continue;}
+  if(sql.startsWith('/*',at)){const end=sql.indexOf('*/',at+2);at=end<0?sql.length:end+2;continue;}
+  return at;
+ }
+}
+/** The first word of an SQL text, after blanks and comments, in upper case. */
+const firstWord=sql=>/^[A-Za-z]+/.exec(sql.slice(pastBlanks(sql,0)))?.[0]?.toUpperCase()??'';
+/** Why a project's SQL text is refused, or undefined: one SELECT (or WITH ... SELECT) statement only. */
+export function sqlMistake(sql){
+ if(!nonEmpty(sql))return '空でない SQL の文字列でない';
+ if(!['SELECT','WITH'].includes(firstWord(sql)))return 'SELECT か WITH で始まる 1 つの文でない';
+ if(secondStatement(sql)>=0)return '2 つ目の文がある（1 つの SELECT だけにする）';
+}
+
+/**
+ * The project's declarations, checked: wrong(message) is called (and throws) for the first thing wrong. Kinds and checks
+ * need the prefix; a node kind declares its required properties (an empty object when it has none), so a property a
+ * check reads cannot be silently missing; a check declares the ids it compares (subjects), so zero compared ids never
+ * reads as a pass. Returns NO_PROJECT when nothing is declared.
+ */
+export function projectDeclarations(config,wrong,builtinChecks){
+ const {prefix,kinds,checks:declared}=config;
+ if(prefix===undefined&&kinds===undefined&&declared===undefined)return NO_PROJECT;
+ if(typeof prefix!=='string'||!/^[a-z]+$/.test(prefix))wrong('prefix が英小文字だけの名前でない（種類と検査を足すときに要る）');
+ if(builtinHeads().has(prefix))wrong(`prefix の ${prefix} は、組み込みの種類の名前の頭と同じ（${prefix}_ で始まる組み込みがある）`);
+ const named=(name,what,pattern)=>{
+  if(!name.startsWith(`${prefix}_`)||!pattern.test(name))wrong(`${what} ${name} が ${prefix}_ で始まる名前でない`);
+ };
+ const result={prefix,nodeKinds:{},edgeKinds:{},requiredProps:{},checks:{}};
+ if(kinds!==undefined){
+  if(!isObject(kinds)||Object.keys(kinds).some(key=>!['nodes','edges'].includes(key)))wrong('kinds が {nodes, edges} の object でない');
+  const nodes=kinds.nodes??{},edges=kinds.edges??{};
+  if(!isObject(nodes)||!isObject(edges))wrong('kinds.nodes か kinds.edges が object でない');
+  for(const [kind,x] of Object.entries(nodes)){
+   named(kind,'点の種類',/^[a-z]+_[a-z_]+$/);
+   if(!isObject(x)||Object.keys(x).some(key=>!['means','props'].includes(key))||!nonEmpty(x.means))wrong(`kinds.nodes.${kind} が {means, props} でない（means が要る）`);
+   if(!isObject(x.props))wrong(`kinds.nodes.${kind}.props が無い。必ず要る性質を宣言する（無ければ {}）`);
+   for(const [name,type] of Object.entries(x.props)){
+    const ok=Array.isArray(type)?type.length>0&&type.every(v=>typeof v==='string'):PROP_TYPES.has(type);
+    if(!ok)wrong(`kinds.nodes.${kind}.props.${name} が string・boolean・number か、取りうる値の配列でない`);
+   }
+   result.nodeKinds[kind]=x.means;result.requiredProps[kind]=x.props;
+  }
+  const known=new Set([...Object.keys(nodeKinds),...Object.keys(result.nodeKinds)]);
+  for(const [kind,x] of Object.entries(edges)){
+   named(kind,'線の種類',/^[a-z]+_[a-z_]+$/);
+   if(!isObject(x)||Object.keys(x).some(key=>!['from','to','means'].includes(key))||!nonEmpty(x.means))wrong(`kinds.edges.${kind} が {from, to, means} でない（means が要る）`);
+   for(const end of ['from','to'])
+    if(!Array.isArray(x[end])||x[end].length===0||!x[end].every(k=>known.has(k)))wrong(`kinds.edges.${kind}.${end} が、組み込みか宣言した点の種類の配列でない`);
+   result.edgeKinds[kind]={from:[...x.from],to:[...x.to],means:x.means};
+  }
+ }
+ if(declared!==undefined){
+  if(!isObject(declared))wrong('checks が object でない');
+  for(const [check,x] of Object.entries(declared)){
+   named(check,'検査',/^[a-z]+_[a-z0-9_-]+$/);
+   if(Object.hasOwn(builtinChecks,check))wrong(`検査 ${check} は組み込みの検査と同じ名前`);
+   if(!isObject(x)||Object.keys(x).some(key=>!['means','result','subjects','sql','unsure'].includes(key))||!nonEmpty(x.means))wrong(`checks.${check} が {means, result, subjects, sql, unsure} でない（means が要る）`);
+   if(!['欠落','矛盾'].includes(x.result))wrong(`checks.${check}.result が 欠落 か 矛盾 でない`);
+   if(x.subjects===undefined)wrong(`checks.${check} に subjects が無い。照合する対象を数えない検査は足せない`);
+   for(const part of ['subjects','sql',...(x.unsure!==undefined?['unsure']:[])]){
+    const mistake=sqlMistake(x[part]);
+    if(mistake)wrong(`checks.${check}.${part}: ${mistake}`);
+   }
+   result.checks[check]={means:x.means,result:x.result,subjects:x.subjects,sql:x.sql,...(x.unsure!==undefined?{unsure:x.unsure}:{}),project:true};
+  }
+ }
+ return result;
+}
+/** The kinds and required properties of the built-ins with the project's added. */
+export const kindsWith=(project=NO_PROJECT)=>({
+ nodeKinds:{...nodeKinds,...project.nodeKinds},edgeKinds:{...edgeKinds,...project.edgeKinds},requiredProps:{...requiredProps,...project.requiredProps},
+});

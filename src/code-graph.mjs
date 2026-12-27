@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {broken,checks,views} from './code-graph-checks.mjs';
-import {edgeKinds,nodeKinds,outside,requiredProps,storedProps} from './code-graph-ontology.mjs';
+import {NO_PROJECT,kindsWith,outside,storedProps} from './code-graph-ontology.mjs';
 
 export const GRAPH_SCHEMA='code-graph/v1';
 export const DEFAULT_QUESTION='この所は、実行時に何につながるか';
@@ -64,10 +64,14 @@ export function outputErrors(output){
  return errors;
 }
 
-/** A node's id starts with its kind, and the properties the checks read are there with their type. Throws otherwise. */
-export function confirm({id,kind,props={}}){
+/**
+ * A node's id starts with its kind, and the properties the checks read are there with their type. Throws otherwise.
+ * project: the kinds the project's code-graph.json adds (their required properties are checked the same way).
+ */
+export function confirm({id,kind,props={}},project=NO_PROJECT){
  if(!id.startsWith(`${kind}:`))throw Error(`ID が種類で始まらない: ${id}（${kind}）`);
- const wanted={...requiredProps[kind],...(kind==='state'&&props.held==='stored'?storedProps:{})};
+ const {requiredProps}=kindsWith(project);
+ const wanted={...(Object.hasOwn(requiredProps,kind)?requiredProps[kind]:{}),...(kind==='state'&&props.held==='stored'?storedProps:{})};
  for(const [name,type] of Object.entries(wanted))
   if(Array.isArray(type)?!type.includes(props[name]):typeof props[name]!==type)
    throw Error(`${id} の性質 ${name} が無いか、${[type].flat().join(' / ')} でない`);
@@ -89,9 +93,9 @@ const summed=rows=>{
  * it with its reason. The other places of an id that may not be shared also go to duplicates (a duplicate-id problem);
  * a shared id whose later node says something else (another kind or other props) is kept in set_aside and reported.
  */
-export function merge(parts){
+export function merge(parts,project=NO_PROJECT){
  if(parts.length===0||parts.some(part=>part.nodes.length===0))throw Error('点が 1 つも無い抽出器の出力がある');
- for(const part of parts)part.nodes.forEach(confirm);
+ for(const part of parts)for(const node of part.nodes)confirm(node,project);
  const nodes=new Map(),sources=[],duplicates=[],setAside=[];
  const aside=(node,reason)=>setAside.push({item:'node',id:node.id,kind:node.kind,file:node.file,line:node.line,props:ordered(node.props??{}),reason});
  for(const part of parts)for(const node of distinct(part.nodes)){
@@ -143,9 +147,9 @@ export function allowances(root,files){
  });
 }
 /** What is wrong with how an exception is written; undefined when nothing is. */
-function mistake({check,known,reason}){
+function mistake({check,known,reason},project=NO_PROJECT){
  if(!reason)return '書き方が違う（code-graph-allow(検査の名前): 理由）';
- if(!Object.hasOwn(checks,check))return `検査の名前が無い: ${check}`;
+ if(!Object.hasOwn(checks,check)&&!Object.hasOwn(project.checks,check))return `検査の名前が無い: ${check}`;
  if(known&&!/#\d+/.test(reason))return '分かっている抜けには、直す Issue の番号（#1 の形）が要る';
 }
 
@@ -195,8 +199,9 @@ const fill=(db,table,columns,rows)=>{
  for(const row of rows)insert.run(...columns.map(column=>row[column]??null));
 };
 
-/** Opens a transaction and fills the tables of the graph and its kinds. */
-function load(db,graph){
+/** Opens a transaction and fills the tables of the graph and its kinds (the built-ins and the project's). */
+function load(db,graph,project=NO_PROJECT){
+ const {nodeKinds,edgeKinds}=kindsWith(project);
  db.exec('BEGIN');
  db.exec(TABLES);
  fill(db,'node_kinds',['kind','means'],Object.entries(nodeKinds).map(([kind,means])=>({kind,means})));
@@ -214,51 +219,70 @@ function load(db,graph){
  * answers nothing from a graph that has any: an edge to a node that is not there, or one of two nodes with the same id,
  * would make the answer say less or other than the source.
  */
-export function brokenFindings(graph){
+export function brokenFindings(graph,project=NO_PROJECT){
  const db=new DatabaseSync(':memory:');
  try{
-  load(db,graph);
+  load(db,graph,project);
   return distinct(Object.entries(broken).flatMap(([check,{sql}])=>db.prepare(sql).all().map(({node,detail})=>({check,node,detail}))));
  }finally{db.close();}
+}
+
+/**
+ * A project's SQL, run with the database read only (PRAGMA query_only), and only after every built-in check: a project
+ * check cannot change the tables the built-ins read, and cannot change what they found. Its rows must name the columns
+ * the checks give (node and detail, or id for subjects); a row without them, a write or an SQL error fails the whole run.
+ */
+function projectRows(db,check,part,sql,columns){
+ let rows;
+ db.exec('PRAGMA query_only = ON');
+ try{rows=db.prepare(sql).all();}
+ catch(error){throw Error(`検査 ${check} の ${part} の SQL を実行できない: ${String(error.message).split('\n')[0].slice(0,300)}`,{cause:error});}
+ finally{db.exec('PRAGMA query_only = OFF');}
+ const lacking=rows.find(row=>columns.some(column=>!Object.hasOwn(row,column)));
+ if(lacking)throw Error(`検査 ${check} の ${part} の SQL が ${columns.join('・')} の列を返さない`);
+ return rows;
 }
 
 /**
  * Runs every check on the graph in SQLite (at `file`, a new file, or in memory) and returns the findings and the tally of
  * each check. A finding is problem, known (a gap exception), excluded (an allow exception) or unsure. An exception
  * that matches no problem (and no unsure finding), or is written wrong, is itself a problem: stale-allow.
+ * project: the kinds and checks the project's code-graph.json adds. Its checks run after the built-ins, read only.
  */
-export function inspect(graph,allowed,file=':memory:'){
+export function inspect(graph,allowed,file=':memory:',project=NO_PROJECT){
  const db=new DatabaseSync(file);
  try{
-  load(db,graph);
+  load(db,graph,project);
   const places=new Map(graph.nodes.map(node=>[node.id,node]));
   const placeOf=node=>{const {file='',line=0}=places.get(node)??{};return {file,line};};
   const covers=placesOf(graph),unclear=new Set(graph.unread.map(({node})=>node));
-  const applies=(check,node)=>allowed.find(item=>item.check===check&&!mistake(item)&&covers(node,item));
+  const wrongly=item=>mistake(item,project);
+  const applies=(check,node)=>allowed.find(item=>item.check===check&&!wrongly(item)&&covers(node,item));
   const used=new Set(),findings=[],tally=[];
-  for(const [check,{result,subjects,sql,unsure}] of Object.entries({...broken,...checks})){
-   const found=db.prepare(sql).all().map(({node,detail:said})=>{
+  const rows=(check,part,sql,columns)=>Object.hasOwn(project.checks,check)?projectRows(db,check,part,sql,columns):db.prepare(sql).all();
+  for(const [check,{result,subjects,sql,unsure}] of Object.entries({...broken,...checks,...project.checks})){
+   const found=rows(check,'sql',sql,['node','detail']).map(({node,detail:said})=>{
     const detail=unclear.has(node)?`${said}${UNREAD_NOTE}`:said;
     const reason=Object.hasOwn(broken,check)?undefined:applies(check,node);
     if(reason)used.add(reason);
     return {check,node,detail,result,status:!reason?'problem':reason.known?'known':'excluded',reason:reason?.reason??null,...placeOf(node)};
    });
    const wrong=new Set(found.map(({node})=>node));
-   for(const {node,detail} of unsure?db.prepare(unsure).all():[]){
+   for(const {node,detail} of unsure?rows(check,'unsure',unsure,['node','detail']):[]){
     if(wrong.has(node))continue;
     found.push({check,node,detail,result:'未確認',status:'unsure',reason:null,...placeOf(node)});
     // While it is unsure, the exception cannot be said to be no longer needed.
-    for(const item of allowed)if(item.check===check&&!mistake(item)&&covers(node,item))used.add(item);
+    for(const item of allowed)if(item.check===check&&!wrongly(item)&&covers(node,item))used.add(item);
    }
    appendAll(findings,found);
-   const compared=new Set(db.prepare(subjects).all().map(({id})=>id)),other=new Set(found.map(({node})=>node));
+   const compared=new Set(rows(check,'subjects',subjects,['id']).map(({id})=>id)),other=new Set(found.map(({node})=>node));
    const count=wanted=>new Set(found.filter(({status})=>status===wanted).map(({node})=>node)).size;
    tally.push({check,subjects:compared.size,matched:[...compared].filter(id=>!other.has(id)).length,problem:count('problem'),known:count('known'),excluded:count('excluded'),unsure:count('unsure')});
   }
   for(const item of allowed){
    if(used.has(item))continue;
    const {file:at,line}=item;
-   findings.push({check:'stale-allow',node:`${at}:${line}`,detail:mistake(item)??`${item.check} の指摘は、もう無い。例外を消す`,result:'矛盾',status:'problem',reason:null,file:at,line});
+   findings.push({check:'stale-allow',node:`${at}:${line}`,detail:wrongly(item)??`${item.check} の指摘は、もう無い。例外を消す`,result:'矛盾',status:'problem',reason:null,file:at,line});
   }
   const sorted=distinct(findings);
   fill(db,'findings',['check','node','detail','result','status','reason','file','line'],sorted);

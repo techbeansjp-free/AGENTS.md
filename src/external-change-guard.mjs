@@ -2982,7 +2982,13 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  // review 002 M1: where the command runs apart from whether its arguments are filled (runAt); a script path that holds a
  // string the input fills (xargs -I X bash X.sh) names a file not known
  const at='runAt' in v?v.runAt:'at' in v?v.at:dir,filledPath=p=>(v.reps??[]).some(x=>x&&p.includes(x));
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>runs.push({key:pathKey(p),kind,n,dir:d,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{}});
+ // #2609 (C): the words after a script file run by a shell or by its path, when every one is a literal (positionalArgs):
+ // "$@" in the script is those words (expandPositional)
+ // (source and . keep the caller's arguments when given none, so theirs are not the words after the file)
+ // Only for a caller that judges the commands they make (bound.expandArgs: toolDecision), and not for words that the
+ // input of xargs, find or parallel fills or adds to (they are not in the command).
+ const argsAt=(i,p)=>bound.expandArgs&&p&&lit(i,p)&&base(cw[0])!=='source'&&base(cw[0])!=='.'&&!v.xa&&!v.par&&!v.item&&!(v.reps??[]).length?positionalArgs(cw,v.tok,i+1):undefined;
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{},...args?{args}:{}});};
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
  // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
  // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
@@ -3167,7 +3173,11 @@ function writtenRuns(bound,ctx){
    // one that it may copy, move or link from another file: read as now, and its code is not read (the files named are
    // read for a sign: operandFiles)
    if(r.touched)unsure(bound,TOUCHED_COPY);
-   const t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
+   let t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
+   // #2609 (C): a wrapper whose "$@" an earlier call expanded is read again for each later call (bash w.sh a; bash w.sh
+   // b; bash w.sh "$X"): what it runs is that call's words, and a call not expanded keeps "$@" not known
+   if(t===null&&r.resolved&&bound.expandedScripts?.has(r.resolved))t=bound.rawScripts.get(r.resolved);
+   else if(typeof t==='string'&&r.resolved&&r.kind!=='interp')(bound.rawScripts??=new Map()).set(r.resolved,t);
    if(t===UNREADABLE){late??=UNREADABLE_SCRIPT;continue;}
    // #2565: a script file whose place is not known (cd "$D" && bash ok.sh) is code that is not read (unsure): refused,
    // asked where a sign is (A before B: the runs after it are still read)
@@ -3177,6 +3187,13 @@ function writtenRuns(bound,ctx){
     const run=r.kind==='exec'?shebangRun(r,t):r;
     // a shell's code is read as the Bash command is (its signs count where code in it is not read); an interpreter's
     // only for a listed operation in a literal of a call that starts a process (launchLiterals)
+    // #2609 (C): a wrapper whose "$@" is the literal words of its call is read with them in its place (expandPositional);
+    // the command they make is judged by every guard as if written directly (positional: src/edit-context.mjs)
+    // only where the place it runs is known (r.dir): elsewhere the words would be judged where it does not run (cd "$D")
+    const shown=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositional(t,r.args):null;
+    // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
+    // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
+    if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
     if(d)return d;
@@ -3184,6 +3201,76 @@ function writtenRuns(bound,ctx){
   }
  }
  return late;
+}
+// #2609 (C): the words after a script that a shell runs (bash w.sh cargo test) or that is run by its path (./w.sh cargo
+// test), when each is a literal (no variable, substitution, glob, brace or tilde): what "$@" in the script is. undefined:
+// a word is not literal, so "$@" stays a value not known (as before).
+function positionalArgs(cw,tok,from){
+ const out=[];
+ for(let i=from;i<cw.length;i++){
+  const w=cw[i];
+  const k=typeof tok==='function'?tok(i):null;
+  if(!k||k.expand||/[*?[\]{}~$`]/.test(w))return undefined;
+  out.push(w);
+ }
+ return out;
+}
+const shellWord=w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w.replaceAll("'","'\\''")}'`;
+// #2609 (C): the text of a wrapper script with each "$@" (or "${@}") that is the script's own arguments replaced by the
+// literal words of its call; null when there is none, or when the script may change or hide its arguments, so that
+// "$@" is not the words of the call where it is used (as before, it is then a value not known and asks or is refused):
+// a function (its "$@" is its own), shift and set with operands (they change them), source, ., eval and alias (code
+// not read here may change them), a here-document or a case (not followed by this reading), cd, pushd and popd (the words
+// would run elsewhere than where the guards judge them). A "$@" in single quotes, $'…', inside other double quotes or
+// joined to other text in one word is not replaced. A text whose quotes do not close is not replaced.
+const POSITIONAL_HIDES=/(?:^|[\s;&|(){}`!])(?:function|shift|source|eval|alias|cd|pushd|popd|case|\.)(?=$|[\s;&|()])|[\w.:-]\s*\(\s*\)|<<(?!<)/m;
+function setChangesArgs(t){
+ for(const m of t.matchAll(/(?:^|[\s;&|(){}`!])set(?=$|[\s;&|()])([^\n;&|)]*)/gm)){
+  const w=m[1].trim().split(/\s+/).filter(Boolean);
+  for(let i=0;i<w.length;i++){
+   if(!/^[-+][A-Za-z]+$/.test(w[i]))return true;
+   // -o and +o (also at the end of a group: -euo) take the name of an option
+   if(/o$/.test(w[i])&&i+1<w.length){if(!/^\w+$/.test(w[i+1]))return true;i++;}
+  }
+ }
+ return false;
+}
+export function expandPositional(t,args){
+ if(typeof t!=='string'||!Array.isArray(args)||POSITIONAL_HIDES.test(t)||setChangesArgs(t))return null;
+ const words=args.map(shellWord).join(' '),stack=[],L=t.length,END=/[\s;&|)`]/;
+ // the text before it (back over spaces and tabs, then the word before them; read from the end, once per "$@")
+ const commandStart=o=>{let e=o.length;while(e>0&&(o[e-1]===' '||o[e-1]==='\t'))e--;if(e===0||'\n;&|(`!{'.includes(o[e-1]))return true;
+  let b=e;while(b>0&&/[a-z]/.test(o[b-1]))b--;return ['exec','then','do','else'].includes(o.slice(b,e))&&(b===0||/[\s;&|(`!{]/.test(o[b-1]));};
+ let out='',i=0,any=false;
+ const top=()=>stack.at(-1)??'top';
+ while(i<L){
+  const c=t[i],mode=top();
+  if(mode==='sq'){out+=c;i++;if(c==="'")stack.pop();continue;}
+  if(c==='\\'){out+=t.slice(i,i+2);i+=2;continue;}
+  if(mode==='dq'){
+   if(c==='"'){stack.pop();out+=c;i++;continue;}
+   if(c==='$'&&t[i+1]==='('){stack.push('cmd');out+='$(';i+=2;continue;}
+   if(c==='`'){stack.push('bq');out+=c;i++;continue;}
+   out+=c;i++;continue;
+  }
+  // unquoted (the script's top level, a substitution, a subshell, backquotes): the same arguments
+  if(c==='"'){
+   const m=/^"\$(?:@|\{@\})"/.exec(t.slice(i));
+   // only as the command (at the start of a command, or after exec): as the words of another command (gh "$@") the
+   // guards would read the words apart from it
+   if(m&&commandStart(out)&&(i+m[0].length>=L||END.test(t[i+m[0].length]))){out+=words;i+=m[0].length;any=true;continue;}
+   stack.push('dq');out+=c;i++;continue;
+  }
+  if(c==="'"){stack.push('sq');out+=c;i++;continue;}
+  if(c==='$'&&t[i+1]==="'"){const e=t.indexOf("'",i+2);if(e<0)return null;let k=i+2;for(;k<L&&t[k]!=="'";k++)if(t[k]==='\\')k++;if(k>=L)return null;out+=t.slice(i,k+1);i=k+1;continue;}
+  if(c==='#'&&(i===0||/[\s;&|(]/.test(t[i-1]))){const e=t.indexOf('\n',i);const j=e<0?L:e;out+=t.slice(i,j);i=j;continue;}
+  if(c==='$'&&t[i+1]==='('){stack.push('cmd');out+='$(';i+=2;continue;}
+  if(c==='('){stack.push('par');out+=c;i++;continue;}
+  if(c===')'){if(mode!=='cmd'&&mode!=='par')return null;stack.pop();out+=c;i++;continue;}
+  if(c==='`'){if(mode==='bq')stack.pop();else stack.push('bq');out+=c;i++;continue;}
+  out+=c;i++;
+ }
+ return any&&!stack.length?out:null;
 }
 // The code of a script run (r) read as its program reads it: a shell's as shell code (a listed operation in it is named),
 // an interpreter's as its code (a sign of the list in it asks; code that evaluates or starts a process from a value not
@@ -3483,6 +3570,7 @@ function scriptFile(r,ctx,bound,read){
  // the files run are code: operandFiles does not read them again as data (decision 2); an interpreter's file is read
  // again as a shell's where another place gives it to a shell (review 005 M3: operandFiles, placeOf)
  if(r.kind!=='interp')(bound.scriptPaths??=new Set()).add(p);
+ r.resolved=p;
  // #2560: r.read: its text was read whole (here, or before by a run of the same kind), so code given as it is read
  const key=`${r.kind==='interp'?'i':'s'}:${p}`;
  if(/^\/(?:dev|proc)\//.test(p)||read.has(p)){if(bound.readText?.has(key))r.read=true;return null;}
@@ -4016,7 +4104,10 @@ export function externalChangeDecision(input,options={}){
  if(typeof command!=='string'||!hinted(command)&&!RUNS_CODE.test(command))return null;
  if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k))},op=checkExternal(command,{cwd},0,bound);
+ const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
+ // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
+ // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
+ if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];

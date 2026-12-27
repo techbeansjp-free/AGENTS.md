@@ -83,7 +83,10 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The Claude Code memory write guidance, src/memory-write.mjs: 376 (same reserve).
 // The ways to write what the hooks refuse or ask (src/write-guidance.mjs) and its short list read by the SessionStart
 // shell (src/write-guidance-index.txt): 378 (same reserve).
-const maxAssets=378;
+// The code graph's difference for review-run (src/code-graph-diff.mjs), the networked check of the gap Issues
+// (src/code-graph-gaps.mjs) and the clean checkout local-check and the difference share (src/clean-checkout.mjs): 379.
+// Both: 381.
+const maxAssets=381;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The

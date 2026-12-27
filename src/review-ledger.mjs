@@ -832,6 +832,11 @@ function readBranchAliases(worktree,common=commonDirOf(worktree)){
  if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
  return {groups,liveNames:new Set(live.stdout.split('\n'))};
 }
+/** #2610 (CodeRabbit on #2619): a part of a judgement read in its own captures (`own`, readForeignWorktree) shares the
+ * judgement's repository reads (branch aliases, PR branch mappings) instead of reading them again for each part. */
+export function shareJudgementReads(snapshots,own){
+ for(const cache of [branchAliasReads,mappingReads]){let reads=cache.get(snapshots);if(!reads)cache.set(snapshots,reads=new Map());cache.set(own,reads);}
+}
 /** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
  * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
 function branchAliases(worktree,snapshots,pass){

@@ -1,0 +1,487 @@
+{
+ "#": "ASC が配るコード（file-roles.json の source・entry・vendor）の層と領域と、層の間で許す依存の表。scripts/layer-check.mjs が読む。層の意味と向きの正本は docs/development.md「層と領域」で、決まりを変えるときはそちらを先に直す。glob は repo の根から書き、file の中にラベルを書かない。配布しない。",
+ "schema": "file-layers/v1",
+ "layers": {
+  "rule": {
+   "means": "規則の判定：渡された文字列や値から判定を返す。file・process・network・環境変数に触れない",
+   "files": [
+    "src/approval.mjs",
+    "src/authz-line.mjs",
+    "src/bash-writes.mjs",
+    "src/code-graph-checks.mjs",
+    "src/code-graph-ontology.mjs",
+    "src/delete-guard.mjs",
+    "src/execution-budget.mjs",
+    "src/external-change-guard.mjs",
+    "src/provider-failure.mjs",
+    "src/review-result.mjs",
+    "src/wait-loop.mjs",
+    "src/write-guidance.mjs"
+   ]
+  },
+  "vendor": {
+   "means": "外から取り込んで束ねたコード。ASC のコードを読み込まない",
+   "files": [
+    "vendor/**"
+   ]
+  },
+  "io": {
+   "means": "外部の操作：Git・gh・process・file・network・OS の事実を読み書きする部品。業務の手順を持たない",
+   "files": [
+    "src/agent-lifecycle-supervisor.mjs",
+    "src/agent-lifecycle.mjs",
+    "src/agent-network-preflight.mjs",
+    "src/codex-runtime.mjs",
+    "src/execution-host.mjs",
+    "src/github.mjs",
+    "src/hook-trace.mjs",
+    "src/host-masked-paths.mjs",
+    "src/host-process.mjs",
+    "src/host-sandbox-guidance.mjs",
+    "src/native-probe.mjs",
+    "src/notice-delivery.mjs",
+    "src/proc-stat.mjs",
+    "src/project-context.mjs",
+    "src/session-location.mjs",
+    "src/session-rpc.mjs",
+    "src/source-limits.mjs",
+    "src/test-process-group.mjs",
+    "src/unit-thread.mjs",
+    "src/verification-git.mjs",
+    "src/verification-output.mjs",
+    "src/verification-resources.mjs",
+    "src/clean-checkout.mjs"
+   ]
+  },
+  "process": {
+   "means": "業務の処理：規則と外部の操作を組み合わせ、記録・証跡・案内・実行計画を作る。hook や命令の受け口を持たない",
+   "files": [
+    "migration_inspect.mjs",
+    "src/action-rules.mjs",
+    "src/authority-command.mjs",
+    "src/authz-guidance.mjs",
+    "src/base-merge.mjs",
+    "src/candidate.mjs",
+    "src/code-graph.mjs",
+    "src/controller.mjs",
+    "src/delegation-check.mjs",
+    "src/design-warnings.mjs",
+    "src/goal-plan.mjs",
+    "src/guidance-section.mjs",
+    "src/host-execution.mjs",
+    "src/host-verification-assets.mjs",
+    "src/merge-evidence.mjs",
+    "src/merge-guard.mjs",
+    "src/method-check.mjs",
+    "src/migration.mjs",
+    "src/project-assets.mjs",
+    "src/project-location.mjs",
+    "src/question-decisions.mjs",
+    "src/restricted-agent.mjs",
+    "src/resume-context.mjs",
+    "src/review-context.mjs",
+    "src/review-evidence.mjs",
+    "src/review-ledger.mjs",
+    "src/review-record.mjs",
+    "src/rule-delivery.mjs",
+    "src/session-request.mjs",
+    "src/snapshot.mjs",
+    "src/unit-candidate.mjs",
+    "src/verification-assets.mjs",
+    "src/workflow.mjs",
+    "src/worktree-execution.mjs",
+    "src/memory-write.mjs"
+   ]
+  },
+  "hook": {
+   "means": "hook の受け口：Host や Git の hook の入力を受け、判定と案内を返す。毎回の道具の呼び出しで動くので、命令の処理を読み込まない",
+   "files": [
+    "src/codex-hook.mjs",
+    "src/delegation-stop.mjs",
+    "src/edit-context.mjs",
+    "src/git-commit-guard.mjs",
+    "src/notify.mjs",
+    "src/project-launcher.mjs",
+    "src/prompt-context.mjs",
+    "src/secret-guard.mjs"
+   ]
+  },
+  "command": {
+   "means": "命令の処理：CLI の subcommand の本体。hook と同じ案内を使うため、hook の受け口を読み込んでよい",
+   "files": [
+    "src/adaptive-run.mjs",
+    "src/code-graph-check.mjs",
+    "src/code-graph-query.mjs",
+    "src/docker-cleanup-plan.mjs",
+    "src/goal-propose.mjs",
+    "src/goal-restart.mjs",
+    "src/goal-run.mjs",
+    "src/goal-worker.mjs",
+    "src/host-session.mjs",
+    "src/issue-run.mjs",
+    "src/issue-worker.mjs",
+    "src/local-check.mjs",
+    "src/merge-check.mjs",
+    "src/post-merge-check.mjs",
+    "src/probe.mjs",
+    "src/review-run.mjs",
+    "src/risk-check.mjs",
+    "src/spec-check.mjs",
+    "src/code-graph-gaps.mjs",
+    "src/code-graph-diff.mjs"
+   ]
+  },
+  "entry": {
+   "means": "入口：利用者・hook・Host が起動する bin",
+   "files": [
+    "bin/**"
+   ]
+  }
+ },
+ "allowed": {
+  "rule": [
+   "rule",
+   "vendor"
+  ],
+  "vendor": [
+   "vendor"
+  ],
+  "io": [
+   "rule",
+   "vendor",
+   "io"
+  ],
+  "process": [
+   "rule",
+   "vendor",
+   "io",
+   "process"
+  ],
+  "hook": [
+   "rule",
+   "vendor",
+   "io",
+   "process",
+   "hook"
+  ],
+  "command": [
+   "rule",
+   "vendor",
+   "io",
+   "process",
+   "hook",
+   "command"
+  ],
+  "entry": [
+   "rule",
+   "vendor",
+   "io",
+   "process",
+   "hook",
+   "command",
+   "entry"
+  ]
+ },
+ "pure": [
+  "rule"
+ ],
+ "effects": {
+  "allowedModules": [
+   "path",
+   "url",
+   "util",
+   "crypto",
+   "perf_hooks",
+   "buffer",
+   "string_decoder"
+  ],
+  "allowedGlobals": [
+   "undefined",
+   "NaN",
+   "Infinity",
+   "arguments",
+   "Object",
+   "Array",
+   "Number",
+   "String",
+   "Boolean",
+   "Symbol",
+   "BigInt",
+   "Math",
+   "JSON",
+   "Date",
+   "RegExp",
+   "Error",
+   "TypeError",
+   "RangeError",
+   "SyntaxError",
+   "ReferenceError",
+   "EvalError",
+   "URIError",
+   "AggregateError",
+   "Map",
+   "Set",
+   "WeakMap",
+   "WeakSet",
+   "WeakRef",
+   "FinalizationRegistry",
+   "Promise",
+   "Proxy",
+   "Reflect",
+   "ArrayBuffer",
+   "SharedArrayBuffer",
+   "DataView",
+   "Atomics",
+   "Int8Array",
+   "Uint8Array",
+   "Uint8ClampedArray",
+   "Int16Array",
+   "Uint16Array",
+   "Int32Array",
+   "Uint32Array",
+   "Float32Array",
+   "Float64Array",
+   "BigInt64Array",
+   "BigUint64Array",
+   "Intl",
+   "parseInt",
+   "parseFloat",
+   "isNaN",
+   "isFinite",
+   "encodeURIComponent",
+   "decodeURIComponent",
+   "encodeURI",
+   "decodeURI",
+   "structuredClone",
+   "TextEncoder",
+   "TextDecoder",
+   "URL",
+   "URLSearchParams",
+   "atob",
+   "btoa",
+   "Buffer"
+  ],
+  "deniedNames": [
+   "process",
+   "globalThis",
+   "global",
+   "self",
+   "window",
+   "fetch",
+   "require",
+   "eval",
+   "Function"
+  ]
+ },
+ "domains": {
+  "review": {
+   "means": "独立レビューと提出前の検査・その記録",
+   "files": [
+    "src/review-*.mjs",
+    "src/design-warnings.mjs",
+    "src/local-check.mjs",
+    "src/method-check.mjs",
+    "src/probe.mjs",
+    "src/question-decisions.mjs",
+    "src/risk-check.mjs",
+    "src/session-request.mjs",
+    "src/test-process-group.mjs"
+   ]
+  },
+  "merge": {
+   "means": "merge の前後の確認と merge の証跡",
+   "files": [
+    "src/merge-*.mjs",
+    "src/base-merge.mjs",
+    "src/post-merge-check.mjs",
+    "src/git-commit-guard.mjs"
+   ]
+  },
+  "guard": {
+   "means": "道具の呼び出しの前後で止める・案内する判定と、hook の受け口",
+   "files": [
+    "src/bash-writes.mjs",
+    "src/codex-hook.mjs",
+    "src/delegation-*.mjs",
+    "src/delete-guard.mjs",
+    "src/edit-context.mjs",
+    "src/external-change-guard.mjs",
+    "src/hook-trace.mjs",
+    "src/memory-write.mjs",
+    "src/notify.mjs",
+    "src/project-launcher.mjs",
+    "src/prompt-context.mjs",
+    "src/resume-context.mjs",
+    "src/secret-guard.mjs",
+    "src/wait-loop.mjs",
+    "src/write-guidance.mjs"
+   ]
+  },
+  "guidance": {
+   "means": "規約の本文を必要な場面に届ける",
+   "files": [
+    "src/action-rules.mjs",
+    "src/authz-*.mjs",
+    "src/guidance-section.mjs",
+    "src/notice-delivery.mjs",
+    "src/rule-delivery.mjs"
+   ]
+  },
+  "host": {
+   "means": "Host（Claude Code・Codex）と subagent の起動・隔離",
+   "files": [
+    "src/host-*.mjs",
+    "src/agent-*.mjs",
+    "src/codex-runtime.mjs",
+    "src/execution-host.mjs",
+    "src/native-probe.mjs",
+    "src/provider-failure.mjs",
+    "src/restricted-agent.mjs",
+    "src/session-location.mjs",
+    "src/session-rpc.mjs"
+   ]
+  },
+  "goal": {
+   "means": "Goal・Unit の自動実行（Controller）",
+   "files": [
+    "src/goal-*.mjs",
+    "src/issue-*.mjs",
+    "src/unit-*.mjs",
+    "src/verification-*.mjs",
+    "src/adaptive-run.mjs",
+    "src/approval.mjs",
+    "src/authority-command.mjs",
+    "src/candidate.mjs",
+    "src/controller.mjs",
+    "src/execution-budget.mjs",
+    "src/snapshot.mjs",
+    "src/workflow.mjs"
+   ]
+  },
+  "graph": {
+   "means": "コードグラフ",
+   "files": [
+    "src/code-graph*.mjs"
+   ]
+  },
+  "project": {
+   "means": "利用者の project への導入・作業場所・仕様の検査",
+   "files": [
+    "src/project-assets.mjs",
+    "src/project-context.mjs",
+    "src/project-location.mjs",
+    "src/migration.mjs",
+    "migration_inspect.mjs",
+    "src/worktree-execution.mjs",
+    "src/spec-check.mjs",
+    "src/docker-cleanup-plan.mjs"
+   ]
+  },
+  "shared": {
+   "means": "複数の領域が使う Git・gh・OS の共通部品",
+   "files": [
+    "src/source-limits.mjs",
+    "src/github.mjs",
+    "src/proc-stat.mjs",
+    "src/clean-checkout.mjs"
+   ]
+  },
+  "cli": {
+   "means": "bin の入口",
+   "files": [
+    "bin/**"
+   ]
+  },
+  "vendor": {
+   "means": "外から取り込んだ parser",
+   "files": [
+    "vendor/**"
+   ]
+  }
+ },
+ "exceptions": [
+  {
+   "kind": "layer",
+   "file": "src/codex-hook.mjs",
+   "uses": "src/spec-check.mjs",
+   "count": 1,
+   "reason": "Codex の hook が spec-check の hook 用の出力（specCheckHookOutput）を使う。spec-check は命令と hook の出力を 1 file に持つ。hook の出力を業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない"
+  },
+  {
+   "kind": "layer",
+   "file": "src/delegation-stop.mjs",
+   "uses": "src/review-run.mjs",
+   "count": 1,
+   "reason": "Stop hook が、レビューが残した指摘（openChain・reviewQuestionsAtHead）と既定の base を読む。これらの読み取りを業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない"
+  },
+  {
+   "kind": "layer",
+   "file": "src/edit-context.mjs",
+   "uses": "src/risk-check.mjs",
+   "count": 1,
+   "reason": "light-path.json の読み取り（localConfig・hasTestCommand）が risk-check の中にある。この読み取りを業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない"
+  },
+  {
+   "kind": "layer",
+   "file": "src/git-commit-guard.mjs",
+   "uses": "src/post-merge-check.mjs",
+   "count": 1,
+   "reason": "git worktree list の解析（parseWorktreeList、副作用の無い関数）が post-merge-check の中にある。この解析を業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない"
+  },
+  {
+   "kind": "layer",
+   "file": "src/worktree-execution.mjs",
+   "uses": "src/risk-check.mjs",
+   "count": 1,
+   "reason": "light-path.json の読み取り（localConfig・hasTestCommand）が risk-check の中にある。この読み取りを業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない"
+  },
+  {
+   "kind": "effect",
+   "file": "src/delete-guard.mjs",
+   "uses": "node:fs",
+   "count": 1,
+   "reason": "削除の対象の実体（symlink・directory・.git）を確かめるため、判定の中で file を読む。file の事実を読む部分を外部の操作の層へ分けるまで（分ける候補）"
+  },
+  {
+   "kind": "effect",
+   "file": "src/delete-guard.mjs",
+   "uses": "node:os",
+   "count": 1,
+   "reason": "options.home・options.tempDirs が渡されないときの既定として、OS の事実（os.homedir()・os.tmpdir()）を読む。呼び出し側が必ず渡すようにするまで"
+  },
+  {
+   "kind": "effect",
+   "file": "src/delete-guard.mjs",
+   "uses": "process",
+   "count": 3,
+   "reason": "入力の cwd・options.env・options.projectDir が渡されないときの既定として、process の事実（process.cwd()）と環境変数（CLAUDE_PROJECT_DIR 等）を読む。呼び出し側が必ず渡すようにするまで"
+  },
+  {
+   "kind": "effect",
+   "file": "src/external-change-guard.mjs",
+   "uses": "node:fs",
+   "count": 1,
+   "reason": "命令の対象の実体（realpath・.git・起動する script の中身）を確かめるため、判定の中で file を読む。file の事実を読む部分を外部の操作の層へ分けるまで（大きさでも分ける候補）"
+  },
+  {
+   "kind": "effect",
+   "file": "src/external-change-guard.mjs",
+   "uses": "process",
+   "count": 4,
+   "reason": "options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。ほかに、Git の根の持ち主を確かめるため process.getuid() を読む。呼び出し側が必ず渡すようにするまで"
+  },
+  {
+   "kind": "effect",
+   "file": "src/wait-loop.mjs",
+   "uses": "process",
+   "count": 1,
+   "reason": "options.env が渡されないときの既定として、切り替え（ASC_WAIT_GUIDANCE）を読む。呼び出し側が必ず渡すようにするまで"
+  }
+ ],
+ "candidates": {
+  "fanIn": 6,
+  "fanOut": 8,
+  "lines": 750,
+  "basis": "2026-12-27 の main（source と entry のコード 96 file。vendor を除く）の分布の 90 百分位（fan-in 6・fan-out 8・行 751）を、行は 50 の倍数に丸めて使う。それぞれの基準で上位およそ 1 割になり、3 つのどれかを超える file はこの時点で 21 個（22%）。分布が大きく変わったら、docs/evidence に分布を残してから基準を直す"
+ }
+}
