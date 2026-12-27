@@ -40,7 +40,7 @@ Then(...nodeTest('#2518: every kind of printed review-run command is accepted by
  const source=fs.readFileSync(fileURLToPath(new URL('../src/review-run.mjs',__origUrl)),'utf8');
  const printed=new Set([...source.matchAll(/\bcmd\('([a-z]+)'\)|\)\('([a-z]+)'\)|\(kind\)/g)].map(m=>m[1]??m[2]).filter(Boolean));
  for(const kind of printed)assert(kinds.includes(kind),`${kind} is a kind of reviewRunCommands`);
- for(const kind of ['next','fix','dispute','retry','authorization','restart','commit','authorized','host','unbased','bare','issue','file'])assert(kinds.includes(kind),kind);
+ for(const kind of ['next','fix','dispute','retry','restart','commit','host','unbased','bare','issue','file'])assert(kinds.includes(kind),kind);
  for(const args of calls)for(const kind of kinds)accepted(reviewRunCommands({cli:CLI,worktree:WT,args})(kind),`${kind} after ${JSON.stringify(args.slice(1))}`);
 },{mayskip:false}));
 

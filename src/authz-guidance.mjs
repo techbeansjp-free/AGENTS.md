@@ -6,8 +6,8 @@
  * is over-inclusive on purpose and never decides that a change is safe. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {namesAuthorization} from './authz-line.mjs';
-import {guidanceOf,defaultPackageRoot} from './guidance-section.mjs';
+import {namesAuthorization,authorizationHits} from './authz-line.mjs';
+import {guidanceOf,defaultPackageRoot,isAuthzPath,isTestPath} from './guidance-section.mjs';
 
 export const AUTHZ_REVIEW_SECTION={heading:'認可を変える差分',file:'skills/asc/references/review.md'};
 export const AUTHZ_IMPLEMENTATION_SECTION={heading:'認可を変えるとき',file:'skills/asc/references/implementation.md'};
@@ -17,9 +17,25 @@ export const AUTHZ_IMPLEMENTATION_SECTION={heading:'認可を変えるとき',fi
  * M3 of the #2323 consultation: a review of a diff text adds the paths risk-check found from the text of the same
  * committed change (host-session records them as authorizationPaths), so the request, risk-check's note and the
  * remediation rules share one detection. */
-export const authorizationPaths=files=>files.filter(namesAuthorization).map(f=>f.path);
+export const authorizationPaths=files=>files.filter(touchesAuthorization).map(f=>f.path);
+/** #2661 (design point 6): a code file whose path names authorization (isAuthzPath: src/access.mjs, src/permissions.mjs,
+ * app/policies/) is also given the rules, though neither a changed line nor its text names it (a condition without a
+ * name changed in it). It only adds: a plain name never takes a file out. changesAuthorization and namesAuthorization
+ * (the light path's gate) do not read it. */
+export const touchesAuthorization=f=>namesAuthorization(f)||isAuthzPath(f.path);
+/** The path of an `enclosed` entry: a path, or a hit of localAuthorizationHits ({path, by, word}). */
+const enclosedPath=e=>typeof e==='string'?e:e.path;
 /** The paths of a diff text that touch authorization, with the paths found from the files' text (`enclosed`). */
-export const reviewAuthorizationPaths=(diffText,enclosed=[])=>[...new Set([...authorizationPaths(diffFiles(diffText)),...enclosed])];
+export const reviewAuthorizationPaths=(diffText,enclosed=[])=>[...new Set([...authorizationPaths(diffFiles(diffText)),...enclosed.map(enclosedPath)])];
+/** #2661: how a file that touches authorization was found, for the location in the request: by its changed lines
+ * (`by: 'line'`, the hits), by its whole text only (`'file'`, the word), or by its path's name only (`'path'`); null when
+ * it does not touch authorization. */
+export function authorizationFinding(f){
+ const h=authorizationHits(f);
+ if(h.lines.length)return {path:f.path,by:'line',word:h.lines[0].word,lines:h.lines};
+ if(h.fileWord!==null)return {path:f.path,by:'file',word:h.fileWord};
+ return isAuthzPath(f.path)?{path:f.path,by:'path'}:null;
+}
 
 // A path as git prints it in a diff header (core.quotePath): a name with a byte that needs it is in double quotes, with C
 // escapes (\" \\ \t \n ...) and every other byte (non-ASCII UTF-8 included) as a 3-digit octal escape. The escapes are
@@ -52,35 +68,79 @@ function namedPath(line){
  const p=gitUnquote(plus[1]);return p.startsWith('b/')?p.slice(2):null;
 }
 /** The files of a unified git diff text (also several diffs one after another) with their added and removed lines. */
-export function diffFiles(text){
- const files=[];let cur=null,inHunk=false;
+export const diffFiles=text=>numberedDiffFiles(text).map(({path,addedLines,removedLines})=>({path,addedLines,removedLines}));
+/** #2661: diffFiles with each changed line's number (addedAt: the new side, removedAt: the old side, from the hunk
+ * header) and change block (addedBlock, removedBlock: changed lines without a context line between them share one), so
+ * a location can be named without copying the line. A hunk header that cannot be read leaves the numbers out. */
+export function numberedDiffFiles(text){
+ const files=[];let cur=null,inHunk=false,oldAt=NaN,newAt=NaN,block=-1,inBlock=false;
+ const push=(lines,at,blocks,n,line)=>{lines.push(line);at.push(Number.isFinite(n)?n:undefined);if(!inBlock){block++;inBlock=true;}blocks.push(block);};
  for(const line of String(text).split(/\r?\n/)){
-  if(line.startsWith('diff --git ')){cur={path:gitPath(line),addedLines:[],removedLines:[]};files.push(cur);inHunk=false;continue;}
-  if(line.startsWith('@@')){inHunk=!!cur;continue;}
+  if(line.startsWith('diff --git ')){cur={path:gitPath(line),addedLines:[],removedLines:[],addedAt:[],removedAt:[],addedBlock:[],removedBlock:[]};files.push(cur);inHunk=false;block=-1;inBlock=false;continue;}
+  if(line.startsWith('@@')){inHunk=!!cur;inBlock=false;const m=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);oldAt=m?Number(m[1]):NaN;newAt=m?Number(m[2]):NaN;continue;}
   if(!inHunk){
    // The new side's name (rename, or any file not deleted) is the path the Reviewer reads.
    const named=cur&&namedPath(line);
    if(named)cur.path=named;
    continue;
   }
-  if(line.startsWith('+'))cur.addedLines.push(line.slice(1));
-  else if(line.startsWith('-'))cur.removedLines.push(line.slice(1));
+  if(line.startsWith('+')){push(cur.addedLines,cur.addedAt,cur.addedBlock,newAt,line.slice(1));newAt++;}
+  else if(line.startsWith('-')){push(cur.removedLines,cur.removedAt,cur.removedBlock,oldAt,line.slice(1));oldAt++;}
   // An empty line is a context line whose space was stripped (trimmed patch, CRLF conversion); it does not end the hunk,
   // so the changed lines after it are still read (closing here would miss authorization: fail-open).
-  else if(line!==''&&!line.startsWith(' ')&&!line.startsWith('\\'))inHunk=false;
+  else if(line===''||line.startsWith(' ')){oldAt++;newAt++;inBlock=false;}
+  else if(!line.startsWith('\\'))inHunk=false;
  }
  return files;
 }
 
 const given=(sections,packageRoot)=>sections.map(s=>guidanceOf(s,packageRoot)).filter(Boolean);
 
-/** The block appended to a review request for a diff that touches authorization, or ''. */
+/** #2661: the most locations a review request names (the paths are all named above them, whatever their number). */
+export const AUTHZ_LOCATION_MAX=20;
+const range=ns=>{const a=Math.min(...ns),b=Math.max(...ns);return a===b?String(a):`${a}–${b}`;};
+const sideRange=(f,side,block)=>{
+ const at=side==='-'?f.removedAt:f.addedAt,blocks=side==='-'?f.removedBlock:f.addedBlock;
+ const ns=(at??[]).filter((n,i)=>blocks?.[i]===block&&Number.isFinite(n));
+ return ns.length?`${side==='-'?'−':'+'}${range(ns)}`:'';
+};
+const quoted=w=>`「${w}」`;
+/** The locations of the files that touch authorization, one line each: a change block of a file found by its changed
+ * lines (`path −42 +42–44（語: owner）`, the old and the new side's lines; the lines are in the diff, not copied), a file
+ * found by its text or its path only. Files outside tests first, then tests, in the order of the diff. At most `max`
+ * lines, then the number left out. */
+export function authorizationLocations(diffText,enclosed=[],max=AUTHZ_LOCATION_MAX){
+ const files=numberedDiffFiles(diffText),byPath=new Map();
+ const given=new Map(enclosed.map(e=>[enclosedPath(e),typeof e==='string'?{path:e,by:'file'}:e]));
+ // In the diff's order; a file the diff text alone does not find (its text or its name did) takes the enclosed hit there.
+ for(const f of files){if(byPath.has(f.path))continue;const found=authorizationFinding(f);if(found)byPath.set(f.path,{found,file:f});else if(given.has(f.path))byPath.set(f.path,{found:given.get(f.path),file:null});}
+ for(const [p,found] of given)if(!byPath.has(p))byPath.set(p,{found,file:null});
+ const order=[...byPath.values()].sort((a,b)=>Number(isTestPath(a.found.path))-Number(isTestPath(b.found.path)));
+ const out=[];
+ for(const {found,file} of order){
+  if(found.by==='line'&&file){
+   const blocks=new Map();
+   for(const h of found.lines){const k=h.block??`${h.side}${h.at}`;if(!blocks.has(k))blocks.set(k,{block:h.block,words:new Set(),hits:[]});blocks.get(k).words.add(h.word);blocks.get(k).hits.push(h);}
+   for(const b of blocks.values()){
+    const where=b.block===undefined?b.hits.map(h=>Number.isFinite(h.at)?`${h.side==='-'?'−':'+'}${h.at}`:'').filter(Boolean).join(' '):[sideRange(file,'-',b.block),sideRange(file,'+',b.block)].filter(Boolean).join(' ');
+    out.push(`- ${found.path}${where?` ${where}`:''}（語: ${[...b.words].slice(0,3).join('、')}）`);
+   }
+  }else if(found.by==='line')out.push(`- ${found.path}: 変えた行が${quoted(found.word)}を含む（行の位置は差分から読めない）`);
+  else if(found.by==='file')out.push(`- ${found.path}: 変えた行には無く、fileの文字が${found.word?quoted(found.word):'認可の語'}を含む`);
+  else out.push(`- ${found.path}: 変えた行・fileの文字には無く、pathの名前が認可を表す`);
+ }
+ return out.length>max?[...out.slice(0,max),`- ほか${out.length-max}か所を省いた（pathは上の一覧にすべてある）`]:out;
+}
+
+/** The block appended to a review request for a diff that touches authorization, or ''. #2661: with the locations
+ * (authorizationLocations) between the paths and the rules. */
 export function reviewAuthorizationSection(diffText,packageRoot=defaultPackageRoot(),enclosed=[]){
  const paths=reviewAuthorizationPaths(diffText,enclosed);
  if(!paths.length)return '';
  const g=given([AUTHZ_REVIEW_SECTION],packageRoot);
  if(!g.length)return '';
- return `\n\n## ASC authorization review\nThe diff changes lines that name authorization, or files whose text names it, in ${JSON.stringify(paths)}. Apply these rules (${g[0].source}) to every authorization function the diff changes, and report each path that returns allow with its verdict.\n\n${g[0].text}\n`;
+ const where=authorizationLocations(diffText,enclosed);
+ return `\n\n## ASC authorization review\nThe diff changes lines that name authorization, or files whose text names it, in ${JSON.stringify(paths)}. Apply these rules (${g[0].source}) to every authorization function the diff changes, and report each path that returns allow with its verdict.\n\n該当した場所（−は変更前、+は変更後の行。行そのものは下の差分にある）:\n${where.join('\n')}\n\n${g[0].text}\n`;
 }
 
 /** risk-check's authorization field for files that touch authorization, or undefined. */

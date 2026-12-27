@@ -26,8 +26,8 @@ Feature: test_review_run_02_recheck
   Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-008 #2340 H12: a clean same-HEAD result cannot replay with a reverse Git review scope
     Then #2340 H12: a clean same-HEAD result cannot replay with a reverse Git review scope
 
-  Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-009 M1: --authorization-read counts only after this command showed the rules for this worktree, and a failed launch does not hand it on
-    Then M1: --authorization-read counts only after this command showed the rules for this worktree, and a failed launch does not hand it on
+  Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-009 M1 (#2661): --authorization-read does nothing, and a chain the former flag marked re-checks with the rules in one line
+    Then M1 (#2661): --authorization-read does nothing, and a chain the former flag marked re-checks with the rules in one line
 
   Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-010 M2: a declaration the fix removed from HEAD still runs from the base; a light re-check runs the test once
     Then M2: a declaration the fix removed from HEAD still runs from the base; a light re-check runs the test once

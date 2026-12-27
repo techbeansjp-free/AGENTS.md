@@ -71,15 +71,11 @@ Then(...nodeTest('a re-check cut at the limit goes on by the way it names: the d
  f.review(RESOLVED_ALL);
  const before=f.testRuns();
  // Where the declaration's paths name a word of authorization (the Node path under /Users on macOS, not on the Linux
- // runner), the same command first shows those rules and names --authorization-read; nothing is run or launched before.
+ // runner), the same command shows those rules and goes on in the same call (#2661: no stop).
  const authz=changesAuthorization({path:'.agent-skill-chain/light-path.json',addedLines:[declaration]});
- if(authz){
-  const asked=await runReviewRun([f.repo,'--base','main'],{...f.deps,...cut});
-  assert.equal(asked.exitCode,2,asked.stdout);assert.match(asked.stdout,/This change touches authorization/,asked.stdout);
-  assert.match(asked.stdout,/--authorization-read/,asked.stdout);assert.equal(f.launches().length,1);
- }
- const next=await runReviewRun([f.repo,'--base','main',...(authz?['--authorization-read']:[])],{...f.deps,...cut});
+ const next=await runReviewRun([f.repo,'--base','main'],{...f.deps,...cut});
  assert.equal(next.exitCode,0,next.stdout);assert.equal(f.launches().length,2,'the re-check is launched');
+ if(authz)assert.match(next.stdout,/認可の規則/,next.stdout);
  assert.equal(seen.length,2,'the recorded command is not run again');assert.ok(f.testRuns()>before,'the declared test ran');
 },{mayskip:false}));
 

@@ -1,0 +1,36 @@
+# Steps: test/steps/integration/test_review_run_2661.steps.mjs
+@integration
+Feature: test_review_run_2661
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-001 #2661: the #2116 shape (src/access.mjs, the owner comparison made "always allow") is reviewed in one call; the request has the rules and the location, not the line
+    Then #2661: the #2116 shape (src/access.mjs, the owner comparison made "always allow") is reviewed in one call; the request has the rules and the location, not the line
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-002 #2661: the same change in src/doc.mjs (a name that says nothing) gives the same result
+    Then #2661: the same change in src/doc.mjs (a name that says nothing) gives the same result
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-003 #2661: a canEdit condition, a role table and a condition removed to a bare return true each reach the Reviewer with their location
+    Then #2661: a canEdit condition, a role table and a condition removed to a bare return true each reach the Reviewer with their location
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-004 #2661: return false made return true inside an unchanged canEdit reaches the Reviewer by the file's text
+    Then #2661: return false made return true inside an unchanged canEdit reaches the Reviewer by the file's text
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-005 #2661: the shapes that hit without touching authorization do not stop; the request keeps the rules section (decided: not narrowed)
+    Then #2661: the shapes that hit without touching authorization do not stop; the request keeps the rules section (decided: not narrowed)
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-006 #2661: a code path whose name says authorization adds a hit when neither its lines nor its text name it; the light path's gate does not read it
+    Then #2661: a code path whose name says authorization adds a hit when neither its lines nor its text name it; the light path's gate does not read it
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-007 #2661: the rules are printed through deps.emit before the launch, not held to the end, and not twice
+    Then #2661: the rules are printed through deps.emit before the launch, not held to the end, and not twice
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-008 #2661: the re-check of an authorization fix carries the rules and the location of the fix; the implementer gets one line
+    Then #2661: the re-check of an authorization fix carries the rules and the location of the fix; the implementer gets one line
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-009 #2661: a split review gives the section to the part with the authorization file only, with its location
+    Then #2661: a split review gives the section to the part with the authorization file only, with its location
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-010 #2661: the locations are capped, the rest counted; every path is still named; tests come after the code
+    Then #2661: the locations are capped, the rest counted; every path is still named; tests come after the code
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-011 #2661: the hits are the detection: changesAuthorization and namesAuthorization are read from authorizationHits; diff lines are numbered by the hunk header
+    Then #2661: the hits are the detection: changesAuthorization and namesAuthorization are read from authorizationHits; diff lines are numbered by the hunk header
