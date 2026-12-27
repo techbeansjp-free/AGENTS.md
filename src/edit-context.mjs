@@ -834,18 +834,30 @@ function malformedInput(input){
  if(tool==='Agent'||tool==='Task')return !plainObject(t)||!optional(t.prompt,'string')||!optional(t.subagent_type,'string')||!optional(t.run_in_background,'boolean');
  return false;
 }
+// #2609 (C): how deep the commands that wrappers' "$@" run (bash w.sh bash w.sh …) are judged; deeper ones are refused.
+const POSITIONAL_DEPTH=4;
 export function toolDecision(input,options={}){
  // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused or asked here, whatever a decision says:
  // a wrong stop there leaves the user unable to implement at all.
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{if(malformedInput(input))return FAILED_CHECK;}catch{return FAILED_CHECK;}
- const asks=[];
+ const asks=[],positional=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
  for(const decide of DECISIONS){
   try{
-   const d=decide(input,options);
+   // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
+   const d=decide(input,decide===externalChangeDecision?{...options,positional}:options);
    if(d?.decision==='deny')return d;
    if(d)asks.push(d);
   }catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);}
+ }
+ // #2609 (C): each command a wrapper's "$@" runs is judged by every guard as if written directly where the wrapper runs
+ // (bash w.sh gh pr merge 1 as gh pr merge 1), so reading the wrapper's "$@" does not let a merge or deletion through
+ for(const x of positional){
+  const at=`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
+  if(depth+1>=POSITIONAL_DEPTH)return {decision:'deny',reason:`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。wrapperを重ねず、実行する命令を直接書く。`};
+  const d=toolDecision({...input,...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,positionalDepth:depth+1});
+  if(d?.decision==='deny')return {...d,reason:`${at}：${d.reason}`};
+  if(d)asks.push({...d,reason:`${at}：${d.reason}`});
  }
  return asks.length<2?asks[0]??null:{decision:'ask',reason:asks.map(d=>d.reason).join('\n')};
 }

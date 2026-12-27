@@ -37,7 +37,7 @@ const CUT_LOG=['✔ fast a (1.3ms)','','Interrupted while running:','','⚠ test
 const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?[command,...args]:command);fs.writeSync(options.stdio[1],CUT_LOG);return {error:Object.assign(Error('spawnSync ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
 const NARROW=/--test-commandで対象を絞って/;
 const REPLACE=/同じtestを含む速い命令を--test-commandに渡して同じ命令を実行する。この鎖の初回の検証には件数の行が無かったので、再確認は--test-commandの命令に差し替えて検証する/;
-const UNCHANGED=/--test-commandを付けても変わらない/;
+const UNCHANGED=/--test-commandの命令はそれに加えて実行するだけで、記録した命令を置き換えない/;
 
 Then(...nodeTest('a re-check cut at the limit on a chain that takes a replacement names replacing the command by --test-command, not that it changes nothing',undefined,async t=>{
  // --pre-commit: a chain whose first verification showed no count line takes a replacement; one that has passed with a

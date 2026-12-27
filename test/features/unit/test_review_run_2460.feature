@@ -5,8 +5,8 @@ Feature: test_review_run_2460
   Scenario: SCN-UNIT-REVIEW-RUN-2460-001 #2460: unusedTestCommand names the command that runs instead and why, and nothing when the given one runs
     Then #2460: unusedTestCommand names the command that runs instead and why, and nothing when the given one runs
 
-  Scenario: SCN-UNIT-REVIEW-RUN-2460-002 #2460: a re-check given another --test-command runs the recorded one and says so; the same command given again says nothing
-    Then #2460: a re-check given another --test-command runs the recorded one and says so; the same command given again says nothing
+  Scenario: SCN-UNIT-REVIEW-RUN-2460-002 #2460, #2622: a re-check given another --test-command runs the recorded one and the given one after it, and says so; the same command given again says nothing
+    Then #2460, #2622: a re-check given another --test-command runs the recorded one and the given one after it, and says so; the same command given again says nothing
 
   Scenario: SCN-UNIT-REVIEW-RUN-2460-003 #2460: the notice is in --pre-commit's output and in the review-run after the commit, and in a failure's output too
     Then #2460: the notice is in --pre-commit's output and in the review-run after the commit, and in a failure's output too

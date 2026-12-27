@@ -10,8 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {REVIEW_RUN_NAME,STATE_DIR,MAX_RECHECKS,SPLIT_INDEX_FILE,entryProblem,identifiedQuestions,linkedReviewGroup,loadReviewStatus,mergeRetainedSnapshots,parseVerdict,previousReviewChainFiles,questionCountProblem,questionEvidenceProblem,readReviewSplitSnapshot,readSplitPlan,retainReviewInventory,retryOnConcurrentChange,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,transitionOf,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
-import {DETACHED_LEDGER,currentBranch,detachedReviewRelevant,reviewWorktreeLocations,ledgerResolved,legacyResolved,legacyReviewClaim,prepareDetachedReviewQuestionClaim,prepareLegacyReviewClaim,publishDetachedReviewQuestionClaim,publishLegacyReviewClaim,readDetachedLedger,readLedger,relatedReviewBranches,reviewRetirementChain,validDetachedBranches} from './review-ledger.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,MAX_RECHECKS,SPLIT_INDEX_FILE,entryProblem,identifiedQuestions,linkedReviewGroup,loadReviewStatus,mergeRetainedSnapshots,parseVerdict,previousReviewChainFiles,questionCountProblem,questionEvidenceProblem,readReviewSplitSnapshot,readSplitPlan,noteConcurrentChange,retainReviewInventory,retryOnConcurrentChange,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,transitionOf,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
+import {DETACHED_LEDGER,currentBranch,detachedReviewRelevant,reviewWorktreeLocations,ledgerResolved,legacyResolved,legacyReviewClaim,prepareDetachedReviewQuestionClaim,prepareLegacyReviewClaim,publishDetachedReviewQuestionClaim,publishLegacyReviewClaim,readDetachedLedger,readLedger,relatedReviewBranches,reviewRetirementChain,shareJudgementReads,validDetachedBranches} from './review-ledger.mjs';
 import {gitPathOutput,readGitOnce,validBranchName} from './source-limits.mjs';
 import {git as sessionGit,sessionLocation} from './session-location.mjs';
 
@@ -446,9 +446,16 @@ function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=fals
     };
     try{otherState=locate();if(otherState){retainReviewInventory(snapshots,`removed worktree administration:${other}`,locate,otherState,{deferred:true});reader=worktree;}}catch{/* an unverified administration path must not stand in for review evidence */}
    }
-   if(!otherState)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${other} cannot be found`);
+   // #2610: a worktree of another branch removed meanwhile (`git worktree remove` of another session) is absent, not a
+   // stop; one still being removed or moved is a change read again (bounded). A detached one, or one of this chain's branches, stops.
+   const foreign=foreignBranchWorktree(record,selected)&&path.resolve(other)!==path.resolve(worktree);
+   if(!otherState){
+    if(foreign&&vanishedWorktree(worktree,other,record)==='gone')continue;
+    throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${other} cannot be found`);
+   }
    if(otherState===stateDir)continue;
-   const legacy=openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots});
+   const legacy=foreign?readForeignWorktree(worktree,other,record,snapshots,own=>openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots:own}))
+    :openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots});
    if(legacy)ledger.push(...legacy.entries);
   }
   ledger.push(...readDetachedLedger(worktree,head,base,selected,snapshots),...readLedger(worktree,selected,{snapshots}));
@@ -456,6 +463,47 @@ function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=fals
  const result=joinOpen([...local,...ledger]);
  // deferBoundary: the caller (merge-check) compares the deferred Git inventories at its own final boundary, after this read.
  try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!legacyOnly&&!deferBoundary});}catch(error){throw chainStop('ASC_CHAIN_UNREADABLE',error.message);}
+ return result;
+}
+/** #2610: whether a `git worktree list --porcelain -z` record is a worktree of a named branch none of `branches` (another
+ * chain's); a detached worktree's owner cannot be told. */
+export function foreignBranchWorktree(record,branches){
+ const branch=record.split('\0').find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
+ return Array.isArray(branches)&&validBranchName(branch)&&!branches.includes(branch);
+}
+/** #2610: why a worktree listed before (`listed`: its `git worktree list --porcelain -z` record) cannot be read now, read
+ * afresh (no shared Git read): 'gone' when Git lists neither its path nor its branch any more (removed meanwhile);
+ * 'moved' when its branch is listed under another path (`git worktree move` meanwhile) and 'removing' when its path is
+ * listed but its .git entry is gone (a removal in progress): both noted as a change, so a bounded caller reads the whole
+ * judgement again; else null. */
+export function vanishedWorktree(worktree,other,listed){
+ const list=spawnSync('git',['-C',worktree,'worktree','list','--porcelain','-z'],{encoding:'utf8',timeout:30000,env:gitEnv()});
+ if(list.error||list.status!==0)return null;
+ const fields=String(listed).split('\0'),entry=fields[0],branch=fields.find(value=>value.startsWith('branch refs/heads/'));
+ const records=list.stdout.split('\0\0').map(record=>record.split('\0'));
+ if(!records.some(record=>record[0]===entry)){
+  if(branch&&records.some(record=>record.includes(branch))){noteConcurrentChange();return 'moved';}
+  return 'gone';
+ }
+ try{fs.lstatSync(path.join(other,'.git'));return null;}
+ catch(error){if(error.code!=='ENOENT')return null;noteConcurrentChange();return 'removing';}
+}
+/** #2610: `read(own)` of the worktree `other` of another branch (`listed`: its `git worktree list` record), in its own captures
+ * `own`, joined to `snapshots` after. Removed meanwhile (Git no longer lists it), it is absent (null) instead of a stop;
+ * removed after it was read and before the outer boundary reads its captures again, that is a change (the whole
+ * judgement is read again, bounded, and then finds it absent). Anything else stops as before. */
+export function readForeignWorktree(worktree,other,listed,snapshots,read){
+ const own=new Map();shareJudgementReads(snapshots,own);let result;
+ try{result=read(own);}
+ catch(error){if(vanishedWorktree(worktree,other,listed)==='gone')return null;throw error;}
+ for(const snapshot of own.values())if('readInventory' in snapshot){
+  const again=snapshot.readInventory;
+  snapshot.readInventory=pass=>{
+   try{return again(pass);}
+   catch(error){if(vanishedWorktree(worktree,other,listed)!=='gone')throw error;noteConcurrentChange();throw Error(`${other} was removed during the judgement`,{cause:error});}
+  };
+ }
+ mergeRetainedSnapshots(snapshots,own);
  return result;
 }
 /** #2324: aggregate each open review once, preserving its evidence identity and scope. */

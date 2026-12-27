@@ -2567,6 +2567,31 @@ test('CLI: a deleted branch\'s findings in the merge target tip do not stop an u
  }
 });
 
+// #2610: merge-check without --review-status reads the record of every worktree (checkOpenWithoutReview). A worktree of
+// another branch that another session removes meanwhile (`git worktree remove` after its merge) is absent, not a stop.
+test('CLI: a worktree of another branch removed while openFindings reads the worktrees does not stop the check',{skip:process.platform==='win32'},t=>{
+ const {root,w,result,head,baseSha}=localFixture(t);
+ const outside=tempDir('asc-foreign-worktrees-');t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));
+ const git=(...args)=>{const r=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ const states=[];
+ for(const name of ['a','b']){
+  const dir=path.join(outside,name);git('worktree','add','-q','-b',name,dir,baseSha);
+  const state=path.join(git('rev-parse','--path-format=absolute','--git-common-dir'),'worktrees',name,'asc-review');fs.mkdirSync(state,{recursive:true});
+  states.push([state,dir]);
+ }
+ // On the first read of either worktree's record, the other one is removed (the one not read yet).
+ const racing=path.join(outside,'racing.cjs');
+ fs.writeFileSync(racing,`const fs=require('node:fs'),{execFileSync}=require('node:child_process'),list=fs.readdirSync,states=new Map(${JSON.stringify(states.map(([state],i)=>[state,states[1-i][1]]))});let done=false;fs.readdirSync=(dir,...rest)=>{const other=states.get(String(dir));if(other&&!done){done=true;execFileSync('git',['-C',${JSON.stringify(root)},'worktree','remove','--force',other]);fs.writeFileSync(${JSON.stringify(path.join(outside,'removed'))},other);}return list(dir,...rest);};`);
+ fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}
+ const REPO='o/r',MB='${MB}',HEAD='${head}';
+ const r=(${runner.toString()})(${JSON.stringify({...w,pr:{...w.pr,baseRefOid:baseSha},branch:{...w.branch,commit:{sha:baseSha}}})})(process.argv.slice(2));
+ process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
+ const run=spawnSync(process.execPath,['--require',racing,cli,'merge-check',REPO,'7','--head',head,'--base','main','--light','--local-check',result.evidence],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
+ const checked=JSON.parse(run.stdout);
+ assert(fs.existsSync(path.join(outside,'removed')),'a worktree was removed during the check');
+ assert.equal(status(checked,'openFindings'),'pass',detail(checked,'openFindings'));
+});
+
 // #2398 review M1: the --review-status path (openRecordContext) and the settlement after a pass read the same tip.
 test('CLI --review-status: a deleted branch\'s findings in the merge target tip neither stop the PR nor its settlement',{skip:process.platform==='win32'},t=>{
  const root=tempDir('asc-cli-merged-branch-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
