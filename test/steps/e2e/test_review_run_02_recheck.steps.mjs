@@ -59,28 +59,27 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
  // test of test/steps/integration/test_review_run_2489.steps.mjs checks it).
  // #2609: one more next, the stop of a re-check whose recorded command the guard stops, which names the --test-command the
  // re-check takes in its place (test_review_run_2609.mjs runs it as printed, the placeholder filled in).
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,31,'the cmd(kind) sites');
+ // #2661: two fewer, the stop for authorization rules is gone (authorization, and the chain with --authorization-read:
+ // authorized). The rules are printed and the call goes on.
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,29,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
  // question retry tests and the failed-launch rows below each execute their printed command.
  // M11: the retry snapshot's HEAD/branch race is covered by the restarted invalid-review test above.
  assert.equal([...source.matchAll(/\bretryLine\(cmd\)/g)].length,7,'the retryLine sites');
- const SITES=['next','dispute','authorization','uncommitted','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','pointedFile','issueOther','noRequest','headMoved','dirtyAtLaunch'];
+ const SITES=['next','dispute','uncommitted','noVerdict','stopped','beforeLaunch','afterStart','failed','issueUnreadFile','issueUnreadAlone','pointedFile','issueOther','noRequest','headMoved','dirtyAtLaunch'];
  const GH={ghIssue:(cwd,n)=>({title:`Issue ${n}`,url:'u',body:'Issueの本文'})},FILE="'<原文の絶対path>'";
  const POINTED={session:()=>({sessionId:'s',entries:[{text:'#42を実装して',at:2000,uuid:'u1'}]}),origin:()=>({schema:'asc-review-origin/v1',sessionId:'s',createdAt:2500,base:'main',issue:42})};
  const RESOLVED='## ASC findings\n- M1 add ignores strings: resolved\n- L1 naming: resolved\nASC-REVIEW high=0 medium=0 low=0\n',NO_VERDICT='Checked the change. The verdict line is missing.\n';
  const lineWith=(out,re)=>{const l=out.split('\n').filter(x=>re.test(x)).at(-1);assert(l,`${re} in\n${out}`);return l;};
  const printed=/: node \S+ review-run /;
- const authz={file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'};
  const rows=[
   // #2179 (x2179i): fix, dispute, commit and authorized are chains: the edit stays uncommitted and the chain commits it.
   {kind:'fix',site:'next',route:'a first review with a Medium open (the last line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
   {kind:'dispute',site:'dispute',route:'a first review with a Medium open (the dispute line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);fs.mkdirSync(path.join(f.repo,'test'),{recursive:true});fs.writeFileSync(path.join(f.repo,'test/calc.test.mjs'),'// basis\n');f.review(RESOLVED);return lineWith(r.stdout,/成立しない/);}},
   {kind:'commit',site:'uncommitted',route:'uncommitted changes (the chain of this call)',launch:'initial',async make(f){f.review(INITIAL);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);const l=lineWith(r.stdout,/uncommitted changes/);assert.equal(f.launches().length,0);return l.slice(0,l.indexOf('。',l.indexOf(': node ')));}},
   {kind:'fix',site:'next',route:'the same HEAD again (the last result once more)',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);const r=await f.run([]);assert.match(r.stdout,/前回レビュー済み/);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
-  {kind:'authorized',site:'authorization',route:'a diff that changes authorization lines, fixed after the rules (the chain with --authorization-read)',fixture:authz,launch:'initial',async make(f){f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2);fs.writeFileSync(path.join(f.repo,'lib/edit.mjs'),'export const canEdit=(user,doc)=>Boolean(user)&&doc.ownerId===user.id;\n');const l=r.stdout.split('\n').at(-1);return l.slice(0,l.indexOf('）: node '));}},
-  {kind:'authorization',site:'authorization',route:'a diff that changes authorization lines',fixture:authz,launch:'initial',async make(f){f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2);return r.stdout.split('\n').at(-1);}},
   {kind:'retry',site:'noVerdict',route:'a first review without a verdict line',launch:'initial',async make(f){f.review(NO_VERDICT);const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);f.review(INITIAL);return lineWith(r.stdout,printed);}},
   {kind:'retry',site:'noVerdict',route:'a re-check without a verdict line, with the parent\'s notes',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(NO_VERDICT);const r=await f.run(['--uncertain','M1: 成立しない。根拠: test']);assert.equal(r.exitCode,2,r.stdout);f.review(RESOLVED);return lineWith(r.stdout,printed);}},
   {kind:'retry',site:'failed',route:'a launch that fails',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'no-such-claude')})});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
@@ -106,7 +105,7 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
   {kind:'retry',site:'headMoved',route:'a HEAD that moved after the verification, before the launch',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runVerification:args=>{const v=runVerification(args);f.commit('lib/late.mjs','export const late=1;\n','late');return v;}});assert.equal(r.exitCode,2,r.stdout);assert.equal(f.launches().length,0);return lineWith(r.stdout,printed);}},
   {kind:'retry',site:'afterStart',route:'host-session stops after status.json was started',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Object.assign(Error('disk full (test)'),{hostSessionOutputDir:path.join(f.root,'started')});}});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
  ];
- const CHAINS=new Set(['fix','dispute','commit','authorized']);
+ const CHAINS=new Set(['fix','dispute','commit']);
  for(const row of rows){
   const f=setup(t,row.fixture);fs.writeFileSync(f.requestFile,'原文');
   const line=await row.make(f),before=f.launches().length,head=git(f.repo,'rev-parse','HEAD');
@@ -278,28 +277,31 @@ Then(...nodeTest('#2340 H12: a clean same-HEAD result cannot replay with a rever
  fs.writeFileSync(file,original);assert.equal((await f.run([])).exitCode,0,'restoring actual ancestor scope permits replay');
 },{mayskip:false}));
 
-Then(...nodeTest('M1: --authorization-read counts only after this command showed the rules for this worktree, and a failed launch does not hand it on',undefined,async t=>{
- const f=setup(t,{file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'});
- fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));
- // The flag on the very first call: the rules were never shown, so they are shown now and nothing is launched.
- const early=await f.run(['--request-file',f.requestFile,'--authorization-read']);
- assert.equal(early.exitCode,2,early.stdout);assert.equal(f.launches().length,0);
- assert.match(early.stdout,/This change touches authorization/);assert.match(early.stdout,/--authorization-readは、この命令が規則を示した後の呼出しでだけ数える。今示した/);
- // Shown for this HEAD: the flag counts. A fix commit keeps it (the rules were shown for an ancestor).
- f.commit('lib/edit.mjs','export const canEdit=(user,doc)=>Boolean(user?.id)&&doc?.ownerId===user.id;\n','fix');
- const launched=await f.run(['--request-file',f.requestFile,'--authorization-read']);
- assert.equal(launched.exitCode,0,launched.stdout);assert.equal(f.launches().length,1);
- // The mark of a run that did not complete is not taken for the chain.
- const g=setup(t,{file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'});
- fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
- assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,2);
- assert.equal((await g.run(['--request-file',g.requestFile,'--authorization-read'])).exitCode,0);
- const state=reviewStateDir(g.repo);fs.rmSync(path.join(state,'authorization-shown'));
- const status=path.join(state,'001','review','status.json'),s=JSON.parse(fs.readFileSync(status,'utf8'));
+Then(...nodeTest('M1 (#2661): --authorization-read does nothing, and a chain the former flag marked re-checks with the rules in one line',undefined,async t=>{
+ const fixture={file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'};
+ // The flag on the first call: the same as without it (launched at once, the rules in full, the same request).
+ const runs=[];
+ for(const extra of [[],['--authorization-read']]){
+  const f=setup(t,fixture);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));
+  const r=await f.run(['--request-file',f.requestFile,...extra]);
+  assert.equal(r.exitCode,0,r.stdout);assert.equal(f.launches().length,1);assert.match(r.stdout,/This change touches authorization/);
+  const section=/## ASC authorization review[\s\S]*?\n## /.exec(f.launches()[0].input)?.[0];assert(section,'the request has the section');
+  runs.push({lines:r.stdout.split('\n').filter(l=>/authorization|認可/.test(l)&&!l.includes(f.root)).join('\n'),section});
+ }
+ assert.equal(runs[1].lines,runs[0].lines,'the rules printed are the same with the flag');
+ assert.equal(runs[1].section,runs[0].section,'the authorization section of the request is the same with the flag');
+ // A chain whose first run has the former mark (authorization-read, written by the released version) and not the new
+ // one: its re-check goes on and prints the rules in one line (the chain was shown them).
+ const g=setup(t,fixture);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));
+ assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);
+ const first=path.join(reviewStateDir(g.repo),'001');
+ fs.renameSync(path.join(first,'authorization-shown'),path.join(first,'authorization-read'));
  g.commit('lib/edit.mjs','export const canEdit=(user,doc)=>Boolean(user?.id)&&doc?.ownerId===user.id;\n','fix');
- fs.writeFileSync(status,JSON.stringify({...s,status:'failed'}));
- const fresh=await g.run(['--request-file',g.requestFile]);
- assert.equal(fresh.exitCode,2,fresh.stdout);assert.match(fresh.stdout,/This change touches authorization/,'a failed run\'s mark does not count: the rules come again');
+ g.review(RESOLVED_ALL);
+ const recheck=await g.run(['--authorization-read']);
+ assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(g.launches().length,2,'the re-check is launched');
+ assert.doesNotMatch(recheck.stdout,/This change touches authorization/);assert.match(recheck.stdout,/このレビューの鎖の前の呼出しでReviewerへの依頼に入れ、全文も示した/);
+ assert.match(g.launches()[1].input,/## ASC authorization review/,'the re-check request still carries the rules');
 },{mayskip:false}));
 
 Then(...nodeTest('M2: a declaration the fix removed from HEAD still runs from the base; a light re-check runs the test once',undefined,async t=>{
@@ -790,12 +792,13 @@ Then(...nodeTest('C-H3: a start that only points at an Issue gets the Issue\'s b
  assert.equal(full.exitCode,0,full.stdout);assert(!/Issue #42/.test(full.stdout.replace(/作業開始の発話「[^」]*」/,'')),full.stdout);
 },{mayskip:false}));
 
-Then(...nodeTest('A-M7: a flag the call already has is printed once in the command to run next',undefined,async t=>{
- const f=setup(t,{file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'});fs.writeFileSync(f.requestFile,'原文');
- const shown=await f.run(['--request-file',f.requestFile,'--authorization-read']);
- assert.equal(shown.exitCode,2,shown.stdout);
- const printed=/同じ命令に--authorization-readを足して実行する.*: node \S+ review-run (.*)$/m.exec(shown.stdout);assert(printed,shown.stdout);
- const words=printed[1].split(' ');assert.equal(words.filter(w=>w==='--authorization-read').length,1,printed[1]);
+Then(...nodeTest('A-M7: a flag the call already has is printed once in the command to run next',undefined,async()=>{
+ // #2661: the stop that added --authorization-read is gone; the same helper adds --host claude and --restart.
+ const {reviewRunCommands}=await import('../../../src/review-run.mjs');
+ for(const [flag,kind,extra] of [['--host','host',['claude']],['--restart','restart',[]]]){
+  const printed=reviewRunCommands({cli:'/pkg/bin/asc-v05.mjs',worktree:'/w',args:['/w','--base','main',flag,...extra]})(kind);
+  assert.equal(printed.split(' ').filter(w=>w===flag).length,1,printed);
+ }
 },{mayskip:false}));
 
 // ---- #2179 (CodeRabbit on PR #2313, 16956f325): each test is the counterexample of one finding on src/review-run.mjs ----

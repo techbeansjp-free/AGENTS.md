@@ -853,6 +853,8 @@ test('claude-subagent: an authorization diff carries the authorization review ru
  const at=request.indexOf('## ASC authorization review');
  assert(at>0&&at<request.indexOf('## ASC review diff'),'The rules come before the diff');
  assert(request.includes('["src/access.mjs"]')&&request.includes('Medium以上・blocking'));
+ // #2661: a direct host-session review names where too (the path, the new line, the word), not the line.
+ assert(request.includes('\n- src/access.mjs +1（語: canEdit）\n'),request.slice(at,at+600));
 });
 // #2179 (M3 of the #2323 consultation): a change whose lines name no authorization, in a file whose text names it (T4:
 // return true in canDelete), gets the same detection as risk-check: the rules in the request, the paths in status.json,
@@ -871,6 +873,8 @@ test('claude-subagent: a change in a file whose text names authorization carries
  const at=open.request.indexOf('## ASC authorization review');
  assert(at>0&&at<open.request.indexOf('## ASC review diff')&&open.request.includes('["src/documents.mjs"]'),'The rules come before the diff');
  assert.deepEqual(open.state.authorizationPaths,['src/documents.mjs']);
+ // #2661: found by the file's text, which the location says (the changed line names nothing).
+ assert.match(open.request,/\n- src\/documents\.mjs: 変えた行には無く、fileの文字が「[^」]+」を含む\n/);
  const {reviewChangesAuthorization,authorizationRemediation,authorizationRemediationText}=await import('../src/authz-guidance.mjs');
  assert.equal(reviewChangesAuthorization(open.state),true,'The remediation rules use the same detection');
  assert.equal(reviewChangesAuthorization(plain.state),false);
@@ -2989,6 +2993,8 @@ test('#2306: an authorization line that only the base-side diff shows still brin
  assert(!diffText.includes('doc.owner'),'The diff from the reviewed HEAD does not show the dropped line');
  assert(check.sent.includes('-  if(!doc.owner)return false;')||check.sent.includes('- if(!doc.owner)return false;'),'The base-side diff shows it');
  assert(check.sent.includes('## ASC authorization review')&&check.sent.includes('guard.mjs'),'The authorization rules come with the check');
+ // #2661: the location of the line only the base side removed is named too.
+ assert.match(check.sent,/\n- guard\.mjs −\d+[^\n]*（語: [^）]*owner[^）]*）\n/);
 });
 // #2306 (astra §5, rejection "an unreviewed caller is added"): a resolution that also adds a file of its own (a new
 // caller of the changed code) is not a clean merge: the new file is in the check, not left out as a base change.
