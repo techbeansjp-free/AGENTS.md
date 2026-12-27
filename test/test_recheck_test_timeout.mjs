@@ -3,7 +3,7 @@
 // suite on every re-check, and the project could not lengthen it. Times are scaled down: the bound is a fake clock that
 // is reached only when the limit is shorter than the run "takes" (12 minutes), so no test waits for minutes.
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawnSync} from 'node:child_process';import {setImmediate} from 'node:timers';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
 import {TEST_TIMEOUT_MS} from '../src/review-run.mjs';
