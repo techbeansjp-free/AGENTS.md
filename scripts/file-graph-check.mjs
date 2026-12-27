@@ -56,12 +56,12 @@ export const ROLES={
  config:'設定と契約の file',
 };
 /** Roles whose code files are parsed for links. Fixtures, docs and configs are data: their code is not followed. */
-const PARSED=new Set(['source','entry','vendor','test','test-helper','script','harness']);
+export const PARSED=new Set(['source','entry','vendor','test','test-helper','script','harness']);
 const SHIPPED=new Set(['source','entry','vendor']);
-const TEST_SIDE=new Set(['test','test-helper','fixture']);
+export const TEST_SIDE=new Set(['test','test-helper','fixture']);
 /** Roles a test can start as a process, so a string naming one of their files may be a run. */
-const RUNNABLE=new Set(['entry','script','harness','source']);
-const CODE=/\.(?:mjs|cjs|js|ts|mts|cts)$/;
+export const RUNNABLE=new Set(['entry','script','harness','source']);
+export const CODE=/\.(?:mjs|cjs|js|ts|mts|cts)$/;
 const TYPESCRIPT=/\.(?:ts|mts|cts)$/;
 const HUB_COUNT=15;
 

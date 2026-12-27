@@ -275,6 +275,14 @@ export function questionIdsForDiff(round,count,diff,part=null,phase=null){
  return questionIds(round,count,split?.index??part,nested?split.id:phase);
 }
 export const carriedQuestionId=(source,n)=>`r0-${source}-Q${n}`;
+/**
+ * Whether a re-check may review the previous review's HEAD again (nothing committed since). `open` is the High and Medium
+ * the previous review left (NaN when unknown). Two cases, each spending a round of the re-check limit: a reached question
+ * confirmed after a review with none open (`inScope` ids), and, asked for explicitly (--verification-only), open findings
+ * that a verification alone settles (the parent changed no code; the verification of this call is in the request).
+ * host-session and review-run decide by this one predicate, so neither replays or refuses what the other launches.
+ */
+export const sameHeadRecheck=({open,inScope=0,verificationOnly=false})=>(open===0&&inScope>0)||(verificationOnly&&open>0);
 export function carriedQuestionEntries(review){
  const entries=review?.carriedQuestions??[];
  if(!Array.isArray(entries)||entries.some(q=>!q||typeof q.source!=='string'||!/^[a-f0-9]{64}$/.test(q.source)||!Number.isSafeInteger(q.count)||q.count<1||q.count>9999||typeof q.result!=='string'||(q.raisedAt!==null&&!Number.isFinite(reviewTimestamp(q.raisedAt)))))throw Error('Malformed carried question evidence');

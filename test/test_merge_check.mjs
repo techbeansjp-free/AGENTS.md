@@ -3533,6 +3533,36 @@ test('#2575: open findings that cannot be identified name the line that does not
  assert.match(r.evidence.detail,/to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question/);
  assert.match(r.evidence.detail,/review\.md「質問の処置」/);
 });
+// The shape of a PR whose body recorded a reached question 対象内, whose re-checks were used up with its answer still
+// unresolved, and whose decision owner then decided it 対象外: questions and reviewEvidence judge the same decision by one
+// rule (question-decisions.mjs settles), so they pass or fail together.
+test('a decision owner\'s 対象外 or 保留 settles a question recorded 対象内 in questions as in reviewEvidence, by one rule',()=>{
+ const inScopeBody=first=>`Relates to #1\n\nasc-question r0-Q1 対象内\nasc-question-source r0-Q1 ${first}\nasc-question r0-Q2 対象内\nasc-question-source r0-Q2 ${first}\n`;
+ const judge=list=>{
+  const entries=reviewChain([{head:REVIEWED,result:MIXED_FIRST},{result:mixedRecheck(),finishedAt:'2026-12-10T00:00:00Z',inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false}]),first=entries[0].statusSha256;
+  const r=questions(inScopeBody(first),entries,w=>{withComments(...list(`asc-question-source r0-Q1 ${first}`))(w);w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+  return {questions:r.found,evidence:r.result.items.find(i=>i.name==='reviewEvidence'),passed:r.result.passed};
+ };
+ const one=(decision,{at='2026-12-11T00:00:00Z',who='OWNER'}={})=>source=>[comment(1,`asc-question-decision r0-Q1 ${decision}\n${source}\n\n> 片付けてよい`,who,at)];
+ const table=[
+  ['対象外 after the last re-check','pass',one('対象外')],
+  ['保留 after the last re-check','pass',one('保留')],
+  ['対象内','fail',one('対象内')],
+  ['対象外 before the re-check that left it unresolved','fail',one('対象外',{at:'2026-12-09T00:00:00Z'})],
+  ['対象外 by someone who decides nothing','fail',one('対象外',{who:'CONTRIBUTOR'})],
+  ['conflicting decisions at the same time','fail',source=>[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`,'OWNER','2026-12-11T00:00:00Z'),comment(2,`asc-question-decision r0-Q1 保留\n${source}`,'OWNER','2026-12-11T00:00:00Z')]],
+  ['no decision','fail',()=>[]],
+ ];
+ for(const [why,want,list] of table){
+  const r=judge(list);
+  assert.equal(r.questions.status,want,`questions, ${why}: ${r.questions.detail}`);
+  assert.equal(r.evidence.status,want,`reviewEvidence, ${why}: ${r.evidence.detail}`);
+  assert.equal(r.passed,want==='pass',why);
+ }
+ const out=judge(one('対象外'));
+ assert.match(out.questions.detail,/1 対象内 and re-checked, 1 対象内 settled by the decision owner \(r0-Q1 対象外\)/);
+ const held=judge(one('保留'));assert.deepEqual(held.questions.deferred,['r0-Q1']);assert.match(held.questions.detail,/1 保留: the decision is still open/);
+});
 
 test('#2510: a finding a later request gave as settled is verified again: a decision no longer in force stops the merge',()=>{
  const chain=reviewChain([{head:REVIEWED,result:FINDING_RESULT(1)},{result:'ok\nASC-REVIEW high=0 medium=0 low=0 question=0\n',finishedAt:'2026-12-10T00:00:00Z'}]);

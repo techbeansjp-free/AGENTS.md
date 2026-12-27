@@ -81,7 +81,8 @@ test('stage 4 ①: the worked example gives the answer for deleteUser, every top
  });
  // The keys come in the order of the answer's description.
  assert.deepEqual(Object.keys(answer),['schema','node','direction','confirmed','possible','uncertain_edges','unresolved','outside','complete']);
- assert.equal(ALL_OUTSIDE.length,10);
+ // Ten topics, and the two #2596 added for the function graph: 値と形の食い違い、JS 以外の設定と規則の漏れ.
+ assert.equal(ALL_OUTSIDE.length,12);
  // listUsers: its direct edges only in confirmed; the may_call that comes to it is not walked forward. Nothing behind
  // it is unread and no may_ edge is passed, so it is complete.
  const list=answerOf(ask(repo,'operation:listUsers'));
