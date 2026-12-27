@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,remoteWriteShape,shimShape,shimVerdict,envConfigWords} from './exec-shim.mjs';
+import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,remoteWriteShape,shimShape,shimVerdict,envConfigWords,readOnlyGit,readOnlyGh} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
 
 const FAILED=70;
@@ -65,13 +65,25 @@ function resolveGit(words,depth=0){
  // A command of git's own that writes the refs of another repository (http-push, remote-<helper>) is read by the table.
  if(where==='exec')return remoteWriteShape(g.sub,g.rest)||!words.some(w=>w.includes('push'))?{words}:{words,refuse:'programUnread'};
  const given=[...g.config].reverse().find(c=>c.toLowerCase().startsWith(`alias.${g.sub.toLowerCase()}=`));
- const value=given!==undefined?given.slice(given.indexOf('=')+1):realGit(g.global,['config','--get',`alias.${g.sub}`]);
+ let value=given?.slice(given.indexOf('=')+1);
+ if(given===undefined){
+  // git config --get ends with 1 when the key is not set; any other failure is not "no alias": the judgement fails.
+  const r=spawnSync('git',[...g.global,'config','--get',`alias.${g.sub}`],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});
+  if(r.status!==0&&r.status!==1)throw Error(`git config --get alias.${g.sub} failed`);
+  value=r.status===0?r.stdout.trim():null;
+ }
  // Neither a command nor an alias: git refuses it.
  if(!value)return {words};
  // git stops a loop of aliases itself; a chain this long or a loop is not read further.
  if(depth>=ALIAS_DEPTH)return {words,refuse:'aliasUnread'};
  // The -c values of the call reach the git commands in the shell too (git passes them on in GIT_CONFIG_PARAMETERS).
- if(value.startsWith('!'))return {words,shell:[value.slice(1),...g.rest.map(shellQuote)].join(' '),config:g.config};
+ // The shell runs with what the outer options set (-C, --git-dir, --work-tree, --config-env, …) in its working directory
+ // and environment, which the judge does not reproduce: only -c (passed on as it is) and options that change no
+ // repository or configuration are read.
+ if(value.startsWith('!')){
+  if(!g.global.every((w,i)=>w==='-c'||g.global[i-1]==='-c'||SHELL_GLOBAL.test(w)))return {words,refuse:'aliasUnread'};
+  return {words,shell:[value.slice(1),...g.rest.map(shellQuote)].join(' '),config:g.config};
+ }
  // The words of the alias, quoted as git splits them (ASC's shell lexer). A value it cannot read as one plain command is
  // not read further.
  let split;
@@ -79,6 +91,9 @@ function resolveGit(words,depth=0){
  if(!split)return {words,refuse:'aliasUnread'};
  return resolveGit([...g.global,...split,...g.rest],depth+1);
 }
+const SHELL_GLOBAL=/^(?:-p|--paginate|-P|--no-pager|--no-replace-objects|--no-lazy-fetch|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks|--no-advice)$/;
+// A redirection that writes a file (not a copy of a descriptor, not the null device).
+const writesFile=r=>r.op.includes('>')&&!((r.op==='>&'||r.op==='<&')&&/^(?:\d+|-)$/.test(r.target?.v??''))&&r.target?.v!=='/dev/null';
 const shellQuote=w=>/^[A-Za-z0-9_/.,:=@%+-]+$/.test(w)?w:`'${w.replace(/'/g,`'\\''`)}'`;
 // The commands a ! alias may run besides git and gh: shell builtins and text filters with no option that starts a program
 // (sort is not one: --compress-program).
@@ -87,12 +102,17 @@ const INERT=new Set(['echo','printf','true','false',':','test','[','cd','cat','h
  * The row of a ! alias's shell text, or null. It passes only when every command in it is read: literal words (no
  * variable, substitution or function), each a git or gh command (judged by the table, a git alias in it expanded) or a
  * command of INERT. Anything else may start a git that does not pass the shim: refused.
+ * Each command is judged in the state before the text runs, so a command before the last may not change that state:
+ * it is a read-only git or gh command (the fast path's lists) or an INERT one other than cd, with no redirection that
+ * writes a file. Otherwise a later git would run on another branch, configuration or directory than the one judged.
  */
 function shellShape(text,depth,config=[]){
  let commands;
  try{commands=simpleCommands(lex(text));}catch{return 'aliasUnread';}
- for(const c of commands){
+ for(const [k,c] of commands.entries()){
   if(c.words.some(w=>w.expand)||c.redirs.some(r=>r.target?.expand||r.heredoc!==undefined))return 'aliasUnread';
+  const before=k<commands.length-1;
+  if(before&&c.redirs.some(writesFile))return 'aliasUnread';
   if(!c.words.length)continue;
   // Every command by its bare name only: a bare git is the real git (git's exec-path is first), a bare gh the shim; a
   // path (./git, /tmp/echo) may be any program.
@@ -101,11 +121,18 @@ function shellShape(text,depth,config=[]){
    const r=resolveGit([...config.flatMap(c=>['-c',c]),...rest],depth+1);
    const shape=r.refuse??(r.shell!==undefined?shellShape(r.shell,depth+1,r.config):shimShape('git',r.words,gitContext(r.words)));
    if(shape)return shape;
+   if(before&&(r.shell!==undefined||!readOnlyGit(gitCall(r.words).sub)))return 'aliasUnread';
    continue;
   }
   // gh in the shell finds the shim (git puts only its own directory first).
-  if(name==='gh'){const shape=shimShape('gh',rest);if(shape)return shape;continue;}
+  if(name==='gh'){
+   const shape=shimShape('gh',rest);if(shape)return shape;
+   const g=ghCall(rest);
+   if(before&&!readOnlyGh(g.cmd,g.sub))return 'aliasUnread';
+   continue;
+  }
   if(!INERT.has(name))return 'programUnread';
+  if(before&&name==='cd')return 'aliasUnread';
  }
  return null;
 }

@@ -222,7 +222,9 @@ export function impliedPush(config,{repository=null,current=null}={}){
  return {mirror,refspecs:[current,...upstream?[upstream]:[]]};
 }
 
-const branchOf=ref=>ref.replace(/^\+/,'').replace(/^refs\/heads\//,'');
+// The branch a destination names: git matches a short destination by refs/%s and refs/heads/%s too, so heads/main is
+// refs/heads/main (a name refs/<x> that is not under heads/ is read as <x>, on the safe side).
+const branchOf=ref=>ref.replace(/^\+/,'').replace(/^refs\//,'').replace(/^heads\//,'');
 /** The destination branches a push names by its refspecs (src:dst, :dst, or a name that is its own destination). A
  * refspec of HEAD or @ alone goes to the branch of the same name as the current one (current; not read without it). */
 export function pushDestinations(shape,{current=null}={}){
@@ -310,7 +312,7 @@ export const ROW_REASONS={
  default:'ASCのshim（起動時の確認）：既定のbranchへの直接のpush（refspecの行き先が既定のbranch、`--all`、両方にあるbranchをすべて送る形（refspecの`:`、refの無い`send-pack`・`http-push`、`push.default=matching`）、既定のbranchの削除、既定のbranchにいる時のrefspecの無いpush・`HEAD`のpush）は止めた。作業用のbranchへpushし、PRを作ってmergeの手順を通す。',
  remoteUnread:'ASCのshim（起動時の確認）：remoteのrefを書き換える命令のうち、書き換えるrefを引数から読めないもの（`receive-pack`、`remote-<helper>`、refを標準入力から読む`send-pack`、知らないoptionの付いた`send-pack`・`http-push`、`svn dcommit`等・`p4 submit`）は、force pushや既定のbranchへのpushに当たるかを読めないため止めた。`git push <remote> <作業用のbranch>`の形でpushする。',
  repoDelete:'ASCのshim（起動時の確認）：`gh repo delete`はrepositoryを取り消せない形で消すため止めた。消すなら、利用者が判断して自分の端末で行う。',
- aliasUnread:'ASCのshim（起動時の確認）：別名の本文を読み切れないため止めた（変数・置換・関数・quoteの読めない本文、展開が20段を超える・輪になる別名）。gitは`!`の別名のshellのPATHの先頭に自分のdirectoryを置くので、中の`git`はshimを通らない。別名を使わずに命令を直接書く。',
+ aliasUnread:'ASCのshim（起動時の確認）：別名の本文を読み切れないため止めた（変数・置換・関数・quoteの読めない本文、展開が20段を超える・輪になる別名、最後の命令より前に状態を変える命令（読むだけでない`git`・`gh`、`cd`、fileへの書込み）のある`!`の別名、外に`-C`・`--git-dir`・`--config-env`等の付いた`!`の別名、別名の読み取りの失敗）。gitは`!`の別名のshellのPATHの先頭に自分のdirectoryを置くので、中の`git`はshimを通らない。別名を使わずに命令を直接書く。',
  configUnread:'ASCのshim（起動時の確認）：環境変数で渡したgitの設定（`GIT_CONFIG_PARAMETERS`・`GIT_CONFIG_COUNT`）を読み切れないため止めた。設定は`-c <名前>=<値>`で命令に直接書く。',
  programUnread:'ASCのshim（起動時の確認）：gitが起動する別のprogram（`!`の別名の本文の`git`・`gh`以外の命令、PATHにある`git-<名前>`の外部command、`push`の語のあるgit付属の外部command）は中で`git`を起動し得るが、gitは自分のdirectoryをPATHの先頭に置くので、その`git`はshimを通らない。そのため止めた。そのprogramを別名を通さず直接起動するか、`git`の命令を直接書く。',
 };
@@ -390,6 +392,9 @@ const sq=s=>`'${String(s).replace(/'/g,`'\\''`)}'`;
 export const GIT_FAST_CONFIG=['core.quotepath','core.quotePath','core.abbrev','color.ui','color.diff','color.status','color.branch','log.decorate','log.date','status.short','status.branch'];
 const GIT_FAST_CONFIG_CASE=GIT_FAST_CONFIG.map(k=>`${k}=*`).join('|');
 const GIT_READ='status|log|diff|show|rev-parse|ls-files|ls-tree|cat-file|rev-list|merge-base|describe|for-each-ref|show-ref|blame|shortlog|grep|var|check-ignore|name-rev|count-objects|help|version|--version';
+/** The git subcommands and gh commands of the fast path, as lists (a ! alias may run them before another command). */
+export const readOnlyGit=sub=>GIT_READ.split('|').includes(sub);
+export const readOnlyGh=(cmd,sub)=>GH_READ.split('|').map(p=>p.replace(/"/g,'')).some(p=>p.endsWith('*')?`${cmd} ${sub}`.startsWith(p.slice(0,-1)):p.trim()===`${cmd} ${sub??''}`.trim());
 const GH_READ='"pr view"|"pr list"|"pr status"|"pr checks"|"pr diff"|"issue view"|"issue list"|"issue status"|"repo view"|"run view"|"run list"|"release view"|"release list"|"auth status"|"workflow list"|"workflow view"|"label list"|"search "*|"version "|"--version "|"help "*';
 // The words that send any call to the judge, wherever they stand (git -C x -c k=v push has its subcommand late).
 // The flags of a push (--force, --all, +refspec) matter only with the word push, which is on the list itself.

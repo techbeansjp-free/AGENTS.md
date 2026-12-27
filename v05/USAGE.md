@@ -1219,6 +1219,7 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 | 7 | それ以外 | 通す |
 
 - 既定のhookが拒否するもの（1のほか、確認に合格していない内容の`git commit`など）は、そのまま拒否する。それ以外で、既定のhookより厳しく止めるのは2〜5だけである。2〜5は、直接書いたcommandでも起動時に止まる。
+- pushの行き先は、gitと同じく短い名前を`refs/heads/`の下でも照合して読む（`heads/main`は`main`）。
 - 既定のbranchは、`main`・`master`と、pushの宛先のremoteの`refs/remotes/<remote>/HEAD`が指すbranchである。宛先がremoteの名前でない（URL・path）か、そのremoteの`HEAD`が分からない時は、すべてのremoteの`HEAD`が指すbranchとする。
 - refspecの無いpushと`HEAD`のpushは、gitと同じく設定から行き先を読む（`remote.<名前>.push`・`remote.<名前>.mirror`・`push.default`・今のbranchとそのupstream。設定fileと環境変数と`-c`の値）。
 - 3と4は、`push`のほか、remoteのrefを書き換えるすべての`git`の命令に当てはめる。`send-pack`はそのoption（省略形・組合せ・位置の後のoptionを含む）で、`http-push`はそれが読む形で判定する。refの無い`send-pack`・`http-push`は、両方にあるbranchをすべて送るので止める。書き換えるrefが引数に無いもの（`receive-pack`・`remote-<helper>`・refを標準入力から読む`send-pack`・知らないoptionの付いたもの・`svn dcommit`等・`p4 submit`）は止める。ただし、https等のpushでremote helperが起動する`send-pack --stateless-rpc --helper-status … --stdin <url>`は通す（標準入出力だけでhelperと話し、自分ではremoteに届かない。親のpushは判定済みである）。
@@ -1227,7 +1228,7 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 - 読むだけと分かっている形（`git status`・`git log`・`git -C <dir> diff`・`gh pr view`など）は、Nodeを起動せずにそのまま本物を起動する。それ以外はすべて判定に回す。この形に付けてよい`-c`は、programを起動しない表示の設定（`core.quotepath`・`color.ui`等の決まった一覧）だけである。ほかの`-c`（commandを値に持つ`core.sshCommand`等と、一覧に無い設定）、`--config-env`、環境変数で渡した設定（`GIT_CONFIG_PARAMETERS`・`GIT_CONFIG_COUNT`）があれば判定に回す。判定は、環境変数で渡した設定を同じ`-c`として読み、既定のhookと同じく判定する（読めなければ止める）。どの語に`push`・`merge`・`commit`・`api`・`delete`などがあっても判定に回す（`git -C x -c k=v push`のような前のoptionがあるため）。
 - `git`の別名（`alias.pf = push --force`）は、gitと同じように展開して判定する（20段まで。それより長い連鎖と輪は止める）。`git push`の長いoptionは、gitと同じく省略形（`--force-w`は`--force-with-lease`）も読む。
 - gitが自分で起動するprogramの中の`git`は、gitが自分のdirectory（exec-path）をPATHの先頭に置くので、この確認を通らない。そのため、次のように扱う。
-  - `!`で始まる別名は、本文（呼び出しの語を後ろに足したもの）のすべての命令が、変数・置換・関数の無い`git`・`gh`の命令か、programを起動しない命令（`echo`・`cd`・`head`等）である時だけ通す。命令はpathの付かない名前の時だけ読む（`./git`は止める）。中の`git`・`gh`は上の表で判定し、本文全体を既定のhookと同じくBashのcommandとして判定する。それ以外の命令（`python3 w.py`・`./w.sh`等）を含む別名は止める。
+  - `!`で始まる別名は、本文（呼び出しの語を後ろに足したもの）のすべての命令が、変数・置換・関数の無い`git`・`gh`の命令か、programを起動しない命令（`echo`・`cd`・`head`等）である時だけ通す。命令はpathの付かない名前の時だけ読む（`./git`は止める）。中の`git`・`gh`は上の表で判定し、本文全体を既定のhookと同じくBashのcommandとして判定する。それ以外の命令（`python3 w.py`・`./w.sh`等）を含む別名は止める。本文は実行の前の状態で判定するので、最後の命令より前に状態を変える命令（読むだけの形でない`git`・`gh`、`cd`、fileへの書込み）がある別名と、外に`-c`以外の`-C`・`--git-dir`・`--work-tree`・`--config-env`等が付いた別名も止める。別名を読み取れないとき（`git config --get`の時間切れ等）は、判定の失敗として扱う。
   - 組込みでないsubcommand（`git <名前>`でgitが`git-<名前>`を起動するもの）は、PATHにあるもの（`git-lfs`を除く）を止める。git付属のもの（`git submodule`等）は、語に`push`が無ければ通す。
 - `gh`の別名（`gh alias set`）は、`gh alias list`の値で展開して判定する。`!`の別名と拡張（`gh-<名前>`）は、中の`gh`・`git`がこの確認を通る。
 - 判定に失敗したとき（判定の異常終了・15秒の時間切れ・Nodeが無い・`gh alias list`の失敗）は、1〜5に当たり得る操作（`push`を含む語・`send-pack`・`receive-pack`・`remote-<helper>`・`svn`・`p4`のある`git`と、組込みの一覧に無いsubcommand（別名かもしれない）の`git`、`merge`・`delete`・`api`・`--admin`の語のある`gh`と、知らない先頭の語の`gh`）を止め、それ以外は通して記録する。

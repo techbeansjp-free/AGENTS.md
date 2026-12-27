@@ -131,6 +131,14 @@ const STOPPED=[
  ['git','push','origin',':'],['git','push','origin','+:'],['git','-c','remote.origin.mirror=true','push','origin'],
  ['git','-c','remote.origin.push=+refs/heads/*:refs/heads/*','push','origin'],['git','-c','push.default=matching','push','origin'],
  ['git','-c','remote.origin.push=HEAD:main','push'],
+ // A destination git matches under refs/heads/ (heads/main is refs/heads/main).
+ ['git','push','origin','feat:heads/main'],['git','push','origin','heads/main'],['git','push','origin',':heads/main'],['git','push','--delete','origin','heads/main'],
+ // A ! alias is judged in the state before it runs: a command before the last that changes the branch, the configuration,
+ // the directory or a file, and outer options the shell inherits (-C, --config-env), are not read.
+ ['git','-c','alias.x=!git checkout -q main && git push','x'],['git','-c','alias.x=!git config alias.pf "push --force"; git pf origin feat','x'],
+ ['git','-c','alias.x=!cd .. && git push','x'],['git','-c','alias.x=!echo "[alias] pf = push --force" >> .git/config; git pf origin feat','x'],
+ ['git','-c','alias.x=!gh pr checkout 1 && git push','x'],['git','-C','.','-c','alias.x=!git push','x'],
+ ['git','--config-env=alias.pf=PATH','-c','alias.x=!git pf origin feat','x'],
 ];
 
 test('the table: rows 2–5 are read from the words (flags, clusters, values, refspecs, after --)',()=>{
@@ -228,6 +236,8 @@ const PASSED=[
  // A feature push by send-pack or http-push, and the send-pack child of an https push, as remote-curl starts it.
  ['git','send-pack','/nonexistent/r.git','x:feat'],['git','http-push','https://example.invalid/r.git','x:feat'],
  ['git','send-pack','--stateless-rpc','--helper-status','--thin','--no-progress','https://example.invalid/r.git','--stdin'],
+ // A ! alias whose commands before the last only read.
+ ['git','-c','alias.y=!git status --short && git log -1 >/dev/null 2>&1 && git push origin feat','y'],
 ];
 test('everything the static hook passes or asks for runs through the shim; the asks are logged',t=>{
  const s=setup(t);
@@ -308,6 +318,17 @@ test('configuration the guards refuse is refused through the judge, also carried
  assert.equal(envConfigWords({GIT_CONFIG_PARAMETERS:'$(id)'}),null);
  assert.deepEqual(envConfigWords({GIT_CONFIG_PARAMETERS:"'a.b'='it'\\''s' 'c.d'"}),['-c',"a.b=it's",'-c','c.d']);
  assert.equal(envConfigWords({GIT_CONFIG_PARAMETERS:"'a.b'x"}),null);
+});
+
+test('an alias that cannot be read (git config fails) is a failed judgement, not "no alias"',t=>{
+ const s=setup(t);
+ // A line git cannot read in the repository's configuration: git --exec-path still answers, git config --get fails.
+ fs.appendFileSync(path.join(s.repo,'.git','config'),'[[[ not a config\n');
+ s.clear();
+ const r=s.sh(line(['git','zzalias','origin','feat']));
+ assert.notEqual(r.status,0);
+ assert.match(r.stderr,/判定に失敗した/);
+ assert(!s.called().split('\n').includes('git zzalias origin feat'),s.called());
 });
 
 test('a push whose destination is not in its words goes where git sends it: from the default branch it is refused',t=>{
