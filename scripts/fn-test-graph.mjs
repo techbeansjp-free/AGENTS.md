@@ -136,7 +136,21 @@ export function staticGraph(root,{files=trackedFiles(root),onNode=null}={}){
  // Methods by name, for a call on a value whose object is not known.
  const members=new Map();
  for(const rec of recs.values())rec.units.forEach((unit,i)=>{if(unit.member){if(!members.has(unit.member))members.set(unit.member,[]);members.get(unit.member).push(rec.ids[i]);}});
- const lookup=(rec,unit,name)=>{for(let at=unit;at>=0;at=rec.units[at].parent){const b=rec.units[at].scope.get(name);if(b)return {binding:b,rec};}return null;};
+ // The binding of a name where it is used: in the unit or a unit around it, the innermost block holding the place
+ // (`at`); a binding for a whole unit holds everywhere in it. Without a place, only those for a whole unit.
+ const lookup=(rec,unit,name,at=null)=>{
+  for(let u=unit;u>=0;u=rec.units[u].parent){
+   const list=rec.units[u].scope.get(name);
+   if(!list)continue;
+   let best=null;
+   for(const b of list){
+    if(b.block&&!(at!==null&&at>=b.block[0]&&at<b.block[1]))continue;
+    if(!best||(b.block&&(!best.block||b.block[1]-b.block[0]<best.block[1]-best.block[0])))best=b;
+   }
+   if(best)return {binding:best,rec};
+  }
+  return null;
+ };
  // A name exported by a file, followed through re-exports, as a binding of that file.
  const exported=(file,name,seen=new Set())=>{
   const rec=recs.get(file);
@@ -161,7 +175,8 @@ export function staticGraph(root,{files=trackedFiles(root),onNode=null}={}){
   if(b.object)return {object:b.object,rec,cls:b.cls};
   if(b.nsFile)return {nsFile:b.nsFile};
   if(b.ns!==undefined){const target=resolveSource(b.ns,rec.file,parsed);return target?{nsFile:target}:{external:true};}
-  if(b.import){const target=resolveSource(b.import.source,rec.file,parsed);if(!target)return {external:true};return meaning(exported(target,b.import.name),depth+1)??{unresolvedExport:`${target} の ${b.import.name}`};}
+  // An export that is there but is a value (a constant) means a value; only a name the file does not export is unread.
+  if(b.import){const target=resolveSource(b.import.source,rec.file,parsed);if(!target)return {external:true};const found=exported(target,b.import.name);return found?meaning(found,depth+1):{unresolvedExport:`${target} の ${b.import.name}`};}
   return null;
  };
  const memberOf=(m,name)=>{
@@ -179,7 +194,9 @@ export function staticGraph(root,{files=trackedFiles(root),onNode=null}={}){
    if(r.method!==undefined){for(const id of members.get(r.method)??[])edge('may_reach',fromId,id,rec.file,r.line);continue;}
    if(r.thisOf){const v=r.thisOf.get(r.member);if(typeof v==='number')target={units:[at(v)]};else if(r.call)for(const id of members.get(r.member)??[])edge('may_reach',fromId,id,rec.file,r.line);}
    else{
-    const m=meaning(lookup(rec,r.unit,r.name));
+    const m=meaning(lookup(rec,r.unit,r.name,r.at??null));
+    // A file of this repository that is loaded, but whose export is not read: where the call goes is unread.
+    if(m?.unresolvedExport){unread.push({file:rec.file,line:r.line,what:`読み込む file の export を解決できない（${m.unresolvedExport}${r.member===undefined?'':`.${r.member}`}）`,node:fromId,cause:'unresolved-export'});continue;}
     if(r.member===undefined){
      if(m?.units)target=m;
      else if(m?.object){
@@ -193,7 +210,7 @@ export function staticGraph(root,{files=trackedFiles(root),onNode=null}={}){
      if(inner?.units)target=inner;
      else if(m?.units&&['call','apply'].includes(r.member)){target=m;kind='calls';}
      else if(m?.units&&r.member==='bind'){target=m;kind='may_reach';}
-     else if(r.call&&!m?.external&&!m?.nsFile&&!(m===null&&GLOBAL_RECEIVERS.has(r.name)&&!lookup(rec,r.unit,r.name)))for(const id of members.get(r.member)??[])edge('may_reach',fromId,id,rec.file,r.line);
+     else if(r.call&&!m?.external&&!m?.nsFile&&!(m===null&&GLOBAL_RECEIVERS.has(r.name)&&!lookup(rec,r.unit,r.name,r.at??null)))for(const id of members.get(r.member)??[])edge('may_reach',fromId,id,rec.file,r.line);
     }
    }
    if(!target?.units)continue;
@@ -203,21 +220,24 @@ export function staticGraph(root,{files=trackedFiles(root),onNode=null}={}){
     if(kind==='calls'&&r.asserted&&TEST_SIDE_ROLES.has(rec.role))edge('covers',assertingTest(rec,r.unit),to,rec.file,r.line);
    }
   }
-  // A result kept in a name, and the name later given to an assert.
-  const assertedNames=new Map();
-  for(const r of rec.refs)if(r.asserted&&r.name!==undefined){const key=`${r.unit}\0${r.name}`;if(!assertedNames.has(key))assertedNames.set(key,r.line);}
+  // A result kept in a name, and the name given to an assert after it, with no write to the name between.
+  const assertedReads=new Map(),writesOf=new Map();
+  for(const r of rec.refs)if(r.asserted&&r.name!==undefined&&r.member===undefined){const key=`${r.unit}\0${r.name}`;if(!assertedReads.has(key))assertedReads.set(key,[]);assertedReads.get(key).push(r);}
+  for(const w of rec.writes??[]){const key=`${w.unit}\0${w.name}`;if(!writesOf.has(key))writesOf.set(key,[]);writesOf.get(key).push(w.at);}
   // Only a test or a helper verifies; an assert in a script or the harness checks its own work, not the source.
   if(TEST_SIDE_ROLES.has(rec.role))for(const a of rec.assigns)for(const name of a.names){
-   const line=assertedNames.get(`${a.unit}\0${name}`);
-   if(line===undefined)continue;
-   for(const to of calledAt.get(a.callStart)??[])edge('covers',assertingTest(rec,a.unit),to,rec.file,line);
+   const key=`${a.unit}\0${name}`;
+   const read=(assertedReads.get(key)??[]).find(r=>r.at>a.at&&!(writesOf.get(key)??[]).some(w=>w>a.at&&w<r.at));
+   if(!read)continue;
+   for(const to of calledAt.get(a.callStart)??[])edge('covers',assertingTest(rec,a.unit),to,rec.file,read.line);
   }
   rec.units.forEach((u,i)=>{if(u.via)edge(u.via==='iife'?'calls':'may_reach',at(u.parent),at(i),rec.file,u.line);});
   for(const imp of rec.imports){
    const target=resolveSource(imp.source,rec.file,parsed);
    if(target)edge('calls',at(imp.unit),recs.get(target).ids[0],rec.file,imp.line);
   }
-  const named=new Set();
+  // A spawn is read when a runnable file is named in its own call; the other spawns of the same unit are not.
+  const namedAt=[];
   for(const lit of rec.literals){
    if(lit.spawn){
     const program=lit.args[0];
@@ -225,10 +245,10 @@ export function staticGraph(root,{files=trackedFiles(root),onNode=null}={}){
     if(program==='node'||program===null||/(^|\/)node$/.test(program??''))spawners.add(at(lit.unit));
     continue;
    }
-   for(const target of namedFiles(lit.value,lit.relative?rec.file:null,runnable)){pendingRuns.push({from:at(lit.unit),to:recs.get(target).ids[0],file:rec.file,line:lit.line});named.add(lit.unit);}
+   for(const target of namedFiles(lit.value,lit.relative?rec.file:null,runnable)){pendingRuns.push({from:at(lit.unit),to:recs.get(target).ids[0],file:rec.file,line:lit.line});namedAt.push(lit.at);}
   }
   for(const lit of rec.literals){
-   if(!lit.spawn||named.has(lit.unit))continue;
+   if(!lit.spawn||namedAt.some(p=>p>=lit.start&&p<lit.end))continue;
    const program=lit.args[0];
    if(program==='node'||program===null||/(^|\/)node$/.test(program??''))
     unread.push({file:rec.file,line:lit.line,what:'起動する file を読めない（引数が計算で決まる）',node:at(lit.unit),cause:'spawn'});
@@ -378,7 +398,7 @@ export function readMeasurement(file){
  */
 export const usableRun=run=>{
  const ran=Number(run.pass)+Number(run.fail);
- return run.exit===0&&!run.signal&&run.processes>0&&ran>=1&&(run.expected==null||ran===run.expected)&&run.matched!==false;
+ return !run.reason&&run.exit===0&&!run.signal&&run.processes>0&&ran>=1&&(run.expected==null||ran===run.expected)&&run.matched!==false;
 };
 /** The measured edges still true of the source, and a finding for each that is not: a node gone, a body changed. */
 export function measuredPart(record,graph){
@@ -452,8 +472,11 @@ export function reachedBy(graph,id){
  const byId=new Map(graph.nodes.map(n=>[n.id,n]));
  const pick=set=>[...set].filter(x=>byId.get(x)&&isSourceFunction(byId.get(x))).sort();
  const unread=graph.unread.filter(u=>possible.has(u.node));
- const executed=graph.edges.filter(e=>e.kind==='executed'&&(e.from===id||e.from===`test:${node.file}`)).map(e=>e.to);
- return {id,certain:pick(certain),possible:pick(possible).filter(x=>!certain.has(x)),executed:[...new Set(executed)].filter(x=>byId.get(x)&&isSourceFunction(byId.get(x))).sort(),
+ // Measured for this test is only what a run of this test executed. What the run of its whole file executed may be
+ // another test's: it is given apart, never as this test's.
+ const fileNode=`test:${node.file}`;
+ const executedFrom=from=>[...new Set(graph.edges.filter(e=>e.kind==='executed'&&e.from===from).map(e=>e.to))].filter(x=>byId.get(x)&&isSourceFunction(byId.get(x))).sort();
+ return {id,certain:pick(certain),possible:pick(possible).filter(x=>!certain.has(x)),executed:executedFrom(id),executedByFile:id===fileNode?[]:executedFrom(fileNode),
   covers:[...new Set(graph.edges.filter(e=>e.kind==='covers'&&starts.includes(e.from)).map(e=>e.to))].sort(),
   complete:unread.length===0,unread:unread.map(u=>`${u.file}:${u.line} ${u.what}`)};
 }
@@ -489,7 +512,14 @@ export function seams(graph){
 /** Source functions no process started from an entry (bin) was measured running: candidates never called for real. */
 export function unenteredFunctions(graph,record){
  if(!record)return null;
- const entered=new Set(record.runs.flatMap(run=>run.entered??[]));
+ // Entered only as the function is now: a usable run, and the body it ran is the body the source has now.
+ const hashOf=new Map(graph.nodes.map(n=>[n.id,n.props?.hash]));
+ const entered=new Set();
+ for(const run of record.runs){
+  if(!usableRun(run))continue;
+  const ran=new Map(run.executed);
+  for(const id of run.entered??[])if(ran.get(id)!==undefined&&ran.get(id)===hashOf.get(id))entered.add(id);
+ }
  return graph.nodes.filter(isSourceFunction).filter(n=>!entered.has(n.id)).map(n=>n.id).sort();
 }
 
@@ -617,7 +647,7 @@ export async function main(argv){
  const written=write(options.root,result,options.out);
  const rates=coverageRates(result.graph),extra=[`作る時間: ${seconds.toFixed(2)} 秒`];
  for(const id of options.testsOf){const r=testsOf(result.graph,id);extra.push('',`## ${id} を確かめている試験`,`- 呼ぶ式でつながる: ${r.certain.join('、')||'なし'}`,`- かもしれない: ${r.possible.length} 件${r.possible.length?`（${r.possible.slice(0,20).join('、')}${r.possible.length>20?' ほか':''}）`:''}`,`- 実測で通った試験: ${rates.measured?r.executed.join('、')||'なし':'未測定'}`,`- 結果を assert に渡す試験: ${r.covers.join('、')||'なし'}`);}
- for(const id of options.reachedBy){const r=reachedBy(result.graph,id);extra.push('',`## ${id} が通るソースの関数${r.complete?'':'（読めない所があり、これで全部とは言えない）'}`,`- 呼ぶ式でつながる: ${r.certain.length} 件 ${r.certain.slice(0,30).join('、')}`,`- かもしれない: ${r.possible.length} 件`,`- 実測: ${rates.measured?`${r.executed.length} 件`:'未測定'}`,`- 結果を assert に渡す: ${r.covers.join('、')||'なし'}`,...r.unread.slice(0,10).map(u=>`- 読めない所: ${u}`));}
+ for(const id of options.reachedBy){const r=reachedBy(result.graph,id);extra.push('',`## ${id} が通るソースの関数${r.complete?'':'（読めない所があり、これで全部とは言えない）'}`,`- 呼ぶ式でつながる: ${r.certain.length} 件 ${r.certain.slice(0,30).join('、')}`,`- かもしれない: ${r.possible.length} 件`,`- 実測: ${rates.measured?`${r.executed.length} 件${r.executedByFile.length?`（この試験の run。試験の file の run が通った物は別に ${r.executedByFile.length} 件で、この試験とは限らない）`:''}`:'未測定'}`,`- 結果を assert に渡す: ${r.covers.join('、')||'なし'}`,...r.unread.slice(0,10).map(u=>`- 読めない所: ${u}`));}
  if(options.uncovered){const none=rates.functions.filter(f=>!f.possible&&!f.executed);extra.push('',`## どの試験にも確かめられていない関数（線も実測も無い。${none.length} 件）`,...none.map(f=>`- ${f.id}（${f.file}:${f.line}）`));}
  if(options.seams){
   const rows=seams(result.graph),entered=unenteredFunctions(result.graph,result.record);

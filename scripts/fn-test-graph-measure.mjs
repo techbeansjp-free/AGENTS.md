@@ -22,10 +22,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {MODULE} from './fn-test-graph-extract.mjs';
+import {MODULE,bodyHash} from './fn-test-graph-extract.mjs';
 import {BuildError,DEFAULT_ROOT,MEASUREMENT_SCHEMA,OUTSIDE,adjacency,readConfig,readMeasurement,reach,roleSets,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
 
 const {TEST_SIDE}=roleSets();
@@ -43,7 +43,8 @@ function rangeIndex(graph){
  const index=new Map();
  for(const rec of graph.recs.values()){
   const m=new Map(),testSide=TEST_SIDE.has(graph.roleOf.get(rec.file));
-  rec.units.forEach((u,i)=>m.set(`${u.start}:${u.end}`,{id:rec.ids[i],hash:u.hash,module:i===0,testSide}));
+  // Where V8 starts the function: a static method's range begins after the word static.
+  rec.units.forEach((u,i)=>m.set(`${u.v8start??u.start}:${u.end}`,{id:rec.ids[i],hash:u.hash,module:i===0,testSide}));
   index.set(rec.file,m);
  }
  return index;
@@ -52,7 +53,8 @@ function rangeIndex(graph){
 export function readCoverage(dir,root,index,testFile){
  const executed=new Map(),inMain=new Set(),entered=new Set(),blocks=new Map();
  let processes=0,unmapped=0;
- const prefix=`file://${fs.realpathSync(root)}/`,alt=`file://${root}/`;
+ // V8 writes the URL with its characters escaped (a space is %20): the prefix is the root's URL, escaped the same way.
+ const prefix=`${pathToFileURL(fs.realpathSync(root)).href}/`,alt=`${pathToFileURL(path.resolve(root)).href}/`;
  for(const name of fs.readdirSync(dir).filter(n=>/^coverage-.*\.json$/.test(n)).sort()){
   let data;
   try{data=JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{continue;}
@@ -179,8 +181,12 @@ export async function measure(root,{files=null,jobs=2,blocksDir=null,perTest=nul
    const cov=readCoverage(out.cov,root,index,job.file);
    const lcov=fs.existsSync(out.lcov)?readLcov(fs.readFileSync(out.lcov,'utf8'),root):new Map();
    const tap=fs.existsSync(out.tap)?fs.readFileSync(out.tap,'utf8'):'';
+   // The hashes in the record are of the source as it was read before the runs. A file the run loaded that differs
+   // now may have run in another version: the run is not used.
+   const changedFiles=[...cov.blocks.keys()].filter(f=>{const rec=graph.recs.get(f);let text=null;try{text=fs.readFileSync(path.join(root,f),'utf8');}catch{/* gone */}return !rec||text===null||bodyHash(text)!==rec.units[0].hash;}).sort();
    runs.push({test:job.test,file:job.file,hash:job.hash,exit:out.code,signal:out.signal,seconds:Number(out.seconds.toFixed(2)),processes:cov.processes,unmapped:cov.unmapped,
     pass:tapCount(tap,'pass'),fail:tapCount(tap,'fail'),skipped:tapCount(tap,'skipped'),expected:job.expected,
+    ...(changedFiles.length?{reason:`測っている間に読み込んだ file が変わった（${changedFiles.slice(0,5).join('、')}）`}:{}),
     // A pattern that matches no test still reports one: the file itself. The case must be in the TAP by its name.
     ...(job.own===undefined?{}:{matched:tapHas(tap,job.own)}),
     executed:[...cov.executed].sort(([a],[b])=>compare(a,b)),childOnly:[...cov.executed.keys()].filter(id=>!cov.inMain.has(id)).sort(),entered:[...cov.entered].sort(),
@@ -203,10 +209,19 @@ export async function measure(root,{files=null,jobs=2,blocksDir=null,perTest=nul
 }
 
 /** An earlier record with the runs of a new one put in place of the runs of the same tests. */
+// A new run that could not be used does not take the place of a usable old one: the old one is kept, and the failed
+// try is listed (update_failed), so a failed retry never turns a measurement that could be compared into one that
+// cannot.
 export function updateRecord(old,fresh){
- const replaced=new Set(fresh.runs.map(r=>r.test));
- const runs=[...old.runs.filter(r=>!replaced.has(r.test)),...fresh.runs].sort((a,b)=>compare(a.test,b.test));
- return {...fresh,runs,updated_from:{started:old.started,commit:old.commit,kept:runs.length-fresh.runs.length}};
+ const oldRuns=new Map(old.runs.map(r=>[r.test,r]));
+ const failed=[],taken=[];
+ for(const run of fresh.runs){
+  if(!usableRun(run)&&oldRuns.has(run.test)&&usableRun(oldRuns.get(run.test))){failed.push({test:run.test,exit:run.exit,signal:run.signal??null,reason:run.reason??null});continue;}
+  taken.push(run);
+ }
+ const replaced=new Set(taken.map(r=>r.test));
+ const runs=[...old.runs.filter(r=>!replaced.has(r.test)),...taken].sort((a,b)=>compare(a.test,b.test));
+ return {...fresh,runs,updated_from:{started:old.started,commit:old.commit,kept:runs.length-taken.length},update_failed:failed};
 }
 
 /** The static graph against the measurement, per measured test file. */
@@ -216,8 +231,8 @@ export function compareGraph(root,record,{config=readConfig(root)}={}){
  const isSource=id=>{const n=byId.get(id);return n&&n.kind==='function'&&n.props.role==='source'&&!id.endsWith(`#${MODULE}`);};
  const certainNext=adjacency(graph.edges,CERTAIN),possibleNext=adjacency(graph.edges,POSSIBLE);
  const unreadAt=new Set(graph.unread.map(u=>u.node));
- const totals={pairs_executed:0,certain:{tp:0,fp:0,fn:0},possible:{tp:0,fp:0,fn:0},misses:{},silent:0,stale:0,lcov:{both:0,graph_only:0,lcov_only:0}};
- const examples={false_positive:[],miss:{},silent:[],lcov_mismatch:[]};
+ const totals={compared_runs:0,stale_functions:0,pairs_executed:0,certain:{tp:0,fp:0,fn:0},possible:{tp:0,fp:0,fn:0},misses:{},silent:0,stale:0,lcov:{both:0,graph_only:0,lcov_only:0}};
+ const examples={false_positive:[],miss:{},silent:[],lcov_mismatch:[],stale:[]};
  const anyExecuted=new Set(),anyCertain=new Set(),anyPossible=new Set(),lcovHit=new Map();
  const skippedRuns=[];
  for(const run of record.runs){
@@ -230,6 +245,11 @@ export function compareGraph(root,record,{config=readConfig(root)}={}){
   const starts=graph.nodes.filter(n=>n.file===file&&(n.kind==='test'||n.kind==='helper')).map(n=>n.id);
   const certain=reach(starts,certainNext),possible=reach(starts,possibleNext);
   const complete=![...possible].some(id=>unreadAt.has(id));
+  // A function changed or gone since the run is not compared silently: the run counts as stale and the comparison
+  // fails until it is measured again.
+  const changed=run.executed.filter(([id,hash])=>!id.endsWith(`#${MODULE}`)&&byId.get(id)?.props.hash!==hash&&(byId.get(id)===undefined||isSource(id)));
+  if(changed.length){totals.stale_functions+=changed.length;if(examples.stale.length<10)examples.stale.push(`${file} → ${changed[0][0]}`);}
+  totals.compared_runs++;
   const executed=new Set(run.executed.filter(([id,hash])=>byId.get(id)?.props.hash===hash).map(([id])=>id).filter(isSource));
   const childOnly=new Set(run.childOnly);
   const linkedFiles=new Set([...possible].filter(id=>id.endsWith(`#${MODULE}`)).map(id=>byId.get(id)?.file));
@@ -279,8 +299,14 @@ export function compareGraph(root,record,{config=readConfig(root)}={}){
  const missRatio=totals.pairs_executed?missCount/totals.pairs_executed:0;
  const limit=config.silentMissLimit??null,missLimit=config.missLimit??null;
  const overSilent=limit!==null&&silentRatio>limit.ratio,overMiss=missLimit!==null&&missRatio>missLimit.ratio;
+ // Not a pass when nothing could be compared, or a run or a function changed since it was measured.
+ const invalid=[
+  ...(totals.compared_runs===0||totals.pairs_executed===0?['比べられた run が無い（試験の file 全体の run で、使えて、測った後に変わっていない物）']:[]),
+  ...(totals.stale?[`測った後に変わった試験の file が ${totals.stale} 件ある`]:[]),
+  ...(totals.stale_functions?[`測った後に変わったか消えた関数が ${totals.stale_functions} 件ある`]:[]),
+ ];
  return {totals,examples,certain:metric('certain'),possible:metric('possible'),silent_ratio:silentRatio,limit,miss_count:missCount,miss_ratio:missRatio,miss_limit:missLimit,
-  over:overSilent||overMiss,over_silent:overSilent,over_miss:overMiss,skippedRuns,
+  over:overSilent||overMiss,over_silent:overSilent,over_miss:overMiss,invalid,skippedRuns,
   rates:{denominator,graph_certain:anyCertain.size,graph_possible:anyPossible.size,executed:anyExecuted.size,
    tool_functions:lcovSource.length,tool_hit:lcovSource.filter(([,hit])=>hit).length,tool_keys:lcovSource.some(([key])=>key.includes('\t'))?'function':'line'}};
 }
@@ -315,6 +341,7 @@ export function compareReport(result,record){
  lines.push(`- 率の差（道具 − グラフ、グラフの分母で）: 呼ぶ式でつながる線 ${pct((r.tool_hit-r.graph_certain)/r.denominator)}、かもしれないを含む ${pct((r.tool_hit-r.graph_possible)/r.denominator)}`);
  lines.push('','道具が測るのは「実行された」ことで、「確かめた（assert）」ことではない。coverage の率が高くても、結果を確かめているとは限らない。');
  lines.push('','## このグラフで見えない物',...OUTSIDE.map(([k,v])=>`- ${k}: ${v}`));
+ for(const reason of result.invalid)lines.push('',`✖ 比較が成り立たない: ${reason}。測り直す${result.examples.stale.length?`（例: ${result.examples.stale.slice(0,3).join('、')}）`:''}`);
  if(result.over_silent)lines.push('',`✖ 黙った見落としが基準を超えた（${pct(result.silent_ratio)} > ${pct(result.limit.ratio)}）。抽出器を直すか、読めない所として出す`);
  if(result.over_miss)lines.push('',`✖ 見落とし（原因によらず）が基準を超えた（${pct(result.miss_ratio)} > ${pct(result.miss_limit.ratio)}）。抽出器を直す`);
  return lines.join('\n')+'\n';
@@ -357,7 +384,7 @@ export async function main(command,argv){
  const record=readMeasurement(o.measurement);
  const result=compareGraph(o.root,record);
  process.stdout.write(o.json?JSON.stringify(result,null,1)+'\n':compareReport(result,record));
- return result.over?2:0;
+ return result.over||result.invalid.length?2:0;
 }
 
 if(process.argv[1]&&fileURLToPath(import.meta.url)===fs.realpathSync(process.argv[1])){

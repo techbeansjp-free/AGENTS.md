@@ -240,6 +240,11 @@ test('measured: V8 ranges of the test process and of the CLI it starts map onto 
  assert(build(root,{measurement:killedFile}).findings.some(f=>f.check==='unmeasured-run'&&f.status==='unsure'));
  assert.equal(compareGraph(root,killed).totals.pairs_executed,0);
  assert(ids(fresh.graph,'executed').includes(`test:test/test_math.mjs -> ${F('twice')}`));
+ // Measured by file only: one test's own answer has no executed function; the file run's are given apart.
+ const adds=reachedBy(fresh.graph,T('adds'));
+ assert.deepEqual(adds.executed,[]);
+ assert(adds.executedByFile.includes(F('add')));
+ assert.deepEqual(compareGraph(root,record).invalid,[]);
  const rates=coverageRates(fresh.graph);
  assert.equal(rates.measured,true);
  assert(rates.functions.find(f=>f.id===F('Box.size')).executed,'measured where the static graph could not read');
@@ -266,6 +271,10 @@ test('measured: V8 ranges of the test process and of the CLI it starts map onto 
  const math=path.join(root,'src/math.mjs');
  fs.writeFileSync(math,fs.readFileSync(math,'utf8').replace('return a+b;','return b+a;').replace(/\binc\b/g,'step'));
  const stale=build(root,{measurement:file}).findings.filter(f=>f.check==='stale-measurement');
+ // The comparison is not a pass either: a function changed since the run is not left out silently.
+ assert(compareGraph(root,record).invalid.some(r=>/関数が \d+ 件/.test(r)));
+ // A function whose body changed is not "entered" by the old run: it is a candidate again.
+ assert(unenteredFunctions(build(root,{measurement:file}).graph,record).includes(F('add')));
  assert(stale.some(f=>f.node===F('add')&&f.status==='problem'&&/本文が変わった/.test(f.detail)));
  assert(stale.some(f=>f.node===F('inc')&&/点が無い/.test(f.detail)));
 });
@@ -295,6 +304,11 @@ test('measured one test at a time, on demand: each test has its own executed edg
  fs.writeFileSync(file,JSON.stringify(record));
  const {graph}=build(root,{measurement:file});
  assert.deepEqual(testsOf(graph,F('viaCallback')).executed,[T('callback')]);
+ // Measured test by test: a test's own run is its answer.
+ const callback=reachedBy(graph,T('callback'));
+ assert(callback.executed.includes(F('viaCallback'))&&!callback.executed.includes(F('twice')));
+ // A record of single tests has no run of a whole file to compare: not a pass.
+ assert(compareGraph(root,record).invalid.some(r=>/比べられた run が無い/.test(r)));
  // One test ran both ends of twice → add: measured test by test, the seam is tried. SQL and JS agree.
  assert(!seams(graph).some(s=>s.from===F('twice')&&s.to===F('add')));
  assert.deepEqual(sqlSeams(graph),jsSeams(graph));
@@ -336,6 +350,84 @@ test('a test is run alone only when Node can match its name to it alone; a bin i
  assert.deepEqual(whole.runs[0].entered,[]);
 });
 
+const MORE={
+ 'src/scope.mjs':[
+  "import {add} from './math.mjs';",
+  'export function blocky(){ { const add=()=>0; add(); } return add(1,2); }',
+  'export function looped(){ for(const add of [()=>1]){ add(); } }',
+  '',
+ ].join('\n'),
+ 'src/def.mjs':'export default function run(){ function inner(){ return 0; } return inner(); }\n',
+ 'src/old.cjs':'function helper(){ return 1; }\nmodule.exports={helper};\n',
+ 'src/statics.mjs':[
+  'export class S{',
+  '  static a(){ return 1; }',
+  '  static async b(){ return 2; }',
+  '  static #c(){ return 3; }',
+  '  static d(){ return S.#c(); }',
+  '}',
+  '',
+ ].join('\n'),
+ 'src/consts.mjs':'export const LIMIT=1;\n',
+ 'src/mutable.mjs':'export function m(){ return 1; }\n',
+ 'test/test_mutate.mjs':"import test from 'node:test';import fs from 'node:fs';import {m} from '../src/mutable.mjs';\ntest('changes its source',()=>{m();fs.appendFileSync('src/mutable.mjs','// changed\\n');});\n",
+ 'test/test_more.mjs':[
+  "import test from 'node:test';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';import {createRequire} from 'node:module';",
+  "import run from '../src/def.mjs';import {twice} from '../src/math.mjs';import {blocky} from '../src/scope.mjs';import {S} from '../src/statics.mjs';import {LIMIT} from '../src/consts.mjs';",
+  'const require=createRequire(import.meta.url);',
+  "test('default',()=>{assert.equal(run(),0);});",
+  "test('overwritten',()=>{let r=twice(1);r=0;assert.equal(r,0);});",
+  "test('kept',()=>{const r=twice(2);assert.equal(r,4);});",
+  "test('blocky',()=>{blocky();});",
+  "test('cjs',()=>{const {helper}=require('../src/old.cjs');helper();});",
+  "test('constant',()=>{assert.equal(LIMIT,1);});",
+  "test('statics',async()=>{S.a();await S.b();S.d();});",
+  "test('two spawns',()=>{spawnSync(process.execPath,['bin/cli.mjs','1']);spawnSync(process.execPath,[process.env.TARGET??'x']);});",
+  '',
+ ].join('\n'),
+};
+const M=name=>`test:test/test_more.mjs#${name}`;
+test('names hold in their blocks; a default export is the function itself; an export not read is unread; an overwritten result is not asserted; each spawn is read alone',t=>{
+ const graph=staticGraph(repo(t,{...FILES,...MORE}));
+ const calls=ids(graph,'calls'),covers=ids(graph,'covers');
+ // Inside the block, add is the block's own; after it, the import again.
+ assert(calls.includes('function:src/scope.mjs#blocky -> function:src/scope.mjs#blocky/add'));
+ assert(calls.includes(`function:src/scope.mjs#blocky -> ${F('add')}`));
+ assert(!calls.includes(`function:src/scope.mjs#looped -> ${F('add')}`),'a for-of binding is the loop\'s');
+ // export default function run(){ function inner(){} }: the default is run, not inner.
+ assert(calls.includes(`${M('default')} -> function:src/def.mjs#run`));
+ assert(covers.includes(`${M('default')} -> function:src/def.mjs#run`));
+ // A file of the repository whose export is not read (module.exports): unread, not "reaches nothing".
+ assert(graph.unread.some(u=>u.cause==='unresolved-export'&&u.node===M('cjs')));
+ assert.equal(reachedBy(graph,M('cjs')).complete,false);
+ // An export that is there but is a value is a value, not unread.
+ assert(!graph.unread.some(u=>u.node===M('constant')));
+ // A result overwritten before the assert is not asserted; one kept is.
+ assert(!covers.includes(`${M('overwritten')} -> ${F('twice')}`));
+ assert(covers.includes(`${M('kept')} -> ${F('twice')}`));
+ // The first spawn names its file; the second does not, and stays unread though they are in one test.
+ assert(ids(graph,'may_reach').includes(`${M('two spawns')} -> function:bin/cli.mjs#<module>`));
+ assert(graph.unread.some(u=>u.cause==='spawn'&&u.node===M('two spawns')));
+});
+
+test('measured from a directory with a space, static methods included',async t=>{
+ const parent=tempDir('asc fn space ');
+ t.after(()=>fs.rmSync(parent,{recursive:true,force:true}));
+ const root=path.join(parent,'with space');
+ for(const [file,text] of Object.entries({...FILES,...MORE})){fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true});fs.writeFileSync(path.join(root,file),text);}
+ assert.equal(spawnSync('git',['init','-q'],{cwd:root}).status,0);
+ const record=await measure(root,{files:['test/test_more.mjs','test/test_mutate.mjs'],jobs:1,timeoutSeconds:120});
+ const more=record.runs.find(r=>r.file==='test/test_more.mjs'),mutate=record.runs.find(r=>r.file==='test/test_mutate.mjs');
+ // A run during which a file it loaded changed may have run another version than the one hashed: not used.
+ assert.match(mutate.reason,/src\/mutable\.mjs/);
+ assert.equal(usableRun(mutate),false);
+ assert.equal(usableRun(more),true);
+ const executed=new Map(more.executed);
+ assert(executed.has('function:src/def.mjs#run'),'the URL of a root with a space is read');
+ for(const name of ['S.a','S.b','S.#c','S.d'])assert(executed.has(`function:src/statics.mjs#${name}`),name);
+ assert.equal(more.unmapped,0);
+});
+
 test('the role sets are the file graph\'s: a role changed there changes the function graph too',()=>{
  const sets=roleSets();
  // No file of the function graph writes one of the file graph's role sets out again: each takes it from there.
@@ -360,6 +452,11 @@ test('a record is updated by the runs measured again; lcov pairs functions by or
  const updated=updateRecord(old,{started:'b',commit:'c2',runs:[{test:'test:b',x:2}]});
  assert.deepEqual(updated.runs,[{test:'test:a',x:1},{test:'test:b',x:2}]);
  assert.deepEqual(updated.updated_from,{started:'a',commit:'c1',kept:1});
+ // A failed retry does not replace a usable run: the old one is kept and the failure is listed.
+ const usable={test:'test:a',exit:0,signal:null,processes:1,pass:1,fail:0};
+ const retried=updateRecord({started:'a',commit:'c1',runs:[usable]},{started:'b',commit:'c2',runs:[{test:'test:a',exit:1,signal:null,processes:1,pass:0,fail:1}]});
+ assert.deepEqual(retried.runs,[usable]);
+ assert.deepEqual(retried.update_failed.map(f=>[f.test,f.exit]),[['test:a',1]]);
  const lcov=readLcov('SF:src/x.mjs\nFN:1,blocks\nFN:5,blocks\nFNDA:0,blocks\nFNDA:3,blocks\nend_of_record\n','/r');
  assert.deepEqual([...lcov],[['src/x.mjs:1\tblocks\t1',false],['src/x.mjs:5\tblocks\t1',true]]);
  assert.deepEqual([...readLcov('SF:src/x.mjs\nFN:2,f\nFN:2,f\nFNDA:1,f\nFNDA:0,f\n','/r')],[['src/x.mjs:2\tf\t1',true],['src/x.mjs:2\tf\t2',false]],'two functions on one line are two');
@@ -371,8 +468,10 @@ test('ASC: the sample test files are measured and compared on every run; silent 
  assert(config.sample.length>0&&config.silentMissLimit&&config.missLimit,'sample, silent_miss_limit and miss_limit are set');
  assert(!config.sample.includes('test/test_fn_test_graph.mjs'),'the sample does not measure itself');
  const record=await measure(ROOT,{files:config.sample,jobs:1});
- assert.deepEqual(record.runs.filter(r=>r.exit!==0).map(r=>r.file),[]);
+ assert.deepEqual(record.runs.filter(r=>!usableRun(r)).map(r=>`${r.file} exit ${r.exit} pass ${r.pass}`),[],'every sample file is measured and compared, none skipped');
  const compared=compareGraph(ROOT,record,{config});
+ assert.deepEqual(compared.invalid,[]);
+ assert.equal(compared.totals.compared_runs,config.sample.length);
  assert(compared.totals.pairs_executed>0);
  assert.equal(compared.over,false,`silent misses ${compared.totals.silent}, all misses ${compared.miss_count} / ${compared.totals.pairs_executed}: ${compared.examples.silent.join('、')}`);
 });

@@ -26,6 +26,8 @@ import {parse} from '@babel/parser';
 
 const isObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const FUNCTION_TYPES=new Set(['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ObjectMethod','ClassMethod','ClassPrivateMethod']);
+/** Nodes whose let, const, class and function declarations hold only inside them. */
+const BLOCK_TYPES=new Set(['BlockStatement','ForStatement','ForInStatement','ForOfStatement','SwitchStatement','CatchClause','StaticBlock']);
 const TEST_CALLEES=new Set(['test','it']);
 const SUITE_CALLEES=new Set(['describe','suite']);
 const HOOK_CALLEES=new Set(['before','after','beforeEach','afterEach']);
@@ -101,19 +103,33 @@ export function extractFile(file,text,role,{onNode=null}={}){
  const lineStarts=[0];for(let i=0;i<text.length;i++)if(text.charCodeAt(i)===10)lineStarts.push(i+1);
  const testFile=role==='test',helperFile=role==='test-helper';
  const units=[{name:MODULE,kind:testFile?'test':helperFile?'helper':'function',level:testFile?'file':'module',parent:-1,start:0,end:text.length,line:1,endLine:lineStarts.length,hash:bodyHash(text),scope:new Map(),title:null,member:null}];
- const refs=[],imports=[],exportsMap=new Map(),stars=[],unread=[],literals=[],assigns=[];
+ const refs=[],imports=[],exportsMap=new Map(),stars=[],unread=[],literals=[],assigns=[],writes=[];
  // While the arguments of an assert call are read, every call and every name read there is asserted on.
  let assertDepth=0;
  const callStartOf=(parent,key)=>isCallee(null,parent,key)?parent.start:null;
  const used=new Map();
  const unique=(parent,name)=>{const key=`${parent}\0${name}`;const n=(used.get(key)??0)+1;used.set(key,n);return n===1?name:`${name}~${n}`;};
- const declare=(unit,name,binding)=>{if(!units[unit].scope.has(name))units[unit].scope.set(name,binding);};
- const shadow=(unit,names)=>{for(const name of names)declare(unit,name,{shadow:true});};
+ // A unit's names, each with the bindings it has: one for the whole unit (block null), or one per block (let, const,
+ // class and function in a block, a catch parameter) that holds only inside that block. The first binding of a name
+ // in one place is kept.
+ let blocks=[];
+ const declare=(unit,name,binding,{var:whole=false,block:own=null}={})=>{
+  const block=own??(whole||unit!==blockUnit?null:blocks.at(-1)??null);
+  const scope=units[unit].scope;
+  if(!scope.has(name))scope.set(name,[]);
+  const list=scope.get(name);
+  if(!list.some(b=>(b.block?.[0]??-1)===(block?.[0]??-1)))list.push({...binding,block});
+ };
+ let blockUnit=0;
+ const shadow=(unit,names,options)=>{for(const name of names)declare(unit,name,{shadow:true},options);};
 
  function newUnit(node,parent,name,{kind,level=null,title=null,own=null,literal=null,member=null,step=null}={}){
   const fullName=parent===0?name:`${units[parent].name}/${name}`;
   const unitKind=kind??(testFile||helperFile?'helper':'function');
-  const index=units.push({name:unique(parent,fullName),kind:unitKind,level,parent,start:node.start,end:node.end,line:lineAt(node.start),endLine:lineAt(node.end),hash:bodyHash(text.slice(node.start,node.end)),scope:new Map(),title,own,literal,member,step})-1;
+  // V8 starts a static method after the word static (and the space after it); Babel starts it at the word.
+  let v8start=null;
+  if((node.type==='ClassMethod'||node.type==='ClassPrivateMethod')&&node.static){v8start=node.start+'static'.length;while(/\s/.test(text[v8start]))v8start++;}
+  const index=units.push({name:unique(parent,fullName),kind:unitKind,level,parent,start:node.start,end:node.end,v8start,line:lineAt(node.start),endLine:lineAt(node.end),hash:bodyHash(text.slice(node.start,node.end)),scope:new Map(),title,own,literal,member,step})-1;
   shadow(index,node.params?.flatMap(p=>patternNames(p))??[]);
   return index;
  }
@@ -197,28 +213,29 @@ export function extractFile(file,text,role,{onNode=null}={}){
    case 'ExportDefaultDeclaration':{
     const d=node.declaration;
     if(d.type==='Identifier')exportsMap.set('default',{local:d.name});
-    else if(FUNCTION_TYPES.has(d.type)){visit(d,node,'declaration',unit,cls);exportsMap.set('default',{unit:units.length-1});return;}
+    else if(FUNCTION_TYPES.has(d.type)){const at=units.length;visit(d,node,'declaration',unit,cls);exportsMap.set('default',{unit:at});return;}
     else if((d.type==='ClassDeclaration'||d.type==='ClassExpression')&&d.id)exportsMap.set('default',{local:d.id.name});
     visit(d,node,'declaration',unit,cls);
     return;
    }
    case 'VariableDeclarator':{
     const init=node.init;
-    if(node.id.type==='Identifier'&&init&&FUNCTION_TYPES.has(init.type)){const at=units.length;visit(init,node,'init',unit,cls);declare(unit,node.id.name,{unit:at});return;}
+    const whole={var:parent?.kind==='var'};
+    if(node.id.type==='Identifier'&&init&&FUNCTION_TYPES.has(init.type)){const at=units.length;visit(init,node,'init',unit,cls);declare(unit,node.id.name,{unit:at},whole);return;}
     const load=loaded(init);
     if(load&&node.id.type==='ObjectPattern'&&load.literal!==undefined){
      for(const p of node.id.properties){
-      if(p.type==='RestElement'){shadow(unit,patternNames(p.argument));continue;}
+      if(p.type==='RestElement'){shadow(unit,patternNames(p.argument),whole);continue;}
       const local=patternNames(p.value)[0];
-      if(local)declare(unit,local,{import:{source:load.literal,name:keyName(p.key)}});
+      if(local)declare(unit,local,{import:{source:load.literal,name:keyName(p.key)}},whole);
      }
      visit(init,node,'init',unit,cls);
      return;
     }
-    if(load&&node.id.type==='Identifier'&&load.literal!==undefined){declare(unit,node.id.name,{ns:load.literal});visit(init,node,'init',unit,cls);return;}
+    if(load&&node.id.type==='Identifier'&&load.literal!==undefined){declare(unit,node.id.name,{ns:load.literal},whole);visit(init,node,'init',unit,cls);return;}
     if(node.id.type==='Identifier'&&init?.type==='ObjectExpression'){
      const members=new Map();
-     declare(unit,node.id.name,{object:members});
+     declare(unit,node.id.name,{object:members},whole);
      for(const p of init.properties){
       if(p.type==='SpreadElement'){visit(p,init,'properties',unit,cls);continue;}
       const before=units.length;
@@ -230,29 +247,32 @@ export function extractFile(file,text,role,{onNode=null}={}){
      return;
     }
     if(node.id.type==='Identifier'&&(init?.type==='ClassExpression'))return visitClass(init,node.id.name,unit);
-    shadow(unit,patternNames(node.id));
+    shadow(unit,patternNames(node.id),whole);
     const call=init?.type==='AwaitExpression'?init.argument:init;
-    if(call&&(call.type==='CallExpression'||call.type==='NewExpression'))assigns.push({unit,names:patternNames(node.id),callStart:call.start});
+    if(call&&(call.type==='CallExpression'||call.type==='NewExpression'))assigns.push({unit,names:patternNames(node.id),callStart:call.start,at:node.start});
     visit(init,node,'init',unit,cls);
     return;
    }
    case 'AssignmentExpression':{
     const call=node.right?.type==='AwaitExpression'?node.right.argument:node.right;
-    if(node.left.type==='Identifier'&&call&&(call.type==='CallExpression'||call.type==='NewExpression'))assigns.push({unit,names:[node.left.name],callStart:call.start});
+    if(node.left.type==='Identifier'&&call&&(call.type==='CallExpression'||call.type==='NewExpression'))assigns.push({unit,names:[node.left.name],callStart:call.start,at:node.start});
+    // Every write to a name, so a result overwritten before the assert is not taken as asserted.
+    for(const name of patternNames(node.left))writes.push({unit,name,at:node.start});
     break;
    }
+   case 'UpdateExpression':if(node.argument.type==='Identifier')writes.push({unit,name:node.argument.name,at:node.start});break;
    case 'ClassDeclaration':return visitClass(node,node.id?.name??'default',unit);
    case 'ClassExpression':return visitClass(node,node.id?.name??'<class>',unit);
-   case 'CatchClause':shadow(unit,patternNames(node.param));break;
+   case 'CatchClause':if(node.param)shadow(unit,patternNames(node.param),{block:[node.start,node.end]});break;
    case 'Identifier':{
-    if(isReference(node,parent,key))refs.push({unit,name:node.name,call:isCallee(node,parent,key),callStart:callStartOf(parent,key),asserted:assertDepth>0,line:lineAt(node.start)});
+    if(isReference(node,parent,key))refs.push({unit,name:node.name,call:isCallee(node,parent,key),callStart:callStartOf(parent,key),asserted:assertDepth>0,line:lineAt(node.start),at:node.start});
     return;
    }
    case 'MemberExpression':case 'OptionalMemberExpression':{
     if(!node.computed&&node.property.type==='Identifier'){
      const call=isCallee(node,parent,key);
      const callStart=callStartOf(parent,key),asserted=assertDepth>0;
-     if(node.object.type==='Identifier'){refs.push({unit,name:node.object.name,member:node.property.name,call,callStart,asserted,line:lineAt(node.start)});return;}
+     if(node.object.type==='Identifier'){refs.push({unit,name:node.object.name,member:node.property.name,call,callStart,asserted,line:lineAt(node.start),at:node.start});return;}
      if(node.object.type==='ThisExpression'&&cls){refs.push({unit,thisOf:cls.methods,member:node.property.name,call,callStart,asserted,line:lineAt(node.start)});return;}
      if(call)refs.push({unit,method:node.property.name,callStart,asserted,line:lineAt(node.start)});
     }
@@ -272,20 +292,27 @@ export function extractFile(file,text,role,{onNode=null}={}){
     }
     if(node.callee.type==='Identifier'&&(node.callee.name==='eval'||(node.type==='NewExpression'&&node.callee.name==='Function')))unread.push({unit:here,line:lineAt(node.start),what:`${node.callee.name} で作るコードを読めない`,cause:'eval'});
     const callee=dotted(node.callee),last=callee?.split('.').at(-1);
-    if(SPAWN_CALLEES.has(last))literals.push({unit:here,line:lineAt(node.start),spawn:true,args:node.arguments.map(a=>literalOf(a)??(a.type==='MemberExpression'&&dotted(a)==='process.execPath'?'node':null))});
+    if(SPAWN_CALLEES.has(last))literals.push({unit:here,line:lineAt(node.start),start:node.start,end:node.end,spawn:true,args:node.arguments.map(a=>literalOf(a)??(a.type==='MemberExpression'&&dotted(a)==='process.execPath'?'node':null))});
     // path.join(root,'bin','x.mjs') and new URL('../bin/x.mjs',import.meta.url) name a file only when joined.
     const parts=node.arguments.map(literalOf).filter(v=>v!==null);
-    if(parts.length>1)literals.push({unit:here,line:lineAt(node.start),value:parts.join('/')});
-    if(node.type==='NewExpression'&&callee==='URL'&&parts.length===1)literals.push({unit:here,line:lineAt(node.start),value:parts[0],relative:true});
+    if(parts.length>1)literals.push({unit:here,line:lineAt(node.start),at:node.start,value:parts.join('/')});
+    if(node.type==='NewExpression'&&callee==='URL'&&parts.length===1)literals.push({unit:here,line:lineAt(node.start),at:node.start,value:parts[0],relative:true});
     break;
    }
    case 'StringLiteral':case 'TemplateLiteral':{
     const value=literalOf(node);
-    if(value!==null&&!(parent?.type==='ImportDeclaration'||parent?.type==='ExportNamedDeclaration'||parent?.type==='ExportAllDeclaration'))literals.push({unit:here,line:lineAt(node.start),value});
+    if(value!==null&&!(parent?.type==='ImportDeclaration'||parent?.type==='ExportNamedDeclaration'||parent?.type==='ExportAllDeclaration'))literals.push({unit:here,line:lineAt(node.start),at:node.start,value});
     break;
    }
    default:break;
   }
+  // A block of this unit (not a function's body, which is the unit itself) bounds the names declared in it.
+  const isFunction=FUNCTION_TYPES.has(node.type);
+  const opens=!isFunction&&(BLOCK_TYPES.has(node.type)&&!(FUNCTION_TYPES.has(parent?.type)&&key==='body'));
+  const savedBlocks=blocks,savedUnit=blockUnit;
+  if(isFunction){blocks=[];blockUnit=here;}
+  if(opens)blocks=[...blocks,[node.start,node.end]];
+  try{
   for(const k in node){
    if(SKIPPED_KEYS.has(k))continue;
    const value=node[k];
@@ -297,6 +324,7 @@ export function extractFile(file,text,role,{onNode=null}={}){
    visit(value,node,k,here,cls);
    if(asserting)assertDepth--;
   }
+  }finally{blocks=savedBlocks;blockUnit=savedUnit;}
  }
  function visitClass(node,name,unit){
   const methods=new Map();
@@ -310,7 +338,7 @@ export function extractFile(file,text,role,{onNode=null}={}){
   }
  }
  visit(ast.program.body,ast.program,'body',0,null);
- return {file,role,units,refs,imports,exports:exportsMap,stars,unread,literals,assigns};
+ return {file,role,units,refs,imports,exports:exportsMap,stars,unread,literals,assigns,writes};
 }
 
 /** assert(...), assert.x(...), t.assert.x(...), expect(...): what their arguments compute is asserted on. */
