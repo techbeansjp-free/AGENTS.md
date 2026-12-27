@@ -81,80 +81,63 @@ export function stubFs(cwd){
   readSync:()=>0,closeSync:()=>{},
  };
 }
-/** Runs f with node:fs replaced by stub; restores it after. The properties of the node:fs object are replaced and
- * syncBuiltinESMExports() carries them to the named exports and the namespace, so every import form (import fs, import
- * {statSync}, import * as fs, require) sees the stub. */
-export function withFs(stub,f){
- const saved={};
- for(const k of Object.keys(stub)){saved[k]=fs[k];fs[k]=stub[k];}
+// Forwarders (the root of the reach of the stub): before a guard is loaded, every function of node:fs is replaced by a
+// forwarder that calls the function of the active row's stub, or the saved real function when no row is active (or the
+// stub has none). syncBuiltinESMExports() carries the forwarders to the named exports and the namespace. A function
+// that a module copies out of node:fs when it is loaded, in whatever form (import, require, createRequire,
+// process.getBuiltinModule, module.require, const {statSync}=fs), is then a forwarder, so the stub reaches every call.
+const REAL={};
+let active=null,installed=false;
+/** Installs the forwarders once (idempotent). Classes (fs.Stats, fs.ReadStream, …) are left as they are. */
+export function installForwarders(){
+ if(installed)return;
+ installed=true;
+ for(const k of Object.keys(fs)){
+  const real=fs[k];
+  if(typeof real!=='function'||/^[A-Z]/.test(k))continue;
+  REAL[k]=real;
+  const fw=function(...a){const f=active&&typeof active[k]==='function'?active[k]:real;return f.apply(this,a);};
+  // own properties of the real function (realpathSync.native, promisify.custom of exists, …) are kept; native is
+  // forwarded too
+  for(const [p,d] of Object.entries(Object.getOwnPropertyDescriptors(real)))if(!['length','name','prototype'].includes(p))Object.defineProperty(fw,p,d);
+  if(typeof real.native==='function'){const rn=real.native;fw.native=function(...a){const s=active&&typeof active[k]==='function'?active[k]:null;return (s?s.native??s:rn).apply(this,a);};}
+  Object.defineProperty(fw,'name',{value:real.name});
+  fs[k]=fw;
+ }
  syncBuiltinESMExports();
- try{return f();}finally{for(const k of Object.keys(saved))fs[k]=saved[k];syncBuiltinESMExports();}
+}
+/** Runs f with the stub as the active row of the forwarders; the row before is restored after. */
+export function withFs(stub,f){
+ installForwarders();
+ const prev=active;
+ active=stub;
+ try{return f();}finally{active=prev;}
 }
 
 // --- decisions ---
-// The stub reaches node:fs (withFs) only where a function of it is looked up at the time of a call. stubReaches is an
-// allowlist on the AST, fail-closed: a binding of node:fs (import default, namespace or named, or const x=require('fs'))
-// may only be called (fs.statSync(p), statSync(p)); every other use of it (destructuring, a read that is not a call,
-// .promises, passing it on), fs/promises or another subpath, a require or import() of fs in any other form, an import()
-// or require whose name is not a literal, and a source that does not parse are refused, so the replay stays
-// deterministic.
-const FS_NAME=/^(?:node:)?fs$/,FS_ANY=/^(?:node:)?fs(?:\/|$)/;
-const isRequire=n=>n?.type==='CallExpression'&&n.callee.type==='Identifier'&&n.callee.name==='require';
-const literalArg=n=>n.arguments.length===1&&n.arguments[0].type==='StringLiteral'?n.arguments[0].value:null;
+// The forwarders reach every function of node:fs, however it is loaded or copied. They do not reach another module of
+// the file system (fs/promises or another fs/ subpath) nor fs.promises (an object, not a function): a module that uses
+// either, or that does not parse, is refused (fail-closed), so the replay stays deterministic.
 export function stubReaches(src){
  let ast;
  try{ast=parse(src,{sourceType:'module',allowReturnOutsideFunction:true,allowAwaitOutsideFunction:true});}catch{return false;}
- const objects=new Set(),functions=new Set(),declared=new Set();
  let ok=true;
- const visit=(n,f,parent=null,key=null)=>{
-  if(!n||typeof n.type!=='string')return;
-  f(n,parent,key);
+ const name=n=>n?.type==='Identifier'?n.name:n?.type==='StringLiteral'?n.value:null;
+ const visit=n=>{
+  if(!ok||!n||typeof n.type!=='string')return;
+  if(n.type==='StringLiteral'&&/^(?:node:)?fs\//.test(n.value))ok=false;
+  if(n.type==='TemplateLiteral'&&n.quasis.some(q=>/^(?:node:)?fs\//.test(q.value.cooked??'')))ok=false;
+  // .promises / ['promises'], {promises} from 'fs', const {promises}=fs
+  if((n.type==='MemberExpression'||n.type==='OptionalMemberExpression')&&name(n.property)==='promises')ok=false;
+  if(n.type==='ImportSpecifier'&&name(n.imported)==='promises')ok=false;
+  if(n.type==='ObjectProperty'&&name(n.key)==='promises')ok=false;
   for(const k of Object.keys(n)){
    if(k==='loc'||k==='start'||k==='end'||k==='leadingComments'||k==='trailingComments'||k==='innerComments'||k==='extra')continue;
    const c=n[k];
-   if(Array.isArray(c))for(const x of c)visit(x,f,n,k);else if(c&&typeof c==='object')visit(c,f,n,k);
+   if(Array.isArray(c))for(const x of c)visit(x);else if(c&&typeof c==='object')visit(c);
   }
  };
- // 1: the bindings of node:fs, and the forms that are refused wherever they are
- visit(ast.program,(n,parent)=>{
-  if((n.type==='ImportDeclaration'||n.type==='ExportNamedDeclaration'||n.type==='ExportAllDeclaration')&&n.source&&FS_ANY.test(n.source.value)){
-   if(n.type!=='ImportDeclaration'||!FS_NAME.test(n.source.value)){ok=false;return;}
-   for(const sp of n.specifiers){
-    if(sp.type==='ImportSpecifier'){const name=sp.imported.type==='Identifier'?sp.imported.name:sp.imported.value;if(name==='promises'||name==='default'){ok=false;return;}functions.add(sp.local.name);}
-    else objects.add(sp.local.name);
-    declared.add(sp.local);
-   }
-  }
-  if(n.type==='ImportExpression'||n.type==='CallExpression'&&n.callee.type==='Import'){const a=n.source??n.arguments?.[0];if(a?.type!=='StringLiteral'||FS_ANY.test(a.value))ok=false;}
-  if(isRequire(n)){
-   const name=literalArg(n);
-   if(name===null)ok=false;
-   else if(FS_ANY.test(name)){
-    if(FS_NAME.test(name)&&parent?.type==='VariableDeclarator'&&parent.init===n&&parent.id.type==='Identifier'){objects.add(parent.id.name);declared.add(parent.id);}
-    else ok=false;
-   }
-  }
- });
- if(!ok)return false;
- // 2: every reference to a binding is a call (or a call of one of its functions)
- visit(ast.program,(n,parent,key)=>{
-  if(n.type!=='Identifier'||declared.has(n)||!(objects.has(n.name)||functions.has(n.name)))return;
-  // a name that is not a reference: a property, a key, a label, or the name an import gives
-  if(parent&&(parent.type==='MemberExpression'||parent.type==='OptionalMemberExpression')&&key==='property'&&!parent.computed)return;
-  if(parent&&(parent.type==='ObjectProperty'||parent.type==='ObjectMethod'||parent.type==='ClassMethod'||parent.type==='ClassProperty')&&key==='key'&&!parent.computed&&!(parent.shorthand&&parent.type==='ObjectProperty'))return;
-  if(parent&&(parent.type==='ImportSpecifier'||parent.type==='ExportSpecifier')&&key!=='local')return;
-  if(parent&&(parent.type==='LabeledStatement'||parent.type==='BreakStatement'||parent.type==='ContinueStatement'))return;
-  const callee=parent&&(parent.type==='CallExpression'||parent.type==='OptionalCallExpression')&&key==='callee';
-  if(functions.has(n.name)){if(!callee)ok=false;return;}
-  // fs.<name> is checked as a member: it must be a call
-  if(parent&&(parent.type==='MemberExpression'||parent.type==='OptionalMemberExpression')&&key==='object')return;
-  ok=false;
- });
- visit(ast.program,(n,parent,key)=>{
-  if(!(n.type==='MemberExpression'||n.type==='OptionalMemberExpression')||n.object.type!=='Identifier'||!objects.has(n.object.name))return;
-  const callee=parent&&(parent.type==='CallExpression'||parent.type==='OptionalCallExpression')&&key==='callee';
-  if(n.computed||n.property.type!=='Identifier'||n.property.name==='promises'||!callee)ok=false;
- });
+ visit(ast.program);
  return ok;
 }
 /** The local modules that file loads, itself included (static and dynamic imports of a relative path), transitively. */
@@ -170,8 +153,12 @@ export function localImports(file){
 }
 export async function loadGuard(root,{realFs=false}={}){
  const entry=path.join(path.resolve(root),'src','external-change-guard.mjs');
- if(!realFs)for(const f of localImports(entry))
-  if(!stubReaches(fs.readFileSync(f,'utf8')))throw new Error(`${root}: ${path.relative(path.resolve(root),f)} loads a module of the file system other than node:fs; the stub would not reach it (use --real-fs)`);
+ if(!realFs){
+  for(const f of localImports(entry))
+   if(!stubReaches(fs.readFileSync(f,'utf8')))throw new Error(`${root}: ${path.relative(path.resolve(root),f)} uses fs/promises or fs.promises; the stub would not reach it (use --real-fs)`);
+  // before the guard is loaded, so a function it copies out of node:fs at load time is a forwarder
+  installForwarders();
+ }
  const mod=await import(pathToFileURL(entry).href);
  if(typeof mod.externalChangeDecision!=='function')throw new Error(`${root}: no externalChangeDecision`);
  FRAGMENTS.set(mod,reasonFragments(localImports(entry)));

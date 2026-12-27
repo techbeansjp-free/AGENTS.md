@@ -10,10 +10,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_ON_MAIN,FALSE_ASKS,CONTROLS} from '../scripts/guard-matrix.mjs';
 import {allowed} from '../scripts/guard-redact.mjs';
-import {compare,decide,mergeRows,metrics,reasonFragments,reasonKey,redact,stubFs,stubReaches,localImports,withFs,ENV} from '../scripts/guard-replay.mjs';
+import {compare,decide,mergeRows,metrics,reasonFragments,reasonKey,redact,stubFs,stubReaches,localImports,withFs,installForwarders,ENV} from '../scripts/guard-replay.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
@@ -47,7 +48,7 @@ test('the reported false positives still ask on main; each half alone passes',()
  for(const c of CONTROLS)assert.equal(d(c),'pass',c);
 });
 
-test('the stubbed file system: every path an empty directory, .git only at the row cwd; node:fs restored after',()=>{
+test('the stubbed file system: every path an empty directory, .git only at the row cwd; the row is active only inside withFs',()=>{
  const fsStub=stubFs('/r/repo');
  assert.equal(fsStub.statSync('/no/such/dir').isDirectory(),true);
  assert.equal(fsStub.realpathSync('/a/../b'),'/b');
@@ -55,11 +56,12 @@ test('the stubbed file system: every path an empty directory, .git only at the r
  assert.throws(()=>fsStub.statSync('/r/repo/sub/.git'),{code:'ENOENT'});
  assert.throws(()=>fsStub.readFileSync('/r/repo/x.sh'),{code:'EISDIR'});
  assert.deepEqual(fsStub.readdirSync('/r/repo/.git/worktrees'),[]);
- const real=fs.statSync;
- withFs(fsStub,()=>assert.notEqual(fs.statSync,real));
- assert.equal(fs.statSync,real);
+ // the row is active only inside withFs, also when f throws
+ const gone='/no/such/dir/2640';
+ assert.equal(withFs(fsStub,()=>fs.statSync(gone).isDirectory()),true);
+ assert.throws(()=>fs.statSync(gone),{code:'ENOENT'});
  assert.throws(()=>withFs(fsStub,()=>{throw new Error('x');}),/x/);
- assert.equal(fs.statSync,real);
+ assert.throws(()=>fs.statSync(gone),{code:'ENOENT'});
 });
 
 // A cd into a directory that is gone at hook time made the replay depend on the machine; with the stub it does not.
@@ -129,31 +131,41 @@ test('no word of a command reaches the report through a reason, a trace or an ex
  // a module that loadGuard did not load has no fragments: its reasons are only …
  assert.equal(reasonKey(`ASCの外部変更の確認：${LEAK}`),'…');
 });
-// every form that loads node:fs sees the stub (syncBuiltinESMExports carries it to the named exports and the namespace);
-// a module that loads another module of the file system (fs/promises) is refused
-test('the stub reaches every import form of node:fs; a source that loads fs/promises is refused',async()=>{
- assert.equal(stubReaches("import fs from 'node:fs';"),true);
- for(const src of ["import {statSync} from 'node:fs';","import fs,{statSync} from 'fs';","import * as fs from 'node:fs';","const fs=require('fs');"])
+// the forwarders: every way of loading node:fs, and a function copied out of it at load time, sees the stub; only
+// fs/promises and fs.promises (not functions) are refused
+test('the stub reaches node:fs however a module loads it or copies a function out at load time; fs/promises and .promises are refused',async()=>{
+ for(const src of ["import fs from 'node:fs';","import {statSync} from 'node:fs';","import fs,{statSync} from 'fs';","import * as fs from 'node:fs';","const fs=require('fs');",
+  "import fs from 'fs';const {statSync}=fs;","const st=require('fs').statSync;","import {createRequire} from 'node:module';const {statSync}=createRequire(import.meta.url)('node:fs');",
+  "const {statSync}=process.getBuiltinModule('node:fs');","const {statSync}=module.require('fs');","import fs from 'fs';fs.statSync(p);"])
   assert.equal(stubReaches(src),true,src);
- for(const src of ["import fsp from 'node:fs/promises';","import {stat} from \"fs/promises\";","await import('node:fs/promises')"])assert.equal(stubReaches(src),false,src);
- // a function copied out of node:fs when a module is loaded, or fs.promises, is not reached by the stub: refused
- for(const src of ["import fs from 'fs';const {statSync}=fs;","import fs from 'fs';let st = fs.statSync;","import fs from 'fs';fs.promises.stat(p);","const {statSync}=require('fs');","const { readFileSync } = require(\"node:fs\");","import {promises} from 'node:fs';","import fs,{promises as p} from 'fs';",
-  // the counterexamples of review 005: another name, a namespace, require without a binding, import() (the allowlist refuses the whole class)
-  "import nodeFs from 'node:fs'; const {statSync}=nodeFs;","import * as F from 'fs'; const st=F.statSync;","const st=require('fs').statSync;","const p=require('fs').promises;","const {statSync}=await import('node:fs');",
-  "import fs from 'fs'; use(fs);","import fs from 'fs'; fs['statSync'](p);","import {statSync} from 'fs'; const s=statSync;","import fs from 'fs'; fs.statSync.call(null,p);","export {statSync} from 'fs';",
-  "const m=require(name);","await import(name);","import fs from 'fs'; fs.promises.stat(p);","import fs from 'node:fs'; const x={fs};","import fs from 'node:fs'; (("])assert.equal(stubReaches(src),false,src);
- for(const src of ["import fs from 'node:fs'; const x={fs:1}; x.fs; fs.statSync(p); fs?.readFileSync(p);","import {statSync as st} from 'fs'; st(p);","const fs=require('node:fs'); fs.lstatSync(p);","import path from 'node:path'; path.join(a);"])assert.equal(stubReaches(src),true,src);
- assert.equal(stubReaches("import fs from 'fs';const st=fs.statSync(p);"),true);
+ for(const src of ["import fsp from 'node:fs/promises';","import {stat} from \"fs/promises\";","await import('node:fs/promises')","const p=require(`fs/promises`);",
+  "import fs from 'fs';fs.promises.stat(p);","import fs from 'fs';fs['promises'].stat(p);","import {promises} from 'node:fs';","import fs,{promises as p} from 'fs';",
+  "import fs from 'fs';const {promises}=fs;","const p=require('fs').promises;","import fs from 'node:fs'; (("])
+  assert.equal(stubReaches(src),false,src);
  const mods=localImports(path.join(ROOT,'src','external-change-guard.mjs')).map(f=>path.basename(f));
  for(const f of ['external-change-guard.mjs','bash-writes.mjs','write-guidance.mjs'])assert.ok(mods.includes(f),f);
  for(const f of mods)assert.equal(stubReaches(fs.readFileSync(path.join(ROOT,'src',f),'utf8')),true,f);
  const t=tempDir('asc-2640-');
  try{
-  const f=path.join(t,'m.mjs'),gone=path.join(t,'no','such');
-  fs.writeFileSync(f,"import fs,{statSync} from 'node:fs';import * as ns from 'node:fs';\nexport const dirs=p=>[fs.statSync(p),statSync(p),ns.statSync(p)].map(s=>s.isDirectory());\n");
-  const m=await import(f);
-  assert.deepEqual(withFs(stubFs(t),()=>m.dirs(gone)),[true,true,true]);
+  const gone=path.join(t,'no','such');
+  // the forwarders are installed before the modules are loaded, as loadGuard does
+  installForwarders();
+  const esm=path.join(t,'m.mjs'),cjs=path.join(t,'c.cjs');
+  fs.writeFileSync(esm,["import fs,{statSync} from 'node:fs';","import * as ns from 'node:fs';","import {createRequire} from 'node:module';",
+   "const {statSync:copied}=fs;","const viaCreateRequire=createRequire(import.meta.url)('node:fs').statSync;","const viaBuiltin=process.getBuiltinModule('node:fs').statSync;",
+   "export const dirs=p=>[fs.statSync(p),statSync(p),ns.statSync(p),copied(p),viaCreateRequire(p),viaBuiltin(p)].map(s=>s.isDirectory());",""].join('\n'));
+  fs.writeFileSync(cjs,["const {statSync}=require('fs');","const viaModule=module.require('fs').statSync;","const fs=require('node:fs');",
+   "exports.dirs=p=>[statSync(p),viaModule(p),fs.statSync(p),fs.realpathSync.native(p)===p].map(s=>s===true||s.isDirectory());",""].join('\n'));
+  const m=await import(pathToFileURL(esm).href),c=await import(pathToFileURL(cjs).href);
+  assert.deepEqual(withFs(stubFs(t),()=>m.dirs(gone)),[true,true,true,true,true,true]);
+  assert.deepEqual(withFs(stubFs(t),()=>c.dirs(gone)),[true,true,true,true]);
+  // no active row: the real functions
   assert.throws(()=>m.dirs(gone),{code:'ENOENT'});
+  assert.throws(()=>c.dirs(gone),{code:'ENOENT'});
+  assert.equal(m.dirs(t).every(Boolean),true);
+  // nested rows restore the row before
+  const outer=stubFs(t);
+  assert.equal(withFs(outer,()=>{withFs(stubFs(null),()=>0);return fs.existsSync(path.join(t,'.git'));}),true);
  }finally{fs.rmSync(t,{recursive:true,force:true});}
 });
 
