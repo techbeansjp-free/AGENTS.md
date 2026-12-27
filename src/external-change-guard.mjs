@@ -1576,7 +1576,7 @@ const SUB_DEPTH=3;
 // false: too many to read
 function launchReadings(rds){
  for(let q=0;q<rds.length;q++){
-  const rd=rds[q],ks=launchAt(rd.cw);
+  const rd=rds[q],ks=launchAt(rd.cw,rd.reps);
   if(ks===CUT_STARTS)return false;
   for(const k of ks){
    if(rds.length>=MAX_READINGS)return false;
@@ -1591,11 +1591,13 @@ function launchReadings(rds){
 }
 // The indexes in cw where a launcher (LAUNCHERS) may start its command: {starts, join} (cut: too many; null: cw is not
 // a launcher, or its subcommand is not one that starts a command).
-function launchStarts(cw){
+// reps: the replacement strings that an xargs before it fills with its input (commandReadings)
+function launchStarts(cw,reps=[]){
  // #2669: whether the words cw[1..to) are read whole: each one a literal (as the shell gives it as written: no expansion,
  // glob, brace or ~ that could become an option such as -c, or more words) and an operand, a known option with a literal
  // value, or --name=value of a known one (an option not known, or a bundle of letters, may take the next word)
- const literal=w=>/^[\w@%+=:,./-]+$/.test(w??'');
+ // (CodeRabbit: a word that holds a replacement string of xargs is filled with its input, so it is not a literal)
+ const literal=w=>/^[\w@%+=:,./-]+$/.test(w??'')&&!reps.some(r=>r&&w.includes(r));
  const plain=to=>{
   for(let j=1;j<to;j++){
    const w=cw[j];
@@ -1620,7 +1622,7 @@ function launchStarts(cw){
    const out=[];let amb=false;
    for(let i=k+1;i<cw.length;i++){
     const w=cw[i];
-    if(w==='--'){if(i+1<cw.length){if(spec.tools&&last&&plain(i))return [i+1];out.push(i+1);}break;}
+    if(w==='--'){if(i+1<cw.length){if(spec.tools&&last&&plain(i)&&literal(w))return [i+1];out.push(i+1);}break;}
     if(spec.value.test(w)){i++;amb=false;continue;}
     // bundled short options (mise exec -qC d): the first letter that takes a value takes the rest of the word, or the
     // next word when it is the last letter
@@ -1687,9 +1689,9 @@ function launchDirs(cw,k){
  }
  return out.map(d=>UNKNOWN_DIR.test(d)?'$':d);
 }
-function launchAt(cw){
+function launchAt(cw,reps=[]){
  if(!cw.length)return [];
- const n=base(cw[0]),ls=launchStarts(cw);
+ const n=base(cw[0]),ls=launchStarts(cw,reps);
  if(ls)return ls.cut?CUT_STARTS:ls.join?[]:ls.starts;
  // flock file command, BSD script file command: the command after the file (L1: its arguments are read as its own)
  if(n==='flock'||n==='script'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
@@ -2280,7 +2282,7 @@ function unknownCode(v,cmd,io,bound,text){
     if(!o.shell&&signs(o.v,bound))return sure(bound,UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が一覧の操作を起動し得る`));
     if(!o.shell&&runsCode(n,o.v))return evaluates(bound,UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`));
    }
-   const ls=launchStarts(cw);
+   const ls=launchStarts(cw,v.reps??[]);
    if(ls&&(v.xa||v.par)&&(ls.join||!ls.starts.length))return UNKNOWN_CODE(`xargs・parallel の入力が ${n} の起動するcommandになる`);
    if(ls?.join&&ls.starts.some(k=>cw.slice(k).some((x,j)=>filled(k+j))))return UNKNOWN_CODE(`${n} の実行するcommandが変数・コマンド置換・入力で決まる`);
    // N2: a program that is not known to take its operands as data only (operandsData) may start any of them as a command

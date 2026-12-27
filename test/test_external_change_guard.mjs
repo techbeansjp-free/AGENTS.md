@@ -2502,6 +2502,7 @@ test('#2669: a command after mise exec … -- is judged as the same command with
  assert.equal(decide('mise exec node@24 -- node bin/x.mjs start $PWD'),null);
  assert.equal(decide('for t in 1 2; do mise exec conda:ffmpeg -- ffmpeg -ss $t -i in.mp4 o$t.png; done'),null);
  assert.equal(decide('mise -C /x exec node@24 -- node x.mjs $PWD'),null);
+ assert.equal(decide('mise exec node@24 -- echo ok'),null);
  // the grammar is not read (each operand is still a command): no --, an expansion, glob or ~ before it (it may become
  // -c CODE or more words), an option not known or a bundle of letters (it may take the next word)
  for(const c of ['mise exec node@24 node x.mjs $PWD','mise exec $T -- node x.mjs','mise exec $OPTS -- node x.mjs','mise exec "$T" -- node x.mjs',
@@ -2510,7 +2511,9 @@ test('#2669: a command after mise exec … -- is judged as the same command with
   'mise exec --cd $D node@24 -- node x.mjs',
   // review M1: the words between mise and exec are read the same way (an expansion there may be exec -c CODE)
   'mise $X exec node@24 -- node x.mjs $PWD','mise --unknown exec node@24 -- node x.mjs $PWD','mise -C $D exec node@24 -- node x.mjs $PWD',
-  'mise -qC d exec node@24 -- node x.mjs $PWD','rtx $X exec node@24 -- node x.mjs $PWD'])
+  'mise -qC d exec node@24 -- node x.mjs $PWD','rtx $X exec node@24 -- node x.mjs $PWD',
+  // CodeRabbit: a word that xargs fills with its input (the replacement string, whole or in a word)
+  'xargs -a args.txt -I TOOL mise exec TOOL -- echo ok','xargs -a args.txt -I TOOL mise exec node@TOOL -- echo ok'])
   // review M1 (full review): the same decision as at the base (deny there), not only a stop
   assert.equal(decide(c)?.decision,'deny',c);
  // a command that is not read, or changes the outside, after -- still stops
