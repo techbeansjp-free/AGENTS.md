@@ -4,8 +4,9 @@
 //   - drops inherited GIT_* variables (GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE, …) so a hook or a parent
 //     process cannot redirect the store into another repository or the user's index; only the variables
 //     passed in `env` are set;
-//   - hardens objects and refs with `core.fsync=committed` and `core.fsyncMethod=fsync` (the platform
-//     default skips loose objects), so a record is on disk when the ref update returns;
+//   - hardens objects and refs with `core.fsync=committed,reference` and `core.fsyncMethod=fsync`
+//     (`committed` alone is objects only, and the platform default skips loose objects; macOS defaults to
+//     writeout-only), so a record is on disk when the ref update returns;
 //   - disables signing and optional locks, so plumbing never prompts and never refreshes the user's index.
 import {spawnSync} from 'node:child_process';
 
@@ -32,7 +33,7 @@ export function gitEnv(extra = {}) {
   return {...env, ...extra};
 }
 
-const HARDEN = ['-c', 'core.fsync=committed', '-c', 'core.fsyncMethod=fsync', '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false'];
+const HARDEN = ['-c', 'core.fsync=committed,reference', '-c', 'core.fsyncMethod=fsync', '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false'];
 
 /**
  * Run git in `cwd`. Returns {status, stdout, stderr} (stdout as a Buffer when `binary`).

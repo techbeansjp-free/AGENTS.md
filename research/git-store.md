@@ -7,7 +7,7 @@
 - 既定は、同じ repository の orphan branch `asc-research` です。`openStore({repo, branch})` の `repo` に別の研究用 repository（bare でもよい）を渡すこともできます。repository の中の directory を渡しても、根（bare なら git directory）で動きます。
 - Git 2.36 以上が要ります（`core.fsync` が無い版では ref を disk へ書いた保証ができないので、開くときに断ります）。
 - 書き込みは plumbing だけで行います（`hash-object`、一時 index への `update-index`、`write-tree`、`commit-tree`、期待する旧値つきの `update-ref`）。利用者の HEAD・index・作業 tree は変えません。store の branch をどれかの worktree が checkout していれば、開くときと ref を動かす前に断ります。
-- git を呼ぶときは、親から受け継いだ `GIT_*` を捨て（`GIT_DIR`・`GIT_INDEX_FILE` で別の repository や利用者の index へ向かないように）、`core.fsync=committed`・`core.fsyncMethod=fsync` で object と ref を disk へ書きます。
+- git を呼ぶときは、親から受け継いだ `GIT_*` を捨て（`GIT_DIR`・`GIT_INDEX_FILE` で別の repository や利用者の index へ向かないように）、`core.fsync=committed,reference`・`core.fsyncMethod=fsync` で object と ref を disk へ書きます（`committed` だけでは object しか含まず、macOS の既定は `writeout-only` です）。
 
 ## 記録の形（1 つの出来事を 1 file、足すだけ）
 

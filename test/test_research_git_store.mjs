@@ -8,7 +8,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {setTimeout, clearTimeout} from 'node:timers';
 import {createHash} from 'node:crypto';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {gitEnv, GitStoreError} from '../research/lib/git.mjs';
+import {git, gitEnv, GitStoreError} from '../research/lib/git.mjs';
 import {
   openStore, registerResearch, registerExperiment, startRun, endRun, correct, tip, listPaths, readText, commitFiles,
 } from '../research/lib/record-store.mjs';
@@ -84,6 +84,14 @@ test('numbers: R<NNNN> and R<NNNN>.<n>, next is max + 1, tag stamp is compact UT
   for (const bad of ['R12', 'R0000', 'R0012.0', 'R0012.03', 'r0012']) assert.throws(() => freezeTagName(bad, '20261227T031500Z', 'plan'), NumberingError);
   assert.throws(() => freezeTagName('R0012', '20261227T031500Z', 'final'), {code: 'INVALID_KIND'});
   assert.throws(() => parseFreezeTag('research/R0012/20261340T031500Z-plan'), {code: 'INVALID_STAMP'});
+});
+
+test('every git call hardens objects and refs with fsync (committed alone would leave refs unsynced)', (t) => {
+  const s = setup();
+  t.after(s.done);
+  const get = (k) => git(s.repo, ['config', '--get', k]).stdout.trim();
+  assert.deepEqual(get('core.fsync').split(',').sort(), ['committed', 'reference']);
+  assert.equal(get('core.fsyncMethod'), 'fsync');
 });
 
 test('a tag name with ":" is rejected by the grammar and by git check-ref-format', (t) => {
