@@ -206,11 +206,12 @@ export function printData(command){
  * wrapper or an assignment) without a -v among its words. Its arguments are data where printData says so. */
 export const printsOnly=words=>{const v=w=>typeof w==='string'?w:w.v;return words.length>0&&PRINTS.has(v(words[0]))&&!words.some(w=>v(w).startsWith('-v'));};
 // Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes), subs (the code of the command and
-// process substitutions that run), start? and adjacent (its offsets in s)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
+// process substitutions that run), start? and adjacent (its offsets in s), open? (a quote, substitution or ${ } in it
+// does not close before the end of s)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
 export function lex(s){
  const out=[],pending=[];let i=0;
  const word=()=>{
-  let v='',expand=false,any=false,bracket=false;const subs=[],globs=[];
+  let v='',expand=false,any=false,bracket=false,open=false;const subs=[],globs=[];
   while(i<s.length){
    PLAIN_RUN.lastIndex=i;const run=PLAIN_RUN.exec(s);
    if(run){v+=run[0];i+=run[0].length;any=true;continue;}
@@ -218,13 +219,13 @@ export function lex(s){
    if(c===' '||c==='\t'||c==='\n'||opAt(s,i))break;
    any=true;
    if(c==='\\'){if(s[i+1]==='\n'){i+=2;continue;}v+=s[i+1]??'';i+=2;continue;}
-   if(c==="'"){const j=s.indexOf("'",i+1);const e=j<0?s.length:j;v+=s.slice(i+1,e);i=e+1;continue;}
+   if(c==="'"){const j=s.indexOf("'",i+1);const e=j<0?s.length:j;if(j<0)open=true;v+=s.slice(i+1,e);i=e+1;continue;}
    // #2186 (review M1): $"…" (a translated string) is read as "…": r$"m" is rm to the shell.
    if(c==='$'&&s[i+1]==='"'){i++;continue;}
    // A $'…' that another shell may read otherwise is not known, as an expansion is (the guards ask about such a name).
    if(c==='$'&&s[i+1]==="'"){const a=ansiC(s,i+2);v+=a.text;if(!a.exact)expand=true;i=a.end;continue;}
    if(c==='"'){
-    const e=skipDouble(s,i+1),inner=s.slice(i+1,e);
+    const e=skipDouble(s,i+1),inner=s.slice(i+1,e);if(e>=s.length)open=true;
     if(/[$`]/.test(inner)){expand=true;subs.push(...substitutionsIn(inner));}
     v+=inner.replace(/\\([$`"\\\n])/g,(m,x)=>x==='\n'?'':x);i=e+1;continue;
    }
@@ -233,13 +234,13 @@ export function lex(s){
    if('*?[$`'.includes(c)||(bracket&&c===']'))globs.push(v.length);
    if(c==='$'){
     expand=true;
-    if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(s[i+1]==='('&&s[i+2]!=='(')subs.push(s.slice(i+2,e));else subs.push(...substitutionsIn(s.slice(i+2,e),true));v+=s.slice(i,e+1);i=e+1;continue;}
+    if(s[i+1]==='('||s[i+1]==='{'){const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(e>=s.length)open=true;if(s[i+1]==='('&&s[i+2]!=='(')subs.push(s.slice(i+2,e));else subs.push(...substitutionsIn(s.slice(i+2,e),true));v+=s.slice(i,e+1);i=e+1;continue;}
     v+=c;i++;continue;
    }
-   if(c==='`'){expand=true;const b=backquote(s,i+1);subs.push(b.code);v+=s.slice(i,b.end+1);i=b.end+1;continue;}
+   if(c==='`'){expand=true;const b=backquote(s,i+1);if(b.end>=s.length)open=true;subs.push(b.code);v+=s.slice(i,b.end+1);i=b.end+1;continue;}
    v+=c;i++;
   }
-  return any?{t:'w',v,expand,subs,globs}:null;
+  return any?{t:'w',v,expand,subs,globs,...open?{open}:{}}:null;
  };
  const readHeredocs=()=>{
   for(const h of pending.splice(0)){
