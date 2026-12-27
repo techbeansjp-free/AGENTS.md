@@ -39,3 +39,11 @@ Feature: test_test_process_group
   @conditional-skip
   Scenario: SCN-INT-TEST-PROCESS-GROUP-010 the helper returns groupLeft at once when its direct child outlives SIGKILL
     Then the helper returns groupLeft at once when its direct child outlives SIGKILL
+
+  @conditional-skip
+  Scenario: SCN-INT-TEST-PROCESS-GROUP-011 the caller killed with SIGKILL: the helper ends the test group
+    Then the caller killed with SIGKILL: the helper ends the test group
+
+  @conditional-skip
+  Scenario: SCN-INT-TEST-PROCESS-GROUP-012 a helper whose caller is not its parent from the start ends the test group
+    Then a helper whose caller is not its parent from the start ends the test group

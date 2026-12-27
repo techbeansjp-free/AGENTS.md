@@ -98,7 +98,7 @@ test('the base declares testCountPattern: its lines are counts; one only in the 
  const declared=setup(t,{light:{testCountPattern:'^custom: [1-9]\\d* ok$'}});fs.writeFileSync(declared.requestFile,'原文');declared.review(INITIAL);
  const p=printer(declared,'custom',['custom: 3 ok']);
  const ok=await declared.run(['--request-file',declared.requestFile,'--test-command',p.command]);
- assert.equal(ok.exitCode,0,ok.stdout);assert.match(ok.stdout,/test 成功（.*custom: 3 ok）/);assert.doesNotMatch(ok.stdout,/件数の行が無い/);
+ assert.equal(ok.exitCode,0,ok.stdout);assert.match(ok.stdout,/test 成功（.*custom: 3 ok。試験\d+分\d+秒(?:、試験の枠の待ち[^（]*（[^）]*）)?）/);assert.doesNotMatch(ok.stdout,/件数の行が無い/);
  // The same declaration made by the change itself is not read (the change cannot loosen its own verification).
  const change=setup(t);fs.writeFileSync(change.requestFile,'原文');change.review(INITIAL);
  change.commit('.agent-skill-chain/light-path.json','{"testCountPattern":"^custom: [1-9]\\\\d* ok$"}\n','declare');

@@ -46,6 +46,7 @@
     "src/session-rpc.mjs",
     "src/source-limits.mjs",
     "src/test-process-group.mjs",
+    "src/test-slots.mjs",
     "src/unit-thread.mjs",
     "src/verification-git.mjs",
     "src/verification-output.mjs",
@@ -285,7 +286,8 @@
     "src/question-decisions.mjs",
     "src/risk-check.mjs",
     "src/session-request.mjs",
-    "src/test-process-group.mjs"
+    "src/test-process-group.mjs",
+    "src/test-slots.mjs"
    ]
   },
   "merge": {

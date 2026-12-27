@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {sha256} from './review-evidence.mjs';
 import {CONFIG_FILE,parseLightConfig,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
@@ -9,6 +8,8 @@ import {startedCommandDecision} from './edit-context.mjs';
 import {chainVerification} from './review-record.mjs';
 import {maskedFailure,noopTest} from './review-run.mjs';
 import {cleanCheckout,isolatedGit} from './clean-checkout.mjs';
+import {testSlotLease} from './test-slots.mjs';
+import {groupSpawnSync} from './test-process-group.mjs';
 
 const SCHEMA='asc-local-check/v1',LOG='testCommand.log',SHA=/^[a-f0-9]{40}$/;
 
@@ -57,7 +58,8 @@ function chainCommand(reviewStatus){
  return {command:chain.test,chain:{statusSha256:reviewStatus.map(entry=>entry.statusSha256),...chain.digests}};
 }
 
-export function localCheck(worktree,{head,base,decide,reviewStatus=null,spawn=spawnSync}){
+// spawn: for tests (the runner of the test command; by default in a process group of its own).
+export function localCheck(worktree,{head,base,decide,reviewStatus=null,slot=null,spawn=groupSpawnSync}){
  if(!SHA.test(head)||!SHA.test(base))throw Error('--head and --base must be full 40-character commit SHAs');
  const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'asc-local-check-'));
  const dir=path.join(root,'checkout'),log=path.join(root,LOG);
@@ -72,16 +74,25 @@ export function localCheck(worktree,{head,base,decide,reviewStatus=null,spawn=sp
   // inside this CLI) stops before it starts.
   const guard=startedCommandDecision(argv??fromChain.command,dir,decide);
   if(guard)throw Error(`local-check: the ${argv?'declared testCommand':'command the review chain recorded'} is not run: the ASC guards would ${guard.decision==='deny'?'refuse':'ask the user about'} it as a Bash command (${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}), and nobody can confirm inside local-check. ${argv?'Declare a testCommand that only runs the tests.':'Review with a test command that only runs the tests.'}`);
-  const env={...process.env,PWD:dir};
-  for(const key of ['GIT_DIR','GIT_COMMON_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES'])delete env[key];
-  const fd=fs.openSync(log,'wx',0o600);
-  let p;
-  const started=Date.now();
-  try{p=argv?spawn(argv[0],argv.slice(1),{cwd:dir,env,stdio:['ignore',fd,fd],timeout:timeoutMs}):spawn(fromChain.command,{cwd:dir,env,stdio:['ignore',fd,fd],timeout:timeoutMs,shell:true});}
-  finally{fs.closeSync(fd);}
+  // #2606: the machine-wide test slot first (its wait is not in the test's time limit; both are recorded).
+  const lease=slot??testSlotLease({label:worktree});
+  let p,slotInfo,started;
+  try{
+   try{slotInfo=lease.hold();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`local-check: ${error.message}`,{cause:error});throw error;}
+   const env={...process.env,...lease.env(),PWD:dir};
+   for(const key of ['GIT_DIR','GIT_COMMON_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES'])delete env[key];
+   const fd=fs.openSync(log,'wx',0o600);
+   started=Date.now();
+   // In a process group of its own (as review-run's test): at the limit the whole group ends, no member is left after it,
+   // and local-check killed outright ends it too, since its slot is then freed for the next run.
+   try{p=argv?spawn(argv[0],argv.slice(1),{cwd:dir,env,stdio:['ignore',fd,fd],timeout:timeoutMs}):spawn(fromChain.command,{cwd:dir,env,stdio:['ignore',fd,fd],timeout:timeoutMs,shell:true});}
+   finally{fs.closeSync(fd);}
+  }finally{lease.release();}
+  const testMs=Date.now()-started;
   const unchanged=git(dir,'rev-parse','HEAD')===head&&!git(dir,'status','--porcelain','--untracked-files=no');
-  const record={schema:SCHEMA,head,base,command:argv??fromChain.command,...(fromChain?{source:CHAIN_SOURCE,chain:fromChain.chain}:{}),exitCode:p.status,signal:p.signal,error:p.error?.code??null,unchanged,timeoutMs,elapsedMs:Date.now()-started,
-   outputSha256:outputHash(log),finishedAt:new Date().toISOString()};
+  const record={schema:SCHEMA,head,base,command:argv??fromChain.command,...(fromChain?{source:CHAIN_SOURCE,chain:fromChain.chain}:{}),exitCode:p.status,signal:p.signal,error:p.error?.code??null,unchanged,timeoutMs,elapsedMs:testMs,
+   outputSha256:outputHash(log),finishedAt:new Date().toISOString(),
+   testMs,slotWaitMs:slotInfo?.waitedMs??null};
   const bytes=JSON.stringify(record)+'\n',evidence=path.join(root,`${sha256(bytes)}.json`);
   fs.writeFileSync(evidence,bytes,{flag:'wx',mode:0o600});
   recorded=true;

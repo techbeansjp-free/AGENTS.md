@@ -30,6 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {groupSpawnSync} from './test-process-group.mjs';
+import {testSlotLease,slotNote} from './test-slots.mjs';
 import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
@@ -794,7 +795,7 @@ export function testCommandStop(command,worktree,decide=defaultToolDecision){
 /** Whether a verification ran the declared test at `head` that `headConfig` (HEAD's light-path.json) declares. */
 export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&verification.source==='declared'
  &&verification.head===head&&Array.isArray(verification.command)&&JSON.stringify(headConfig?.testCommand)===JSON.stringify(verification.command));
-export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=groupSpawnSync,decide,platform=process.platform,recorded=null}){
+export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=groupSpawnSync,decide,platform=process.platform,recorded=null,slot=null}){
  const declared=hasTestCommand(config)?config.testCommand:null;
  if(!declared&&o.testCommand===undefined){
   if(o.noTest!==undefined){
@@ -809,7 +810,8 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return {ok:false,message:limit.stop};
  // The count line form is the base's, whatever `config` is (a re-check passes none: it verifies with the chain's command).
  const counted=declaredCountPattern(worktree,base);if(counted.stop)return {ok:false,message:counted.stop};
- const x=execTest({worktree,declared,command:o.testCommand,countPattern:counted.pattern,run,platform,recorded,timeoutMs:limit.ms});
+ const lease=slot??testSlotLease({label:worktree});
+ let x;try{x=execTest({worktree,declared,command:o.testCommand,countPattern:counted.pattern,run,platform,recorded,timeoutMs:limit.ms,slot:lease});}finally{lease.release();}
  const failure=testFailure(x,FIX_AND_CHAIN);if(failure)return {ok:false,message:failure};
  if(x.countStop)return {ok:false,message:x.countStop};
  const after=git(worktree,['rev-parse','HEAD']),status=git(worktree,['status','--porcelain']);
@@ -912,10 +914,15 @@ function givenTestStop(command,worktree,decide){
  * over), which a --test-command does not change (unusedTestCommand); 'replaceable': its first review's or the one that
  * replaced it, on a chain whose re-check takes a --test-command in its place (recheckTestCommand).
  */
-function execTest({worktree,declared,command,convention=false,countPattern=null,run=groupSpawnSync,platform=process.platform,recorded=null,timeoutMs=TEST_TIMEOUT_MS}){
+function execTest({worktree,declared,command,convention=false,countPattern=null,run=groupSpawnSync,platform=process.platform,recorded=null,timeoutMs=TEST_TIMEOUT_MS,slot=null}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
+ // #2606: the machine-wide slot is taken first (a lease the caller releases; one lease covers the tests of one call). The
+ // wait is outside the test's time limit and its elapsed time, and is reported apart.
+ let slotInfo=null;
+ if(slot){try{slotInfo=slot.hold();}catch(error){if(!['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw error;
+  return {t:{status:null,signal:null,error},log:'',logFile:null,counts:[],countStop:null,shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:0,timeoutMs,slot:null};}}
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-test-'))),logFile=path.join(dir,'test.log'),fd=fs.openSync(logFile,'w',0o600);
- const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:timeoutMs};
+ const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:timeoutMs,...(slot&&Object.keys(slot.env()).length?{env:{...process.env,...slot.env()}}:{})};
  let t;const started=Date.now();
  try{
   t=declared?run(declared[0],declared.slice(1),io):run(command,{...io,shell:true});
@@ -927,7 +934,7 @@ function execTest({worktree,declared,command,convention=false,countPattern=null,
  // A declared count pattern that does not finish on this log stops the verification (countStop), as an invalid one does.
  let counts=[],countStop=null;
  try{counts=countLines(log,{pattern:countPattern});}catch(error){if(error?.code!=='ASC_COUNT_PATTERN')throw error;countStop=`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestCountPatternを、test（${oneLine(shown,120)}）のlogに当てられない（${oneLine(error.message,120)}。同じ文字の繰返しを入れ子にした正規表現等）。検証の成功として扱わない。Reviewerを起動していない。baseの宣言を、行の先頭から決まった形を読む正規表現に直すか、宣言を消す。log: ${logFile}`;}
- return {t,log,logFile,counts,countStop,shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:Date.now()-started,timeoutMs};
+ return {t,log,logFile,counts,countStop,shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:Date.now()-started,timeoutMs,slot:slotInfo};
 }
 /**
  * #2421 (PR #2409: five commits in a row stopped on a test command cut at the time limit, with no failed test): the test
@@ -950,6 +957,7 @@ const lastProgress=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;
 /** The line of a test that could not start or failed (`then`: what the parent does next), or null when it passed. */
 function testFailure(x,then){
  const {t}=x;
+ if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(t.error?.code))return `ASC review-run: test（${oneLine(x.shown,160)}）を始めていない。${t.error.message} testの失敗ではない。Reviewerを起動していない。`;
  if(t.error&&['ENOENT','EINVAL','EACCES'].includes(t.error.code))return `ASC review-run: test（${oneLine(x.shown,160)}）を起動できない（${oneLine(t.error.message,120)}）。testの失敗ではない。Reviewerを起動していない。命令が見つかるようにして（依存の導入・PATH）同じ命令を実行する。log: ${x.logFile}`;
  // #2421: a test cut at the limit is no failed test: the time-out, the files still running and the elapsed time come first,
  // and only the tests that failed before it are named as failed (node:test also lists the interrupted file as failing).
@@ -982,11 +990,14 @@ const noCountHelp=x=>`認識する件数の行の例: ${COUNT_LINE_EXAMPLES}。r
 /** The verification of a passed run (`where`: at what it ran, for the request). */
 // (CodeRabbit on #2313) `extra`: {head, command}, what ran at which HEAD (for the completion's record of the test).
 function testPassed(x,where,extra={}){
+ // #2606: the time the test took and the wait for its slot, apart.
+ const timing=`試験${minutesSeconds(x.elapsedMs??0)}${slotNote(x.slot)?`、${slotNote(x.slot)}`:''}`;
  const summary=x.counts.length?x.counts.join('、'):'件数の行なし';
+ const timed={timing:{testMs:x.elapsedMs??null,slotWaitMs:x.slot?.waitedMs??null,slots:x.slot?.slots??null,activeAtStart:x.slot?.active??null}};
  // #2179 (astra A-H4: `node -v` exits 0): a command the parent chose whose output shows no count of tests is not reported
  // as a passed verification. It is not refused either (a runner may print no counts): the Reviewer gets it as unconfirmed.
- if(!x.declared&&!x.counts.length)return {ok:true,source:'given',...extra,unrun:true,unrunWhy:NO_EVIDENCE,request:[`\`${x.shown}\`（親が--test-commandで指定）をASCが${where}：exit 0だが、出力にtestの件数の行が無く、testが走った証拠が無い。検証の結果は未確認として扱う（log: ${x.logFile}）`],shown:`ASC review-run: test（${oneLine(x.shown,120)}）はexit 0だが、出力にtestの件数の行が無い。検証の成功として扱わず、Reviewerへ未確認と伝える。${noCountHelp(x)}`};
- return {ok:true,source:x.declared?'declared':'given',...extra,request:[`\`${x.shown}\`（${x.declared?'.agent-skill-chain/light-path.jsonのtestCommand':'親が--test-commandで指定'}）をASCが${where}：成功（exit 0。${summary}。log: ${x.logFile}）`],shown:`ASC review-run: test 成功（${oneLine(x.shown,120)}。${summary}）。`};
+ if(!x.declared&&!x.counts.length)return {ok:true,source:'given',...extra,...timed,unrun:true,unrunWhy:NO_EVIDENCE,request:[`\`${x.shown}\`（親が--test-commandで指定）をASCが${where}：exit 0だが、出力にtestの件数の行が無く、testが走った証拠が無い。検証の結果は未確認として扱う（log: ${x.logFile}）`],shown:`ASC review-run: test（${oneLine(x.shown,120)}）はexit 0だが、出力にtestの件数の行が無い。検証の成功として扱わず、Reviewerへ未確認と伝える。${noCountHelp(x)}`};
+ return {ok:true,source:x.declared?'declared':'given',...extra,...timed,request:[`\`${x.shown}\`（${x.declared?'.agent-skill-chain/light-path.jsonのtestCommand':'親が--test-commandで指定'}）をASCが${where}：成功（exit 0。${summary}。log: ${x.logFile}。${timing}）`],shown:`ASC review-run: test 成功（${oneLine(x.shown,120)}。${summary}。${timing}）。`};
 }
 
 /**
@@ -1101,7 +1112,12 @@ export {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA};
  * With changes, the design warnings (src/design-warnings.mjs; warn replaces them in a test) come first and stop nothing.
  * Returns {stop, lines} or {lines, record}.
  */
-export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign,chainTest=null,protectedBases=[]}){
+// #2606: one slot for the tests of this call (the convention test and the test), taken when the first starts.
+export async function preCommitStep(options){
+ const slot=options.slot??testSlotLease({label:options.worktree});
+ try{return await preCommitSteps({...options,slot});}finally{slot.release();}
+}
+async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd,forced=false,warn,emitDesign,chainTest=null,protectedBases=[],slot}){
  const lines=[],stop=line=>({stop:true,lines:[...lines,line]});
  const top=gitPath(worktree,['rev-parse','--show-toplevel']);
  if(!top)return stop('ASC review-run: worktreeのrootを読めない。testしていない。commitしていない。Reviewerを起動していない。');
@@ -1150,7 +1166,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  // #2413: the declared tests of the rules every test file follows run first (they are few and fail fast).
  if(plan.conventions){
   const refused=testCommandStop(plan.conventions,worktree,decide);if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
-  const cx=execTest({worktree,declared:plan.conventions,convention:true,countPattern:counted.pattern,run,timeoutMs:limit.ms});
+  const cx=execTest({worktree,declared:plan.conventions,convention:true,countPattern:counted.pattern,run,timeoutMs:limit.ms,slot});
   const failed=testFailure(cx,'試験fileが従う規約（baseのlight-path.jsonのtestConventionCommand）の試験である。直して同じ命令を実行する');
   if(failed)return stop(failed.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   if(cx.countStop)return stop(cx.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1159,7 +1175,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
  // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
  const recorded=plan.declared?null:recheck?(recheckTestCommand(bound,o.testCommand).replaceable&&[bound.test,o.testCommand].includes(plan.command)?'replaceable':typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null):chainTest&&plan.command===chainTest?'chain':null;
- const x=execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded,timeoutMs:limit.ms});
+ const x=execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded,timeoutMs:limit.ms,slot});
  const failure=testFailure(x,'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  if(x.countStop)return stop(x.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1170,15 +1186,15 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  // #2622: the command added to the recorded one runs after it; a failure of either stops before the commit
  let xa=null;
  if(plan.added){
-  xa=execTest({worktree,command:plan.added,countPattern:counted.pattern,run,timeoutMs:limit.ms});
+  xa=execTest({worktree,command:plan.added,countPattern:counted.pattern,run,timeoutMs:limit.ms,slot});
   const failed=testFailure(xa,'追加した命令（--test-command）の試験である。直して同じ命令を実行する');
   if(failed)return stop(failed.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   if(xa.countStop)return stop(xa.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   if(worktreeTree(worktree)!==tree)return stop(`ASC review-run: test（${oneLine(xa.shown,160)}）の実行で作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない。Reviewerを起動していない。testが書いた変更を確かめ、戻してから同じ命令を実行する。log: ${xa.logFile}`);
  }
  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}${xa?testPassed(xa,'').shown.replace('ASC review-run: test ','（追加の命令: test ').replace(/。$/,'）。'):''}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない。`);
- const kept=v=>({shown:v.shown,counts:v.counts,declared:v.declared,logFile:v.logFile});
- return {lines,record:{schema:PRE_COMMIT_SCHEMA,status:'passed',tree,base,chain:last?.outputDir??null,plan,x:kept(x),...(xa?{xAdded:kept(xa)}:{})}};
+  const kept=v=>({shown:v.shown,counts:v.counts,declared:v.declared,logFile:v.logFile,elapsedMs:v.elapsedMs,slot:v.slot});
+  return {lines,record:{schema:PRE_COMMIT_SCHEMA,status:'passed',tree,base,chain:last?.outputDir??null,plan,x:kept(x),...(xa?{xAdded:kept(xa)}:{})}};
 }
 /**
  * #2179 (x2179i): the test --pre-commit ran, for the review-run after the commit: {x, tree, gate, head, command} when HEAD
@@ -2259,7 +2275,9 @@ export async function runReviewRun(args,deps={}){
  // How this run is verified: by this call (its result), by host-session's gate (HEAD declares the test), else as the chain.
  let verified=verification?(verification.unrun?(verification.unrunWhy??'unrun'):'run'):headDeclares()?'run':(bound?.verification??'run');
  const adoptedTest=recheck&&(!storedTest||replaced)&&verification?.source==='given'&&typeof o.testCommand==='string'?{test:o.testCommand,...(replaced?{replaced:replaced.from,...(replaced.why==='guard'?{replacedWhy:'guard'}:{})}:{})}:recheck&&!bound&&verification?.unrun&&typeof o.noTest==='string'?{noTest:o.noTest}:{};
- fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest})+'\n',{flag:'wx',mode:0o600});
+  // #2606: how long the test took and how long it waited for its slot (a record for the report; nothing reads it to decide).
+  const timing=verification?.timing?{timing:verification.timing}:{};
+ fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest,...timing})+'\n',{flag:'wx',mode:0o600});
  // The last prompt of the user that this run's request holds (the next re-check adds only what came after it).
  const heldAt=recheck?Math.max(since,leftAt,...additions.map(e=>e.at)):seenAt;
  if(Number.isFinite(heldAt))fs.writeFileSync(path.join(runDir,SEEN_FILE),JSON.stringify({at:heldAt})+'\n',{flag:'wx',mode:0o600});
@@ -2340,7 +2358,13 @@ export async function runReviewRun(args,deps={}){
   if(recheck&&ranDeclared(verification,r.head,localConfig(worktree,r.head)))options.recheckTestDone=r.head;
   // (CodeRabbit 3rd on 970122229) What host-session's gate found is this run's verification: a declared test it could not
   // start (Windows) or that ran past its bound is not a passed one, in the completion and when the same HEAD is shown again.
-  options.onRecheckTest=gate=>{if(gate.unconfirmed&&verified==='run'){verified=HOST_UNCONFIRMED;fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,why:gate.unconfirmed,...adoptedTest})+'\n',{mode:0o600});}};
+  // #2606: the gate's test time and slot wait are kept in the same record beside this run's own (recheckTiming and
+  // timing): the gate's does not replace the run's.
+  options.onRecheckTest=gate=>{
+   const kept={...timing,...(gate.timing?{recheckTiming:gate.timing}:{})};
+   if(gate.unconfirmed&&verified==='run'){verified=HOST_UNCONFIRMED;fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,why:gate.unconfirmed,...adoptedTest,...kept})+'\n',{mode:0o600});}
+   else if(gate.timing)fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest,...kept})+'\n',{mode:0o600});
+  };
   state=await runHostSession(options);
  }
  catch(error){

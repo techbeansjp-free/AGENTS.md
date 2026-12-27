@@ -214,7 +214,8 @@ export function selectOutcome(kind,cases,{file,name},worktree){
  * group is then led by a small supervisor (SUPERVISOR) that starts the command in its group and kills the group when
  * its stdin, a pipe only the caller holds, closes, also after the command ended while a worker it left is there. The group number, the bound, the output and the result are as
  * without it. host-session's re-check gate sets it: its test slot is freed when the caller is gone, so its test must
- * not go on beside the next one. */
+ * not go on beside the next one. env: variables added to the run's environment (the test slot's, #2606); the
+ * supervisor passes them to the command with the rest. */
 const timerBound=(fire,ms)=>{const timer=later(fire,ms);return ()=>clearTimeout(timer);};
 /** The supervisor of an endWithCaller run (exported for its test): reads {argv, env} as one line on stdin, runs argv in
  * its own group with its stdout and stderr, and reports on fd 3, as one JSON object, how argv ended ({code, signal}) or
@@ -244,9 +245,9 @@ process.stdin.on('data',d=>{if(child)return;order+=d;const i=order.indexOf('\\n'
  child.on('exit',(code,signal)=>report({code,signal}));
 });
 for(const name of ['end','close','error'])process.stdin.on(name,end);`;
-export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,bound=timerBound,endWithCaller=false}){
+export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,bound=timerBound,endWithCaller=false,env:extraEnv={}}){
  return new Promise(resolve=>{
-  const env={...process.env,CI:'1',NO_COLOR:'1',FORCE_COLOR:'0',PYTHONDONTWRITEBYTECODE:'1'};
+  const env={...process.env,...extraEnv,CI:'1',NO_COLOR:'1',FORCE_COLOR:'0',PYTHONDONTWRITEBYTECODE:'1'};
   // A run started from inside node --test would otherwise report to that parent, not to the requested reporter.
   delete env.NODE_TEST_CONTEXT;
   if(binPath)env.PATH=`${path.join(worktree,'node_modules','.bin')}${path.delimiter}${env.PATH??''}`;
