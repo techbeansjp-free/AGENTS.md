@@ -708,7 +708,7 @@ test('a call that is certainly a built-in (a node: module through its binding, a
  assert.deepEqual(one(`${pre}export function a(d){ fs.readFileSync(path.join(d,'x')); fs.rmSync(d); }`),['unchecked',[]]);
  assert.deepEqual(one(`${pre}export function a(d){ fs.rmSync(path.join(d,'x')); }`),['unchecked',[]]);
  assert.deepEqual(one("import {join as j} from 'node:path';\nimport * as p from 'node:path';\nexport function a(d){ const {resolve}=p; const x=JSON.parse(JSON.stringify(Object.entries({d}))); fs.rmSync(j(resolve(d),String(Math.max(1,x.length)),['a','b'].join('/'))); }"),['unchecked',[]]);
- assert.deepEqual(one("export async function a(d){ await Promise.all([fs.promises.readFile(d)]); new Map(); fs.rmSync(d); }"),['unchecked',[]]);
+ assert.deepEqual(one("import {readFileSync} from 'fs';\nimport {promises as fsp} from 'node:fs';\nexport async function a(d){ await fs.promises.readFile(d); await fsp.stat(d); readFileSync(d); new Map(); Number(d); fs.rmSync(d); }"),['unchecked',[]]);
  // Not certainly a built-in: a function of the file or another module named join, a parameter named path, a method
  // of a value whose type is not read, a global the language does not define, a built-in given a function.
  assert.deepEqual(one('export function a(d){ join(d); fs.rmSync(d); }\nfunction join(){}'),['unsure',['join']]);
@@ -719,10 +719,20 @@ test('a call that is certainly a built-in (a node: module through its binding, a
  assert.deepEqual(one('export async function a(d,ok){ await new Promise(r=>{ if(!ok) throw Error(); r(); }); fs.rmSync(d); }'),['unsure',['Promise']]);
  assert.deepEqual(one('export function a(d){ [d].forEach(check); fs.rmSync(d); }\nfunction check(){}'),['unsure',['[d].forEach']]);
  assert.deepEqual(one('export function a(d){ eval(d); fs.rmSync(d); }'),['unsure',['eval']]);
+ // A built-in that may call a function given to it, however the function comes (an import, a parameter, a member, a
+ // value): only a function listed as calling none, or arguments that are certainly not functions, are known.
+ assert.deepEqual(one("import {assertAllowed} from './auth.mjs';\nexport function a(d){ [d].forEach(assertAllowed); fs.rmSync(d); }",{'src/auth.mjs':'export function assertAllowed(){}\n'}),['unsure',['[d].forEach']]);
+ assert.deepEqual(one('export function a(cb,d){ Array.from([d],cb); fs.rmSync(d); }'),['unsure',['Array.from']]);
+ assert.deepEqual(one('export function a(auth,d){ [d].forEach(auth.check); JSON.parse(d,auth.reviver); fs.rmSync(d); }'),['unsure',['JSON.parse','[d].forEach']]);
+ assert.deepEqual(one('export async function a(d){ await Promise.all([d]); fs.rmSync(d); }'),['unsure',['Promise.all']]);
+ assert.deepEqual(one("export function a(d,cb){ fs.readFile(d,cb); ['a','b'].join('/'); fs.rmSync(d); }"),['unsure',['fs.readFile']]);
+ // A Node module other than the listed ones (it may emit to listeners or call what it is given) is not known.
+ assert.deepEqual(one("import process from 'node:process';\nimport console from 'node:console';\nimport {setTimeout} from 'node:timers';\nexport function a(d){ process.emit('check'); console.log(d); setTimeout(1); fs.rmSync(d); }"),['unsure',['console.log','process.emit','setTimeout']]);
  // A call that throws to check is not known: assert, and fs's access (a permission check). Never matched either.
  assert.deepEqual(one("import assert from 'node:assert';\nexport function a(d){ assert(d); fs.rmSync(d); }"),['unsure',['assert']]);
  assert.deepEqual(one("import {strict} from 'node:assert';\nexport function a(d){ strict.ok(d); fs.rmSync(d); }"),['unsure',['strict.ok']]);
  assert.deepEqual(one("export function a(d){ fs.accessSync(d,fs.constants.W_OK); fs.rmSync(d); }"),['unsure',['fs.accessSync']]);
+ assert.deepEqual(one("import {promises as fsp, access} from 'node:fs';\nexport async function a(d){ await fs.promises.access(d); await fsp.access(d); access(d,()=>{}); fs.rmSync(d); }"),['unsure',['access','fs.promises.access','fsp.access']]);
  // node:test is a built-in only with its prefix; a module that is not a built-in is not one.
  assert.deepEqual(one("import os from 'os';\nimport x from 'nodex';\nexport function a(d){ os.tmpdir(); x.join(d); fs.rmSync(d); }"),['unsure',['x.join']]);
 });

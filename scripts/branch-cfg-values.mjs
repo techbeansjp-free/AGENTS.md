@@ -55,19 +55,45 @@ const opIn=(module,name)=>{
 };
 
 /**
- * The calls known not to check (the guard report counts them neither as a check nor as an unread call that may check):
- * a call that resolves, through its binding (never by the name as written), to a Node built-in module imported by its
- * specifier, or to one of these ECMAScript globals. Not here, so still unread: eval, Function, Reflect and Proxy (they
- * run other code); the modules that assert, run code or load it; fs's access (it throws when a permission is missing,
- * so it is a check); host globals that are neither (console, process, Buffer, URL, timers); a method of a value whose
- * type is not read (x.join); and a built-in given a function (a callback, an executor) whose body may check.
+ * The calls known not to check (the guard report counts them neither as a check nor as an unread call that may check).
+ * Only what is listed is known; anything else stays unread. A call is known when its callee resolves, through its
+ * binding (never by the name as written), to one of these, and either the function is one that calls no function given
+ * to it (NO_CALLBACK) or every argument is certainly not a function (a literal, a template, an arithmetic or a
+ * comparison):
+ *   modules    BUILTIN_MODULES, imported by a specifier Node defines (node:path, path). Not fs's access (it throws when
+ *              a permission is missing, so it is a check); no other module (assert, process, events, timers, console,
+ *              vm, ... call other code, emit to listeners or throw to check)
+ *   globals    BUILTIN_GLOBALS, ECMAScript names no declaration in the file gives. Not eval, Function, Reflect, Proxy,
+ *              nor the host's (console, process, URL, Buffer, timers)
+ *   literals   a method of a string, regular expression, array or template written there (never of a value whose type
+ *              is not read, such as x.join)
+ * What a value does when it is converted or iterated (toString, a getter, toJSON, an iterator) is not read.
  */
-export const BUILTIN_GLOBALS=new Set(['Object','Array','String','Number','Boolean','Symbol','BigInt','Math','JSON','Date','RegExp','Promise','Map','Set','WeakMap','WeakSet','WeakRef','Error','TypeError','RangeError','SyntaxError','ReferenceError','EvalError','URIError','AggregateError','ArrayBuffer','SharedArrayBuffer','DataView','Int8Array','Uint8Array','Uint8ClampedArray','Int16Array','Uint16Array','Int32Array','Uint32Array','Float32Array','Float64Array','BigInt64Array','BigUint64Array','Atomics','Intl','parseInt','parseFloat','isNaN','isFinite','encodeURI','encodeURIComponent','decodeURI','decodeURIComponent']);
-export const BUILTIN_MODULES_NOT_KNOWN=new Set(['assert','assert/strict','test','vm','module','worker_threads','cluster','repl','inspector','inspector/promises','wasi','child_process']);
-const BUILTIN_NAMES_NOT_KNOWN=table({fs:['access','accessSync'],'fs/promises':['access']});
-/** A module specifier that is certainly a Node built-in whose calls are known (node:test only with its prefix). */
-const knownModule=source=>typeof source==='string'&&isBuiltin(source)&&!BUILTIN_MODULES_NOT_KNOWN.has(moduleName(source));
-const knownName=(module,name)=>!(BUILTIN_NAMES_NOT_KNOWN[module]??[]).includes(name);
+export const BUILTIN_MODULES=new Set(['fs','fs/promises','path','path/posix','path/win32','os','url']);
+export const BUILTIN_GLOBALS=new Set(['Object','Array','String','Number','Boolean','Symbol','BigInt','Math','JSON','Date','RegExp','Promise','Map','Set','WeakMap','WeakSet','Error','TypeError','RangeError','SyntaxError','ReferenceError','EvalError','URIError','AggregateError','ArrayBuffer','DataView','Int8Array','Uint8Array','Uint8ClampedArray','Int16Array','Uint16Array','Int32Array','Uint32Array','Float32Array','Float64Array','BigInt64Array','BigUint64Array','parseInt','parseFloat','isNaN','isFinite','encodeURI','encodeURIComponent','decodeURI','decodeURIComponent']);
+/** The functions of a known module or global that call no function given to them (the most arguments, when a later one may be). */
+const NO_CALLBACK_GLOBALS=table({
+ Math:'*',Number:'*',String:['','fromCharCode','fromCodePoint'],Boolean:[''],Symbol:[''],BigInt:[''],Date:['','now','parse','UTC'],RegExp:[''],
+ parseInt:[''],parseFloat:[''],isNaN:[''],isFinite:[''],encodeURI:[''],encodeURIComponent:[''],decodeURI:[''],decodeURIComponent:[''],
+ Error:[''],TypeError:[''],RangeError:[''],SyntaxError:[''],ReferenceError:[''],EvalError:[''],URIError:[''],
+ Object:['keys','values','entries','fromEntries','assign','freeze','isFrozen','seal','isSealed','create','getPrototypeOf','getOwnPropertyNames','hasOwn','is'],
+ Array:['isArray','of'],Map:[''],Set:[''],JSON:table({parse:1,stringify:1}),
+});
+const noCallback=(root,names,argc)=>{
+ if(root.module){
+  if(root.module==='fs')return names.length===1&&names[0].endsWith('Sync')&&names[0]!=='accessSync';
+  if(root.module==='fs/promises')return names.length===1;
+  return names.length>0;
+ }
+ const row=NO_CALLBACK_GLOBALS[root.global];
+ if(row==='*')return names.length<=1;
+ const name=names.length===0?'':names.length===1?names[0]:null;
+ if(name===null||!row)return false;
+ if(Array.isArray(row))return row.includes(name);
+ return typeof row[name]==='number'&&argc<=row[name];
+};
+/** A module specifier Node defines whose calls may be known (BUILTIN_MODULES). */
+const knownModule=source=>typeof source==='string'&&isBuiltin(source)&&BUILTIN_MODULES.has(moduleName(source));
 
 const WRAPPERS=new Set(['TSAsExpression','TSSatisfiesExpression','TSNonNullExpression','TSTypeAssertion','TSInstantiationExpression']);
 const unwrap=node=>{let n=node;while(n&&(WRAPPERS.has(n.type)||n.type==='ChainExpression'))n=n.expression;return n;};
@@ -336,37 +362,37 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,exit,branch
  // A use that is not a call is placed where it is read.
  const place=node=>({start:node.range[0],end:node.range[1],line:node.loc.start.line,path:pathOf.get(node),segments:(node.type==='CallExpression'||node.type==='NewExpression'?exit.get(node):null)??enter.get(node)});
  /**
-  * Whether a call's callee is certainly a built-in whose call is known (BUILTIN_GLOBALS, knownModule): a name bound to
-  * one, or a chain of named members from one (path.posix.join, fs.promises.readFile, Object.prototype.hasOwnProperty.call)
-  * or from a literal (a string, a regular expression, an array or a template). The module's name under the binding is
-  * the first member (fs.accessSync); no function may be among the arguments.
+  * Whether a call is certainly a built-in whose call is known (above): its callee a name bound to a known module's
+  * function or a known global, or a chain of named members from one (path.posix.join, fs.promises.readFile) or from a
+  * literal; and the function calls no function given to it, or no argument may be one.
   */
- const builtinCallee=callee=>{
-  const names=[];
-  let o=callee;
+ const builtinCall=(callee,args)=>{
+  let names=[],o=callee;
   while(o?.type==='MemberExpression'){const n=memberName(o);if(n===null)return false;names.unshift(n);o=unwrap(o.object);}
   if(!o)return false;
-  if(o.type==='Literal'||o.type==='TemplateLiteral'||o.type==='ArrayExpression')return names.length>0;
-  if(o.type!=='Identifier')return false;
-  const b=bindingOf(o);
-  if(!b)return false;
-  if(b.global)return BUILTIN_GLOBALS.has(b.global);
-  if(!b.builtin)return false;
-  if(b.whole)return names.length===0||knownName(b.module,names[0]);
-  return knownName(b.module,b.name)&&!(b.module==='fs'&&b.name==='promises'&&names[0]==='access');
+  let root=null;
+  if(o.type==='Literal'||o.type==='TemplateLiteral'||o.type==='ArrayExpression'){if(!names.length)return false;}
+  else if(o.type==='Identifier'){
+   const b=bindingOf(o);
+   if(b?.global&&BUILTIN_GLOBALS.has(b.global))root={global:b.global};
+   else if(b?.builtin){
+    root=b.whole?{module:b.module}:{module:b.module,name:b.name};
+    if(!b.whole)names=[b.name,...names];
+    // fs.promises.x is fs/promises's x.
+    if(root.module==='fs'&&names[0]==='promises'){root={module:'fs/promises'};names=names.slice(1);}
+    if(root.module.startsWith('fs')&&['access','accessSync'].includes(names[0]))return false;
+   }else return false;
+  }else return false;
+  return (root!==null&&noCallback(root,names,args.length))||args.every(notFunction);
  };
- /**
-  * A function given to a call: written there, a spread (what it holds is not read), or a name bound to a function or to
-  * a const function value. A function passed through a parameter or another value is not read.
-  */
- const FUNCTION_VALUES=new Set(['ArrowFunctionExpression','FunctionExpression','ClassExpression']);
- const functionArgument=arg=>{
-  if(arg.type==='SpreadElement')return true;
+ /** An argument that is certainly not a function: a literal, a template, or an arithmetic, comparison or typeof. */
+ const notFunction=arg=>{
   const a=unwrap(arg);
-  if(FUNCTION_VALUES.has(a?.type))return true;
-  if(a?.type!=='Identifier')return false;
-  const v=refOf.get(a)?.resolved;
-  return !!v?.defs.some(d=>d.type==='FunctionName'||d.type==='ClassName'||(d.type==='Variable'&&FUNCTION_VALUES.has(unwrap(d.node.init)?.type)));
+  switch(a?.type){
+   case 'Literal':case 'TemplateLiteral':case 'BinaryExpression':case 'UpdateExpression':return true;
+   case 'UnaryExpression':return a.operator!=='delete';
+   default:return false;
+  }
  };
  const calls=callNodes.map(node=>{
   if(node.type==='ImportExpression'){
@@ -396,7 +422,7 @@ export function valueFacts({scopeManager,pathOf,groupOf,inType,enter,exit,branch
    if(module){const name=memberName(callee);op=name===null?null:opOfMember(module,name);}
   }
   if(op)operations.push({...place(node),status:'matched',op,detail:calleeText(callee)});
-  const builtin=!op&&node.type!=='TaggedTemplateExpression'&&builtinCallee(callee)&&!node.arguments.some(functionArgument);
+  const builtin=!op&&node.type!=='TaggedTemplateExpression'&&builtinCall(callee,node.arguments);
   return {start:node.range[0],callee:callee?calleeText(callee):'',op,...(builtin?{builtin}:{})};
  });
  /** A use of a global object that has operations (process): a member named in the table not called, a member chosen by
