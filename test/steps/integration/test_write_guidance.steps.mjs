@@ -140,7 +140,8 @@ Then(...nodeTest('#2594: a new session gets the short list from the SessionStart
  const run=input=>spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input,encoding:'utf8',env:{...process.env,CLAUDE_PROJECT_DIR:dir}});
  const start=run(JSON.stringify({hook_event_name:'SessionStart',source:'startup',cwd:dir}));
  assert.deepEqual([start.status,start.stdout,start.stderr],[0,`${writeGuidanceIndex()}\n`,'']);
- // without the file (another layout, ASC_CLI) nothing is printed and the hook still exits 0
+ // without the file (another layout, ASC_CLI) and without a delegation record nothing is printed and the hook still exits
+ // 0 (with a record Node starts without ASC_WRITE_GUIDANCE_GIVEN and prints the list itself)
  fs.rmSync(file);
  assert.deepEqual([run('{"source": "startup"}').status,run('{"source": "startup"}').stdout],[0,'']);
  // the shell tells Node it printed the list, so Node (started when a delegation record exists) does not print it again
