@@ -123,7 +123,12 @@ function gitOut(cwd,args){
  const p=spawnSync('git',[...ISOLATED_GIT_ARGS,...args],{cwd,env:isolatedGitEnv(),encoding:'utf8',maxBuffer:64*1024*1024,timeout:60000});
  return p.error||p.status!==0?null:p.stdout;
 }
-const hasConfig=(worktree,commit)=>gitOut(worktree,['cat-file','-e',`${commit}:${CODE_GRAPH_CONFIG}`])!==null;
+/** Whether the commit holds the configuration. Throws when Git cannot say (a commit it cannot read is not "none"). */
+function hasConfig(worktree,commit){
+ const listed=gitOut(worktree,['ls-tree',commit,'--',CODE_GRAPH_CONFIG]);
+ if(listed===null)throw Error(`git ls-tree ${commit} が失敗した`);
+ return listed.trim()!=='';
+}
 /** The configuration file as JSON (for comparing), or null when it is not there or is not JSON. */
 const rawConfig=(root)=>{try{return JSON.parse(fs.readFileSync(path.join(root,CODE_GRAPH_CONFIG),'utf8'));}catch{return null;}};
 /** The paths from the repository root an extractor's command names (its arguments that are relative paths). */
@@ -145,11 +150,16 @@ async function side(root,decide,{readConfig,extractGraph,exceptionsOf}){
  * judgement of each extractor's argv (an extractor they would not run is a reason, not a run). Never throws.
  * load: the code graph's modules (tests replace them); imported only when a configuration is there.
  */
-export async function codeGraphDiffSection({worktree,base,head,decide,heading=CODE_GRAPH_HEADING,max=DIFF_MAX,load=()=>import('./code-graph-check.mjs')}){
+export async function codeGraphDiffSection(options){
+ const heading=options.heading??CODE_GRAPH_HEADING;
+ try{return await section({...options,heading});}
+ catch(error){return [heading,failureLine(`差を作る途中で失敗した: ${error?.message??error}`)];}
+}
+async function section({worktree,base,head,decide,heading,max=DIFF_MAX,load=()=>import('./code-graph-check.mjs')}){
  let inBase,inHead;
  try{
   inBase=hasConfig(worktree,base);inHead=hasConfig(worktree,head);
- }catch{return [heading,failureLine('base か HEAD に設定があるかを読めない')];}
+ }catch(error){return [heading,failureLine(`base か HEAD に設定があるかを読めない（${error?.message??error}）`)];}
  if(!inBase&&!inHead)return [];
  let modules;
  try{modules=await load();}catch(error){return [heading,failureLine(`コードグラフの命令を読み込めない: ${error?.message??error}`)];}
@@ -171,7 +181,9 @@ export async function codeGraphDiffSection({worktree,base,head,decide,heading=CO
   }
   finally{fs.rmSync(root,{recursive:true,force:true});}
  }else baseNote=`${CODE_GRAPH_CONFIG} が無い（この変更で導入する）。HEAD の点と線を、すべて増えた物として出す`;
- const changed=new Set((gitOut(worktree,['diff','--name-only','-z',base,head])??'').split('\0').filter(Boolean));
+ const names=gitOut(worktree,['diff','--name-only','-z',base,head]);
+ if(names===null)return [heading,failureLine(`base と HEAD の間で変わった file を読めない（git diff ${base} ${head}）`)];
+ const changed=new Set(names.split('\0').filter(Boolean));
  // An extractor's own files changed by this change (named in either side's command): they decide what the checks see.
  const extractorFiles=[...new Set([...commandFiles(headSide?.config),...commandFiles(baseSide?.config)])].filter(file=>changed.has(file)).sort(compare);
  if(!inHead){

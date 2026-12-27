@@ -144,6 +144,7 @@ test('stage 5: code-graph gaps reports each gap Issue: open is 0, closed is 2, u
  const gaps=lines=>s.write('src/app.js',lines.join('\n')+'\n');
  assert.deepEqual(issueRefs('直す #12 と other/x#3'),[{repo:null,number:12},{repo:'other/x',number:3}]);
  assert.deepEqual(issueRefs('abc#12'),[{repo:null,number:12}],'a word right before # is not a repository name');
+ assert.deepEqual(issueRefs('a/b/c#4'),[{repo:null,number:4,malformed:'a/b/c#4'}],'a path that is not owner/name names no Issue');
  assert.deepEqual(issueRefs(`${'a'.repeat(50000)}/x`),[],'a long name is read once (no square time)');
  gaps(['// code-graph-gap(undecided-permission): #12 で直す','const a=1;','// code-graph-gap(uncalled-operation): other/x#3 を待つ','const b=1;']);
  const open=codeGraphGaps(s.repo,{gh:fakeGh({'github.com/acme/app#12':'OPEN','github.com/other/x#3':'OPEN'}),git:origin});
@@ -155,6 +156,9 @@ test('stage 5: code-graph gaps reports each gap Issue: open is 0, closed is 2, u
  // An answer for another repository (a pull request number moved, a redirect) is not taken.
  const moved=codeGraphGaps(s.repo,{gh:()=>({status:0,stdout:JSON.stringify({state:'OPEN',url:'https://github.com/acme/app/pull/12'})}),git:origin});
  assert.equal(moved.exitCode,1);assert.match(moved.report,/でない（Pull Request の番号か、別の repo）/);
+ gaps(['// code-graph-gap(undecided-permission): a/b/c#4 を待つ','const a=1;']);
+ const odd=codeGraphGaps(s.repo,{gh:fakeGh({'github.com/acme/app#4':'OPEN'}),git:origin});
+ assert.equal(odd.exitCode,1);assert.match(odd.report,/a\/b\/c#4 owner\/repo#番号 の形でない/);
  gaps(['// code-graph-gap(undecided-permission): 番号なし','const a=1;']);
  const none=codeGraphGaps(s.repo,{gh:fakeGh({}),git:origin});
  assert.equal(none.exitCode,1);assert.match(none.report,/Issue の番号が無い/);
@@ -261,6 +265,14 @@ test('stage 5: without code-graph.json on either side the section is empty and t
  git(t3.repo,'checkout','-qb','feature/2');t3.graph(graphOf());const h3=t3.commit();
  const baseFailed=(await codeGraphDiffSection({worktree:t3.repo,base:noGraph,head:h3,decide:allow})).join('\n');
  assert.match(baseFailed,new RegExp(`base（${noGraph}）のコードグラフを作れない: .*終了コード 3`));
+ // A base Git cannot read is a reason, not "the base has no configuration".
+ const unreadable=(await codeGraphDiffSection({worktree:t3.repo,base:'0'.repeat(40),head:h3,decide:allow})).join('\n');
+ assert.match(unreadable,/コードグラフの差を出せない（base か HEAD に設定があるかを読めない/);assert.doesNotMatch(unreadable,/導入する/);
+ // Whatever throws on the way is a reason too: the section never throws.
+ const thrown=(await codeGraphDiffSection({worktree:t3.repo,base:noGraph,head:h3,decide:allow,load:async()=>({readConfig:()=>{throw Error('壊れた');},extractGraph:null,exceptionsOf:null})})).join('\n');
+ assert.match(thrown,/コードグラフの差を出せない（HEAD のコードグラフを作れない: 壊れた/);
+ const nothing=await codeGraphDiffSection({worktree:path.join(t3.root,'missing'),base:noGraph,head:h3,decide:allow});
+ assert.match(nothing.join('\n'),/コードグラフの差を出せない/);
 });
 
 test('stage 5: review-run puts the section in the first request and in each re-check, and a restart keeps it out of the original',()=>{
@@ -288,4 +300,22 @@ test('stage 5: runReviewRun gives the section to the first review and, with the 
  assert.equal(again.exitCode,0,again.stdout);
  assert.equal(asked[1].base,asked[0].base,'the re-check compares the whole change from the merge base');
  assert.match(f.launches()[1].input,/### コードグラフの差（merge-base [a-f0-9]{40} と今のHEAD [a-f0-9]{40}。[^\n]*\n- 増えた点 operation:round2/);
+});
+
+test('stage 5: end to end, review-run makes the section with the real extractors, and an extractor that writes into the worktree stops before the launch',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ // `node` by name: an absolute path of the runner's Node may hold a word risk-check reads as authorization.
+ const config=JSON.stringify({schema:'code-graph-config/v1',extractors:[{name:'sample',command:['node','scripts/extract.mjs'],covers:['graph.json','scripts/**']}]});
+ f.commit('scripts/extract.mjs',EXTRACTOR);// No permission or role in the sample: the change does not read as authorization.
+ f.commit('graph.json',JSON.stringify({nodes:[N('operation:send','operation',2,{method:'POST',contract:false,routed:true}),N('screen:/s','screen',6)],edges:[E('may_call','screen:/s','operation:send',6)],unread:[]}));f.commit(CONFIG_FILE,config,'code graph');
+  const first=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--test-command',f.given],f.deps);
+ assert.equal(first.exitCode,0,first.stdout);
+ const input=f.launches()[0].input;
+ assert.match(input,/## コードグラフの差（ASCがbaseとHEADで/);assert.match(input,/base: .*code-graph\.json が無い（この変更で導入する）/);
+ assert.match(input,/- 増えた線 screen:\/s -may_call-> operation:send/);
+ // An extractor that leaves a file in the worktree: the tree is no longer the one tested, so nothing is launched.
+ f.commit('scripts/extract.mjs',EXTRACTOR.replace("process.stdout.write(","fs.writeFileSync(path.join(process.argv[2],'left.txt'),'x');process.stdout.write("),'writes');f.review(CLEAN);
+ const dirty=await runReviewRun([f.repo,'--base','main'],f.deps);
+ assert.equal(dirty.exitCode,2,dirty.stdout);assert.match(dirty.stdout,/未commitの変更か未追跡のfileができた/);
+ assert.equal(f.launches().length,1,'no second launch');
 });

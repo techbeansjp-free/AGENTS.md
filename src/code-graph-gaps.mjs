@@ -8,12 +8,27 @@ import {defaultGh,defaultGit,originRepository} from './delegation-check.mjs';
 import {exceptionsOf,readConfig,repositoryRoot} from './code-graph-check.mjs';
 
 export const GAPS_SCHEMA='code-graph-gaps/v1';
-// A repository name starts where no name character is before it, so a long run of name characters is read once.
-const REF=/(?:(?<![A-Za-z0-9_.\/-])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#(\d+)\b/g;
 const oneLine=text=>String(text).replace(/\s+/g,' ').trim().slice(0,200);
-
-/** The Issues one reason names: {repo (owner/name, or null for this repository), number}. */
-export const issueRefs=reason=>[...String(reason??'').matchAll(REF)].map(([,repo,number])=>({repo:repo??null,number:Number(number)}));
+const NAME_CHAR=/[A-Za-z0-9_./-]/,PART=/^[A-Za-z0-9_.-]+$/;
+/**
+ * The Issues one reason names: {repo (owner/name, or null for this repository), number}. The name before # is read
+ * backwards, one character at a time (one scan). A path before # that is not owner/name (a/b/c#4) names no Issue that
+ * can be told: it is marked malformed (unknown), never read as this repository's #4.
+ */
+export const issueRefs=reason=>{
+ const text=String(reason??''),refs=[];
+ for(const m of text.matchAll(/#(\d+)\b/g)){
+  let at=m.index;
+  while(at>0&&NAME_CHAR.test(text[at-1]))at--;
+  const before=text.slice(at,m.index),number=Number(m[1]);
+  if(!before.includes('/'))refs.push({repo:null,number});
+  else{
+   const parts=before.split('/');
+   refs.push(parts.length===2&&parts.every(part=>PART.test(part))?{repo:before,number}:{repo:null,number,malformed:`${before}#${m[1]}`});
+  }
+ }
+ return refs;
+};
 
 /**
  * The state of each gap's Issues. options: {gh(args) -> {status, stdout, stderr, error}, git(args) -> stdout or null,
@@ -47,7 +62,8 @@ export function codeGraphGaps(repo,{gh=defaultGh,git,sshHostname}={}){
   const place=`${gap.file}:${gap.line}`,label=`code-graph-gap(${gap.check}${gap.only?` ${gap.only}`:''})（${place}）`;
   const refs=issueRefs(gap.reason);
   if(!gap.reason||refs.length===0)return {label,result:'unknown',issues:[],why:'Issue の番号が無い'};
-  const issues=refs.map(({repo:other,number})=>{
+  const issues=refs.map(({repo:other,number,malformed})=>{
+   if(malformed)return {ref:malformed,unknown:'owner/repo#番号 の形でない'};
    let host,name;
    if(other){const o=ownRepo();host=o.host??'github.com';name=other;}
    else{const o=ownRepo();if(!o.repo)return {ref:`#${number}`,unknown:`この repo の GitHub の repository が分からない（${o.reason}）`};host=o.host;name=o.repo;}
