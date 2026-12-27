@@ -1,3 +1,5 @@
+// Moved 1:1 from test/test_write_guidance.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_write_guidance.feature.
+const __origUrl=new URL('../../test_write_guidance.mjs',import.meta.url).href;
 /**
  * #2594: the ways to write what the ASC hooks refuse or ask about are written once (src/write-guidance.mjs) and reach the
  * Agent before it writes (the short list at SessionStart) and with each refusal (the same text in the reason).
@@ -9,23 +11,23 @@
  *   hook without a kind, an external way or asking class without one, a deny or ask written outside guided(), and a kind
  *   naming no index line.
  */
-import {test} from 'node:test';
+import {Then,nodeTest} from '../../support/node-test.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {WRITE_GUIDANCE,GUIDANCE_GROUPS,howOf,guided,kindsOf,askGuidance,writeGuidanceIndex,UNREAD_PREFIX,unreadWay} from '../src/write-guidance.mjs';
-import {toolDecision,preToolUse,commitRuleDecision,reviewWaitDecision,FAILED_CHECK,OVERSIZED_CHECK} from '../src/edit-context.mjs';
-import {DENY_KINDS} from '../src/external-change-guard.mjs';
-import {mergeDecision,ruleGate} from '../src/merge-guard.mjs';
-import {resumeContext} from '../src/resume-context.mjs';
-import {RESUME_HOOK_COMMAND,WRITE_GUIDANCE_INDEX_FILE} from '../src/project-assets.mjs';
-import {runCodexHook,codexToolHook} from '../src/codex-hook.mjs';
-import {runChecks,compareBaseline,guidanceSources,DEFAULT_GRAPH,DEFAULT_BASELINE} from '../scripts/rule-graph-check.mjs';
-import {tempDir} from './helpers/temp-dir.mjs';
+import {WRITE_GUIDANCE,GUIDANCE_GROUPS,howOf,guided,kindsOf,askGuidance,writeGuidanceIndex,UNREAD_PREFIX,unreadWay} from '../../../src/write-guidance.mjs';
+import {toolDecision,preToolUse,commitRuleDecision,reviewWaitDecision,FAILED_CHECK,OVERSIZED_CHECK} from '../../../src/edit-context.mjs';
+import {DENY_KINDS} from '../../../src/external-change-guard.mjs';
+import {mergeDecision,ruleGate} from '../../../src/merge-guard.mjs';
+import {resumeContext} from '../../../src/resume-context.mjs';
+import {RESUME_HOOK_COMMAND,WRITE_GUIDANCE_INDEX_FILE} from '../../../src/project-assets.mjs';
+import {runCodexHook,codexToolHook} from '../../../src/codex-hook.mjs';
+import {runChecks,compareBaseline,guidanceSources,DEFAULT_GRAPH,DEFAULT_BASELINE} from '../../../scripts/rule-graph-check.mjs';
+import {tempDir} from '../../helpers/temp-dir.mjs';
 
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const root=path.resolve(path.dirname(fileURLToPath(__origUrl)),'..');
 const SHA='a'.repeat(40);
 const bash=(command,cwd)=>({tool_name:'Bash',cwd,tool_input:{command}});
 const ENV={ASC_SESSION_NAMING_DENY:'1',ASC_REVIEW_WAIT:'1'};
@@ -84,7 +86,7 @@ function examples(dir){
  };
 }
 
-test('#2594: every kind has an example whose decision carries the kind and whose reason holds its way',t=>{
+Then(...nodeTest('#2594: every kind has an example whose decision carries the kind and whose reason holds its way',undefined,t=>{
  const dir=tempDir('asc-write-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  fs.writeFileSync(path.join(dir,'ok.sh'),'echo ok\n');
  const ex=examples(dir);
@@ -96,9 +98,9 @@ test('#2594: every kind has an example whose decision carries the kind and whose
   assert.equal(d.reason.split(howOf(kind)).length-1,1,`${kind}: the reason holds the way exactly once (the code quotes the source, it does not copy it)`);
  }
  assert.deepEqual(DENY_KINDS.map(k=>unreadWay(k)),DENY_KINDS.map(k=>WRITE_GUIDANCE[UNREAD_PREFIX+k].how));
-});
+},{mayskip:false}));
 
-test('#2594: guided keeps the decision as before and adds a way the reason does not hold',()=>{
+Then(...nodeTest('#2594: guided keeps the decision as before and adds a way the reason does not hold',undefined,()=>{
  const kept=guided('deny','delete.rewrite',`x。${howOf('delete.rewrite')}`);
  assert.deepEqual(kept,{decision:'deny',reason:`x。${howOf('delete.rewrite')}`});
  assert.deepEqual(kindsOf(kept),['delete.rewrite']);
@@ -106,9 +108,9 @@ test('#2594: guided keeps the decision as before and adds a way the reason does 
  assert.throws(()=>guided('allow','check.failed','y'));
  assert.throws(()=>guided('deny','no.such.kind','y'));
  assert.equal(FAILED_CHECK.reason,`ASCの安全判定ができなかった。操作を確かめてから許可する\n${howOf('check.failed')}`);
-});
+},{mayskip:false}));
 
-test('#2594: an ask gives its way to the model as context; a deny keeps it in the reason',t=>{
+Then(...nodeTest('#2594: an ask gives its way to the model as context; a deny keeps it in the reason',undefined,t=>{
  const dir=tempDir('asc-write-guidance-ask-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const out=JSON.parse(preToolUse(bash('npm publish',dir),{decision:{env:{}},stateDir:path.join(dir,'state')})).hookSpecificOutput;
  assert.equal(out.permissionDecision,'ask');
@@ -120,18 +122,18 @@ test('#2594: an ask gives its way to the model as context; a deny keeps it in th
  // the asks of one call are combined with all their kinds
  const both=toolDecision(bash(`find -L ${dir}/x -delete; npm publish`,dir),{env:{}});
  assert.equal(both.decision,'ask');assert.deepEqual([...kindsOf(both)].sort(),['delete.ask','external.ask']);
-});
+},{mayskip:false}));
 
-test('#2594: the short list is at most 10 lines, names every group, and the distributed file equals it',()=>{
+Then(...nodeTest('#2594: the short list is at most 10 lines, names every group, and the distributed file equals it',undefined,()=>{
  const index=writeGuidanceIndex(),lines=index.split('\n');
  assert.ok(lines.length<=10,`${lines.length} lines`);
  for(const line of Object.values(GUIDANCE_GROUPS))assert.ok(lines.includes(`- ${line}`));
  for(const [k,e] of Object.entries(WRITE_GUIDANCE))assert.ok(Object.hasOwn(GUIDANCE_GROUPS,e.group),k);
  assert.equal(fs.readFileSync(path.join(root,WRITE_GUIDANCE_INDEX_FILE),'utf8'),`${index}\n`);
  assert.ok(JSON.parse(fs.readFileSync(path.join(root,'src/runtime-files.json'),'utf8')).includes(WRITE_GUIDANCE_INDEX_FILE));
-});
+},{mayskip:false}));
 
-test('#2594: a new session gets the short list from the SessionStart shell (Claude Code) and the Codex hook',{skip:process.platform==='win32'},async t=>{
+Then(...nodeTest('#2594: a new session gets the short list from the SessionStart shell (Claude Code) and the Codex hook',{skip:process.platform==='win32'},async t=>{
  const dir=tempDir('asc-write-guidance-start-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const file=path.join(dir,'.agent-skill-chain/managed-runtime',WRITE_GUIDANCE_INDEX_FILE);
  fs.mkdirSync(path.dirname(file),{recursive:true});fs.copyFileSync(path.join(root,WRITE_GUIDANCE_INDEX_FILE),file);
@@ -148,9 +150,9 @@ test('#2594: a new session gets the short list from the SessionStart shell (Clau
  out='';
  await runCodexHook('resume-context',(await import('node:stream')).Readable.from([Buffer.from(JSON.stringify({hook_event_name:'SessionStart',source:'compact',cwd:dir}))]),s=>{out+=s;},{spawn:()=>({status:0,stdout:''})});
  assert.equal(out,'');
-});
+},{mayskip:true}));
 
-test('#2594: after compaction or /clear the short list comes again before the rules; a new session does not get it from resume-context',()=>{
+Then(...nodeTest('#2594: after compaction or /clear the short list comes again before the rules; a new session does not get it from resume-context',undefined,()=>{
  const git=()=>({status:0,stdout:'/r\n'}),ok={git:(cwd,args)=>args[0]==='rev-parse'?git():args[0]==='worktree'?{status:0,stdout:'worktree /r\nHEAD abc\nbranch refs/heads/main\n'}:{status:1,stdout:''},env:{}};
  for(const source of ['compact','clear']){
   const text=resumeContext('/r',{...ok,source});
@@ -158,9 +160,9 @@ test('#2594: after compaction or /clear the short list comes again before the ru
   assert.ok(resumeContext('/r',{...ok,source,env:{ASC_RESUME_RULES:'0'}}).endsWith(writeGuidanceIndex()),`${source}: the rules off, the list stays`);
  }
  assert.ok(!resumeContext('/r',{...ok,source:'startup'}).includes(writeGuidanceIndex()));
-});
+},{mayskip:false}));
 
-test('#2594: rule-graph-check fails when a kind, a decision, a way or a class is left without its entry',async()=>{
+Then(...nodeTest('#2594: rule-graph-check fails when a kind, a decision, a way or a class is left without its entry',undefined,async()=>{
  const graph=JSON.parse(fs.readFileSync(path.join(root,DEFAULT_GRAPH),'utf8')),baseline=JSON.parse(fs.readFileSync(path.join(root,DEFAULT_BASELINE),'utf8'));
  const src=await guidanceSources(root);
  const fresh=async(g,s)=>compareBaseline((await runChecks(g,{root,guidance:s})).violations,baseline).new.map(v=>v.key);
@@ -186,12 +188,12 @@ test('#2594: rule-graph-check fails when a kind, a decision, a way or a class is
   const r=spawnSync(process.execPath,[path.join(root,'scripts/rule-graph-check.mjs'),'--graph',g],{cwd:root,encoding:'utf8'});
   assert.equal(r.status,2);assert.match(r.stderr,/no writeGuidance/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
-});
+},{mayskip:false}));
 
-test('#2594: Codex turns an ask into a deny and keeps its way to write in the reason',()=>{
+Then(...nodeTest('#2594: Codex turns an ask into a deny and keeps its way to write in the reason',undefined,()=>{
  const ask=guided('ask','external.ask','r');
  const edit=()=>JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'ask',permissionDecisionReason:ask.reason,additionalContext:askGuidance(ask)}});
  const out=codexToolHook({hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:'npm publish'}},{edit}).hookSpecificOutput;
  assert.equal(out.permissionDecision,'deny');
  assert.ok(out.permissionDecisionReason.includes(askGuidance(ask)),out.permissionDecisionReason);
-});
+},{mayskip:false}));

@@ -57,11 +57,11 @@ node <prefix>/node_modules/agent-skill-chain/bin/asc-v05.mjs project-assets <wor
 
 増えたfileは`src/write-guidance.mjs`（13,215 B）と`src/write-guidance-index.txt`（1,224 B）。既存のfileは、文を正本から引く形にしたため合わせて+512 Bである。
 
-試行5・6の後に、各guardに文字のまま残っていた書き方を正本から引く形に直し、Codexの中継の2か所を直した。一覧のfileと、試行で見た拒否・確認の理由の文は変わっていない（`test/test_write_guidance.mjs`が、各種類の書き方が理由にちょうど1回出ることを確かめる）。
+試行5・6の後に、各guardに文字のまま残っていた書き方を正本から引く形に直し、Codexの中継の2か所を直した。一覧のfileと、試行で見た拒否・確認の理由の文は変わっていない（`test/features/integration/test_write_guidance.feature`が、各種類の書き方が理由にちょうど1回出ることを確かめる。stepは`test/steps/integration/test_write_guidance.steps.mjs`）。
 
 ## 限界
 
-- macOSのClaude Code 2.1.353だけで確かめた。Codexの新しいsessionへの一覧は、試験（`test/test_write_guidance.mjs`）で中継の出力を確かめただけで、実Hostでは確かめていない。
+- macOSのClaude Code 2.1.353だけで確かめた。Codexの新しいsessionへの一覧は、試験（`test/features/integration/test_write_guidance.feature`）で中継の出力を確かめただけで、実Hostでは確かめていない。
 - 対話のsessionでの確認（ask）は試していない。対話では確認の理由は利用者にだけ示され、書き方は`additionalContext`でAgentに届く前提である（試行6はheadless）。
-- memoryへのBashの書込みの拒否は、実Hostでは試していない（試験`test/test_memory_write.mjs`と`test/test_write_guidance.mjs`で確かめた）。
+- memoryへのBashの書込みの拒否は、実Hostでは試していない（試験`test/test_memory_write.mjs`と`test/features/integration/test_write_guidance.feature`で確かめた）。
 - 見直しの条件：Claude Codeが SessionStart の標準出力・`additionalContext`の扱いを変えたとき、モデルを変えたとき。
