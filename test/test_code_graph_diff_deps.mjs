@@ -7,7 +7,9 @@ import {tempDir} from './helpers/temp-dir.mjs';
  */
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';
-import {codeGraphDiffSection,codeGraphUnconfirmed,isDependencyDeclaration,CODE_GRAPH_HEADING} from '../src/code-graph-diff.mjs';
+import {codeGraphDiffSection,codeGraphUnconfirmed,isDependencyDeclaration,failureLine,CODE_GRAPH_HEADING} from '../src/code-graph-diff.mjs';
+import {runReviewRun} from '../src/review-run.mjs';
+import {setup,INITIAL,git as fixtureGit} from './helpers/review-run-fixtures.mjs';
 
 const GIT=['-c','user.name=t','-c','user.email=t@example.invalid','-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null'];
 const git=(repo,...args)=>{const p=spawnSync('git',[...GIT,...args],{cwd:repo,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
@@ -62,6 +64,43 @@ test('the base extractor imports a package the work tree installed when both dec
  assert.ok(fs.existsSync(path.join(s.pkg,'index.js')));
  assert.deepEqual(leftovers().filter(n=>!before.has(n)),[]);
  assert.equal(git(s.repo,'status','--porcelain'),'');
+});
+
+test('a workspace package the work tree links from its own files is read from the base, not from HEAD',async t=>{
+ const s=project(t);
+ // npm/Yarn workspaces: node_modules/@x/lib is a link to the project's own packages/lib.
+ const lib=ids=>`export const extra=${JSON.stringify(ids)};\n`;
+ s.write('packages/lib/package.json',JSON.stringify({name:'@x/lib',version:'1.0.0',type:'module',exports:'./index.js'}));
+ s.write('packages/lib/index.js',lib(['operation:lib']));
+ s.write('scripts/extract.mjs',`import fs from 'node:fs';import path from 'node:path';import {graphOf} from 'fixture-graph-reader';import {extra} from '@x/lib';
+fs.readFileSync(0,'utf8');
+const g=graphOf(fs.readFileSync(path.join(process.argv[2],'graph.json'),'utf8'));
+g.nodes.push(...extra.map((id,i)=>({id,kind:'operation',file:'src/app.js',line:50+i,props:{method:'POST',contract:false,routed:true}})));
+process.stdout.write(JSON.stringify(g));
+`);
+ const scoped=path.join(s.repo,'node_modules','@x');fs.mkdirSync(scoped,{recursive:true});
+ fs.symlinkSync(path.join('..','..','packages','lib'),path.join(scoped,'lib'),process.platform==='win32'?'junction':'dir');
+ const base=s.commit();
+ s.write('packages/lib/index.js',lib(['operation:lib','operation:lib2']));const head=s.commit();
+ const text=(await codeGraphDiffSection({worktree:s.repo,base,head,decide:allow})).join('\n');
+ assert.match(text,/増えた点 operation:lib2（src\/app\.js:51）/,text);
+ assert.match(text,/- HEAD: 点 3・線 0・読めない所 0。base: 点 2・線 0・読めない所 0/);
+ // The work tree's link is still its own.
+ assert.equal(fs.readlinkSync(path.join(scoped,'lib')),path.join('..','..','packages','lib'));
+});
+
+test('review-run says in its output that the difference is 未確認, and not when it was compared',async t=>{
+ const f=setup(t,{testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');fixtureGit(f.repo,'add','-A');fixtureGit(f.repo,'commit','-qm','change');
+ const unknown=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile],{...f.deps,codeGraphDiff:async()=>[CODE_GRAPH_HEADING,failureLine('抽出器が失敗した')]});
+ assert.equal(unknown.exitCode,0,unknown.stdout);
+ assert.match(unknown.stdout,/ASC review-run: コードグラフの差は未確認（差が無いのではなく、分からない/);
+ assert.match(f.launches()[0].input,/- 未確認：コードグラフの差を出せない（抽出器が失敗した）/);
+ const g=setup(t,{testCommand:true});fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
+ fs.writeFileSync(path.join(g.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');fixtureGit(g.repo,'add','-A');fixtureGit(g.repo,'commit','-qm','change');
+ const compared=await runReviewRun([g.repo,'--base','main','--request-file',g.requestFile],{...g.deps,codeGraphDiff:async()=>[CODE_GRAPH_HEADING,'- 比べた範囲に差は無い']});
+ assert.equal(compared.exitCode,0,compared.stdout);
+ assert.doesNotMatch(compared.stdout,/コードグラフの差は未確認/);
 });
 
 test('different dependency declarations leave the base side 未確認, never a difference or none',async t=>{
