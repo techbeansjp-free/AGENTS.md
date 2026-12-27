@@ -152,15 +152,14 @@ function walk(root,visit){
 
 const MEMBER=new Set(['MemberExpression','OptionalMemberExpression']);
 const GLOBAL_OBJECTS=new Set(['globalThis','global','window','self']);
+/** The properties of process that only read a fact of the running process; any other is unread in the rule layer. */
+const PROCESS_FACTS=new Set(['arch','argv','cwd','execArgv','execPath','getegid','geteuid','getgid','getuid','hrtime','pid','platform','ppid','release','uptime','version','versions']);
+const ROOT_LABEL={process:'process',global:'大域の object',getBuiltinModule:'process.getBuiltinModule'};
 /** An identifier that is only a name here (a property after a dot, a key of an object, a name in an import or export),
  * not a reference to a variable. */
 const onlyName=(parent,key)=>MEMBER.has(parent?.type)&&key==='property'&&!parent.computed
  ||(parent?.type==='ObjectProperty'||parent?.type==='ObjectMethod'||parent?.type==='ClassMethod'||parent?.type==='ClassProperty')&&key==='key'&&!parent.computed
  ||/^(?:Import|Export)(?:Default|Namespace)?Specifier$/.test(parent?.type??'');
-/** process, or globalThis.process (and global, window, self). */
-const isProcess=node=>node.type==='Identifier'&&node.name==='process'
- ||MEMBER.has(node.type)&&node.object.type==='Identifier'&&GLOBAL_OBJECTS.has(node.object.name)&&propertyName(node)==='process';
-
 /** What one code file uses beside its relative imports, read from its syntax tree: the Node built-in modules it imports
  * (with the line, also through process.getBuiltinModule), its reads of process.env, its references to fetch, the files it writes and the places none of these can be
  * read. A file that does not parse fails the run. */
@@ -172,8 +171,9 @@ export function uses(file,text){
  const declared=new Map();
  // The fs functions a file calls by a bare name (import {writeFileSync} from 'node:fs', const {rmSync}=fs) and the
  // names it gives the fs module itself (import fs, import * as fs).
- const fsCall=new Map(),fsModule=new Set();
- walk(ast.program,node=>{
+ const fsCall=new Map(),fsModule=new Set(),up=new Map();
+ walk(ast.program,(node,parent,key)=>{
+  up.set(node,{parent,key});
   if(node.type==='VariableDeclarator'&&node.id.type==='Identifier'&&node.init)declared.set(node.id.name,node.init);
   if(node.type==='ImportDeclaration'&&builtinName(node.source.value)==='fs')for(const sp of node.specifiers){
    if(sp.type==='ImportSpecifier'){const name=sp.imported.name??sp.imported.value;if(WRITES.has(name))fsCall.set(sp.local.name,name);}
@@ -194,6 +194,48 @@ export function uses(file,text){
   });
   return found;
  };
+ // A name being declared, not used: const x=…, {a:x}=…, import x.
+ const isBinding=node=>{
+  const {parent,key}=up.get(node)??{};
+  if(parent?.type==='VariableDeclarator'&&key==='id')return true;
+  if(parent?.type==='ObjectProperty'&&key==='value'&&up.get(parent)?.parent?.type==='ObjectPattern')return true;
+  return /^Import(?:Default|Namespace)?Specifier$/.test(parent?.type??'');
+ };
+ const unread=(line,how,argument)=>unreadProcess.push({line,how,argument});
+ // One use of an ambient root (process, a global object, process.getBuiltinModule), by where it stands.
+ const use=(node,kind,line)=>{
+  const {parent,key}=up.get(node)??{};
+  if(kind==='getBuiltinModule'&&parent?.type==='CallExpression'&&key==='callee'){
+   const name=literalOf(parent.arguments[0]);
+   if(name!==null)builtins.push({module:name,line});else unread(line,'getBuiltinModule の引数',parent.arguments[0]?.type??'（引数が無い）');
+   return;
+  }
+  if(MEMBER.has(parent?.type)&&key==='object'){
+   const name=propertyName(parent);
+   if(name===null)unread(line,`${ROOT_LABEL[kind]} の計算した名前の参照`,parent.property.type);
+   else member(parent,kind,name,line,false);
+   return;
+  }
+  if(parent?.type==='VariableDeclarator'&&key==='init'&&parent.id.type==='ObjectPattern'){
+   for(const p of parent.id.properties){
+    const name=p.type==='ObjectProperty'?(p.computed?literalOf(p.key):p.key.name??p.key.value):null;
+    if(name===null)unread(line,`${ROOT_LABEL[kind]} から計算した名前・残りを取り出す`,p.type);
+    else member(null,kind,name,line,true);
+   }
+   return;
+  }
+  unread(line,`${ROOT_LABEL[kind]} を値として使う`,parent?.type??'（無し）');
+ };
+ // A named property of a root: followed when it is process or getBuiltinModule (as a member), counted when it is env or
+ // fetch, passed when it is a fact of process known to have no effect, and unread otherwise (also when taken out by
+ // destructuring, since the local name is not followed).
+ const member=(node,kind,name,line,taken)=>{
+  if(kind==='process'&&name==='env')env.push({line});
+  else if(kind==='global'&&name==='fetch')fetches.push({line});
+  else if(kind==='process'&&PROCESS_FACTS.has(name)&&!taken){/* no effect */}
+  else if(!taken&&(kind==='process'&&name==='getBuiltinModule'||kind==='global'&&name==='process'))use(node,kind==='global'?'process':'getBuiltinModule',line);
+  else unread(line,`${ROOT_LABEL[kind]}.${name}`,taken?'ObjectPattern':'MemberExpression');
+ };
  walk(ast.program,(node,parent,key)=>{
   const line=node.loc?.start.line??0;
   if((node.type==='ImportDeclaration'||node.type==='ExportAllDeclaration'||node.type==='ExportNamedDeclaration')&&node.source){
@@ -202,25 +244,12 @@ export function uses(file,text){
    const s=literalOf(node.type==='ImportExpression'?node.source:node.arguments[0]);
    if(s!==null&&!s.startsWith('.')&&!s.startsWith('/'))builtins.push({module:s,line});
   }
-  // process: its env is the environment; any use the check cannot read (a computed name, process given as a value,
-  // another name for it) is unread, never nothing. The other named properties (cwd, platform, ...) are no effect here.
-  if(isProcess(node)&&!(node.type==='Identifier'&&onlyName(parent,key))){
-   if(MEMBER.has(parent?.type)&&key==='object'){
-    const name=propertyName(parent);
-    if(name==='env')env.push({line});
-    else if(name===null)unreadProcess.push({line,how:'process の計算した名前の参照',argument:parent.property.type});
-   }else if(parent?.type==='VariableDeclarator'&&key==='init'&&parent.id.type==='ObjectPattern'){
-    for(const p of parent.id.properties){
-     const name=p.type==='ObjectProperty'?(p.computed?literalOf(p.key):p.key.name??p.key.value):null;
-     if(name==='env')env.push({line});
-     else if(name===null)unreadProcess.push({line,how:'process から計算した名前・残りを取り出す',argument:p.type});
-    }
-   }else if(!(MEMBER.has(node.type)&&MEMBER.has(parent?.type)&&key==='object'))unreadProcess.push({line,how:'process を値として使う',argument:parent?.type??'（無し）'});
-  }
-  // process.getBuiltinModule('node:fs') loads a module as an import does; with a name not written out, it is unread.
-  if(node.type==='CallExpression'&&MEMBER.has(node.callee.type)&&isProcess(node.callee.object)&&propertyName(node.callee)==='getBuiltinModule'){
-   const name=literalOf(node.arguments[0]);
-   if(name!==null)builtins.push({module:name,line});else unreadProcess.push({line,how:'getBuiltinModule の引数',argument:node.arguments[0]?.type??'（引数が無い）'});
+  // The ambient roots: process, the global objects and fetch. Every reference to one is followed by use() below, so
+  // a form the check does not know is unread by default, never nothing.
+  if(node.type==='Identifier'&&!onlyName(parent,key)&&!isBinding(node)){
+   if(node.name==='process')use(node,'process',line);
+   else if(GLOBAL_OBJECTS.has(node.name))use(node,'global',line);
+   else if(node.name==='fetch')fetches.push({line});
   }
   // A require made by createRequire loads any module: unread.
   if(node.type==='CallExpression'&&(node.callee.type==='Identifier'&&node.callee.name==='createRequire'||MEMBER.has(node.callee.type)&&propertyName(node.callee)==='createRequire'))
@@ -233,9 +262,18 @@ export function uses(file,text){
     else if(sp.type!=='ImportSpecifier'&&sp.local.name!=='process')unreadProcess.push({line,how:'node:process を別名で読み込む',argument:sp.type});
    }
   }
-  // fetch: any reference to it, also globalThis.fetch, is the network.
-  if(node.type==='Identifier'&&node.name==='fetch'&&!onlyName(parent,key))fetches.push({line});
-  if(MEMBER.has(node.type)&&node.object.type==='Identifier'&&GLOBAL_OBJECTS.has(node.object.name)&&propertyName(node)==='fetch')fetches.push({line});
+  // An fs write function or the fs module taken as a value (const w=fs.writeFileSync, helper(fs)) writes where the
+  // check cannot see: unread.
+  if(node.type==='Identifier'&&!onlyName(parent,key)&&!isBinding(node)){
+   const callee=parent?.type==='CallExpression'&&key==='callee';
+   if(fsCall.has(node.name)&&!callee)unreadWrites.push({line,how:'fs の書き込みの関数を値として使う',argument:parent?.type??'（無し）'});
+   // const {writeFileSync}=fs is followed (fsCall above); any other value use is not.
+   if(fsModule.has(node.name)&&!(MEMBER.has(parent?.type)&&key==='object')&&!(parent?.type==='VariableDeclarator'&&key==='init'&&parent.id.type==='ObjectPattern'))unreadWrites.push({line,how:'fs を値として使う',argument:parent?.type??'（無し）'});
+   if(fsModule.has(node.name)&&MEMBER.has(parent?.type)&&key==='object'){
+    const name=propertyName(parent),{parent:pp,key:pk}=up.get(parent)??{};
+    if(name!==null&&WRITES.has(name)&&!(pp?.type==='CallExpression'&&pk==='callee'))unreadWrites.push({line,how:'fs の書き込みの関数を値として使う',argument:pp?.type??'（無し）'});
+   }
+  }
   if(node.type==='CallExpression'&&MEMBER.has(node.callee.type)&&node.callee.object.type==='Identifier'&&fsModule.has(node.callee.object.name)&&propertyName(node.callee)===null)
    unreadWrites.push({line,how:'fs の計算した名前の呼び出し',argument:node.callee.property.type});
   if(node.type==='CallExpression'&&(MEMBER.has(node.callee.type)||node.callee.type==='Identifier'&&fsCall.has(node.callee.name))){

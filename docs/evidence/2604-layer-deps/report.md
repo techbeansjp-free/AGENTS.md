@@ -1,6 +1,6 @@
 # 層と領域の依存（file-layers/v1）
 
-違反 0・問題 0・例外で許した違反 13・候補 22・未確認 7（ほかに書き先を読めない書き込み 138）
+違反 0・問題 0・例外で許した違反 13・候補 22・未確認 7（ほかに書き先を読めない書き込み 146）
 
 未確認が 0 でない限り、違反 0 件は「読めた範囲に違反が無い」というだけで、安全の証拠ではない。
 
@@ -88,13 +88,15 @@
 - src/project-launcher.mjs:50 import()（MemberExpression）
 - src/project-launcher.mjs:51 import()（MemberExpression）
 
-## 未確認（書き先の file の名前を読めない書き込み）: 138
+## 未確認（書き先の file の名前を読めない書き込み）: 146
 
 複数の領域が書く状態の file の候補から漏れ得る。file ごとの数：
 - bin/asc-codex-host.mjs: 1
+- bin/asc-v05.mjs: 4
 - src/base-merge.mjs: 1
 - src/candidate.mjs: 3
 - src/controller.mjs: 6
+- src/design-warnings.mjs: 4
 - src/edit-context.mjs: 8
 - src/git-commit-guard.mjs: 2
 - src/goal-restart.mjs: 1

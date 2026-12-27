@@ -147,6 +147,31 @@ test('every form of process, fetch and a built-in module the rule layer may use 
  assert.deepEqual(run({'src/rule-review.mjs':"export const n='process.getBuiltinModule(\\'fs\\') globalThis.fetch';\n"}).violations,[]);
 });
 
+test('a form of a root the check does not follow (an alias, a computed name, an unknown property) is unread by default',()=>{
+ const forms=[
+  'export const a=()=>{const g=globalThis;return g.process.env.X;};',
+  'export const b=()=>{const {process:p}=globalThis;return p.env.X;};',
+  'export const c=u=>{const {fetch:f}=globalThis;return f(u);};',
+  'export const d=k=>globalThis[k];',
+  "export const e=()=>{const {getBuiltinModule:m}=process;return m('node:fs');};",
+  "export const f=()=>process.getBuiltinModule.call(null,'node:fs');",
+  'export const g=()=>process.exit(1);',
+ ].join('\n')+'\n';
+ const result=run({'src/rule-review.mjs':forms});
+ assert.deepEqual(brief(result.violations),['src/rule-review.mjs:3 fetch']);
+ assert.deepEqual(result.unread.map(u=>`${u.line} ${u.how}`),[
+  '1 大域の object を値として使う',
+  '2 大域の object.process',
+  '4 大域の object の計算した名前の参照',
+  '5 process.getBuiltinModule',
+  '6 process.getBuiltinModule.call',
+  '7 process.exit',
+ ]);
+ // An fs write function or the fs module taken as a value writes where the check cannot see.
+ const writes=run({'src/io-review.mjs':"import fs from 'node:fs';\nconst w=fs.writeFileSync;\nexport const save=f=>w(f,'');\nexport const pass=helper=>helper(fs);\n"});
+ assert.deepEqual(writes.unreadWrites.map(u=>`${u.line} ${u.how}`),['2 fs の書き込みの関数を値として使う','4 fs を値として使う']);
+});
+
 test('an exception covers only its file and what it names, with its reason; one nothing needs is a problem',()=>{
  const tree={
   'src/rule-review.mjs':"import fs from 'node:fs';\nexport const home=()=>process.env.HOME;\n",
