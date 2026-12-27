@@ -1,0 +1,217 @@
+#!/usr/bin/env node
+// Moves a node:test file to a .feature and a step file 1:1 (one scenario per test, body moved verbatim).
+//   node scripts/bdd-codemod.mjs convert <test/test_x.mjs> [--layer unit|integration|e2e] [--prefix AREA] [--keep]
+//   node scripts/bdd-codemod.mjs analyze [test/test_*.mjs ...]   (JSON per file: layer, tests, manual reasons)
+// convert writes test/steps/<layer>/<stem>.steps.mjs and test/features/<layer>/<stem>.feature, then deletes the
+// node:test file and its line in test/bdd-migration/<group>.json unless --keep. A file with a manual reason is not converted (exit 2): fix it by hand first.
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {parse} from '@babel/parser';
+
+const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const LAYER_TAG={unit:'UNIT',integration:'INT',e2e:'E2E'};
+const ALLOWED_NODE_TEST=new Set(['test','mock']);
+
+/** The area code of a file: its stem without `test_`, upper case, `_`→`-` (test_merge_check.mjs → MERGE-CHECK). */
+export const areaOf=file=>path.basename(file,'.mjs').replace(/^test_/,'').toUpperCase().replace(/[^A-Z0-9]+/g,'-');
+
+const leftmost=n=>n.type==='BinaryExpression'?leftmost(n.left):n;
+function walk(node,visit,parents=[]){
+ if(!node||typeof node.type!=='string')return;
+ visit(node,parents);
+ for(const key of Object.keys(node)){
+  if(key==='loc'||key==='start'||key==='end'||key==='extra'||key==='leadingComments'||key==='trailingComments')continue;
+  const v=node[key];
+  if(Array.isArray(v))for(const c of v)walk(c,visit,[...parents,node]);else if(v&&typeof v.type==='string')walk(v,visit,[...parents,node]);
+ }
+}
+
+/** The layer of a file by what it runs: a spawned ASC CLI → e2e; a child process, git or a temp dir → integration. */
+export function layerOf(src){
+ if(/bin\/asc-v05\.mjs|\bASC_BIN\b|['"`]bin['"`]\s*,\s*['"`]asc-v05/.test(src)&&/spawn|execFile|exec\(/.test(src))return 'e2e';
+ if(/node:child_process|mkdtemp|tempDir|temp-dir|worktree-fixture|direct-git/.test(src))return 'integration';
+ return 'unit';
+}
+
+/** Plan the edits of one file. Returns {edits, tests, manual:[reasons], layer}. */
+export function plan(file,src,{newDir}){
+ const ast=parse(src,{sourceType:'module',allowAwaitOutsideFunction:true,errorRecovery:false,plugins:['importAttributes']});
+ const manual=[];const edits=[];const hooks=new Set();let testLocal=null;let tests=0;let mockLocal=null;
+ const fromDir=path.dirname(path.resolve(ROOT,file));
+ const rel=spec=>{
+  if(!spec.startsWith('.'))return spec;
+  let r=path.relative(newDir,path.resolve(fromDir,spec)).split(path.sep).join('/');
+  if(!r.startsWith('.'))r=`./${r}`;return r;
+ };
+ const support=path.relative(newDir,path.join(ROOT,'test/support/node-test.mjs')).split(path.sep).join('/');
+ const origin=path.relative(newDir,path.resolve(ROOT,file)).split(path.sep).join('/');
+ // The adapter's names, aliased when the file already declares the same name at the top level.
+ const declaredNames=new Set();
+ const addPattern=p=>{if(!p)return;if(p.type==='Identifier')declaredNames.add(p.name);else if(p.type==='ObjectPattern')p.properties.forEach(q=>addPattern(q.value??q.argument));else if(p.type==='ArrayPattern')p.elements.forEach(addPattern);else if(p.type==='AssignmentPattern')addPattern(p.left);else if(p.type==='RestElement')addPattern(p.argument);};
+ for(const node of ast.program.body){
+  const d=node.type==='ExportNamedDeclaration'?node.declaration:node;
+  if(d?.type==='VariableDeclaration')d.declarations.forEach(x=>addPattern(x.id));
+  if((d?.type==='FunctionDeclaration'||d?.type==='ClassDeclaration')&&d.id)declaredNames.add(d.id.name);
+  if(node.type==='ImportDeclaration'&&node.source.value!=='node:test')node.specifiers.forEach(x=>declaredNames.add(x.local.name));
+ }
+ const local=name=>declaredNames.has(name)?`bdd${name[0].toUpperCase()}${name.slice(1)}`:name;
+ const spec=name=>local(name)===name?name:`${name} as ${local(name)}`;
+ for(const node of ast.program.body){
+  if(node.type==='ImportDeclaration'&&node.source.value==='node:test'){
+   for(const s of node.specifiers){
+    const imported=s.type==='ImportDefaultSpecifier'?'test':s.type==='ImportNamespaceSpecifier'?'*':s.imported.name;
+    if(!ALLOWED_NODE_TEST.has(imported))manual.push(`imports ${imported} from node:test`);
+    if(imported==='test')testLocal=s.local.name;
+    if(imported==='mock')mockLocal=s.local.name;
+   }
+   const lines=[`import {${spec('Then')},${spec('nodeTest')}__HOOKS__} from '${support}';`];
+   if(mockLocal)lines.push(`import {mock${mockLocal==='mock'?'':` as ${mockLocal}`}} from 'node:test';`);
+   edits.push({start:node.start,end:node.end,text:lines.join('')});
+  }else if((node.type==='ImportDeclaration'||node.type==='ExportAllDeclaration'||node.type==='ExportNamedDeclaration')&&node.source&&node.source.value.startsWith('.')){
+   edits.push({start:node.source.start,end:node.source.end,text:JSON.stringify(rel(node.source.value)).replace(/^"|"$/g,"'")});
+  }
+ }
+ if(!testLocal)manual.push('no test import from node:test');
+ const usesMeta=new Set();
+ walk(ast.program,(node,parents)=>{
+  if(node.type==='MetaProperty'&&node.meta.name==='import'){
+   const parent=parents.at(-1);
+   if(parent?.type==='MemberExpression'&&parent.object===node&&!parent.computed){
+    const map={url:'__origUrl',filename:'__origFilename',dirname:'__origDirname'};
+    const name=parent.property.name;
+    if(map[name]){edits.push({start:parent.start,end:parent.end,text:map[name]});usesMeta.add(map[name]);}
+    else if(name==='resolve'){edits.push({start:parent.start,end:parent.end,text:'((s)=>new URL(s,__origUrl).href)'});usesMeta.add('__origUrl');}
+    else manual.push(`import.meta.${name}`);
+   }else manual.push('bare import.meta');
+  }
+  if(node.type==='ImportExpression'||(node.type==='CallExpression'&&node.callee.type==='Import')){
+   const arg=node.source??node.arguments?.[0];
+   if(arg?.type==='StringLiteral'){if(arg.value.startsWith('.'))edits.push({start:arg.start,end:arg.end,text:`'${rel(arg.value)}'`});}
+   // A computed absolute URL or path (pathToFileURL, new URL(…, import.meta.url)) resolves the same from the step file;
+   // a computed string that starts relative would not.
+   else if((arg?.type==='TemplateLiteral'&&arg.quasis[0].value.cooked.startsWith('.'))||(arg?.type==='BinaryExpression'&&leftmost(arg)?.type==='StringLiteral'&&leftmost(arg).value.startsWith('.')))
+    manual.push(`dynamic import of a computed relative path (line ${node.loc.start.line})`);
+  }
+  if(!testLocal)return;
+  if(node.type==='MemberExpression'&&!node.computed&&node.object.type==='Identifier'&&node.object.name==='process'&&node.property.name==='argv'){
+   const parent=parents.at(-1);
+   if(parent?.type==='MemberExpression'&&parent.object===node&&parent.computed&&parent.property.type==='NumericLiteral'&&parent.property.value===1)manual.push(`reads process.argv[1], the test file path (line ${node.loc.start.line})`);
+  }
+  if(node.type==='MemberExpression'&&node.object.type==='Identifier'&&node.object.name===testLocal&&parents.at(-1)?.type==='CallExpression'&&parents.at(-1).callee===node){
+   // A file-level test.before/test.after runs once around all tests of the file: BeforeAll/AfterAll of its feature
+   // process (one process per feature) is the same.
+   const hook={before:'BeforeAll',after:'AfterAll'}[node.property.name];
+   if(hook&&parents.length===3&&parents[1].type==='ExpressionStatement'){edits.push({start:node.start,end:node.end,text:local(hook)});hooks.add(hook);}
+   else manual.push(`${testLocal}.${node.property.name ?? '?'} (line ${node.loc.start.line})`);
+  }
+  if(node.type==='CallExpression'&&node.callee.type==='Identifier'&&node.callee.name===testLocal){
+   const a=node.arguments;
+   if(a.length<2||a.length>3||a.some(x=>x.type==='SpreadElement')){manual.push(`test call with ${a.length} arguments (line ${node.loc.start.line})`);return;}
+   const fn=a.at(-1);const opts=a.length===3?a[1]:null;
+   if(opts?.type==='ObjectExpression'&&opts.properties.some(p=>['only','todo'].includes(p.key?.name)))manual.push(`only/todo option (line ${node.loc.start.line})`);
+   const optSkip=opts&&(opts.type!=='ObjectExpression'||opts.properties.some(p=>p.type!=='ObjectProperty'||p.key?.name==='skip'));
+   const param=(fn.type==='ArrowFunctionExpression'||fn.type==='FunctionExpression')?fn.params[0]:null;
+   const body=src.slice(fn.start,fn.end);
+   const bodySkip=param?.type==='Identifier'&&new RegExp(`\\b${param.name}\\.(?:skip|todo)\\(`).test(body);
+   const mayskip=Boolean(optSkip||bodySkip||(fn.type!=='ArrowFunctionExpression'&&fn.type!=='FunctionExpression'));
+   tests++;
+   edits.push({start:node.callee.start,end:node.callee.end,text:local('Then')});
+   edits.push({start:a[0].start,end:a[0].start,text:`...${local('nodeTest')}(`});
+   if(!opts)edits.push({start:fn.start,end:fn.start,text:'undefined,'});
+   edits.push({start:fn.end,end:fn.end,text:`,{mayskip:${mayskip}})`});
+  }
+ });
+ const header=[`// Moved 1:1 from ${path.relative(ROOT,file)} by scripts/bdd-codemod.mjs; the feature is test/features/<layer>/${path.basename(file,'.mjs')}.feature.`];
+ if(usesMeta.size){
+  const decl=[`__origUrl=new URL('${origin}',import.meta.url).href`];
+  if(usesMeta.has('__origFilename')||usesMeta.has('__origDirname'))decl.push('__origFilename=__fileURLToPath(__origUrl)');
+  if(usesMeta.has('__origDirname'))decl.push('__origDirname=__path.dirname(__origFilename)');
+  const imports=[];
+  if(decl.length>1)imports.push("import {fileURLToPath as __fileURLToPath} from 'node:url';");
+  if(decl.length>2)imports.push("import __path from 'node:path';");
+  header.push(`${imports.join('')}const ${decl.join(',')};`);
+ }
+ for(const e of edits)if(e.text.includes('__HOOKS__'))e.text=e.text.replace('__HOOKS__',[...hooks].sort().map(h=>`,${spec(h)}`).join(''));
+ return {edits,tests,manual:[...new Set(manual)],layer:layerOf(src),header};
+}
+
+export function apply(src,edits){
+ const sorted=[...edits].sort((x,y)=>y.start-x.start||y.end-x.end);
+ let out=src;let limit=Infinity;
+ for(const e of sorted){
+  if(e.end>limit)throw new Error(`overlapping edits at ${e.start}`);
+  out=out.slice(0,e.start)+e.text+out.slice(e.end);limit=e.start;
+ }
+ return out;
+}
+
+function featureText({file,layer,prefix,steps}){
+ const L=LAYER_TAG[layer];
+ const lines=[`# Moved 1:1 from ${file} by scripts/bdd-codemod.mjs. Steps: test/steps/${layer}/${path.basename(file,'.mjs')}.steps.mjs`,`@${layer}`,`Feature: ${path.basename(file,'.mjs')}`,''];
+ steps.forEach((s,i)=>{
+  const id=`SCN-${L}-${prefix}-${String(i+1).padStart(3,'0')}`;
+  if(s.mayskip)lines.push('  @conditional-skip');
+  lines.push(`  Scenario: ${id} ${s.text}`,`    Then ${s.text}`,'');
+ });
+ return lines.join('\n');
+}
+
+function collect(stepsFile){
+ const r=spawnSync(process.execPath,[stepsFile],{cwd:ROOT,env:{...process.env,BDD_COLLECT:'1'},encoding:'utf8',maxBuffer:64*1024*1024});
+ if(r.status!==0)throw new Error(`collecting ${stepsFile} failed (${r.status}): ${r.stderr.slice(-2000)}`);
+ return JSON.parse(r.stdout.trim().split('\n').at(-1));
+}
+
+/** Remove a moved file from the group list (test/bdd-migration/<group>.json) that names it. */
+function unlist(file){
+ const dir=path.join(ROOT,'test/bdd-migration');const name=path.relative(ROOT,path.resolve(ROOT,file)).split(path.sep).join('/');
+ for(const f of fs.existsSync(dir)?fs.readdirSync(dir).filter(f=>f.endsWith('.json')):[]){
+  const p=path.join(dir,f);const data=JSON.parse(fs.readFileSync(p,'utf8'));
+  if(!data.nodeTestRemaining.includes(name))continue;
+  data.nodeTestRemaining=data.nodeTestRemaining.filter(n=>n!==name);
+  fs.writeFileSync(p,`${JSON.stringify(data,null,1)}\n`);
+ }
+}
+
+function convert(file,{layer,prefix,keep,outRoot='test'}){
+ const src=fs.readFileSync(path.resolve(ROOT,file),'utf8');
+ layer??=layerOf(src);prefix??=areaOf(file);
+ const stem=path.basename(file,'.mjs');
+ const newDir=path.join(ROOT,outRoot,'steps',layer);
+ const p=plan(file,src,{newDir});
+ if(p.manual.length)return {file,layer,tests:p.tests,manual:p.manual,converted:false};
+ fs.mkdirSync(newDir,{recursive:true});
+ const stepsFile=path.join(newDir,`${stem}.steps.mjs`);
+ fs.writeFileSync(stepsFile,`${p.header.join('\n').replace('<layer>',layer)}\n${apply(src,p.edits)}`);
+ const steps=collect(stepsFile);
+ const featureDir=path.join(ROOT,outRoot,'features',layer);fs.mkdirSync(featureDir,{recursive:true});
+ const featureFile=path.join(featureDir,`${stem}.feature`);
+ fs.writeFileSync(featureFile,featureText({file,layer,prefix,steps}));
+ if(!keep){fs.rmSync(path.resolve(ROOT,file));unlist(file);}
+ return {file,layer,prefix,tests:p.tests,scenarios:steps.length,mayskip:steps.filter(s=>s.mayskip).length,converted:true,steps:path.relative(ROOT,stepsFile),feature:path.relative(ROOT,featureFile)};
+}
+
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+ const [cmd,...rest]=process.argv.slice(2);
+ const flag=n=>{const i=rest.indexOf(n);if(i<0)return undefined;const v=rest[i+1];rest.splice(i,2);return v;};
+ const keep=rest.includes('--keep');const files=rest.filter(a=>a!=='--keep');
+ if(cmd==='convert'){
+  const layer=flag('--layer'),prefix=flag('--prefix');
+  const out=files.map(f=>convert(f,{layer,prefix,keep}));
+  process.stdout.write(`${JSON.stringify(out,null,1)}\n`);
+  process.exitCode=out.every(o=>o.converted)?0:2;
+ }else if(cmd==='analyze'){
+  // Converts each file into a scratch tree at the same depth (test/.bdd-analyze/…), collects its steps, and removes it.
+  const list=files.length?files:fs.readdirSync(path.join(ROOT,'test')).filter(f=>/^test_.*\.mjs$/.test(f)).map(f=>`test/${f}`);
+  const out=[];
+  for(const f of list){
+   try{out.push(convert(f,{keep:true,outRoot:'test/.bdd-analyze'}));}
+   catch(e){out.push({file:f,converted:false,manual:[`collect failed: ${String(e.message).split('\n')[0].slice(0,300)}`]});}
+  }
+  fs.rmSync(path.join(ROOT,'test/.bdd-analyze'),{recursive:true,force:true});
+  for(const o of out){delete o.steps;delete o.feature;}
+  process.stdout.write(`${JSON.stringify(out)}\n`);
+ }else{console.error('usage: bdd-codemod.mjs convert|analyze <files>');process.exitCode=64;}
+}

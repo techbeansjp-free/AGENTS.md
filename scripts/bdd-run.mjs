@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// Runs the Gherkin scenarios of test/features with cucumber-js, one process per feature file (as node:test runs one
+// process per test file, so module state, process.env and cwd stay isolated per file), in a bounded pool.
+//   node scripts/bdd-run.mjs [feature ...] [--json <file>] [--concurrency N]
+// A scenario passes only as passed, or as skipped when it carries @conditional-skip (its node:test origin could skip
+// at run time). Undefined, ambiguous, pending, unexecuted scenarios and a run with no scenario fail.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {setTimeout,clearTimeout} from 'node:timers';
+import {fileURLToPath} from 'node:url';
+import {staticCheck,listFeatures,stepsFor} from './bdd-check.mjs';
+
+const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const CUCUMBER=path.join(ROOT,'node_modules/@cucumber/cucumber/bin/cucumber.js');
+const SUPPORT=path.join(ROOT,'test/support/node-test.mjs');
+/** The longest one feature process may run (the slowest node:test file today takes a few minutes). */
+export const FEATURE_BOUND_MS=30*60*1000;
+
+/** Scenario results of one cucumber message stream: [{id, name, uri, line, tags, status}]. */
+export function scenarioResults(ndjson){
+ const pickles=new Map(),cases=new Map(),started=new Map(),status=new Map();
+ const rank={PASSED:0,SKIPPED:1,PENDING:2,UNDEFINED:3,AMBIGUOUS:4,FAILED:5,UNKNOWN:6};
+ for(const line of ndjson.split('\n')){
+  if(!line.trim())continue;
+  const m=JSON.parse(line);
+  if(m.pickle)pickles.set(m.pickle.id,m.pickle);
+  if(m.testCase)cases.set(m.testCase.id,m.testCase.pickleId);
+  if(m.testCaseStarted)started.set(m.testCaseStarted.id,cases.get(m.testCaseStarted.testCaseId));
+  if(m.testStepFinished){
+   const pid=started.get(m.testStepFinished.testCaseStartedId);
+   const s=m.testStepFinished.testStepResult.status;
+   const prev=status.get(pid);
+   if(prev===undefined||rank[s]>rank[prev])status.set(pid,{...m.testStepFinished.testStepResult,status:s});
+  }
+ }
+ return [...pickles.values()].map(p=>({id:p.name.split(' ')[0],name:p.name,uri:p.uri,tags:p.tags.map(t=>t.name),status:status.get(p.id)?.status??'NOT_RUN',message:status.get(p.id)?.message}));
+}
+
+/** Why a scenario result does not count as passing, or undefined when it does. */
+export function verdict(s){
+ if(s.status==='PASSED')return undefined;
+ if(s.status==='SKIPPED'&&s.tags.includes('@conditional-skip'))return undefined;
+ if(s.status==='SKIPPED')return 'skipped without @conditional-skip';
+ if(s.status==='NOT_RUN')return 'not executed';
+ return s.status.toLowerCase();
+}
+
+function runFeature(feature,dir){
+ return new Promise(resolve=>{
+  const out=path.join(dir,`${path.basename(feature,'.feature')}-${Math.random().toString(36).slice(2)}.ndjson`);
+  const env={...process.env};delete env.NODE_TEST_CONTEXT;
+  const args=[CUCUMBER,feature,'--import',SUPPORT,...stepsFor(feature).flatMap(s=>['--import',s]),'--format',`message:${out}`,'--format','summary','--strict'];
+  const child=spawn(process.execPath,args,{cwd:ROOT,env,stdio:['ignore','pipe','pipe']});
+  let log='';const take=d=>{log=(log+d).slice(-20000);};
+  child.stdout.on('data',take);child.stderr.on('data',take);
+  const timer=setTimeout(()=>{log+=`\nbdd-run: stopped after ${FEATURE_BOUND_MS} ms`;child.kill('SIGKILL');},FEATURE_BOUND_MS);
+  const started=Date.now();
+  child.on('close',code=>{
+   clearTimeout(timer);
+   let scenarios=[];try{scenarios=scenarioResults(fs.readFileSync(out,'utf8'));}catch(e){log+=`\nbdd-run: cannot read messages: ${e.message}`;}
+   resolve({feature:path.relative(ROOT,feature),exitCode:code,ms:Date.now()-started,scenarios,log});
+  });
+ });
+}
+
+/** Run features in a pool. Returns {features:[...], problems:[...]} (problems empty when every scenario counts). */
+export async function runAll(features=listFeatures(),{concurrency=Math.max(1,os.availableParallelism()-1)}={}){
+ const problems=staticCheck();
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-bdd-'));
+ const results=[];let next=0;
+ const worker=async()=>{while(next<features.length){const f=features[next++];results.push(await runFeature(f,dir));}};
+ try{await Promise.all(Array.from({length:Math.min(concurrency,features.length)},worker));}
+ finally{fs.rmSync(dir,{recursive:true,force:true});}
+ results.sort((a,b)=>a.feature.localeCompare(b.feature));
+ let total=0;
+ for(const r of results){
+  if(!r.scenarios.length)problems.push(`${r.feature}: no scenario ran (exit ${r.exitCode})\n${r.log.slice(-3000)}`);
+  for(const s of r.scenarios){total++;const why=verdict(s);if(why)problems.push(`${r.feature}: ${s.name}: ${why}${s.message?`\n${s.message.slice(0,3000)}`:''}`);}
+  if(r.exitCode!==0&&r.scenarios.every(s=>!verdict(s)))problems.push(`${r.feature}: cucumber exited ${r.exitCode}\n${r.log.slice(-3000)}`);
+ }
+ if(!total)problems.push('no scenario ran: test/features has no runnable scenario');
+ return {features:results,problems,total};
+}
+
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+ const args=process.argv.slice(2);
+ const opt=n=>{const i=args.indexOf(n);if(i<0)return undefined;const v=args[i+1];args.splice(i,2);return v;};
+ const json=opt('--json'),conc=opt('--concurrency');
+ const features=args.length?args.map(a=>path.resolve(a)):listFeatures();
+ const started=Date.now();
+ const r=await runAll(features,conc?{concurrency:Number(conc)}:{});
+ const by=s=>r.features.flatMap(f=>f.scenarios).filter(x=>x.status===s).length;
+ if(json)fs.writeFileSync(json,JSON.stringify(r,null,1));
+ for(const p of r.problems)console.error(`✖ ${p}`);
+ console.log(`bdd-run: features ${r.features.length} scenarios ${r.total} passed ${by('PASSED')} skipped ${by('SKIPPED')} problems ${r.problems.length} (${Date.now()-started} ms)`);
+ process.exitCode=r.problems.length?1:0;
+}
