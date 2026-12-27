@@ -1109,9 +1109,12 @@ function chdirs(dir){
  };
 }
 // #2186 (B): the directory that a command runs in after env -C (--chdir) dirs, from dir (null: not known).
+// #2576 (CodeRabbit, review): a word the shell may expand to another name (a variable, a substitution, a glob, braces, ~)
+// is a directory not known, for env -C, git -C and a launcher's directory option alike (UNKNOWN_DIR)
+const UNKNOWN_DIR=/[$`*?[{]|^~/;
 function chdirTo(dir,dirs){
  const w=chdirs(dir);
- for(const v of dirs)if(/[$`]/.test(v)||v.startsWith('~'))w.lose();else w.step(v);
+ for(const v of dirs)if(UNKNOWN_DIR.test(v))w.lose();else w.step(v);
  return w.value();
 }
 // #2186 (B, CodeRabbit): an npm option or environment variable that sets npm's workspaces (-w, -ws, -yw, --workspace,
@@ -1536,6 +1539,10 @@ const launches=w=>{const b=base(w);return SHELL.test(b)||OTHER_SHELL.test(b)||IN
 // their options may start it (an option not known may take the next word or not; a -- also ends the options), so each is
 // read as the command.
 const UV_VALUE=/^(?:-[pw]|--(?:python|with|with-requirements|with-editable|project|directory|package|extra|group|env-file|index|index-url|extra-index-url|find-links|from|cache-dir|config-file|exclude-newer|python-preference))$/;
+// mise (and rtx, its former name) exec: the options that take a value (mise exec --help, mise --help: -C/--cd DIR, -E/--env
+// ENV, -j/--jobs N, -c/--command CODE, read as shell code by codeOptions, the sandbox options), before exec or after it;
+// its operands before -- are tools (node@24), and the command is after -- (tools: each operand is still read as one)
+const MISE={sub:/^(?:exec|x)$/,tools:true,dir:/^(?:-C|--cd)$/,dirGlued:/^(?:--cd=|-C)(.+)$/s,value:/^(?:-[CEjc]|--(?:cd|env|jobs|command|allow-env|allow-net|allow-read|allow-write|allow-unix|secrets))$/};
 const LAUNCHERS=new Map([
  ...'setsid stdbuf caffeinate unbuffer pkexec unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
  ['ionice',{value:/^(?:-[cnpPu]|--(?:class|classdata|pid|pgid|uid))$/}],
@@ -1551,12 +1558,34 @@ const LAUNCHERS=new Map([
  ...'chrt taskset chroot'.split(' ').map(n=>[n,{skip:1}]),['sg',{skip:1,join:true}],
  // ssh: its options that take a value (OpenSSH ssh(1)); every other option takes none
  ['ssh',{skip:1,join:true,value:/^-[BbcDEeFIiJLlmOoPpQRSWw]$/,known:true}],
- ['uv',{sub:/^run$/,value:UV_VALUE}],...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/}]),
- ...'poetry pipenv pdm rye hatch devbox dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
- ['pixi',{sub:/^(?:run|exec)$/,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',{sub:/^(?:exec|x)$/}],['rtx',{sub:/^(?:exec|x)$/}],['asdf',{sub:/^exec$/}],
- ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],...'pnpm yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/}]),
+ ['uv',{sub:/^run$/,value:UV_VALUE,dir:/^--directory$/,dirGlued:/^--directory=(.+)$/s}],
+ ...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
+ ['poetry',{sub:/^run$/,dir:/^(?:-C|--directory)$/,dirGlued:/^(?:--directory=|-C)(.+)$/s}],
+ ...'pipenv pdm rye hatch devbox dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
+ ['pixi',{sub:/^(?:run|exec)$/,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',MISE],['rtx',MISE],['asdf',{sub:/^exec$/}],
+ ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],['pnpm',{sub:/^(?:exec|dlx|x)$/,dir:/^(?:-C|--dir)$/,dirGlued:/^(?:--dir=|-C)(.+)$/s}],
+ ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
 ]);
 const SUB_DEPTH=3;
+// N2: the command that a program not in WRAPPERS starts from its arguments (launchAt) is added to rds (the readings of
+// commandReadings) as another reading, with its own wrappers and the directory that the launcher's option moves it to
+// (#2576 review H1: mise exec --cd d -- git reset --hard); also for the commands that find, fd and parallel run (CodeRabbit).
+// false: too many to read
+function launchReadings(rds){
+ for(let q=0;q<rds.length;q++){
+  const rd=rds[q],ks=launchAt(rd.cw);
+  if(ks===CUT_STARTS)return false;
+  for(const k of ks){
+   if(rds.length>=MAX_READINGS)return false;
+   const sub=commandReadings(rd.cw.slice(k),true);
+   if(sub.cut)return false;
+   rds.calls.push(...sub.calls);rds.runs.push(...sub.runs);
+   const moved=launchDirs(rd.cw,k);
+   for(const x of sub)rds.push({...x,dirs:[...rd.dirs,...moved,...x.dirs],reps:[...rd.reps,...x.reps],npx:rd.npx||x.npx});
+  }
+ }
+ return true;
+}
 // The indexes in cw where a launcher (LAUNCHERS) may start its command: {starts, join} (cut: too many; null: cw is not
 // a launcher, or its subcommand is not one that starts a command).
 function launchStarts(cw){
@@ -1572,9 +1601,13 @@ function launchStarts(cw){
     const w=cw[i];
     if(w==='--'){if(i+1<cw.length)out.push(i+1);break;}
     if(spec.value.test(w)){i++;amb=false;continue;}
+    // bundled short options (mise exec -qC d): the first letter that takes a value takes the rest of the word, or the
+    // next word when it is the last letter
+    const lt=/^-([A-Za-z]{2,})$/.exec(w)?.[1],vj=lt?[...lt].findIndex(c=>spec.value.test(`-${c}`)):-1;
+    if(vj>=0){if(vj===lt.length-1)i++;amb=false;continue;}
     if(w.length>1&&w.startsWith('-')){amb=!spec.known&&!w.includes('=');continue;}
     out.push(i);
-    if(!amb)break;
+    if(!amb&&!spec.tools)break;
     amb=false;
    }
    return out;
@@ -1604,6 +1637,35 @@ function launchStarts(cw){
 // The indexes in cw where the command that it starts begins: a launcher's starts (not for join: that is code), else the
 // first word that names such a program. CUT_STARTS: too many to read.
 const CUT_STARTS=Object.freeze([-1]);
+// The directories that a launcher's options (dir: mise exec --cd, uv run --directory, conda run --cwd, pnpm -C, yarn and
+// bun --cwd, poetry -C) run the command
+// that starts at k in, in order ('$': a word with an expansion, a glob, braces or ~, or no word after the option). A short option among
+// others (mise exec -qC d, pnpm -rC d): its value is the rest of the word or the next word; after a letter that the
+// launcher's table of options with a value (spec.value) names, the directory is not known ('$'). Other letters are read
+// as taking no value (a launcher without such a table: every letter): if one did take the C, the command would run in
+// the shell's own folder, where the hook reads it anyway
+const LETTERS=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'];
+function launchDirs(cw,k){
+ const spec=LAUNCHERS.get(base(cw[0])),out=[];
+ if(!spec?.dir)return out;
+ const dirLetters=LETTERS.filter(c=>spec.dir.test(`-${c}`));
+ for(let i=1;i<k;i++){
+  const w=cw[i];
+  if(w==='--')break;
+  if(spec.dir.test(w)){out.push(cw[i+1]??'$');i++;continue;}
+  const m=spec.dirGlued.exec(w);
+  if(m){out.push(m[1]);continue;}
+  const b=/^-([A-Za-z]+)/.exec(w),j=b?[...b[1]].findIndex(c=>dirLetters.includes(c)):-1;
+  if(j>0){
+   const rest=w.slice(j+2),plain=[...b[1].slice(0,j)].every(c=>!spec.value?.test(`-${c}`));
+   if(!plain){out.push('$');continue;}
+   if(rest)out.push(rest);else{out.push(cw[i+1]??'$');i++;}
+   continue;
+  }
+  if(spec.value?.test(w))i++;
+ }
+ return out.map(d=>UNKNOWN_DIR.test(d)?'$':d);
+}
 function launchAt(cw){
  if(!cw.length)return [];
  const n=base(cw[0]),ls=launchStarts(cw);
@@ -1632,7 +1694,12 @@ const operandsData=(n,cw)=>!cw[0].includes('/')&&(DATA_CONSUMERS.has(n)||WRITERS
 // --exec of a program not known to take another value there (a shell, an interpreter or a runner not in the tables above:
 // nu, R, expect, elixir, guile …), whose written code is not read as shell code.
 const CODE_LONG=/^--(?!no-)(?:[\w-]*-)?(?:command|cmd|exec|execute|program|eval|shell|rsh|pre|preview|pager|editor)$/;
-const CODE_SHORT={tar:/^-[IF]$/,rsync:/^-e$/,scp:/^-S$/,sftp:/^-S$/};
+// The letters of the short options whose value is code. #2576 (review M3, N2): in a bundle of one-letter options the
+// first such letter takes the rest of the word as its value, or the next word when it is last (rsync -avze "$c",
+// tar -xI"$c", scp -qS…, mise exec -qc '…'); a letter before it that may take a value is not told apart, so the code
+// letter is read wherever it is among the leading letters (a value of letters that holds it is read as code too: the
+// safe side).
+const CODE_LETTERS={tar:'IF',rsync:'e',scp:'S',sftp:'S',mise:'c',rtx:'c'};
 // The commands that may take the input that xargs or parallel append (no replacement string): those known to take no
 // code or command in an option, where the input comes. Any other command asks (zip -TT, vim -c, emacs --eval, sqlite3
 // -cmd, make --eval, wget --use-askpass, rg --pre, find -exec, tar -I …). git passes with a subcommand that takes no
@@ -1672,7 +1739,16 @@ function codeOptions(n,cw){
    continue;
   }
   const e=v.indexOf('='),name=e<0?v:v.slice(0,e),long=v.startsWith('--');
-  const shell=long&&CODE_LONG.test(name)||Object.hasOwn(CODE_SHORT,n)&&CODE_SHORT[n].test(v);
+  if(!long&&Object.hasOwn(CODE_LETTERS,n)){
+   // within the leading letters only (a value glued to an option before it, -C/src/code, is not letters)
+   const j=[.../^-([A-Za-z]*)/.exec(v)[1]].findIndex(c=>CODE_LETTERS[n].includes(c));
+   if(j>=0){
+    const rest=v.slice(j+2);
+    if(rest)out.push({i,v:rest,shell:true});else if(i+1<cw.length){out.push({i:i+1,v:cw[i+1],shell:true});i++;}
+    continue;
+   }
+  }
+  const shell=long&&CODE_LONG.test(name);
   if(!shell&&!(generic&&GENERIC_CODE.test(name)))continue;
   if(long&&e>=0)out.push({i,v:v.slice(e+1),shell});
   else if(i+1<cw.length){out.push({i:i+1,v:cw[i+1],shell});i++;}
@@ -2325,7 +2401,128 @@ function openArg(toks,x,k){
  const arg=toks.slice(start,y).filter(a=>!(a.k==='w'&&/^(?:my|our|local)$/.test(a.v)));
  return arg.length===1?arg[0]:null;
 }
+// perl's quote-like operators whose text is data to the code (perlop, "Quote and Quote-like Operators" and "Regexp
+// Quote-Like Operators"): q, qw, qq, the pattern of m, qr and s, a bare /…/ where a term is expected (print if /x/,
+// $s =~ /x/), the lists of tr and y, and the replacement of s without /e (s/a\(b\)/spawn(x)/ writes the text spawn(x)).
+// Each is read as '' in its place, and the parts that are code are read after the text: the replacement of s with /e (with
+// /ee its value is evaluated again, which asks: eval($&)), a code block of a pattern ((?{…}), (??{…}), (*{…})), and, where
+// the delimiter is not ', an interpolation that may run code as the text is built (@{[ … ]}, ${\ … }, a subscript:
+// $h{f()}, $a[f()]). qx and backquotes are left as they are (they run a command). A part that is not closed, or a word
+// that may be a name rather than the operator (a hash key, a method, a sub's name, -s, a variable), leaves the text as
+// it was (read as before). The argument of eval, evalbytes and CORE::eval (owner: evalの中は元のまま読む) is code that
+// perl runs: nothing in it is replaced (read as before), from the word to a ; , ) ] } at depth 0 or or, and, xor, if,
+// unless, while, until, for, foreach; the body of each string in it (q, qq, qw, '…', "…") is also read as code after the
+// text (eval 'system($c)'; in qq and "…", \$ \@ \\ \" are the characters that eval reads). eval { … } is a block, not
+// a string. An argument that is empty or not closed leaves the whole text as it was.
+const PERL_QUOTE=/^(?:s|m|qr|tr|y|q|qq|qw)$/,PERL_PAIRS={'(':')','[':']','{':'}','<':'>'};
+const PERL_TERM_WORD=/^(?:if|unless|and|or|not|xor|split|grep|map|return|while|until|when|print|push|unshift|join)$/;
+const PERL_BLOCK=/\(\?\??\{|\(\*\{/,PERL_INTERP=/[@$]\{|[@$][\w:]+(?:->)?[[{]/;
+function perlCode(t){
+ // the index of the closing delimiter of a part that starts at p (nested pairs counted, \ escapes), or -1
+ const close=(p,d)=>{
+  const c=PERL_PAIRS[d];let depth=0;
+  for(let j=p;j<t.length;j++){
+   if(t[j]==='\\'){j++;continue;}
+   if(c&&t[j]===d)depth++;
+   else if(t[j]===(c??d)){if(!depth)return j;depth--;}
+  }
+  return -1;
+ };
+ // the operator w whose first delimiter is at k: {end, code}, or null when a part is not closed
+ const quoted=(w,k)=>{
+  const d=t[k],e1=close(k+1,d);
+  if(e1<0)return null;
+  const p1=t.slice(k+1,e1);
+  let p2=null,d2=d,end=e1+1;
+  if(w==='s'||w==='tr'||w==='y'){
+   let s=end;
+   // CodeRabbit: a # between the two parts (a comment, s{x} # c\n {y}) leaves the text as it was
+   if(PERL_PAIRS[d]){while(s<t.length&&/\s/.test(t[s]))s++;d2=t[s];if(d2===undefined||/[\w\s#]/.test(d2))return null;s++;}
+   const e2=close(s,d2);
+   if(e2<0)return null;
+   p2=t.slice(s,e2);end=e2+1;
+  }
+  let f=end;while(f<t.length&&/[a-zA-Z]/.test(t[f]))f++;
+  const flags=t.slice(end,f),list=w==='tr'||w==='y'||w==='q'||w==='qw';
+  // the code is read on lines of its own (a # in the text before it does not hide it); a value that interpolates (a
+  // variable in qq, a pattern or the replacement of s///r) is not a constant: "$x" in its place
+  let code='';
+  if(!list&&(PERL_BLOCK.test(p1)&&w!=='qq'||d!=="'"&&PERL_INTERP.test(p1)))code+=`\n;${p1};\n`;
+  // CodeRabbit: the value of a match, a substitution (s///r) or tr comes from the input ($_), so only q and qw (and qq
+  // without interpolation) are constants
+  let value=w!=='q'&&w!=='qw'&&(w!=='qq'||d!=="'"&&/[$@]/.test(p1));
+  if(w==='s'){
+   const e=(flags.match(/e/g)??[]).length;
+   if(e)code+=`\n;${p2};\n${e>1?'eval($&);\n':''}`;
+   else if(d2!=="'"&&PERL_INTERP.test(p2))code+=`\n;${p2};\n`;
+  }
+  return {end:f,code,value,body:p1};
+ };
+ // whether a term (not an operator) is expected at j: a / there starts a pattern
+ const term=j=>{
+  let k=j-1;while(k>=0&&/\s/.test(t[k]))k--;
+  if(k<0)return true;
+  // a word after a sigil, $#, ->, :: or ' (a variable, a method, a name in a package) is an operand: the / after it divides
+  if(/\w/.test(t[k])){let s=k;while(s>0&&/\w/.test(t[s-1]))s--;return !/[$@%&*#:'>]$/.test(t.slice(0,s).trimEnd())&&PERL_TERM_WORD.test(t.slice(s,k+1));}
+  return /[(,;{!=~&|?:]/.test(t[k]);
+ };
+ // the body of a string in the argument of eval, as code on lines of its own
+ const evalCode=(body,interp)=>`\n;${interp?body.replace(/\\([$@\\"])/g,'$1'):body};\n`;
+ // CodeRabbit: a here-document (<<END, <<'END', <<~"END") is not read for its bounds: the text is read as it was
+ if(/<<~?\s*(?:["'`]?[A-Za-z_]|["'`])/.test(t))return t;
+ // ev: inside the argument of eval (depth: of brackets in it; any: a part of it seen)
+ // CodeRabbit: the text before a word or a / is read without the comments just before it (sub # c\n s {…}: s is the name
+ // of the sub); cStart: where the last comments (with only spaces between them) start, sig: something read since them
+ let out='',tail='',last=0,i=0,ev=null,cStart=-1,sig=true;
+ while(i<t.length){
+  const c=t[i];
+  if(c==='#'&&t[i-1]!=='$'){if(sig)cStart=i;sig=false;while(i<t.length&&t[i]!=='\n')i++;continue;}
+  const ref=sig?i:cStart;
+  if(!/\s/.test(c))sig=true;
+  if(c==='"'||c==="'"||c==='`'){let j=i+1;for(;j<t.length&&t[j]!==c;j++)if(t[j]==='\\')j++;if(j>=t.length)return t;if(ev){ev.any=true;if(c!=='`')tail+=evalCode(t.slice(i+1,j),c==='"');}i=j+1;continue;}
+  let at,w;
+  if(/[A-Za-z_]/.test(c)){
+   let j=i;while(j<t.length&&/\w/.test(t[j]))j++;
+   w=t.slice(i,j);
+   const pre=t[i-1]??'';
+   let k=j;while(k<t.length&&/\s/.test(t[k]))k++;
+   const d=t[k],before=t.slice(0,ref).trimEnd();
+   if(/^(?:eval|evalbytes)$/.test(w)&&!/\w/.test(pre)){
+    if(!ev&&!(w==='eval'&&d==='{'))ev={depth:0,any:false};
+    i=j;continue;
+   }
+   if(ev&&!ev.depth&&/^(?:or|and|xor|if|unless|while|until|for|foreach)$/.test(w)&&!/\w/.test(pre)){if(!ev.any)return t;ev=null;i=j;continue;}
+   if(ev)ev.any=true;
+   // CodeRabbit: a method or a name after spaces ($o-> s(…), Foo:: s) is not the operator
+   if((PERL_QUOTE.test(w)||w==='qx')&&/\w/.test(c)&&!/[\w$@%&*:>#'-]/.test(pre)&&!/\bsub$|->$|::$|[$@%&*]$/.test(before)&&d!==undefined&&/[^\w\s]/.test(d)&&!/[,;)}\]>]/.test(d)&&!(d==='='&&t[k+1]==='>')&&!(k>j&&/[=#]/.test(d)))at=k;
+   else{i=j;continue;}
+  }
+  else if(c==='/'&&term(ref)){w='m';at=i;}
+  else{
+   // the argument ends at a ; or , at its depth 0, or at a bracket that closes outside it (eval q{1}) . q{x} is not in it)
+   if(ev){
+    if(/[([{]/.test(c))ev.depth++;
+    else if(/[)\]}]/.test(c)&&--ev.depth<0||!ev.depth&&(c===';'||c===',')){if(!ev.any)return t;ev=null;}
+    else if(!/\s/.test(c)&&!/[)\]}]/.test(c))ev.any=true;
+   }
+   i++;continue;
+  }
+  const r=quoted(w,at);
+  if(!r)return t;
+  // in the argument of eval the text is kept (read as before), and the body of a string is also read as code
+  if(ev){ev.any=true;if(w==='q'||w==='qq'||w==='qw')tail+=evalCode(r.body,w==='qq');i=r.end;continue;}
+  // CodeRabbit: qx runs its text as a command: it is read as a backquoted command (its text is not perl code, and a #
+  // in it is not a comment)
+  if(w==='qx'){if(r.body.includes('`'))return t;out+=`${t.slice(last,i)}\`${r.body}\``;i=last=r.end;continue;}
+  // CodeRabbit: a constant keeps its text as a written constant ('…'), so what reads it later sees it (open's mode
+  // q{|-} is a pipe)
+  out+=`${t.slice(last,i)}${r.value?'"$x"':`'${r.body.replace(/[\\']/g,'\\$&')}'`}`;tail+=r.code;i=last=r.end;
+ }
+ if(ev&&(ev.depth||!ev.any))return t;
+ return last||tail?`${out+t.slice(last)}\n${tail}`:t;
+}
 function runsCode(n,t){
+ if(interpKind(n)==='perl')t=perlCode(t);
  const kind=interpKind(n),toks=codeTokens(t,kind),proc=PROC_MODULE.test(t),js=JS_KINDS.has(kind),capable=CAPABLE.test(t);
  if(!toks)return API_TEXT.test(t);
  // a process function given another name (const {execSync:x}, from os import system as s)
@@ -3553,17 +3750,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(rds.cut){bound.left=-1;return CUT;}
   // N2: the command that a program not in WRAPPERS starts from its arguments (launchAt: setsid sh, stdbuf -oL terraform
   // apply, flock f git log) is read as another reading of this command, with its own wrappers
-  for(let q=0;q<rds.length;q++){
-   const rd=rds[q],ks=launchAt(rd.cw);
-   if(ks===CUT_STARTS){bound.left=-1;return CUT;}
-   for(const k of ks){
-    if(rds.length>=MAX_READINGS){bound.left=-1;return CUT;}
-    const sub=commandReadings(rd.cw.slice(k),true);
-    if(sub.cut){bound.left=-1;return CUT;}
-    rds.calls.push(...sub.calls);rds.runs.push(...sub.runs);
-    for(const x of sub)rds.push({...x,dirs:[...rd.dirs,...x.dirs],reps:[...rd.reps,...x.reps],npx:rd.npx||x.npx});
-   }
-  }
+  if(!launchReadings(rds)){bound.left=-1;return CUT;}
   // rev2186f: a startup variable among the words after quote removal (#2295: not in the arguments of echo or printf when
   // nothing may read what they print)
   const live=bound.noRoute?dataFrom(words,rds,bound):words.length;
@@ -3645,7 +3832,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     // parallel joins its words and runs them as shell code (-q: as words, read below)
     if(it.code)put(seg.join(' '),LOST);
     const rs=commandReadings(seg,true);
-    if(rs.cut)return CUT;
+    if(rs.cut||!launchReadings(rs))return CUT;
     for(const rd of rs){
      // the strings of an xargs around it reach it too (xargs -I % find . -exec sh -c '%' \;)
      const cw=rd.cw,reps=[...v.reps,...it.reps,...rd.reps],fed=it.code||fedBy(reps,cw,rd.dirs),known=!fed&&it.known;
@@ -3711,6 +3898,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
   // are read (covered: writtenRuns); any other code not read is not read (unsure)
   for(const v of [...views,...items]){
+   // #2576 (review H1, N3): the files that the shell opens are found where it runs (run), the paths named as words where
+   // the command runs (v.runAt: recordRunsOf)
    const fed=recordRuns(cmd,v,bound,run,pipeIn),u=found.get(v);
    if(!u)continue;
    if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});else unsure(bound,u);
@@ -3745,7 +3934,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(n==='git'){
     let k=1;const w=chdirs(at);
     for(;k<cw.length&&cw[k].startsWith('-');k++){
-     if(cw[k]==='-C'){if(tok(k+1)?.expand)w.lose();else w.step(cw[k+1]??'.');k++;}
+     if(cw[k]==='-C'){if(tok(k+1)?.expand||UNKNOWN_DIR.test(cw[k+1]??''))w.lose();else w.step(cw[k+1]??'.');k++;}
      else if(cw[k]==='-c')k++;
      else if(/^--(?:git-dir|work-tree)(?:=|$)/.test(cw[k])){w.lose();if(!cw[k].includes('='))k++;}
     }
