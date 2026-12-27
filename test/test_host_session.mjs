@@ -1893,7 +1893,7 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const plainSecond=await captured(()=>plain.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[plainFirst.outputDir]}));
  assert.equal(plainSecond.status.status,'completed',plainSecond.status.error);
  assert(!errors.some(line=>line.includes('宣言されたtest')),errors.join(''));
- // Over the bound (provisional: #2179): a warning on stderr, and the re-check runs.
+ // Over the bound: a warning on stderr (the limit, the time taken, how to lengthen it), and the re-check runs.
  const f=gateFixture(t);
  const first=await f.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:f.branch});
  f.commit('mode.txt','slow\n');
@@ -1902,7 +1902,7 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const slow=await captured(()=>f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300,onRecheckTest:gate=>gates.push(gate)}));
  assert.deepEqual(gates,[{ran:true,unconfirmed:'300 msで終わらない'}]);
  assert.equal(slow.status.status,'completed',slow.status.error);assert.equal(slow.status.review.round,1);
- assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('300 msで止めた')&&line.includes('provisional: #2179')),errors.join(''));
+ assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('（300 ms）で終わらず止めた')&&line.includes('経過')&&line.includes('testTimeoutMs')&&line.includes('未確認')),errors.join(''));
  // Killed at the bound after it left an untracked file: the diff and the counts are taken after the run, so it completes.
  const s=gateFixture(t);
  const sFirst=await s.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:s.branch});
@@ -3120,6 +3120,8 @@ test('CodeRabbit 5th (host-session:1222): a re-check whose test the gate could n
  const write=process.stderr.write;process.stderr.write=()=>true;
  let slow;try{slow=await f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300});}finally{process.stderr.write=write;}
  assert.equal(slow.result.status,'completed',slow.result.error);
+ // #2639: status.json records it too, so the record of this re-check never reads as a passed verification.
+ assert.deepEqual(slow.status.recheckTest,{verification:'unconfirmed',why:'300 msで終わらない'});
  assert.match(slow.sent,/## ASC verification of this HEAD\nASC ran the declared test of HEAD [0-9a-f]{40} before this re-check, and its result is not confirmed \(300 msで終わらない\)\. .*treat the verification of this HEAD as unconfirmed\./);
  // A gate that passed adds nothing.
  const g=gateFixture(t);

@@ -1,0 +1,12 @@
+{
+ "schema": "code-graph-config/v1",
+ "extractors": [
+  {"name": "fn-test-graph", "command": ["node", "scripts/fn-test-graph.mjs", "extract"], "covers": ["src/**", "bin/**", "test/**", "scripts/**", "migration_inspect.mjs", "v05/*.mjs", "v05/evaluation/**", "bench/**", "research/lib/**"], "timeout_seconds": 900},
+  {"name": "branch-cfg", "command": ["node", "scripts/branch-cfg.mjs", "extract"], "covers": ["src/**", "bin/**", "test/**", "scripts/**", "migration_inspect.mjs", "v05/*.mjs", "v05/evaluation/**", "bench/**", "research/lib/**"], "timeout_seconds": 900}
+ ],
+ "ignored": [
+  {"files": "docs/**", "reason": "文書。関数を持たない"},
+  {"files": "skills/**", "reason": "Skill の文書。関数を持たない"},
+  {"files": "vendor/**", "reason": "外から取り込んで束ねたコード。中を読まない"}
+ ]
+}

@@ -136,6 +136,16 @@ test('a cycle needs a bound that holds and that its own component does not reset
  assert.deepEqual(of('ref'),['test:test/test_rule_graph.mjs#no such test']);
 });
 
+test('a test ref resolves in a step file moved to Gherkin by its nodeTest name, and a missing name there is still found',async()=>{
+ const g=base();
+ g.nodes.push({id:'s',type:'start',start:true},{id:'t',type:'terminal',terminal:true});
+ const step='test:test/steps/unit/test_goal_plan.steps.mjs#disjoint units share a batch; integration follows both';
+ const missing='test:test/steps/unit/test_goal_plan.steps.mjs#no such step';
+ g.edges.push({id:'go',from:'s',to:'t',type:'flow',refs:[step,missing]});
+ assert.match(read('test/steps/unit/test_goal_plan.steps.mjs'),/nodeTest\('disjoint units share a batch; integration follows both'/);
+ assert.deepEqual((await found(g,'ref')).map(v=>v.key),[missing]);
+});
+
 test('(review M1) every edge that raises a variable past its domain is reported, not only the first',async()=>{
  const g=base();
  g.nodes.push({id:'s',type:'start',start:true},{id:'p',type:'state'},{id:'q',type:'state'},{id:'t',type:'terminal',terminal:true});

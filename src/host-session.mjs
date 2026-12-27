@@ -16,26 +16,27 @@ import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {probeNotApplicable,runOnce} from './probe.mjs';
-import {localConfig,localAuthorizationPaths,hasTestCommand} from './risk-check.mjs';
+import {localConfig,localAuthorizationPaths,hasTestCommand,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch,ledgerRecordsHolding} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons} from './question-decisions.mjs';
+import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons,questionOpenAt,chainFindingList} from './question-decisions.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
 import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings} from './review-record.mjs';
-import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,reviewEndedAt,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
+import {sameHeadRecheck} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
 // #2179: the usage of each host in an option error (a claude-subagent parent sent to --model would be refused again).
 const HOST_SESSION_USAGE={
- claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>] [--unreached-question <id>]) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
- codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>] [--unreached-question <id>]] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
- 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>] [--unreached-question <id>]) --prompt-file <request file> [--output-dir <new directory>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json] (no --model)',
+ claude:'Usage: host-session claude <worktree> --name <name> [--model <model>] (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>] [--unreached-question <id>] [--verification-only]) --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
+ codex:'Usage: host-session codex <worktree> --name <name> --model <model> [--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>] [--unreached-question <id>] [--verification-only]] --prompt-file <request file> [--output-dir <new directory>] [--timeout-ms <ms>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json]',
+ 'claude-subagent':'Usage: host-session claude-subagent <worktree> --name <name> (--diff-base <base> | (--previous-review <previous output-dir>)... [--in-scope-question <id>] [--unreached-question <id>] [--verification-only]) --prompt-file <request file> [--output-dir <new directory>] [--expect-head <sha>] [--expect-clean] [--claim-legacy-review <status hash>]... [--json] (no --model)',
 };
 const usage=host=>HOST_SESSION_USAGE[host]??HOST_SESSION_USAGE.claude;
 export function sessionOptions(args){
@@ -58,6 +59,8 @@ export function sessionOptions(args){
   // (CodeRabbit 5th on cddaf73c3) A caller that verified a committed HEAD (review-run) asks for a clean tree as well: a
   // file made since its check (untracked: HEAD does not change) is not reviewed as verified. A direct launch that reviews
   // uncommitted changes on purpose does not give it.
+  // A re-check of the same HEAD whose open findings a verification alone settles (sameHeadRecheck); it spends a round.
+  if(args[i]==='--verification-only'){if(options.verificationOnly)throw Error(`host-session option --verification-only is a duplicate: give it once. ${usage(options.host)}`);options.verificationOnly=true;continue;}
   if(args[i]==='--expect-clean'){if(options.expectClean)throw Error(`host-session option --expect-clean is a duplicate: give it once. ${usage(options.host)}`);options.expectClean=true;continue;}
   if((args[i]==='--diff-path'||args[i]==='--previous-review'||args[i]==='--in-scope-question'||args[i]==='--unreached-question'||args[i]==='--claim-legacy-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
   if(args[i]==='--diff-path'){options.diffPaths.push(args[++i]);continue;}
@@ -94,6 +97,7 @@ export function sessionOptions(args){
  if(options.expectHead!==undefined&&!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(options.expectHead))throw Error('Invalid expect-head: give the full commit SHA of the HEAD to review');
  if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
  if(options.previousReviews.some(item=>!item.trim()))throw Error('Invalid previous-review');
+ if(options.verificationOnly&&!options.previousReviews.length)throw Error('--verification-only re-checks the previous review at its HEAD: give it with --previous-review <that review\'s output-dir>');
  if(options.inScopeQuestions.length&&!options.previousReviews.length)throw Error('--in-scope-question names a question of a previous review: give it with --previous-review <that review\'s output-dir>');
  for(const id of options.inScopeQuestions)if(!QUESTION_ID.test(id))throw Error(`Invalid in-scope-question ${JSON.stringify(id.slice(0,40))}: an id is r<round>-Q<n> (r0.<part>-Q<n> for a part of a split first review)`);
  if(new Set(options.inScopeQuestions).size!==options.inScopeQuestions.length)throw Error('--in-scope-question gives the same id more than once');
@@ -295,14 +299,20 @@ const fullReviewWay=(dir,base)=>` If this chain left High or Medium open, or its
  * base), every path a merge of another branch brings in, and
  * uncommitted and untracked files. The base is the one the first review recorded; without it the run stops.
  */
-export function remediationScope({targetDirectory,targetHead,previousHead,base,sameHeadQuestion=false,onlyBaseMerges=false}){
+export function remediationScope({targetDirectory,targetHead,previousHead,base,sameHeadQuestion=false,onlyBaseMerges=false,verificationOnly=false}){
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
  const run=(args,options={})=>git(top,args,{maxBuffer:16*1024*1024,timeout:60000,...options});
  try{run(['cat-file','-e',`${previousHead}^{commit}`]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not in this repository; a re-check continues a review of the same repository`);}
  try{run(['merge-base','--is-ancestor',previousHead,targetHead]);}catch{throw Error(`The previous review's HEAD ${previousHead} is not an ancestor of ${targetHead} (the branch was rewritten); run a full review without --previous-review.${fullReviewWay(targetDirectory,base)}`);}
  // A re-check reviews committed remediation: on the same HEAD there is nothing new, and an uncommitted fix would be
  // followed by its own unreviewed commit. Refusing here keeps a failed edit from spending a round.
+ if(verificationOnly&&previousHead!==targetHead)throw Error(`--verification-only re-checks the previous review's HEAD ${previousHead} without a commit, and HEAD is now ${targetHead}; run the re-check without --verification-only (the remediation since that HEAD is reviewed)`);
  if(previousHead===targetHead){
+  if(verificationOnly){
+   const state=worktreeState(targetDirectory);
+   if(state.tracked+state.untracked>0)throw Error(`--verification-only re-checks the committed HEAD ${targetHead}, and the worktree has ${state.tracked} changed and ${state.untracked} untracked file(s); commit the remediation and run the re-check without --verification-only, or remove the changes`);
+   return {diffBase:previousHead,paths:[],merges:0,note:'The HEAD did not change: the parent changed no code and asks whether a verification alone settles the open findings (--verification-only). Judge each open finding against the existing committed implementation and the verification results given in this request; a finding that needs a change of code or tests stays unresolved.'};
+  }
   if(sameHeadQuestion)return {diffBase:previousHead,paths:[],merges:0,note:'The HEAD did not change. Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.'};
   throw Error(`Nothing was committed since the previous review (HEAD ${targetHead}); commit the remediation, then run the re-check`);
  }
@@ -1418,30 +1428,20 @@ function assertInitialRetry(options,target,base){
  * exactly). The decision owner may have bound one to a decided question (asc-question-finding); ownerDecisions reads it.
  */
 function earlierOpenFindings(previous,carried){
- const out=[],seen=new Set();
- const add=(status,statusSha256,result)=>{
-  for(const id of openFindingsOf({status,result})??[]){
-   const full=findingFullId(statusSha256,id);
-   if(!seen.has(full)){seen.add(full);out.push({id:full,finding:id,statusSha256,raisedAt:reviewEndedAt(status),dir:status.outputDir??null});}
-  }
- };
- for(const item of previous?.items??[])add(item.status,item.statusSha256,item.result);
- // (CodeRabbit on 01513982e) The findings the previous review was given as settled go on with it: each is bound again
- // only by the decision read on GitHub now (ownerDecisions), so a revoked one is not given as settled again.
- for(const item of previous?.items??[])for(const record of item.status.review?.decidedFindings??[]){
-  const match=FINDING_FULL_ID.exec(record?.id??'');
-  if(!match||seen.has(record.id))continue;
-  seen.add(record.id);out.push({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,dir:null});
- }
+ const items=(previous?.items??[]).map(item=>({status:item.status,statusSha256:item.statusSha256,result:item.result}));
  // (CodeRabbit on 01513982e) The completed parts of a split re-check a run takes up again (additionalBranchFindings) are
  // carried with a previous review as well; each file is read only when its hash is the one recorded.
  if(carried)for(const [index,file] of (carried.files??[]).entries()){
   let text;try{text=fs.readFileSync(file,'utf8');}catch{continue;}
   if(sha256(text)!==carried.statusSha256?.[index])continue;
   let status;try{status=JSON.parse(text);}catch{continue;}
-  add(status,carried.statusSha256[index],carried.results?.[index]);
+  items.push({status,statusSha256:carried.statusSha256[index],result:carried.results?.[index]});
  }
- return out;
+ // The one list review-run and merge-check bind the decisions to as well (chainFindingList). (CodeRabbit on 01513982e)
+ // The findings the previous review was given as settled go on with it: each is bound again only by the decision read on
+ // GitHub now (ownerDecisions), so a revoked one is not given as settled again. A review whose open findings cannot be
+ // told exactly gives none: they are asked as before.
+ return chainFindingList(items,previous?.items??[]).findings;
 }
 /** The decided questions and the earlier findings bound to one decided 対象外 or 保留. */
 function ownerDecisions(target,branch,previous,carriedQuestions,findings,options){
@@ -1464,7 +1464,7 @@ function ownerDecisions(target,branch,previous,carriedQuestions,findings,options
   if(chain.ok){
    // #2510: every question the chain identifies (identifiedQuestions, as merge-check and review-run read them), so a
    // finding is bound to the same questions in all three.
-   for(const q of identifiedQuestions(chain))candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt});
+   for(const q of identifiedQuestions(chain))candidates.set(q.id,{id:q.id,source:q.source,raisedAt:q.raisedAt,openAt:questionOpenAt(q)});
    for(const entry of entries)if(entry.status.review.kind==='initial')for(const e of carriedQuestionAnswerEntries(entry.status.review.carriedQuestions??[]))aliasOf.set(e.id,{alias:e.alias,aliasIn:path.dirname(entry.file)});
   }
  }catch{/* the chain's questions stay undecided */}
@@ -1678,26 +1678,36 @@ export function targetRelativePaths(targetDirectory,paths){
 // that is not a non-empty argv of strings) and a command that cannot start stop too (fail closed, #2179 review M1), except
 // that on Windows a command that cannot start warns and launches: spawn without a shell cannot start npm's .cmd there, and
 // a stop would leave no re-check at all. No file, or no testCommand (absent or null), runs nothing.
-export const RECHECK_TEST_TIMEOUT_MS=10*60*1000;
-// provisional: #2179（時間超過の扱いはownerの決定待ち）. Over the bound: warn and launch; 'stop' makes it stop.
+// The bound is review-run's (testTimeout): the base's testTimeoutMs, 30 minutes without one (#2639: a fixed 10 minutes cut
+// a correct, slower suite on every re-check). Read at `base` (the first review's), not at HEAD: the change under review
+// cannot lengthen its own limit. timeoutMs (the in-process option recheckTestTimeout, for tests only) replaces it.
+// Over the bound: warn and launch, the result recorded as unconfirmed (status.json recheckTest, the request, review-run's
+// verification.json), never as passed (#2639: kept; 'stop' would make it stop).
 const RECHECK_TEST_UNDECIDED='warn';
 const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
 /** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. bound: runOnce's
  * (the in-process option recheckTestBound, for tests only). */
-export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECHECK_TEST_TIMEOUT_MS,platform=process.platform,decide,bound}){
+export async function recheckTestGate({targetDirectory,targetHead,base=null,timeoutMs,platform=process.platform,decide,bound}){
  let root=null,config;
  try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
  if(config===null||(!config.invalid&&(config.testCommand===undefined||config.testCommand===null)))return {ran:false};
  if(!root)throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（gitでworktreeの根を読めない）。gitで対象のworktreeを読めることを確かめてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  if(config.invalid||!hasTestCommand(config))throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（${config.invalid?'JSONのobjectとして読めない':'testCommandが空でない文字列の配列でない'}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const shown=config.testCommand.map(x=>shellArg(x)).join(' ');
+ if(timeoutMs===undefined){
+  const limit=testTimeout(base?localConfig(root,base):null);
+  if(limit.stop)throw Error(`${RECHECK_STOP}${limit.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}${RECHECK_UNUSED}`);
+  timeoutMs=limit.ms;
+ }
+ const started=Date.now();
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
  // confirm inside this CLI) stops before anything starts.
  const guard=startedCommandDecision(config.testCommand,root,decide);
  if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const before=state();
- const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,...bound?{bound}:{}});
+ // The test ends with this process however it ends, SIGKILL too: the next run must not find it still running.
+ const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,endWithCaller:true,...bound?{bound}:{}});
  if(run.error){
   if(platform!=='win32')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を起動できない（${run.error}）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
   process.stderr.write(`ASC: 宣言されたtest（${shown}）を起動できない（${run.error}）。Windowsではこのcommandをshellなしで起動できず、testを確かめていないまま再確認を起動する。\n`);
@@ -1717,7 +1727,8 @@ export async function recheckTestGate({targetDirectory,targetHead,timeoutMs=RECH
  }
  if(run.timedOut){
   if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）が${timeoutMs} msで終わらなかった。${RECHECK_UNUSED}`);
-  process.stderr.write(`ASC: 宣言されたtest（${shown}）の結果が分からないまま再確認を起動する（${timeoutMs} msで止めた。provisional: #2179）。\n`);
+  const extend=timeoutMs<TEST_TIMEOUT_MAX_MS?`testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。`:`この上限はbaseのtestTimeoutMsで宣言できる最大（${minutesSeconds(TEST_TIMEOUT_MAX_MS)}）で、これより延ばせない。`;
+  process.stderr.write(`ASC: 宣言されたtest（${shown}）が上限${minutesSeconds(timeoutMs)}（${timeoutMs} ms）で終わらず止めた（経過${minutesSeconds(Date.now()-started)}）。結果が分からないまま再確認を起動し、この検証は未確認として記録する（合格としない）。${extend}\n`);
   return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`};
  }
  return {ran:true};
@@ -1833,10 +1844,12 @@ export async function runHostSession(options){
  verifyRetainedSplitSnapshots(snapshots);
  // #2268: the reasons a parent gave probe for leaving a place of the same kind out go to the Reviewer (data only).
  for(const item of previous?.items??[])item.notApplicable=probeNotApplicable(item.outputDir,item.status.review.resultSha256);
- const sameHeadQuestion=Boolean(previous?.inScope?.length&&previous.items.every(item=>item.status.review.verdict.high+item.status.review.verdict.medium===0));
+ const previousOpen=previous?previous.items.reduce((sum,item)=>sum+item.status.review.verdict.high+item.status.review.verdict.medium,0):NaN;
+ const sameHeadQuestion=Boolean(previous)&&sameHeadRecheck({open:previousOpen,inScope:previous.inScope?.length??0});
+ if(options.verificationOnly&&previous&&!sameHeadRecheck({open:previousOpen,verificationOnly:true}))throw Error('--verification-only re-checks open High or Medium findings, and the previous review left none; without them, a question found reached is re-checked at the same HEAD with --in-scope-question alone. Nothing was launched');
  // #2502: whether the chain's first reviewed HEAD is in the base now (another change merged it) is not told here from
  // local refs: merge-check tells it with GitHub's merge base, and one re-check that cannot be merge evidence may run.
- const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion,onlyBaseMerges:Boolean(previous.resolution)}):null;
+ const scope=previous?remediationScope({targetDirectory,targetHead,previousHead:previous.items[0].targetHead,base:previous.base,sameHeadQuestion,onlyBaseMerges:Boolean(previous.resolution),verificationOnly:Boolean(options.verificationOnly)}):null;
  const diffBase=scope?scope.diffBase:options.diffBase,diffPaths=part?part.paths:scope?scope.paths:options.diffPaths??[];
  if(scope&&!part&&(options.ignoredDiffBase!==undefined||options.diffBase!==undefined))process.stderr.write(`ASC: --diff-base ${options.ignoredDiffBase??options.diffBase} is ignored with --previous-review; the re-check diff is the remediation since the previous review's HEAD ${scope.diffBase}.\n`);
  // Claude's Reviewers cannot read the shared Git metadata (--restricted) or run git (subagent), so a Git target needs
@@ -1854,7 +1867,7 @@ export async function runHostSession(options){
    throw error;
   }
  };
- const split=(testDone,gateNote='')=>runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote});
+ const split=(testDone,gateNote='',gateUnconfirmed=null)=>runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote,gateUnconfirmed});
  let diff;try{diff=makeDiff();}catch(error){if(error.splitReview)return split(false);throw error;}
  if(options.retryInitialBase!==undefined&&diff?.record.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
  let worktree=targetHead?worktreeState(targetDirectory):null;
@@ -1875,16 +1888,16 @@ export async function runHostSession(options){
  // (CodeRabbit 5th on cddaf73c3) A gate that could not confirm the test (it could not start, or ran past its bound) is said
  // in the request too: the Reviewer may hold a passed verification of an earlier HEAD from the request file.
  // The parts of a split re-check share the one run of runSplitReview, and its note (splitPart.gateNote).
- let gateNote=part?.gateNote??'';
+ let gateNote=part?.gateNote??'',gateUnconfirmed=part?.gateUnconfirmed??null;
  if(previous&&!part&&options.recheckTestDone!==targetHead){
-  const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
+  const gate=await recheckTestGate({targetDirectory,targetHead,base:previous.base,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
   options.onRecheckTest?.(gate);
-  if(gate.unconfirmed)gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);
+  if(gate.unconfirmed){gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);gateUnconfirmed=gate.unconfirmed;}
   if(gate.ran){
    // (#2179 split review part-02 M1) With --expect-clean the caller verified the committed HEAD only, so a file the test
    // left stops the launch here, before any output, as each part of a split re-check stops at its first check.
    if(options.expectClean){const after=worktreeState(targetDirectory);if(after.tracked+after.untracked>0)throw unclean(after,'after the declared test');}
-   try{diff=makeDiff();}catch(error){if(error.splitReview)return split(true,gateNote);throw error;}
+   try{diff=makeDiff();}catch(error){if(error.splitReview)return split(true,gateNote,gateUnconfirmed);throw error;}
    worktree=worktreeState(targetDirectory);
   }
  }
@@ -1969,6 +1982,9 @@ export async function runHostSession(options){
   const executable=options.executable&&options.executable!==host?(options.executable.includes('/')?path.resolve(host==='claude'?cwd:'.',options.executable):options.executable):null;
   state.relaunch={...(executable?{executable}:{}),...(options.timeout&&options.timeout!==900000?{timeout:options.timeout}:{}),...(options.renameModel?{renameModel:options.renameModel}:{})};
  }
+ // #2639: a declared test the gate could not confirm (past its bound, or not started on Windows) is recorded as such:
+ // never a passed verification of this HEAD.
+ if(gateUnconfirmed)state.recheckTest={verification:'unconfirmed',why:gateUnconfirmed};
  if(diff){state.diff=diff.record;if(enclosedAuthorization.length)state.authorizationPaths=enclosedAuthorization;}
  // #2471: the questions this re-check was told were not reached stay without a confirmation: the next command names them again.
  if(review&&options.unreachedQuestions?.length)state.unreachedQuestions=[...options.unreachedQuestions];
@@ -2123,7 +2139,7 @@ function partTokens(dir){
  }
  return null;
 }
-async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote=''}){
+async function runSplitReview({options,previous,diffBase,diffPaths,targetDirectory,targetHead,branch,detachedBranches,maxBytes,testDone,gateNote='',gateUnconfirmed=null}){
  // The checks runHostSession makes before any output, made once here (the parts would each fail on them).
  const before=worktreeState(targetDirectory);
  if(options.expectClean&&before.tracked+before.untracked>0)throw Error(`The target worktree has ${before.tracked} uncommitted tracked and ${before.untracked} untracked file(s) when the diff was taken, and --expect-clean was given (the caller verified the committed HEAD only). Nothing was launched; commit or remove them, verify again and run again`);
@@ -2136,9 +2152,9 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   // #2179: as in runHostSession, not when the caller ran the declared test at this HEAD (options.recheckTestDone), and
   // the gate's result goes to the caller (onRecheckTest) and an unconfirmed one into every part's request.
   if(options.recheckTestDone!==targetHead){
-   const gate=await recheckTestGate({targetDirectory,targetHead,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
+   const gate=await recheckTestGate({targetDirectory,targetHead,base:previous.base,timeoutMs:options.recheckTestTimeout,platform:options.recheckTestPlatform,bound:options.recheckTestBound});
    options.onRecheckTest?.(gate);
-   if(gate.unconfirmed)gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);
+   if(gate.unconfirmed){gateNote=unconfirmedTestNote(targetHead,gate.unconfirmed);gateUnconfirmed=gate.unconfirmed;}
   }
  }
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
@@ -2175,7 +2191,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const states=await inPool(count,REVIEW_SPLIT_CONCURRENCY,async index=>{
   const dir=path.join(outputDir,names[index]),item=plan.parts[index];
   const record={id,planSchema:SPLIT_PLAN_SCHEMA,index:index+1,count,scopePaths:plan.scope.paths,scopeSha256:plan.scope.sha256,maxBytes};
-  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,baseCommit:plan.baseCommit,record,root:outputDir,index:index+1,count,name:options.name,gateNote,carried,carriedQuestions,decidedQuestions,decidedFindings,inScopeReasons,branch,targetHead,detachedBranches}});}
+  try{return await runHostSession({...options,outputDir:dir,splitPart:{paths:item.paths,segment:item.segment,baseCommit:plan.baseCommit,record,root:outputDir,index:index+1,count,name:options.name,gateNote,gateUnconfirmed,carried,carriedQuestions,decidedQuestions,decidedFindings,inScopeReasons,branch,targetHead,detachedBranches}});}
   catch(error){return {status:'failed',outputDir:dir,stopped:error.message};}
  });
  const verdicts=states.map(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence'?state.review?.verdict??null:null);
@@ -2189,7 +2205,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  const first=states.find(state=>state.status==='completed'||state.failure?.cause==='review-question-evidence');
  const state={schema:SPLIT_REVIEW_SCHEMA,host:options.host,targetDirectory,targetHead,status:completed?'completed':'failed',outputDir,startedAt,finishedAt:new Date().toISOString(),
   split:{id,planSchema:SPLIT_PLAN_SCHEMA,count,maxBytes,diffBytes:plan.bytes,base:plan.base,mergeBase:plan.mergeBase,scope:plan.scope},parts,review:{kind:first?.review?.kind??null,round:first?.review?.round??null,verdict},
-  ...(failure?{failure}:{}),...(states.find(s=>s.authorizationRemediation)?{authorizationRemediation:states.find(s=>s.authorizationRemediation).authorizationRemediation}:{}),...(first?.modelChoice?{modelChoice:first.modelChoice}:{})};
+  ...(failure?{failure}:{}),...(states.find(s=>s.authorizationRemediation)?{authorizationRemediation:states.find(s=>s.authorizationRemediation).authorizationRemediation}:{}),...(first?.modelChoice?{modelChoice:first.modelChoice}:{}),...(gateUnconfirmed?{recheckTest:{verification:'unconfirmed',why:gateUnconfirmed}}:{})};
  // The joined result: each part's result under its heading, then one re-check line for the whole review and the summed verdict.
  const read=dir=>{try{return fs.readFileSync(path.join(dir,'result.txt'),'utf8').trim();}catch{return '';}};
  const guidance=completed&&verdict?`Pass ${outputDir} (all parts) to --previous-review and merge-check --review-status.`:'This split review has incomplete or unusable evidence. Retry the same review with a new output directory.';
