@@ -117,3 +117,18 @@ test('#2603: the hook process refuses the commit after a failed check (deny, not
  const out=JSON.parse(r.stdout).hookSpecificOutput;
  assert.equal(out.permissionDecision,'deny');assert.match(out.permissionDecisionReason,/直前のcommit前の確認/);
 });
+
+test('#2603 (fail-closed): a record without the fields of a pass, of another schema or not JSON is no pass',async t=>{
+ const f=ascRepo(t);
+ assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ const file=path.join(reviewStateDir(f.repo),PRE_COMMIT_FILE),{tree}=record(f);
+ for(const bad of ['{}','null','[]','not json',JSON.stringify({schema:'asc-review-pre-commit/v1',status:'passed'}),JSON.stringify({schema:'asc-review-pre-commit/v1',status:'passed',tree:null}),JSON.stringify({schema:'asc-review-pre-commit/v1',status:'weird',tree}),JSON.stringify({schema:'other/v1',status:'passed',tree}),JSON.stringify({schema:'asc-review-pre-commit/v1',tree})]){
+  fs.writeFileSync(file,bad);
+  assert.equal(commitRecordDecision(call(commitOf(f.repo),f.root))?.decision,'deny',bad);
+ }
+ // An origin record of another schema is not a worktree made by worktree-create (not judged), and an input without a
+ // command or cwd judges nothing.
+ fs.writeFileSync(file,'{}');
+ assert.equal(commitRecordDecision({tool_name:'Bash',tool_input:{}}),null);
+ assert.equal(commitRecordDecision({tool_name:'Bash',tool_input:{command:'git commit -m x'}}),null,'no cwd: the place cannot be read');
+});
