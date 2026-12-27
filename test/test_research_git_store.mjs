@@ -23,7 +23,7 @@ const EXECUTOR = {name: 'Research Tester', email: 'tester@example.invalid'};
 const NOW = Date.UTC(2026, 11, 27, 3, 15, 0);
 
 function sh(cwd, ...args) {
-  const r = spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgSign=false', ...args], {cwd, env: gitEnv(), encoding: 'utf8'});
+  const r = spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args], {cwd, env: gitEnv(), encoding: 'utf8'});
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout.trim();
 }
@@ -96,14 +96,14 @@ test('a tag name with ":" is rejected by the grammar and by git check-ref-format
   assert.equal(assertTagName(s.repo, 'research/R0012.3/20261227T031500Z-plan'), 'research/R0012.3/20261227T031500Z-plan');
 });
 
-test('records live on the orphan branch, one file per event; retry_of, derived_from and corrections are recorded', (t) => {
+test('records live on the orphan branch, one file per event; retry_of, derived_from and corrections are recorded', async (t) => {
   const s = setup();
   t.after(s.done);
   const {research, experiment} = seed(s.store);
   assert.equal(research, 'R0001');
   assert.equal(experiment, 'R0001.1');
   const a = startRun(s.store, experiment, {conditions: {variant: 'baseline'}});
-  endRun(s.store, a, {status: 'failed', exitCode: 1});
+  await endRun(s.store, a, {status: 'failed', exitCode: 1});
   const b = startRun(s.store, experiment, {conditions: {variant: 'baseline'}, retryOf: a.runId});
   assert.equal(b.event.retry_of, a.runId);
   const derived = registerResearch(s.store, {title: 'follow-up', derivedFrom: experiment});
@@ -121,13 +121,20 @@ test('records live on the orphan branch, one file per event; retry_of, derived_f
   assert.equal(JSON.parse(readText(s.store, tip(s.store), `records/R0001/R0001.1/runs/${a.runId}/start.json`)).conditions.variant, 'baseline');
 
   // refusals: second end, end without start, retry of nothing, derived_from nothing, correction of nothing
-  assert.throws(() => endRun(s.store, a, {status: 'succeeded'}), codeOf('EXISTS'));
-  assert.throws(() => endRun(s.store, {experiment, runId: '01890a5d-ac96-774b-bcce-b302099a8057'}, {status: 'failed'}), codeOf('DANGLING'));
+  await assert.rejects(endRun(s.store, a, {status: 'succeeded'}), codeOf('EXISTS'));
+  await assert.rejects(endRun(s.store, {experiment, runId: '01890a5d-ac96-774b-bcce-b302099a8057'}, {status: 'failed'}), codeOf('DANGLING'));
   assert.throws(() => startRun(s.store, experiment, {conditions: {}, retryOf: '01890a5d-ac96-774b-bcce-b302099a8057'}), codeOf('DANGLING'));
   assert.throws(() => registerResearch(s.store, {title: 'x', derivedFrom: 'R0099'}), codeOf('DANGLING'));
   assert.throws(() => correct(s.store, research, {corrects: '01890a5d-ac96-774b-bcce-b302099a8057', reason: 'r', replacement: {}}), codeOf('DANGLING'));
   assert.throws(() => startRun(s.store, 'R0001.9', {conditions: {}}), codeOf('DANGLING'));
-  assert.throws(() => endRun(s.store, b, {status: 'done'}), codeOf('INVALID_INPUT'));
+  await assert.rejects(endRun(s.store, b, {status: 'done'}), codeOf('INVALID_INPUT'));
+  // originals are checked before an end record is written: it cannot be edited afterwards
+  const art = await putArtifact(s.cas, Buffer.from('five!'));
+  const ref = {sha256: art.sha256, size: art.size, source: 'out'};
+  await assert.rejects(endRun(s.store, b, {status: 'succeeded', artifacts: [ref]}), codeOf('MISSING_ORIGINAL'));
+  await assert.rejects(endRun(s.store, b, {status: 'succeeded', artifacts: [{...ref, size: 6}], casRoot: s.cas}), codeOf('MISSING_ORIGINAL'));
+  await assert.rejects(endRun(s.store, b, {status: 'succeeded', artifacts: [ref, ref], casRoot: s.cas}), codeOf('INVALID_INPUT'));
+  await endRun(s.store, b, {status: 'succeeded', artifacts: [ref, {...ref, source: 'copy'}], casRoot: s.cas});
 });
 
 test('crash between start and end leaves the start record (child killed with SIGKILL)', async (t) => {
@@ -166,7 +173,7 @@ test('concurrent runs in separate processes do not conflict and lose no event', 
     const ids = [];
     for (let i = 0; i < ${RUNS}; i++) {
       const r = startRun(store, ${JSON.stringify(experiment)}, {conditions: {worker: ${w}, i}});
-      endRun(store, r, {status: 'succeeded', exitCode: 0});
+      await endRun(store, r, {status: 'succeeded', exitCode: 0});
       ids.push(r.runId);
     }
     const n = registerResearch(store, {title: 'parallel ${w}'}).number;
@@ -206,7 +213,7 @@ test('rebuild fails closed on a dangling reference, a missing original and a rew
   const {experiment} = seed(s.store);
   const art = await putArtifact(s.cas, Buffer.from('stdout of the run'));
   const a = startRun(s.store, experiment, {conditions: {}});
-  endRun(s.store, a, {status: 'succeeded', artifacts: [{sha256: art.sha256, size: art.size, source: 'stdout'}]});
+  await endRun(s.store, a, {status: 'succeeded', artifacts: [{sha256: art.sha256, size: art.size, source: 'stdout'}], casRoot: s.cas});
   const db = path.join(s.root, 'index.db');
   await rebuildIndex(s.store, db, {casRoot: s.cas});
   const before = fileHash(db);
@@ -243,7 +250,7 @@ test('deleting the SQLite index and rebuilding gives the same logical result; a 
   const {research, experiment} = seed(s.store);
   const art = await putArtifact(s.cas, Buffer.from('metrics'));
   const a = startRun(s.store, experiment, {conditions: {k: 1}});
-  endRun(s.store, a, {status: 'succeeded', artifacts: [{sha256: art.sha256, size: art.size, source: 'metrics.json', role: 'output'}]});
+  await endRun(s.store, a, {status: 'succeeded', artifacts: [{sha256: art.sha256, size: art.size, source: 'metrics.json', role: 'output'}], casRoot: s.cas});
   const b = startRun(s.store, experiment, {conditions: {k: 2}, retryOf: a.runId});
   correct(s.store, research, {corrects: b.runId, reason: 'r1', replacement: {k: 3}});
   const c2 = correct(s.store, research, {corrects: b.runId, reason: 'r2', replacement: {k: 4}});
@@ -261,7 +268,7 @@ test('deleting the SQLite index and rebuilding gives the same logical result; a 
   await rebuildIndex(s.store, db, {casRoot: s.cas});
   assert.deepEqual(logicalDump(db), first);
 
-  endRun(s.store, b, {status: 'interrupted'});
+  await endRun(s.store, b, {status: 'interrupted'});
   const st = indexStatus(s.store, db);
   assert.equal(st.state, 'stale');
   assert.throws(() => assertIndexFresh(s.store, db), codeOf('INDEX_STALE'));
@@ -299,13 +306,16 @@ test('freeze contents: records, raw-data list, environment, code SHA and uncommi
   const {experiment} = seed(s.store);
   const art = await putArtifact(s.cas, Buffer.from('raw measurement\n'));
   const a = startRun(s.store, experiment, {conditions: {seed: 7}});
-  endRun(s.store, a, {status: 'succeeded', exitCode: 0, artifacts: [{sha256: art.sha256, size: art.size, source: 'bench/out.json'}]});
+  await endRun(s.store, a, {status: 'succeeded', exitCode: 0, artifacts: [{sha256: art.sha256, size: art.size, source: 'bench/out.json'}], casRoot: s.cas});
   // dirty code: modified tracked file, new untracked file, ignored raw data
   fs.writeFileSync(path.join(s.repo, 'code.mjs'), 'export const v = 2;\n');
   fs.writeFileSync(path.join(s.repo, 'new.mjs'), 'export const n = 1;\n');
   fs.mkdirSync(path.join(s.repo, 'raw'));
   fs.writeFileSync(path.join(s.repo, 'raw', 'big.bin'), 'ignored raw data');
   const headSha = sh(s.repo, 'rev-parse', 'HEAD');
+  sh(s.repo, 'config', 'diff.noprefix', 'true'); // a display setting of the user must not change the patch format
+  const open1 = startRun(s.store, experiment, {conditions: {seed: 8}});
+  const open2 = startRun(s.store, experiment, {conditions: {seed: 9}});
 
   const fz = await freeze(s.store, experiment, 'result', {codeRepo: s.repo, casRoot: s.cas, modelId: 'model-x', seed: 7});
   assert.ok(fz.timings.commitMs >= 0 && fz.timings.tagMs >= 0);
@@ -320,7 +330,9 @@ test('freeze contents: records, raw-data list, environment, code SHA and uncommi
   assert.deepEqual(rec.environment.missing, ['image_digest']);
   assert.equal(rec.environment.node, process.version);
   assert.deepEqual(rec.environment.lock_files.map((l) => l.path), ['package-lock.json']);
-  assert.equal(rec.runs[0].run_id, a.runId);
+  // every run in scope is listed, unfinished ones included
+  assert.deepEqual(rec.runs.map((r) => r.run_id).sort(), [a.runId, open1.runId, open2.runId].sort());
+  assert.deepEqual(rec.runs.filter((r) => r.status === 'no-end').length, 2);
 
   // a separate clone: the tag's tree equals the recorded commit's tree and holds the records
   const clone = path.join(s.root, 'clone');
@@ -363,7 +375,7 @@ test("the user's branch, HEAD, index and working tree are untouched by every ope
   const before = snapshot();
   const {research, experiment} = seed(s.store);
   const r = startRun(s.store, experiment, {conditions: {}});
-  endRun(s.store, r, {status: 'succeeded'});
+  await endRun(s.store, r, {status: 'succeeded'});
   correct(s.store, research, {corrects: r.runId, reason: 'r', replacement: {}});
   await freeze(s.store, experiment, 'result', {codeRepo: s.repo, casRoot: s.cas});
   await rebuildIndex(s.store, path.join(s.root, 'index.db'), {casRoot: s.cas});
@@ -401,7 +413,8 @@ test('secrets: findings name rule, path and line but never the value; freeze ref
   assert.equal(pre.findings[0].rule, 'github-token');
   // once the remote already has everything (remote-tracking ref at the tip), nothing new is scanned
   sh(s.repo, 'update-ref', 'refs/remotes/origin/asc-research', tip(s.store));
-  assert.deepEqual(prePushCheck(s.store, {remote: 'origin'}), {ok: true, findings: [], scannedBlobs: 0});
+  const after = prePushCheck(s.store, {remote: 'origin'});
+  assert.deepEqual([after.ok, after.findings, after.scannedObjects], [true, [], 0]);
 });
 
 test('a ref race is retried on the new tip; a path that exists is never overwritten', (t) => {
@@ -422,4 +435,124 @@ test('a ref race is retried on the new tip; a path that exists is never overwrit
   assert.throws(() => commitFiles(s.store, () => ({files: [{path: 'records/../x', content: '{}'}], message: 'x'})), codeOf('INVALID_PATH'));
   // the extra note files are not records: the rebuild reports them instead of indexing them silently
   return verifyStore(s.store, {casRoot: s.cas}).then((v) => assert.ok(v.problems.some((p) => p.kind === 'invalid-record')));
+});
+
+test('the store works from the repository top even when given a subdirectory; a branch checked out in a linked worktree is refused', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  fs.mkdirSync(path.join(s.repo, 'sub'));
+  const sub = openStore({repo: path.join(s.repo, 'sub'), executor: EXECUTOR, now: () => NOW});
+  assert.equal(sub.repo, s.repo);
+  const {experiment} = seed(sub);
+  startRun(sub, experiment, {conditions: {}});
+  const db = path.join(s.root, 'index.db');
+  assert.equal((await rebuildIndex(sub, db, {casRoot: s.cas})).counts.run, 1, 'records written from a subdirectory are read back');
+
+  const linked = path.join(s.root, 'linked');
+  sh(s.repo, 'worktree', 'add', '-q', linked, 'asc-research');
+  assert.throws(() => openStore({repo: s.repo}), codeOf('BRANCH_CHECKED_OUT'));
+  // and a store opened before the checkout refuses to move the ref under that worktree
+  assert.throws(() => startRun(s.store, experiment, {conditions: {}}), codeOf('BRANCH_CHECKED_OUT'));
+});
+
+test('index: retry_of may point at a run that sorts later; per-reference size; duplicate end in another experiment; tags off the branch', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const {research} = seed(s.store);
+  const x2 = registerExperiment(s.store, research, {title: 'second'}).number;
+  const later = startRun(s.store, x2, {conditions: {}});
+  const retry = startRun(s.store, 'R0001.1', {conditions: {}, retryOf: later.runId}); // R0001.1 sorts before R0001.2
+  const db = path.join(s.root, 'index.db');
+  await rebuildIndex(s.store, db, {casRoot: s.cas});
+  assert.equal(JSON.parse(logicalDump(db).run.find((r) => r.includes(retry.runId))).retry_of, later.runId);
+
+  // two references to one original with different recorded sizes: the wrong one fails in either order
+  const art = await putArtifact(s.cas, Buffer.from('12345'));
+  const endOf = (run, exp, sizes) => ({schema: 'asc-research-event/v1', id: run.runId.replace(/.$/, (c) => (c === '0' ? '1' : '0')), type: 'run-end',
+    recorded_at: new Date(NOW).toISOString(), run_id: run.runId, experiment: exp, research, status: 'succeeded',
+    artifacts: sizes.map((size, i) => ({sha256: art.sha256, size, source: `s${i}`}))});
+  rawCommit(s.repo, {[`records/R0001/R0001.2/runs/${later.runId}/end.json`]: JSON.stringify(endOf(later, x2, [5, 6]))});
+  await assert.rejects(rebuildIndex(s.store, db, {casRoot: s.cas}), (e) => e.code === 'INTEGRITY' && e.details.some((p) => p.kind === 'missing-original' && /size 5 != recorded 6/.test(p.reason)));
+
+  // a second end for the same run, filed under another experiment
+  const s2 = setup();
+  t.after(s2.done);
+  const r2 = seed(s2.store);
+  registerExperiment(s2.store, r2.research, {title: 'b'});
+  const run = startRun(s2.store, r2.experiment, {conditions: {}});
+  await endRun(s2.store, run, {status: 'succeeded'});
+  const end2 = {schema: 'asc-research-event/v1', id: '01890a5d-ac96-774b-bcce-b302099a8059', type: 'run-end', recorded_at: new Date(NOW).toISOString(),
+    run_id: run.runId, experiment: 'R0001.2', research: 'R0001', status: 'failed', artifacts: []};
+  rawCommit(s2.repo, {[`records/R0001/R0001.2/runs/${run.runId}/end.json`]: JSON.stringify(end2)});
+  await assert.rejects(rebuildIndex(s2.store, path.join(s2.root, 'i.db'), {casRoot: s2.cas}), (e) => e.code === 'INTEGRITY' && e.details.some((p) => p.kind === 'duplicate-end'));
+
+  // a frozen commit that is no longer in the branch history (branch rewound)
+  const s3 = setup();
+  t.after(s3.done);
+  const r3 = seed(s3.store);
+  const before = tip(s3.store);
+  await freeze(s3.store, r3.experiment, 'plan', {codeRepo: s3.repo, casRoot: s3.cas});
+  sh(s3.repo, 'update-ref', 'refs/heads/asc-research', before);
+  await assert.rejects(rebuildIndex(s3.store, path.join(s3.root, 'i.db'), {casRoot: s3.cas}), (e) => e.code === 'INTEGRITY' && e.details.some((p) => p.kind === 'dangling-tag' && /history/.test(p.reason)));
+});
+
+test('index freshness covers the tag object: an annotated tag replaced by a lightweight one on the same commit is stale', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const {experiment} = seed(s.store);
+  const fz = await freeze(s.store, experiment, 'plan', {codeRepo: s.repo, casRoot: s.cas});
+  const db = path.join(s.root, 'index.db');
+  await rebuildIndex(s.store, db, {casRoot: s.cas});
+  sh(s.repo, 'tag', '-d', fz.tag);
+  sh(s.repo, 'tag', fz.tag, fz.commit);
+  assert.equal(indexStatus(s.store, db).state, 'stale');
+  await assert.rejects(rebuildIndex(s.store, db, {casRoot: s.cas}), (e) => e.code === 'INTEGRITY' && e.details.some((p) => p.kind === 'invalid-tag'));
+});
+
+test('freeze is atomic: when the tag cannot be created, the branch does not move either', (t) => {
+  const s = setup();
+  t.after(s.done);
+  seed(s.store);
+  const before = tip(s.store);
+  sh(s.repo, 'tag', 'research/R0001/20261227T031500Z-plan', 'main');
+  assert.throws(() => commitFiles(s.store, () => ({files: [{path: 'freezes/R0001/x/freeze.json', content: '{}'}], message: 'x'}), {
+    maxAttempts: 1,
+    extraRefs: () => [`create refs/tags/research/R0001/20261227T031500Z-plan ${sh(s.repo, 'rev-parse', 'main')}\n`],
+    onRefFailure: () => {
+      throw new GitStoreError('TAG_EXISTS', 'exists');
+    },
+  }), codeOf('TAG_EXISTS'));
+  assert.equal(tip(s.store), before);
+  // an executor that cannot go into a tag header is refused before anything is written
+  const bad = openStore({repo: s.repo, executor: {name: 'a\nb', email: 'x@example.invalid'}, now: () => NOW});
+  return assert.rejects(freeze(bad, 'R0001.1', 'mid', {codeRepo: s.repo, casRoot: s.cas}), codeOf('INVALID_INPUT')).then(() => assert.equal(tip(s.store), before));
+});
+
+test('secrets: binary files, the tag message, older blobs and tag annotations are scanned; remote names cannot become options', async (t) => {
+  const s = setup();
+  t.after(s.done);
+  const fakeToken = ['gh', 'p_', 'B'.repeat(36)].join('');
+  const {experiment} = seed(s.store);
+  const tipBefore = tip(s.store);
+  // a binary untracked file: the patch is base85, the original bytes still hold the token
+  fs.writeFileSync(path.join(s.repo, 'blob.bin'), Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(fakeToken)]));
+  await assert.rejects(freeze(s.store, experiment, 'mid', {codeRepo: s.repo, casRoot: s.cas}), (e) => e.code === 'SECRETS_FOUND' && e.details.some((f) => f.path === 'code:blob.bin'));
+  fs.rmSync(path.join(s.repo, 'blob.bin'));
+  await assert.rejects(freeze(s.store, experiment, 'mid', {codeRepo: s.repo, casRoot: s.cas, message: `note ${fakeToken}`}), (e) => e.code === 'SECRETS_FOUND' && e.details.some((f) => f.path === 'tag-message'));
+  assert.equal(tip(s.store), tipBefore);
+
+  // a secret only in an older commit (the file was later replaced past the API) is still found
+  rawCommit(s.repo, {'records/R0001/leak.json': `{"t":"${fakeToken}"}`});
+  rawCommit(s.repo, {}, {remove: ['records/R0001/leak.json']});
+  const pre = prePushCheck(s.store, {remote: 'origin'});
+  assert.ok(pre.findings.some((f) => f.path === 'records/R0001/leak.json'));
+  assert.ok(pre.refs.some((r) => r.ref === 'refs/heads/asc-research' && r.oid === tip(s.store)), 'the checked object ids are returned');
+  // an annotated tag message is scanned too
+  sh(s.repo, 'update-ref', 'refs/remotes/origin/asc-research', tip(s.store));
+  sh(s.repo, 'tag', '-a', '-m', `msg ${fakeToken}`, 'research/R0001/20261227T050000Z-plan', 'refs/heads/asc-research');
+  assert.ok(prePushCheck(s.store, {remote: 'origin'}).findings.some((f) => f.path.startsWith('tag:')));
+
+  assert.throws(() => prePushCheck(s.store, {remote: '*'}), codeOf('INVALID_INPUT'));
+  await assert.rejects(freeze(s.store, experiment, 'result', {codeRepo: s.repo, casRoot: s.cas, remote: '--upload-pack=touch /tmp/x'}), codeOf('INVALID_INPUT'));
+  await assert.rejects(freeze(s.store, experiment, 'result', {codeRepo: s.repo, casRoot: s.cas, remote: 'not-configured'}), codeOf('INVALID_INPUT'));
 });

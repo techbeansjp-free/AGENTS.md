@@ -20,6 +20,7 @@ import path from 'node:path';
 import {randomInt} from 'node:crypto';
 import {git, out, resolve, zeroOid, sleepMs, GitStoreError} from './git.mjs';
 import {uuidv7, isUuidv7} from './uuidv7.mjs';
+import {readArtifact} from './cas.mjs';
 import {
   isResearchNumber, isExperimentNumber, isNumber, researchOf, nextResearch, nextExperiment,
 } from './numbering.mjs';
@@ -38,13 +39,34 @@ const HASH_RE = /^[0-9a-f]{64}$/;
  */
 export function openStore({repo, branch = DEFAULT_BRANCH, executor, now = Date.now} = {}) {
   if (typeof repo !== 'string' || !path.isAbsolute(repo)) throw new GitStoreError('INVALID_REPO', 'repo must be an absolute path');
+  assertGitVersion(repo);
   const ref = `refs/heads/${branch}`;
   const fmt = git(repo, ['check-ref-format', ref], {allowFail: true});
   if (fmt.status !== 0) throw new GitStoreError('INVALID_BRANCH', `invalid branch name: ${branch}`);
+  // tree paths are read relative to the cwd: always work from the top (the git dir for a bare repository)
   const gitDir = out(repo, ['rev-parse', '--absolute-git-dir']);
-  const head = git(repo, ['symbolic-ref', '-q', 'HEAD'], {allowFail: true}).stdout.trim();
-  if (head === ref) throw new GitStoreError('BRANCH_CHECKED_OUT', `${branch} is the current branch; the store must stay off the user's branch`);
-  return {repo, branch, ref, gitDir, zero: zeroOid(repo), executor: identity(repo, executor), now};
+  const bare = out(repo, ['rev-parse', '--is-bare-repository']) === 'true';
+  const top = bare ? gitDir : out(repo, ['rev-parse', '--show-toplevel']);
+  const store = {repo: top, branch, ref, gitDir, zero: zeroOid(top), executor: identity(top, executor), now};
+  assertNotCheckedOut(store);
+  return store;
+}
+
+// core.fsync (objects and refs) exists from Git 2.36; older versions ignore it and would not harden the refs.
+export const MIN_GIT = [2, 36];
+export function assertGitVersion(repo) {
+  const v = out(repo, ['--version']);
+  const m = /(\d+)\.(\d+)/.exec(v);
+  const ok = m && (Number(m[1]) > MIN_GIT[0] || (Number(m[1]) === MIN_GIT[0] && Number(m[2]) >= MIN_GIT[1]));
+  if (!ok) throw new GitStoreError('GIT_TOO_OLD', `Git ${MIN_GIT.join('.')} or later is required for durable records (found: ${v})`);
+}
+
+/** Refuse when any worktree of the repository has the store branch checked out (its index would go stale). */
+export function assertNotCheckedOut(store) {
+  const list = git(store.repo, ['worktree', 'list', '--porcelain']).stdout.split('\n');
+  if (list.includes(`branch ${store.ref}`)) {
+    throw new GitStoreError('BRANCH_CHECKED_OUT', `${store.branch} is checked out in a worktree; the store must stay off checked-out branches`);
+  }
 }
 
 function identity(repo, executor) {
@@ -118,7 +140,7 @@ function assertStorePath(p) {
  * next number) are recomputed. A path that already exists is refused (append-only). Retries are bounded.
  * Returns {commit, parent, paths, attempts}.
  */
-export function commitFiles(store, build, {maxAttempts = 200, deadlineMs = 60_000} = {}) {
+export function commitFiles(store, build, {maxAttempts = 200, deadlineMs = 60_000, extraRefs = null, onRefFailure = null} = {}) {
   const started = Date.now();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asc-research-index-'));
   try {
@@ -141,10 +163,14 @@ export function commitFiles(store, build, {maxAttempts = 200, deadlineMs = 60_00
       }
       const tree = out(store.repo, ['write-tree'], {env});
       const commit = out(store.repo, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', message], {env});
-      // compare-and-swap: the ref moves only if it still points at the parent we built on
+      // compare-and-swap: the ref moves only if it still points at the parent we built on. Extra ref updates
+      // (a freeze tag) go in the same transaction, so either every ref moves or none does.
       const line = parent ? `update ${store.ref} ${commit} ${parent}\n` : `create ${store.ref} ${commit}\n`;
-      const r = git(store.repo, ['update-ref', '--stdin'], {input: line, allowFail: true});
+      const extra = extraRefs ? extraRefs(commit) : [];
+      assertNotCheckedOut(store);
+      const r = git(store.repo, ['update-ref', '--stdin'], {input: `start\n${line}${extra.join('')}prepare\ncommit\n`, allowFail: true});
       if (r.status === 0) return {commit, parent, paths: files.map((f) => f.path), attempts: attempt};
+      if (onRefFailure) onRefFailure(r.stderr);
       if (attempt >= maxAttempts || Date.now() - started > deadlineMs) {
         throw new GitStoreError('REF_CONTENTION', `could not advance ${store.ref} after ${attempt} attempts: ${r.stderr.trim()}`);
       }
@@ -244,21 +270,51 @@ export function startRun(store, experiment, {conditions, retryOf = null, planVer
 
 export function assertArtifacts(list) {
   if (!Array.isArray(list)) throw new GitStoreError('INVALID_INPUT', 'artifacts must be an array');
+  const seen = new Set();
   return list.map((a) => {
-    plainObject(a, 'artifact');
-    if (typeof a.sha256 !== 'string' || !HASH_RE.test(a.sha256)) throw new GitStoreError('INVALID_INPUT', 'artifact.sha256 must be 64 lowercase hex');
-    if (!Number.isSafeInteger(a.size) || a.size < 0) throw new GitStoreError('INVALID_INPUT', 'artifact.size must be a non-negative integer');
-    if (typeof a.source !== 'string' || !a.source) throw new GitStoreError('INVALID_INPUT', 'artifact.source is required');
-    return {sha256: a.sha256, size: a.size, source: a.source, role: typeof a.role === 'string' ? a.role : null};
+    const checked = artifactRef(a);
+    const key = `${checked.sha256} ${checked.source}`;
+    if (seen.has(key)) throw new GitStoreError('INVALID_INPUT', `artifact listed twice: ${key}`);
+    seen.add(key);
+    return checked;
   });
 }
 
-/** Record the end of a run. The run must have a start record; a second end for the same run is refused. */
-export function endRun(store, {experiment, runId}, {status, exitCode = null, artifacts = [], measurements = {}, note = null} = {}) {
+function artifactRef(a) {
+  plainObject(a, 'artifact');
+  if (typeof a.sha256 !== 'string' || !HASH_RE.test(a.sha256)) throw new GitStoreError('INVALID_INPUT', 'artifact.sha256 must be 64 lowercase hex');
+  if (!Number.isSafeInteger(a.size) || a.size < 0) throw new GitStoreError('INVALID_INPUT', 'artifact.size must be a non-negative integer');
+  if (typeof a.source !== 'string' || !a.source) throw new GitStoreError('INVALID_INPUT', 'artifact.source is required');
+  return {sha256: a.sha256, size: a.size, source: a.source, role: typeof a.role === 'string' ? a.role : null};
+}
+
+/** Check every artifact against the content-hash store: present, intact and of the recorded size. */
+export async function assertOriginals(casRoot, artifacts) {
+  if (!artifacts.length) return;
+  if (!casRoot) throw new GitStoreError('MISSING_ORIGINAL', 'artifacts are referenced but no content-hash store was given');
+  for (const a of artifacts) {
+    let got;
+    try {
+      got = await readArtifact(casRoot, a.sha256);
+    } catch (e) {
+      throw new GitStoreError('MISSING_ORIGINAL', `original missing or corrupt: ${a.sha256} (${e.code ?? e.message})`);
+    }
+    if (got.size !== a.size) throw new GitStoreError('MISSING_ORIGINAL', `original ${a.sha256} is ${got.size} bytes, recorded ${a.size}`);
+  }
+}
+
+/**
+ * Record the end of a run. The run must have a start record; a second end for the same run is refused.
+ * Artifacts must already be in the content-hash store at `casRoot` with the recorded size.
+ */
+export async function endRun(store, {experiment, runId}, {status, exitCode = null, artifacts = [], measurements = {}, note = null, casRoot = null} = {}) {
   if (!isExperimentNumber(experiment) || !isUuidv7(runId)) throw new GitStoreError('INVALID_INPUT', 'experiment and runId are required');
   if (!RUN_STATUSES.includes(status)) throw new GitStoreError('INVALID_INPUT', `status must be one of ${RUN_STATUSES.join('|')}`);
   plainObject(measurements, 'measurements');
-  const event = baseEvent(store, 'run-end', {run_id: runId, experiment, research: researchOf(experiment), status, exit_code: exitCode, artifacts: assertArtifacts(artifacts), measurements, note});
+  const refs = assertArtifacts(artifacts);
+  // the end record cannot be edited later, so its originals are checked before it is written
+  await assertOriginals(casRoot, refs);
+  const event = baseEvent(store, 'run-end', {run_id: runId, experiment, research: researchOf(experiment), status, exit_code: exitCode, artifacts: refs, measurements, note});
   const r = commitFiles(store, (parent) => {
     const dir = runDir(experiment, runId);
     if (!pathExists(store, parent, `${dir}/start.json`)) throw new GitStoreError('DANGLING', `run has no start record: ${runId}`);

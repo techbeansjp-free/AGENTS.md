@@ -24,14 +24,14 @@ const DDL = `
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE event(id TEXT PRIMARY KEY, type TEXT NOT NULL, path TEXT NOT NULL UNIQUE, research TEXT, recorded_at TEXT NOT NULL,
   executor_name TEXT, executor_email TEXT, executor_source TEXT, blob TEXT NOT NULL);
-CREATE TABLE research(number TEXT PRIMARY KEY, title TEXT NOT NULL, derived_from TEXT, event_id TEXT NOT NULL REFERENCES event(id));
-CREATE TABLE experiment(number TEXT PRIMARY KEY, research TEXT NOT NULL REFERENCES research(number), title TEXT NOT NULL,
-  derived_from TEXT, event_id TEXT NOT NULL REFERENCES event(id));
-CREATE TABLE run(run_id TEXT PRIMARY KEY, experiment TEXT NOT NULL REFERENCES experiment(number), retry_of TEXT REFERENCES run(run_id),
+CREATE TABLE research(number TEXT PRIMARY KEY, title TEXT NOT NULL, derived_from TEXT, event_id TEXT NOT NULL REFERENCES event(id) DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE experiment(number TEXT PRIMARY KEY, research TEXT NOT NULL REFERENCES research(number) DEFERRABLE INITIALLY DEFERRED, title TEXT NOT NULL,
+  derived_from TEXT, event_id TEXT NOT NULL REFERENCES event(id) DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE run(run_id TEXT PRIMARY KEY, experiment TEXT NOT NULL REFERENCES experiment(number) DEFERRABLE INITIALLY DEFERRED, retry_of TEXT REFERENCES run(run_id) DEFERRABLE INITIALLY DEFERRED,
   plan_version TEXT, conditions TEXT NOT NULL, started_at TEXT NOT NULL, end_event_id TEXT, status TEXT NOT NULL, exit_code INTEGER);
-CREATE TABLE correction(id TEXT PRIMARY KEY REFERENCES event(id), corrects TEXT NOT NULL REFERENCES event(id), reason TEXT NOT NULL,
+CREATE TABLE correction(id TEXT PRIMARY KEY REFERENCES event(id) DEFERRABLE INITIALLY DEFERRED, corrects TEXT NOT NULL REFERENCES event(id) DEFERRABLE INITIALLY DEFERRED, reason TEXT NOT NULL,
   replacement TEXT NOT NULL);
-CREATE TABLE current_correction(event_id TEXT PRIMARY KEY REFERENCES event(id), correction_id TEXT NOT NULL REFERENCES correction(id));
+CREATE TABLE current_correction(event_id TEXT PRIMARY KEY REFERENCES event(id) DEFERRABLE INITIALLY DEFERRED, correction_id TEXT NOT NULL REFERENCES correction(id) DEFERRABLE INITIALLY DEFERRED);
 CREATE TABLE artifact(event_id TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, source TEXT NOT NULL, role TEXT,
   PRIMARY KEY(event_id, sha256, source));
 CREATE TABLE freeze(path TEXT PRIMARY KEY, number TEXT NOT NULL, stamp TEXT NOT NULL, kind TEXT NOT NULL, code_sha TEXT, patch_sha256 TEXT);
@@ -45,11 +45,11 @@ function researchTags(store) {
   const lines = git(store.repo, ['for-each-ref', '--format=%(refname:strip=2) %(*objectname) %(objectname) %(objecttype)', 'refs/tags/research/']).stdout.split('\n').filter(Boolean);
   return lines.map((l) => {
     const [name, peeled, oid, type] = l.split(' ');
-    return {name, commit: type === 'tag' ? peeled : oid, annotated: type === 'tag'};
+    return {name, oid, type, commit: type === 'tag' ? peeled : oid, annotated: type === 'tag'};
   }).sort((a, b) => (a.name < b.name ? -1 : 1));
 }
 
-const tagsDigest = (tags) => createHash('sha256').update(tags.map((t) => `${t.name} ${t.commit}`).join('\n')).digest('hex');
+const tagsDigest = (tags) => createHash('sha256').update(tags.map((t) => `${t.name} ${t.type} ${t.oid} ${t.commit}`).join('\n')).digest('hex');
 
 function historyViolations(store, tipId) {
   // -m: compare a merge with each parent. Any line here is a delete, modify or type change.
@@ -135,7 +135,11 @@ export async function verifyStore(store, {casRoot = null} = {}) {
     if (e.type === 'research') researches.set(e.number, rec);
     else if (e.type === 'experiment') experiments.set(e.number, rec);
     else if (e.type === 'run-start') starts.set(e.run_id, rec);
-    else if (e.type === 'run-end') ends.set(e.run_id, rec);
+    else if (e.type === 'run-end') {
+      // one end per run: a second end (another experiment directory, written past the API) is a conflict
+      if (ends.has(e.run_id)) problems.push({kind: 'duplicate-end', run_id: e.run_id, paths: [ends.get(e.run_id).path, f.path]});
+      else ends.set(e.run_id, rec);
+    }
     else corrections.push(rec);
   }
 
@@ -150,7 +154,21 @@ export async function verifyStore(store, {casRoot = null} = {}) {
     if (!experiments.has(st.e.experiment)) dangling(st.path, st.e.experiment, 'run experiment');
     if (st.e.retry_of != null && (!starts.has(st.e.retry_of) || starts.get(st.e.retry_of).research !== st.research)) dangling(st.path, st.e.retry_of, 'retry_of');
   }
-  for (const [id, en] of ends) if (!starts.has(id)) dangling(en.path, id, 'run-end without run-start');
+  for (const [id, en] of ends) {
+    if (!starts.has(id)) dangling(en.path, id, 'run-end without run-start');
+    else if (starts.get(id).e.experiment !== en.e.experiment) dangling(en.path, id, 'run-end in another experiment than its run-start');
+    const keys = new Set();
+    if (!Array.isArray(en.e.artifacts)) problems.push({kind: 'invalid-record', path: en.path, reason: 'artifacts must be an array'});
+    for (const a of Array.isArray(en.e.artifacts) ? en.e.artifacts : []) {
+      if (a === null || typeof a !== 'object' || !Number.isSafeInteger(a.size) || typeof a.source !== 'string' || !a.source) {
+        problems.push({kind: 'invalid-record', path: en.path, reason: 'artifact entry'});
+        continue;
+      }
+      const k = `${a?.sha256} ${a?.source}`;
+      if (keys.has(k)) problems.push({kind: 'invalid-record', path: en.path, reason: `artifact listed twice: ${k}`});
+      keys.add(k);
+    }
+  }
   for (const c of corrections) if (!events.has(c.e.corrects) || events.get(c.e.corrects).research !== c.research) dangling(c.path, c.e.corrects, 'correction target');
   for (const fz of freezes.values()) {
     if (!known(fz.number)) dangling(fz.path, fz.number, 'freeze number');
@@ -159,23 +177,28 @@ export async function verifyStore(store, {casRoot = null} = {}) {
 
   // originals: every artifact referenced by a run end or listed in a freeze must be in the content-hash store
   const refs = [];
-  for (const [, en] of ends) for (const a of Array.isArray(en.e.artifacts) ? en.e.artifacts : []) refs.push({...a, event_id: en.e.id, from: en.path});
-  for (const [, fz] of freezes) for (const a of Array.isArray(fz.v.raw_data) ? fz.v.raw_data : []) refs.push({...a, from: fz.path});
-  const checked = new Map();
+  const list = (v) => (Array.isArray(v) ? v : []).filter((a) => a !== null && typeof a === 'object');
+  for (const [, en] of ends) for (const a of list(en.e.artifacts)) refs.push({...a, event_id: en.e.id, from: en.path});
+  for (const [, fz] of freezes) for (const a of list(fz.v.raw_data)) refs.push({...a, from: fz.path});
+  // the read result is cached per hash; the recorded size is compared for every reference
+  const read = new Map();
   for (const a of refs) {
-    const key = a.sha256;
-    if (!checked.has(key)) {
-      if (!casRoot) checked.set(key, 'no content-hash store given');
+    if (typeof a.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(a.sha256)) {
+      problems.push({kind: 'invalid-record', path: a.from, reason: 'artifact sha256'});
+      continue;
+    }
+    if (!read.has(a.sha256)) {
+      if (!casRoot) read.set(a.sha256, {error: 'no content-hash store given'});
       else {
         try {
-          const got = await readArtifact(casRoot, a.sha256);
-          checked.set(key, got.size === a.size ? null : `size ${got.size} != recorded ${a.size}`);
+          read.set(a.sha256, {size: (await readArtifact(casRoot, a.sha256)).size});
         } catch (err) {
-          checked.set(key, err.code === 'NOT_FOUND' ? 'missing original' : `${err.code ?? 'error'}: ${err.message}`);
+          read.set(a.sha256, {error: err.code === 'NOT_FOUND' ? 'missing original' : `${err.code ?? 'error'}: ${err.message}`});
         }
       }
     }
-    const why = checked.get(key);
+    const got = read.get(a.sha256);
+    const why = got.error ?? (got.size === a.size ? null : `size ${got.size} != recorded ${a.size}`);
     if (why) problems.push({kind: 'missing-original', sha256: a.sha256, from: a.from, reason: why});
   }
 
@@ -191,6 +214,10 @@ export async function verifyStore(store, {casRoot = null} = {}) {
     const freezePath = `freezes/${parsed.number}/${parsed.stamp}-${parsed.kind}/freeze.json`;
     const has = git(store.repo, ['cat-file', '-e', `${t.commit}:${freezePath}`], {allowFail: true}).status === 0;
     if (!has) problems.push({kind: 'dangling-tag', tag: t.name, reason: 'tag commit has no matching freeze record'});
+    // a frozen commit must stay in the branch history: a rewound or replaced branch would drop its records
+    else if (git(store.repo, ['merge-base', '--is-ancestor', t.commit, tipId], {allowFail: true}).status !== 0) {
+      problems.push({kind: 'dangling-tag', tag: t.name, reason: 'tag commit is not in the store branch history'});
+    }
     model.tag.push({name: t.name, number: parsed.number, kind: parsed.kind, commit_id: t.commit, freeze_path: has ? freezePath : null});
   }
 

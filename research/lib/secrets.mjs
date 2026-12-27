@@ -3,8 +3,7 @@
 // Detect only: findings name the rule, the path and the line, never the matched value. A pushed secret cannot
 // be taken back, so callers refuse to freeze (and a push step would refuse to push) while findings exist.
 // Pattern matching finds known token shapes; it does not prove that a file holds no secret.
-import {git} from './git.mjs';
-import {readTree} from './record-store.mjs';
+import {git, GitStoreError} from './git.mjs';
 
 export const SECRET_RULES = Object.freeze([
   {id: 'private-key', re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/},
@@ -36,30 +35,53 @@ export function scanFiles(files) {
   return findings.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
 }
 
+/** A configured remote name: no leading '-', no glob or ref syntax (it is used in `--remotes=<name>`). */
+export const REMOTE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function readObjects(repo, oids) {
+  if (!oids.length) return [];
+  const raw = git(repo, ['cat-file', '--batch'], {input: oids.join('\n') + '\n', binary: true}).stdout;
+  const objs = [];
+  let pos = 0;
+  while (pos < raw.length) {
+    const nl = raw.indexOf(0x0a, pos);
+    const [oid, type, size] = raw.subarray(pos, nl).toString('utf8').split(' ');
+    const n = Number(size);
+    objs.push({oid, type, data: Buffer.from(raw.subarray(nl + 1, nl + 1 + n))});
+    pos = nl + 1 + n + 1;
+  }
+  return objs;
+}
+
 /**
- * Check what a push of the store branch and its research tags would send: every blob reachable from them
- * that is not already reachable from `refs/remotes/<remote>/*` (all blobs when nothing was fetched).
- * Does not push. Returns {ok, findings, scannedBlobs}.
+ * Check what a push of the store branch and its research tags would send: every blob and every annotated tag
+ * (its message) reachable from them and not reachable from `refs/remotes/<remote>/*`, older commits included.
+ * Does not push. Returns {ok, findings, scannedObjects, refs}; `refs` lists the exact object ids that were
+ * checked, so a push step can send those ids (`<oid>:<ref>`) and not whatever the names point at later.
  */
 export function prePushCheck(store, {remote = 'origin'} = {}) {
-  const refs = [store.ref, ...git(store.repo, ['for-each-ref', '--format=%(refname)', 'refs/tags/research/']).stdout.split('\n').filter(Boolean)];
-  const present = refs.filter((r) => git(store.repo, ['rev-parse', '--verify', '--quiet', r], {allowFail: true}).status === 0);
-  if (!present.length) return {ok: true, findings: [], scannedBlobs: 0};
-  const objs = git(store.repo, ['rev-list', '--objects', ...present, '--not', `--remotes=${remote}`]).stdout.split('\n').filter(Boolean);
-  const pathsByOid = new Map();
-  for (const line of objs) {
+  if (typeof remote !== 'string' || !REMOTE_NAME_RE.test(remote)) throw new GitStoreError('INVALID_INPUT', `not a remote name: ${String(remote)}`);
+  const names = [store.ref, ...git(store.repo, ['for-each-ref', '--format=%(refname)', 'refs/tags/research/']).stdout.split('\n').filter(Boolean)];
+  const refs = [];
+  for (const ref of names) {
+    const r = git(store.repo, ['rev-parse', '--verify', '--quiet', ref], {allowFail: true});
+    if (r.status === 0) refs.push({ref, oid: r.stdout.trim()});
+  }
+  if (!refs.length) return {ok: true, findings: [], scannedObjects: 0, refs};
+  const listed = git(store.repo, ['rev-list', '--objects', ...refs.map((r) => r.oid), '--not', `--remotes=${remote}`]).stdout.split('\n').filter(Boolean);
+  const pathOf = new Map();
+  for (const line of listed) {
     const sp = line.indexOf(' ');
-    if (sp > 0) pathsByOid.set(line.slice(0, sp), line.slice(sp + 1));
+    pathOf.set(sp > 0 ? line.slice(0, sp) : line, sp > 0 ? line.slice(sp + 1) : '');
   }
-  // read every candidate through the trees of the refs, keeping only blobs that are new to the remote
+  // annotated tag objects are not listed by rev-list when given by id; add those of the refs themselves
+  for (const r of refs) if (r.ref.startsWith('refs/tags/') && !pathOf.has(r.oid)) pathOf.set(r.oid, r.ref);
   const findings = [];
-  const scanned = new Set();
-  for (const r of present) {
-    for (const f of readTree(store, r)) {
-      if (!pathsByOid.has(f.oid) || scanned.has(f.oid)) continue;
-      scanned.add(f.oid);
-      findings.push(...scanFiles([{path: f.path, content: f.data}]));
-    }
+  let scanned = 0;
+  for (const o of readObjects(store.repo, [...pathOf.keys()])) {
+    if (o.type !== 'blob' && o.type !== 'tag') continue;
+    scanned++;
+    findings.push(...scanFiles([{path: o.type === 'tag' ? `tag:${pathOf.get(o.oid)}` : pathOf.get(o.oid) || o.oid, content: o.data}]));
   }
-  return {ok: findings.length === 0, findings, scannedBlobs: scanned.size};
+  return {ok: findings.length === 0, findings, scannedObjects: scanned, refs};
 }

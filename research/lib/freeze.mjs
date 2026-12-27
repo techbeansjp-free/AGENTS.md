@@ -16,11 +16,10 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {git, out, resolve, GitStoreError} from './git.mjs';
-import {commitFiles, tip as branchTip, assertArtifacts} from './record-store.mjs';
+import {commitFiles, tip as branchTip, assertArtifacts, assertOriginals} from './record-store.mjs';
 import {verifyStore} from './record-index.mjs';
 import {freezeTagName, utcStamp, isNumber, researchOf} from './numbering.mjs';
-import {scanFiles} from './secrets.mjs';
-import {readArtifact} from './cas.mjs';
+import {scanFiles, REMOTE_NAME_RE} from './secrets.mjs';
 
 export const FREEZE_SCHEMA = 'asc-research-freeze/v1';
 export const LOCK_FILES = Object.freeze([
@@ -38,10 +37,19 @@ export function assertTagName(repo, name) {
   return name;
 }
 
+/** A configured remote name, an absolute path or a URL; never something git could read as an option. */
+export function assertRemote(repo, remote) {
+  if (typeof remote !== 'string' || !remote || remote.startsWith('-') || /[\s\0]/.test(remote)) throw new GitStoreError('INVALID_INPUT', `not a remote: ${String(remote)}`);
+  const configured = git(repo, ['remote']).stdout.split('\n').filter(Boolean);
+  if (REMOTE_NAME_RE.test(remote) && configured.includes(remote)) return remote;
+  if (path.isAbsolute(remote) || /^(?:https|ssh|git|file):\/\//.test(remote)) return remote;
+  throw new GitStoreError('INVALID_INPUT', `not a configured remote, absolute path or URL: ${remote}`);
+}
+
 function tagExists(store, name, remote) {
   if (resolve(store.repo, `refs/tags/${name}`)) return 'local';
   if (remote) {
-    const r = git(store.repo, ['ls-remote', '--tags', remote, `refs/tags/${name}`]);
+    const r = git(store.repo, ['ls-remote', '--tags', '--', assertRemote(store.repo, remote), `refs/tags/${name}`]);
     if (r.stdout.trim()) return 'remote';
   }
   return null;
@@ -62,8 +70,18 @@ export function captureCode(codeRepo) {
     if (head) git(top, ['read-tree', head], {env});
     git(top, ['add', '-A', '--', '.'], {env});
     const base = head ?? out(top, ['hash-object', '-t', 'tree', '--stdin'], {input: ''});
-    const patch = git(top, ['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', '--no-textconv', base], {env, binary: true}).stdout;
-    return {sha: head, branch, dirty: patch.length > 0, patch, patch_sha256: sha256(patch), patch_size: patch.length, top};
+    // fixed a/ b/ prefixes: the user's diff.noprefix or mnemonicPrefix must not change the restore format
+    const diffArgs = ['diff', '--cached', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/'];
+    const patch = git(top, [...diffArgs, '--binary', base], {env, binary: true}).stdout;
+    // the new contents as bytes: a binary patch is base85 and hides token shapes from a text scan
+    const raw = out(top, [...diffArgs, '--raw', '-z', '--no-abbrev', '--diff-filter=AMT', base], {env}).split('\0').filter(Boolean);
+    const changed = [];
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      const newOid = raw[i].split(' ')[3];
+      if (newOid && !/^0+$/.test(newOid)) changed.push({path: `code:${raw[i + 1]}`, oid: newOid});
+    }
+    const blobs = changed.map((c) => ({path: c.path, content: git(top, ['cat-file', 'blob', c.oid], {binary: true}).stdout}));
+    return {sha: head, branch, dirty: patch.length > 0, patch, patch_sha256: sha256(patch), patch_size: patch.length, top, changedBlobs: blobs};
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
@@ -111,6 +129,10 @@ export async function freeze(store, number, kind, {codeRepo, casRoot = null, raw
   if (typeof codeRepo !== 'string' || !path.isAbsolute(codeRepo)) throw new GitStoreError('INVALID_INPUT', 'codeRepo must be an absolute path');
   const stamp = utcStamp(store.now());
   const tag = assertTagName(store.repo, freezeTagName(number, stamp, kind));
+  const {name, email} = store.executor;
+  if (/[<>\n\r\0]/.test(name) || /[<>\n\r\0\s]/.test(email)) throw new GitStoreError('INVALID_INPUT', 'executor name or email cannot go into a tag');
+  const tagMessage = message ?? `ASC research freeze ${tag}`;
+  if (typeof tagMessage !== 'string' || tagMessage.includes('\0')) throw new GitStoreError('INVALID_INPUT', 'message must be text');
   const where = tagExists(store, tag, remote);
   if (where) throw new GitStoreError('TAG_EXISTS', `tag already exists (${where}): ${tag}; choose a new stamp`);
 
@@ -121,18 +143,20 @@ export async function freeze(store, number, kind, {codeRepo, casRoot = null, raw
   if (!known.has(number)) throw new GitStoreError('DANGLING', `number not registered: ${number}`);
 
   const inScope = (exp) => exp === number || (!number.includes('.') && researchOf(exp) === number);
-  const runs = new Map(v.model.run.filter((r) => inScope(r.experiment)).map((r) => [r.end_event_id, r]));
+  // every run in scope, finished or not; artifacts come from the end events of those runs
+  const runs = v.model.run.filter((r) => inScope(r.experiment));
+  const endIds = new Set(runs.map((r) => r.end_event_id).filter(Boolean));
   const raw = new Map();
-  for (const a of v.model.artifact) if (runs.has(a.event_id)) raw.set(`${a.sha256} ${a.source}`, {sha256: a.sha256, size: a.size, source: a.source, role: a.role});
-  for (const a of assertArtifacts(rawData)) raw.set(`${a.sha256} ${a.source}`, a);
+  for (const a of v.model.artifact) if (endIds.has(a.event_id)) raw.set(`${a.sha256} ${a.source}`, {sha256: a.sha256, size: a.size, source: a.source, role: a.role});
+  // one validated copy is both listed and checked, so a caller cannot change the list in between
+  const extra = assertArtifacts(rawData);
+  for (const a of extra) raw.set(`${a.sha256} ${a.source}`, a);
   const rawList = [...raw.values()].sort((a, b) => (`${a.sha256} ${a.source}` < `${b.sha256} ${b.source}` ? -1 : 1));
   if (rawList.length && !casRoot) throw new GitStoreError('INTEGRITY', 'raw data is listed but no content-hash store was given');
-  if (rawData.length) {
-    // extra raw data is checked against the originals like run artifacts
-    for (const a of rawData) {
-      const got = await readArtifact(casRoot, a.sha256).catch((e) => ({error: e}));
-      if (got.error || got.size !== a.size) throw new GitStoreError('INTEGRITY', `raw data original missing or different: ${a.sha256}`);
-    }
+  try {
+    await assertOriginals(casRoot, extra);
+  } catch (e) {
+    throw new GitStoreError('INTEGRITY', e.message);
   }
 
   const code = captureCode(codeRepo);
@@ -146,7 +170,7 @@ export async function freeze(store, number, kind, {codeRepo, casRoot = null, raw
     tag,
     records_tip: v.tip,
     executor: store.executor,
-    runs: [...runs.values()].map((r) => ({run_id: r.run_id, experiment: r.experiment, status: r.status})).sort((a, b) => (a.run_id < b.run_id ? -1 : 1)),
+    runs: runs.map((r) => ({run_id: r.run_id, experiment: r.experiment, status: r.status})).sort((a, b) => (a.run_id < b.run_id ? -1 : 1)),
     raw_data: rawList,
     environment,
     code: {sha: code.sha, branch: code.branch, dirty: code.dirty, patch_path: `${dir}/uncommitted.patch`, patch_sha256: code.patch_sha256, patch_size: code.patch_size},
@@ -156,22 +180,31 @@ export async function freeze(store, number, kind, {codeRepo, casRoot = null, raw
     {path: `${dir}/uncommitted.patch`, content: code.patch},
   ];
   // a pushed secret cannot be taken back: refuse before the content enters the branch
-  const findings = scanFiles(files);
+  const findings = scanFiles([...files, ...code.changedBlobs, {path: 'tag-message', content: tagMessage}]);
   if (findings.length) throw new GitStoreError('SECRETS_FOUND', `secret-like content found in ${findings.length} place(s); not frozen`, findings);
 
+  const seconds = Math.floor(store.now() / 1000);
+  let tagObject = null;
+  let tagMs = 0;
   const t0 = performance.now();
+  // The branch update and the tag `create` are one ref transaction: both move or neither does, so a failure
+  // (an existing tag, a moved branch) leaves no freeze record without its tag. `create` never overwrites.
   const c = commitFiles(store, (parent) => {
     if (parent !== v.tip) throw new GitStoreError('STORE_MOVED', 'store branch moved during the freeze; freeze again so the record lists the new tip');
     return {files, message: `research: freeze ${tag}`};
+  }, {
+    maxAttempts: 1,
+    extraRefs: (commit) => {
+      const t = performance.now();
+      tagObject = out(store.repo, ['mktag'], {input: `object ${commit}\ntype commit\ntag ${tag}\ntagger ${name} <${email}> ${seconds} +0000\n\n${tagMessage}\n`});
+      tagMs = performance.now() - t;
+      return [`create refs/tags/${tag} ${tagObject}\n`];
+    },
+    onRefFailure: (stderr) => {
+      if (resolve(store.repo, `refs/tags/${tag}`)) throw new GitStoreError('TAG_EXISTS', `tag already exists: ${tag}`);
+      throw new GitStoreError('STORE_MOVED', `freeze not recorded, refs unchanged: ${stderr.trim()}`);
+    },
   });
-  const t1 = performance.now();
-  const {name, email} = store.executor;
-  const seconds = Math.floor(store.now() / 1000);
-  const body = `object ${c.commit}\ntype commit\ntag ${tag}\ntagger ${name} <${email}> ${seconds} +0000\n\n${message ?? `ASC research freeze ${tag}`}\n`;
-  const tagObject = out(store.repo, ['mktag'], {input: body});
-  // `create` refuses an existing ref atomically: a tag is never moved or overwritten
-  const r = git(store.repo, ['update-ref', '--stdin'], {input: `create refs/tags/${tag} ${tagObject}\n`, allowFail: true});
-  if (r.status !== 0) throw new GitStoreError('TAG_EXISTS', `tag already exists: ${tag}`, {commit: c.commit});
-  const t2 = performance.now();
-  return {tag, commit: c.commit, tagObject, freezePath: dir, branchTip: branchTip(store), timings: {commitMs: t1 - t0, tagMs: t2 - t1}};
+  const totalMs = performance.now() - t0;
+  return {tag, commit: c.commit, tagObject, freezePath: dir, branchTip: branchTip(store), timings: {commitMs: totalMs - tagMs, tagMs, totalMs}};
 }
