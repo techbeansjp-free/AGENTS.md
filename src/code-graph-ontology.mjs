@@ -227,3 +227,16 @@ export function projectDeclarations(config,wrong,builtinChecks){
 export const kindsWith=(project=NO_PROJECT)=>({
  nodeKinds:{...nodeKinds,...project.nodeKinds},edgeKinds:{...edgeKinds,...project.edgeKinds},requiredProps:{...requiredProps,...project.requiredProps},
 });
+
+/** A path glob of the configuration as a test of one repository-relative path: `*` and `?` within one part, `**` for any
+ * number of parts, from the repository root. */
+export function globMatcher(pattern){
+ const parts=pattern.split('/'),last=parts.length-1;
+ const source=parts.map((part,at)=>{
+  if(part==='**')return at===last?'.*':'(?:[^/]*/)*';
+  const one=part.replace(/[.+^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'[^/]*').replace(/\?/g,'[^/]');
+  return at===last?one:`${one}/`;
+ }).join('');
+ const re=new RegExp(`^${source}$`,'s');
+ return file=>re.test(file);
+}

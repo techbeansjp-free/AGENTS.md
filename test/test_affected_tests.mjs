@@ -1,0 +1,399 @@
+/**
+ * The fast check while editing (scripts/affected-tests.mjs): only the test files the change reaches, by the union of
+ * the static edges and a measurement of the function-level graph; every test file whenever it cannot narrow safely.
+ * Its output always says how many of all it chose and that the whole suite has not run, and it is no evidence.
+ * A selection miss found in a CI run of everything (audit) is recorded, and from then on it stops narrowing.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {CONFIG_FILE,audit,countLine,failedTestFiles,main,npmTestFiles,readConfig,report,select} from '../scripts/affected-tests.mjs';
+import {staticGraph} from '../scripts/fn-test-graph.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+
+const SCRIPT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../scripts/affected-tests.mjs');
+const CONFIG={schema:'affected-tests/v1',always:[{glob:'test/test_e2e_*.mjs',reason:'配布版を動かす'}],misses:[]};
+const FILES={
+ 'src/a.mjs':'export function add(a,b){return a+b;}\nexport function sub(a,b){return a-b;}\n',
+ 'src/b.mjs':"export const LIMIT=3;\nexport function over(x){return x>LIMIT;}\n",
+ 'src/cli.mjs':"import {sub} from './a.mjs';\nconsole.log(sub(Number(process.argv[2]),1));\n",
+ 'test/test_add.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {add} from '../src/a.mjs';\ntest('adds',()=>{assert.equal(add(1,2),3);});\n",
+ 'test/test_limit.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {LIMIT} from '../src/b.mjs';\ntest('limit',()=>{assert.equal(LIMIT,3);});\n",
+ 'test/test_over.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {over} from '../src/b.mjs';\ntest('over',()=>{assert.equal(over(4),true);});\n",
+ // Starts the CLI by a computed path that no string names (a named path is read as data): its static reach is incomplete, only a measurement says what it runs.
+ 'test/test_spawn.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';\nconst cli=String.fromCharCode(115,114,99)+'/cli.mjs';\ntest('cli',()=>{assert.equal(spawnSync(process.execPath,[cli,'3'],{encoding:'utf8'}).stdout.trim(),'2');});\n",
+ 'test/test_e2e_pack.mjs':"import test from 'node:test';\ntest('pack',()=>{});\n",
+ 'test/helpers/h.mjs':'export const h=1;\n',
+ 'test/native/n.mjs':'export const n=1;\n',
+ 'docs/x.md':'# x\n',
+ 'package.json':JSON.stringify({type:'module',scripts:{test:'node --test test/test_*.mjs'}}),
+ '.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],test:['test/test_*.mjs','test/native/*.mjs'],'test-helper':['test/helpers/**'],doc:['docs/**'],config:['package.json','.agent-skill-chain/**/*.json']}}),
+ [CONFIG_FILE]:JSON.stringify(CONFIG),
+};
+const ALL=['test/test_add.mjs','test/test_e2e_pack.mjs','test/test_limit.mjs','test/test_over.mjs','test/test_spawn.mjs'];
+const write=(root,file,text)=>{fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true});fs.writeFileSync(path.join(root,file),text);};
+/** A repository with FILES committed as the base; the change is made in the working tree. */
+function repo(t,files=FILES){
+ const root=tempDir('asc-affected-');
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ for(const [file,text] of Object.entries(files))write(root,file,text);
+ const g=(...args)=>{const p=spawnSync('git',args,{cwd:root,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ g('init','-q');g('add','-A');g('-c','user.name=t','-c','user.email=t@example.invalid','commit','-qm','base');
+ const base=g('rev-parse','HEAD');
+ return {root,base,g,env:{ASC_FN_TEST_BASE:base}};
+}
+const chosen=r=>r.selected.map(s=>s.file);
+const whyOf=(r,file)=>r.selected.find(s=>s.file===file)?.why??[];
+
+test('a function body changed: only the tests that reach it, the always list and the incomplete ones, counted against all',t=>{
+ const {root,env}=repo(t);
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const r=select(root,{env});
+ assert.deepEqual(r.fallback,[]);
+ assert.deepEqual(r.all,ALL);
+ assert.deepEqual(chosen(r),['test/test_add.mjs','test/test_e2e_pack.mjs','test/test_spawn.mjs']);
+ assert.deepEqual(r.targets,['function:src/a.mjs#add']);
+ assert.deepEqual(whyOf(r,'test/test_add.mjs'),['静的な線']);
+ assert(whyOf(r,'test/test_e2e_pack.mjs')[0].startsWith('always'));
+ assert(whyOf(r,'test/test_spawn.mjs')[0].startsWith('spawn・動的 import'),'without a measurement an incomplete test is always chosen');
+ // The working tree is read, not HEAD: the change above is not committed.
+ assert.equal(countLine(r),'選んだ 3 件 / 全 5 件、全部は未実行');
+ const text=report(r);
+ assert.match(text,/選んだ 3 件 \/ 全 5 件、全部は未実行/);
+ assert.match(text,/証拠にならない/);
+ assert.match(text,/--test-command に渡さない/);
+});
+
+test('a change outside the functions (a constant) makes the whole file changed: its importers are chosen too',t=>{
+ const {root,env}=repo(t);
+ write(root,'src/b.mjs',FILES['src/b.mjs'].replace('LIMIT=3','LIMIT=4'));
+ const r=select(root,{env});
+ assert.deepEqual(r.fallback,[]);
+ assert(chosen(r).includes('test/test_limit.mjs'),'a test that imports only the constant');
+ assert(chosen(r).includes('test/test_over.mjs'));
+ assert(!chosen(r).includes('test/test_add.mjs'));
+ assert(r.notes.some(n=>n.includes('関数の外が変わった')));
+ // Only the body of over changed: the constant's test is not chosen.
+ const only=repo(t);
+ write(only.root,'src/b.mjs',FILES['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
+ const narrow=select(only.root,{env:only.env});
+ assert.deepEqual(chosen(narrow).filter(f=>!['test/test_e2e_pack.mjs','test/test_spawn.mjs'].includes(f)),['test/test_over.mjs']);
+});
+
+test('a function removed and a new file make every unit of the file changed',t=>{
+ const {root,env}=repo(t);
+ write(root,'src/a.mjs','export function add(a,b){return a+b;}\n');
+ const r=select(root,{env});
+ assert(r.notes.some(n=>n.includes('消えた関数がある')));
+ assert(chosen(r).includes('test/test_add.mjs'),'the unchanged add is chosen too: the file is whole');
+ const fresh=repo(t);
+ write(fresh.root,'src/c.mjs','export function c(){return 1;}\n');
+ write(fresh.root,'test/test_add.mjs',FILES['test/test_add.mjs']+"import {c} from '../src/c.mjs';\ntest('c',()=>{assert.equal(c(),1);});\n");
+ const n=select(fresh.root,{env:fresh.env});
+ assert.deepEqual(n.fallback,[]);
+ assert(n.notes.some(x=>x.includes('base に無い file')));
+ assert.deepEqual(whyOf(n,'test/test_add.mjs'),['変わった試験','静的な線']);
+});
+
+test('falls back to every test file, saying why, whenever it cannot narrow safely',t=>{
+ const cases=[
+  ['a document',root=>write(root,'docs/x.md','# y\n'),/JS 以外の file が変わった: docs\/x\.md/],
+  ['package.json',root=>write(root,'package.json',FILES['package.json'].replace('}}',',"x":"y"}}')),/JS 以外の file が変わった: package\.json/],
+  ['a test helper',root=>write(root,'test/helpers/h.mjs','export const h=2;\n'),/試験の helper・fixture が変わった/],
+  ['the selection itself',root=>write(root,CONFIG_FILE,JSON.stringify({...CONFIG,always:[]})),/選び方の道具かグラフの設定が変わった/],
+  ['a test file npm test does not run',root=>write(root,'test/native/n.mjs','export const n=2;\n'),/npm test が流さない試験の file/],
+  ['a deleted file',root=>fs.rmSync(path.join(root,'src/b.mjs')),/グラフに無い path が変わった: src\/b\.mjs（消えた）/],
+  ['a file without a role',root=>write(root,'lib/x.mjs','export const x=1;\n'),/グラフに無い path が変わった: lib\/x\.mjs（役割 無し）/],
+ ];
+ for(const [name,change,reason] of cases){
+  const {root,env}=repo(t);
+  write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+  change(root);
+  const r=select(root,{env});
+  assert.match(r.fallback.join('\n'),reason,name);
+  assert.deepEqual(chosen(r),ALL,name);
+  assert.equal(countLine(r),'選んだ 5 件 / 全 5 件、全部は未実行',name);
+  assert.match(report(r),/全部の試験に倒した/,name);
+ }
+ // A failure to judge: no base, an unreadable configuration.
+ const {root}=repo(t);
+ const nobase=select(root,{env:{}});
+ assert.match(nobase.fallback.join(),/判定に失敗した（.*base が分からない/);
+ assert.deepEqual(chosen(nobase),ALL);
+ const broken=repo(t);
+ fs.writeFileSync(path.join(broken.root,CONFIG_FILE),'{');
+ const b=select(broken.root,{env:broken.env});
+ assert.match(b.fallback.join(),/判定に失敗した（affected-tests: .*を読めない/);
+ assert.deepEqual(chosen(b),ALL);
+ // npm test not of the form node --test <glob>: the whole suite cannot be named, it says so.
+ const other=repo(t,{...FILES,'package.json':JSON.stringify({type:'module',scripts:{test:'vitest'}})});
+ const o=select(other.root,{env:other.env});
+ assert.match(o.fallback.join(),/node --test <glob> の形でない/);
+ assert.equal(countLine(o),'選んだ 0 件 / 全 ? 件、全部は未実行');
+});
+
+test('the known misses of the graph: a changed listed function chooses the test files listed with it',t=>{
+ const graphConfig={schema:'fn-test-graph/v1',known:[{check:'missed-function',node:'function:src/b.mjs#over',tests:['test/test_add.mjs'],reason:'線が届かない #1'}]};
+ const {root,env}=repo(t,{...FILES,'.agent-skill-chain/fn-test-graph.json':JSON.stringify(graphConfig)});
+ write(root,'src/b.mjs',FILES['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
+ const r=select(root,{env});
+ assert.deepEqual(r.fallback,[]);
+ assert.deepEqual(whyOf(r,'test/test_add.mjs'),['known の見落とし（function:src/b.mjs#over）']);
+});
+
+/** A measurement record of the base: every test file run once, with what it executed (by the graph's hashes). */
+function record(root,base,executed,{commit=base,dirty=false}={}){
+ const graph=staticGraph(root);
+ const hash=id=>graph.nodes.find(n=>n.id===id).props.hash;
+ const runs=ALL.map(file=>({test:`test:${file}`,file,hash:hash(`test:${file}`),exit:0,signal:null,processes:1,pass:1,fail:0,expected:null,
+  executed:(executed[file]??[]).map(id=>[id,hash(id)])}));
+ const file=path.join(tempDir('asc-affected-rec-'),'measurement.json');
+ fs.writeFileSync(file,JSON.stringify({schema:'fn-test-graph-measurement/v1',commit,dirty,runs}));
+ return file;
+}
+
+test('a measurement of the base: its executed edges choose what static edges miss, and a fresh run stops choosing an incomplete test always',t=>{
+ const {root,base,env}=repo(t);
+ const executed={'test/test_spawn.mjs':['function:src/a.mjs#sub','function:src/cli.mjs#<module>'],'test/test_add.mjs':['function:src/a.mjs#add']};
+ const m=record(root,base,executed);
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const r=select(root,{env,measurement:m});
+ assert.deepEqual(r.fallback,[]);
+ assert.deepEqual(chosen(r),['test/test_add.mjs','test/test_e2e_pack.mjs'],'the spawn test ran at the base and did not execute add');
+ assert.deepEqual(whyOf(r,'test/test_add.mjs'),['実測の線','静的な線']);
+ // sub: no static edge reaches it from the spawn test (a computed path), the measurement does.
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a-b','-b+a'));
+ const s=select(root,{env,measurement:m});
+ assert.deepEqual(whyOf(s,'test/test_spawn.mjs'),['実測の線']);
+ assert.match(report(s),/実測: .*commit /);
+ // A changed test is no longer described by its run: an incomplete one is chosen again (and as changed).
+ write(root,'test/test_spawn.mjs',FILES['test/test_spawn.mjs']+'\n');
+ const changed=select(root,{env,measurement:m});
+ assert(whyOf(changed,'test/test_spawn.mjs').includes('spawn・動的 import（実測の線が無いか古い）'));
+ // A run that could not be used gives no measured edges: an incomplete test is chosen.
+ const rec=JSON.parse(fs.readFileSync(m,'utf8'));
+ rec.runs.find(x=>x.file==='test/test_spawn.mjs').exit=1;
+ const failed=path.join(path.dirname(m),'failed.json');fs.writeFileSync(failed,JSON.stringify(rec));
+ write(root,'test/test_spawn.mjs',FILES['test/test_spawn.mjs']);
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ assert(whyOf(select(root,{env,measurement:failed}),'test/test_spawn.mjs')[0].startsWith('spawn・動的 import'));
+});
+
+test('a measurement that does not describe the base falls back: another commit, uncommitted changes, a body hash that differs',t=>{
+ const {root,base,env}=repo(t);
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const other=record(root,base,{},{commit:'f'.repeat(40)});
+ assert.match(select(root,{env,measurement:other}).fallback.join(),/測定の commit f+ が変更の base/);
+ const dirty=record(root,base,{},{dirty:true});
+ assert.match(select(root,{env,measurement:dirty}).fallback.join(),/未 commit の変更があった/);
+ const m=record(root,base,{'test/test_over.mjs':['function:src/b.mjs#over']});
+ const rec=JSON.parse(fs.readFileSync(m,'utf8'));
+ rec.runs.find(x=>x.file==='test/test_over.mjs').executed[0][1]='sha256:0000000000000000';
+ fs.writeFileSync(m,JSON.stringify(rec));
+ const r=select(root,{env,measurement:m});
+ assert.match(r.fallback.join(),/本文の hash が測定と違う: function:src\/b\.mjs#over/);
+ assert.deepEqual(chosen(r),ALL);
+ // The changed file's recorded bodies differ, as the change made them: that is no mismatch.
+ const ok=record(root,base,{'test/test_add.mjs':['function:src/a.mjs#add']});
+ assert.deepEqual(select(root,{env,measurement:ok}).fallback,[]);
+});
+
+test('the failed test files of a node --test log: the place of a failed test, a file that failed whole, TAP',()=>{
+ const log=[
+  '2026-12-27T01:00:00.0000000Z ✖ failing tests:',
+  '2026-12-27T01:00:00.0000000Z test at /home/runner/work/AGENTS.md/AGENTS.md/test/test_over.mjs:2:1',
+  '2026-12-27T01:00:00.0000000Z ✖ over (1.2ms)',
+  'test at file:///Users/x/repo/test/test_add.mjs:3:5',
+  '✖ test/test_limit.mjs (120ms)',
+  'not ok 4 - /tmp/r/test/test_spawn.mjs',
+  '✔ test/test_e2e_pack.mjs (5ms)',
+  'ok 5 - test/test_e2e_pack.mjs',
+ ].join('\n');
+ assert.deepEqual(failedTestFiles(log),{files:['test/test_add.mjs','test/test_limit.mjs','test/test_over.mjs','test/test_spawn.mjs'],failing:true});
+ assert.deepEqual(failedTestFiles('✔ all passed\nℹ fail 0\n'),{files:[],failing:false});
+ // A Windows job writes \ in its paths.
+ assert.deepEqual(failedTestFiles('test at D:\\a\\AGENTS.md\\AGENTS.md\\test\\test_host_execution.mjs:10:3\n').files,['test/test_host_execution.mjs']);
+ // Failures reported, no file named: failing, with no file (audit refuses it).
+ assert.deepEqual(failedTestFiles('ℹ tests 9\nℹ fail 3\n'),{files:[],failing:true});
+});
+
+test('audit: a test file CI failed that the selection did not choose is recorded as a miss, and then it stops narrowing',t=>{
+ const {root,env}=repo(t);
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ // A failure of a chosen test is no miss.
+ const fine=audit(root,{env,log:'test at /w/test/test_add.mjs:2:1\n'});
+ assert.deepEqual([fine.failed,fine.misses],[['test/test_add.mjs'],[]]);
+ assert.deepEqual(readConfig(root).misses,[]);
+ // test_over was not chosen; CI failed it: a miss.
+ const now=new Date('2026-12-27T00:00:00Z');
+ const r=audit(root,{env,log:'test at /w/test/test_over.mjs:2:1\n',now});
+ assert.deepEqual(r.misses,['test/test_over.mjs']);
+ const misses=readConfig(root).misses;
+ assert.equal(misses.length,1);
+ assert.equal(misses[0].file,'test/test_over.mjs');
+ assert.equal(misses[0].found,'2026-12-27 09:00:00 JST');
+ // The record stops narrowing for every later change (the configuration itself changed here, and with it committed).
+ const after=select(root,{env});
+ assert.match(after.fallback.join(),/選び漏れの記録がある.*test\/test_over\.mjs/);
+ assert.deepEqual(chosen(after),ALL);
+ const committed=repo(t,{...FILES,[CONFIG_FILE]:fs.readFileSync(path.join(root,CONFIG_FILE),'utf8')});
+ write(committed.root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const held=select(committed.root,{env:committed.env});
+ assert.deepEqual(held.fallback.length,1);
+ assert.match(held.fallback[0],/選び漏れの記録がある/);
+ // A selection that fell back chose everything: nothing it missed.
+ const all=audit(committed.root,{env:committed.env,log:'test at /w/test/test_over.mjs:2:1\n'});
+ assert.deepEqual(all.misses,[]);
+ // A log that reports failures but names no file cannot be audited: it is refused, never read as "no miss".
+ assert.throws(()=>audit(root,{env,log:'ℹ tests 9\nℹ fail 3\n'}),/失敗を示すが、落ちた試験の file を読めない/);
+});
+
+test('the CLI: the count line always, --run runs only the chosen files and passes on their exit code, audit exits 2 on a miss',t=>{
+ const {root,base}=repo(t);
+ write(root,'src/b.mjs',FILES['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
+ const env={...process.env,ASC_FN_TEST_BASE:base};
+ const run=args=>spawnSync(process.execPath,[SCRIPT,'--root',root,...args],{encoding:'utf8',env});
+ const list=run([]);
+ assert.equal(list.status,0,list.stderr);
+ assert.match(list.stdout,/選んだ 3 件 \/ 全 5 件、全部は未実行/);
+ const ran=run(['--run','--jobs','1']);
+ assert.equal(ran.status,0,ran.stdout+ran.stderr);
+ assert.match(ran.stdout,/# tests 3\b|ℹ tests 3\b/);
+ assert.match(ran.stdout,/選んだ 3 件 \/ 全 5 件、全部は未実行（流すのに/);
+ write(root,'src/b.mjs',FILES['src/b.mjs'].replace('x>LIMIT','x<LIMIT'));
+ const failing=run(['--run']);
+ assert.equal(failing.status,1,'a chosen test failed');
+ const json=JSON.parse(run(['--json']).stdout);
+ assert.equal(json.count,'選んだ 3 件 / 全 5 件、全部は未実行');
+ const log=path.join(tempDir('asc-affected-log-'),'ci.log');
+ fs.writeFileSync(log,'test at /w/test/test_add.mjs:2:1\n');
+ const a=spawnSync(process.execPath,[SCRIPT,'audit','--root',root,'--log',log],{encoding:'utf8',env});
+ assert.equal(a.status,2,a.stdout+a.stderr);
+ assert.match(a.stdout,/選び漏れ）: test\/test_add\.mjs/);
+ const again=spawnSync(process.execPath,[SCRIPT,'audit','--root',root,'--log',log],{encoding:'utf8',env,input:''});
+ fs.writeFileSync(log,'ℹ fail 2\n');
+ const unread=spawnSync(process.execPath,[SCRIPT,'audit','--root',root,'--log',log],{encoding:'utf8',env});
+ assert.equal(unread.status,1,unread.stdout+unread.stderr);
+ assert.equal(again.status,0,'the miss is already recorded: the selection falls back, nothing more is missed');
+ // No list of every test file (npm test not node --test <glob>): nothing chosen is no pass, with or without --run.
+ const other=repo(t,{...FILES,'package.json':JSON.stringify({type:'module',scripts:{test:"node --test 'test/test_*.mjs'"}})});
+ for(const args of [[],['--run']]){
+  const r=spawnSync(process.execPath,[SCRIPT,'--root',other.root,...args],{encoding:'utf8',env:{...process.env,ASC_FN_TEST_BASE:other.base}});
+  assert.equal(r.status,1,args.join(' ')+r.stdout+r.stderr);
+  assert.match(r.stderr,/全部の試験を決められない/);
+  assert.match(r.stdout,/選んだ 0 件 \/ 全 \? 件、全部は未実行/);
+ }
+ assert.equal(main(['--bogus'],{stdout:{write(){}},stderr:{write(){}}}),1);
+ assert.equal(main(['audit'],{stdout:{write(){}},stderr:{write(){}}}),1,'audit needs a log');
+});
+
+test('the test files of npm test are the globs of node --test',t=>{
+ const {root}=repo(t);
+ assert.deepEqual(npmTestFiles(root,[...Object.keys(FILES)].sort()),ALL);
+});
+
+test('the code of the selection is the selector and all it imports: a change to a file it imports through others falls back',t=>{
+ const files={...FILES,
+  'scripts/affected-tests.mjs':"import {dep} from '../src/dep.mjs';\nexport const run=()=>dep();\n",
+  'src/dep.mjs':"export {deep as dep} from './deep.mjs';\n",
+  'src/deep.mjs':'export function deep(){return 1;}\n',
+  '.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],script:['scripts/**'],test:['test/test_*.mjs','test/native/*.mjs'],'test-helper':['test/helpers/**'],doc:['docs/**'],config:['package.json','.agent-skill-chain/**/*.json']}}),
+ };
+ const {root,env}=repo(t,files);
+ write(root,'src/deep.mjs','export function deep(){return 2;}\n');
+ assert.match(select(root,{env}).fallback.join(),/選び方の道具かグラフの設定が変わった: src\/deep\.mjs/);
+ // A source the selection does not import narrows.
+ const other=repo(t,files);
+ write(other.root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ assert.deepEqual(select(other.root,{env:other.env}).fallback,[]);
+});
+
+test('an always entry that matches no test file of npm test falls back: a renamed e2e test is never dropped silently',t=>{
+ const {root,env}=repo(t,{...FILES,[CONFIG_FILE]:JSON.stringify({...CONFIG,always:[...CONFIG.always,{glob:'test/test_package.mjs',reason:'改名された'}]})});
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const r=select(root,{env});
+ assert.match(r.fallback.join(),/always の test\/test_package\.mjs に当たる試験の file が無い/);
+ assert.deepEqual(chosen(r),ALL);
+});
+
+test('Git is read in the repository given, whatever GIT_DIR and GIT_INDEX_FILE say (a hook sets them)',t=>{
+ const {root,env}=repo(t);
+ const other=repo(t);
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const saved={GIT_DIR:process.env.GIT_DIR,GIT_INDEX_FILE:process.env.GIT_INDEX_FILE};
+ process.env.GIT_DIR=path.join(other.root,'.git');process.env.GIT_INDEX_FILE=path.join(other.root,'.git','index');
+ try{
+  const r=select(root,{env});
+  assert.deepEqual(r.fallback,[]);
+  assert.deepEqual(r.targets,['function:src/a.mjs#add'],'the base of this repository, not the other one');
+ }finally{for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v;}
+});
+
+test('a test file npm test does not run itself (a step definition) that the change reaches: its runner comes from the measurement, or it falls back',t=>{
+ const files={...FILES,
+  'test/steps/s.mjs':"import {add} from '../../src/a.mjs';\nexport function step(){return add(1,2);}\n",
+  'test/test_bdd.mjs':"import test from 'node:test';import {spawnSync} from 'node:child_process';\nconst bin=['node_modules','.bin','cucumber'].join('/');\ntest('suite',()=>{spawnSync(bin,[]);});\n",
+  '.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],test:['test/test_*.mjs','test/native/*.mjs','test/steps/**'],'test-helper':['test/helpers/**'],doc:['docs/**'],config:['package.json','.agent-skill-chain/**/*.json']}}),
+ };
+ const {root,base,env}=repo(t,files);
+ const graph=staticGraph(root);
+ const hash=id=>graph.nodes.find(n=>n.id===id).props.hash;
+ const runs=[...ALL,'test/test_bdd.mjs'].sort().map(file=>({test:`test:${file}`,file,hash:hash(`test:${file}`),exit:0,signal:null,processes:1,pass:1,fail:0,expected:null,
+  executed:file==='test/test_bdd.mjs'?[['helper:test/steps/s.mjs#step',hash('helper:test/steps/s.mjs#step')]]:[]}));
+ const m=path.join(tempDir('asc-affected-rec-'),'measurement.json');
+ fs.writeFileSync(m,JSON.stringify({schema:'fn-test-graph-measurement/v1',commit:base,dirty:false,runs}));
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const r=select(root,{env,measurement:m});
+ assert.deepEqual(r.fallback,[]);
+ assert.deepEqual(whyOf(r,'test/test_bdd.mjs'),['実測で test/steps/s.mjs を流す']);
+ // Without the run that executed it (or without a measurement), the runner is not known: every test file.
+ const none=path.join(path.dirname(m),'none.json');
+ fs.writeFileSync(none,JSON.stringify({schema:'fn-test-graph-measurement/v1',commit:base,dirty:false,runs:runs.map(x=>({...x,executed:[]}))}));
+ assert.match(select(root,{env,measurement:none}).fallback.join(),/npm test が直接流さない試験の file（test\/steps\/s\.mjs）/);
+ assert.match(select(root,{env}).fallback.join(),/npm test が直接流さない試験の file（test\/steps\/s\.mjs）/);
+});
+
+test('a test that reads the repository\'s own files as data, not by an edge of the graph, is chosen when they change',t=>{
+ const files={...FILES,
+  // Takes the repository's directory and reads every source file: chosen for any changed code file.
+  'test/test_scan.mjs':"import test from 'node:test';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';\nconst root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');\ntest('scan',()=>{for(const f of fs.readdirSync(path.join(root,'s'+'rc')))fs.readFileSync(path.join(root,'s'+'rc',f));});\n",
+  // The same through the current directory (npm test runs at the root) and through a call on '.'.
+  'test/test_cwd.mjs':"import test from 'node:test';import fs from 'node:fs';\ntest('cwd',()=>{fs.readdirSync(process.cwd());});\n",
+  'test/test_dot.mjs':"import test from 'node:test';const check=dir=>dir;\ntest('dot',()=>{check('.');'a.b'.split('.');});\n",
+  // Names one file: chosen when that file changes, not for another.
+  'test/test_names.mjs':"import test from 'node:test';import fs from 'node:fs';\nconst file='src/a.mjs';\ntest('names',()=>{fs.readFileSync(file,'utf8');});\n",
+  // A URL from where it is, whatever it names (its own directory, a directory without '/', one file), may be walked
+  // from with a string that names no path: the root.
+  'test/test_url_dir.mjs':"import test from 'node:test';import path from 'node:path';import {fileURLToPath} from 'node:url';\nconst here=fileURLToPath(new URL('.',import.meta.url));\ntest('dir',()=>{void path.join(here,'..');});\n",
+  'test/test_url_skills.mjs':"import test from 'node:test';import path from 'node:path';import {fileURLToPath} from 'node:url';\nconst skills=fileURLToPath(new URL('../skills',import.meta.url));\ntest('skills',()=>{void path.join(skills,'..');});\n",
+  'test/test_url.mjs':"import test from 'node:test';import fs from 'node:fs';\ntest('url',()=>{fs.readFileSync(new URL('../src/a.mjs',import.meta.url),'utf8');});\n",
+  // A helper that takes the directory: every test file that imports it.
+  'test/helpers/root.mjs':"import path from 'node:path';\nexport const ROOT=path.resolve(import.meta.dirname,'..','..');\n",
+  'test/test_via_helper.mjs':"import test from 'node:test';import {ROOT} from './helpers/root.mjs';\ntest('via',()=>{void ROOT;});\n",
+ };
+ const {root,env}=repo(t,files);
+ write(root,'src/b.mjs',files['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
+ const r=select(root,{env});
+ assert.deepEqual(r.fallback,[]);
+ for(const f of ['test/test_scan.mjs','test/test_cwd.mjs','test/test_dot.mjs','test/test_via_helper.mjs','test/test_url_dir.mjs','test/test_url_skills.mjs','test/test_url.mjs'])assert(whyOf(r,f).some(w=>w.startsWith('リポジトリの file を読む')),f);
+ assert(whyOf(r,'test/test_via_helper.mjs').some(w=>w.includes('test/helpers/root.mjs')));
+ for(const f of ['test/test_names.mjs','test/test_add.mjs'])assert(!chosen(r).includes(f),`${f} reads only src/a.mjs`);
+ write(root,'src/b.mjs',files['src/b.mjs']);
+ write(root,'src/a.mjs',files['src/a.mjs'].replace('a-b','-b+a'));
+ const a=select(root,{env});
+ assert.deepEqual(whyOf(a,'test/test_names.mjs'),['リポジトリの file を読む（test/test_names.mjs が src/a.mjs を名指す）']);
+ assert.deepEqual(whyOf(a,'test/test_url.mjs'),['リポジトリの file を読む（test/test_url.mjs が置き場所から読む）']);
+});
+
+test('a step definition that reads the repository is run through its runner: from the measurement, or every test file',t=>{
+ const files={...FILES,
+  'test/steps/read.mjs':"import fs from 'node:fs';\nexport function step(){return fs.readdirSync(process.cwd());}\n",
+  '.agent-skill-chain/file-roles.json':JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],test:['test/test_*.mjs','test/native/*.mjs','test/steps/**'],'test-helper':['test/helpers/**'],doc:['docs/**'],config:['package.json','.agent-skill-chain/**/*.json']}}),
+ };
+ const {root,env}=repo(t,files);
+ write(root,'src/b.mjs',files['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
+ assert.match(select(root,{env}).fallback.join(),/npm test が直接流さない試験の file（test\/steps\/read\.mjs）/);
+});
