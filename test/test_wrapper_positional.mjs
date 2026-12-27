@@ -148,3 +148,55 @@ test('a wrapper that forwards its words in a form not replaced is judged with th
   ['[ -n "$1" ] && node --test "$1"','a.mjs'],['cd "$(dirname "$0")"; cargo "$@"','test'],['echo "$*"','pr merge 1'],['git -C "$1" status','.'],['cd "$(dirname "$0")"; cargo 2>&1 "$@"','test'],['shift; cargo --manifest-path "$M" "$@"','x test']];
  pass.forEach(([b,a],k)=>{put(`p${k}.sh`,`#!/bin/bash\n${b}\n`);assert.equal(decide(`bash p${k}.sh ${a}`,dir),null,b);});
 });
+
+// #2631 (decision 3): a forwarding command is read two ways (as written, and its literal words from its name with the
+// call's words), after the assignments before its name and after one literal shift or shift N; each reading is judged by
+// every guard as written directly, so nothing is stopped that the command written directly passes.
+test('a forwarding command after an assignment, a cd or a literal shift is judged as the command written directly',t=>{
+ const dir=setupDir(t);
+ const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
+ const merge=decide('gh pr merge 1',dir);assert.equal(merge?.decision,'deny');
+ // the two forms of review 005 M2: an assignment before the name after a cd, and a "$@" alone after a cd
+ put('a1.sh','#!/bin/bash\ncd "$(dirname "$0")"; GH_TOKEN="$(cat ~/.gh_token)" gh pr "$@"\n');
+ put('a2.sh','#!/bin/bash\ncd "$(dirname "$0")"; "$@"\n');
+ {const d=decide('bash a1.sh merge 1',dir);assert.equal(d?.decision,merge.decision);assert(d.reason.includes(merge.reason));}
+ {const d=decide('bash a2.sh gh pr merge 1',dir);assert.equal(d?.decision,merge.decision);}
+ // one literal shift or shift N drops that many words of the call
+ put('a3.sh','#!/bin/bash\nshift; GH_TOKEN="$T" gh pr "$@"\n');put('s2.sh','#!/bin/bash\nshift 2\nexec gh "$@"\n');
+ // a shift that may not run (under if, after &&) is read both with and without it
+ put('cs.sh','#!/bin/bash\nif [ "$1" = -v ]; then shift; fi\ngh "$@"\n');put('as.sh','#!/bin/bash\n[ "$1" = -- ] && shift; gh "$@"\n');
+ for(const c of ['bash a3.sh x merge 1','bash s2.sh a b pr merge 1','bash cs.sh pr merge 1','bash cs.sh -v pr merge 1','bash as.sh pr merge 1','bash as.sh -- pr merge 1']){const d=decide(c,dir);assert.equal(d?.decision,merge.decision,c);assert(d.reason.includes(merge.reason),c);}
+ // what the command written directly passes, the wrapper passes: git push, git merge, a file named merge, and plain wrappers
+ put('rl.sh','#!/bin/bash\ncd "$(dirname "$0")"; RUST_LOG="$L" cargo "$@"\n');put('es.sh','#!/bin/bash\nshift; eslint "$@"\n');put('cc.sh','#!/bin/bash\n[ "$1" = -- ] && shift; cargo "$@"\n');
+ for(const [c,direct] of [['bash git.sh push','git push'],['bash git.sh -C x push --force','git -C x push --force'],['bash git.sh merge f','git merge f'],['bash c.sh test merge','cargo test merge'],
+  ['bash es.sh x merge','eslint merge'],['bash es.sh x src/merge-guard.mjs','eslint src/merge-guard.mjs'],['bash rl.sh test','cargo test'],['bash c.sh test','cargo test'],['bash g.sh pr view 1','gh pr view 1'],['bash cc.sh -- test','cargo test'],['bash cc.sh test','cargo test']]){
+  assert.equal(decide(direct,dir),null,direct);assert.equal(decide(c,dir),null,c);
+ }
+ // any other shift (two, a word that is not a number, past the call's words) is not read: the wrapper is judged as one not
+ // read: asked where the code holds a sign of the list, else refused (as bash w.sh "$X"), whatever command it forwards
+ put('ss.sh','#!/bin/bash\nshift; shift; gh "$@"\n');put('so.sh','#!/bin/bash\nshift $((OPTIND-1)); gh "$@"\n');put('sc.sh','#!/bin/bash\nshift; shift; cargo "$@"\n');put('s9.sh','#!/bin/bash\nshift 9; cargo "$@"\n');
+ for(const c of ['bash ss.sh a b pr merge 1','bash so.sh pr merge 1','bash sc.sh a b test','bash s9.sh test']){const d=decide(c,dir);assert(d,c);assert.match(d.reason,/shift/,c);}
+});
+
+test('the readings of a forwarding command are bounded before they are made: a large literal call stays under the bound, and past it the wrapper is not read',t=>{
+ const dir=setupDir(t);
+ const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
+ put('es.sh','#!/bin/bash\nshift; eslint "$@"\n');
+ const files=Array.from({length:500},(_,i)=>`a${i+1}.mjs`).join(' ');
+ const positional=[];
+ assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${files}`}},{env:{}, positional}),null);
+ assert(positional.length>0&&positional.length<=2,`${positional.length} readings`);
+ assert.equal(decide(`bash es.sh x ${files}`,dir),null);
+ // more forwarding commands than the bound: none is made, and the wrapper is judged as one not read (as bash w.sh "$X")
+ put('many.sh',`#!/bin/bash\n${Array.from({length:80},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
+ const many=[];
+ const d=externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash many.sh a b'}},{env:{},positional:many});
+ assert.equal(many.length,0);
+ const unread=decide('bash w.sh "$X"',dir);
+ assert.equal(d?.decision,unread.decision);assert.match(d.reason,/上限/);
+ assert.equal(decide('bash many.sh pr merge 1',dir)?.decision,unread.decision);
+ // under 64 readings but past the bound of their characters (two readings of about 600 KiB)
+ const big=['a'.repeat(150*1024),'b'.repeat(150*1024)].join(' '),large=[];
+ const l=externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${big}`}},{env:{},positional:large});
+ assert.equal(large.length,0);assert.equal(l?.decision,unread.decision);assert.match(l.reason,/上限/);
+});
