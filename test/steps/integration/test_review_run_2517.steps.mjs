@@ -17,7 +17,8 @@ import {git,setup,INITIAL,CLEAN,RESOLVED_ALL,statusFile} from '../../helpers/rev
 const CUT_LOG=['✔ fast a (1.3ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 2','ℹ pass 1','ℹ cancelled 1',''].join('\n');
 // A run of the test that stops at the limit, as groupSpawnSync reports it; `seen` collects what it was asked to run.
 const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?[command,...args]:command);fs.writeSync(options.stdio[1],CUT_LOG);return {error:Object.assign(Error('spawnSync ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
-const NARROW=/--test-commandで対象を絞って/;
+// The way of the plain first review: speed the slow files up; the command keeps running every test (never narrowed).
+const NARROW=/--test-commandには全部の試験を流す命令を渡し、変更が届く試験だけを選んだ命令に替えない/;
 const RECHECK_WAY=/時間のかかる試験fileを速くして同じ命令を実行する。再確認は初回のreview-runが記録した命令で検証し、--test-commandの命令はそれに加えて実行するだけで、記録した命令を置き換えない（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、変更の中で\.agent-skill-chain\/light-path\.jsonにtestCommandを宣言してcommitし、同じ命令を実行する/;
 
 Then(...nodeTest('a time-out names the way of the state it ran in: --test-command only where it is the command that runs',undefined,async t=>{
