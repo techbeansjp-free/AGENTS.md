@@ -341,7 +341,7 @@ export function importCycles(root,changed,{read=readRegular,added=()=>false,limi
 }
 
 /** The question line, given with any changed code: the answers go to the PR body and to the review (--uncertain). */
-export const DESIGN_QUESTION='ASC review-run: 書く前の設計の問い（責務の層・境界、確立した方法、共通化、依存の向きと循環、securityの境界）への答えを1行ずつ、PR本文の「設計の確認」に書き、commitの後のreview-runに --uncertain \'設計: <問い>: <答え>\' で渡す（警告を残すなら、その理由も同じく渡す）。';
+export const DESIGN_QUESTION='ASC review-run: 書く前の設計の問い（責務の層・境界、確立した方法、共通化、依存の向きと循環、securityの境界、足す操作・AIの呼出しのログ）への答えを1行ずつ、PR本文の「設計の確認」に書き、commitの後のreview-runに --uncertain \'設計: <問い>: <答え>\' で渡す（警告を残すなら、その理由も同じく渡す）。';
 const notChecked=why=>[`ASC review-run: 設計の警告の検査をしていない（${why}）。止めない。`,DESIGN_QUESTION];
 const unchecked=why=>({lines:notChecked(why),items:[],complete:false});
 const warningKey=parts=>createHash('sha256').update(JSON.stringify(parts)).digest('hex');
