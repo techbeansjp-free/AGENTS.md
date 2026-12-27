@@ -3,7 +3,7 @@
  * dependencies the layers may have (scripts/layer-check.mjs).
  * - Every shipped code file gets one layer and one domain from its path: a file no glob matches and a file two globs
  *   match are problems, never settled by the order of the labels.
- * - Violations fail: an import the table does not allow, and, in the rule layer, a ban by module and by name: any
+ * - Violations fail: an import the table does not allow, and, in the rule layer, a ban by module and by name: every
  *   module not on the allowed list (in every spelling and every way of taking it in), any banned or undeclared global
  *   name (by any form), and any import whose specifier cannot be read. The same code in a layer allowed to have effects
  *   passes, and text in a string is no effect.

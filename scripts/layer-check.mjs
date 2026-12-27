@@ -11,12 +11,13 @@
  *
  * Three kinds of result, kept apart:
  * - violations (exit 2): an import the table does not allow (an inner layer using an outer one), and, in a layer that
- *   must have no effects (the rule layer), a ban by module and by name, never by form: any import, export … from,
+ *   must have no effects (the rule layer), a ban by module and by name, never by form: every import, export … from,
  *   import() or require() of a module not on effects.allowedModules (node:process, fs, child_process, the network, …,
  *   with or without node:, whatever names are imported), any reference to a global not on effects.allowedGlobals
  *   (the language's own objects; a name the file declares is its own), any reference to a name on effects.deniedNames
  *   (process, globalThis, fetch, eval, …) even when declared, any import() or require() whose specifier is not a
- *   literal, and any import of a file without a layer its row allows (scripts/, test/, an untracked file, a path or URL). Both lists say what is allowed or always banned, never the forms of reaching a capability. The rule layer has no
+ *   literal, and any import of a file without a layer its row allows (scripts/, test/, an untracked file, a path or
+ *   URL). Both lists say what is allowed or always banned, never the forms of reaching a capability. The rule layer has no
  *   reason for any of these, so none of them is "unread" there. An exception names the file, what it uses and why; an
  *   exception nothing needs any more is a problem too, so the list only shrinks.
  * - candidates (shown, exit 0): one state file written by code of two or more domains, and a file whose fan-in, fan-out
