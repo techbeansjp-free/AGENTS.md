@@ -329,7 +329,7 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],histo
    const own=readJson(path.join(run.dir,VERIFIED_FILE)),replacedHere=typeof own?.replaced==='string'&&typeof own.test==='string'&&own.test?own.test:null;
    const adopted=binding?.schema===BINDING_SCHEMA?replacedHere??chainTestOf(null,[...chain.runs,...history.slice(start,at)].filter(usable).map(earlier=>readJson(path.join(earlier.dir,VERIFIED_FILE))?.test)):null;
    // replaced: the replacement the failed re-check made, which only its void review saw; the new first review's request says it again.
-   if(binding?.schema===BINDING_SCHEMA)bindings.push({binding:adopted?{...binding,test:adopted}:binding,requestFile:path.join(chain.dir,'request.md'),chain:true,...(replacedHere?{replaced:{from:own.replaced,to:replacedHere}}:{})});
+   if(binding?.schema===BINDING_SCHEMA)bindings.push({binding:adopted?{...binding,test:adopted}:binding,requestFile:path.join(chain.dir,'request.md'),chain:true,...(replacedHere?{replaced:{from:own.replaced,to:replacedHere,...(own.replacedWhy==='guard'?{why:'guard'}:{})}}:{})});
    else if(chain&&fs.existsSync(path.join(chain.dir,'request.md')))throw chainStop('ASC_CHAIN_UNREADABLE',`失敗した再確認の鎖の記録（${path.join(chain.dir,BINDING_FILE)}：元要求と検証の方式）を読めない。Reviewerを起動していない。`);
   }
   const raw=questionHashes.length?failedAttemptEntries(run):[];
@@ -682,14 +682,38 @@ export function unusedTestCommand(given,{declared=null,stored=null,light=false,r
  */
 export function recheckTestCommand(bound,given){
  const stored=typeof bound?.test==='string'&&bound.test?bound.test:null;
+ // #2609 (A): a recorded command that the guard now stops (bound.guardStopped: an ASC update made the guard read it
+ // otherwise, testCommandStop) can never run again, so the chain takes a --test-command in its place, whatever its first
+ // verification was; the replacement and its reason go to the Reviewer as for no-evidence (replacedTestLine).
+ const stopped=Boolean(stored)&&bound.guardStopped===true;
  // `replaceable`: a --test-command would replace the recorded command (its first verification showed no count line, and
- // no re-check has passed with one since), so a time-out does not say that a --test-command changes nothing (testFailure).
- const replaceable=Boolean(stored)&&bound.verification===NO_EVIDENCE&&!bound.adopted&&!bound.proven;
- if(replaceable&&typeof given==='string'&&given!==stored)return {command:given,replaced:{from:stored,to:given},replaceable};
+ // no re-check has passed with one since; or the guard stops it), so a time-out does not say that a --test-command
+ // changes nothing (testFailure).
+ const replaceable=stopped||Boolean(stored)&&bound.verification===NO_EVIDENCE&&!bound.adopted&&!bound.proven;
+ if(replaceable&&typeof given==='string'&&given!==stored)return {command:given,replaced:{from:stored,to:given,why:stopped?'guard':NO_EVIDENCE},replaceable};
  return {command:stored??given,replaced:null,replaceable};
 }
+/** Why a recorded command was replaced (recheckTestCommand), for the request of the re-check and the parent. */
+const replacedWhy=why=>why==='guard'?'この鎖が記録した検証の命令は、今のASCのguardが止める命令（実行できない）なので':'この鎖の初回の検証はexit 0だが出力にtestの件数の行が無く（no-evidence）、testが走った証拠が無かったので';
 /** The line of the request of a re-check that says its command was replaced (recheckTestCommand). */
-const replacedTestLine=({from,to})=>`検証の命令の差し替え：この鎖の初回の検証はexit 0だが出力にtestの件数の行が無く（no-evidence）、testが走った証拠が無かったので、再確認では親が--test-commandに渡した命令で検証した。旧: \`${from}\`、新: \`${to}\`。Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないか（同じtestを含むか）を確かめる。`;
+const replacedTestLine=({from,to,why})=>`検証の命令の差し替え：${replacedWhy(why)}、再確認では親が--test-commandに渡した命令で検証した。旧: \`${from}\`、新: \`${to}\`。Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないか（同じtestを含むか）を確かめる。`;
+/**
+ * #2609 (A): the stop of a new first review that takes over a failed re-check whose recorded command the guard of this ASC
+ * stops: that chain goes on only with its own command, which cannot run, so the stop names only the ways that pass (a
+ * declaration the Reviewer reads in the diff, or the restart the decision owner allows). null: the guard lets it run.
+ */
+function chainGuardStop(chainTest,worktree,decide,restart){
+ const refused=testCommandStop(chainTest,worktree,decide);
+ if(!refused)return null;
+ const why=/（(.*)）。ASCが起動する検証では/.exec(refused)?.[1]??'';
+ return `ASC review-run: 引き継ぐ再確認の鎖が記録した検証の命令 ${JSON.stringify(chainTest)} は、今のASCのguardが止める命令なので実行しない（${oneLine(why,200)}）。この鎖は記録した命令で検証するので、--test-commandを渡しても続けられない。Reviewerを起動していない。続けるには、変更の中で.agent-skill-chain/light-path.jsonにtestだけを実行するtestCommandを宣言する（宣言はReviewerが差分として読む）。検証の命令を変えて続けるなら、${restart}`;
+}
+/**
+ * #2609 (A): the stop of a re-check whose recorded command the guard stops, when no --test-command was given: the way
+ * that passes is a --test-command, which the re-check takes in its place and names to the Reviewer (recheckTestCommand).
+ */
+export const recordedGuardStop=(message,next)=>message.replace(/testだけを実行する命令を--test-commandに渡す（[^）]*）。$/,'')
+ +`この鎖が記録した命令は今のASCのguardが止めるので、再確認は--test-commandに渡した命令に差し替えて検証し、新旧の命令と差し替えの理由をReviewerへの依頼に書く。testだけを実行する命令（guardが止めない形。scriptの"$@"へ渡す引数は字句で書く）を付けて${next?`実行する: ${next} --test-command '<testの命令>'`:"、同じ命令を実行する（--test-command '<testの命令>'）"}`;
 /** #2179: the checks of a --test-command before it runs (a masked failure, a command that verifies nothing, a guard's stop): the line of the stop, or null. */
 function givenTestStop(command,worktree,decide){
  const masked=maskedFailure(command);
@@ -933,6 +957,7 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  // refuses another command or --no-test there; the test before the commit takes the same command and refuses the same,
  // so it never commits a change the next call refuses, nor reports a command it did not run.
  const chainDeclared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,tree))||hasTestCommand(localConfig(worktree,base)));
+ {const g=chainTest&&!chainDeclared?chainGuardStop(chainTest,worktree,decide,'判断者が許可した場合だけ、新しい初回からレビューする。'):null;if(g)return stop(g.replace('Reviewerを起動していない。','testしていない。commitしていない。Reviewerを起動していない。'));}
  if(chainTest&&!chainDeclared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest))return stop(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。testしていない。commitしていない。Reviewerを起動していない。同じ鎖の検証で続けるなら、--test-commandと--no-testを外して同じ命令を実行する。`);
  const planOptions=chainTest&&!chainDeclared?{...o,testCommand:chainTest,noTest:undefined}:o;
  const p=testPlan({worktree,base,o:planOptions,recheck,bound,tree,forced});
@@ -941,7 +966,10 @@ export async function preCommitStep({worktree,base,o,recheck,bound,last,decide,r
  {const unused=plan&&unusedTestCommand(o.testCommand,{declared:plan.declared,stored:plan.command});if(unused)lines.push(unused);}
  if(!plan&&o.noTest===undefined){const unused=unusedTestCommand(o.testCommand,{light:true});if(unused)lines.push(unused);}
  if(!plan){lines.push('ASC review-run: commitの前に実行するtestは無い（risk-checkが軽い道とする文書だけの変更、または--no-test）。続けてcommitし、review-runが判定する。');return {lines,record:null};}
- {const refused=plan.command!==undefined?givenTestStop(plan.command,worktree,decide):plan.declared?testCommandStop(plan.declared,worktree,decide):null;if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
+ {const refused=plan.command!==undefined?givenTestStop(plan.command,worktree,decide):plan.declared?testCommandStop(plan.declared,worktree,decide):null;
+  // #2609 (A): a re-check whose recorded command the guard stops takes a --test-command in its place (recordedGuardStop)
+  const shown=refused&&recheck&&bound?.guardStopped&&plan.command===bound.test?recordedGuardStop(refused,null):refused;
+  if(shown)return stop(shown.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return stop(limit.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  const counted=declaredCountPattern(worktree,base);if(counted.stop)return stop(counted.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // #2413: the declared tests of the rules every test file follows run first (they are few and fail fast).
@@ -1540,6 +1568,9 @@ export async function runReviewRun(args,deps={}){
  // neither again. It binds no request (adopted: the comparisons below are of a binding's own request).
  if(recheck&&!bound){const kept=[...(inherited?.runs??[]),...runs.slice(Math.max(0,chainStart))].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))).filter(v=>typeof v?.test==='string'&&v.test||typeof v?.noTest==='string'&&v.noTest).at(-1);
   if(kept)bound={verification:kept.test?'run':'unrun',test:kept.test??null,adopted:true};}
+ // #2609 (A): whether the guard of this ASC stops the chain's recorded command (it may have passed the guard of the ASC that
+ // recorded it): judged once, here, for every place that picks the command of the re-check (recheckTestCommand)
+ if(recheck&&bound&&typeof bound.test==='string'&&bound.test&&testCommandStop(bound.test,worktree,deps.toolDecision))bound={...bound,guardStopped:true};
  if(recheck&&bound&&!bound.adopted){
   const other=what=>{stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）の鎖は別の元要求に束縛されている（${what}）。古い依頼のまま再確認しない。Reviewerを起動していない。同じ作業の再確認なら、その引数を外して実行する。別の作業なら、前の鎖のHigh・Mediumを解決した後に、${RESTART_FLAG}と新しい元要求で初回からレビューする。`);return done(2);};
   if(o.issue!==undefined&&String(bound.issue??'')!==o.issue)return other(`鎖: ${bound.issue?`Issue #${bound.issue}`:'Issueなし'}、今回: --issue ${o.issue}`);
@@ -1930,6 +1961,7 @@ export async function runReviewRun(args,deps={}){
  const chainOfRetry=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test),chainTest=chainOfRetry?.binding.test;
  const declared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,r.head))||hasTestCommand(baseConfig()));
  const verifyOptions=chainTest&&!declared?{...o,testCommand:chainTest,noTest:undefined}:o;
+ {const g=chainTest&&!declared?chainGuardStop(chainTest,worktree,decide,allowedRestart()):null;if(g){stdout.push(g);return stopped();}}
  if(chainTest&&!declared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest)){
   stdout.push(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。Reviewerを起動していない。同じ鎖の検証で続けるなら--test-commandと--no-testを外して実行する。検証を変えるなら、${allowedRestart()}`);return stopped();
  }
@@ -1952,7 +1984,7 @@ export async function runReviewRun(args,deps={}){
   // for a chain whose first verification showed no count line (recheckTestCommand).
   const chosen=recheckTestCommand(bound,o.testCommand);
   verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:chosen.replaceable&&(chosen.replaced||chosen.command===storedTest)?'replaceable':storedTest&&chosen.command===storedTest?'recheck':null});
-  if(!verification.ok){stdout.push(verification.message);return done(2);}
+  if(!verification.ok){stdout.push(bound?.guardStopped&&chosen.command===storedTest?recordedGuardStop(verification.message,cmd('next')):verification.message);return done(2);}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&!bound){
   // #2442 (r0-Q1): a chain with no binding (its first review not started by review-run, and not carrying a chain of this
@@ -1971,7 +2003,7 @@ export async function runReviewRun(args,deps={}){
  // review is void, so no Reviewer has judged it yet).
  const replaced=recheck&&!headDeclares()&&!hasTestCommand(baseConfig())&&verification?.source==='given'?recheckTestCommand(bound,o.testCommand).replaced
   :!recheck&&chainOfRetry?.replaced&&verification?.source==='given'&&!hasTestCommand(localConfig(worktree,r.head))&&!hasTestCommand(baseConfig())?chainOfRetry.replaced:null;
- if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(recheck?`ASC review-run: この鎖の初回の検証は件数の行が無い（no-evidence）ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`
+ if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(recheck?`ASC review-run: ${replaced.why==='guard'?'この鎖が記録した検証の命令は今のASCのguardが止める':'この鎖の初回の検証は件数の行が無い（no-evidence）'}ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`
   :`ASC review-run: 引き継ぐ失敗した再確認は、件数の行が無い（no-evidence）初回の検証の命令を差し替えていた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。その再確認のレビューは無効なので、差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた。この鎖は新しい命令で検証する。`);}
  const runDir=newRunDir(stateDir,history),outputDir=path.join(runDir,'review');
  if(!recheck)fs.writeFileSync(path.join(runDir,BINDING_FILE),JSON.stringify({schema:BINDING_SCHEMA,issue:issueNumber??null,base,requestSha256,requestFile:o.requestFile!==undefined?digest(original):null,
@@ -1981,7 +2013,7 @@ export async function runReviewRun(args,deps={}){
   verification:verification?.unrun?(verification.unrunWhy??'unrun'):'run',test:verification?.source==='given'?verifyOptions.testCommand:null})+'\n',{flag:'wx',mode:0o600});
  // How this run is verified: by this call (its result), by host-session's gate (HEAD declares the test), else as the chain.
  let verified=verification?(verification.unrun?(verification.unrunWhy??'unrun'):'run'):headDeclares()?'run':(bound?.verification??'run');
- const adoptedTest=recheck&&(!storedTest||replaced)&&verification?.source==='given'&&typeof o.testCommand==='string'?{test:o.testCommand,...(replaced?{replaced:replaced.from}:{})}:recheck&&!bound&&verification?.unrun&&typeof o.noTest==='string'?{noTest:o.noTest}:{};
+ const adoptedTest=recheck&&(!storedTest||replaced)&&verification?.source==='given'&&typeof o.testCommand==='string'?{test:o.testCommand,...(replaced?{replaced:replaced.from,...(replaced.why==='guard'?{replacedWhy:'guard'}:{})}:{})}:recheck&&!bound&&verification?.unrun&&typeof o.noTest==='string'?{noTest:o.noTest}:{};
  fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest})+'\n',{flag:'wx',mode:0o600});
  // The last prompt of the user that this run's request holds (the next re-check adds only what came after it).
  const heldAt=recheck?Math.max(since,leftAt,...additions.map(e=>e.at)):seenAt;
