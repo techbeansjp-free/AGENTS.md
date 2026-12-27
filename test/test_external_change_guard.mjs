@@ -2490,7 +2490,10 @@ test('#2669: a command after mise exec … -- is judged as the same command with
  for(const c of ['mise exec node@24 node x.mjs $PWD','mise exec $T -- node x.mjs','mise exec $OPTS -- node x.mjs','mise exec "$T" -- node x.mjs',
   'mise exec n* -- node x.mjs','mise exec node@24 -E $E -- node x.mjs $PWD','mise exec node@24 --unknown -- node x.mjs $PWD',
   'mise exec -q node@24 -- node x.mjs $PWD','mise exec -qj 4 node@24 -- node x.mjs $PWD','mise exec $(echo node@24) -- node x.mjs',
-  'mise exec --cd $D node@24 -- node x.mjs'])
+  'mise exec --cd $D node@24 -- node x.mjs',
+  // review M1: the words between mise and exec are read the same way (an expansion there may be exec -c CODE)
+  'mise $X exec node@24 -- node x.mjs $PWD','mise --unknown exec node@24 -- node x.mjs $PWD','mise -C $D exec node@24 -- node x.mjs $PWD',
+  'mise -qC d exec node@24 -- node x.mjs $PWD','rtx $X exec node@24 -- node x.mjs $PWD'])
   assert.notEqual(decide(c)?.decision??null,null,c);
  // a command that is not read, or changes the outside, after -- still stops
  for(const c of ['mise exec node@24 -- "$c"','mise exec node@24 -- sh -c "$X"']){

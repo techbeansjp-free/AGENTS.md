@@ -1590,8 +1590,19 @@ function launchReadings(rds){
 // The indexes in cw where a launcher (LAUNCHERS) may start its command: {starts, join} (cut: too many; null: cw is not
 // a launcher, or its subcommand is not one that starts a command).
 function launchStarts(cw){
- // #2669: a word that the shell gives as it is written (no expansion, glob, brace or ~): one word, the same on every run
+ // #2669: whether the words cw[1..to) are read whole: each one a literal (as the shell gives it as written: no expansion,
+ // glob, brace or ~ that could become an option such as -c, or more words) and an operand, a known option with a literal
+ // value, or --name=value of a known one (an option not known, or a bundle of letters, may take the next word)
  const literal=w=>/^[\w@%+=:,./-]+$/.test(w??'');
+ const plain=to=>{
+  for(let j=1;j<to;j++){
+   const w=cw[j];
+   if(!literal(w))return false;
+   if(spec.value?.test(w)){if(!literal(cw[++j])||j>=to)return false;continue;}
+   if(w.startsWith('-')&&!(spec.known||w.includes('=')&&spec.value?.test(w.slice(0,w.indexOf('=')))))return false;
+  }
+  return true;
+ };
  const spec=cw.length?LAUNCHERS.get(base(cw[0])):undefined;
  if(!spec)return null;
  // the operands after the word at k: its leading positionals, and the word after the first --
@@ -1601,22 +1612,19 @@ function launchStarts(cw){
    // the value of an option that takes one is skipped; an option not known (unless all are known) may take the next word
    // or not (amb: that word is read both as the command and as its value)
    // #2669: tools (mise exec [FLAGS] [TOOL@VERSION]… -- COMMAND): the operands before -- are tools, not commands; where
-   // every word before the -- is a literal (no expansion, glob or ~ that could become an option such as -c, or more
-   // words) and a known option or its value or an operand, the command starts after the -- only. Otherwise (no --, an
-   // option not known, a word not literal) each operand is still read as one (the grammar is not read).
-   const out=[];let amb=false,read=true;
+   // every word before the -- (the launcher's own options and its subcommand included) is read whole (plain), the
+   // command starts after the -- only. Otherwise (no --, an option not known, a word not literal) each operand is still
+   // read as one (the grammar is not read).
+   const out=[];let amb=false;
    for(let i=k+1;i<cw.length;i++){
     const w=cw[i];
-    if(w==='--'){if(i+1<cw.length){if(spec.tools&&read&&last)return [i+1];out.push(i+1);}break;}
-    if(!literal(w)||spec.value.test(w)&&!literal(cw[i+1]))read=false;
+    if(w==='--'){if(i+1<cw.length){if(spec.tools&&last&&plain(i))return [i+1];out.push(i+1);}break;}
     if(spec.value.test(w)){i++;amb=false;continue;}
     // bundled short options (mise exec -qC d): the first letter that takes a value takes the rest of the word, or the
     // next word when it is the last letter
     const lt=/^-([A-Za-z]{2,})$/.exec(w)?.[1],vj=lt?[...lt].findIndex(c=>spec.value.test(`-${c}`)):-1;
-    // (#2669: a bundle may hold a letter not known, so the grammar is not read past it)
-    if(vj>=0){if(vj===lt.length-1)i++;amb=false;read=false;continue;}
-    // #2669: --name=value of a known value option is known; another option is not (it may take the next word)
-    if(w.length>1&&w.startsWith('-')){amb=!spec.known&&!w.includes('=');if(!spec.known&&!spec.value.test(w.replace(/=[^]*$/,'')))read=false;continue;}
+    if(vj>=0){if(vj===lt.length-1)i++;amb=false;continue;}
+    if(w.length>1&&w.startsWith('-')){amb=!spec.known&&!w.includes('=');continue;}
     out.push(i);
     if(!amb&&!spec.tools)break;
     amb=false;
