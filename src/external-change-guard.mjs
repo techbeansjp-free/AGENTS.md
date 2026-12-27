@@ -3953,8 +3953,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // #2640 (reviews 012 L1, 013 M1): an exec without a command and with a redirection that is not a pure input (>, <>, >&,
   // <&, …) may move the streams of the commands after it to a file (exec 1>M; read from the words: ex\ec, $'exec' too).
   // Then a stream device is a file (nullSink), and a fetch may write there without -o (recordWrites); which descriptor
-  // moved is not read (fail-closed)
-  if(rds.every(rd=>!rd.cw.length)&&words.includes('exec'))for(const x of cmd.redirs)if(!/^<(?:<-?|<<)?$/.test(x.op)){bound.streamsMoved=true;if(x.fd!==2)bound.outMoved=true;}
+  // moved is not read (fail-closed). Review 020 M1: exec 2>FILE counts as moving stdout too, because a later command can
+  // copy stdout into it (curl -s U >&2, 1>&2, | cat >&2)
+  if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>!/^<(?:<-?|<<)?$/.test(x.op))){bound.streamsMoved=true;bound.outMoved=true;}
   // an exec without a command gives its input redirections to the commands after it
   if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>x.op.startsWith('<'))){
    const s=stdinCode({redirs:cmd.redirs},null);

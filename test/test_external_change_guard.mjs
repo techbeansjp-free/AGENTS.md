@@ -1909,6 +1909,8 @@ test('a write to the null device is not written content; the after-write rule st
   [`curl -s ${U} | dd of=/dev/shm/m.py; PYTHONPATH=/dev/shm python3 app.py`],[`curl -s ${U} > /dev/shm/Makefile; make -C /dev/shm`],
   [`curl -o /dev/fd/3 ${U} 3>Makefile; make`],[`exec 1>Makefile; curl -o /dev/stdout ${U}; make`],
   [`exec 3>Makefile; curl -s ${U} | tee /dev/fd/3; make`],[`exec 2>Makefile; curl -s ${U} >/dev/stderr; make`],
+  // review 020 M1: stdout copied into a moved stderr
+  [`exec 2>Makefile; curl -s ${U} >&2; make`],[`exec 2>Makefile; curl -s ${U} 1>&2; make`],[`exec 2>Makefile; curl -s ${U} | cat >&2; make`],
   // review 012 L1: the exec is read from the words (written around too), and a fetch after it writes to the moved stream
   [`ex\\ec 1>Makefile; curl -s -o /dev/stdout ${U}; make`],[`e""xec 1>Makefile; curl -s -o /dev/stdout ${U}; make`],
   [`exec 1>Makefile; curl -s ${U}; make`],[`ex\\ec 1>Makefile; curl -s ${U}; make`],
