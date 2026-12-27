@@ -2503,6 +2503,10 @@ test('#2669: a command after mise exec … -- is judged as the same command with
  assert.equal(decide('for t in 1 2; do mise exec conda:ffmpeg -- ffmpeg -ss $t -i in.mp4 o$t.png; done'),null);
  assert.equal(decide('mise -C /x exec node@24 -- node x.mjs $PWD'),null);
  assert.equal(decide('mise exec node@24 -- echo ok'),null);
+ // review L1: a replacement string of xargs that is the -- or the value of a known option gives the decision at the base
+ // (it passes there too; no new stop)
+ for(const c of ['xargs -a args.txt -I -- mise exec node@24 -- echo ok','xargs -a args.txt -I V mise exec -E V node@24 -- echo ok'])
+  assert.equal(decide(c),null,c);
  // the grammar is not read (each operand is still a command): no --, an expansion, glob or ~ before it (it may become
  // -c CODE or more words), an option not known or a bundle of letters (it may take the next word)
  for(const c of ['mise exec node@24 node x.mjs $PWD','mise exec $T -- node x.mjs','mise exec $OPTS -- node x.mjs','mise exec "$T" -- node x.mjs',
