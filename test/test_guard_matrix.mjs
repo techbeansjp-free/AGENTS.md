@@ -12,6 +12,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_ON_MAIN,FALSE_ASKS,CONTROLS} from '../scripts/guard-matrix.mjs';
+import {allowed} from '../scripts/guard-redact.mjs';
 import {compare,decide,mergeRows,metrics,reasonKey,redact,stubFs,stubReaches,localImports,withFs,ENV} from '../scripts/guard-replay.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -83,9 +84,9 @@ test('compare counts transitions, reason changes, regressions and the rows that 
  const r=compare(base,head,rs,{realFs:true});
  assert.equal(r.rows,4);assert.equal(r.weightedRows,8);
  assert.deepEqual(r.transitions,{'ask->ask':1,'ask->pass':1,'pass->ask':1,'pass->pass':1});
- assert.equal(r.regressions.length,1);assert.equal(r.regressions[0].command,'p');
+ assert.equal(r.regressions.length,1);assert.equal(r.regressions[0].command,'<command>');
  assert.equal(r.newlyPassing.length,1);
- assert.equal(r.newlyPassing[0].command,'ab <path>.sh');
+ assert.equal(r.newlyPassing[0].command,'<command> <value>');
  assert.deepEqual([r.newlyPassing[0].writer,r.newlyPassing[0].consumer,r.newlyPassing[0].why],['curl -o /dev/null','git','no file written']);
  assert.equal(r.newlyPassing[0].baseReason,'実行内容が静的に決まらないcommand（x）');
  assert.equal(r.traced,true);
@@ -107,6 +108,9 @@ test('the stub reaches every import form of node:fs; a source that loads fs/prom
  for(const src of ["import {statSync} from 'node:fs';","import fs,{statSync} from 'fs';","import * as fs from 'node:fs';","const fs=require('fs');"])
   assert.equal(stubReaches(src),true,src);
  for(const src of ["import fsp from 'node:fs/promises';","import {stat} from \"fs/promises\";","await import('node:fs/promises')"])assert.equal(stubReaches(src),false,src);
+ // a function copied out of node:fs when a module is loaded, or fs.promises, is not reached by the stub: refused
+ for(const src of ['const {statSync}=fs;','let st = fs.statSync;','fs.promises.stat(p);'])assert.equal(stubReaches(src),false,src);
+ assert.equal(stubReaches('const st=fs.statSync(p);'),true);
  const mods=localImports(path.join(ROOT,'src','external-change-guard.mjs')).map(f=>path.basename(f));
  for(const f of ['external-change-guard.mjs','bash-writes.mjs','write-guidance.mjs'])assert.ok(mods.includes(f),f);
  for(const f of mods)assert.equal(stubReaches(fs.readFileSync(path.join(ROOT,'src',f),'utf8')),true,f);
@@ -120,21 +124,47 @@ test('the stub reaches every import form of node:fs; a source that loads fs/prom
  }finally{fs.rmSync(t,{recursive:true,force:true});}
 });
 
-test('redact hides identifiers; reasonKey drops the variable parts',()=>{
- const s=redact(`cd /Users/name/projects/秘密 && git log 1a2b3c4d5e6f && gh pr view 2641 --repo org/repo https://github.com/org/repo/pull/9 a@b.com ghp_abcdefghijkl /private/tmp/claude-1/s/9/x.sh 'a long quoted message that says a lot'`+
-  ` && git clone git@github.com:acme/secret-repo.git && df -h /Volumes/ssd-01 && ssh admin@prod-db ls && GH_TOKEN=abc123 gh pr list && echo AKIAABCDEFGH1234 && cd ~/projects/myproj && node .worktrees/x-2640-slug/m.mjs && echo q1w2e3r4t5y6u7i8o9p0a && gh repo list --owner=acme-internal --org=acme2 --user=someone`,4000);
- for(const leak of ['Users/name','秘密','1a2b3c4d','2641','org/repo','a@b.com','ghp_','claude-1','long quoted','acme','secret-repo','ssd-01','admin','prod-db','abc123','AKIA','myproj','2640-slug','q1w2e3','acme-internal','acme2','someone'])
-  assert.ok(!s.includes(leak),`${leak}: ${s}`);
- assert.match(s,/<url>/);assert.match(s,/node <path>\.mjs/);assert.match(s,/GH_TOKEN=<value>/);assert.match(s,/--owner=<value>/);
- assert.equal(redact(`cd /a/b && gh pr view 12 --repo o/r 2>/dev/null | head -n 3; echo 'x y'`),'cd <path> && gh <arg> <arg> <n> --repo <path> 2> <path> | head -n <n> ; echo <text>');
- // linear in the length of a run that a pattern could start in at every position
- for(const [label,make] of [['word then @',n=>'x'.repeat(n)+'@'],['letters',n=>'a'.repeat(n)],['slashes',n=>'x/'.repeat(n)],['assignments',n=>'a='.repeat(n)],['open quotes',n=>"'a ".repeat(n)],['substitutions',n=>'$('.repeat(n)],['operators',n=>'a|'.repeat(n)],['here-documents',n=>'cat <<E\n'+'x\n'.repeat(n)]])
-  assertLinear(c=>redact(c),make,label);
- assert.equal(redact('a '.repeat(300)).length,241);
- // a here-document's body is hidden whole (its lines are not read as commands); a here-string is a word
- assert.equal(redact("cat > /tmp/x.py <<'EOF'\nimport secretthing\nEOF\npython3 /tmp/x.py"),'cat > <path>.py << <delimiter> <here-document> ; python3 <path>.py');
- assert.equal(redact('cat <<-END\n\tfoo bar\n\tEND\nls'),'cat << <delimiter> <here-document> ; ls');
- assert.equal(redact('cat <<<word'),'cat <<< <arg>');assert.equal(redact('x'.repeat(300)),'<arg>');
+// Allowlist, fail-closed (coordinator decision on #2651 N4): only tokens of the one central list are written.
+test('redact writes only allowlisted tokens; the leak forms of M1, N1 and N4 are hidden; reasonKey drops the variable parts',()=>{
+ const only=t=>{if(t==='')return;for(const x of t.split(' '))assert.ok(allowed(x),`${x} in ${t}`);};
+ const LEAKS=[
+  // M1: a remote path, a 2-part path, user@host, an assignment, a token, the last part of a path
+  ['git clone git@github.com:acme/secret-repo.git','acme','secret-repo'],['df -h /Volumes/ssd-01','ssd-01'],['ssh admin@prod-db ls','admin','prod-db'],
+  ['GH_TOKEN=abc123 gh pr list','abc123'],['echo AKIAABCDEFGH1234','AKIA'],['cd ~/projects/myproj','myproj'],
+  ['cd /Users/name/projects/秘密 && git log 1a2b3c4d5e6f','name','秘密','1a2b3c4d'],['gh pr view 2641 --repo org/repo https://github.com/org/repo/pull/9','2641','org','github'],
+  ['echo a@b.com ghp_abcdefghijkl','a@b.com','ghp_'],['ACME_KEY=1 make','ACME'],
+  // N1: a flag value after =
+  ['gh repo list --owner=acme-internal --org=acme2 --user=someone -R=acme3','acme-internal','acme2','someone','acme3'],['tool --secret-flag=x','secret-flag'],
+  // N4: a value glued onto a short flag; a here-document whose delimiter is not a plain word
+  ['mysql -uadmin -pS3cretPass','admin','S3cret'],['gh pr list -Racme-internal','acme'],['ssh -ladmin h','admin'],['psql -dproddb','proddb'],
+  ['cat <<\\EOF\nacme-internal\nEOF','acme'],['cat <<"$X"\nacme-internal\nEOF','acme'],
+  // a line that cannot be read: the rest is hidden
+  ['echo "acme unbalanced','acme'],['echo $(acme','acme'],['echo acme\\','acme'],['cat <<EOF\nacme-internal','acme'],
+ ];
+ for(const [c,...leaks] of LEAKS){
+  const t=redact(c,4000);
+  only(t);
+  for(const l of leaks)assert.ok(!t.includes(l),`${l}: ${t}`);
+ }
+ assert.equal(redact('mysql -uadmin -pS3cretPass'),'<command> -u<value> -p<value>');
+ assert.equal(redact('cat <<\\EOF\nacme\nEOF\nls'),'cat <hidden>');
+ assert.equal(redact(`cd /a/b && gh pr view 12 --repo o/r 2>&1 >/dev/null | head -n 3; echo 'x y'`),'cd <value> && gh <value> <value> <value> --repo <value> 2>&1 > <value> | head -n <value> ; echo <value>');
+ assert.equal(redact("cat > /tmp/x.py <<'EOF'\nimport secretthing\nEOF\npython3 /tmp/x.py"),'cat > <value> << <here-document> ; python3 <value>');
+ assert.equal(redact('cat <<-END\n\tfoo bar\n\tEND\nls'),'cat << <here-document> ; ls');
+ assert.equal(redact('cat <<<word'),'cat <<< <value>');
+ // every emitted token is allowlisted, on the matrix, the reports and random text
+ for(const r of rows())only(redact(r.command,4000));
+ for(const f of FALSE_ASKS)only(redact(f.command,4000));
+ let seed=2640;const rnd=n=>{seed=(seed*1103515245+12345)%2147483648;return seed%n;};
+ const ALPHA="ab-=/.:@'\"$()<>|&;\\\n\t #{}!~0123456789xX_";
+ for(let k=0;k<2000;k++){let c='';for(let n=rnd(60);n>0;n--)c+=ALPHA[rnd(ALPHA.length)];only(redact(c,4000));}
+ assert.ok(!allowed('acme'));assert.ok(!allowed('--owner=acme'));assert.ok(!allowed('-pS3cret'));assert.ok(!allowed('ACME_KEY=<value>'));
+ // past max: whole tokens, then …
+ const long=redact('ls '+'-a '.repeat(300));assert.ok(long.length<=242&&long.endsWith('…'),long);only(long);
+ // linear in the length of a run that a rule could start in at every position
+ for(const [label,make] of [['word then @',n=>'x'.repeat(n)+'@'],['letters',n=>'a'.repeat(n)],['slashes',n=>'x/'.repeat(n)],['assignments',n=>'a='.repeat(n)],
+  ['quotes',n=>"'a' ".repeat(n)],['substitutions',n=>'$(a) '.repeat(n)],['operators',n=>'a|'.repeat(n)],['here-documents',n=>'cat <<E\n'+'x\n'.repeat(n)+'E\n'],['lines',n=>'ls\n'.repeat(n)]])
+  assertLinear(c=>redact(c,1e9),make,label);
  assert.equal(reasonKey(null),null);
  assert.equal(reasonKey('ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：実行内容が静的に決まらないcommand（a：b）。これは'),'実行内容が静的に決まらないcommand（a）');
 });
