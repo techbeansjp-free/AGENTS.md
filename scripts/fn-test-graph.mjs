@@ -413,7 +413,7 @@ export function expressionRegex(expression){
 }
 const SCN_ID=/^[A-Z]+-[A-Z0-9-]+$/;
 /** A requirement ID: REQ-{area}-NNN (the area one or more words of letters and digits). */
-export const REQ_ID=/^REQ-[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z][A-Za-z0-9]*)*-\d{3,}$/;
+export const REQ_ID=/^REQ-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-\d{3,}$/;
 const requirementTags=tags=>tags.filter(t=>/^REQ-/.test(t));
 /** The scenarios of one .feature file: {name, id, line, steps:[{keyword, text, line}], requirements}. Background steps
  * come first. requirements are the @REQ-… tags of the scenario, with those of its Feature and Rule (Gherkin gives a
@@ -485,27 +485,39 @@ function bddPart(root,files,graph){
 // ---- Requirements: the rows of the requirement list (the source of truth) against the @REQ-… tags of the scenarios and
 // the REQ IDs in the names of tests. Only when the config names the list (requirements.file); without it, nothing.
 export const REQUIREMENT_STATES=['合意','保留','廃止'];
-/** The cells of a Markdown table row. A | inside a code span or escaped (\\|) is text, not a column break. A backtick
- * that no other closes is text (as Markdown reads it), so the row is split again without code spans. */
-export function cellsOf(line,spans=true){
- const cells=[];let cell='',code=0;
+/** The cells of a Markdown table row. A | inside a code span or escaped (\\|) is text, not a column break. A run of
+ * backticks opens a code span only when a later run of the same length closes it; one that none closes is text (as
+ * Markdown reads it), and the spans before it stay spans. */
+export function cellsOf(line){
  const text=line.trim().replace(/^\|/,'');
+ const runs=[];
+ for(let at=0;at<text.length;at++){if(text[at]==='\\'){at++;continue;}if(text[at]==='`'){let n=1;while(text[at+n]==='`')n++;runs.push({at,n});at+=n-1;}}
+ const inSpan=new Set();
+ for(let i=0;i<runs.length;i++){
+  const close=runs.findIndex((r,j)=>j>i&&r.n===runs[i].n);
+  if(close<0)continue;
+  for(let k=runs[i].at;k<runs[close].at+runs[close].n;k++)inSpan.add(k);
+  i=close;
+ }
+ const cells=[];let cell='';
  for(let at=0;at<text.length;at++){
   const c=text[at];
-  if(c==='\\'&&text[at+1]==='|'){cell+='|';at++;continue;}
-  if(c==='`'&&spans){let run=1;while(text[at+run]==='`')run++;code=code===0?run:code===run?0:code;cell+=text.slice(at,at+run);at+=run-1;continue;}
-  if(c==='|'&&!code){cells.push(cell.trim());cell='';continue;}
+  if(c==='\\'&&text[at+1]==='|'&&!inSpan.has(at)){cell+='|';at++;continue;}
+  if(c==='|'&&!inSpan.has(at)){cells.push(cell.trim());cell='';continue;}
   cell+=c;
  }
- if(code)return cellsOf(line,false);
  if(cell.trim())cells.push(cell.trim());
  return cells;
 }
-/** The rows of a requirement list: every Markdown table whose header has 要件ID and 状態. [{id, state, line}]. */
+/** The rows of a requirement list: every Markdown table whose header has 要件ID and 状態, outside code fences (a table
+ * in a fence is an example, not a row). [{id, state, line}]. */
 export function readRequirements(text){
- const rows=[];let columns=null;
+ const rows=[];let columns=null,fence=null;
  text.split(/\r?\n/).forEach((raw,at)=>{
   const line=raw.trim();
+  const mark=/^(`{3,}|~{3,})/.exec(line)?.[1];
+  if(mark&&(!fence||mark[0]===fence[0]&&mark.length>=fence.length&&line===mark)){fence=fence?null:mark;columns=null;return;}
+  if(fence)return;
   if(!line.startsWith('|')){columns=null;return;}
   const cells=cellsOf(line);
   if(!columns){const id=cells.indexOf('要件ID'),state=cells.indexOf('状態');columns=id>=0&&state>=0?{id,state}:false;return;}
@@ -515,8 +527,9 @@ export function readRequirements(text){
  return rows;
 }
 /** The REQ IDs a test names: every REQ-… token of its name (the part of its node ID after #), whatever text is around
- * it. A token that is not a well-formed ID is kept too, so it is reported as a dangling reference, as a tag is. */
-const NAMED_REQ=/(?<![A-Za-z0-9-])REQ-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/g;
+ * it, hyphens included (REQ--X-001 and REQ-X-001- are whole tokens). A token that is not a well-formed ID is kept too,
+ * so it is reported as a dangling reference, as a tag is. */
+const NAMED_REQ=/(?<![A-Za-z0-9-])REQ-[A-Za-z0-9-]*/g;
 const namedRequirements=node=>node.kind==='test'&&node.props.level==='case'?[...new Set(node.id.slice(node.id.indexOf('#')+1).match(NAMED_REQ)??[])]:[];
 export function requirementFindings(root,files,file,graph){
  if(!file)return [];

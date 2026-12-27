@@ -208,8 +208,10 @@ test('requirements: the list against the scenario tags and test names; counterex
  assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':'@REQ-MATH-001\n'+FILES['features/math.feature']})),[]);
  assert.deepEqual(parseFeature('@REQ-A-001\nFeature: x\n  Rule: r\n  @REQ-B-001\n  Scenario: SCN-1 a\n    Given a\n  Rule: s\n  Scenario Outline: SCN-2 b\n    Given <v>\n    @REQ-C-001\n    Examples:\n      | v |\n').map(s=>[s.id,s.requirements]),[['SCN-1',['REQ-A-001','REQ-B-001']],['SCN-2',['REQ-A-001','REQ-C-001']]]);
  // A REQ token in a test name counts whatever text is around it; a malformed one is dangling, as a malformed tag is.
- const around=FILES['test/test_math.mjs'].replace("test('more',","test('REQ-MATH-001の判定',").replace("test('getter',","test('「REQ-MATH-009」と see REQ-1.',");
+ const around=FILES['test/test_math.mjs'].replace("test('more',","test('REQ-MATH-001の判定',").replace("test('getter',","test('「REQ-MATH-009」と see REQ-1.',").replace("test('callback',","test('REQ--MATH-001 と REQ-MATH-001- の判定',");
  assert.deepEqual(requirementFindings(requirementRepo(t,{'features/math.feature':FILES['features/math.feature'],'test/test_math.mjs':around})),[
+  'problem dangling-requirement-ref test:test/test_math.mjs#REQ--MATH-001 と REQ-MATH-001- の判定 REQ--MATH-001',
+  'problem dangling-requirement-ref test:test/test_math.mjs#REQ--MATH-001 と REQ-MATH-001- の判定 REQ-MATH-001-',
   'problem dangling-requirement-ref test:test/test_math.mjs#「REQ-MATH-009」と see REQ-1. REQ-1',
   'problem dangling-requirement-ref test:test/test_math.mjs#「REQ-MATH-009」と see REQ-1. REQ-MATH-009',
   'problem scenario-without-requirement scenario:SCN-001',
@@ -218,6 +220,11 @@ test('requirements: the list against the scenario tags and test names; counterex
  // A | in a code span or escaped is text, so the state column stays in place; an unclosed backtick is text.
  assert.deepEqual(cellsOf('| REQ-A-001 | `a|b` と a\\|b | 合意 |'),['REQ-A-001','`a|b` と a|b','合意']);
  assert.deepEqual(cellsOf('| REQ-A-001 | `a | 合意 |'),['REQ-A-001','`a','合意']);
+ assert.deepEqual(cellsOf('| REQ-A-001 | `a|b` と ` | 合意 |'),['REQ-A-001','`a|b` と `','合意'],'a closed span stays a span when a later backtick is unclosed');
+ assert.deepEqual(cellsOf('| REQ-A-001 | ``a`|`b`` | 合意 |'),['REQ-A-001','``a`|`b``','合意']);
+ // A table in a code fence is an example, not a row: a list whose only table is fenced has no row.
+ assert.deepEqual(readRequirements('```\n| 要件ID | 状態 |\n|---|---|\n| REQ-A-001 | 合意 |\n```\n~~~~\n| 要件ID | 状態 |\n| REQ-A-002 | 合意 |\n~~~\n~~~~\n'),[]);
+ assert.deepEqual(readRequirements('```md\n| 要件ID | 状態 |\n```\n| 要件ID | 状態 |\n|---|---|\n| REQ-123-001 | 合意 |\n').map(r=>r.id),['REQ-123-001']);
  assert.deepEqual(requirementFindings(requirementRepo(t,{[REQ_LIST]:reqTable(...REQ_ROWS).replace('| REQ-MATH-001 | 機能 | 要件の文 |','| REQ-MATH-001 | 機能 | `x|y` を返す |')})),['problem scenario-without-requirement scenario:features/math.feature#no id here']);
  // An Examples tag is only its own rows': an outline with an untagged Examples block is still a gap.
  const outline='Feature: o\n  Scenario Outline: SCN-OUT-001 o\n    Given the numbers <a> and 2\n    @REQ-MATH-001\n    Examples:\n      | a |\n      | 1 |\n    Examples:\n      | a |\n      | 3 |\n';
