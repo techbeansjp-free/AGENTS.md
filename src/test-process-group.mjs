@@ -63,10 +63,13 @@ export function groupSpawnSync(command,args,options){
    ...(timeout&&{timeout:timeout+graceMs+KILL_WAIT_MS+30000})});
   try{text=fs.readFileSync(resultFile,'utf8');}catch{/* no result */}
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
- if(r.error)return {status:null,signal:r.signal??null,error:r.error};
+ // A run cut at the limit names the signal sent there (SIGTERM), as spawnSync does: the leader may have ended before its
+ // exit was seen (a group already empty, Linux), or the helper itself was cut by its own bound and ended on that signal.
+ const cutSignal=(code,signal)=>signal??(code==='ETIMEDOUT'?'SIGTERM':null);
+ if(r.error)return {status:null,signal:cutSignal(r.error.code,r.signal),error:r.error};
  let out;try{out=JSON.parse(text);}catch{out=null;}
  if(!out||typeof out!=='object')return {status:null,signal:r.signal??null,error:Object.assign(Error(`test process group runner ended without a result (exit ${r.status??r.signal}): ${String(r.stderr).trim().slice(0,300)}`),{code:'ASC_TEST_GROUP'})};
- return {pid:out.pid,status:out.status,signal:out.signal,...(out.groupLeft&&{groupLeft:true}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
+ return {pid:out.pid,status:out.status,signal:cutSignal(out.error?.code,out.signal??null),...(out.groupLeft&&{groupLeft:true}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
 }
 
 /**

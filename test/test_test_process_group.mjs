@@ -51,6 +51,8 @@ test('at the limit the whole group gets SIGTERM, then SIGKILL after the grace pe
  const r=groupSpawnSync(command,{cwd:g.dir,stdio:['ignore',g.fd,g.fd],shell:true,timeout:3000,graceMs:500});
  const elapsed=Date.now()-started;
  assert.equal(r.error?.code,'ETIMEDOUT',JSON.stringify(r));assert.equal(r.status,null);
+ // As spawnSync: a run cut at the limit names SIGTERM (local-check's record and merge-check read it).
+ assert.equal(r.signal,'SIGTERM',JSON.stringify(r));
  assert.match(g.log(),/ready/);
  const stubborn=g.pid('pid');
  assert.equal(alive(stubborn),false,`the process that ignored SIGTERM (${stubborn}) must be killed`);
