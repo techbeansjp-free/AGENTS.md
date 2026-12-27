@@ -202,7 +202,7 @@ export function affectedTests(graph,changed,{exclude=[],cap=Infinity}={}){
 }
 
 // ---- Linking the units of every file into one graph.
-const idOf=(rec,index)=>{
+export const idOf=(rec,index)=>{
  const unit=rec.units[index];
  if(index===0)return unit.kind==='test'?`test:${rec.file}`:`${unit.kind}:${rec.file}#${MODULE}`;
  return `${unit.kind}:${rec.file}#${unit.name}`;
