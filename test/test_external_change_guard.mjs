@@ -1867,11 +1867,11 @@ test('after a write from outside, a later command that is not a data program ask
   'cat > /tmp/m.txt <<EOF\nfix `x`\nEOF\ngit commit --file=/tmp/m.txt'])
   assert.equal(decide(c),null,c);
 });
-// #2640 (利用者から「検知が多すぎる」): what a fetch writes to /dev/null (curl -o, wget -O, tee, dd of=, cp to it) is not
+// #2640 (利用者から「検知が多すぎる」): what a fetch writes to /dev/null (curl -o, wget -O, tee, dd of=) is not
 // written content: nothing reads or runs it later. A later command is judged as after the same fetch to the standard
 // output sent to /dev/null by a redirection (shipped before: curl -s U >/dev/null; docker ps passes). Only the whole path
 // /dev/null counts (a file named null elsewhere is a file); each target is judged alone, so another file that the same
-// command writes still asks; mv, ln, install (and cp that removes or links) replace the path, so they count as before.
+// command writes still asks; the copiers (cp, mv, ln, install …) may replace the path itself, so they count as before.
 // NUL is the null device only on Windows (win32); elsewhere it is a file and asks as before.
 // The after-write rule itself is not narrowed: git and docker load files by default names and places (.git/config, a
 // docker config and its credential helper), so a later program that is not a data program still asks after a real file.
@@ -1883,7 +1883,7 @@ test('a write to the null device is not written content; the after-write rule st
  // table: [the write, the platform] × a later command; the write to the null device decides like the redirection
  const SINKS=[[`curl -s -o /dev/null -w '%{http_code}' ${U}`,posix],[`curl -so/dev/null ${U}`,posix],[`curl --output=/dev/null ${U}`,posix],
   [`curl --output /dev/null ${U}`,posix],[`wget -q -O /dev/null ${U}`,posix],[`curl -s ${U} | tee /dev/null`,posix],[`curl -s ${U} >/dev/null; dd if=/dev/zero of=/dev/null count=1`,posix],
-  [`curl -s ${U} >/dev/null; cp "$f" /dev/null`,posix],[`curl -o NUL ${U}`,win],[`curl -s ${U} > NUL`,win],[`curl -s ${U} | tee nul`,win]];
+  [`curl -o NUL ${U}`,win],[`curl -s ${U} > NUL`,win],[`curl -s ${U} | tee nul`,win]];
  const LATER=['git worktree list','docker ps','make help','ls','python3 x.py','sh i.sh'];
  for(const [w,o] of SINKS)for(const x of LATER){
   const c=`${w}; ${x}`;
@@ -1897,7 +1897,8 @@ test('a write to the null device is not written content; the after-write rule st
   // an empty or other target is not the null device (fail-closed)
   // a program that replaces the path itself (with root) rather than writing through the device
   [`sudo mv "$f" /dev/null; sh /dev/null`],[`sudo ln -sf "$f" /dev/null; sh /dev/null`],[`sudo install "$f" /dev/null; sh /dev/null`],
-  [`sudo cp --remove-destination "$f" /dev/null; sh /dev/null`],[`sudo cp -s "$f" /dev/null; sh /dev/null`],
+  [`sudo cp "$f" /dev/null; sh /dev/null`],[`sudo cp -r "$f" /dev/null; sh /dev/null`],[`sudo cp --remove-destination "$f" /dev/null; sh /dev/null`],
+  [`sudo cp -s "$f" /dev/null; sh /dev/null`],[`curl -s ${U} >/dev/null; cp "$f" /dev/null; git worktree list`],
   [`curl --output= ${U}; git worktree list`],[`curl -o '' ${U}; git worktree list`],[`curl -o /dev/null/ ${U}; git worktree list`],
   [`curl -o /dev/null ${U}; curl -o /tmp/x ${U}; sh /tmp/x`],[`curl -s ${U} | tee /dev/null x.sh; sh x.sh`],
   [`curl -o NUL ${U}; sh NUL`,posix],[`curl -o NUL ${U}; git worktree list`,posix],[`curl -o nul ${U}; git -c include.path=nul status`,posix],
