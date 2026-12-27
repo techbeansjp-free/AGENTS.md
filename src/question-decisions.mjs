@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion,carriedQuestionId,QUESTION_ID} from './review-evidence.mjs';
+import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion,carriedQuestionId,QUESTION_ID,openFindingsDetail,findingFullId,FINDING_FULL_ID,reviewEndedAt} from './review-evidence.mjs';
 
 /**
  * The read-only GitHub access and the decision owner's question decisions (asc-question-decision in PR comments), shared
@@ -56,13 +56,45 @@ export function answeredQuestionSource(fullId,{inScope=[],recorded=null}={}){
  const carried=/^r0-([a-f0-9]{64})-Q(\d{1,4})$/.exec(String(recorded??''));
  return carried&&carried[2]===/-Q(\d{1,4})$/.exec(local)[1]?carried[1]:null;
 }
+/**
+ * The one list of a chain's High and Medium findings that the decision owner's decisions are bound to. host-session (the
+ * request), review-run (its report) and merge-check (reviewEvidence) all build it here, so a finding has the same id,
+ * time and question in all three. `items` are the reviews whose open findings are listed ({status, statusSha256, result,
+ * file?}); `records` are the records whose review.decidedFindings (the findings an earlier request gave its Reviewer as
+ * settled) are listed after them, as given, unless already listed. Each finding: {id (full id), finding (its id in the
+ * review), statusSha256, raisedAt, given, file, dir, questionSource?}: questionSource, for the unresolved answer of a
+ * reached question, is the status hash of the review that raised that question (answeredQuestionSource). A review whose
+ * open findings cannot be told exactly is in `unread` ({file, why}) and a record id that is not a finding id in `malformed`
+ * ({file, id}): each reader decides what they mean for it (merge-check fails, review-run reads nothing, host-session asks).
+ */
+export function chainFindingList(items=[],records=[]){
+ const findings=[],seen=new Set(),unread=[],malformed=[];
+ const add=finding=>{if(!seen.has(finding.id)){seen.add(finding.id);findings.push(finding);}};
+ for(const item of items){
+  const {ids,why}=openFindingsDetail(item);
+  if(!ids){unread.push({file:item.file??null,why});continue;}
+  for(const id of ids){
+   const full=findingFullId(item.statusSha256,id),questionSource=answeredQuestionSource(full,{inScope:item.status?.review?.inScopeQuestions});
+   add({id:full,finding:id,statusSha256:item.statusSha256,raisedAt:reviewEndedAt(item.status),given:false,file:item.file??null,dir:item.status?.outputDir??null,...(questionSource?{questionSource}:{})});
+  }
+ }
+ for(const entry of records)for(const record of entry?.status?.review?.decidedFindings??[]){
+  const match=FINDING_FULL_ID.exec(typeof record?.id==='string'?record.id:'');
+  if(!match){malformed.push({file:entry.file??null,id:record?.id});continue;}
+  const questionSource=answeredQuestionSource(record.id,{recorded:record.question});
+  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{})});
+ }
+ return {findings,unread,malformed};
+}
 // The question of byId an unresolved answer answers: its own id in the same chain; after a new first review carried that
-// question, the carried id of the same source and number (`finding.questionSource`, answeredQuestionSource).
+// question, the carried id of the same source and number (`finding.questionSource`, answeredQuestionSource). With the
+// source known, only a question of that source is the one answered: none, when neither id has it (another source's
+// question of the same id is not this one).
 function answeredQuestion(byId,fullId,finding){
  const local=findingQuestion(fullId),source=finding?.questionSource;
  if(!local||!source||byId.get(local)?.source===source)return local;
  const carried=carriedQuestionId(source,Number(/-Q(\d{1,4})$/.exec(local)[1]));
- return byId.get(carried)?.source===source?carried:local;
+ return byId.get(carried)?.source===source?carried:null;
 }
 
 export function defaultGhRunner(args,spawn=spawnSync,env=undefined){

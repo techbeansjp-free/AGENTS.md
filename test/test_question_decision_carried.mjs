@@ -3,7 +3,7 @@
 // the status hash of the review that raised it and its number, not by the text of its id.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {settledQuestionDecisions,questionDecisions,answeredQuestionSource,questionOpenAt} from '../src/question-decisions.mjs';
+import {settledQuestionDecisions,questionDecisions,answeredQuestionSource,questionOpenAt,chainFindingList} from '../src/question-decisions.mjs';
 
 const source='a'.repeat(64),other='b'.repeat(64),carried=`r0-${source}-Q1`;
 const at='2026-12-02T00:00:00Z';
@@ -85,4 +85,29 @@ test('inside one chain, a decision before the last re-check that left the questi
  assert.equal(settledQuestionDecisions(gh([comment(1,decide('r0-Q1','保留'),{when:'2026-12-03T00:00:00Z'})]),'o/r','fix/x',[asked]).decided.get('r0-Q1')?.decision,'保留');
  // An end time that cannot be read is never taken as earlier than the decision.
  assert.equal(settledQuestionDecisions(gh([comment(1,decide('r0-Q1','対象外'),{when:'2026-12-03T00:00:00Z'})]),'o/r','fix/x',[{...asked,openAt:null}]).decided.size,0);
+});
+
+// With the source of the answered question known, the answer is bound to a question of that source only: an id of another
+// source (the new chain's own r0-Q1) is not the question it answers, even when the carried one is not among the questions.
+test('counterexample: an unresolved answer is never bound to another source\'s question of the same id',()=>{
+ const own={id:'r0-Q1',source:other,raisedAt:'2026-12-01T00:00:00Z'};
+ const finding={id:answer,raisedAt:leftOpen,questionSource:source};
+ const read=questionDecisions(gh([comment(1,decide('r0-Q1','対象外',other),{when:'2026-12-03T00:00:00Z'})]),'o/r',7,{},new Map([[own.id,own]]),new Map([[answer,finding]]));
+ assert.equal(read.decisions.get('r0-Q1')?.decision,'対象外','the other question is decided');
+ assert.equal(read.findings.size,0,'but the answer is not bound to it');assert.equal(read.answers.size,0);
+ // Its own source's question present, the answer is bound to it.
+ const both=questionDecisions(gh([comment(1,decide('r0-Q1','対象外'),{when:'2026-12-03T00:00:00Z'})]),'o/r',7,{},new Map([[own.id,own],[carried,carriedQuestion]]),new Map([[answer,finding]]));
+ assert.deepEqual([...both.findings.values()].map(f=>[f.id,f.question,f.decision]),[[answer,carried,'対象外']]);
+});
+
+// One list of the chain's findings for host-session, review-run and merge-check (chainFindingList): the open findings of
+// the reviews given, then the records' settled findings not already listed, each with the question source of an answer.
+test('chainFindingList: one list with the answered question\'s source, the given flag and what it cannot read',()=>{
+ const asked={status:{finishedAt:leftOpen,outputDir:'/r2',review:{kind:'remediation',inScopeQuestions:[{id:'r0-Q1',statusSha256:source,question:1}],verdict:{high:0,medium:1,low:0}}},statusSha256:recheck,result:'## ASC findings\n- r0-Q1: unresolved (a:1, why)\nASC-REVIEW high=0 medium=1 low=0 question=0\n',file:'/r2/status.json'};
+ const record={file:'/r3/status.json',status:{review:{decidedFindings:[{id:answer,question:carried,raisedAt:leftOpen},{id:`f-${other}-r0-Q1`,question:carried,raisedAt:leftOpen},{id:'nonsense'}]}}};
+ const {findings,unread,malformed}=chainFindingList([asked],[record]);
+ assert.deepEqual(findings.map(f=>[f.id,f.given,f.questionSource,f.raisedAt]),[[answer,false,source,leftOpen],[`f-${other}-r0-Q1`,true,source,leftOpen]]);
+ assert.deepEqual(malformed,[{file:'/r3/status.json',id:'nonsense'}]);assert.deepEqual(unread,[]);
+ const bad=chainFindingList([{...asked,result:'no findings'}],[]);
+ assert.equal(bad.findings.length,0);assert.equal(bad.unread[0].file,'/r2/status.json');
 });

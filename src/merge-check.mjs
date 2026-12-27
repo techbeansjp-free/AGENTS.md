@@ -1,13 +1,13 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {settles,questionOpenAt,answeredQuestionSource} from './question-decisions.mjs';
+import {settles,questionOpenAt,chainFindingList} from './question-decisions.mjs';
 import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,openFindingsDetail,findingQuestion,findingFullId,FINDING_FULL_ID,reviewEndedAt,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
 import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -403,21 +403,14 @@ function reviewLocal(entries){const dir=entries?.[0]?.status?.targetDirectory;re
  */
 const FINDING_ASK=`a finding with the same content as a question the decision owner decided 対象外 or 保留 (or raised from it) is bound to that question by one line in a PR comment: "${FINDING_QUESTION_LINE} <finding id> <question id>", with the decision owner's words quoted on a ">" line in the same comment (the binding line first, or a blank line after the quote: a line right after a quote is part of it). An Agent writes it only for a statement of the decision owner in this conversation; a finding bound to a question decided 対象内, or to none, stays open (review.md「質問の処置」)`;
 function findingSettlement(chain,entries,settle){
- const open=chain.counts.high+chain.counts.medium,findings=new Map();
- if(open){
-  for(const item of chain.last.items){
-   const {ids,why}=openFindingsDetail(item);
-   if(!ids)return {problem:`${openLastProblem(chain.last,chain.counts)}; the open findings of ${item.file} cannot be identified: ${why}`};
-   for(const id of ids){const full=findingFullId(item.statusSha256,id),questionSource=answeredQuestionSource(full,{inScope:item.status.review?.inScopeQuestions});findings.set(full,{id:full,raisedAt:reviewEndedAt(item.status),file:item.file,...(questionSource?{questionSource}:{})});}
-  }
- }
+ const open=chain.counts.high+chain.counts.medium;
+ // The one list host-session and review-run bind the decisions to as well (chainFindingList).
  const known=new Set(entries.flatMap(entry=>[entry.statusSha256,...(entry.status.review.carried?.statusSha256??[])]));
- for(const entry of entries)for(const record of entry.status.review.decidedFindings??[]){
-  const match=FINDING_FULL_ID.exec(record?.id??'');
-  if(!match||!known.has(match[1]))return {problem:`${entry.file}: review.decidedFindings names ${String(record?.id).slice(0,80)}, which is not a finding of a review this chain continues or carries`};
-  const questionSource=answeredQuestionSource(record.id,{recorded:record.question});
-  if(!findings.has(record.id))findings.set(record.id,{id:record.id,raisedAt:record.raisedAt??null,file:entry.file,given:true,...(questionSource?{questionSource}:{})});
- }
+ const chainList=chainFindingList(open?chain.last.items:[],entries);
+ if(chainList.unread.length)return {problem:`${openLastProblem(chain.last,chain.counts)}; the open findings of ${chainList.unread[0].file} cannot be identified: ${chainList.unread[0].why}`};
+ const unknown=chainList.malformed[0]??chainList.findings.find(f=>f.given&&!known.has(f.statusSha256));
+ if(unknown)return {problem:`${unknown.file}: review.decidedFindings names ${String(unknown.id).slice(0,80)}, which is not a finding of a review this chain continues or carries`};
+ const findings=new Map(chainList.findings.map(f=>[f.id,f]));
  if(!findings.size)return {};
  const questions=new Map(identifiedQuestions(chain).map(q=>[q.id,q]));
  let bound,why;
