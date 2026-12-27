@@ -31,6 +31,17 @@ const real=(name,globals,progArgs)=>{
  return r.status===0?r.stdout.trim():null;
 };
 const realGit=(globals,gitArgs)=>real('git',globals,gitArgs);
+// The directory git runs the shell of a ! alias in: the top of the work tree (core.worktree and GIT_WORK_TREE included,
+// as git reads them), or the current directory when there is no work tree (outside a repository, in a .git directory,
+// a bare repository). The commands in the text, a relative -C or --git-dir among them, are judged there. A rev-parse
+// that does not end (no status) is a failed judgement, not "no work tree".
+function aliasShellDir(config){
+ // An alias value does not move the work tree: only the other -c values (core.worktree, …) are passed.
+ const r=spawnSync('git',[...config.filter(c=>!/^alias\./i.test(c)).flatMap(c=>['-c',c]),'rev-parse','--show-toplevel'],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});
+ if(r.status===null)throw Error('git rev-parse --show-toplevel failed');
+ return r.status===0&&r.stdout.trim()?r.stdout.trim():process.cwd();
+}
+const startDir=process.cwd();
 const ALIAS_DEPTH=20;
 let builtins;
 // Whether git runs the subcommand as its builtin (the list the real git gives; an alias of that name is never used).
@@ -177,7 +188,7 @@ function gitContext(words){
 }
 
 function log(entry){
- try{fs.appendFileSync(path.join(dir,LOG),JSON.stringify({at:new Date().toISOString(),cwd:process.cwd(),program:prog,...entry})+'\n',{mode:0o600});}catch{/* the log never stops a call */}
+ try{fs.appendFileSync(path.join(dir,LOG),JSON.stringify({at:new Date().toISOString(),cwd:startDir,program:prog,...entry})+'\n',{mode:0o600});}catch{/* the log never stops a call */}
 }
 
 async function main(){
@@ -194,6 +205,8 @@ async function main(){
  // A shell alias: its git and gh commands by the table, then its text as the Bash command it is.
  const shell=resolved.shell;
  if(shell!==undefined){
+  // Everything the text runs is read where git runs it (its git, the guards' cwd below).
+  process.chdir(aliasShellDir(resolved.config));
   const shape=shellShape(shell,0,resolved.config);
   if(shape)return refuse(shape);
  }

@@ -359,6 +359,35 @@ test('a push whose destination is not in its words goes where git sends it: from
  assert(s.log().filter(e=>e.action==='refused').every(e=>e.row==='default'||e.row==='force'));
 });
 
+test('a ! alias is judged where git runs its shell: the top of the work tree, not the subdirectory of the call',t=>{
+ const s=setup(t);
+ const git=(cwd,...a)=>spawnSync(REAL_GIT,a,{cwd,env:BASE_ENV,encoding:'utf8'});
+ // This project's layout: the main checkout on main, a worktree inside it (.worktrees/wt) on a work branch.
+ git(s.repo,'remote','add','origin','/nonexistent/r.git');
+ git(s.repo,'checkout','-q','-b','main');
+ const wt=path.join(s.repo,'.worktrees','wt');
+ assert.equal(git(s.repo,'worktree','add','-q','-b','feat',wt).status,0);
+ fs.mkdirSync(path.join(wt,'src'));
+ // The alias is in the repository's configuration (a -c value with push in it would make every call of the fake a push).
+ const through=(cwd,text)=>{
+  git(s.repo,'config','alias.x',`!${text}`);s.clear();
+  const r=s.sh(`cd ${q(cwd)} && git x`);
+  // What ran: the alias reached the fake (its inner git is the real one, as git runs it; the remote does not exist).
+  const ran=s.called().split('\n').includes('git x');
+  assert(ran||/ASC/.test(r.stderr),r.stderr);
+  return ran;
+ };
+ // From <wt>/src, git runs the text in <wt>: -C .. is .worktrees, inside the main checkout on main.
+ for(const text of ['git -C .. push origin HEAD','git -C .. push',`git --git-dir=${path.join('..','..','.git')} push origin HEAD`])
+  assert.equal(through(path.join(wt,'src'),text),false,`from a subdirectory: ${text}`);
+ // The same text read at the top it runs in: -C src is the worktree on feat.
+ assert.equal(through(path.join(wt,'src'),'git -C src push origin HEAD'),true,'-C src from the top is the work branch');
+ assert.equal(through(path.join(wt,'src'),'git status --short'),true,'a reading alias from a subdirectory');
+ // Outside a work tree (the .git directory) git does not move: the text is read in the current directory.
+ assert.equal(through(path.join(s.repo,'.git'),'git -C .. push origin HEAD'),false,'from .git: -C .. is the main checkout');
+ assert.equal(through(path.join(s.repo,'.git'),'git -C ../.worktrees/wt push origin HEAD'),true,'from .git: the worktree on feat');
+});
+
 test('a failed judgement (crash, timeout, no node) refuses rows 1–5 and lets the rest run with a log line',t=>{
  const crash=path.join(tempDir('asc-exec-shim-judge-'),'crash.mjs');t.after(()=>fs.rmSync(path.dirname(crash),{recursive:true,force:true}));
  fs.writeFileSync(crash,'throw new Error("boom")\n');
