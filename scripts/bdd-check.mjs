@@ -8,7 +8,8 @@
 //   both as node:test and as a feature (a moved file is deleted in the same change);
 // - a node:test file listed in no group is a warning counted in the later group while test/bdd-migration/later.json says
 //   "unlistedNodeTest": "later" (so a PR that adds one does not break the PRs queued beside it), and a problem when it says
-//   "fail" (the final migration PR flips it) or when the field or later.json is missing.
+//   "fail" (the final migration PR flips it) or when the field or later.json is missing; "later" with every list empty is a
+//   problem, so the migration cannot end without the flip.
 //   node scripts/bdd-check.mjs   → prints problems and warnings, exit 1 when any problem
 import fs from 'node:fs';
 import path from 'node:path';
@@ -96,6 +97,8 @@ export function staticReport(root=ROOT){
  }
  const actual=new Set(ls(path.join(root,'test')).filter(f=>f.isFile()&&/^test_.*\.mjs$/.test(f.name)&&!RUNNER_ITSELF.has(f.name)).map(f=>`test/${f.name}`));
  const unlisted=[...actual].filter(f=>!listed.has(f)).sort();
+ // The later mode ends with the migration: once every list is empty, it must have been flipped to 'fail'.
+ if(unlistedMode==='later'&&!listed.size)problems.push('test/bdd-migration/later.json: every list in test/bdd-migration is empty, so the migration is over: set unlistedNodeTest to "fail"');
  if(unlistedMode==='fail')for(const f of unlisted)problems.push(`${f}: a node:test file not listed in test/bdd-migration/*.json; write new tests as scenarios (the declared runner is cucumber-js)`);
  else if(unlisted.length)warnings.push(`node:test files not listed in test/bdd-migration/*.json, counted in the later group: ${unlisted.join(', ')}; write new behaviour as scenarios (docs/bdd-migration.md)`);
  for(const f of listed)if(!actual.has(f))problems.push(`test/bdd-migration/*.json lists ${f}, which no longer exists: remove it from the list`);

@@ -69,9 +69,12 @@ Feature: bdd_foundation
   Scenario: SCN-UNIT-BDD-FOUNDATION-010 During the migration an unlisted node:test file is a warning counted in the later group, not a failure
     Given a project whose unit feature uses "SCN-UNIT-X-001" twice and "SCN-INT-X-002" once
     And a node:test file "test/test_new.mjs" that is not listed for migration
+    And a node:test file "test/test_old.mjs" that is not listed for migration
+    And the group "G1.json" lists "test/test_old.mjs"
     And the later group says unlisted node:test files are "later"
     When the static check runs
     Then no problem mentions "test/test_new.mjs"
+    And no problem mentions "every list in test/bdd-migration is empty"
     And it warns that "test/test_new.mjs" is counted in the later group
     And it reports "SCN-UNIT-X-001 is also used at"
 
@@ -97,7 +100,9 @@ Feature: bdd_foundation
     When the static check runs
     Then it reports "unlistedNodeTest is \"warn\", expected one of later, fail"
     And it reports "test/test_new.mjs: a node:test file not listed"
-    Given the later group says unlisted node:test files are "later"
+    Given a node:test file "test/test_old.mjs" that is not listed for migration
+    And the group "G1.json" lists "test/test_old.mjs"
+    And the later group says unlisted node:test files are "later"
     And the group "G1.json" also sets unlistedNodeTest to "later"
     When the static check runs
     Then it reports "G1.json: unlistedNodeTest belongs only in later.json"
@@ -111,3 +116,12 @@ Feature: bdd_foundation
     Given a node:test file "test/test_sample.mjs" whose condition is inside the test body
     When the codemod plans its move to "test/steps/unit"
     Then the plan has no warning
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-014 The later mode cannot outlive the migration: with every list empty it fails until the switch is "fail"
+    Given a project whose unit feature uses "SCN-UNIT-A-001" twice and "SCN-UNIT-A-002" once
+    And the later group says unlisted node:test files are "later"
+    When the static check runs
+    Then it reports "every list in test/bdd-migration is empty, so the migration is over: set unlistedNodeTest to \"fail\""
+    Given the later group says unlisted node:test files are "fail"
+    When the static check runs
+    Then no problem mentions "every list in test/bdd-migration is empty"
