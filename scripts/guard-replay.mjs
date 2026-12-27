@@ -7,7 +7,8 @@
  * Deterministic: the guard reads the file system (cd targets, script files, .git), so during the replay node:fs is
  * stubbed (unless --real-fs): every path is an existing, empty directory (a cd succeeds; a script file holds nothing to
  * read), except .git, which exists only as <cwd>/.git of each row (the hook runs in a repository; no .git elsewhere). The
- * environment is fixed ({HOME: /home/user}). The same corpus and roots give the same report on any machine.
+ * environment ({HOME: /home/user}) and the platform (linux) are fixed. The same corpus and roots give the same report on any
+ * machine.
  *
  * The corpus stays outside the repository (it holds real commands): a JSON Lines file of {command, cwd?, count?} or a
  * JSON array of {command, cwd?, tool?}; --synthetic replays the matrix of scripts/guard-matrix.mjs instead. The report
@@ -27,9 +28,12 @@ import {pathToFileURL} from 'node:url';
 import {syncBuiltinESMExports} from 'node:module';
 import {parse} from '@babel/parser';
 import {rows as matrixRows} from './guard-matrix.mjs';
-import {redact} from './guard-redact.mjs';
+import {redact,redactTrace} from './guard-redact.mjs';
+import {scanScript} from '../src/design-warnings.mjs';
 
 export const ENV=Object.freeze({HOME:'/home/user'});
+// #2640 (CodeRabbit): the platform is fixed too (on win32 NUL is the null device), so a report does not depend on the host
+export const PLATFORM='linux';
 const DECISIONS=['pass','ask','deny','error'];
 
 /** The rows of a corpus file, merged by command and cwd (counts added). A row that is not an object is refused; a row
@@ -89,7 +93,10 @@ export function stubFs(cwd){
 // system). A function that a module copies out when it is loaded, in whatever form (import, require, createRequire,
 // process.getBuiltinModule, module.require, const {statSync}=fs, a computed name), is then a forwarder.
 let active=null,installed=false;
-const notStubbed=k=>{throw Object.assign(new Error(`the replay stub has no fs ${k} (the replay covers the synchronous reads only; use --real-fs)`),{code:'ESTUB'});};
+// #2640 (L2): each throw is counted, so a row whose guard caught it (try{fs.opendirSync(p)}catch{}: read as no file) is
+// still reported as an error by decide
+let misses=0;
+const notStubbed=k=>{misses++;throw Object.assign(new Error(`the replay stub has no fs ${k} (the replay covers the synchronous reads only; use --real-fs)`),{code:'ESTUB'});};
 const isClass=(k,f)=>/^[A-Z]/.test(k)||/^class\b/.test(Function.prototype.toString.call(f));
 const FORWARDED=new WeakMap();
 function forwarder(real,pick,k){
@@ -168,7 +175,11 @@ export function localImports(file){
   const f=todo.pop();
   if(seen.has(f))continue;
   seen.add(f);
-  for(const m of fs.readFileSync(f,'utf8').matchAll(/(?:\bfrom[ \t]*|\bimport[ \t]*\([ \t]*|^[ \t]*import[ \t]*)['"](\.{1,2}\/[^'"]+)['"]/gm))todo.push(path.resolve(path.dirname(f),m[1]));
+  // the import specifiers from the syntax tree (src/design-warnings.mjs; #2640: no pattern scan of the text); a source
+  // that is not read whole is refused (its imports would be missed, and the stub check with them)
+  const scan=scanScript(fs.readFileSync(f,'utf8'),f);
+  if(!scan.importsComplete)throw new Error(`${path.basename(f)}: the imports cannot be read`);
+  for(const m of scan.imports)todo.push(path.resolve(path.dirname(f),m.spec));
  }
  return [...seen].sort();
 }
@@ -189,11 +200,12 @@ export async function loadGuard(root,{realFs=false}={}){
  * null and error is the class name of the exception (its message is dropped). */
 export function decide(mod,row,{realFs=false}={}){
  const input={tool_name:row.tool??'Bash',tool_input:{command:row.command},cwd:row.cwd??undefined};
- const run=()=>{
+ const before=misses,run=()=>{
   try{
-   const d=mod.externalChangeDecision(input,{env:{...ENV}});
+   const d=mod.externalChangeDecision(input,{env:{...ENV},platform:PLATFORM});
    // a head may say why a row passes (which write reaches which slot, or why none does)
-   const trace=typeof mod.replayTrace==='function'?mod.replayTrace(input,{env:{...ENV}}):null;
+   const trace=typeof mod.replayTrace==='function'?mod.replayTrace(input,{env:{...ENV},platform:PLATFORM}):null;
+   if(misses!==before)return {decision:'error',reason:null,error:'ESTUB',trace:null};
    return {decision:d?.decision??'pass',reason:d?.reason??null,trace};
   // the message of an exception may hold a path of the command: only its class is kept
   }catch(e){const n=e?.constructor?.name;return {decision:'error',reason:null,error:typeof n==='string'&&/^[A-Za-z_$][\w$]{0,40}$/.test(n)?n:'Error',trace:null};}
@@ -250,8 +262,9 @@ export function compare(base,head,rows,opts={}){
   for(const [side,k,x] of [['base',ka,a],['head',kb,b]])if(x.decision!=='pass'){const m=stops[side],kk=`${x.decision} ${k}`;m.set(kk,(m.get(kk)??0)+1);}
   if(ka!==kb){const k=JSON.stringify([ka,kb]);reasons.set(k,(reasons.get(k)??0)+1);}
   const row={command:redact(r.command),cwd:r.cwd?redact(r.cwd):null,count:r.count,base:a.decision,baseReason:ka,head:b.decision,headReason:kb,
-   // a trace may hold the command's words: through the same allowlist as the command
-   writer:b.trace?.writer==null?null:redact(b.trace.writer),consumer:b.trace?.consumer==null?null:redact(b.trace.consumer),why:b.trace?.why==null?null:redact(b.trace.why)};
+   // a trace may hold the command's words: the consumer through the same allowlist as the command, the writer and why
+   // through the words of a trace (TRACE)
+   writer:b.trace?.writer==null?null:redactTrace(b.trace.writer),consumer:b.trace?.consumer==null?null:Array.isArray(b.trace.consumer)?b.trace.consumer.map(x=>redact(x)).join(' '):redact(b.trace.consumer),why:b.trace?.why==null?null:redactTrace(b.trace.why)};
   if(a.decision!=='pass'&&b.decision==='pass')newlyPassing.push(row);
   // the hook asks when the guard throws (FAILED_CHECK in src/edit-context.mjs): an error stops as an ask does
   if(a.decision==='pass'&&b.decision!=='pass'||a.decision!=='deny'&&b.decision==='deny')regressions.push(row);
@@ -327,7 +340,7 @@ async function main(argv){
   [base,head]=await Promise.all([loadGuard(o.base,{realFs:o.realFs}),loadGuard(o.head,{realFs:o.realFs})]);
  }catch(e){process.stderr.write(`guard-replay: ${e.message}\n`);return 2;}
  const r=compare(base,head,rows,{realFs:o.realFs});
- const report={schema:'asc-guard-replay/v1',fs:o.realFs?'real':'stub',env:ENV,skipped,corpus:o.corpus.map(f=>path.basename(f)).concat(o.synthetic?['synthetic']:[]),...r,
+ const report={schema:'asc-guard-replay/v1',fs:o.realFs?'real':'stub',env:ENV,platform:PLATFORM,skipped,corpus:o.corpus.map(f=>path.basename(f)).concat(o.synthetic?['synthetic']:[]),...r,
   newlyPassing:r.newlyPassing.slice(0,o.list),newlyPassingListed:Math.min(o.list,r.newlyPassing.length),newlyPassingCount:r.newlyPassing.length,regressionCount:r.regressions.length};
  const text=JSON.stringify(report,null,1)+'\n';
  if(o.out)fs.writeFileSync(o.out,text);

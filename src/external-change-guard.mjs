@@ -1423,9 +1423,10 @@ function scriptCommands(n,x){
 }
 // The files that a sed or awk script writes (sed w and W and the w flag of s; '*' for awk with print or printf before a
 // >, whose names are not read). The standard streams are not files.
+const streamDevice=x=>/^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(x);
 function scriptWrites(n,t){
  const out=/^g?sed$/.test(n)?sedScan(t).writes:awkPrints(t)?['*']:[];
- return out.filter(x=>!/^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(x));
+ return out.filter(x=>!streamDevice(x));
 }
 // The options of sed and awk (GNU, BSD, gawk, mawk) by their kinds: code, the value is the program; file, a script file;
 // value, a value that is not code; suffix, the suffix of sed -i (BSD sed takes it from the next word when not glued). A
@@ -2681,7 +2682,7 @@ function wrote(bound,key,texts,raw){
   w.unknown=true;bound.writtenUnknown=true;bound.known?.delete(key);
   // after a fetch from another host, what is written may come from it (writtenUse); git reads what is written there unless
   // only a clone wrote it
-  if(bound.fetched){bound.outside=true;if(!bound.cloning)bound.gitRead=true;}
+  if(bound.fetched){bound.outside=true;if(tracing)traceWrote=true;if(!bound.cloning)bound.gitRead=true;}
   // else its name is matched by the later words, and its name without the extension by a module name (python3 -m t loads
   // t.py)
   else if(key!=='*'){(bound.unknownNames??=new Set()).add(key);const d=key.lastIndexOf('.');if(d>0&&MODULE_EXT.test(key.slice(d)))(bound.unknownModules??=new Set()).add(key.slice(0,d));}
@@ -2690,7 +2691,22 @@ function wrote(bound,key,texts,raw){
  }
 }
 const GIT_PATH=/(?:^|\/)\.git(?:\/|$)|gitconfig/;
-const wroteAt=(bound,raw,texts)=>wrote(bound,pathKey(raw),texts,raw);
+// #2640: a write through a device (the null device, /dev/stdout, /dev/stderr, once normalized and not ending in a /:
+// /dev/../tmp/x is /tmp/x, the null device with a / after it is no device; NUL only on Windows, a file elsewhere) is not written content: no
+// later command reads or runs it as a file, as a redirection to it. Each target alone (curl -o to it with -O u/x still writes x).
+// Only the programs that open the path and write through it (curl, wget, tee, dd, a redirection): the copiers (cp, mv,
+// ln, install, rsync, ditto, scp) may replace the path itself (with root; cp by many options), so their target counts
+// as before.
+// #2640 (review 011 H1): only the null device and the standard streams hold no file; any other path under /dev may be one
+// (/dev/shm is a tmpfs). A stream is a file when an exec may have moved it (checkExternal), fail-closed.
+// CodeRabbit: only a target written as it is, with no expansion or glob ("/tmp/$D/../.." before the device's name may be a
+// file) and no .. (it follows a symbolic link before it: /tmp/l/.. before the device's name), is read as a device.
+const nullSink=(bound,raw)=>{
+ if(/[$`*?[\]{}]/.test(raw)||/(?:^|\/)\.\.(?:\/|$)/.test(raw))return false;
+ const p=P.normalize(raw);
+ return /^\/dev\/null$/.test(p)||streamDevice(p)&&bound.streamsMoved!==true||bound.nulDevice===true&&/^nul$/i.test(raw);
+};
+const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(raw),texts,raw);};
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
 // unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
 // does not run what it reads: a program may load a written file by an option (awk -f, node -r, make -f) or by a default
@@ -2711,7 +2727,9 @@ const wroteAt=(bound,raw,texts)=>wrote(bound,pathKey(raw),texts,raw);
 // file that the command itself writes again is not loaded by it.
 const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で外から来る内容を書いた後に、dataとして読むだけと分からないcommandを実行する');
 const WRITTEN_NAME=UNKNOWN_CODE('同じBash commandの中で、変数・出力等で決まる内容を書いたfileを、後のcommandが語・optionの値で読み込み得る');
-const AFTER_WRITE_SAFE=new Set(('kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
+// #2640: git (its own rule in writtenUse) and the reserved words of the shell that are read as a command (for x in …,
+// select, case x in, done, fi, esac: they read no file; the command after if, while, until or { is read as itself)
+const AFTER_WRITE_SAFE=new Set(('git kill pkill killall file wget curl tee cp mv install ln dd ditto unzip zip 7z unrar id whoami uname ping dig nslookup '+
  'host say printenv getconf defaults plutil tree bat stat hostname sw_vers pgrep tput clear lsblk du df ps lsof '+
  'shellcheck shfmt gofmt clang-format hadolint yamllint').split(' '));
 const LOADS=new Map([['curl',/^(?:--engine|--config|-[^-]*K)/],['wget',/^(?:--use-askpass|--config|--execute|-[^-]*e)/],['zip',/^(?:-TT|--unzip-command)/],
@@ -2720,7 +2738,6 @@ function afterWriteData(cw,bound){
  const n=base(cw[0]);
  if(bound.fns?.has(cw[0])||cw[0].includes('/'))return false;
  if(/^(?:g?sed|[gmn]?awk)$/.test(n))return !scriptWords(n,cw).some(x=>x.file);
- if(n==='git')return !bound.gitRead;
  if(LOADS.get(n)&&cw.some(x=>LOADS.get(n).test(x)))return false;
  if(DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||AFTER_WRITE_SAFE.has(n))return true;
  if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw);
@@ -2753,8 +2770,20 @@ function writtenUse(cmd,v,bound,text){
  const {cw}=v;
  if(!cw.length)return null;
  const n=base(cw[0]),fn=bound.fns?.has(cw[0]);
- if(n==='git'&&!fn&&bound.gitRead)return WRITTEN_USE;
- if(bound.outside&&!afterWriteData(cw,bound))return WRITTEN_USE;
+ // #2640 (the decision on alternative 2, PR #2641 comment 8127860151): git asks after any content from outside, a clone
+ // too (main passed git after a clone: a cloned file may be read as git's config by an assignment, -c, -C or a cd)
+ if(n==='git'&&!fn&&(bound.gitRead||bound.outside))return WRITTEN_USE;
+ // #2640: a reserved word of the shell that is read as a command (for, select, case, done, fi, esac) reads no file. Only
+ // as written, unquoted, where a command starts: first, or after reserved words only (do for, then case, { for; review
+ // 017 M1), with no redirection before it. CodeRabbit: "for", \for, command for, A=1 for or do env done run a program named for or done, judged as one.
+ const lit=t=>t!==undefined&&t.adjacent-t.start===word(t).length,at=cmd.words.length-cw.length,w0=cmd.words[at];
+ const reserved=/^(?:for|select|case|done|fi|esac)$/.test(cw[0])&&at>=0&&lit(w0)&&word(w0)===cw[0]&&
+  cmd.words.slice(0,at).every(t=>lit(t)&&/^(?:do|then|else|elif|\{|!|if|while|until|time)$/.test(word(t)))&&
+  // review 018 N1: after a redirection (>out for, do 2>&1 for) it is a command name; a redirection whose place is
+  // not known keeps it one (fail-closed)
+  cmd.redirs.every(r=>Number.isInteger(r.target?.start)&&r.target.start>w0.start);
+ if(bound.outside&&!reserved&&!afterWriteData(cw,bound))return WRITTEN_USE;
+ if(bound.outside)tracing?.push({consumer:n,why:reserved?'shell-word':'data-program'});
  const names=bound.unknownNames??new Set();
  // #2538: the files written with a known text (a here-document, a literal echo or printf) that a later word or option
  // value names as above (awk -f p.awk, node -r ./w.js, python3 -m t, make -f x.mk) are read as the code the command may
@@ -2869,12 +2898,16 @@ function recordTouches(vs,bound){
 }
 function recordWrites(cmd,vs,bound,text,piped){
  for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
+ // #2640 (reviews 012 L1, 013 M1, 020 M1): when an exec without a command has any redirection that is not a pure input
+ // (checkExternal sets outMoved for every descriptor, since a later >&2 copies stdout into a moved stderr), a fetch may
+ // write to a file without -o. A frame redirection does not set it (the same as main)
+ if(bound.outMoved&&bound.fetched)wrote(bound,'*');
  recordTouches(vs,bound);
  // what a clone writes (also its output) is not read by git as its settings
  bound.cloning=vs.some(v=>v.cw.length)&&vs.every(v=>!v.cw.length||clones(base(v.cw[0]),v.cw));
  const own=cmd.words.length?pipeText(cmd,text).texts:undefined;
  for(const r of cmd.redirs){
-  if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||/^\/dev\//.test(r.target.v))continue;
+  if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||nullSink(bound,r.target.v))continue;
   const fresh=(r.op==='>'||r.op==='>|'||r.op==='&>')&&(r.fd==null||r.fd===1);
   wroteAt(bound,r.target.v,fresh?own:undefined);
  }
@@ -2934,7 +2967,7 @@ function recordWrites(cmd,vs,bound,text,piped){
    continue;
   }
   // gh, aws, gcloud and the like may write what they get from their service under a name not known (aws s3 cp, gh pr checkout)
-  if(OUTBOUND.test(n)&&!cw[0].includes('/')&&positionals(cw.slice(1)).some(x=>REMOTE.test(x)||OUTBOUND_WRITES.test(x))){wrote(bound,'*');continue;}
+  if(OUTBOUND.test(n)&&!cw[0].includes('/')&&operands(n,cw).some(x=>REMOTE.test(x)||OUTBOUND_WRITES.test(x))){wrote(bound,'*');continue;}
   // an archive or a patch after a fetch may unpack it from its standard input (curl … | tar xz)
   if(bound.fetched&&UNPACKER.test(n)){wrote(bound,'*');continue;}
   if(!bound.writtenUnknown||WRITERS.test(n)||DATA_CONSUMERS.has(n)||SHELL.test(n)||OTHER_SHELL.test(n)||INTERP.test(n)||cw[0].includes('/'))continue;
@@ -2950,8 +2983,11 @@ function recordWrites(cmd,vs,bound,text,piped){
 // rake db:migrate).
 const URL_ARG=/^[a-z][\w+.-]*:\/\//i,USER_HOST_PATH=/^[\w.-]+@[\w.-]+:(?![\\/])\S/;
 const REMOTE_PATH_FETCHERS=/^(?:scp|rsync|sftp|rcp|pscp|psftp|rclone|lftp|unison|rdiff-backup|borg|restic|sshfs)$/;
+// #2640: the value of gh --url names an Issue, a PR or a project item (gh project item-add --url URL): it is not an
+// operand that gh clones or downloads
+const operands=(n,cw)=>positionals(cw.slice(1),cw[0]==='gh'?/^--url$/:undefined);
 function clones(n,cw){
- const ps=positionals(cw.slice(1));
+ const ps=operands(n,cw);
  const copier=REMOTE_PATH_FETCHERS.test(n)||cw.slice(1).some(w=>REMOTE_PATH_FETCHERS.test(base(w)));
  return /^(?:aria2c|axel)$/.test(n)||(n==='git'||!DATA_CONSUMERS.has(n)&&!NAMES_ONLY.has(n))&&ps.slice(0,2).some(x=>/^(?:clone|download)$/.test(x))||
   !operandsData(n,cw)&&ps.some(x=>URL_ARG.test(x)||USER_HOST_PATH.test(x)||copier&&REMOTE.test(x));
@@ -3884,6 +3920,13 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // frame (closing), an exec without a command (shellIn; execFds: one of another descriptor), and that of the command
  // whose code this is (ctx.stdin)
  const closing=closingRedirs(list);let shellIn=null,execFds=false;
+ // #2640 (CodeRabbit): a group, subshell, loop or if whose output goes to a file ({ …; } > M) moves the streams of the
+ // commands in it, which may read that file before the frame closes: a stream device is a file there (decided again from
+ // the start: externalChangeDecision). A copy to a descriptor (2>&1, >&-) or a device (nullSink) moves none into a file.
+ // A fetch without -o in such a frame is not counted as a write, as on main (a gap reported apart: counting it would ask
+ // 9 rows of the commands replayed).
+ const moves=r=>!/^<(?:<-?|<<)?$/.test(r.op)&&!(/^[<>]&$/.test(r.op)&&/^(?:\d+|-)$/.test(r.target?.v??''))&&!(typeof r.target?.v==='string'&&nullSink(bound,r.target.v));
+ for(const rs of closing.values())if(rs.some(moves))bound.streamsMoved=true;
  // a coprocess (coproc [NAME] command): its standard input is a pipe that any later command may write to, so the command,
  // group, subshell or loop after coproc gets an input not known (coIn: for its subshell after it)
  const COPROC_IN={unknown:'coprocの標準入力は外から書き込める'};let coIn=null;
@@ -4095,6 +4138,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(!u)continue;
    if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});else unsure(bound,u);
   }
+  // #2640 (reviews 012 L1, 013 M1): an exec without a command and with a redirection that is not a pure input (>, <>, >&,
+  // <&, …) may move the streams of the commands after it to a file (exec 1>M; read from the words: ex\ec, $'exec' too).
+  // Then a stream device is a file (nullSink), and a fetch may write there without -o (recordWrites); which descriptor
+  // moved is not read (fail-closed). Review 020 M1: exec 2>FILE counts as moving stdout too, because a later command can
+  // copy stdout into it (curl -s U >&2, 1>&2, | cat >&2)
+  if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>!/^<(?:<-?|<<)?$/.test(x.op))){bound.streamsMoved=true;bound.outMoved=true;}
   // an exec without a command gives its input redirections to the commands after it
   if(rds.every(rd=>!rd.cw.length)&&words.includes('exec')&&cmd.redirs.some(x=>x.op.startsWith('<'))){
    const s=stdinCode({redirs:cmd.redirs},null);
@@ -4282,16 +4331,22 @@ export const switchedOff=value=>/^(?:0|off|false|no)$/i.test(value??'');
 export const switchedOn=value=>/^(?:1|on|true|yes)$/i.test(value??'');
 
 /** The hook decision on a tool call: an ask for a listed operation in a Bash command, else null. options.env: the
- * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false, no) turns the list off. */
+ * environment (default process.env); ASC_EXTERNAL_CHANGE_ASK=0 (or off, false, no) turns the list off. options.platform:
+ * the platform (default process.platform); on win32 NUL is the null device. */
 export function externalChangeDecision(input,options={}){
  // #2560: Claude Code gives the command of the Monitor tool to the hooks of Bash as a Bash call; a Monitor call given
  // under its own name is read the same way
  if(input?.tool_name!=='Bash'&&input?.tool_name!=='Monitor')return null;
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!hinted(command)&&!RUNS_CODE.test(command))return null;
- if(switchedOff((options.env??process.env).ASC_EXTERNAL_CHANGE_ASK))return null;
+ const env=options.env??process.env;
+ if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const env=options.env??process.env,bound={left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
+ const fresh=(moved,out)=>({left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional)});
+ let bound=fresh(false,false),op=checkExternal(command,{cwd},0,bound);
+ // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
+ // loop or a function): the Bash command is decided again with the streams moved from the start
+ if(bound.streamsMoved){if(tracing){tracing.length=0;traceWrote=false;}bound=fresh(true,bound.outMoved===true);op=checkExternal(command,{cwd},0,bound);}
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
@@ -4301,6 +4356,22 @@ export function externalChangeDecision(input,options={}){
  if(to==='allow')return null;
  if(to==='deny')return externalDeny(op,cls,command,bound);
  return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。`);
+}
+
+// #2640: the replay (scripts/guard-replay.mjs) asks why a command passes: for each command after content from outside was
+// written, the program and why it does not ask (a data program, or a reserved word of the shell); with no such command,
+// no content from outside was written.
+let tracing=null,traceWrote=false;
+export function replayTrace(input,options={}){
+ tracing=[];traceWrote=false;
+ try{
+  externalChangeDecision(input,options);
+  // CodeRabbit: whether content from outside was written is kept apart from the commands after it (a write with no
+  // command after it, or one that asks before it is traced, is still a write). Each command after the write with its
+  // reason, in order: consumer is a list of program names (each redacted alone), why has as many words
+  if(!traceWrote&&!tracing.length)return {writer:null,consumer:null,why:'no-outside-write'};
+  return {writer:'outside-write',consumer:tracing.map(x=>x.consumer),why:tracing.length?tracing.map(x=>x.why).join(' '):null};
+ }finally{tracing=null;traceWrote=false;}
 }
 
 // #2560: the reasons that a reading gives for code that is all the text of files given to it (recordRuns: fed): its

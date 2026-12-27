@@ -72,6 +72,10 @@ test('#2348: established source grammar decodes string escapes and flags, includ
   [1,3,'\\s+','gy'],[4,4,'x+','u'],[8,8,'b+',''],
  ]);
  assert.equal(scanScript('const a = RegExp("x", flags);','example.js').complete,false);
+ // #2640 (CodeRabbit): the imports are read apart from the regular expressions; an import of a name that is not a literal is not
+ assert.equal(scanScript('const a = RegExp("x", flags);','example.js').importsComplete,true);
+ assert.equal(scanScript('const m = "./a.js"; import(m);','example.mjs').importsComplete,false);
+ assert.equal(scanScript('const a = /[;','example.js').importsComplete,false);
  assert.equal(scanScript('const a = /[;','example.js').complete,false);
  const ts=scanScript('import type {A} from "./a.js"; const value: A = {} as A;','example.ts');
  assert.equal(ts.complete,true);assert.deepEqual(ts.imports,[{spec:'./a.js',line:1}]);
@@ -128,7 +132,7 @@ test('direct parser preserves warning observations, comment masks and UTF-16/Git
  ];
  for(const [file,source,comments,regexes,imports] of examples){
   const code=comments.reduce((masked,comment)=>masked.replace(comment,comment.replace(/[^\n\r]/g,' ')),source);
-  assert.deepEqual(scanScript(source,file),{code,regexes,imports,complete:true});
+  assert.deepEqual(scanScript(source,file),{code,regexes,imports,complete:true,importsComplete:true});
   assert.equal(code.length,source.length,'UTF-16 offsets are preserved');
  }
 });
@@ -156,7 +160,7 @@ test('explicit CommonJS and TypeScript module syntax retain the warning scanner 
  assert.equal(cjs.complete,true);assert.deepEqual(cjs.regexes,[{line:2,endLine:2,pattern:'a+b',flags:''}]);assert.deepEqual(cjs.imports,[{spec:'./dynamic.js',line:2}]);
  assert.equal(scanScript(common,'sample.mjs').complete,false,'do not loosen module syntax');
  const cts='import {Value} from "./module.js";\ntype T=import("./type.js").T;\nconst p:RegExp=/a+b/; export {p};';
- assert.deepEqual(scanScript(cts,'sample.cts'),{code:cts,regexes:[{line:3,endLine:3,pattern:'a+b',flags:''}],imports:[{spec:'./module.js',line:1},{spec:'./type.js',line:2}],complete:true});
+ assert.deepEqual(scanScript(cts,'sample.cts'),{code:cts,regexes:[{line:3,endLine:3,pattern:'a+b',flags:''}],imports:[{spec:'./module.js',line:1},{spec:'./type.js',line:2}],complete:true,importsComplete:true});
 });
 
 test('proposal syntax and recovered or rejected errors retain the warning scanner observations',()=>{
