@@ -33,6 +33,8 @@ const {TEST_SIDE}=roleSets();
 const fail=message=>{throw new BuildError(`fn-test-graph: ${message}`);};
 const compare=(a,b)=>a<b?-1:a>b?1:0;
 export const DEFAULT_TIMEOUT_SECONDS=900;
+/** The shape of a run's block file: {schema, files: {file: [process: [function: [[start, end, count], ...]]]}}. */
+export const BLOCKS_SCHEMA='fn-test-graph-blocks/v2';
 const POSSIBLE=new Set(['calls','may_reach']),CERTAIN=new Set(['calls']);
 
 const jst=date=>new Date(date.getTime()+9*3600e3).toISOString().replace('T',' ').replace(/\.\d+Z$/,' JST');
@@ -68,11 +70,11 @@ export function readCoverage(dir,root,index,testFile){
    const file=decodeURIComponent(rel);
    const units=index.get(file);
    if(!units)continue;
-   // Every range V8 gave (the function's, and the blocks in it), counts summed over the processes: kept for the
-   // branches, which are not nodes yet.
-   if(!blocks.has(file))blocks.set(file,new Map());
-   const kept=blocks.get(file);
-   for(const fn of script.functions??[])for(const r of fn.ranges??[]){const key=`${r.startOffset}:${r.endOffset}`;kept.set(key,(kept.get(key)??0)+r.count);}
+   // Every range V8 gave, per process and per function (the function's range first, then its blocks), for the branch
+   // graph (scripts/branch-cfg.mjs). Counts are not summed across processes: V8 leaves out a block whose count is its
+   // function's, so a sum by range would lose the runs of a process that left it out.
+   if(!blocks.has(file))blocks.set(file,[]);
+   blocks.get(file).push((script.functions??[]).map(fn=>(fn.ranges??[]).map(r=>[r.startOffset,r.endOffset,r.count])));
    for(const fn of script.functions??[]){
     const range=fn.ranges?.[0];
     if(!range||range.count<=0)continue;
@@ -193,9 +195,10 @@ export async function measure(root,{files=null,jobs=2,blocksDir=null,perTest=nul
     executed:[...cov.executed].sort(([a],[b])=>compare(a,b)),childOnly:[...cov.executed.keys()].filter(id=>!cov.inMain.has(id)).sort(),entered:[...cov.entered].sort(),
     lcov:[...lcov].filter(([key])=>index.has(fileOfKey(key))).sort(([a],[b])=>compare(a,b))});
    if(blocksDir){
-    // One file per run: every V8 range of the parsed files as [start, end, count], in file order.
+    // One file per run: for each parsed file, each process that loaded it, each function V8 reported, its ranges as
+    // [start, end, count] (the function's own range first).
     const name=`${runs.length}-${job.test.replace(/[^A-Za-z0-9._-]+/g,'_').slice(0,120)}.json`;
-    const data=Object.fromEntries([...cov.blocks].sort(([a],[b])=>compare(a,b)).map(([file,m])=>[file,[...m].map(([k,c])=>[...k.split(':').map(Number),c]).sort((x,y)=>x[0]-y[0]||y[1]-x[1])]));
+    const data={schema:BLOCKS_SCHEMA,files:Object.fromEntries([...cov.blocks].sort(([a],[b])=>compare(a,b)))};
     fs.writeFileSync(path.join(blocksDir,name),JSON.stringify(data));
     runs.at(-1).blocks=path.join(blocksDir,name);
    }
