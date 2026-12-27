@@ -187,7 +187,7 @@ export function approvedRestart({cli,worktree,stateDir,history,base,stem,prompt=
  const out=path.join(stateDir,runName(history),'review');
  // host-session takes a name of at most 200 characters: a long stem is cut before the suffix (CodeRabbit on 686238ae5).
  const cut=[...stem];while(cut.length&&cut.join('').length+RESTART_SUFFIX.length>200)cut.pop();
- return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。${prompt?'依頼fileは、review-runが今の鎖の依頼から書いたもの（元要求とその後の利用者の発話。前のHEADの対象・検証は除いた）を使う':'依頼fileには元要求の原文と対象を書く'}: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${cut.join('')}${RESTART_SUFFIX}`)} --prompt-file ${shellArg(prompt??RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
+ return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。${prompt?'依頼fileは、review-runが今の鎖の依頼から書いたもの（元要求とその後の利用者の発話。前のHEADの対象・検証は除いた）を使う':'今の鎖の依頼fileが無いので、review-runは依頼fileを書けない。依頼fileには元要求の原文と対象を書く（merge-checkは、review-runの記録の無い依頼として示す）'}: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${cut.join('')}${RESTART_SUFFIX}`)} --prompt-file ${shellArg(prompt??RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
 }
 /**
  * #2442: the binding (the request and the test a chain is bound to) of the chain starting at runs[start]: {dir, runs}.
@@ -234,14 +234,19 @@ export function restartRequestText(text){
 export const RESTART_REQUEST_SCHEMA='asc-review-restart-request/v1';
 const RESTART_REQUEST=/^restart-(\d{3,})\.md$/;
 /**
- * #2611: where the request of a new first review came from, for merge-check to show: null when the review was not asked
- * with a restart request of review-run's record (restart-<NNN>.md); else {file, origin}: 'review-run' (the file is the one
- * review-run wrote, unchanged: its restart-<NNN>.json names its digest), 'changed' (review-run wrote it and it was
- * changed after), 'unknown' (no such record beside it: written by hand, or by an older review-run), 'missing' (gone).
+ * #2611: where the request of a new first review (the status.json of a first review) came from, for merge-check to show:
+ * null when it is no restart (it carried no open finding and was not asked with a restart request of the record,
+ * restart-<NNN>.md); else {file, origin}: 'review-run' (the request review-run wrote, unchanged: its restart-<NNN>.json
+ * names its digest), 'changed' (review-run wrote it and it was changed after), 'unknown' (no such record: a request
+ * written by hand, by an older review-run, or a carrying first review asked with any other file), 'missing' (gone).
  * It shows what the record says; a record written by hand to look like review-run's is not told apart.
  */
-export function restartRequestOrigin(promptFile){
- if(typeof promptFile!=='string'||!RESTART_REQUEST.test(path.basename(promptFile))||path.basename(path.dirname(promptFile))!==STATE_DIR)return null;
+export function restartRequestOrigin(status){
+ const review=status?.review,promptFile=status?.promptFile;
+ if(review?.kind!=='initial')return null;
+ const named=typeof promptFile==='string'&&RESTART_REQUEST.test(path.basename(promptFile))&&path.basename(path.dirname(promptFile))===STATE_DIR;
+ const carried=Array.isArray(review.carried?.statusSha256)&&review.carried.statusSha256.length>0;
+ if(!named)return carried?{file:typeof promptFile==='string'?promptFile:'（依頼fileの記録が無い）',origin:'unknown'}:null;
  let bytes;try{bytes=fs.readFileSync(promptFile);}catch{return {file:promptFile,origin:'missing'};}
  const record=readJson(promptFile.replace(/\.md$/,'.json'));
  if(record?.schema!==RESTART_REQUEST_SCHEMA||typeof record.requestSha256!=='string')return {file:promptFile,origin:'unknown'};

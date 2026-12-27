@@ -33,6 +33,7 @@ async function escalated(t) {
 const restartLine = stdout => stdout.split('\n').find(line => line.includes('判断者が設計の選択肢から1つを決め'));
 const word = (line, flag) => new RegExp(`${flag} '?([^' ]+)'?`).exec(line)?.[1];
 const promptOf = line => word(line, '--prompt-file');
+const first = (promptFile, carried = []) => ({promptFile, review: {kind: 'initial', ...(carried.length ? {carried: {statusSha256: carried}} : {})}});
 
 test('#2611: given a re-check that escalated to a design review, when review-run reports it, then it names the new first review command and writes its request (the original request), recorded as its own', async t => {
   const {result} = await escalated(t);
@@ -46,7 +47,7 @@ test('#2611: given a re-check that escalated to a design review, when review-run
   const record = JSON.parse(fs.readFileSync(prompt.replace(/\.md$/, '.json'), 'utf8'));
   assert.equal(record.schema, RESTART_REQUEST_SCHEMA);
   assert.equal(record.requestSha256, sha256Of(fs.readFileSync(prompt)));
-  assert.deepEqual(restartRequestOrigin(prompt), {file: prompt, origin: 'review-run'});
+  assert.deepEqual(restartRequestOrigin(first(prompt)), {file: prompt, origin: 'review-run'});
   assert.match(result.stdout.split('\n').at(-1), /未解決: M2。完了ではない。次の1つ: 設計の見直し/, 'the next step is still the report to the decision owner');
 });
 
@@ -77,16 +78,18 @@ test('#2611: given the new first review started with the command review-run name
   assert.equal(session.status, 'completed', JSON.stringify(session));
   const [entry] = loadReviewStatus([out]);
   assert.equal(entry.status.review.kind, 'initial');
-  assert.equal(restartRequestOrigin(entry.status.promptFile).origin, 'review-run');
-  assert.match(restartOriginNote(restartRequestOrigin(entry.status.promptFile)), /review-runが書いたもの（変えていない）/);
+  assert.equal(restartRequestOrigin(entry.status).origin, 'review-run');
+  assert.match(restartOriginNote(restartRequestOrigin(entry.status)), /review-runが書いたもの（変えていない）/);
   fs.appendFileSync(prompt, '\n追記\n');
-  assert.equal(restartRequestOrigin(prompt).origin, 'changed');
+  assert.equal(restartRequestOrigin(first(prompt)).origin, 'changed');
   const byHand = path.join(path.dirname(prompt), 'restart-009.md');
   fs.writeFileSync(byHand, 'a request written by hand\n');
-  assert.equal(restartRequestOrigin(byHand).origin, 'unknown');
+  assert.equal(restartRequestOrigin(first(byHand)).origin, 'unknown');
   fs.writeFileSync(byHand.replace(/\.md$/, '.json'), JSON.stringify({at: 1}) + '\n');
-  assert.equal(restartRequestOrigin(byHand).origin, 'unknown', 'the record of an older review-run names no digest');
+  assert.equal(restartRequestOrigin(first(byHand)).origin, 'unknown', 'the record of an older review-run names no digest');
   fs.rmSync(byHand);
-  assert.equal(restartRequestOrigin(byHand).origin, 'missing');
-  assert.equal(restartRequestOrigin(fixture.requestFile), null, 'a request that is not a restart request of the record');
+  assert.equal(restartRequestOrigin(first(byHand)).origin, 'missing');
+  assert.equal(restartRequestOrigin(first(fixture.requestFile)), null, 'a first review that carried nothing and was not asked with a restart request');
+  assert.deepEqual(restartRequestOrigin(first(fixture.requestFile, ['a'.repeat(64)])), {file: fixture.requestFile, origin: 'unknown'}, 'a first review that carried findings, asked with a request outside the record');
+  assert.equal(restartRequestOrigin({...first(prompt), review: {kind: 'remediation'}}), null, 'only a first review');
 });
