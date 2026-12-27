@@ -37,3 +37,6 @@ Feature: test_review_run_2661
 
   Scenario: SCN-INT-REVIEW-RUN-2661-012 #2661 (review M1): a re-check whose fix names no authorization gets no section, and its line does not say it does
     Then #2661 (review M1): a re-check whose fix names no authorization gets no section, and its line does not say it does
+
+  Scenario: SCN-INT-REVIEW-RUN-2661-013 #2661 (re-check 1 L1): rules first shown by a re-check are named as shown by an earlier call of the chain, not by its first review
+    Then #2661 (re-check 1 L1): rules first shown by a re-check are named as shown by an earlier call of the chain, not by its first review

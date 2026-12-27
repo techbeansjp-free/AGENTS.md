@@ -301,7 +301,7 @@ Then(...nodeTest('M1 (#2661): --authorization-read does nothing, and a chain the
  g.review(RESOLVED_ALL);
  const recheck=await g.run(['--authorization-read']);
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(g.launches().length,2,'the re-check is launched');
- assert.doesNotMatch(recheck.stdout,/This change touches authorization/);assert.match(recheck.stdout,/このレビューの鎖の初回にReviewerへの依頼に入れ、全文も示した/);
+ assert.doesNotMatch(recheck.stdout,/This change touches authorization/);assert.match(recheck.stdout,/このレビューの鎖の前の呼出しでReviewerへの依頼に入れ、全文も示した/);
  assert.match(g.launches()[1].input,/## ASC authorization review/,'the re-check request still carries the rules');
 },{mayskip:false}));
 

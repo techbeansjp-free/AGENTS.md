@@ -130,7 +130,7 @@ Then(...nodeTest('#2661: the re-check of an authorization fix carries the rules 
  const recheck=await f.run([]);
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);
  assert.doesNotMatch(recheck.stdout,/This change touches authorization/);
- assert.match(recheck.stdout,/^ASC review-run: 認可の規則（\["src\/access\.mjs"\]）は、このレビューの鎖の初回にReviewerへの依頼に入れ、全文も示した。再確認の依頼には、是正の差分が認可を名指すときに規則と該当した場所が入る。/m);
+ assert.match(recheck.stdout,/^ASC review-run: 認可の規則（\["src\/access\.mjs"\]）は、このレビューの鎖の前の呼出しでReviewerへの依頼に入れ、全文も示した。再確認の依頼には、是正の差分が認可を名指すときに規則と該当した場所が入る。/m);
  assert.deepEqual(locations(f.launches()[1].input),['- src/access.mjs −2 +2（語: user）'],'the block of the fix (return true → the owner check)');
 },{mayskip:false}));
 
@@ -180,4 +180,19 @@ Then(...nodeTest('#2661 (review M1): a re-check whose fix names no authorization
  assert.equal(locations(f.launches()[1].input),null,'the fix diff names nothing: no section in the re-check request');
  const line=recheck.stdout.split('\n').find(l=>l.includes('認可の規則'));
  assert(line&&!line.includes('依頼に入れる。')&&line.includes('是正の差分が認可を名指すときに'),line);
+},{mayskip:false}));
+
+Then(...nodeTest('#2661 (re-check 1 L1): rules first shown by a re-check are named as shown by an earlier call of the chain, not by its first review',undefined,async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=await f.run(['--request-file',f.requestFile]);
+ assert.equal(first.exitCode,0,first.stdout);assert.doesNotMatch(first.stdout,/認可の規則/,'the first review names no authorization');
+ f.commit('src/access.mjs',OWNER_NOW,'add an access check');
+ f.review('## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")\n- L1 naming: resolved\nASC-REVIEW high=0 medium=1 low=0\n');
+ const one=await f.run([]);
+ assert.equal(one.exitCode,0,one.stdout);assert.match(one.stdout,/This change touches authorization/,'re-check 1 shows the rules in full');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
+ const two=await f.run([]);
+ assert.equal(two.exitCode,0,two.stdout);assert.equal(f.launches().length,3);
+ const line=two.stdout.split('\n').find(l=>l.includes('認可の規則'));
+ assert(line?.includes('このレビューの鎖の前の呼出しでReviewerへの依頼に入れ')&&!line.includes('初回'),line);
 },{mayskip:false}));

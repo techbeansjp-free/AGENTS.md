@@ -521,7 +521,7 @@ test('authorization (#2661): the rules are printed and go to the Reviewer in one
  const recheck=await f.run([]);
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2);
  assert.doesNotMatch(recheck.stdout,/This change touches authorization/,'the rules in full come once in a chain');
- assert.match(recheck.stdout,/^ASC review-run: 認可の規則（\["lib\/edit\.mjs"\]）は、このレビューの鎖の初回にReviewerへの依頼に入れ、全文も示した。再確認の依頼には、是正の差分が認可を名指すときに規則と該当した場所が入る。/m);
+ assert.match(recheck.stdout,/^ASC review-run: 認可の規則（\["lib\/edit\.mjs"\]）は、このレビューの鎖の前の呼出しでReviewerへの依頼に入れ、全文も示した。再確認の依頼には、是正の差分が認可を名指すときに規則と該当した場所が入る。/m);
 });
 
 test('without the original text, with uncommitted changes, or with bad arguments nothing is launched',async t=>{
