@@ -2898,8 +2898,9 @@ function recordTouches(vs,bound){
 }
 function recordWrites(cmd,vs,bound,text,piped){
  for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
- // #2640 (reviews 012 L1, 013 M1): when an exec or a frame may move the standard output (checkExternal; not the standard
- // error alone: a fetch writes what it gets there), a fetch may write to a file without -o
+ // #2640 (reviews 012 L1, 013 M1, 020 M1): when an exec without a command has any redirection that is not a pure input
+ // (checkExternal sets outMoved for every descriptor, since a later >&2 copies stdout into a moved stderr), a fetch may
+ // write to a file without -o. A frame redirection does not set it (the same as main)
  if(bound.outMoved&&bound.fetched)wrote(bound,'*');
  recordTouches(vs,bound);
  // what a clone writes (also its output) is not read by git as its settings
