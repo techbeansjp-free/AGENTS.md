@@ -90,40 +90,54 @@ export const gitPath=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?g
 export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre-commit/v1';
 const OBJECT=/^[0-9a-f]{40,64}$/;
 /**
- * The tree `git add -A` would commit from `worktree` now, written through a copy of its index `index` (the real index
- * is not touched), or null.
+ * The tree a commit from `worktree` would record now, written through a copy of its index `index` (the real index is
+ * not touched), or null. `stage`: the `git add` arguments run on the copy first (['-A'] for the tree of `git add -A`,
+ * ['-u'] for `git commit -a`, [] for the index as it is). `spawn` and `deadline` (a time of `clock`) for the hook.
  */
-export function addAllTree(worktree,index,{timeout=120000}={}){
+export function stagedTree(worktree,index,{stage=['-A'],timeout=120000,deadline=Infinity,clock=Date.now,spawn=spawnSync}={}){
  if(!index)return null;
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-index-')),copy=path.join(dir,'index');
+ let dir=null;
  try{
+  dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-index-'));const copy=path.join(dir,'index');
   if(fs.existsSync(index))fs.copyFileSync(index,copy);
-  const env={...gitEnv(),GIT_INDEX_FILE:copy},run=args=>spawnSync('git',['-C',worktree,...args],{encoding:'utf8',timeout,env,maxBuffer:16*1024*1024});
-  if(run(['add','-A']).status!==0)return null;
+  const env={...gitEnv(),GIT_INDEX_FILE:copy};
+  const run=args=>{const left=Math.min(timeout,deadline-clock());if(!(left>0))return null;return spawn('git',['-C',worktree,...args],{encoding:'utf8',timeout:left,env,maxBuffer:16*1024*1024});};
+  if(stage.length){const added=run(['add',...stage]);if(added?.status!==0)return null;}
   const tree=run(['write-tree']);
-  return tree.status===0&&OBJECT.test(tree.stdout.trim())?tree.stdout.trim():null;
- }catch{return null;}finally{fs.rmSync(dir,{recursive:true,force:true});}
+  return tree?.status===0&&OBJECT.test(String(tree.stdout).trim())?String(tree.stdout).trim():null;
+ }catch{return null;}finally{if(dir)try{fs.rmSync(dir,{recursive:true,force:true});}catch{/* left in the temporary directory */}}
 }
+export const addAllTree=(worktree,index,options={})=>stagedTree(worktree,index,{...options,stage:['-A']});
+/** The trees of the commit forms (commitForm of src/edit-context.mjs): index, `-a`, `git add -A` before the commit. */
+const STAGES={index:[],tracked:['-u'],all:['-A']};
 /**
- * What the record says of the tree a commit in `worktree` would hold now (`git add -A`): 'passed' (the last check passed
- * on this tree), 'unchanged' (the tree is HEAD's: a message-only amend, or nothing to commit), or the reason it has no
- * pass: 'failed' (the last check stopped), 'changed' (it passed on another tree), 'missing' (no check recorded), or
- * 'unreadable' (the tree could not be read). `stateDir` is `<git-dir>/asc-review`, `index` the worktree's index file.
- * `timeout`: of each git call, so the hook ends inside its 10 s bound (editHookEntry of src/project-assets.mjs).
+ * What the record says of the tree a commit in `worktree` would record now (`form`: 'index' for `git commit` and
+ * `--amend`, 'tracked' for `git commit -a`, 'all' after a `git add -A` of the same worktree in the call, 'unknown'
+ * for a pathspec, -i or -o): 'passed' (the last check passed on this tree), 'unchanged' (the tree is HEAD's: a
+ * message-only amend, or nothing to commit), or the reason it has no pass: 'failed' (the last check stopped), 'changed'
+ * (it passed on another tree, or the form's tree cannot be told), 'missing' (no check recorded), or 'unreadable' (the
+ * tree could not be read in time). `stateDir` is `<git-dir>/asc-review`, `index` the worktree's index file.
+ * `budget` (ms): one deadline for every git call, so the hook ends inside its 10 s bound (editHookEntry of
+ * src/project-assets.mjs: a hook over it lets the call run).
  */
-export function preCommitState({worktree,stateDir,index,timeout=6000}){
+export function preCommitState({worktree,stateDir,index,form='index',budget=7000,clock=Date.now,spawn=spawnSync}){
+ const deadline=clock()+budget;
  let record=null;
  try{record=JSON.parse(fs.readFileSync(path.join(stateDir,PRE_COMMIT_FILE),'utf8'));}catch{/* none, or not readable: missing */}
  if(record?.schema!==PRE_COMMIT_SCHEMA)record=null;
- const tree=addAllTree(worktree,index,{timeout});
+ // A form whose tree is not computed here is compared through the whole worktree: its HEAD's tree only.
+ const tree=stagedTree(worktree,index,{stage:STAGES[form]??STAGES.all,deadline,clock,spawn});
  if(!tree)return 'unreadable';
- const head=spawnSync('git',['-C',worktree,'rev-parse','--verify','--quiet','HEAD^{tree}'],{encoding:'utf8',timeout,env:gitEnv()});
- if(head.status===0&&head.stdout.trim()===tree)return 'unchanged';
+ const left=deadline-clock();
+ const head=left>0?spawn('git',['-C',worktree,'rev-parse','--verify','--quiet','HEAD^{tree}'],{encoding:'utf8',timeout:left,env:gitEnv()}):null;
+ if(!head)return 'unreadable';
+ if(head.status===0&&String(head.stdout).trim()===tree)return 'unchanged';
+ if(!STAGES[form])return 'changed';
  if(!record)return 'missing';
  // A record without a status is the pass of an earlier version (it was written only on a pass, with its test).
  const passed=record.status==='passed'||record.status===undefined&&record.plan&&record.x;
  if(!passed)return 'failed';
- return record.tree===tree?'passed':'changed';
+ return typeof record.tree==='string'&&OBJECT.test(record.tree)&&record.tree===tree?'passed':'changed';
 }
 /** `<git-dir>/asc-review` of the worktree (outside its tracked and untracked files), or null outside Git. */
 export function reviewStateDir(worktree){

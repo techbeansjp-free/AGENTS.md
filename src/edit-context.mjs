@@ -685,7 +685,9 @@ function simpleCommandsWithOps(command){
   if(t.t==='w'){if(skip){skip=false;continue;}cur.push(t);continue;}
   if(t.t==='redir'){skip=!HEREDOC.has(t.v);continue;}
   if(cur.length)out.push({words:cur,op:t.v});
-  else if(out.length&&out.at(-1).op==='&&'&&t.v!=='&&')out.at(-1).op=t.v;
+  // Operators with no command between them: a newline after an operator continues it (`&&⏎git …`), and a parenthesis
+  // only groups (`&& (git …)`): the operator that joins the commands is kept.
+  else if(out.length&&t.v!=='\n'&&t.v!=='('&&(out.at(-1).op===')'||out.at(-1).op==='\n'||out.at(-1).op==='&&'&&t.v!=='&&'))out.at(-1).op=t.v;
   cur=[];skip=false;
  }
  if(cur.length)out.push({words:cur,op:null});
@@ -704,13 +706,15 @@ function pipefailOf(words,on){
 // Inside a compound command opened after the check (`&& if …; then git commit …; fi`), a `;` or newline runs only when
 // the && before the compound did: allowed there. `cmds`: the simple commands from the check to the commit.
 const OPENS=new Set(['if','while','until','for','case','{']),CLOSES=new Set(['fi','done','esac','}']);
+// A pipe matters only on the check's own pipeline (before the first &&): one after it cannot hide the check's failure.
 function chainOperatorProblem(cmds,pipefail){
- let depth=0;
+ let depth=0,joined=false;
  for(const [i,{words,op}] of cmds.entries()){
   if(i>0){const first=words[0]?.v;if(OPENS.has(first))depth++;else if(CLOSES.has(first))depth=Math.max(0,depth-1);}
-  if(op==='&&')continue;
+  if(op==='&&'){joined=true;continue;}
+  if(op==='('||op===')')continue;
   if((op===';'||op==='\n')&&depth>0)continue;
-  if((op==='|'||op==='|&')&&pipefail)continue;
+  if((op==='|'||op==='|&')&&(pipefail||joined))continue;
   return op==='|'||op==='|&'?`\`review-run --pre-commit\`の出力をpipe（\`${op}\`）で流している。pipeの終了値は最後の命令（teeなど）の値なので、確認が失敗してもcommitが進む`:`\`review-run --pre-commit\`とcommitの間が\`&&\`でなく\`${op==='\n'?'改行':op}\`でつながっている（確認が失敗してもcommitが進む）`;
  }
  return null;
@@ -792,15 +796,19 @@ export function commitChainDecision(input,options={}){
  return null;
 }
 /** #2603 (commitRecordDecision): a `git commit` in a worktree made by worktree-create (its origin record) whose tree
- * (`git add -A` now) the last `review-run --pre-commit` did not pass is refused, with the chain to run: the check failed,
- * passed on another tree, or was not run. Refused, never asked (an ask would add a prompt to every such commit).
- * - Not judged: a call that has `review-run … --pre-commit` (commitChainDecision reads that chain's operators); a Host
- *   other than Claude Code (Codex does not use the chain); a directory outside such a worktree (no origin record: the
- *   lookup reads files only, no git); a tree that is HEAD's (a message-only amend, nothing to commit).
- * - The worktree is the one a top-level `git commit` names: its -C, else the shell's directory after a literal `cd`.
- *   A commit whose place cannot be read (a variable, a wrapper, sh -c) is not judged here, as commitChainDecision's limits.
- * - A tree that cannot be read is refused too (it cannot be shown to be the tested one). */
-const RECORD_REASONS={failed:'直前のcommit前の確認（review-run --pre-commit）が失敗した（pipeで流すと、確認の失敗でもpipeの終了値は0になる）',changed:'commit前の確認（review-run --pre-commit）が合格した後に、作業treeの内容が変わった',missing:'今の作業treeに対して、commit前の確認（review-run --pre-commit）が走っていない',unreadable:'作業treeの内容を読めないので、commit前の確認（review-run --pre-commit）が合格した内容か確かめられない'};
+ * the last `review-run --pre-commit` did not pass is refused, with the chain to run: the check failed, passed on another
+ * tree, or was not run. Refused, never asked (an ask would add a prompt to every such commit).
+ * - The tree is the one the commit records (commitForm): the index for `git commit` and `--amend`, the index with the
+ *   tracked changes for `-a`, the `git add -A` tree after a `git add -A` of the same worktree in the call; a pathspec,
+ *   -i or -o passes only when nothing differs from HEAD.
+ * - Not judged: a commit after a `review-run … --pre-commit` in the same call (commitChainDecision reads that chain's
+ *   operators); a Host other than Claude Code (Codex does not use the chain); a directory outside such a worktree (no
+ *   origin record: the lookup reads files only, no git); a tree that is HEAD's (a message-only amend, nothing to commit).
+ * - The worktree is the one a top-level `git commit` names: its -C, else the shell's directory after a literal `cd`. A
+ *   commit whose place cannot be read (a variable, a wrapper, a path to git, sh -c, a `cd` to a variable) is refused when
+ *   the shell's directory is in such a worktree, and not judged elsewhere.
+ * - A tree that cannot be read in time is refused too (it cannot be shown to be the tested one). */
+const RECORD_REASONS={failed:'直前のcommit前の確認（review-run --pre-commit）が失敗した（pipeで流すと、確認の失敗でもpipeの終了値は0になる）',changed:'commit前の確認（review-run --pre-commit）が合格した内容と、このcommitが記録する内容が違う（合格の後に変えた、合格の前にstageした、またはpathを指定したcommit）',missing:'今の作業treeに対して、commit前の確認（review-run --pre-commit）が走っていない',unreadable:'作業treeの内容を時間内に読めないので、commit前の確認（review-run --pre-commit）が合格した内容か確かめられない',place:'このgit commitがどのworktreeでcommitするかを読めない（変数・wrapper・gitのpath・別のshell・変数への`cd`）'};
 // The Git directory of `dir` from the files alone (a .git directory, or a worktree's `gitdir:` file), walking up.
 function gitDirOf(dir){
  for(let d=dir;;){
@@ -811,40 +819,93 @@ function gitDirOf(dir){
   const up=path.dirname(d);if(up===d)return null;d=up;
  }
 }
-// The directories the top-level `git commit` calls of `command` name (null: one that cannot be read).
-function commitDirs(command,cwd){
- const out=[];let dir=cwd;
+// The worktree made by worktree-create that holds `dir` ({gitDir, top, origin}), or null.
+function ascWorktreeOf(dir){
+ if(typeof dir!=='string'||!path.isAbsolute(dir))return null;
+ try{const found=gitDirOf(dir);if(!found)return null;const origin=JSON.parse(fs.readFileSync(path.join(found.gitDir,STATE_DIR,ORIGIN_FILE),'utf8'));return origin?.schema===ORIGIN_SCHEMA?{...found,origin}:null;}
+ catch{return null;}
+}
+// The tree a `git commit` with these words (after the subcommand) records: 'index', 'tracked' (-a), or 'unknown'
+// (a pathspec, -i, -o, --pathspec-from-file).
+const COMMIT_VALUED_SHORT=new Set(['m','F','C','c','t']);
+const COMMIT_VALUED=new Set(['--message','--file','--reuse-message','--reedit-message','--fixup','--squash','--author','--date','--template','--cleanup','--trailer']);
+function commitForm(rest){
+ let form='index';
+ for(let i=0;i<rest.length;i++){
+  const a=rest[i].v;
+  if(a==='--')return rest.length>i+1?'unknown':form;
+  if(a==='--all'){form='tracked';continue;}
+  if(a==='--include'||a==='--only'||a.startsWith('--pathspec-from-file'))return 'unknown';
+  if(a.startsWith('--')){if(COMMIT_VALUED.has(a))i++;continue;}
+  if(a.startsWith('-')&&a.length>1){
+   for(let k=1;k<a.length;k++){
+    const c=a[k];
+    if(c==='a')form='tracked';
+    else if(c==='i'||c==='o')return 'unknown';
+    else if(COMMIT_VALUED_SHORT.has(c)){if(k===a.length-1)i++;break;}
+   }
+   continue;
+  }
+  return 'unknown';
+ }
+ return form;
+}
+const ASSIGNMENT=/^[A-Za-z_][A-Za-z0-9_]*=/;
+// A git commit this hook cannot place: a command name that expands ($G commit), a path to git (/usr/bin/git commit), a
+// wrapper before git (command, env, nice, sudo, xargs…), or a shell's -c code that commits. Words that are only data
+// (echo 'git commit', a PR body) are not.
+const WRAPPERS=new Set(['command','builtin','exec','env','nice','nohup','time','sudo','doas','xargs','noglob','timeout','caffeinate','chronic','stdbuf','ionice','taskset','mise','npx']);
+const SHELLS=new Set(['sh','bash','zsh','dash','ksh']);
+const isGit=w=>!w.expand&&(w.v==='git'||/\/git$/.test(w.v));
+function hiddenCommit(own){
+ const name=path.basename(own[0].v);
+ if(own[0].expand)return own.some(w=>w.v==='commit');
+ if(isGit(own[0]))return own.some(w=>w.v==='commit');
+ if(WRAPPERS.has(name))return own.some(isGit)&&own.some(w=>w.v==='commit');
+ if(SHELLS.has(name))return own.some(w=>/\bgit\b[^;&|]*\bcommit\b/.test(w.v)||w.expand&&/\bcommit\b/.test(w.v));
+ return false;
+}
+// The top-level `git commit` calls of `command`: {dir (null: the place cannot be read), form, fallback (the directory
+// the shell is in, for a place that cannot be read)}. Commits after a `review-run … --pre-commit` are the chain's.
+function commitTargets(command,cwd){
+ const out=[],all=new Set();let dir=cwd,chain=false;
  for(const words of simpleCommands(command)){
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
-  const own=words.slice(k);if(!own.length)continue;
+  let own=words.slice(k);if(!own.length)continue;
+  const v=own.map(w=>w.v);
+  if(v.includes('review-run')&&v.includes('--pre-commit')){chain=true;continue;}
   if(MOVES.has(own[0].v)){dir=own[0].v==='cd'&&own.length===2&&!own[1].expand&&dir?path.resolve(dir,own[1].v):null;continue;}
-  if(own[0].v!=='git'||own[0].expand)continue;
+  // An assignment before git (HUSKY=0 git commit) keeps the place, unless it names Git's own (GIT_DIR=…).
+  let gitEnvSet=false;while(own.length>1&&ASSIGNMENT.test(own[0].v)){if(/^GIT_/.test(own[0].v))gitEnvSet=true;own=own.slice(1);}
+  if(own[0].v!=='git'||own[0].expand){
+   if(!chain&&hiddenCommit(own))out.push({dir:null,form:'unknown',fallback:dir??cwd});
+   continue;
+  }
   const g=gitCall(own);
-  if(g.sub!=='commit')continue;
-  if(g.redirected||!dir||g.dirs.some(w=>!w||w.expand)){out.push(null);continue;}
-  out.push(g.dirs.reduce((d,w)=>path.resolve(d,w.v),dir));
+  const at=g.redirected||gitEnvSet||!dir||g.dirs.some(w=>!w||w.expand)?null:g.dirs.reduce((d,w)=>path.resolve(d,w.v),dir);
+  if(g.sub==='add'){if(at&&g.rest.some(w=>w.v==='-A'||w.v==='--all'||w.v==='.'))all.add(at);continue;}
+  if(g.sub!=='commit'||chain)continue;
+  const form=commitForm(g.rest);
+  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd});
  }
  return out;
 }
 export function commitRecordDecision(input,options={}){
  if(input?.tool_name!=='Bash'||input.asc_host==='codex')return null;
  const command=String(input.tool_input?.command??'');
- if(!/\bgit\b/.test(command)||!/\bcommit\b/.test(command))return null;
- if(/\breview-run\b/.test(command)&&command.includes('--pre-commit'))return null;
+ if(!/\bcommit\b/.test(command))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
- for(const dir of new Set(commitDirs(command,cwd))){
-  if(!dir)continue;
-  let found=null,origin=null;
-  try{found=gitDirOf(dir);if(found)origin=JSON.parse(fs.readFileSync(path.join(found.gitDir,STATE_DIR,ORIGIN_FILE),'utf8'));}catch{continue;}
-  if(origin?.schema!==ORIGIN_SCHEMA)continue;
-  const state=(options.preCommitState??preCommitState)({worktree:found.top,stateDir:path.join(found.gitDir,STATE_DIR),index:path.join(found.gitDir,'index')});
-  if(state==='passed'||state==='unchanged')continue;
-  const issue=Number.isSafeInteger(origin.issue)&&origin.issue>0?` --issue ${origin.issue}`:'';
-  let declared=true;
-  try{const gitOut=args=>{const g=spawnSync('git',['-C',found.top,...args],{encoding:'utf8',timeout:3000});return g.error||g.status!==0?null:String(g.stdout).trim();};
-   const c=localConfig(found.top,typeof origin.base==='string'&&origin.base&&!origin.base.startsWith('-')?reviewBase(origin.base,'origin/main',gitOut):'origin/main');declared=c?.invalid?true:hasTestCommand(c);}catch{/* the chain without the placeholder */}
-  const test=declared?'':TEST_PLACEHOLDER;
-  return {decision:'deny',reason:`ASC：このcommitは止めた。${RECORD_REASONS[state]??RECORD_REASONS.missing}。確認に合格した内容だけをcommitするように、確認・commit・レビューを1回のBashで、すべて\`&&\`でつないで実行する（確認の出力をpipeで流すなら先頭に\`set -o pipefail; \`を付ける。${NO_CD_IN_CHAIN}）: ${commitChain(ascCli(options.packageRoot),found.top,{platform:options.platform,args:`${issue}${test}`})}${test?`（${TEST_PLACEHOLDER_NOTE.slice(0,-1)}）`:''}`};
+ for(const target of commitTargets(command,cwd)){
+  const wt=ascWorktreeOf(target.dir??target.fallback);
+  if(!wt)continue;
+  let state='place';
+  if(target.dir){
+   try{state=(options.preCommitState??preCommitState)({worktree:wt.top,stateDir:path.join(wt.gitDir,STATE_DIR),index:path.join(wt.gitDir,'index'),form:target.form});}
+   catch{state='unreadable';}
+   if(state==='passed'||state==='unchanged')continue;
+  }
+  const issue=Number.isSafeInteger(wt.origin.issue)&&wt.origin.issue>0?` --issue ${wt.origin.issue}`:'';
+  return {decision:'deny',reason:`ASC：このcommitは止めた。${RECORD_REASONS[state]??RECORD_REASONS.missing}。確認に合格した内容だけをcommitするように、確認・commit・レビューを1回のBashで、すべて\`&&\`でつないで実行する（確認の出力をpipeで流すなら先頭に\`set -o pipefail; \`を付ける。${NO_CD_IN_CHAIN}。baseのlight-path.jsonにtestCommandが無ければ、2つのreview-runに--test-command '<testの命令>'を足す）: ${commitChain(ascCli(options.packageRoot),wt.top,{platform:options.platform,args:issue})}`};
  }
  return null;
 }

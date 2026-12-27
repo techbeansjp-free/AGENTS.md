@@ -14,6 +14,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {git,setup} from './helpers/review-run-fixtures.mjs';
 import {commitChainDecision,commitRecordDecision,toolDecision,DECISIONS} from '../src/edit-context.mjs';
 import {recordOrigin,reviewStateDir,PRE_COMMIT_FILE,preCommitTested} from '../src/review-run.mjs';
+import {preCommitState} from '../src/review-record.mjs';
 
 process.env.CLAUDE_CONFIG_DIR=tempDir('asc-2603-config-');
 const cli=path.join(path.dirname(fileURLToPath(import.meta.url)),'..','bin','asc-v05.mjs');
@@ -58,7 +59,7 @@ test('#2603: a change after the pass, or no check at all, is refused; HEAD\'s tr
  const f=ascRepo(t);
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');
- assert.match(commitRecordDecision(call(commitOf(f.repo),f.root))?.reason??'',/合格した後に、作業treeの内容が変わった/);
+ assert.match(commitRecordDecision(call(commitOf(f.repo),f.root))?.reason??'',/合格した内容と、このcommitが記録する内容が違う/);
  fs.rmSync(path.join(reviewStateDir(f.repo),PRE_COMMIT_FILE));
  assert.match(commitRecordDecision(call(commitOf(f.repo),f.root))?.reason??'',/今の作業treeに対して、commit前の確認（review-run --pre-commit）が走っていない/);
  git(f.repo,'checkout','--','lib/calc.mjs');
@@ -131,4 +132,69 @@ test('#2603 (fail-closed): a record without the fields of a pass, of another sch
  fs.writeFileSync(file,'{}');
  assert.equal(commitRecordDecision({tool_name:'Bash',tool_input:{}}),null);
  assert.equal(commitRecordDecision({tool_name:'Bash',tool_input:{command:'git commit -m x'}}),null,'no cwd: the place cannot be read');
+});
+
+test('#2603 (review M1): the tree compared is the one the commit records: the index, -a, or git add -A in the call',async t=>{
+ const f=ascRepo(t);
+ // A failing change staged first, then a passing one in the worktree: a plain commit records the staged one.
+ f.failTests(true);git(f.repo,'add','-A');
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');f.failTests(false);
+ assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ assert.match(commitRecordDecision(call(`git -C ${f.repo} commit -m x`,f.root))?.reason??'',/記録する内容が違う/);
+ assert.equal(commitRecordDecision(call(commitOf(f.repo),f.root)),null,'git add -A before it: the passed tree');
+ assert.equal(commitRecordDecision(call(`git -C ${f.repo} commit -am x`,f.root)),null,'-a: the tracked changes, the passed tree');
+ // A pass on a tree with a new file: -a leaves it out, a pathspec cannot be told.
+ fs.writeFileSync(path.join(f.repo,'lib/new.mjs'),'export const n=1;\n');
+ assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ for(const c of [`git -C ${f.repo} commit -am x`,`git -C ${f.repo} commit -m x -- lib/calc.mjs`,`git -C ${f.repo} commit -o lib/calc.mjs -m x`])assert.equal(commitRecordDecision(call(c,f.root))?.decision,'deny',c);
+ assert.equal(commitRecordDecision(call(commitOf(f.repo),f.root)),null);
+ // Unstaged edits with the index at HEAD: a message-only amend records HEAD's tree.
+ git(f.repo,'reset','-q');
+ assert.equal(commitRecordDecision(call(`git -C ${f.repo} commit --amend -m 'fix: y'`,f.root)),null);
+});
+
+test('#2603 (review M2, M3): the chain is read from the commands, not the text; a commit this hook cannot place is refused in an ASC worktree',async t=>{
+ const f=ascRepo(t);
+ f.failTests(true);assert.equal((await f.run(['--pre-commit'])).exitCode,2);
+ for(const c of [`git -C ${f.repo} commit -am "fix: review-run --pre-commit の失敗"`,`git -C ${f.repo} commit -a -F - <<'E'\nreview-run --pre-commit\nE`])assert.equal(commitRecordDecision(call(c,f.root))?.decision,'deny',c);
+ const inside=path.join(f.repo,'lib');
+ for(const c of ['HUSKY=0 git commit -am x','GIT_EDITOR=true git commit --amend','command git commit -am x','/usr/bin/git commit -am x','git -C "$PWD" commit -am x',`cd "$W" && git commit -am x`,`pushd ${f.repo} && git commit -am x`,"sh -c 'git commit -am x'",'$G commit -am x'])assert.equal(commitRecordDecision(call(c,inside))?.decision,'deny',c);
+ assert.match(commitRecordDecision(call('command git commit -am x',inside)).reason,/どのworktreeでcommitするかを読めない/);
+ // Data that names git commit is not a commit, and a place outside the worktree is not judged.
+ for(const c of ["gh pr create --body 'git commit -am x'","echo 'git commit'",`printf '%s' 'git commit'`])assert.equal(commitRecordDecision(call(c,inside)),null,c);
+ assert.equal(commitRecordDecision(call('command git commit -am x',f.root)),null);
+});
+
+test('#2603 (review M4, Q2): one deadline for the git calls, and a temporary directory that cannot be made, refuse',async t=>{
+ const f=ascRepo(t);
+ const stateDir=reviewStateDir(f.repo),index=path.join(f.repo,'.git','index');
+ let now=0;const slow=(cmd,args,options)=>{now+=4000;return spawnSync(cmd,args,options);};
+ assert.equal(preCommitState({worktree:f.repo,stateDir,index,form:'all',clock:()=>now,spawn:slow}),'unreadable','add -A and write-tree use the 7 s');
+ assert.equal(commitRecordDecision(call(commitOf(f.repo),f.root),{preCommitState:o=>preCommitState({...o,clock:()=>now,spawn:slow})})?.decision,'deny');
+ const saved=process.env.TMPDIR;process.env.TMPDIR=path.join(f.root,'missing','tmp');
+ try{
+  assert.equal(preCommitState({worktree:f.repo,stateDir,index,form:'all'}),'unreadable');
+  assert.equal(toolDecision(call(commitOf(f.repo),f.root))?.decision,'deny','not an ask');
+ }finally{if(saved===undefined)delete process.env.TMPDIR;else process.env.TMPDIR=saved;}
+});
+
+test('#2603 (review M5): && on a new line, a group after &&, and a pipe after the first && keep the chain',()=>{
+ const WT='/r/repo/.worktrees/20261227_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`,add=`git -C ${WT} add -A`,commit=`git -C ${WT} commit -F /tmp/m`;
+ const decide=command=>commitChainDecision(call(command,'/r/repo'),{commitRules:RULES});
+ for(const c of [`${rr} --pre-commit &&\n${add} && ${commit} && ${rr}`,`${rr} --pre-commit && (${add} && ${commit})`,`${rr} --pre-commit && echo ok | tee /tmp/2603 && ${add} && ${commit}`])assert.equal(decide(c),null,c);
+ for(const c of [`${rr} --pre-commit | tee f\n${add} && ${commit}`,`${rr} --pre-commit & ${add} && ${commit}`,`${rr} --pre-commit && false || ${add} && ${commit}`])assert.equal(decide(c)?.decision,'deny',c);
+});
+
+test('#2603 (review Q3): a merge whose conflict was resolved is committed after the check',async t=>{
+ const f=ascRepo(t);
+ git(f.repo,'checkout','--','lib/calc.mjs');git(f.repo,'checkout','-q','-b','other');fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+1;\n');git(f.repo,'commit','-qam','other');
+ git(f.repo,'checkout','-q','-');fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');git(f.repo,'commit','-qam','mine');
+ spawnSync('git',['-C',f.repo,'merge','-q','other'],{encoding:'utf8'});
+ assert.ok(fs.existsSync(path.join(f.repo,'.git','MERGE_HEAD')),'a conflict');
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b;\n');
+ assert.equal(commitRecordDecision(call(`git -C ${f.repo} add -A && git -C ${f.repo} commit --no-edit`,f.root))?.decision,'deny','not checked yet');
+ const r=await f.run(['--pre-commit']);assert.equal(r.exitCode,0,r.stdout);
+ assert.equal(commitRecordDecision(call(`git -C ${f.repo} add -A && git -C ${f.repo} commit --no-edit`,f.root)),null);
+ git(f.repo,'add','-A');git(f.repo,'commit','-q','--no-edit');
+ assert.equal(git(f.repo,'rev-list','--parents','-n','1','HEAD').split(' ').length,3,'a merge commit');
 });
