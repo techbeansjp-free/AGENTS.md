@@ -226,7 +226,9 @@ test('stage 5: the section compares the merge base (a clean checkout) with HEAD;
  assert.match(text,/消えた点 app_job:mail（base の src\/app\.js:10）/);
  assert.match(text,/増えた例外 code-graph-allow\(uncalled-operation\)（src\/app\.js:1）: 試験だけ/);
  assert.doesNotMatch(text,/抽出器の file|設定 /,'neither the extractor nor the configuration changed');
- assert.equal(fs.readdirSync(path.dirname(fs.realpathSync(s.root))).some(n=>n.startsWith('asc-code-graph-base-')&&fs.readdirSync(path.join(path.dirname(fs.realpathSync(s.root)),n)).length>0),false);
+ // Another run on the machine may remove its own checkout while this reads the directory: a directory gone is empty.
+ const holds=dir=>{try{return fs.readdirSync(dir).length>0;}catch(error){if(error.code==='ENOENT')return false;throw error;}};
+ assert.equal(fs.readdirSync(path.dirname(fs.realpathSync(s.root))).some(n=>n.startsWith('asc-code-graph-base-')&&holds(path.join(path.dirname(fs.realpathSync(s.root)),n))),false);
  // The extractor changed and fails at HEAD: the reason, never "no difference".
  s.write('scripts/extract.mjs','process.exit(4);\n');const broken=s.commit();
  const failed=(await codeGraphDiffSection({worktree:s.repo,base:s.base,head:broken,decide:allow})).join('\n');

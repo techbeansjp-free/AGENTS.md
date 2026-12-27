@@ -179,20 +179,19 @@ function installedPackages(worktree,base,changed){
  return {declared,sources,stale:stale.sort(compare)};
 }
 /** Links each source node_modules into the clean checkout of the base (only after it was verified clean), hidden from the
- * file listing by the checkout's own .git/info/exclude. Nothing is installed or fetched. Returns the directories linked. */
+ * file listing by the checkout's own .git/info/exclude. Nothing is installed or fetched. */
 function linkPackages(dir,sources){
- const linked=[];
+ let linked=false;
  for(const {at,real} of sources){
   const target=path.join(dir,at,'node_modules');
   if(lexists(target)||!fs.existsSync(path.dirname(target)))continue;
   fs.symlinkSync(real,target,process.platform==='win32'?'junction':'dir');
-  linked.push(at);
+  linked=true;
  }
- if(linked.length){
+ if(linked){
   fs.mkdirSync(path.join(dir,'.git','info'),{recursive:true});
   fs.appendFileSync(path.join(dir,'.git','info','exclude'),'node_modules\n');
  }
- return linked;
 }
 
 // ---- Making the two graphs.
@@ -247,7 +246,7 @@ async function section({worktree,base,head,decide,heading,max=DIFF_MAX,load=()=>
  }catch(error){return [heading,failureLine(`HEAD のコードグラフを作れない: ${error?.message??error}`)];}
  if(inBase){
   const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'asc-code-graph-base-'));
-  let packages=null,linked=[];
+  let packages=null;
   try{
    const changed=changedSinceBase(worktree,base);
    const differ=changed.filter(isDependencyDeclaration);
@@ -262,7 +261,7 @@ async function section({worktree,base,head,decide,heading,max=DIFF_MAX,load=()=>
    if(packages.stale.length)return unknown(`依存の package が、この変更で変えた file を指す: ${oneLine(packages.stale.join('、'),300)}`);
    const dir=path.join(root,'checkout');fs.mkdirSync(dir);
    cleanCheckout(worktree,dir,base,'code-graph diff');
-   linked=linkPackages(dir,packages.sources);
+   linkPackages(dir,packages.sources);
    baseSide=await side(dir,decide,modules);
   }catch(error){
    // A project that declares packages none of which the work tree installed: said, so that installing them is the next step.
