@@ -92,7 +92,7 @@ function resolveGit(words,depth=0){
  // and environment, which the judge does not reproduce: only -c (passed on as it is) and options that change no
  // repository or configuration are read.
  if(value.startsWith('!')){
-  if(!g.global.every((w,i)=>w==='-c'||g.global[i-1]==='-c'||SHELL_GLOBAL.test(w)))return {words,refuse:'aliasUnread'};
+  if(!shellGlobals(g.global))return {words,refuse:'aliasUnread'};
   return {words,shell:[value.slice(1),...g.rest.map(shellQuote)].join(' '),config:g.config};
  }
  // The words of the alias, quoted as git splits them (ASC's shell lexer). A value it cannot read as one plain command is
@@ -103,6 +103,9 @@ function resolveGit(words,depth=0){
  return resolveGit([...g.global,...split,...g.rest],depth+1);
 }
 const SHELL_GLOBAL=/^(?:-p|--paginate|-P|--no-pager|--no-replace-objects|--no-lazy-fetch|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks|--no-advice)$/;
+// Global options of a git that are read as the judge runs it: -c values (as they are) and options that change no
+// repository or configuration. Any other (-C, --git-dir, --work-tree, --namespace, --bare, …) is not read.
+const shellGlobals=global=>global.every((w,i)=>w==='-c'||global[i-1]==='-c'||SHELL_GLOBAL.test(w));
 const shellQuote=w=>/^[A-Za-z0-9_/.,:=@%+-]+$/.test(w)?w:`'${w.replace(/'/g,`'\\''`)}'`;
 // The commands a ! alias may run besides git and gh: shell builtins and text filters with no option that starts a program
 // (sort is not one: --compress-program).
@@ -126,6 +129,11 @@ function shellShape(text,depth,config=[]){
   // path (./git, /tmp/echo) may be any program.
   const name=c.words[0].v,rest=c.words.slice(1).map(w=>w.v);
   if(name==='git'){
+   // git gives the shell its repository in the environment (GIT_DIR, absolute in a linked worktree, and
+   // GIT_IMPLICIT_WORK_TREE), which the judge does not reproduce: a git in the text that picks another directory or
+   // repository by its own options would be read in one the real git does not use. Only the options above are read.
+   const inner=gitCall(rest);
+   if(inner.option!==undefined||!shellGlobals(inner.global))return 'aliasUnread';
    const r=resolveGit([...config.flatMap(c=>['-c',c]),...rest],depth+1);
    const shape=r.refuse??(r.shell!==undefined?shellShape(r.shell,depth+1,r.config):shimShape('git',r.words,gitContext(r.words)));
    if(shape)return shape;

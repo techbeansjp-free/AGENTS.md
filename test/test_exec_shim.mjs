@@ -359,15 +359,16 @@ test('a push whose destination is not in its words goes where git sends it: from
  assert(s.log().filter(e=>e.action==='refused').every(e=>e.row==='default'||e.row==='force'));
 });
 
-test('a ! alias is judged where git runs its shell: the top of the work tree, not the subdirectory of the call',t=>{
+test('a ! alias is judged where git runs its shell; a git in it that picks its own repository is refused',t=>{
  const s=setup(t);
  const git=(cwd,...a)=>spawnSync(REAL_GIT,a,{cwd,env:BASE_ENV,encoding:'utf8'});
- // This project's layout: the main checkout on main, a worktree inside it (.worktrees/wt) on a work branch.
+ // This project's layout: a main checkout (on work) with linked worktrees inside it (.worktrees/<name>), one on main.
  git(s.repo,'remote','add','origin','/nonexistent/r.git');
- git(s.repo,'checkout','-q','-b','main');
- const wt=path.join(s.repo,'.worktrees','wt');
- assert.equal(git(s.repo,'worktree','add','-q','-b','feat',wt).status,0);
- fs.mkdirSync(path.join(wt,'src'));
+ const wt=name=>path.join(s.repo,'.worktrees',name);
+ for(const [name,branch] of [['m','main'],['f','feat']]){
+  assert.equal(git(s.repo,'worktree','add','-q','-b',branch,wt(name)).status,0);
+  fs.mkdirSync(path.join(wt(name),'src'));
+ }
  // The alias is in the repository's configuration (a -c value with push in it would make every call of the fake a push).
  const through=(cwd,text)=>{
   git(s.repo,'config','alias.x',`!${text}`);s.clear();
@@ -377,15 +378,19 @@ test('a ! alias is judged where git runs its shell: the top of the work tree, no
   assert(ran||/ASC/.test(r.stderr),r.stderr);
   return ran;
  };
- // From <wt>/src, git runs the text in <wt>: -C .. is .worktrees, inside the main checkout on main.
- for(const text of ['git -C .. push origin HEAD','git -C .. push',`git --git-dir=${path.join('..','..','.git')} push origin HEAD`])
-  assert.equal(through(path.join(wt,'src'),text),false,`from a subdirectory: ${text}`);
- // The same text read at the top it runs in: -C src is the worktree on feat.
- assert.equal(through(path.join(wt,'src'),'git -C src push origin HEAD'),true,'-C src from the top is the work branch');
- assert.equal(through(path.join(wt,'src'),'git status --short'),true,'a reading alias from a subdirectory');
+ // git runs the text at the top of the worktree with GIT_DIR of the worktree it was called in: a push of HEAD from the
+ // worktree on main is refused from its subdirectory too.
+ for(const text of ['git push origin HEAD','git push'])assert.equal(through(path.join(wt('m'),'src'),text),false,`on main: ${text}`);
+ // A git in the text with its own repository options: GIT_DIR, not the option, decides what the real git pushes, so
+ // the option is not read (-C .. from <m>/src would read the main checkout on work).
+ for(const text of ['git -C .. push origin HEAD',`git -C ${q(s.repo)} push origin HEAD`,`git --git-dir=${path.join(s.repo,'.git')} push origin HEAD`,
+  'git --work-tree=. push origin HEAD','git --namespace=x push origin HEAD','git --bare push origin HEAD'])
+  for(const name of ['m','f'])assert.equal(through(path.join(wt(name),'src'),text),false,`${name}: ${text}`);
+ // From the worktree on feat, from a subdirectory: a push of HEAD and a reading alias run.
+ assert.equal(through(path.join(wt('f'),'src'),'git push origin HEAD'),true,'on feat');
+ assert.equal(through(path.join(wt('f'),'src'),'git --no-pager status --short'),true,'a reading alias');
  // Outside a work tree (the .git directory) git does not move: the text is read in the current directory.
- assert.equal(through(path.join(s.repo,'.git'),'git -C .. push origin HEAD'),false,'from .git: -C .. is the main checkout');
- assert.equal(through(path.join(s.repo,'.git'),'git -C ../.worktrees/wt push origin HEAD'),true,'from .git: the worktree on feat');
+ assert.equal(through(path.join(s.repo,'.git'),'git push origin HEAD'),true,'from .git: the main checkout on work');
 });
 
 test('a failed judgement (crash, timeout, no node) refuses rows 1–5 and lets the rest run with a log line',t=>{
