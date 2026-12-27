@@ -2716,7 +2716,23 @@ const realPath=p=>{try{return fs.realpathSync(p);}catch{const d=P.dirname(p);ret
 function writtenPlace(bound,raw){
  if(raw==null||/[$`~*?[{]/.test(raw)||!P.isAbsolute(raw)&&typeof bound.at!=='string')return null;
  const p=realPath(P.resolve(String(bound.at),raw));
- return /\/(?:\.|s?bin(?:\/|$))/.test(p)||bound.pathDirs?.includes(P.dirname(p))?null:p;
+ return !underTemp(bound,p)||/\/(?:\.|s?bin(?:\/|$))/.test(p)||bound.pathDirs?.includes(P.dirname(p))?null:p;
+}
+// #2640 (review M1): a place is known only under a temporary directory (/tmp, /var/tmp, the per-user ones of macOS, the
+// session's TMPDIR), where no program loads code without being told. Any other place (a site-packages, an etc, a
+// profile.d, the working directory) may be a place a program loads from by default, so it is not known: every later
+// command that is not a data program asks.
+const underTemp=(bound,p)=>(bound.tempRoots??[]).some(r=>p.startsWith(`${r}/`));
+// The roots, real (/tmp is /private/tmp on macOS), and the paths that the session's environment names under them (a
+// PYTHONPATH or NODE_PATH there; not a root itself, as TMPDIR): they count as assignments made before (setNear).
+function tempPlaces(env){
+ const out={tempRoots:[...new Set(['/tmp','/var/tmp','/private/var/folders',env.TMPDIR].filter(r=>typeof r==='string'&&P.isAbsolute(r)).map(r=>realPath(P.resolve(r))))]};
+ for(const v of Object.values(env))if(typeof v==='string')for(const x of wordPaths(v,'/'))if(x!==true&&underTemp(out,x)&&!out.tempRoots.includes(x)){
+  const u=ups(x);
+  (out.setPaths??=new Set()).add(u[0]);
+  for(const d of u)(out.setAbove??=new Set()).add(d);
+ }
+ return out;
 }
 // #2640: the places are kept so that each check is linear: the directories written in (placeDirs), every directory
 // above them (above), the last parts written (names), and whether a place is not known (unplaced). Paths are lower case
@@ -2832,7 +2848,10 @@ function writtenUse(cmd,v,bound,text,run,words){
  // #2640: git reads a file from outside by an assignment before it or a value of -c (GIT_CONFIG_GLOBAL=f git status)
  if(n==='git'&&!fn&&(bound.gitRead||bound.outside&&reaches(bound,[...words.slice(0,words.indexOf(cw[0])),...gitSettings(cw).pairs.map(p=>p.value??'')],run,n,true)))return WRITTEN_USE;
  const data=afterWriteData(cw,bound);
- if(bound.outside&&!data&&reaches(bound,words,run,n))return WRITTEN_USE;
+ // review M2: where this reading runs (env -C, find -execdir), none known when the input of xargs, find or parallel fills
+ // its words or its directory (xargs -I{} make -C {})
+ const at=v.at===null||v.runAt===null?null:v.runAt??v.at??run;
+ if(bound.outside&&!data&&reaches(bound,words,at,n))return WRITTEN_USE;
  if(bound.outside)tracing?.push({consumer:n,why:!data?'not-reached':CLOSERS.has(cw[0])||Object.hasOwn(OPENERS,cw[0])?'shell-word':'data-program'});
  const names=bound.unknownNames??new Set();
  // #2538: the files written with a known text (a here-document, a literal echo or printf) that a later word or option
@@ -4198,7 +4217,7 @@ export function externalChangeDecision(input,options={}){
  const env=options.env??process.env;
  if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const bound={left:READ_LIMIT,pathDirs:`${env.PATH}`.split(':').filter(d=>P.isAbsolute(d)),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
+ const bound={left:READ_LIMIT,...tempPlaces(env),pathDirs:`${env.PATH}`.split(':').filter(d=>P.isAbsolute(d)),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',expandArgs:Array.isArray(options.positional)},op=checkExternal(command,{cwd},0,bound);
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
