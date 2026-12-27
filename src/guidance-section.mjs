@@ -212,6 +212,9 @@ const PAGE_TEMPLATE=p=>/\.(?:erb|ejs|hbs)$/i.test(p)&&!/\.(?:ya?ml|json|conf|rb|
 // writes its code cells. Other languages outside CODE_EXT (.rego, .cedar, .lua, .dart...) are not read.
 export const isCodePath=p=>/\.ipynb$/i.test(p)||!isDocument(p)&&CODE_EXT.test(p);
 export const isAuthzPath=p=>isCodePath(p)&&authzPathName(p);
+/** #2661: a test file by the same reading as the guidance (test directories and names, test data), for the order of the
+ * authorization locations in a review request (the code that decides comes before its tests). */
+export const isTestPath=p=>isTest(p);
 const isBoundary=p=>code(p)&&(BOUNDARY_PATH.test(p)||PAGE_TEMPLATE(p)||API_SCHEMA.test(p)||isStorage(p));
 // #2179: a migration of stored data and a calculation of money, by the path's name or by the edit's own text (ctx.body
 // of src/edit-context.mjs: the text an edit writes or replaces, without its path). The risk-check gate knew
@@ -264,7 +267,7 @@ export const SECTIONS=[
  {id:'money',heading:'金額を計算するとき',match:(paths,texts,unknown,ctx)=>paths.some(isMoneyPath)||bodyNames(paths,ctx,moneyWord)},
  {id:'decision',heading:'判定・照合・解析を変えるとき',match:(paths,texts,unknown,ctx)=>decides(paths,ctx)},
  // worktree-verify comes with its own command (the paragraph is about its result).
- {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','大きなツール出力でContextを埋めない','実装担当は変更前に'],
+ {id:'implementation',heading:'実装と検証の実行',leads:['入力が確定した独立の読取り','commit前の確認の出力をpipe','大きなツール出力でContextを埋めない','実装担当は変更前に'],
   rest:'`worktree-verify`・Docker・ログ・snapshotの段落は当てはまる命令・project・編集で届く',match:changesCode},
  // #2179 (C5): the three paragraphs that only some projects or edits need, each whole when it applies (ctx of
  // projectContext in src/edit-context.mjs; none is given where no ctx is passed, e.g. the start listing). An unreadable

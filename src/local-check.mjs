@@ -1,14 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {sha256} from './review-evidence.mjs';
-import {CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
+import {CONFIG_FILE,parseLightConfig,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {chainVerification} from './review-record.mjs';
 import {maskedFailure,noopTest} from './review-run.mjs';
 import {cleanCheckout,isolatedGit} from './clean-checkout.mjs';
+import {testSlotLease} from './test-slots.mjs';
+import {groupSpawnSync} from './test-process-group.mjs';
 
 const SCHEMA='asc-local-check/v1',LOG='testCommand.log',SHA=/^[a-f0-9]{40}$/;
 
@@ -41,8 +42,11 @@ function declaredAt(dir,base){
  const listing=git(dir,'ls-tree',base,'--',CONFIG_FILE);
  if(listing&&!/^100(?:644|755) blob /.test(listing))throw Error(`No regular ${CONFIG_FILE} at base ${base}; declare testCommand there`);
  const config=listing?parseLightConfig(git(dir,'cat-file','blob',`${base}:${CONFIG_FILE}`)):null;
+ // The time limit is review-run's (testTimeout: the base's testTimeoutMs, 30 minutes without one), whichever command runs.
+ const limit=testTimeout(config);
+ if(limit.stop)throw Error(`local-check: ${limit.stop.replace(/^ASC review-run: /,'').replace('Reviewerを起動していない。','')}`);
  // A declaration that is there (even a wrong one) is the base's command: it is used, or refused, as before.
- return config&&(config.invalid||Object.hasOwn(config,'testCommand'))?config:null;
+ return {config:config&&(config.invalid||Object.hasOwn(config,'testCommand'))?config:null,timeoutMs:limit.ms};
 }
 export const NO_DECLARATION=`declare testCommand in ${CONFIG_FILE} on the base, or give the review chain (--review-status <status.json>..., in order) to run the command its review recorded`;
 function chainCommand(reviewStatus){
@@ -54,7 +58,8 @@ function chainCommand(reviewStatus){
  return {command:chain.test,chain:{statusSha256:reviewStatus.map(entry=>entry.statusSha256),...chain.digests}};
 }
 
-export function localCheck(worktree,{head,base,decide,reviewStatus=null}){
+// spawn: for tests (the runner of the test command; by default in a process group of its own).
+export function localCheck(worktree,{head,base,decide,reviewStatus=null,slot=null,spawn=groupSpawnSync}){
  if(!SHA.test(head)||!SHA.test(base))throw Error('--head and --base must be full 40-character commit SHAs');
  const root=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'asc-local-check-'));
  const dir=path.join(root,'checkout'),log=path.join(root,LOG);
@@ -62,26 +67,38 @@ export function localCheck(worktree,{head,base,decide,reviewStatus=null}){
  try{
   fs.mkdirSync(dir);
   cleanCheckout(worktree,dir,head,'local-check');
-  const config=declaredAt(dir,base);
+  const {config,timeoutMs}=declaredAt(dir,base);
   if(!config&&!reviewStatus)throw Error(`No testCommand in ${CONFIG_FILE} at base ${base}: ${NO_DECLARATION}`);
   const argv=config?command(config):null,fromChain=config?null:chainCommand(reviewStatus);
   // The argv runs here and not through the Bash tool: the guards judge it first; a deny or an ask (nobody can confirm
   // inside this CLI) stops before it starts.
   const guard=startedCommandDecision(argv??fromChain.command,dir,decide);
   if(guard)throw Error(`local-check: the ${argv?'declared testCommand':'command the review chain recorded'} is not run: the ASC guards would ${guard.decision==='deny'?'refuse':'ask the user about'} it as a Bash command (${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}), and nobody can confirm inside local-check. ${argv?'Declare a testCommand that only runs the tests.':'Review with a test command that only runs the tests.'}`);
-  const env={...process.env,PWD:dir};
-  for(const key of ['GIT_DIR','GIT_COMMON_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES'])delete env[key];
-  const fd=fs.openSync(log,'wx',0o600);
-  let p;
-  try{p=argv?spawnSync(argv[0],argv.slice(1),{cwd:dir,env,stdio:['ignore',fd,fd],timeout:30*60*1000}):spawnSync(fromChain.command,{cwd:dir,env,stdio:['ignore',fd,fd],timeout:30*60*1000,shell:true});}
-  finally{fs.closeSync(fd);}
+  // #2606: the machine-wide test slot first (its wait is not in the test's time limit; both are recorded).
+  const lease=slot??testSlotLease({label:worktree});
+  let p,slotInfo,started;
+  try{
+   try{slotInfo=lease.hold();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`local-check: ${error.message}`,{cause:error});throw error;}
+   const env={...process.env,...lease.env(),PWD:dir};
+   for(const key of ['GIT_DIR','GIT_COMMON_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES'])delete env[key];
+   const fd=fs.openSync(log,'wx',0o600);
+   started=Date.now();
+   // In a process group of its own (as review-run's test): at the limit the whole group ends, no member is left after it,
+   // and local-check killed outright ends it too, since its slot is then freed for the next run.
+   try{p=argv?spawn(argv[0],argv.slice(1),{cwd:dir,env,stdio:['ignore',fd,fd],timeout:timeoutMs}):spawn(fromChain.command,{cwd:dir,env,stdio:['ignore',fd,fd],timeout:timeoutMs,shell:true});}
+   finally{fs.closeSync(fd);}
+  }finally{lease.release();}
+  const testMs=Date.now()-started;
   const unchanged=git(dir,'rev-parse','HEAD')===head&&!git(dir,'status','--porcelain','--untracked-files=no');
-  const record={schema:SCHEMA,head,base,command:argv??fromChain.command,...(fromChain?{source:CHAIN_SOURCE,chain:fromChain.chain}:{}),exitCode:p.status,signal:p.signal,error:p.error?.code??null,unchanged,
-   outputSha256:outputHash(log),finishedAt:new Date().toISOString()};
+  const record={schema:SCHEMA,head,base,command:argv??fromChain.command,...(fromChain?{source:CHAIN_SOURCE,chain:fromChain.chain}:{}),exitCode:p.status,signal:p.signal,error:p.error?.code??null,unchanged,timeoutMs,elapsedMs:testMs,
+   outputSha256:outputHash(log),finishedAt:new Date().toISOString(),
+   testMs,slotWaitMs:slotInfo?.waitedMs??null};
   const bytes=JSON.stringify(record)+'\n',evidence=path.join(root,`${sha256(bytes)}.json`);
   fs.writeFileSync(evidence,bytes,{flag:'wx',mode:0o600});
   recorded=true;
-  return {...record,passed:successful(record),evidence,log};
+  // Cut at the limit: the limit, the time taken and how to lengthen it, beside the record.
+  const timedOut=record.error==='ETIMEDOUT'?{note:`local-check: the test was cut at its limit of ${minutesSeconds(timeoutMs)} (${timeoutMs} ms) after ${minutesSeconds(record.elapsedMs)}. If the test is correct and only slower, declare testTimeoutMs (milliseconds, ${TEST_TIMEOUT_MIN_MS} to ${TEST_TIMEOUT_MAX_MS}) in ${CONFIG_FILE} on the base (a declaration on the work branch has no effect), then run local-check again.`}:{};
+  return {...record,passed:successful(record),evidence,log,...timedOut};
  }finally{fs.rmSync(recorded?dir:root,{recursive:true,force:true});}
 }
 export const CHAIN_SOURCE='review-chain';

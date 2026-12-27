@@ -336,7 +336,7 @@ export function simpleCommands(tokens){
  return cmds;
 }
 
-const DEVICE=/^\/dev\/(?:null|stdout|stderr|tty|fd\/\d+)$/;
+export const DEVICE=/^\/dev\/(?:null|stdout|stderr|tty|fd\/\d+)$/;
 const WRAPPERS=new Set(['sudo','command','exec','nohup','time','nice','builtin','doas']);
 const base=w=>w.v.split('/').at(-1);
 // Write signs of inline code; a string literal right after the call is taken as its path.

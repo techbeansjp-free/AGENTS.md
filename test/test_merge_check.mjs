@@ -53,6 +53,8 @@ function runner(w,log=[]){
   if(w.fail?.(args))return {status:1,stdout:'',stderr:'HTTP 502'};
   if(args[1]==='graphql'&&args[3].includes('commits(first')){const nodes=w.prCommits??[{commit:{author:{user:{login:'a'}},committer:{user:{login:'a'}}}}];return ok({data:{repository:{pullRequest:{commits:{totalCount:w.prCommitsTotal??nodes.length,nodes}}}}});}
   if(args[1]==='graphql'&&args[3].includes('reviews(first')){const nodes=w.reviews??[];return ok({data:{repository:{pullRequest:{reviews:{totalCount:nodes.length,pageInfo:{hasNextPage:false,endCursor:null},nodes}}}}});}
+  // The closer of a closed Issue (a finding decision's 対象外 #N): w.closedEvents[N] is its last closed event.
+  if(args[1]==='graphql'&&args[3].includes('CLOSED_EVENT')){const n=/issue\(number:(\d+)\)/.exec(args[3])[1],i=w.issues[n]??{};return ok({data:{repository:{issue:{state:String(i.state).toUpperCase(),stateReason:i.state_reason?String(i.state_reason).toUpperCase():null,timelineItems:{nodes:w.closedEvents?.[n]?[w.closedEvents[n]]:[]}}}}});}
   if(args[1]==='graphql'){
    const after=/after:"(\d+)"/.exec(args[3])?.[1],start=after?Number(after):0;
    const nodes=w.threads.slice(start,start+w.threadPage),next=start+nodes.length<w.threads.length;
@@ -972,7 +974,7 @@ function reviewChain(specs,{runs=false}={}){
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
   const covered=[...new Set(specs.filter((part,offset)=>(part.round??offset)===(spec.round??index)&&(part.head??HEAD)===(spec.head??HEAD)).flatMap(part=>part.covered??['a','b']))].sort();
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),...('promptFile' in spec?{promptFile:spec.promptFile}:{}),
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),...('promptFile' in spec?{promptFile:spec.promptFile}:{}),...('promptSha256' in spec?{promptSha256:spec.promptSha256}:{}),
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??sha256(covered.join('\0')),coveredPathList:spec.covered??['a','b'],...(spec.split?{split:spec.split}:{})},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:path.dirname(e.file),statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
@@ -3474,7 +3476,7 @@ function settledFindingCase({medium=1,catalogue=medium,decision='対象外',bind
 test('#2510: a Medium bound to a question decided 対象外 or 保留 passes; without the binding it stops the merge as before',()=>{
  const settled=settledFindingCase();
  assert.equal(settled.evidence.status,'pass',settled.evidence.detail);assert.equal(settled.result.passed,true,JSON.stringify(settled.result.items.filter(i=>i.status!=='pass')));
- assert.match(settled.evidence.detail,new RegExp(`the last reports high=0 medium=1 .*\\n1 High or Medium finding\\(s\\) settled by the decision owner's decided questions: f-${settled.sha}-M1 -> r0-Q1 対象外`));
+ assert.match(settled.evidence.detail,new RegExp(`the last reports high=0 medium=1 .*\\n1 High or Medium finding\\(s\\) settled by the decision owner's decisions: f-${settled.sha}-M1 -> r0-Q1 対象外`));
  assert.deepEqual(settled.evidence.settledFindings.map(f=>[f.id,f.question,f.decision]),[[`f-${settled.sha}-M1`,'r0-Q1','対象外']]);
  // The comments are read once for the questions and the findings.
  assert.equal(settled.log.filter(args=>args[1].startsWith('repos/o/r/issues/7/comments')).length,1);
@@ -3491,6 +3493,59 @@ test('#2510: a binding settles nothing when the question is 対象内, the owner
  assert.equal(settledFindingCase({medium:2,bind:['M1','M2']}).evidence.status,'pass');
  // A catalogue that does not match the verdict identifies nothing, so nothing can be bound.
  const unknown=settledFindingCase({medium:1,catalogue:2});assert.equal(unknown.evidence.status,'fail');assert.match(unknown.evidence.detail,/cannot be identified/);
+});
+// #2646 (the shape of a PR whose first review left two Mediums, M1 and M2, that no question names, and the decision owner
+// decided both 対象外 to be fixed in another Issue): one PR comment records each with asc-finding-decision, quoting the
+// decision owner's words; merge-check settles them, and stops again when the record is revoked or does not hold.
+const DIRECT_RESULT=(medium,over=[])=>`## ASC questions\nNone\n\n## ASC findings\n${Array.from({length:medium},(_,i)=>`- M${i+1}: a loop is not read`).join('\n')}\n\n\`\`\`asc-findings\n${JSON.stringify(Array.from({length:medium},(_,i)=>({id:`M${i+1}`,severity:'Medium',where:'a:1',counterexample:'x -> y',...(over.includes(`M${i+1}`)?{overPermission:true}:{})})))}\n\`\`\`\nASC-REVIEW high=0 medium=${medium} low=0 question=0\n`;
+function directDecisionCase({medium=2,decide=['M1','M2'],rest='対象外 #9',quote='> はい、#9で直す扱いで承認します',as='OWNER',at='2026-12-09T00:00:00Z',more=[],issueState='open',over=[],issueReason,closer}={}){
+ const entries=reviewChain([{result:DIRECT_RESULT(medium,over)}]),sha=entries[0].statusSha256;
+ const lines=decide.map(id=>`asc-finding-decision f-${sha}-${id} ${rest}`).join('\n');
+ const comments=[...(decide.length?[comment(1,`${quote}\n\n${lines}`,as,at)]:[]),...more.map((m,i)=>comment(2+i,m(sha),'OWNER',`2026-12-1${i}T00:00:00Z`))];
+ const result=questions('Relates to #1\n',entries,w=>{withComments(...comments)(w);w.issues[9]={number:9,state:issueState,...(issueReason?{state_reason:issueReason}:{})};if(closer)w.closedEvents={9:closer};w.issues[7].number=7;w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ return {...result,evidence:result.result.items.find(i=>i.name==='reviewEvidence'),sha};
+}
+test('#2646: two Mediums no question names, decided 対象外 with an Issue in one comment, pass; revoked or not held, they stop the merge',()=>{
+ const settled=directDecisionCase();
+ assert.equal(settled.evidence.status,'pass',settled.evidence.detail);assert.equal(settled.result.passed,true,JSON.stringify(settled.result.items.filter(i=>i.status!=='pass')));
+ assert.match(settled.evidence.detail,new RegExp(`2 High or Medium finding\\(s\\) settled by the decision owner's decisions: f-${settled.sha}-M1 対象外 #9 \\(asc-finding-decision\\); f-${settled.sha}-M2 対象外 #9`));
+ assert.deepEqual(settled.evidence.settledFindings.map(f=>[f.id,f.question,f.issue,f.decision]),[[`f-${settled.sha}-M1`,null,9,'対象外'],[`f-${settled.sha}-M2`,null,9,'対象外']]);
+ assert.equal(settled.result.items.some(i=>i.name==='questions'),false,'no question, no questions item');
+ const held=directDecisionCase({rest:'保留 #9'});
+ // A closed Issue that a merged PR of this repository closed as completed is the proof of the fix: 対象外 settles. Closed
+ // as not planned, closed by hand, or by a PR not merged, is refused with the three ways on.
+ const prCloser={createdAt:'2026-12-20T00:00:00Z',stateReason:'COMPLETED',closer:{__typename:'PullRequest',number:5,merged:true,repository:{nameWithOwner:REPO}}};
+ const fixed=directDecisionCase({issueState:'closed',issueReason:'completed',closer:prCloser});assert.equal(fixed.evidence.status,'pass',fixed.evidence.detail);
+ for(const [why,spec,reason] of [['not planned',{issueState:'closed',issueReason:'not_planned',closer:{...prCloser,stateReason:'NOT_PLANNED'}},/#9 is closed as not_planned: 対象外 needs an open Issue/],
+  ['closed by hand',{issueState:'closed',issueReason:'completed',closer:{stateReason:'COMPLETED',closer:null}},/#9 is closed, closed as completed, but not by a merged pull request of this repository: 対象外 needs/],
+  ['a PR not merged',{issueState:'closed',issueReason:'completed',closer:{...prCloser,closer:{...prCloser.closer,merged:false}}},/not by a merged pull request of this repository/],
+  ['no closed event read',{issueState:'closed',issueReason:'completed'},/#9 is closed, no closed event of it names its closer: 対象外 needs/],
+  ['closed before the review raised it',{issueState:'closed',issueReason:'completed',closer:{...prCloser,createdAt:'2020-01-01T00:00:00Z'}},/#9 is closed by merged pull request #5, but before the review raised this finding, so the close is no evidence of its fix/]]){
+  const r=directDecisionCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,reason,why);assert.match(r.evidence.detail,/Reopen #9, name a new open Issue in a new record, or fix the finding in this PR/,why);
+ }
+ // (CodeRabbit, decided A) A finding the review marks as authorization over-permission is not settled by 対象外 (fix it in
+ // this PR), nor by 保留 (re-check r0-Q1: such a finding is not left by a record).
+ const over=directDecisionCase({over:['M1']});
+ assert.equal(over.evidence.status,'fail');assert.match(over.evidence.detail,/marked by its review as an authorization over-permission[^\n]*Fix it in this PR/);
+ assert.match(over.evidence.detail,new RegExp(`not settled by a decision of the decision owner \\(f-${over.sha}-M1\\)`));
+ const heldOver=directDecisionCase({over:['M1'],rest:'保留 #9'});
+ assert.equal(heldOver.evidence.status,'fail');assert.match(heldOver.evidence.detail,/an authorization over-permission, which is fixed in this PR whatever its severity and not left by a record: 保留 does not settle it\. Fix it in this PR/);
+ // The unmarked M2 of the same comment still settles with 保留 (only the marked finding stops).
+ assert.match(heldOver.evidence.detail,new RegExp(`not settled by a decision of the decision owner \\(f-${heldOver.sha}-M1\\)`));
+ assert.deepEqual(heldOver.evidence.settledFindings?.map(f=>[f.id,f.decision])??null,null,'the evidence fails, so nothing is reported settled');
+ assert.match(heldOver.evidence.detail,new RegExp(`1 High or Medium finding\\(s\\) are not settled`));
+ // (r0-Q1, decided B) 保留 is no promise to fix: a closed Issue still holds it.
+ const heldClosed=directDecisionCase({rest:'保留 #9',issueState:'closed'});assert.equal(heldClosed.evidence.status,'pass',heldClosed.evidence.detail);assert.equal(held.evidence.status,'pass',held.evidence.detail);assert.match(held.evidence.detail,/2 of them 保留: the decision is still open/);
+ const none=directDecisionCase({decide:[]});
+ assert.equal(none.evidence.status,'fail');assert.match(none.evidence.detail,new RegExp(`2 High or Medium finding\\(s\\) are not settled by a decision of the decision owner \\(f-${none.sha}-M1, f-${none.sha}-M2\\)\\. Otherwise the decision owner decides a finding bound to no question with one line in a new PR comment: "asc-finding-decision <finding id> 対象外 #<Issue>"`));
+ assert.match(none.evidence.detail,/never a decision the decision owner did not state/);
+ for(const [why,spec,reason] of [['one of two',{decide:['M1']}],['no Issue',{rest:'対象外'},/names no Issue that takes it/],['the PR as the Issue',{rest:'対象外 #7'},/#7 is a pull request/],['an unknown Issue',{rest:'対象外 #8'},/#8 cannot be read as an Issue/],
+  ['no quote',{quote:'はい'},/quotes no words/],['contributor',{as:'CONTRIBUTOR'},/author association CONTRIBUTOR/],['before the review',{at:'2026-12-07T00:00:00Z'},/could not be dated after the review/],
+  ['a closed Issue as 対象外 (r0-Q1, decided B)',{issueState:'closed'},/#9 is closed as unknown: 対象外 needs an open Issue that takes the fix, or one a merged pull request closed as completed\. Reopen #9, name a new open Issue in a new record, or fix the finding in this PR/],
+  ['revoked by a newer 対象内',{more:[sha=>`> やはり直す\n\nasc-finding-decision f-${sha}-M1 対象内`]}]]){
+  const r=directDecisionCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,/not settled by a decision of the decision owner/,why);
+  if(reason)assert.match(r.evidence.detail,reason,why);
+ }
 });
 // #2575 (the shape of a second re-check that stopped a PR, in neutral words): the result mixes resolved lines, the
 // unresolved answer to a reached question (the one Medium of the verdict), a new Low with nested bullets and a list of
@@ -3532,6 +3587,36 @@ test('#2575: open findings that cannot be identified name the line that does not
  assert.match(r.evidence.detail,/run that review again so that each open High or Medium starts with its id \("- H<n>: \.\.\." or "- M<n>: \.\.\."/);
  assert.match(r.evidence.detail,/to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question/);
  assert.match(r.evidence.detail,/review\.md「質問の処置」/);
+});
+// The shape of a PR whose body recorded a reached question 対象内, whose re-checks were used up with its answer still
+// unresolved, and whose decision owner then decided it 対象外: questions and reviewEvidence judge the same decision by one
+// rule (question-decisions.mjs settles), so they pass or fail together.
+test('a decision owner\'s 対象外 or 保留 settles a question recorded 対象内 in questions as in reviewEvidence, by one rule',()=>{
+ const inScopeBody=first=>`Relates to #1\n\nasc-question r0-Q1 対象内\nasc-question-source r0-Q1 ${first}\nasc-question r0-Q2 対象内\nasc-question-source r0-Q2 ${first}\n`;
+ const judge=list=>{
+  const entries=reviewChain([{head:REVIEWED,result:MIXED_FIRST},{result:mixedRecheck(),finishedAt:'2026-12-10T00:00:00Z',inScope:[[0,1,'r0-Q1'],[0,2,'r0-Q2']],answers:false}]),first=entries[0].statusSha256;
+  const r=questions(inScopeBody(first),entries,w=>{withComments(...list(`asc-question-source r0-Q1 ${first}`))(w);w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+  return {questions:r.found,evidence:r.result.items.find(i=>i.name==='reviewEvidence'),passed:r.result.passed};
+ };
+ const one=(decision,{at='2026-12-11T00:00:00Z',who='OWNER'}={})=>source=>[comment(1,`asc-question-decision r0-Q1 ${decision}\n${source}\n\n> 片付けてよい`,who,at)];
+ const table=[
+  ['対象外 after the last re-check','pass',one('対象外')],
+  ['保留 after the last re-check','pass',one('保留')],
+  ['対象内','fail',one('対象内')],
+  ['対象外 before the re-check that left it unresolved','fail',one('対象外',{at:'2026-12-09T00:00:00Z'})],
+  ['対象外 by someone who decides nothing','fail',one('対象外',{who:'CONTRIBUTOR'})],
+  ['conflicting decisions at the same time','fail',source=>[comment(1,`asc-question-decision r0-Q1 対象外\n${source}`,'OWNER','2026-12-11T00:00:00Z'),comment(2,`asc-question-decision r0-Q1 保留\n${source}`,'OWNER','2026-12-11T00:00:00Z')]],
+  ['no decision','fail',()=>[]],
+ ];
+ for(const [why,want,list] of table){
+  const r=judge(list);
+  assert.equal(r.questions.status,want,`questions, ${why}: ${r.questions.detail}`);
+  assert.equal(r.evidence.status,want,`reviewEvidence, ${why}: ${r.evidence.detail}`);
+  assert.equal(r.passed,want==='pass',why);
+ }
+ const out=judge(one('対象外'));
+ assert.match(out.questions.detail,/1 対象内 and re-checked, 1 対象内 settled by the decision owner \(r0-Q1 対象外\)/);
+ const held=judge(one('保留'));assert.deepEqual(held.questions.deferred,['r0-Q1']);assert.match(held.questions.detail,/1 保留: the decision is still open/);
 });
 
 test('#2510: a finding a later request gave as settled is verified again: a decision no longer in force stops the merge',()=>{
@@ -3634,17 +3719,29 @@ test('#2611: the request of a new first review is shown as review-run\'s, change
  const state=path.join(common,'asc-review');fs.mkdirSync(state,{recursive:true});
  const prompt=path.join(state,'restart-002.md'),text='元要求\n';fs.writeFileSync(prompt,text);
  fs.writeFileSync(path.join(state,'restart-002.json'),JSON.stringify({schema:'asc-review-restart-request/v1',at:null,source:'/x/request.md',requestSha256:sha256(Buffer.from(text))}));
- const check=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:prompt}])},{runner:runner(w),sleep:()=>{}});
+ // The review's status.json names the digest of the bytes it read (host-session's promptSha256); `read` overrides it.
+ const check=(read=sha256(Buffer.from(text)))=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:prompt,...(read?{promptSha256:read}:{})}])},{runner:runner(w),sleep:()=>{}});
  let r=check();assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  assert.match(detail(r,'reviewEvidence'),/新しい初回の依頼（.*restart-002\.md）の出所: review-runが書いたもの（変えていない）/);
  fs.appendFileSync(prompt,'手で足した行\n');
- r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた後に変えたもの/);
+ // The review read what review-run wrote; the file changed after it.
+ r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いたもの（変えていない）.*今: レビューが読んだ後に変わった/);
+ // The review read other bytes (the file changed before the review and was restored after): changed at use.
+ fs.writeFileSync(prompt,text);
+ r=check(sha256(Buffer.from('別の依頼\n')));assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた後に変えたもの/);
+ // A status.json of an older host-session (no digest): its own origin.
+ r=check(null);assert.match(detail(r,'reviewEvidence'),/出所: 古い版のhost-sessionの記録/);
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  fs.rmSync(path.join(state,'restart-002.json'));
  r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた記録が無い（手で作ったか、古い版のreview-runが書いた）/);
+ // #2611 (3): the origin is shown, never judged: a request without review-run's record still passes (the original request,
+ // the scope and the carried findings decide).
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  // A first review that carried open findings, asked with a request written by hand outside the record.
  const byHand=path.join(root,'req.md');fs.writeFileSync(byHand,'手で書いた依頼\n');
  r=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:byHand,review:{carried:{statusSha256:['a'.repeat(64)],high:0,medium:1}}}])},{runner:runner(w),sleep:()=>{}});
  assert.match(detail(r,'reviewEvidence'),/req\.md）の出所: review-runが書いた記録が無い/,detail(r,'reviewEvidence'));
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
 });
 
 // CodeRabbit on #2507: one judgement shares the reads of a branch mapping only within one worktree. With

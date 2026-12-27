@@ -7,17 +7,34 @@ const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ow
 // Each identifier is split at _ - and camelCase, so is_admin, userIsAdmin, hasPermission and editor_ids are seen; a compound
 // starting with can (canEdit, can_delete) names a capability. Comment lines are not read.
 const words=id=>id.replace(/([A-Z])(?=[A-Z][a-z])/g,'$1_').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
-const authzLine=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');if(/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code))return false;
- return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>{const parts=words(id);return parts.some(w=>AUTHZ_WORDS.has(w))||parts.some((w,i)=>w==='can'&&i<parts.length-1);})||/\.can\s*\(/.test(code);};
+/** The first identifier of a changed line (not a comment) that names authorization by the wide set, a can-compound, or
+ * `.can(`; null when none does. changesAuthorization and the hits below are this one reading, so they never differ. */
+const authzLineWord=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');if(/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code))return null;
+ for(const id of code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]){const parts=words(id);if(parts.some(w=>AUTHZ_WORDS.has(w))||parts.some((w,i)=>w==='can'&&i<parts.length-1))return id;}
+ return /\.can\s*\(/.test(code)?'.can(':null;};
+/** #2661: where a changed file names authorization, for the location the Reviewer is given. `lines`: each changed line
+ * that names it (side '-' or '+', its line number and change block when the file came from diffFiles, the word);
+ * `fileWord`: when no changed line does, the identifier of the file's text before or after the change that names it by
+ * the narrow set (authzEditWord), else null. A document has neither. changesAuthorization and namesAuthorization are
+ * read from these hits, so the detection and the location cannot differ. */
+export function authorizationHits(f){
+ const lines=[];
+ if(DOCS.test(f.path))return {path:f.path,lines,fileWord:null};
+ for(const [side,list,at,block] of [['+',f.addedLines,f.addedAt,f.addedBlock],['-',f.removedLines,f.removedAt,f.removedBlock]])
+  (list??[]).forEach((l,i)=>{const word=authzLineWord(l);if(word!==null)lines.push({side,at:at?.[i],block:block?.[i],word});});
+ let fileWord=null;
+ if(!lines.length)for(const t of [f.oldText,f.newText])if(typeof t==='string'&&(fileWord=authzEditWord(t))!==null)break;
+ return {path:f.path,lines,fileWord};
+}
 /** Whether a changed file (not a document) has a changed line naming authorization (risk-check and authz-guidance). */
-export const changesAuthorization=f=>!DOCS.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(authzLine);
+export const changesAuthorization=f=>authorizationHits(f).lines.length>0;
 /** #2179 (design C): whether the Reviewer and the implementer get the authorization rules for a changed file: a changed
  * line names authorization (above), or the file's whole text before or after the change (oldText, newText: given by
  * risk-check's localFiles and merge-check, absent from a diff text) names it by the narrow set below. The narrow set,
  * not the light path's file-wide names: user, account and access are in most backend files, and the rules would come
  * with nearly every review. */
 export function namesAuthorization(f){
- return changesAuthorization(f)||(!DOCS.test(f.path)&&[f.oldText,f.newText].some(t=>typeof t==='string'&&authzEditWord(t)!==null));
+ const h=authorizationHits(f);return h.lines.length>0||h.fileWord!==null;
 }
 
 /* #2179: a narrow set of words for the implementation rules (implementation.md 認可を変えるとき) given by the edit-context

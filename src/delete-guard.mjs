@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted} from './bash-writes.mjs';
+import {guided,howOf} from './write-guidance.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -686,7 +687,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   if(del.root)return deny(del.root,'root');
   links.targets??=new Set();
   // -H follows only the starting point. -L and -follow can leave it via any descendant.
-  if(del.traverse)ask??={decision:'ask',reason:'ASCの削除の確認：findの-L・-followは始点の下のsymlinkも辿るため、削除範囲を利用者が確かめる（確かめられない実行では行わない）。'};
+  if(del.traverse)ask??=guided('ask','delete.ask','ASCの削除の確認：findの-L・-followは始点の下のsymlinkも辿るため、削除範囲を利用者が確かめる（確かめられない実行では行わない）。');
   for(const t of [...del.targets,...(del.extra??[])]){
    const selective=del.selective&&!del.extra?.includes(t);
    const r=expand(t,vars,ctx);
@@ -717,23 +718,21 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
      if(!j&&affected(target,links.moves))j={level:'ask',why:'先行するcp・mvで対象かその親にリンクが置かれる可能性がある'};
     }
     if(!j&&r.home)j={level:'ask',why:`${abs}は引き継いだ$HOMEの下である`};
-    if(j&&!ask)ask={decision:'ask',reason:`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない。Agentは作業場所の中の明示の絶対pathへ書き直すか、利用者に委ねる）。`};
+    if(j&&!ask)ask=guided('ask','delete.ask',`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない。Agentは作業場所の中の明示の絶対pathへ書き直すか、利用者に委ねる）。`);
    }
   }
  }
  if(deep)return deny(DEEP,'rewrite');
- if(links.targets&&links.explicit)ask??={decision:'ask',reason:'ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。'};
+ if(links.targets&&links.explicit)ask??=guided('ask','delete.ask','ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。');
  // Recheck across nested code once all destinations are known, including later loop iterations.
  if(!depth&&!ask&&links.unordered&&links.targets)for(const target of links.targets){
-  if(affected(target,links.moves))return {decision:'ask',reason:`ASCの削除の確認：同じcommandのcp・mvで削除前に ${target} かその親にリンクが置かれる可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。`};
+  if(affected(target,links.moves))return guided('ask','delete.ask',`ASCの削除の確認：同じcommandのcp・mvで削除前に ${target} かその親にリンクが置かれる可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。`);
  }
  return ask;
 }
 function deny(why,kind){
- const how=kind==='root'
-  ?'この対象そのものは消さない。消すのは自分が作った個別のdir（例：/tmp/作業名、worktreeの中のbuild）だけにし、明示の絶対pathで書き直す。それ以外が本当に必要なら利用者に委ねる。'
-  :'自分が作ったものの明示の絶対pathで書き直して続ける（例：rm -rf /tmp/作業名。mktemp -dの値を同じcommandで変数に入れて使うのは可）。';
- return {decision:'deny',reason:`ASCの削除の拒否：${why}。${how}`};
+ const k=kind==='root'?'delete.root':'delete.rewrite';
+ return guided('deny',k,`ASCの削除の拒否：${why}。${howOf(k)}`);
 }
 
 /** The hook decision on a tool call: null for anything but a recursive deletion in a Bash command. */

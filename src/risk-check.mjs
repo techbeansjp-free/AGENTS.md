@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
-import {riskAuthorization,diffFiles,authorizationPaths} from './authz-guidance.mjs';
+import {riskAuthorization,diffFiles,authorizationFinding} from './authz-guidance.mjs';
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
@@ -223,7 +223,12 @@ function blobTexts(worktree,specs){
  * given. host-session gives them to the review request and records them, so the Reviewer and the remediation rules get
  * what risk-check said. A failure gives [] (the diff text is still read, as before). */
 export function localAuthorizationPaths(worktree,base,paths,ref='HEAD'){
- try{const only=paths?new Set(paths):null;return authorizationPaths(localFiles(worktree,base,ref,{paths}).filter(f=>!only||only.has(f.path)));}catch{return [];}
+ return localAuthorizationHits(worktree,base,paths,ref).map(h=>h.path);
+}
+/** #2661: the same files as localAuthorizationPaths, each with how it was found (authorizationFinding: by its changed
+ * lines, its text with the word, or its path's name), for the locations of the review request. */
+export function localAuthorizationHits(worktree,base,paths,ref='HEAD'){
+ try{const only=paths?new Set(paths):null;return localFiles(worktree,base,ref,{paths}).filter(f=>!only||only.has(f.path)).map(authorizationFinding).filter(Boolean).map(({path,by,word})=>({path,by,word}));}catch{return [];}
 }
 
 export function parseLightConfig(text){
@@ -239,6 +244,26 @@ export function localConfig(worktree,base){
  const r=git(worktree,['show',`${base}:${CONFIG_FILE}`]);
  if(!r.ok)return {invalid:true};
  return parseLightConfig(r.out);
+}
+
+/** A time in minutes and seconds, as the limit and the time taken are shown (review-run, host-session, local-check). */
+export const minutesSeconds=ms=>`${Math.floor(ms/60000)}分${Math.floor(ms%60000/1000)}秒`;
+const valueShown=v=>{const s=[...String(JSON.stringify(v)??v).replace(/\s+/g,' ').trim()];return s.length>60?s.slice(0,59).join('')+'…':s.join('');};
+export const TEST_TIMEOUT_MS=30*60*1000,TEST_TIMEOUT_MIN_MS=60*1000,TEST_TIMEOUT_MAX_MS=4*60*60*1000;
+/**
+ * The time limit of the test review-run runs (the declared testCommand, a --test-command, the convention test), and of
+ * the test host-session runs before a re-check and local-check runs (one rule, one reader for all three): the base's
+ * light-path.json may declare testTimeoutMs (an integer of milliseconds, 1 minute to 4 hours), so a suite that is correct
+ * but slower than the default on a loaded machine completes instead of being cut every time (a re-check reuses the chain's
+ * command, so narrowing it is no way forward there). Read at the base only, as testCommand: the change under review cannot
+ * lengthen its own limit. `config` is localConfig at the base. Returns {ms} or {stop} (a declared value out of range).
+ * An unreadable file keeps the default (the shorter limit; testCommand and testConventionCommand stop on it themselves).
+ */
+export function testTimeout(config){
+ const v=config&&!config.invalid?config.testTimeoutMs:undefined;
+ if(v===undefined)return {ms:TEST_TIMEOUT_MS};
+ if(Number.isInteger(v)&&v>=TEST_TIMEOUT_MIN_MS&&v<=TEST_TIMEOUT_MAX_MS)return {ms:v};
+ return {stop:`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestTimeoutMs（${valueShown(v)}）が、${TEST_TIMEOUT_MIN_MS}以上${TEST_TIMEOUT_MAX_MS}以下の整数（testの上限のミリ秒。1分から4時間）でない。testしていない。Reviewerを起動していない。baseの宣言を直すか消す（消せば上限は${minutesSeconds(TEST_TIMEOUT_MS)}）。`};
 }
 
 /** #2179 (x2179h): whether risk-check would take the change from merge-base(base, HEAD) to `ref` (the tree review-run

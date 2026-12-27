@@ -11,11 +11,13 @@
     "src/code-graph-checks.mjs",
     "src/code-graph-ontology.mjs",
     "src/delete-guard.mjs",
+    "src/exec-shim.mjs",
     "src/execution-budget.mjs",
     "src/external-change-guard.mjs",
     "src/provider-failure.mjs",
     "src/review-result.mjs",
-    "src/wait-loop.mjs"
+    "src/wait-loop.mjs",
+    "src/write-guidance.mjs"
    ]
   },
   "vendor": {
@@ -45,6 +47,7 @@
     "src/session-rpc.mjs",
     "src/source-limits.mjs",
     "src/test-process-group.mjs",
+    "src/test-slots.mjs",
     "src/unit-thread.mjs",
     "src/verification-git.mjs",
     "src/verification-output.mjs",
@@ -98,6 +101,8 @@
     "src/codex-hook.mjs",
     "src/delegation-stop.mjs",
     "src/edit-context.mjs",
+    "src/exec-shim-judge.mjs",
+    "src/exec-shim-session.mjs",
     "src/git-commit-guard.mjs",
     "src/notify.mjs",
     "src/project-launcher.mjs",
@@ -284,7 +289,8 @@
     "src/question-decisions.mjs",
     "src/risk-check.mjs",
     "src/session-request.mjs",
-    "src/test-process-group.mjs"
+    "src/test-process-group.mjs",
+    "src/test-slots.mjs"
    ]
   },
   "merge": {
@@ -304,15 +310,19 @@
     "src/delegation-*.mjs",
     "src/delete-guard.mjs",
     "src/edit-context.mjs",
+    "src/exec-shim-judge.mjs",
+    "src/exec-shim-session.mjs",
+    "src/exec-shim.mjs",
     "src/external-change-guard.mjs",
     "src/hook-trace.mjs",
+    "src/memory-write.mjs",
     "src/notify.mjs",
     "src/project-launcher.mjs",
     "src/prompt-context.mjs",
     "src/resume-context.mjs",
     "src/secret-guard.mjs",
     "src/wait-loop.mjs",
-    "src/memory-write.mjs"
+    "src/write-guidance.mjs"
    ]
   },
   "guidance": {

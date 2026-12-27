@@ -76,7 +76,7 @@ const httpSource=()=>{
  return lines.join('\n')+'\n';
 };
 
-// ---- A graph in which every one of the 20 system checks has subjects and nothing is wrong.
+// ---- A graph in which every one of the 21 system checks has subjects and nothing is wrong.
 const N=(id,kind,file,line,props)=>({id,kind,file,line,...(props?{props}:{})});
 const E=(kind,from,to,file='src.rs',line=1)=>({kind,from,to,file,line});
 const stored=rust=>({held:'stored',column:'things.state',in_db:true,in_rust:true,rust});
@@ -94,7 +94,8 @@ const clean=()=>({
   N(ADMIN,'state','db.sql',9,{held:'stored',column:'members.role',in_db:true,in_rust:true,rust:'Role'}),
   ...['create','list','close','reopen','purge'].map((name,at)=>N(`process:ThingStore::${name}`,'process','store.rs',10*at+1,{live:true})),
   N('process:MemberStore::grant','process','store.rs',60,{live:true}),
-  N('test:things_refused','test','tests.rs',1),N('test:rules_covered','test','tests.rs',10),N('fixture:seed','fixture','tests.rs',20),
+  N('test:things_refused','test','tests.rs',1,{level:'case'}),N('test:rules_covered','test','tests.rs',10,{level:'case'}),N('fixture:seed','fixture','tests.rs',20),
+  N('function:src/a.mjs#run','function','src/a.mjs',1,{role:'source',hash:'sha256:1'}),N('function:src/b.mjs#step','function','src/b.mjs',1,{role:'source',hash:'sha256:2'}),
   N('screen:/things','screen','App.tsx',1),N('layer:adapter','layer','src.rs',1),N('layer:domain','layer','src.rs',2),
   N('setting:DATABASE_URL','setting','config.rs',1),N('provider:.env.example','provider','.env.example',1),
   N('service:db','service','compose.yaml',1),N('port:db/5432/tcp','port','compose.yaml',3,{host:'127.0.0.1',loopback:true}),
@@ -121,6 +122,8 @@ const clean=()=>({
   E('removes','process:ThingStore::purge','table:things'),E('sets','process:MemberStore::grant',ADMIN),E('prepares','fixture:seed','table:things'),
   E('depends_on','layer:adapter','layer:domain'),E('reads','layer:adapter','setting:DATABASE_URL'),
   E('provides','provider:.env.example','setting:DATABASE_URL'),E('publishes','service:db','port:db/5432/tcp'),E('uses','service:db','resource:volumes/data'),
+  E('calls','function:src/a.mjs#run','function:src/b.mjs#step'),
+  E('executed','test:rules_covered','function:src/a.mjs#run'),E('executed','test:rules_covered','function:src/b.mjs#step'),
  ],
  unread:[],
 });
@@ -129,6 +132,8 @@ const without=edge=>g=>{const before=g.edges.length;g.edges=g.edges.filter(e=>!s
 const withEdge=edge=>g=>{g.edges.push(edge);};
 const prop=(id,name,value)=>g=>{const n=g.nodes.find(x=>x.id===id);assert(n,id);n.props[name]=value;};
 const retarget=(edge,to)=>g=>{const e=g.edges.find(x=>same(x,edge));assert(e);e.to=to;};
+// The checks that only warn (unsure), never fail.
+const WARNINGS=['untried-seam'];
 // One break of the clean output per check, and the exact problems it must give (some breaks fail two checks).
 const BREAKS=[
  ['undecided-permission',without(E('requires',L,READ)),[['conflicting-rule','tool:list_things'],['undecided-permission',L]]],
@@ -269,7 +274,7 @@ test('stage 1: a missing or wrong configuration is exit 1, never a pass',async t
 
 // ================= Stage 2: merge, order, checks, exceptions, report =================
 
-test('stage 2 ①: the example gives exactly the four findings of the specification, with ten checks without subjects',async t=>{
+test('stage 2 ①: the example gives exactly the four findings of the specification, with eleven checks without subjects (the seam check has no measurement)',async t=>{
  const f=fixture(t,{plans:[{json:example()}],files:{'http.rs':httpSource()},annotated:['http.rs']});
  const result=await codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow});
  assert.equal(result.exitCode,2);
@@ -282,7 +287,7 @@ test('stage 2 ①: the example gives exactly the four findings of the specificat
   {status:'unsure',check:'undecided-permission',node:'operation:deleteUser',detail:'呼び先を決められない所の先で、確かめるかもしれない',reason:null},
  ]);
  const system=graph.tally.filter(row=>Object.hasOwn(checks,row.check));
- assert.equal(system.length,20);assert.equal(system.filter(row=>row.subjects===0).length,10);
+ assert.equal(system.length,21);assert.equal(system.filter(row=>row.subjects===0).length,11);
  assert.equal(graph.schema,'code-graph/v1');assert(graph.edges.every(e=>e.origin==='source'));
  assert.deepEqual(graph.unread[0].read_next,['http.rs:22']);assert.equal(graph.unread[0].question,DEFAULT_QUESTION);
  // The SQLite file keeps the subjects and the results for later reading.
@@ -295,7 +300,7 @@ test('stage 2 ①: the example gives exactly the four findings of the specificat
  const p=runCli(f.repo,'--output-dir',f.out(2));
  assert.equal(p.status,2,p.stderr);
  for(const part of ['## problem','unchanged-column column:users.disabled_at','## known','理由: 削除の画面は Issue #12 で作る','## unsure（ソースからは決められない。2 件）',
-  '## 読めない所（1 件','http.rs:22 operation:deleteUser','## 扱わない問い','順番と競合','## 対象なし（照合する対象が 0 件。合格ではない。10 件）','HTTP の経路: 2 のうち 2'])
+  '## 読めない所（1 件','http.rs:22 operation:deleteUser','## 扱わない問い','順番と競合','## 対象なし（照合する対象が 0 件。合格ではない。11 件）','HTTP の経路: 2 のうち 2'])
   assert(p.stdout.includes(part),part);
 });
 
@@ -322,7 +327,8 @@ test('stage 2 ③: the clean output has no finding and every check has subjects;
  const graph=readGraph(base.out(0));
  assert.equal(ok.exitCode,0,ok.report);assert.deepEqual(graph.findings,[]);
  assert.deepEqual(graph.tally.filter(row=>row.subjects===0).map(row=>row.check),[]);
- assert.deepEqual([...new Set(BREAKS.map(([check])=>check))].sort(),[...Object.keys(checks),'duplicate-id','unknown-kind','missing-node'].sort());
+ // A warning-only check (no sql problem) has its own break below, which gives an unsure finding, not a problem.
+ assert.deepEqual([...new Set(BREAKS.map(([check])=>check))].sort(),[...Object.keys(checks).filter(c=>!WARNINGS.includes(c)),'duplicate-id','unknown-kind','missing-node'].sort());
  for(const [check,change,expected] of BREAKS){
   const output=clean();change(output);
   const f=fixture(t,{plans:[{json:output}],git:false});
@@ -341,7 +347,7 @@ test('stage 2 ④: checks without subjects and unhandled files are shown apart f
  const small=fixture(t,{plans:[{json:example()}],git:false});
  const other=await codeGraphCheck(small.repo,{outputDir:small.out(1),decide:allow});
  assert.match(other.report,/## 未対応の file\n- 未対応は分からない/);
- assert.match(other.report,/## 対象なし（照合する対象が 0 件。合格ではない。10 件）\n- ungrantable-role\n/);
+ assert.match(other.report,/## 対象なし（照合する対象が 0 件。合格ではない。11 件）\n- ungrantable-role\n/);
  assert.doesNotMatch(other.report,/## 検査ごとの照合\n(?:- .*\n)*- ungrantable-role:/,'a check without subjects is not listed with the compared ones');
 });
 
@@ -537,4 +543,30 @@ test('the help, the command list and the configuration globs',()=>{
  const m=globMatcher('src/**/*.rs');
  assert(m('src/a.rs'));assert(m('src/x/y/a.rs'));assert(!m('src/a.rsx'));assert(!m('lib/src/a.rs'));
  assert(globMatcher('docs/**')('docs/a/b.md'));assert(!globMatcher('docs/**')('docsx/a'));assert(globMatcher('a?.json')('ab.json'));assert(!globMatcher('*.rs')('a/b.rs'));
+});
+
+test('untried-seam warns, never fails: a call whose two ends no single test was measured running, and no subjects without a measurement',async t=>{
+ const seam=['function:src/a.mjs#run','→ function:src/b.mjs#step（src.rs:1）: 両端を通った試験が無い'];
+ const runs=[['両端を同じ試験が通った',g=>g,[]],
+  ['片方だけを通った',without(E('executed','test:rules_covered','function:src/b.mjs#step')),[seam]],
+  ['別々の試験が通った',g=>{without(E('executed','test:rules_covered','function:src/b.mjs#step'))(g);g.edges.push(E('executed','test:things_refused','function:src/b.mjs#step'));},[seam]],
+  // A whole file's run passing both ends may be two tests, one per end: still a seam, said to be measured by file.
+  ['試験の file の run だけが両端を通った',g=>{
+   for(const end of ['function:src/a.mjs#run','function:src/b.mjs#step'])without(E('executed','test:rules_covered',end))(g);
+   g.nodes.push(N('test:tests.rs','test','tests.rs',1,{level:'file'}));
+   g.edges.push(E('executed','test:tests.rs','function:src/a.mjs#run'),E('executed','test:tests.rs','function:src/b.mjs#step'));
+  },[[seam[0],'→ function:src/b.mjs#step（src.rs:1）: 両端を同じ試験の file が通ったが、同じ 1 件の試験とは限らない（試験ごとに測ると分かる）']]]];
+ for(const [name,change,expected] of runs){
+  const output=clean();change(output);
+  const f=fixture(t,{plans:[{json:output}],git:false});
+  const result=await codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow});
+  const graph=readGraph(f.out(1));
+  assert.equal(result.exitCode,0,name);
+  assert.deepEqual(graph.findings.filter(x=>x.check==='untried-seam').map(x=>[x.node,x.detail]),expected,name);
+  assert.equal(graph.findings.filter(x=>x.check==='untried-seam'&&x.status!=='unsure').length,0,name);
+ }
+ const unmeasured=clean();unmeasured.edges=unmeasured.edges.filter(e=>e.kind!=='executed');
+ const f=fixture(t,{plans:[{json:unmeasured}],git:false});
+ await codeGraphCheck(f.repo,{outputDir:f.out(1),decide:allow});
+ assert.equal(readGraph(f.out(1)).tally.find(row=>row.check==='untried-seam').subjects,0);
 });
