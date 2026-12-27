@@ -1953,12 +1953,24 @@ test('after content from outside, a later command asks unless it is a data progr
   [`set -a; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set -a'],
   [`set -ea; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set -ea'],
   [`set -o allexport; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set -o allexport'],
+  // review 008 N2: the program as it runs (command export, builtin set) and a set whose options are not known
+  [`git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; command export GIT_CONFIG_GLOBAL; git status`,'command export'],
+  [`command set -a; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'command set -a'],
+  [`set -$f; git clone ${U}/r.git ${W}; GIT_CONFIG_GLOBAL=${W}/g.cfg; git status`,'set with a variable'],
+  // review 008 M1: any value that git gets (a path need not hold a / or a .)
+  [`git clone ${U}/r.git w && HOME=w git status`,'HOME=w'],[`git clone ${U}/r.git w && XDG_CONFIG_HOME=w git status`,'XDG_CONFIG_HOME=w'],
+  [`git clone ${U}/r.git . && GIT_CONFIG_GLOBAL=gcfg git status`,'GIT_CONFIG_GLOBAL=gcfg'],[`git clone ${U}/r.git w; HOME=w; git status`,'a bare HOME=w',{HOME:'/home/u'}],
+  // review 008 M2: git pointed into the clone below its top (a bare repository committed into it) or at its programs
+  [`git clone ${U}/r.git w && git -C w/evil status`,'-C below the top'],[`git clone ${U}/r.git w && cd w/evil && git status`,'cd below the top'],
+  [`git clone ${U}/r.git w && git --git-dir=w/evil status`,'--git-dir'],[`git clone ${U}/r.git w && git --exec-path=w lfs`,'--exec-path'],
+  [`git clone ${U}/r.git w && git -C w -C evil status`,'two -C'],[`git clone ${U}/r.git w && git --config-env=core.fsmonitor=X status`,'--config-env'],
   ...['{ make; }','if make; then :; fi','while make; do :; done','until make; do :; done','for i in 1; do make; done','case x in x) make;; esac','select i in a; do make; done']
    .map(x=>[`${dl('Makefile')}; ${x}`,'a command in a compound command (the reserved words are not commands; what they hold is)']),
  ])assert.equal(d(c,env),'ask',`${why}: ${c}`);
  for(const c of [`${dl(`${W}/a.json`)} && jq . ${W}/a.json`,`${dl(`${W}/x.json`)}; for f in a b; do echo $f; done`,
   `${dl(`${W}/x.json`)}; case x in x) echo y;; esac`,`gh issue view 1 --json body -q .body > ${W}/b.md; cat ${W}/b.md`,
-  `git clone ${U}/r.git ${W} && git -C ${W} -c user.name=x log -1`,`D=${W}; git clone ${U}/r.git "$D" && git -C "$D" status`])
+  `git clone ${U}/r.git ${W} && git -C ${W} -c user.name=x log -1`,`D=${W}; git clone ${U}/r.git "$D" && git -C "$D" status`,
+  `git clone ${U}/r.git w && git -C w/ status`,`git clone ${U}/r.git && cd r && git log -1`,`git clone ${U}/r.git w && cd w && git status`])
   assert.equal(d(c),null,c);
 });
 // awk: a | counts only after print or printf in the same statement, getline always, an @ only as @include or @load at the
