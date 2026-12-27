@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {MARKER,PINNED,launcherText} from './exec-shim.mjs';
+import {MARKER,PINNED,LOG,ALIVE,launcherText} from './exec-shim.mjs';
 
 export const JUDGE_PATH=path.join(path.dirname(fileURLToPath(import.meta.url)),'exec-shim-judge.mjs');
 const uid=()=>{try{return os.userInfo().uid;}catch{return null;}};
@@ -50,13 +50,15 @@ const shQuote=s=>`'${String(s).replace(/'/g,`'\\''`)}'`;
 export const envLine=dir=>`case ":$PATH:" in *:${shQuote(dir)}:*) ;; *) export PATH=${shQuote(dir)}:"$PATH";; esac\n`;
 
 // Session directories of sessions that ended long ago are removed at the next session start (only directories that hold
-// the marker; a live session's directory is rewritten at each of its SessionStart events, so its time stays recent).
+// the marker). A live session's directory stays recent: it is rewritten at each of its SessionStart events, and the
+// launcher renews its ALIVE file at every call.
 export const STALE_MS=14*24*60*60*1000;
+const lastUse=(dir,st)=>Math.max(st.mtimeMs,...[ALIVE,LOG].map(f=>{try{return fs.statSync(path.join(dir,f)).mtimeMs;}catch{return 0;}}));
 function pruneStale(base,keep,now){
  for(const name of fs.readdirSync(base)){
   const dir=path.join(base,name);
   if(dir===keep)continue;
-  try{const st=fs.lstatSync(dir);if(st.isDirectory()&&!st.isSymbolicLink()&&fs.existsSync(path.join(dir,MARKER))&&now-st.mtimeMs>STALE_MS)fs.rmSync(dir,{recursive:true,force:true});}catch{/* another session's cleanup */}
+  try{const st=fs.lstatSync(dir);if(st.isDirectory()&&!st.isSymbolicLink()&&fs.existsSync(path.join(dir,MARKER))&&now-lastUse(dir,st)>STALE_MS)fs.rmSync(dir,{recursive:true,force:true});}catch{/* another session's cleanup */}
  }
 }
 /** The Claude Code SessionStart hook. input: the hook's JSON. Returns the directory, or null when nothing was done. */

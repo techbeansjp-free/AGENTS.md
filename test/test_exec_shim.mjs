@@ -25,12 +25,15 @@ const BASE_ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>
  GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
 
 // The fakes: they record "<name> <words>" (one call per line), copy stdin to stdout, write to stderr and exit with
-// FAKE_RC. git runs the real git for every call but push.
+// FAKE_RC. git runs the real git for every call but one with push in a word (a push, an alias that may push).
 function fakes(root){
  const bin=path.join(root,'fake');fs.mkdirSync(bin);
  const calls=path.join(root,'calls.log');
- fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nprintf 'gh %s\\n' "$*" >> '${calls}'\n[ -n "$FAKE_STDIN" ] && cat\necho "gh-out $*"\necho "gh-err" >&2\nexit \${FAKE_RC:-0}\n`,{mode:0o755});
- fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf 'git %s\\n' "$*" >> '${calls}'\nfor w do [ "$w" = push ] && { echo "git-push-recorded"; exit \${FAKE_RC:-0}; }; done\nexec '${REAL_GIT}' "$@"\n`,{mode:0o755});
+ // gh alias list answers three aliases, as the real gh prints them (m expands to a row 2 form, co and q to reads).
+ fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nprintf 'gh %s\\n' "$*" >> '${calls}'\n[ "$1 $2" = "alias list" ] && { printf 'co: pr checkout\\nm: pr merge --admin\\nq: pr view $1 --json title\\n'; exit 0; }\n[ -n "$FAKE_STDIN" ] && cat\necho "gh-out $*"\necho "gh-err" >&2\nexit \${FAKE_RC:-0}\n`,{mode:0o755});
+ fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf 'git %s\\n' "$*" >> '${calls}'\nfor w do case $w in *push*) echo "git-push-recorded"; exit \${FAKE_RC:-0};; esac; done\nexec '${REAL_GIT}' "$@"\n`,{mode:0o755});
+ // A program git runs for a subcommand it does not have (git zz): it is not read, so it is refused.
+ fs.writeFileSync(path.join(bin,'git-zz'),`#!/bin/sh\nprintf 'git-zz %s\\n' "$*" >> '${calls}'\n`,{mode:0o755});
  return {bin,calls};
 }
 function setup(t,{env={},timeout,node,judge}={}){
@@ -87,10 +90,26 @@ const STOPPED=[
  // A shell alias: git puts its exec-path first, so the inner git would not pass the shim; the alias text is judged.
  ['git','-c','alias.x=!git push --force origin feat','x'],
  ['git','-c','alias.y=!f(){ git push "$@"; }; f','y','--force','origin','feat'],
+ // A shell alias that runs another program: its git would not pass the shim, whatever its words show.
+ ['git','-c','alias.x=!python3 w.py','x','git','push','--force','origin','feat'],
+ ['git','-c','alias.x=!node w.js','x','git','push','origin','main'],
+ ['git','-c','alias.x=!./w.sh','x'],
+ ['git','-c','alias.x=!/tmp/echo push','x'],
+ ['git','-c','alias.x=!git pf','-c','alias.pf=push --force','x','origin','feat'],
+ ['git','-c','alias.x=!echo $(git push --force origin feat)','x'],
+ // A program git-<name> on PATH runs before an alias of that name and is not read.
+ ['git','zz','x'],
+ // An alias chain longer than the expansion reads.
+ ['git',...Array.from({length:21},(_,i)=>['-c',`alias.a${i}=a${i+1}`]).flat(),'-c','alias.a21=push --force','a0','origin','feat'],
+ // Unique prefixes of git push's long options, as git reads them.
+ ['git','push','--force-w','origin','feat'],['git','push','--mirr','origin'],['git','push','--al','origin'],['git','push','--bran','origin'],
+ ['git','push','--dele','origin','main'],['git','push','--recurse-submodules','check','origin','main'],
+ // A gh alias (gh alias set m 'pr merge --admin') is expanded as gh does.
+ ['gh','m','12'],
 ];
 
 test('the table: rows 2–5 are read from the words (flags, clusters, values, refspecs, after --)',()=>{
- for(const argv of STOPPED.filter(a=>a[0]==='gh'?a.includes('--admin')||a.includes('delete'):!a.includes('-c')||!a.some(w=>w.startsWith('alias.'))))
+ for(const argv of STOPPED.filter(a=>a[0]==='gh'?a.includes('--admin')||a.includes('delete'):a[1]!=='zz'&&(!a.includes('-c')||!a.some(w=>w.startsWith('alias.')))))
   assert.notEqual(shimShape(argv[0],argv.slice(1)),null,argv.join(' '));
  for(const argv of [
   ['git','push','origin','feat'],['git','push','-u','origin','feat'],['git','push','origin','HEAD'],['git','push'],['git','push','origin'],
@@ -154,6 +173,8 @@ const PASSED=[
  ['git','fetch','origin'],['git','reset','--hard','HEAD'],['git','branch','--show-current'],['git','-C','.','rev-parse','HEAD'],
  ['git','worktree','list'],['git','push','-o','-f','origin','feat'],['git','config','--get','user.name'],
  ['git','-c','alias.st=!git status --short','st'],['git','push','origin','refs/heads/feat*:refs/heads/feat*'],
+ ['git','-c','alias.l=!echo log && git log -1 | head -1','l'],['git','push','--no-force','origin','feat'],['git','push','--rep','x','origin','feat'],
+ ['git','submodule','status'],['gh','co','12'],['gh','q','12'],['gh','ext1','x'],
  // What ASC's own merge-check, PR submission and delegation check start (src/merge-check.mjs, src/github.mjs).
  ['gh','api','graphql','-f','query={repository(owner:"o",name:"r"){autoMergeAllowed,pullRequest(number:12){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position,enqueuedAt,headCommit{oid}},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}'],
  ['gh','api','graphql','-f','query={repository(owner:"o",name:"r"){pullRequest(number:12){commits(first:100){totalCount,nodes{commit{author{user{login}},committer{user{login}}}}}}}}'],
@@ -285,8 +306,12 @@ test('the SessionStart hook writes the session directory and one idempotent PATH
  // A directory of a session that ended long ago is removed at the next start; other files are left alone.
  const old=path.join(root,'base','old');writeShimDir(old,{env:{}});const past=(Date.now()-STALE_MS-1000)/1000;fs.utimesSync(old,past,past);
  const other=path.join(root,'base','not-a-shim');fs.mkdirSync(other);fs.utimesSync(other,past,past);
+ // A directory whose launcher ran recently is in use, however old the directory itself is.
+ const used=path.join(root,'base','used');writeShimDir(used,{env:{}});
+ assert.equal(spawnSync('/bin/sh',[path.join(used,'git'),'--version'],{encoding:'utf8'}).status,0);
+ fs.utimesSync(used,past,past);
  sessionStart({session_id:'abc'},{env:{CLAUDE_ENV_FILE:envFile},base:path.join(root,'base')});
- assert.equal(fs.existsSync(old),false);assert.equal(fs.existsSync(other),true);assert.equal(fs.existsSync(dir),true);
+ assert.equal(fs.existsSync(old),false);assert.equal(fs.existsSync(other),true);assert.equal(fs.existsSync(dir),true);assert.equal(fs.existsSync(used),true);
 });
 
 test('opt-in: project-assets offers the SessionStart entry but adds it only with --exec-shim-hook; off changes nothing',t=>{

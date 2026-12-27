@@ -25,6 +25,9 @@ export const REFUSED=77;
 export const MARKER='.asc-exec-shim';
 export const LOG='log.jsonl';
 export const PINNED='pinned.json';
+// The file the launcher renews at every call: a session that runs gh or git keeps its directory from being taken as
+// stale (src/exec-shim-session.mjs).
+export const ALIVE='alive';
 // How long the launcher waits for the judge before it treats the judgement as failed (seconds).
 export const JUDGE_TIMEOUT_SECONDS=15;
 
@@ -56,35 +59,54 @@ export function gitCall(args){
  return {sub:i<a.length?a[i]:null,rest:a.slice(i+1),config,dirs,global:a.slice(0,i)};
 }
 
-// The options of git push that take the next word as their value (git push --help). Their value is never read as a
-// refspec or as a flag: `git push -o -f origin x` pushes x without force.
-const PUSH_VALUE=new Set(['--repo','--receive-pack','--exec','-o','--push-option']);
+// The long options of git push (git push -h): value, whether the next word is its value; stop, what it makes the push.
+// git takes any unique prefix of a long option (--force-w is --force-with-lease): a word is read as every option it is a
+// prefix of, so an ambiguous prefix (which git itself rejects) is read on the safe side.
+const PUSH_LONG={verbose:{},quiet:{},repo:{value:true},all:{stop:'all'},branches:{stop:'all'},mirror:{stop:'mirror'},
+ delete:{stop:'delete'},tags:{},'dry-run':{},porcelain:{},force:{stop:'force'},'force-with-lease':{stop:'force'},
+ 'force-if-includes':{},'recurse-submodules':{value:true},thin:{},'receive-pack':{value:true},exec:{value:true},
+ 'set-upstream':{},progress:{},prune:{},'no-verify':{},verify:{},'follow-tags':{},signed:{},atomic:{},
+ 'push-option':{value:true},ipv4:{},ipv6:{}};
+/** The git push long options a word names: [] for a negation (--no-force) or a word that names none. */
+export function pushLongOptions(word){
+ const name=word.slice(2).split('=')[0];
+ if(Object.hasOwn(PUSH_LONG,name))return [name];
+ if(name.startsWith('no-')||name==='')return [];
+ return Object.keys(PUSH_LONG).filter(o=>o.startsWith(name));
+}
 // Short options of git push without a value that may share one word with f (-fu, -uf, -nfv).
 const PUSH_SHORT=/^-[fudnqv46]+$/;
 
-/** Reads a git push's words after `push`. Returns {force, all, mirror, repository, refspecs}. */
+/** Reads a git push's words after `push`. Returns {force, all, mirror, delete, repository, refspecs}. */
 export function pushShape(rest){
- const out={force:false,all:false,mirror:false,repository:null,refspecs:[]},positional=[];
+ const out={force:false,all:false,mirror:false,delete:false,repository:null,refspecs:[]},positional=[];
  const r=words(rest);
  let end=false;
  for(let i=0;i<r.length;i++){
   const w=r[i];
   if(!end&&w==='--'){end=true;continue;}
   if(end||!w.startsWith('-')||w==='-'){positional.push(w);continue;}
-  if(PUSH_VALUE.has(w)){i++;continue;}
-  if(/^--(?:repo|receive-pack|exec|push-option)=/.test(w))continue;
-  if(w==='--force'||/^--force-with-lease(?:=.*)?$/.test(w))out.force=true;
-  else if(w==='--mirror')out.mirror=out.force=true;
-  else if(w==='--all'||w==='--branches')out.all=true;
-  else if(w==='--delete')out.delete=true;
-  else if(/^-[^-]/.test(w)){
-   // A cluster: the letters up to an o (whose value is the rest of the word, or the next word) are flags.
-   const o=w.indexOf('o',1),flags=o<0?w:w.slice(0,o);
-   if(flags.includes('f'))out.force=true;
-   if(flags.includes('d'))out.delete=true;
-   if(o>=0&&o===w.length-1)i++;
-   else if(o<0&&!PUSH_SHORT.test(w))continue;
+  if(w==='-o'){i++;continue;}
+  if(w.startsWith('--')){
+   const names=pushLongOptions(w);
+   for(const name of names){
+    const stop=PUSH_LONG[name].stop;
+    if(stop==='force')out.force=true;
+    else if(stop==='mirror')out.mirror=out.force=true;
+    else if(stop==='all')out.all=true;
+    else if(stop==='delete')out.delete=true;
+   }
+   // The value of a value option is the next word, unless given with =. An ambiguous prefix is not a value option
+   // (git rejects it), so its next word is still read.
+   if(names.length===1&&PUSH_LONG[names[0]].value&&!w.includes('='))i++;
+   continue;
   }
+  // A cluster: the letters up to an o (whose value is the rest of the word, or the next word) are flags.
+  const o=w.indexOf('o',1),flags=o<0?w:w.slice(0,o);
+  if(flags.includes('f'))out.force=true;
+  if(flags.includes('d'))out.delete=true;
+  if(o>=0&&o===w.length-1)i++;
+  else if(o<0&&!PUSH_SHORT.test(w))continue;
  }
  out.repository=positional[0]??null;
  out.refspecs=positional.slice(1);
@@ -106,9 +128,10 @@ export function pushDestinations(shape){
  return out;
 }
 
-// The git subcommands an alias cannot replace (git runs the builtin, or the command of that name). Another subcommand
-// may be an alias: the judge expands it, and a failed judgement treats it as possibly stopped.
-export const GIT_BUILTIN=new Set(['add','am','apply','archive','bisect','blame','branch','bundle','checkout','cherry','cherry-pick','clean','clone','commit','config','diff','difftool','fetch','format-patch','fsck','gc','grep','help','init','log','ls-remote','maintenance','merge','mergetool','mv','notes','pull','push','range-diff','rebase','reflog','remote','repack','replace','reset','restore','revert','rm','shortlog','show','sparse-checkout','stash','status','submodule','switch','tag','version','worktree','rev-parse','rev-list','cat-file','ls-files','ls-tree','merge-base','describe','for-each-ref','show-ref','symbolic-ref','update-ref','var','check-ignore','check-ref-format','name-rev','count-objects','hash-object','read-tree','write-tree','commit-tree','update-index','diff-tree','diff-index','diff-files','verify-commit','verify-tag','whatchanged','lfs']);
+// Builtin subcommands of git (git --list-cmds=builtins): an alias of the same name is never used. Another subcommand is a
+// program git-<name> (run before an alias of that name) or an alias: the judge reads which (it asks the real git for
+// its whole builtin list), and a failed judgement treats it as possibly stopped.
+export const GIT_BUILTIN=new Set(['add','am','apply','archive','bisect','blame','branch','bundle','checkout','cherry','cherry-pick','clean','clone','commit','config','diff','difftool','fetch','format-patch','fsck','gc','grep','help','init','log','ls-remote','maintenance','merge','mv','notes','pull','push','range-diff','rebase','reflog','remote','repack','replace','reset','restore','revert','rm','shortlog','show','sparse-checkout','stash','status','switch','tag','version','worktree','rev-parse','rev-list','cat-file','ls-files','ls-tree','merge-base','describe','for-each-ref','show-ref','symbolic-ref','update-ref','var','check-ignore','check-ref-format','name-rev','count-objects','hash-object','read-tree','write-tree','commit-tree','update-index','diff-tree','diff-index','diff-files','verify-commit','verify-tag','whatchanged']);
 
 // --- gh ---
 const GH_VALUE=new Set(['-R','--repo','--hostname']);
@@ -132,7 +155,8 @@ export const ROW_REASONS={
  force:'ASCのshim（起動時の確認）：force push（`--force`・`-f`・`--force-with-lease`・`+`の付いたrefspec・`--mirror`）は、remoteの履歴を書き換えるため止めた。履歴を書き換えずに新しいcommitを足して通常のpushをする。書き換えが本当に要るなら、利用者が判断して自分の端末で行う。',
  default:'ASCのshim（起動時の確認）：既定のbranchへの直接のpush（refspecの行き先が既定のbranch、`--all`、既定のbranchの削除）は止めた。作業用のbranchへpushし、PRを作ってmergeの手順を通す。',
  repoDelete:'ASCのshim（起動時の確認）：`gh repo delete`はrepositoryを取り消せない形で消すため止めた。消すなら、利用者が判断して自分の端末で行う。',
- aliasUnread:'ASCのshim（起動時の確認）：`!`で始まるgitの別名の本文に`push`があり、本文（関数・変数・置換・入れ子のshell）を読み切れないため止めた。gitは別名のshellのPATHの先頭に自分のdirectoryを置くので、中の`git`はshimを通らない。別名を使わずに`git push …`を直接書く。',
+ aliasUnread:'ASCのshim（起動時の確認）：別名の本文を読み切れないため止めた（変数・置換・関数・quoteの読めない本文、展開が20段を超える・輪になる別名）。gitは`!`の別名のshellのPATHの先頭に自分のdirectoryを置くので、中の`git`はshimを通らない。別名を使わずに命令を直接書く。',
+ programUnread:'ASCのshim（起動時の確認）：gitが起動する別のprogram（`!`の別名の本文の`git`・`gh`以外の命令、PATHにある`git-<名前>`の外部command、`push`の語のあるgit付属の外部command）は中で`git`を起動し得るが、gitは自分のdirectoryをPATHの先頭に置くので、その`git`はshimを通らない。そのため止めた。そのprogramを別名を通さず直接起動するか、`git`の命令を直接書く。',
 };
 const failedReason=name=>`ASCのshim（起動時の確認）：判定に失敗した（判定の異常終了・時間切れ・Nodeが無い等）。この${name}の呼び出しは、止める操作（merge・push・repositoryの削除・gh api）に当たり得るため止めた。判定が動く状態に直してから再実行する（shimを切るには、新しいsessionでopt-inを外す）。`;
 
@@ -277,6 +301,8 @@ for d in $PATH; do
 done
 IFS=$asc_ifs; set +f
 if [ -z "$asc_real" ]; then echo "ASCのshim：PATHに本物の$asc_nameが見つからない。" >&2; exit 127; fi
+# Renew the directory's last use (a regular builtin: a failed redirection does not end the script).
+true 2>&- >"$asc_dir/${ALIVE}"
 asc_scan() {
  for w do case $w in ${DANGER}) return 1;; esac; done
  return 0

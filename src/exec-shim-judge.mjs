@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,ROW_REASONS,gitCall,pushShape,shimShape,shimVerdict} from './exec-shim.mjs';
+import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,shimShape,shimVerdict} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
 
 const FAILED=70;
@@ -26,44 +26,108 @@ function pin(){
  process.env.PATH=(process.env.PATH??'').split(path.delimiter).filter(d=>{try{return !fs.existsSync(path.join(d||'.',MARKER));}catch{return true;}}).join(path.delimiter);
 }
 
-const realGit=(globals,gitArgs)=>{
- const r=spawnSync('git',[...globals,...gitArgs],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});
+const real=(name,globals,progArgs)=>{
+ const r=spawnSync(name,[...globals,...progArgs],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});
  return r.status===0?r.stdout.trim():null;
 };
-// A git alias runs inside git (no second exec the shim could see): it is expanded here, as git would. An alias that
-// starts with ! runs a shell, and git puts its own exec-path first on that shell's PATH, so a git inside it finds the
-// real git, not the shim: its shell text (with the call's words appended, as git does) is returned to be judged here.
-function expandAlias(words,depth=0){
+const realGit=(globals,gitArgs)=>real('git',globals,gitArgs);
+const ALIAS_DEPTH=20;
+let builtins;
+// Whether git runs the subcommand as its builtin (the list the real git gives; an alias of that name is never used).
+function isBuiltin(sub,globals){
+ if(GIT_BUILTIN.has(sub))return true;
+ builtins??=new Set((realGit(globals,['--list-cmds=builtins'])??'').split('\n').filter(Boolean));
+ return builtins.has(sub);
+}
+// Where git finds the program git-<sub> it runs for a subcommand that is not a builtin (before an alias of that name):
+// 'exec' in its own exec-path, 'path' on PATH, null for none. An exec-path git cannot report is read as on PATH.
+function external(sub,globals){
+ const execPath=realGit(globals,['--exec-path']);
+ const found=d=>{try{const f=path.join(d||'.',`git-${sub}`);return fs.statSync(f).isFile()&&(fs.accessSync(f,fs.constants.X_OK),true);}catch{return false;}};
+ if(execPath===null)return 'path';
+ if(found(execPath))return 'exec';
+ return (process.env.PATH??'').split(path.delimiter).some(found)?'path':null;
+}
+/**
+ * A git call as git runs it: {words} (what runs), with shell and config (the text of a ! alias and the -c values its git
+ * commands get) or refuse (a row) when its words do
+ * not show what runs. An alias runs inside git (no second exec the shim could see): it is expanded here, as git would.
+ * A program git starts itself (the shell of a ! alias, an external git-<name>) finds git's exec-path first on PATH, so a
+ * git it starts does not pass the shim: such a program passes only when what it runs is read here.
+ */
+function resolveGit(words,depth=0){
  const g=gitCall(words);
- if(!g.sub||GIT_BUILTIN.has(g.sub)||depth>=5)return {words};
+ if(!g.sub||isBuiltin(g.sub,g.global))return {words};
+ const where=external(g.sub,g.global);
+ // git-lfs pushes large-file objects, not refs. Git's own external commands are read by their words (a push among them
+ // is refused); another program on PATH is not read.
+ if(where==='path')return g.sub==='lfs'?{words}:{words,refuse:'programUnread'};
+ if(where==='exec')return words.some(w=>w.includes('push'))?{words,refuse:'programUnread'}:{words};
  const given=[...g.config].reverse().find(c=>c.toLowerCase().startsWith(`alias.${g.sub.toLowerCase()}=`));
  const value=given!==undefined?given.slice(given.indexOf('=')+1):realGit(g.global,['config','--get',`alias.${g.sub}`]);
+ // Neither a command nor an alias: git refuses it.
  if(!value)return {words};
- if(value.startsWith('!'))return {words,shell:[value.slice(1),...g.rest.map(shellQuote)].join(' ')};
- // The words of the alias, quoted as git splits them (ASC's shell lexer; a value it cannot read as one plain command
- // is judged as its first word, unexpanded).
+ // git stops a loop of aliases itself; a chain this long or a loop is not read further.
+ if(depth>=ALIAS_DEPTH)return {words,refuse:'aliasUnread'};
+ // The -c values of the call reach the git commands in the shell too (git passes them on in GIT_CONFIG_PARAMETERS).
+ if(value.startsWith('!'))return {words,shell:[value.slice(1),...g.rest.map(shellQuote)].join(' '),config:g.config};
+ // The words of the alias, quoted as git splits them (ASC's shell lexer). A value it cannot read as one plain command is
+ // not read further.
  let split;
- try{const c=simpleCommands(lex(value));split=c.length===1&&!c[0].words.some(w=>w.expand)?c[0].words.map(w=>w.v):null;}catch{split=null;}
- if(!split)return {words,shell:[value,...g.rest.map(shellQuote)].join(' ')};
- return expandAlias([...g.global,...split,...g.rest],depth+1);
+ try{const c=simpleCommands(lex(value));split=c.length===1&&!c[0].words.some(w=>w.expand)&&!c[0].redirs.length?c[0].words.map(w=>w.v):null;}catch{split=null;}
+ if(!split)return {words,refuse:'aliasUnread'};
+ return resolveGit([...g.global,...split,...g.rest],depth+1);
 }
 const shellQuote=w=>/^[A-Za-z0-9_/.,:=@%+-]+$/.test(w)?w:`'${w.replace(/'/g,`'\\''`)}'`;
-// The row 2–5 shape of the git and gh commands in an alias's shell text. A git command whose words are not all literal
-// (a variable, a substitution) in a text that names push cannot be read: it is refused as a force push may be.
-function shellShape(text){
- // A text that names push and holds code the words cannot show (a function, a variable, a substitution, a nested
- // shell) is not read further: refused.
- if(/push/.test(text)&&/[$`(){}]|\b(?:eval|sh|bash|zsh|dash|xargs|env)\b/.test(text))return 'aliasUnread';
+// The commands a ! alias may run besides git and gh: shell builtins and text filters that start no program.
+const INERT=new Set(['echo','printf','true','false',':','test','[','cd','cat','head','tail','wc','sort','uniq','cut','tr']);
+/**
+ * The row of a ! alias's shell text, or null. It passes only when every command in it is read: literal words (no
+ * variable, substitution or function), each a git or gh command (judged by the table, a git alias in it expanded) or a
+ * command of INERT. Anything else may start a git that does not pass the shim: refused.
+ */
+function shellShape(text,depth,config=[]){
  let commands;
- try{commands=simpleCommands(lex(text));}catch{return /push/.test(text)?'aliasUnread':null;}
+ try{commands=simpleCommands(lex(text));}catch{return 'aliasUnread';}
  for(const c of commands){
-  const name=c.words[0]?.v.split('/').at(-1);
-  if(name!=='git'&&name!=='gh')continue;
-  if(c.words.some(w=>w.expand)){if(/push/.test(text))return 'aliasUnread';continue;}
-  const shape=shimShape(name,c.words.slice(1).map(w=>w.v));
-  if(shape)return shape;
+  if(c.words.some(w=>w.expand)||c.redirs.some(r=>r.target?.expand||r.heredoc!==undefined))return 'aliasUnread';
+  if(!c.words.length)continue;
+  // git and gh by any path; another command only by its bare name (a path may be any program).
+  const first=c.words[0].v,name=first.split('/').at(-1),rest=c.words.slice(1).map(w=>w.v);
+  if(name==='git'){
+   const r=resolveGit([...config.flatMap(c=>['-c',c]),...rest],depth+1);
+   const shape=r.refuse??(r.shell!==undefined?shellShape(r.shell,depth+1,r.config):shimShape('git',r.words,{defaultBranches:defaultBranches(r.words)}));
+   if(shape)return shape;
+   continue;
+  }
+  // gh in the shell finds the shim (git puts only its own directory first).
+  if(name==='gh'){const shape=shimShape('gh',rest);if(shape)return shape;continue;}
+  if(!INERT.has(first))return 'programUnread';
  }
  return null;
+}
+// A gh alias (gh alias set) is expanded inside gh, as an alias of git is: {words} as gh runs them, with refuse when
+// they cannot be read. A shell alias (!) and an extension (gh-<name>) start their gh again from PATH, so the shim sees it.
+function resolveGh(words){
+ const g=ghCall(words);
+ if(!g.cmd||GH_COMMANDS.has(g.cmd))return {words};
+ const listed=real('gh',[],['alias','list']);
+ if(listed===null)throw Error('gh alias list failed');
+ let value=null;
+ for(const l of listed.split('\n')){
+  const m=/^([^\s:]+):\s(.*)$/.exec(l);
+  if(m?.[1]===g.cmd){value=m[2];break;}
+ }
+ if(value===null)return {words};
+ // The YAML quoting gh alias list prints for a value with ' or !.
+ if(/^'.*'$/.test(value))value=value.slice(1,-1).replace(/''/g,"'");
+ if(value.startsWith('!'))return {words};
+ const at=words.indexOf(g.cmd),before=words.slice(0,at),after=words.slice(at+1),used=new Set();
+ const text=value.replace(/\$(\d+)/g,(m,n)=>{const k=Number(n)-1;if(k<0||k>=after.length)return m;used.add(k);return shellQuote(after[k]);});
+ let split;
+ try{const c=simpleCommands(lex(text));split=c.length===1&&!c[0].words.some(w=>w.expand)&&!c[0].redirs.length?c[0].words.map(w=>w.v):null;}catch{split=null;}
+ if(!split)return {words,refuse:'aliasUnread'};
+ return {words:[...before,...split,...after.filter((_,k)=>!used.has(k))]};
 }
 // The default branch of the remote a push names (refs/remotes/<remote>/HEAD), with main and master.
 function defaultBranches(words){
@@ -84,20 +148,23 @@ function log(entry){
 async function main(){
  if(!dir||!path.isAbsolute(dir)||(prog!=='gh'&&prog!=='git'))throw Error('usage: exec-shim-judge.mjs <shim dir> <gh|git> <words…>');
  pin();
- const expanded=prog==='git'?expandAlias(args):{words:args};
- const words=expanded.words;
+ const resolved=prog==='git'?resolveGit(args):resolveGh(args);
+ const words=resolved.words;
+ const refuse=row=>{log({action:'refused',row,args});process.stderr.write(`${ROW_REASONS[row]}\n`);return REFUSED;};
+ if(resolved.refuse)return refuse(resolved.refuse);
  const branches=prog==='git'?defaultBranches(words):undefined;
- // A shell alias: its text is judged as the Bash command it is, and its git and gh commands by the table.
- if(expanded.shell!==undefined){
-  const shape=shellShape(expanded.shell);
-  if(shape){log({action:'refused',row:shape,args});process.stderr.write(`${ROW_REASONS[shape]}\n`);return REFUSED;}
+ // A shell alias: its git and gh commands by the table, then its text as the Bash command it is.
+ const shell=resolved.shell;
+ if(shell!==undefined){
+  const shape=shellShape(shell,0,resolved.config);
+  if(shape)return refuse(shape);
  }
  // Rows 2–5 need no guard: refuse before loading them.
  let decision=null;
  if(!shimShape(prog,words,{defaultBranches:branches})){
   const {toolDecision,startedCommandDecision}=await import('./edit-context.mjs');
   const decide=input=>toolDecision(input,{env:process.env});
-  decision=expanded.shell!==undefined?decide({tool_name:'Bash',cwd:process.cwd(),tool_input:{command:expanded.shell}}):startedCommandDecision([prog,...words],process.cwd(),decide);
+  decision=shell!==undefined?decide({tool_name:'Bash',cwd:process.cwd(),tool_input:{command:shell}}):startedCommandDecision([prog,...words],process.cwd(),decide);
  }
  const verdict=shimVerdict({prog,args:words,decision,defaultBranches:branches});
  if(verdict.action==='refuse'){
