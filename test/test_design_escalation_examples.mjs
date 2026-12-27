@@ -74,7 +74,9 @@ for (const example of examples) {
     const stopped = await fixture.run(['--pre-commit']);
     assert.equal(stopped.exitCode, 2, stopped.stdout);
     assert.match(stopped.stdout, /設計の見直しに切り替え/);
-    assert.equal(fixture.testRuns(), beforeTests);
+    // #2611 (2): the test runs and is recorded, and the call still stops (exit 2) before the commit and the Reviewer.
+    assert.equal(fixture.testRuns(), beforeTests + 1);
+    assert.match(stopped.stdout, /commitの前のtestを実行して記録した/);
     assert.equal(fixture.launches().length, 2);
   });
 }

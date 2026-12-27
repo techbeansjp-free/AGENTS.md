@@ -1083,11 +1083,12 @@ test('M1: the stops at the limit, of --restart behind it and of a lost request n
  const f=setup(t);await chainAtLimit(f);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix 3');
  const limit=await f.run([]);assert.equal(limit.exitCode,1,limit.stdout);
- const restart=await f.run(['--restart','--request-file',f.requestFile]);assert.equal(restart.exitCode,2,restart.stdout);
- for(const out of [limit.stdout,restart.stdout]){
-  assert.match(out,/残った指摘を判断者へ報告する（再確認はもう起動できず、未解決の指摘がある間は--restartも受け付けない）/);
-  assert.doesNotMatch(out,/--restart(（[^）]*）)?と元要求を付ける|--restartなしで再確認する: /,'no refused route');
- }
+ assert.match(limit.stdout,/残った指摘を判断者へ報告する（再確認はもう起動できない）。判断者が上限の後の新しい初回を認めている場合/);
+ assert.doesNotMatch(limit.stdout,/--restart(（[^）]*）)?と元要求を付ける|--restartなしで再確認する: /,'no refused route');
+ // #2611 (4): the route it names is taken: after the fix commit, --restart checks its conditions and starts the new first review.
+ f.review(CLEAN);const launches=f.launches().length,restart=await f.run(['--restart','--request-file',f.requestFile]);
+ assert.equal(restart.exitCode,0,restart.stdout);assert.equal(f.launches().length,launches+1,restart.stdout);
+ assert.match(restart.stdout,/新しい初回のレビューを自分で起動した/);
  // The lost request of a chain with a Medium open: put it back, or the decision maker; not --restart (refused).
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);await g.run(['--request-file',g.requestFile]);
  fs.rmSync(path.join(stateOf(g),'001','request.md'));g.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');

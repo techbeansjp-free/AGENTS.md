@@ -1766,6 +1766,32 @@
    ]
   },
   {
+   "id": "rc.limit-self-restart",
+   "from": "rc.refused.limit",
+   "to": "rc.review.initial",
+   "type": "transition",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {
+    "kind": "initial",
+    "round": 0
+   },
+   "bound": {
+    "by": "measured-progress"
+   },
+   "evaluators": [
+    "code:src/review-run.mjs#limitSelfRestart"
+   ],
+   "refs": [
+    "code:src/review-run.mjs#limitSelfRestart",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_run_self_restart.mjs##2611: given the re-check limit and a fix commit whose test passes, when --restart is given, then review-run starts the new first review itself, carries the open Medium and records the conditions, the HEAD, the test and the carried findings",
+    "test:test/test_review_run_self_restart.mjs##2611: given a chain started by such a restart that reached the limit again with as many findings open, when --restart is given again, then it is refused as no progress"
+   ],
+   "note": "--restart after the limit starts the new first review itself only when the facts it measures hold (a fix commit after the findings, the chain's test passed at that HEAD, no design escalation, no broken record, the chain's request); each such start needs strictly fewer High and Medium open than the start its chain began with, so the cycle through it ends. The owner's consent is kept by the parent Agent, not proved here."
+  },
+  {
    "id": "pr.merge-check",
    "from": "pr.ready",
    "to": "mc.run",

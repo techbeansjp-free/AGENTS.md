@@ -3641,10 +3641,14 @@ test('#2611: the request of a new first review is shown as review-run\'s, change
  r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた後に変えたもの/);
  fs.rmSync(path.join(state,'restart-002.json'));
  r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた記録が無い（手で作ったか、古い版のreview-runが書いた）/);
+ // #2611 (3): the origin is shown, never judged: a request without review-run's record still passes (the original request,
+ // the scope and the carried findings decide).
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  // A first review that carried open findings, asked with a request written by hand outside the record.
  const byHand=path.join(root,'req.md');fs.writeFileSync(byHand,'手で書いた依頼\n');
  r=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:byHand,review:{carried:{statusSha256:['a'.repeat(64)],high:0,medium:1}}}])},{runner:runner(w),sleep:()=>{}});
  assert.match(detail(r,'reviewEvidence'),/req\.md）の出所: review-runが書いた記録が無い/,detail(r,'reviewEvidence'));
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
 });
 
 // CodeRabbit on #2507: one judgement shares the reads of a branch mapping only within one worktree. With
