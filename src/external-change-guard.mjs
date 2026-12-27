@@ -1543,7 +1543,8 @@ const launches=w=>{const b=base(w);return SHELL.test(b)||OTHER_SHELL.test(b)||IN
 const UV_VALUE=/^(?:-[pw]|--(?:python|with|with-requirements|with-editable|project|directory|package|extra|group|env-file|index|index-url|extra-index-url|find-links|from|cache-dir|config-file|exclude-newer|python-preference))$/;
 // mise (and rtx, its former name) exec: the options that take a value (mise exec --help, mise --help: -C/--cd DIR, -E/--env
 // ENV, -j/--jobs N, -c/--command CODE, read as shell code by codeOptions, the sandbox options), before exec or after it;
-// its operands before -- are tools (node@24), and the command is after -- (tools: each operand is still read as one)
+// its operands before -- are tools (node@24), and the command is after -- (tools: only the word after -- starts it where
+// every word before the -- is read whole; otherwise each operand is still read as one: launchStarts)
 const MISE={sub:/^(?:exec|x)$/,tools:true,dir:/^(?:-C|--cd)$/,dirGlued:/^(?:--cd=|-C)(.+)$/s,value:/^(?:-[CEjc]|--(?:cd|env|jobs|command|allow-env|allow-net|allow-read|allow-write|allow-unix|secrets))$/};
 const LAUNCHERS=new Map([
  ...'setsid stdbuf caffeinate unbuffer pkexec unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),

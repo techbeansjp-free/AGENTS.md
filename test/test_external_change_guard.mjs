@@ -2511,11 +2511,10 @@ test('#2669: a command after mise exec … -- is judged as the same command with
   // review M1: the words between mise and exec are read the same way (an expansion there may be exec -c CODE)
   'mise $X exec node@24 -- node x.mjs $PWD','mise --unknown exec node@24 -- node x.mjs $PWD','mise -C $D exec node@24 -- node x.mjs $PWD',
   'mise -qC d exec node@24 -- node x.mjs $PWD','rtx $X exec node@24 -- node x.mjs $PWD'])
-  assert.notEqual(decide(c)?.decision??null,null,c);
+  // review M1 (full review): the same decision as at the base (deny there), not only a stop
+  assert.equal(decide(c)?.decision,'deny',c);
  // a command that is not read, or changes the outside, after -- still stops
- for(const c of ['mise exec node@24 -- "$c"','mise exec node@24 -- sh -c "$X"']){
-  const d=decide(c);assert.notEqual(d?.decision??null,null,c);
- }
+ for(const c of ['mise exec node@24 -- "$c"','mise exec node@24 -- sh -c "$X"'])assert.equal(decide(c)?.decision,'deny',c);
  for(const c of ['mise exec node@24 -- npm publish','mise exec node@24 -- gh release create v1',"mise exec node@24 -c 'gh release create v1' -- node -v",
   'mise -C /x exec node@24 -- gh release create v1'])
   assert.equal(decide(c)?.decision,'ask',c);
