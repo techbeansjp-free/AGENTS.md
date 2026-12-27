@@ -181,21 +181,92 @@
   "rule"
  ],
  "effects": {
-  "modules": [
-   "child_process",
-   "fs",
-   "net",
-   "http",
-   "https",
-   "http2",
-   "dgram",
-   "tls",
-   "dns",
-   "worker_threads",
-   "cluster"
+  "allowedModules": [
+   "path",
+   "url",
+   "util",
+   "crypto",
+   "perf_hooks",
+   "buffer",
+   "string_decoder"
   ],
-  "env": true,
-  "fetch": true
+  "allowedGlobals": [
+   "undefined",
+   "NaN",
+   "Infinity",
+   "arguments",
+   "Object",
+   "Array",
+   "Number",
+   "String",
+   "Boolean",
+   "Symbol",
+   "BigInt",
+   "Math",
+   "JSON",
+   "Date",
+   "RegExp",
+   "Error",
+   "TypeError",
+   "RangeError",
+   "SyntaxError",
+   "ReferenceError",
+   "EvalError",
+   "URIError",
+   "AggregateError",
+   "Map",
+   "Set",
+   "WeakMap",
+   "WeakSet",
+   "WeakRef",
+   "FinalizationRegistry",
+   "Promise",
+   "Proxy",
+   "Reflect",
+   "ArrayBuffer",
+   "SharedArrayBuffer",
+   "DataView",
+   "Atomics",
+   "Int8Array",
+   "Uint8Array",
+   "Uint8ClampedArray",
+   "Int16Array",
+   "Uint16Array",
+   "Int32Array",
+   "Uint32Array",
+   "Float32Array",
+   "Float64Array",
+   "BigInt64Array",
+   "BigUint64Array",
+   "Intl",
+   "parseInt",
+   "parseFloat",
+   "isNaN",
+   "isFinite",
+   "encodeURIComponent",
+   "decodeURIComponent",
+   "encodeURI",
+   "decodeURI",
+   "structuredClone",
+   "TextEncoder",
+   "TextDecoder",
+   "URL",
+   "URLSearchParams",
+   "atob",
+   "btoa",
+   "Buffer"
+  ],
+  "deniedNames": [
+   "process",
+   "globalThis",
+   "global",
+   "self",
+   "window",
+   "fetch",
+   "require",
+   "eval",
+   "Function"
+  ]
  },
  "domains": {
   "review": {
@@ -366,9 +437,16 @@
   {
    "kind": "effect",
    "file": "src/delete-guard.mjs",
-   "uses": "process.env",
-   "count": 2,
-   "reason": "options.env・options.projectDir が渡されないときの既定として、環境変数（CLAUDE_PROJECT_DIR 等）を読む。呼び出し側が必ず渡すようにするまで"
+   "uses": "node:os",
+   "count": 1,
+   "reason": "options.home・options.tempDirs が渡されないときの既定として、OS の事実（os.homedir()・os.tmpdir()）を読む。呼び出し側が必ず渡すようにするまで"
+  },
+  {
+   "kind": "effect",
+   "file": "src/delete-guard.mjs",
+   "uses": "process",
+   "count": 3,
+   "reason": "入力の cwd・options.env・options.projectDir が渡されないときの既定として、process の事実（process.cwd()）と環境変数（CLAUDE_PROJECT_DIR 等）を読む。呼び出し側が必ず渡すようにするまで"
   },
   {
    "kind": "effect",
@@ -380,14 +458,14 @@
   {
    "kind": "effect",
    "file": "src/external-change-guard.mjs",
-   "uses": "process.env",
-   "count": 3,
-   "reason": "options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで"
+   "uses": "process",
+   "count": 4,
+   "reason": "options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。ほかに、Git の根の持ち主を確かめるため process.getuid() を読む。呼び出し側が必ず渡すようにするまで"
   },
   {
    "kind": "effect",
    "file": "src/wait-loop.mjs",
-   "uses": "process.env",
+   "uses": "process",
    "count": 1,
    "reason": "options.env が渡されないときの既定として、切り替え（ASC_WAIT_GUIDANCE）を読む。呼び出し側が必ず渡すようにするまで"
   }

@@ -10,14 +10,19 @@
  * hand inside a file could be forgotten or go stale and hide a violation, a path cannot.
  *
  * Three kinds of result, kept apart:
- * - violations (exit 2): an import the table does not allow (an inner layer using an outer one), and code of a layer
- *   that must have no effects (the rule layer) importing a module of processes, files or the network, calling fetch, or
- *   reading process.env. An exception names the file, what it uses and why; an exception nothing needs any more is a
- *   problem too, so the list only shrinks.
+ * - violations (exit 2): an import the table does not allow (an inner layer using an outer one), and, in a layer that
+ *   must have no effects (the rule layer), a ban by module and by name, never by form: any import, export … from,
+ *   import() or require() of a module not on effects.allowedModules (node:process, fs, child_process, the network, …,
+ *   with or without node:, whatever names are imported), any reference to a global not on effects.allowedGlobals
+ *   (the language's own objects; a name the file declares is its own), any reference to a name on effects.deniedNames
+ *   (process, globalThis, fetch, eval, …) even when declared, and any import() or require() whose specifier is not a
+ *   literal. Both lists say what is allowed or always banned, never the forms of reaching a capability. The rule layer has no
+ *   reason for any of these, so none of them is "unread" there. An exception names the file, what it uses and why; an
+ *   exception nothing needs any more is a problem too, so the list only shrinks.
  * - candidates (shown, exit 0): one state file written by code of two or more domains, and a file whose fan-in, fan-out
  *   or size is over the threshold of the configuration. A candidate is a question for a review, never a verdict.
- * - unread (shown, exit 0): an import whose target cannot be read (a non-literal import()), a computed access of
- *   process, and a write whose target names no file. "0 violations" with unread places is not "safe".
+ * - unread (shown, exit 0), outside the rule layer only: an import whose target cannot be read (a non-literal
+ *   import()), and a write whose target names no file. "0 violations" with unread places is not "safe".
  * A difference of meaning (a module that has the right name and place but the wrong responsibility) is not found by a
  * machine: it is left to review.
  *
@@ -25,6 +30,7 @@
  * Exit 0: no violation or problem; 1: could not check (configuration, Git, a file that does not parse); 2: a problem.
  */
 import fs from 'node:fs';
+import {builtinModules} from 'node:module';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {parse} from '@babel/parser';
@@ -44,7 +50,6 @@ const TYPESCRIPT=/\.(?:ts|mts|cts)$/;
  * also names how many places it covers: one more place of the same use in the same file is a new violation, not
  * covered, and one fewer makes the exception wrong, so the count only goes down. */
 const EXCEPTION_KINDS=new Set(['layer','effect']);
-const EFFECT_ENV='process.env',EFFECT_FETCH='fetch';
 
 const fail=message=>{throw new CheckError(`layer-check: ${message}`);};
 const compare=(a,b)=>a<b?-1:a>b?1:0;
@@ -55,6 +60,13 @@ const isCount=v=>Number.isInteger(v)&&v>0;
 
 /** A Node built-in module without its node: prefix and subpath (node:fs/promises -> fs). */
 export const builtinName=specifier=>specifier.replace(/^node:/,'').split('/')[0];
+/** The name an imported module is banned and excepted under: node:<name> for a built-in (fs, node:fs and
+ * node:fs/promises are one), the package for any other bare specifier (@scope/pkg/x -> @scope/pkg). */
+export const moduleName=specifier=>{
+ if(specifier.startsWith('node:')||builtinModules.includes(builtinName(specifier)))return `node:${builtinName(specifier)}`;
+ const parts=specifier.split('/');
+ return specifier.startsWith('@')?parts.slice(0,2).join('/'):parts[0];
+};
 
 /** The configuration, checked: every key, layer, domain, table row, exception and threshold has its shape, or it fails. */
 export function readLayerConfig(text){
@@ -87,9 +99,13 @@ export function readLayerConfig(text){
   allowed.set(layer,new Set(to));
  }
  if(!Array.isArray(config.pure)||!config.pure.every(l=>layers.has(l)))wrong('pure が、定義した層の名前の配列でない');
- const e=config.effects;
- if(!isObject(e)||!Array.isArray(e.modules)||e.modules.length===0||!e.modules.every(nonEmptyText)||typeof e.env!=='boolean'||typeof e.fetch!=='boolean'||Object.keys(e).some(k=>!['modules','env','fetch'].includes(k)))
-  wrong('effects が {modules: 名前の空でない配列, env: 真偽, fetch: 真偽} でない');
+ // What a layer without effects may import (every other module is banned there, so a module nobody listed is banned
+ // too) and the global names it may not reference at all (by any form: a property, an alias, a value).
+ const e=config.effects,names=v=>Array.isArray(v)&&v.every(nonEmptyText);
+ if(!isObject(e)||!names(e.allowedModules)||!names(e.allowedGlobals)||!names(e.deniedNames)||e.deniedNames.length===0||Object.keys(e).some(k=>!['allowedModules','allowedGlobals','deniedNames'].includes(k)))
+  wrong('effects が {allowedModules: 読み込んでよい module の名前の配列, allowedGlobals: 参照してよい大域の名前の配列, deniedNames: file の中で宣言しても参照を禁じる名前の空でない配列} でない');
+ const both=e.deniedNames.filter(n=>e.allowedGlobals.includes(n));
+ if(both.length)wrong(`effects の deniedNames と allowedGlobals の両方に ${both[0]} がある`);
  if(!Array.isArray(config.exceptions))wrong('exceptions が配列でない');
  const exceptions=config.exceptions.map((x,i)=>{
   if(!isObject(x)||!EXCEPTION_KINDS.has(x.kind)||!nonEmptyText(x.file)||!nonEmptyText(x.uses)||!isCount(x.count)||!nonEmptyText(x.reason)||Object.keys(x).some(k=>!['kind','file','uses','count','reason'].includes(k)))
@@ -102,7 +118,7 @@ export function readLayerConfig(text){
  const c=config.candidates;
  if(!isObject(c)||!isCount(c.fanIn)||!isCount(c.fanOut)||!isCount(c.lines)||!nonEmptyText(c.basis)||Object.keys(c).some(k=>!['fanIn','fanOut','lines','basis'].includes(k)))
   wrong('candidates が {fanIn, fanOut, lines: 正の整数, basis: 基準の決め方} でない');
- return {layers,domains,allowed,pure:new Set(config.pure),effects:{modules:new Set(e.modules.map(builtinName)),env:e.env,fetch:e.fetch},exceptions,candidates:c};
+ return {layers,domains,allowed,pure:new Set(config.pure),effects:{allowedModules:new Set(e.allowedModules.map(moduleName)),allowedGlobals:new Set(e.allowedGlobals),deniedNames:new Set(e.deniedNames)},exceptions,candidates:c};
 }
 
 const matching=(file,labels)=>[...labels].filter(([,v])=>v.globs.some(g=>g.test(file))).map(([label])=>label).sort(compare);
@@ -151,24 +167,51 @@ function walk(root,visit){
 }
 
 const MEMBER=new Set(['MemberExpression','OptionalMemberExpression']);
-const GLOBAL_OBJECTS=new Set(['globalThis','global','window','self']);
-/** The properties of process that only read a fact of the running process; any other is unread in the rule layer. */
-const PROCESS_FACTS=new Set(['arch','argv','cwd','execArgv','execPath','getegid','geteuid','getgid','getuid','hrtime','pid','platform','ppid','release','uptime','version','versions']);
-const ROOT_LABEL={process:'process',global:'大域の object',getBuiltinModule:'process.getBuiltinModule'};
 /** An identifier that is only a name here (a property after a dot, a key of an object, a name in an import or export),
  * not a reference to a variable. */
 const onlyName=(parent,key)=>MEMBER.has(parent?.type)&&key==='property'&&!parent.computed
- ||(parent?.type==='ObjectProperty'||parent?.type==='ObjectMethod'||parent?.type==='ClassMethod'||parent?.type==='ClassProperty')&&key==='key'&&!parent.computed
- ||/^(?:Import|Export)(?:Default|Namespace)?Specifier$/.test(parent?.type??'');
-/** What one code file uses beside its relative imports, read from its syntax tree: the Node built-in modules it imports
- * (with the line, also through process.getBuiltinModule), its reads of process.env, its references to fetch, the files it writes and the places none of these can be
- * read. A file that does not parse fails the run. */
-export function uses(file,text){
+ ||(parent?.type==='ObjectProperty'||parent?.type==='ObjectMethod'||parent?.type==='ClassMethod'||parent?.type==='ClassProperty'||parent?.type==='ClassPrivateProperty')&&key==='key'&&!parent.computed
+ ||/^(?:Import|Export)(?:Default|Namespace)?Specifier$/.test(parent?.type??'')
+ ||(parent?.type==='LabeledStatement'||parent?.type==='BreakStatement'||parent?.type==='ContinueStatement')&&key==='label'
+ ||parent?.type==='MetaProperty'||parent?.type==='PrivateName'
+ // A name inside a TypeScript type is a type, not a value.
+ ||/^TS(?!AsExpression$|NonNullExpression$|SatisfiesExpression$|TypeAssertion$)/.test(parent?.type??'');
+/** The names a pattern declares (const {a,b:[c,...d]}=…, a parameter, a catch clause). */
+const patternNames=(node,out)=>{
+ if(!node)return out;
+ if(node.type==='Identifier')out.add(node.name);
+ else if(node.type==='ObjectPattern')for(const p of node.properties)patternNames(p.type==='RestElement'?p.argument:p.value,out);
+ else if(node.type==='ArrayPattern')for(const el of node.elements)patternNames(el,out);
+ else if(node.type==='AssignmentPattern')patternNames(node.left,out);
+ else if(node.type==='RestElement')patternNames(node.argument,out);
+ else if(node.type==='TSParameterProperty')patternNames(node.parameter,out);
+ return out;
+};
+/** Every name a file declares anywhere (a variable, function, class, parameter, catch clause or import). */
+const FUNCTION=/^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|ObjectMethod|ClassMethod|ClassPrivateMethod)$/;
+function declaredNames(program){
+ const out=new Set();
+ walk(program,node=>{
+  if(node.type==='VariableDeclarator')patternNames(node.id,out);
+  else if(node.type==='CatchClause')patternNames(node.param,out);
+  else if(/^Import(?:Default|Namespace)?Specifier$/.test(node.type))out.add(node.local.name);
+  if(FUNCTION.test(node.type)){for(const p of node.params)patternNames(p,out);if(node.id&&!node.key)patternNames(node.id,out);}
+  if((node.type==='ClassDeclaration'||node.type==='ClassExpression')&&node.id)out.add(node.id.name);
+ });
+ return out;
+}
+/** What one code file uses beside its relative imports, read from its syntax tree: every module it imports (with the
+ * line); when `names` is given (a layer without effects), every reference to a name the file does not declare and
+ * `names.allowedGlobals` does not list, and every reference to a name of `names.deniedNames` even when declared (any
+ * form: process.env, process.cwd(), globalThis.process, const p=process, a value passed on; the check never asks which
+ * property is read); and the files it writes and the writes whose target names no file. A file that does not parse
+ * fails the run. */
+export function uses(file,text,names=null){
  let ast;
  try{ast=parse(text,{sourceType:'module',createImportExpressions:true,allowReturnOutsideFunction:true,plugins:TYPESCRIPT.test(file)?['typescript']:[]});}
  catch(error){fail(`${file} を構文として読めない（${error.message}）。読めない file を飛ばさない`);}
- const builtins=[],env=[],fetches=[],writes=[],unreadProcess=[],unreadWrites=[];
- const declared=new Map();
+ const modules=[],ambient=[],writes=[],unreadWrites=[];
+ const declared=new Map(),own=names?declaredNames(ast.program):new Set();
  // The fs functions a file calls by a bare name (import {writeFileSync} from 'node:fs', const {rmSync}=fs) and the
  // names it gives the fs module itself (import fs, import * as fs).
  const fsCall=new Map(),fsModule=new Set(),up=new Map();
@@ -185,12 +228,12 @@ export function uses(file,text){
   }
  });
  // The file names a write's target expression holds: its literals, and those of the variables it names (two steps).
- const names=(expr,depth=0)=>{
+ const fileNames=(expr,depth=0)=>{
   const found=[];
   walk(expr,node=>{
    if(node.type==='StringLiteral')found.push(node.value);
    else if(node.type==='TemplateElement')found.push(node.value.cooked??'');
-   else if(node.type==='Identifier'&&depth<2&&declared.has(node.name)&&declared.get(node.name)!==expr)found.push(...names(declared.get(node.name),depth+1));
+   else if(node.type==='Identifier'&&depth<2&&declared.has(node.name)&&declared.get(node.name)!==expr)found.push(...fileNames(declared.get(node.name),depth+1));
   });
   return found;
  };
@@ -201,78 +244,19 @@ export function uses(file,text){
   if(parent?.type==='ObjectProperty'&&key==='value'&&up.get(parent)?.parent?.type==='ObjectPattern')return true;
   return /^Import(?:Default|Namespace)?Specifier$/.test(parent?.type??'');
  };
- const unread=(line,how,argument)=>unreadProcess.push({line,how,argument});
- // One use of an ambient root (process, a global object, process.getBuiltinModule), by where it stands.
- const use=(node,kind,line)=>{
-  const {parent,key}=up.get(node)??{};
-  if(kind==='getBuiltinModule'&&parent?.type==='CallExpression'&&key==='callee'){
-   const name=literalOf(parent.arguments[0]);
-   if(name===null)unread(line,'getBuiltinModule の引数',parent.arguments[0]?.type??'（引数が無い）');
-   else if(builtinName(name)==='process')unread(line,'node:process を値として読み込む','getBuiltinModule');
-   else builtins.push({module:name,line});
-   return;
-  }
-  if(MEMBER.has(parent?.type)&&key==='object'){
-   const name=propertyName(parent);
-   if(name===null)unread(line,`${ROOT_LABEL[kind]} の計算した名前の参照`,parent.property.type);
-   else member(parent,kind,name,line,false);
-   return;
-  }
-  if(parent?.type==='VariableDeclarator'&&key==='init'&&parent.id.type==='ObjectPattern'){
-   for(const p of parent.id.properties){
-    const name=p.type==='ObjectProperty'?(p.computed?literalOf(p.key):p.key.name??p.key.value):null;
-    if(name===null)unread(line,`${ROOT_LABEL[kind]} から計算した名前・残りを取り出す`,p.type);
-    else member(null,kind,name,line,true);
-   }
-   return;
-  }
-  unread(line,`${ROOT_LABEL[kind]} を値として使う`,parent?.type??'（無し）');
- };
- // A named property of a root: followed when it is process or getBuiltinModule (as a member), counted when it is env or
- // fetch, passed when it is a fact of process known to have no effect, and unread otherwise (also when taken out by
- // destructuring, since the local name is not followed).
- const member=(node,kind,name,line,taken)=>{
-  if(kind==='process'&&name==='env')env.push({line});
-  else if(kind==='global'&&name==='fetch')fetches.push({line});
-  else if(kind==='process'&&PROCESS_FACTS.has(name)&&!taken){/* no effect */}
-  else if(!taken&&(kind==='process'&&name==='getBuiltinModule'||kind==='global'&&name==='process'))use(node,kind==='global'?'process':'getBuiltinModule',line);
-  else unread(line,`${ROOT_LABEL[kind]}.${name}`,taken?'ObjectPattern':'MemberExpression');
- };
  walk(ast.program,(node,parent,key)=>{
   const line=node.loc?.start.line??0;
+  // Every module the file takes in, by any of the four ways (the names imported do not matter).
   if((node.type==='ImportDeclaration'||node.type==='ExportAllDeclaration'||node.type==='ExportNamedDeclaration')&&node.source){
-   const s=node.source.value;if(!s.startsWith('.')&&!s.startsWith('/'))builtins.push({module:s,line});
-   // Passing node:process on (export … from) gives process to code the check does not read.
-   if(node.type!=='ImportDeclaration'&&builtinName(s)==='process')unread(line,'node:process を export する',node.type);
+   const s=node.source.value;if(!s.startsWith('.')&&!s.startsWith('/'))modules.push({module:s,line});
   }else if(node.type==='ImportExpression'||node.type==='CallExpression'&&(node.callee.type==='Import'||node.callee.type==='Identifier'&&node.callee.name==='require')){
    const s=literalOf(node.type==='ImportExpression'?node.source:node.arguments[0]);
-   if(s!==null&&!s.startsWith('.')&&!s.startsWith('/'))builtins.push({module:s,line});
-   // The module object of node:process as a value: what is read from it is not followed.
-   if(s!==null&&builtinName(s)==='process')unread(line,'node:process を値として読み込む',node.type);
+   if(s!==null&&!s.startsWith('.')&&!s.startsWith('/'))modules.push({module:s,line});
   }
-  // The ambient roots: process, the global objects and fetch. Every reference to one is followed by use() below, so
-  // a form the check does not know is unread by default, never nothing.
   if(node.type==='Identifier'&&!onlyName(parent,key)&&!isBinding(node)){
-   if(node.name==='process')use(node,'process',line);
-   else if(GLOBAL_OBJECTS.has(node.name))use(node,'global',line);
-   else if(node.name==='fetch')fetches.push({line});
-  }
-  // A require made by createRequire loads any module: unread.
-  if(node.type==='CallExpression'&&(node.callee.type==='Identifier'&&node.callee.name==='createRequire'||MEMBER.has(node.callee.type)&&propertyName(node.callee)==='createRequire'))
-   unreadProcess.push({line,how:'createRequire で作る require',argument:'CallExpression'});
-  // import … from 'node:process': a named import is a property of process taken out (env counts, any other is
-  // unread, as member() does for destructuring); process itself under the name process is followed as a reference;
-  // under any other name (import p, import * as p, import {default as p}) it is unread.
-  if(node.type==='ImportDeclaration'&&builtinName(node.source.value)==='process'){
-   for(const sp of node.specifiers){
-    const name=sp.type==='ImportSpecifier'?sp.imported.name??sp.imported.value:'default';
-    if(name!=='default')member(null,'process',name,line,true);
-    else if(sp.local.name!=='process')unread(line,'node:process を別名で読み込む',sp.type);
-   }
-  }
-  // An fs write function or the fs module taken as a value (const w=fs.writeFileSync, helper(fs)) writes where the
-  // check cannot see: unread.
-  if(node.type==='Identifier'&&!onlyName(parent,key)&&!isBinding(node)){
+   if(names&&(names.deniedNames.has(node.name)||!own.has(node.name)&&!names.allowedGlobals.has(node.name)))ambient.push({name:node.name,line});
+   // An fs write function or the fs module taken as a value (const w=fs.writeFileSync, helper(fs)) writes where the
+   // check cannot see: unread.
    const callee=parent?.type==='CallExpression'&&key==='callee';
    if(fsCall.has(node.name)&&!callee)unreadWrites.push({line,how:'fs の書き込みの関数を値として使う',argument:parent?.type??'（無し）'});
    // const {writeFileSync}=fs is followed (fsCall above); any other value use is not.
@@ -292,13 +276,13 @@ export function uses(file,text){
      if(flag===null||!WRITE_FLAG.test(flag))return;
     }
     const target=node.arguments[WRITES.get(method)];
-    const files=[...new Set(names(target).map(v=>FILE_NAME.exec(v)?.[1]).filter(Boolean))].sort(compare);
+    const files=[...new Set(fileNames(target).map(v=>FILE_NAME.exec(v)?.[1]).filter(Boolean))].sort(compare);
     if(files.length)writes.push({line,call:method,files});
     else unreadWrites.push({line,how:`${method} の書き先`,argument:target.type});
    }
   }
-  });
- return {builtins,env,fetches,writes,unreadProcess,unreadWrites};
+ });
+ return {modules,ambient,writes,unreadWrites};
 }
 
 /** The tracked file a relative import names (TypeScript's ./x.js names x.ts when x.js is not tracked). */
@@ -321,7 +305,13 @@ export function check(files,readText,config,roleOf){
   const text=readText(file);
   lines.set(file,text.split('\n').length);
   const {imports:found,unread:dynamic}=extract(file,text);
-  for(const u of dynamic)unread.push({file,line:u.line,how:u.how,argument:u.argument});
+  const layer=labels.layerOf.get(file),pure=layer!==undefined&&config.pure.has(layer);
+  // A specifier that cannot be read: unread elsewhere, a violation in a layer without effects (it may load anything,
+  // and a rule file has no reason to build one).
+  for(const u of dynamic){
+   if(pure)violations.push({kind:'effect',file,line:u.line,uses:u.how,layer});
+   else unread.push({file,line:u.line,how:u.how,argument:u.argument});
+  }
   for(const {specifier,line} of found){
    if(!specifier.startsWith('./')&&!specifier.startsWith('../'))continue;
    const target=resolveTracked(specifier,file,tracked);
@@ -330,15 +320,14 @@ export function check(files,readText,config,roleOf){
   }
   // Vendor code is bundled from outside: only its imports are read (the table keeps it from importing ASC code).
   if(roleOf(file)==='vendor')continue;
-  const u=uses(file,text),layer=labels.layerOf.get(file),pure=layer!==undefined&&config.pure.has(layer);
+  const u=uses(file,text,pure?config.effects:null);
   for(const w of u.writes)writes.push({file,...w});
   for(const x of u.unreadWrites)unreadWrites.push({file,...x});
   if(!pure)continue;
-  // Only in a layer that must have no effects is a computed access of process a place the check cannot read.
-  for(const x of u.unreadProcess)unread.push({file,...x});
-  for(const b of u.builtins)if(config.effects.modules.has(builtinName(b.module)))violations.push({kind:'effect',file,line:b.line,uses:`node:${builtinName(b.module)}`,layer});
-  if(config.effects.env)for(const x of u.env)violations.push({kind:'effect',file,line:x.line,uses:EFFECT_ENV,layer});
-  if(config.effects.fetch)for(const x of u.fetches)violations.push({kind:'effect',file,line:x.line,uses:EFFECT_FETCH,layer});
+  // The ban is by module and by name: what is imported from a module and which property of a global is read never
+  // matter, so there is no form of reaching them to list.
+  for(const m of u.modules){const name=moduleName(m.module);if(!config.effects.allowedModules.has(name))violations.push({kind:'effect',file,line:m.line,uses:name,layer});}
+  for(const a of u.ambient)violations.push({kind:'effect',file,line:a.line,uses:a.name,layer});
  }
  const inScope=new Set(scope);
  for(const e of imports){
@@ -403,7 +392,9 @@ export function layerCheck(root){
 /** What the check does not answer. Goes with every report. */
 export const OUTSIDE=[
  '責務の考え方の違い：名前も場所も表のとおりで、持つべきでない判断を持つ module は、機械では分からない。レビューで判断する',
- '引数で渡す副作用：規則の層が、渡された関数や object を通して file や process を使うことは読まない（読むのは import と process.env と fetch だけ）',
+ '引数で渡す副作用：規則の層が、渡された関数や object を通して file や process を使うことは読まない（読むのは取り込む module と、禁じた大域の名前の参照だけ）',
+ '意図した迂回：この検査は sandbox ではない。禁じた名前を一度も書かずに大域へ届く書き方（値の constructor をたどって Function を得る等）は読まない。設計の書き忘れを落とすための検査で、わざと隠したコードはレビューで見る',
+ '名前の scope：規則の層で file のどこかが宣言した名前は、その file の名前とみなす（scope を区別しないので、ある関数の引数の名前が、別の所の同じ名前の大域の参照を隠し得る）。隠れると困る名前（process・globalThis・fetch 等）は deniedNames に置き、宣言しても参照を違反に数える。規則の file ではその名前を使わない',
  '状態の file の名前：書き先の式に file の名前の文字列が残る書き込みだけを数え、別の directory の同じ名前も同じ file と数える。変数は file の中の同じ名前の宣言から読み、scope を区別しない。名前を組み立てる書き込みは「未確認」に出す',
  'bin・vendor の中：入口と外から取り込んだコードには層を付けるが、効果の検査は規則の層だけにかけ、vendor は大きさの候補に入れない',
 ];

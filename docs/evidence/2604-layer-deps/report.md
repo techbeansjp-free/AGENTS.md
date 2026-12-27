@@ -1,6 +1,6 @@
 # 層と領域の依存（file-layers/v1）
 
-違反 0・問題 0・例外で許した違反 13・候補 22・未確認 7（ほかに書き先を読めない書き込み 146）
+違反 0・問題 0・例外で許した違反 16・候補 22・未確認 7（ほかに書き先を読めない書き込み 146）
 
 未確認が 0 でない限り、違反 0 件は「読めた範囲に違反が無い」というだけで、安全の証拠ではない。
 
@@ -30,19 +30,22 @@
 
 ## 問題: 0
 
-## 例外で許した違反: 13
+## 例外で許した違反: 16
 - src/codex-hook.mjs:154 → src/spec-check.mjs（hook → command）：Codex の hook が spec-check の hook 用の出力（specCheckHookOutput）を使う。spec-check は命令と hook の出力を 1 file に持つ。hook の出力を業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない
 - src/delegation-stop.mjs:28 → src/review-run.mjs（hook → command）：Stop hook が、レビューが残した指摘（openChain・reviewQuestionsAtHead）と既定の base を読む。これらの読み取りを業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない
 - src/delete-guard.mjs:9 node:fs：削除の対象の実体（symlink・directory・.git）を確かめるため、判定の中で file を読む。file の事実を読む部分を外部の操作の層へ分けるまで（分ける候補）
-- src/delete-guard.mjs:84 process.env：options.env・options.projectDir が渡されないときの既定として、環境変数（CLAUDE_PROJECT_DIR 等）を読む。呼び出し側が必ず渡すようにするまで
-- src/delete-guard.mjs:85 process.env：options.env・options.projectDir が渡されないときの既定として、環境変数（CLAUDE_PROJECT_DIR 等）を読む。呼び出し側が必ず渡すようにするまで
+- src/delete-guard.mjs:10 node:os：options.home・options.tempDirs が渡されないときの既定として、OS の事実（os.homedir()・os.tmpdir()）を読む。呼び出し側が必ず渡すようにするまで
+- src/delete-guard.mjs:82 process：入力の cwd・options.env・options.projectDir が渡されないときの既定として、process の事実（process.cwd()）と環境変数（CLAUDE_PROJECT_DIR 等）を読む。呼び出し側が必ず渡すようにするまで
+- src/delete-guard.mjs:84 process：入力の cwd・options.env・options.projectDir が渡されないときの既定として、process の事実（process.cwd()）と環境変数（CLAUDE_PROJECT_DIR 等）を読む。呼び出し側が必ず渡すようにするまで
+- src/delete-guard.mjs:85 process：入力の cwd・options.env・options.projectDir が渡されないときの既定として、process の事実（process.cwd()）と環境変数（CLAUDE_PROJECT_DIR 等）を読む。呼び出し側が必ず渡すようにするまで
 - src/edit-context.mjs:30 → src/risk-check.mjs（hook → command）：light-path.json の読み取り（localConfig・hasTestCommand）が risk-check の中にある。この読み取りを業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない
 - src/external-change-guard.mjs:21 node:fs：命令の対象の実体（realpath・.git・起動する script の中身）を確かめるため、判定の中で file を読む。file の事実を読む部分を外部の操作の層へ分けるまで（大きさでも分ける候補）
-- src/external-change-guard.mjs:4016 process.env：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで
-- src/external-change-guard.mjs:4018 process.env：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで
-- src/external-change-guard.mjs:4143 process.env：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。呼び出し側が必ず渡すようにするまで
+- src/external-change-guard.mjs:953 process：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。ほかに、Git の根の持ち主を確かめるため process.getuid() を読む。呼び出し側が必ず渡すようにするまで
+- src/external-change-guard.mjs:4016 process：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。ほかに、Git の根の持ち主を確かめるため process.getuid() を読む。呼び出し側が必ず渡すようにするまで
+- src/external-change-guard.mjs:4018 process：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。ほかに、Git の根の持ち主を確かめるため process.getuid() を読む。呼び出し側が必ず渡すようにするまで
+- src/external-change-guard.mjs:4143 process：options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。ほかに、Git の根の持ち主を確かめるため process.getuid() を読む。呼び出し側が必ず渡すようにするまで
 - src/git-commit-guard.mjs:6 → src/post-merge-check.mjs（hook → command）：git worktree list の解析（parseWorktreeList、副作用の無い関数）が post-merge-check の中にある。この解析を業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない
-- src/wait-loop.mjs:215 process.env：options.env が渡されないときの既定として、切り替え（ASC_WAIT_GUIDANCE）を読む。呼び出し側が必ず渡すようにするまで
+- src/wait-loop.mjs:215 process：options.env が渡されないときの既定として、切り替え（ASC_WAIT_GUIDANCE）を読む。呼び出し側が必ず渡すようにするまで
 - src/worktree-execution.mjs:12 → src/risk-check.mjs（process → command）：light-path.json の読み取り（localConfig・hasTestCommand）が risk-check の中にある。この読み取りを業務の処理の層（process）か規則の層（rule）の module へ移すまで。移すと並行する作業が触る src の file が変わるため、この変更では移さない
 
 ## 候補：複数の領域が書く状態の file: 1
@@ -125,6 +128,8 @@
 
 ## この検査が答えない問い
 - 責務の考え方の違い：名前も場所も表のとおりで、持つべきでない判断を持つ module は、機械では分からない。レビューで判断する
-- 引数で渡す副作用：規則の層が、渡された関数や object を通して file や process を使うことは読まない（読むのは import と process.env と fetch だけ）
+- 引数で渡す副作用：規則の層が、渡された関数や object を通して file や process を使うことは読まない（読むのは取り込む module と、禁じた大域の名前の参照だけ）
+- 意図した迂回：この検査は sandbox ではない。禁じた名前を一度も書かずに大域へ届く書き方（値の constructor をたどって Function を得る等）は読まない。設計の書き忘れを落とすための検査で、わざと隠したコードはレビューで見る
+- 名前の scope：規則の層で file のどこかが宣言した名前は、その file の名前とみなす（scope を区別しないので、ある関数の引数の名前が、別の所の同じ名前の大域の参照を隠し得る）。隠れると困る名前（process・globalThis・fetch 等）は deniedNames に置き、宣言しても参照を違反に数える。規則の file ではその名前を使わない
 - 状態の file の名前：書き先の式に file の名前の文字列が残る書き込みだけを数え、別の directory の同じ名前も同じ file と数える。変数は file の中の同じ名前の宣言から読み、scope を区別しない。名前を組み立てる書き込みは「未確認」に出す
 - bin・vendor の中：入口と外から取り込んだコードには層を付けるが、効果の検査は規則の層だけにかけ、vendor は大きさの候補に入れない

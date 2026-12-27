@@ -3,9 +3,10 @@
  * dependencies the layers may have (scripts/layer-check.mjs).
  * - Every shipped code file gets one layer and one domain from its path: a file no glob matches and a file two globs
  *   match are problems, never settled by the order of the labels.
- * - Violations fail: an import the table does not allow, and an effect (a process, file or network module, fetch,
- *   process.env) in the rule layer. The same code in a layer allowed to have effects passes, and text in a string is
- *   no effect.
+ * - Violations fail: an import the table does not allow, and, in the rule layer, a ban by module and by name: any
+ *   module not on the allowed list (in every spelling and every way of taking it in), any banned or undeclared global
+ *   name (by any form), and any import whose specifier cannot be read. The same code in a layer allowed to have effects
+ *   passes, and text in a string is no effect.
  * - An exception covers only its file and what it names; an exception nothing needs is a problem.
  * - Candidates (state files written by two domains, fan-in, fan-out, size) and unread places are shown and do not fail;
  *   the summary shows the unread count beside the violations.
@@ -32,7 +33,7 @@ const BASE={
  },
  allowed:{rule:['rule'],io:['rule','io'],command:['rule','io','command']},
  pure:['rule'],
- effects:{modules:['child_process','fs','net','http','https'],env:true,fetch:true},
+ effects:{allowedModules:['path','crypto'],allowedGlobals:['Math','JSON','Map','Number','Object','Array','String','Set'],deniedNames:['process','globalThis','global','self','window','fetch','require','eval','Function']},
  domains:{review:{means:'レビュー',files:['src/*-review*.mjs']},merge:{means:'merge',files:['src/*-merge*.mjs']}},
  exceptions:[],
  candidates:{fanIn:1,fanOut:2,lines:100,basis:'試験の値'},
@@ -68,6 +69,10 @@ test('the configuration has one table with a row for every layer, and accepts on
  assert.throws(()=>configOf({layers:{...BASE.layers,rule:{means:'判定',files:['../src/**']}}}),/layers\.rule/);
  assert.throws(()=>configOf({layers:{...BASE.layers,rule:{files:['src/**']}}}),/layers\.rule/);
  assert.throws(()=>configOf({pure:['db']}),/pure/);
+ // The effects are what the rule layer may use and the names it may never use, not a list of forms or of modules banned.
+ assert.throws(()=>configOf({effects:{modules:['fs'],env:true,fetch:true}}),/effects が/);
+ assert.throws(()=>configOf({effects:{...BASE.effects,deniedNames:[]}}),/effects が/);
+ assert.throws(()=>configOf({effects:{...BASE.effects,allowedGlobals:['process']}}),/deniedNames と allowedGlobals の両方に process/);
  assert.throws(()=>configOf({exceptions:[{kind:'layer',file:'src/a.mjs',uses:'src/b.mjs',count:1}]}),/exceptions\[0\]/);
  assert.throws(()=>configOf({exceptions:[{kind:'layer',file:'src/a.mjs',uses:'src/b.mjs',reason:'r'}]}),/exceptions\[0\]/);
  const x={kind:'effect',file:'src/a.mjs',uses:'node:fs',count:1,reason:'r'};
@@ -87,95 +92,92 @@ test('an import against the table is a violation with its file and line; the all
  assert.equal(result.count,1);
 });
 
-test('the rule layer may not use processes, files, the network, fetch or process.env; the same code elsewhere may',()=>{
- const effects=[
-  "import {spawnSync} from 'node:child_process';",
-  "import fs from 'fs';",
-  "import {readFile} from 'node:fs/promises';",
-  "const net=await import('node:net');",
-  "const https=require('https');",
-  'export const run=()=>fetch("https://example.com");',
-  'export const home=()=>process.env.HOME;',
-  "export const named=()=>process['env'].HOME;",
-  'const {env}=process;',
-  "import {env as environment} from 'node:process';",
- ].join('\n')+'\n';
- const harmless="import path from 'node:path';\nimport {createHash} from 'node:crypto';\nexport const note='process.env and node:fs in a string';\nexport const cwd=()=>process.cwd();\n";
- const result=run({'src/rule-review.mjs':effects,'src/io-review.mjs':effects,'src/rule-merge.mjs':harmless});
- assert.deepEqual(brief(result.violations),[
-  'src/rule-review.mjs:1 node:child_process',
-  'src/rule-review.mjs:2 node:fs',
-  'src/rule-review.mjs:3 node:fs',
-  'src/rule-review.mjs:4 node:net',
-  'src/rule-review.mjs:5 node:https',
-  'src/rule-review.mjs:6 fetch',
-  'src/rule-review.mjs:7 process.env',
-  'src/rule-review.mjs:8 process.env',
-  'src/rule-review.mjs:9 process.env',
-  'src/rule-review.mjs:10 process.env',
- ]);
- // Another name for process: what it reads cannot be followed, so it is unread, never nothing.
- const alias=run({'src/rule-review.mjs':"import proc from 'node:process';\nexport const home=()=>proc.env.HOME;\n"});
- assert.deepEqual(alias.unread.map(u=>`${u.file}:${u.line} ${u.how}`),['src/rule-review.mjs:1 node:process を別名で読み込む']);
+test('the rule layer may import only the modules it is allowed, in every spelling and every way of taking a module in',()=>{
+ // One table: each banned spelling (with or without node:, a subpath, a package) by each of the ways of taking a module
+ // in. The names imported never matter, so no form of reaching what a module gives has to be listed.
+ const spellings=[
+  ['node:process','node:process'],['process','node:process'],['node:fs','node:fs'],['fs','node:fs'],['node:fs/promises','node:fs'],['fs/promises','node:fs'],
+  ['node:child_process','node:child_process'],['child_process','node:child_process'],['node:https','node:https'],['http','node:http'],['node:net','node:net'],
+  ['node:module','node:module'],['node:vm','node:vm'],['node:os','node:os'],['node:worker_threads','node:worker_threads'],['some-package/sub','some-package'],['@scope/pkg/x','@scope/pkg'],
+ ];
+ const ways=[
+  s=>`import x from '${s}';`,
+  s=>`import {env as e} from '${s}';`,
+  s=>`import {default as d} from '${s}';`,
+  s=>`import * as n from '${s}';`,
+  s=>`import '${s}';`,
+  s=>`export * from '${s}';`,
+  s=>`export {env as environment} from '${s}';`,
+  s=>`export const a=()=>import('${s}').then(m=>m);`,
+  s=>`export const a=()=>import(\`${s}\`);`,
+  s=>`const r=require('${s}');`,
+ ];
+ for(const [spelling,uses] of spellings)for(const way of ways){
+  const line=way(spelling)+'\n';
+  const result=run({'src/rule-review.mjs':line,'src/io-review.mjs':line});
+  // require is itself a banned name, so that way is also a violation of the name.
+  const expected=line.includes('require')?[uses,'require'].sort():[uses];
+  assert.deepEqual(brief(result.violations),expected.map(u=>`src/rule-review.mjs:1 ${u}`),line);
+ }
+ // An allowed module in any spelling is no violation, and neither is a relative import the table allows.
+ const allowed=run({'src/rule-review.mjs':"import path from 'node:path';\nimport {join} from 'path';\nimport {createHash} from 'node:crypto';\nimport {a} from './rule-merge.mjs';\nexport const note='node:fs and process.env in a string';\n",'src/rule-merge.mjs':'export const a=1;\n'});
+ assert.deepEqual(allowed.violations,[]);
  assert.equal(builtinName('node:fs/promises'),'fs');
 });
 
-test('every form of process, fetch and a built-in module the rule layer may use is a violation or unread, never nothing',()=>{
- const forms=[
-  "export const a=()=>process.getBuiltinModule('node:child_process').spawnSync('git');",
-  "export const b=()=>process.getBuiltinModule('fs');",
-  'export const c=()=>process?.env.X;',
-  'export const d=()=>globalThis.process.env.X;',
-  'export const e=u=>globalThis.fetch(u);',
-  "const {['env']:f}=process;",
-  'export const g=()=>{const p=process;return p.env.X;};',
-  'export const h=name=>process.getBuiltinModule(name);',
-  'export const i={get:fetch};',
+test('the rule layer may not reference process, the global objects, fetch or code from strings, by any form',()=>{
+ // Each line references a banned name; which property is read, or whether the name is copied, passed or destructured,
+ // never matters. A global the language does not give (WebSocket, console) is banned too, unless the file declares it.
+ const lines=[
+  ['export const a=()=>process.env.HOME;','process'],
+  ['export const a=()=>process.cwd();','process'],
+  ["export const a=()=>process?.['env'];",'process'],
+  ['export const a=()=>{const p=process;return p;};','process'],
+  ['export const a=()=>({process});','process'],
+  ['export const a=f=>f(process);','process'],
+  ['const {env}=process;','process'],
+  // A parameter named process is still the banned name: the parameter and its use are both counted.
+  ['export const a=process=>process.env;',['process','process']],
+  ['export const a=()=>globalThis.process;','globalThis'],
+  ['export const a=()=>{const g=globalThis;return g;};','globalThis'],
+  ['export const a=u=>fetch(u);','fetch'],
+  ['export const a={get:fetch};','fetch'],
+  ["export const a=()=>eval('1');",'eval'],
+  ["export const a=()=>new Function('return 1');",'Function'],
+  ["export const a=()=>require;",'require'],
+  ['export const a=()=>self;','self'],
+  ['export const a=()=>global;','global'],
+  ['export const a=()=>window;','window'],
+  ["export const a=()=>new WebSocket('wss://example.com');",'WebSocket'],
+  ["export const a=()=>console.log('x');",'console'],
+  ['export const a=()=>setTimeout(()=>1,1);','setTimeout'],
+ ];
+ for(const [line,uses] of lines){
+  const result=run({'src/rule-review.mjs':line+'\n','src/io-review.mjs':line+'\n'});
+  assert.deepEqual(brief(result.violations),[uses].flat().map(u=>`src/rule-review.mjs:1 ${u}`),line);
+ }
+ // The language's own objects, names the file declares, keys and properties named like a banned name, and text in a
+ // string are no use.
+ const harmless=[
+  'const options={};',
+  'export const a=(x,{env}=options)=>Math.max(JSON.stringify(x).length,new Map([[1,env]]).size,Number.parseInt("1",10));',
+  'export const b={process:1,fetch:2}.process+options.process;',
+  "export const c=()=>'process.env.HOME globalThis.fetch';",
+  'class K{#self=1;get self(){return this.#self;}}',
+  'export const d=new K().self;',
+  'export const e=WebSocketLike=>WebSocketLike;',
  ].join('\n')+'\n';
- const result=run({'src/rule-review.mjs':forms,'src/io-review.mjs':forms,'src/rule-merge.mjs':'export const cwd=()=>process.cwd()+process.platform;\n'});
- assert.deepEqual(brief(result.violations),[
-  'src/rule-review.mjs:1 node:child_process',
-  'src/rule-review.mjs:2 node:fs',
-  'src/rule-review.mjs:3 process.env',
-  'src/rule-review.mjs:4 process.env',
-  'src/rule-review.mjs:5 fetch',
-  'src/rule-review.mjs:6 process.env',
-  'src/rule-review.mjs:9 fetch',
- ]);
- assert.deepEqual(result.unread.map(u=>`${u.file}:${u.line} ${u.how}`),['src/rule-review.mjs:7 process を値として使う','src/rule-review.mjs:8 getBuiltinModule の引数']);
- // The same text in a string is no use; process.env written with ?. or without is the same read.
- assert.deepEqual(run({'src/rule-review.mjs':"export const n='process.getBuiltinModule(\\'fs\\') globalThis.fetch';\n"}).violations,[]);
+ assert.deepEqual(run({'src/rule-review.mjs':harmless}).violations,[]);
 });
 
-test('a form of a root the check does not follow (an alias, a computed name, an unknown property) is unread by default',()=>{
- const forms=[
-  'export const a=()=>{const g=globalThis;return g.process.env.X;};',
-  'export const b=()=>{const {process:p}=globalThis;return p.env.X;};',
-  'export const c=u=>{const {fetch:f}=globalThis;return f(u);};',
-  'export const d=k=>globalThis[k];',
-  "export const e=()=>{const {getBuiltinModule:m}=process;return m('node:fs');};",
-  "export const f=()=>process.getBuiltinModule.call(null,'node:fs');",
-  'export const g=()=>process.exit(1);',
-  "import {getBuiltinModule} from 'node:process';",
-  "import {default as p} from 'node:process';",
-  "export const h=()=>import('node:process').then(m=>m.env.HOME);",
-  "export {env as environment} from 'node:process';",
- ].join('\n')+'\n';
- const result=run({'src/rule-review.mjs':forms});
- assert.deepEqual(brief(result.violations),['src/rule-review.mjs:3 fetch']);
- assert.deepEqual(result.unread.map(u=>`${u.line} ${u.how}`),[
-  '1 大域の object を値として使う',
-  '2 大域の object.process',
-  '4 大域の object の計算した名前の参照',
-  '5 process.getBuiltinModule',
-  '6 process.getBuiltinModule.call',
-  '7 process.exit',
-  '8 process.getBuiltinModule',
-  '9 node:process を別名で読み込む',
-  '10 node:process を値として読み込む',
-  '11 node:process を export する',
- ]);
- // An fs write function or the fs module taken as a value writes where the check cannot see.
+test('an import whose specifier cannot be read is a violation in the rule layer and unread elsewhere',()=>{
+ const dynamic="export const a=name=>import(name);\nexport const b=x=>import(`./${x}.mjs`);\nexport const c=name=>require(name);\n";
+ const result=run({'src/rule-review.mjs':dynamic,'src/io-review.mjs':dynamic});
+ assert.deepEqual(brief(result.violations),['src/rule-review.mjs:1 import()','src/rule-review.mjs:2 import()','src/rule-review.mjs:3 require','src/rule-review.mjs:3 require()']);
+ assert.deepEqual(result.unread.map(u=>`${u.file}:${u.line} ${u.how}`),['src/io-review.mjs:1 import()','src/io-review.mjs:2 import()','src/io-review.mjs:3 require()']);
+});
+
+test('an fs write function or the fs module taken as a value writes where the check cannot see: unread',()=>{
  const writes=run({'src/io-review.mjs':"import fs from 'node:fs';\nconst w=fs.writeFileSync;\nexport const save=f=>w(f,'');\nexport const pass=helper=>helper(fs);\n"});
  assert.deepEqual(writes.unreadWrites.map(u=>`${u.line} ${u.how}`),['2 fs の書き込みの関数を値として使う','4 fs を値として使う']);
 });
@@ -192,32 +194,33 @@ test('an exception covers only its file and what it names, with its reason; one 
  assert.deepEqual(brief(result.excepted),['src/rule-review.mjs:1 node:fs']);
  assert.equal(result.excepted[0].reason,'実体を確かめる');
  // Not the other effect of the same file, and not the same effect of another file.
- assert.deepEqual(brief(result.violations),['src/rule-merge.mjs:1 node:fs','src/rule-review.mjs:2 process.env']);
+ assert.deepEqual(brief(result.violations),['src/rule-merge.mjs:1 node:fs','src/rule-review.mjs:2 process']);
  assert.deepEqual(result.problems,[{problem:'stale-exception',file:'src/rule-review.mjs',kind:'layer',uses:'src/io-review.mjs'}]);
  assert.equal(result.count,3);
 });
 
 test('an exception covers the number of places it names: one more is a new violation, one fewer makes it wrong',()=>{
  const two="export const a=()=>process.env.A;\nexport const b=()=>process.env.B;\n";
- const exception=count=>({exceptions:[{kind:'effect',file:'src/rule-review.mjs',uses:'process.env',count,reason:'既定の環境'}]});
+ const exception=count=>({exceptions:[{kind:'effect',file:'src/rule-review.mjs',uses:'process',count,reason:'既定の環境'}]});
  const exact=run({'src/rule-review.mjs':two},exception(2));
  assert.deepEqual([exact.count,exact.excepted.length],[0,2]);
  // A third read of the environment in the same file is not hidden by the exception for the first two.
  const more=run({'src/rule-review.mjs':two+'export const c=()=>process.env.C;\n'},exception(2));
- assert.deepEqual(brief(more.violations),['src/rule-review.mjs:1 process.env','src/rule-review.mjs:2 process.env','src/rule-review.mjs:3 process.env']);
- assert.deepEqual(more.problems,[{problem:'exception-exceeded',file:'src/rule-review.mjs',kind:'effect',uses:'process.env',count:2,found:3}]);
+ assert.deepEqual(brief(more.violations),['src/rule-review.mjs:1 process','src/rule-review.mjs:2 process','src/rule-review.mjs:3 process']);
+ assert.deepEqual(more.problems,[{problem:'exception-exceeded',file:'src/rule-review.mjs',kind:'effect',uses:'process',count:2,found:3}]);
  const fewer=run({'src/rule-review.mjs':'export const a=()=>process.env.A;\n'},exception(2));
  assert.deepEqual(fewer.violations,[]);
- assert.deepEqual(fewer.problems,[{problem:'exception-count-lower',file:'src/rule-review.mjs',kind:'effect',uses:'process.env',count:2,found:1}]);
+ assert.deepEqual(fewer.problems,[{problem:'exception-count-lower',file:'src/rule-review.mjs',kind:'effect',uses:'process',count:2,found:1}]);
 });
 
-test('an import that cannot be read is unread and shown beside the violations, never counted as none',()=>{
+test('an import that cannot be read outside the rule layer is unread and shown beside the violations, never counted as none',()=>{
  const result=run({
   'src/cmd-review.mjs':"export const load=name=>import(name);\nexport const also=()=>import('./rule-review.mjs');\n",
-  'src/rule-review.mjs':'export const pick=k=>process[k];\n',
+  'src/io-review.mjs':'export const pick=k=>import(k);\n',
+  'src/rule-review.mjs':'export const a=1;\n',
  });
  assert.deepEqual(result.violations,[]);
- assert.deepEqual(result.unread.map(u=>`${u.file}:${u.line} ${u.how}`),['src/cmd-review.mjs:1 import()','src/rule-review.mjs:1 process の計算した名前の参照']);
+ assert.deepEqual(result.unread.map(u=>`${u.file}:${u.line} ${u.how}`),['src/cmd-review.mjs:1 import()','src/io-review.mjs:1 import()']);
  assert.equal(result.count,0);
  assert.match(text(result),/違反 0・問題 0・例外で許した違反 0・候補 \d+・未確認 2/);
  assert.match(text(result),/違反 0 件は「読めた範囲に違反が無い」というだけで、安全の証拠ではない/);
@@ -300,5 +303,5 @@ test('this repository: every shipped code file has one layer and one domain, no 
  // and one that starts a process too; the exceptions of other files do not cover them.
  const config=readLayerConfig(fs.readFileSync(path.join(root,LAYER_FILE),'utf8'));
  const probe=check(['src/bash-writes.mjs'],()=>"import {spawnSync} from 'node:child_process';\nexport const home=()=>process.env.HOME;\n",config,()=>'source');
- assert.deepEqual(brief(probe.violations),['src/bash-writes.mjs:1 node:child_process','src/bash-writes.mjs:2 process.env']);
+ assert.deepEqual(brief(probe.violations),['src/bash-writes.mjs:1 node:child_process','src/bash-writes.mjs:2 process']);
 });

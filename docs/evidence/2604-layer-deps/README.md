@@ -1,4 +1,4 @@
-<!-- evidence-summary: ASC の配るコード 98 file に層と領域を 1 つずつ付け、許す依存の表で検査した。最初の違反は 27 件、merge-guard を責務から業務の処理の層に置き直して 13 件（10 個の例外）、残る違反 0。候補 22、未確認 7（ほかに書き先を読めない書き込み 146） -->
+<!-- evidence-summary: ASC の配るコード 98 file に層と領域を 1 つずつ付け、許す依存の表で検査した。最初の違反は 27 件、merge-guard を責務から業務の処理の層に置き直して 13 件（10 個の例外）。規則の層を module と名前の単位で禁じる検査に変えて数え直し 16 件（11 個の例外）、残る違反 0。候補 22、未確認 7（ほかに書き先を読めない書き込み 146） -->
 # #2604 層と領域の依存：この repo での実行結果
 
 ## 求め
@@ -7,7 +7,7 @@ Issue #2604 の「今ある違反は、数と file・行を記録してから、
 
 ## 作り方
 
-main `a22d4e3c2`（#2598 の merge）から分けた作業木にこの PR の変更を載せ、main `d081a8956` を merge した後の作業木で、mise の Node 24 で repo の直下から次を流した。終了値は 0 だった。標準出力の全文は [report.md](report.md) にある。
+main `a22d4e3c2`（#2598 の merge）から分けた作業木にこの PR の変更を載せ、main `d081a8956` を merge した後の作業木で、mise の Node 24 で repo の直下から次を流した。終了値は 0 だった。標準出力の全文は [report.md](report.md) にある。report.md は、規則の層の検査を module と名前の単位の禁止に変えた後、同じ作業木で流し直したものである（終了値 0）。
 
 ```sh
 node scripts/layer-check.mjs
@@ -49,7 +49,7 @@ delete-guard と external-change-guard は、命令の文字列から削除や�
 - `secret-guard`：UserPromptSubmit の hook の受け口として、入力を読んで止める。hook の受け口の層に置いた。
 - `base-merge`：判定は 1 つだが、Git の一覧を自分で読む（child_process）。判定と外部の操作を組み合わせるので、業務の処理の層に置いた。
 
-置き直した後の違反は 13 件で、10 個の例外にした（例外には件数を書く。同じ file で件数を超えた違反と、件数より減った例外は失敗になる）。どれも直さなかった。直すには関数を別の module へ移すことになり、並行する作業（関数の単位の試験のグラフ等）が触る src の file が変わるためである。
+置き直した後の違反は 13 件で、10 個の例外にした。その後、規則の層の検査を、副作用に届く書き方を数え上げる形から、module と名前の単位で禁じる形に変えた（読み込んでよい module と参照してよい大域の名前の一覧の外と、`process`・`globalThis`・`fetch` 等の名前の参照を、形を問わず違反にする）。数え直すと、`process.env` だけでなく `process.cwd()`・`process.getuid()` と `node:os` も違反に入り、16 件・11 個の例外になった（例外には件数を書く。同じ file で件数を超えた違反と、件数より減った例外は失敗になる）。どれも直さなかった。直すには関数を別の module へ移すことになり、並行する作業（関数の単位の試験のグラフ等）が触る src の file が変わるためである。
 
 | file:行 | 使うもの | 種類 | 直し方（例外の解消の条件） |
 | --- | --- | --- | --- |
@@ -59,12 +59,13 @@ delete-guard と external-change-guard は、命令の文字列から削除や�
 | src/git-commit-guard.mjs:6 | src/post-merge-check.mjs | hook → command | parseWorktreeList（副作用の無い解析）を規則の層へ移す |
 | src/worktree-execution.mjs:12 | src/risk-check.mjs | process → command | 上の light-path.json の読み取りと同じ |
 | src/delete-guard.mjs:9 | node:fs | 規則の層の効果 | file の事実を読む部分を外部の操作の層へ分ける |
-| src/delete-guard.mjs:84、85 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
+| src/delete-guard.mjs:10 | node:os | 規則の層の効果 | 呼び出し側が home・一時の directory を必ず渡す |
+| src/delete-guard.mjs:82、84、85 | process | 規則の層の効果 | 呼び出し側が cwd・環境を必ず渡す |
 | src/external-change-guard.mjs:21 | node:fs | 規則の層の効果 | file の事実を読む部分を外部の操作の層へ分ける |
-| src/external-change-guard.mjs:4016、4018、4143 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
-| src/wait-loop.mjs:215 | process.env | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
+| src/external-change-guard.mjs:953、4016、4018、4143 | process | 規則の層の効果 | 呼び出し側が環境と uid を必ず渡す |
+| src/wait-loop.mjs:215 | process | 規則の層の効果 | 呼び出し側が環境を必ず渡す |
 
-新しい違反が落ちることは、`test/test_layer_check.mjs` で確かめた。一時の Git repo で、child_process を使う規則の層の file を足すと終了値 2、ラベルの無い file を足すと 2、表の行が欠けた設定は 1。この repo の表で、規則の層の file が child_process と process.env を使うと違反になる。例外のある file で同じ使い方を 1 か所増やすと、例外では隠れずに違反になる。
+新しい違反が落ちることは、`test/test_layer_check.mjs` で確かめた。一時の Git repo で、child_process を使う規則の層の file を足すと終了値 2、ラベルの無い file を足すと 2、表の行が欠けた設定は 1。この repo の表で、規則の層の file が child_process と process を使うと違反になる。規則の層の禁止は、禁じた module の綴り（node: の有無・subpath・package）と取り込み方（import の各形・export … from・import()・require()）の表と、禁じた名前の参照の形の表で確かめた。例外のある file で同じ使い方を 1 か所増やすと、例外では隠れずに違反になる。
 
 ### 候補（落とさない）
 
@@ -73,7 +74,7 @@ delete-guard と external-change-guard は、命令の文字列から削除や�
 
 ### 未確認（落とさない）
 
-- たどれない依存：7 か所。すべて `src/project-launcher.mjs:44`〜`51` の `import()` で、引数が組み立てた URL である。規則の層では、process・大域の object（globalThis 等）・fetch へのすべての参照をたどり、知らない形（別名・計算した名前・一覧に無い process の性質）は未確認に倒す。この repo の規則の層の file には、そうした形は無かった。
+- たどれない依存：7 か所。すべて `src/project-launcher.mjs:44`〜`51` の `import()` で、引数が組み立てた URL である。規則の層では、たどれない依存は未確認でなく違反になる（規則の file にそうする理由が無いため）。この repo の規則の層の file には無かった。
 - 書き先の file 名を読めない書き込み：146 か所（31 file）。書き先が関数の引数などで名前の文字列が式に残らないものと、fs や書き込みの関数を値として渡すもの。複数の領域が書く状態の file の候補は、この 146 か所を見ていない。状態の file の名前は basename だけで照らし、変数は file の中の同じ名前の宣言から読む（scope を区別しない）。
 
 ### 時間

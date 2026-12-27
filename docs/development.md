@@ -26,9 +26,9 @@
 
 検査の結果は3つに分けて出す。
 
-- **違反**（終了値2）：表に無い向きのimportと、`rule`の層が`child_process`・`fs`・network系のmodule・`fetch`・`process.env`を使うこと。今ある違反は、fileと使うものと件数と理由を書いた例外（`exceptions`）にしてある。同じfileで件数を超えた違反と、当たる違反が件数より減った・無くなった例外も失敗にするので、例外は減る向きにだけ動く。
+- **違反**（終了値2）：表に無い向きのimportと、`rule`の層が副作用に届くこと。`rule`の層では、届く書き方を数え上げず、moduleと名前の単位で禁じる。`effects.allowedModules`に無いmodule（`node:process`・`fs`・`child_process`・network系など。`node:`の有無・subpath・取り込む名前を問わない）をimport・`export … from`・`import()`・`require()`で取り込むこと、`effects.deniedNames`の名前（`process`・`globalThis`・`fetch`・`eval`など。fileの中で宣言しても）と、fileが宣言せず`effects.allowedGlobals`（言語自身のobject）にも無い大域の名前を、どの形でも参照すること、文字列でない`import()`・`require()`を書くことが違反になる。規則のfileにはこれらをする理由が無いので、`rule`の層ではどれも未確認にしない。今ある違反は、fileと使うものと件数と理由を書いた例外（`exceptions`）にしてある。同じfileで件数を超えた違反と、当たる違反が件数より減った・無くなった例外も失敗にするので、例外は減る向きにだけ動く。
 - **候補**（終了値0）：複数の領域が書く状態のfileと、fan-in・fan-out・行数が基準を超えるfile。基準は計測した分布から決め、決め方を`candidates.basis`に書く。候補は分ける・まとめるかをレビューで決める材料で、違反ではない。
-- **未確認**（終了値0）：引数が文字列でない`import()`等のたどれない依存と、書き先のfile名を読めない書き込み。違反0件と並べて数を出し、「違反0件」を安全と読まない。
+- **未確認**（終了値0）：`rule`の層の外で、引数が文字列でない`import()`等のたどれない依存と、書き先のfile名を読めない書き込み。違反0件と並べて数を出し、「違反0件」を安全と読まない。
 
 名前も場所も正しいのに責務の考え方が違うmoduleは、機械では分からない。レビューで判断する。`src/`を層ごとのdirectoryに分けることは、importのpath・`src/runtime-files.json`・配布物の変更の費用が大きいので、今は行わない（比べた結果は[記録](evidence/2604-layer-deps/README.md)にある）。
 
