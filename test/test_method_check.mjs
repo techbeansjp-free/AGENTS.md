@@ -18,14 +18,15 @@ const root=fileURLToPath(new URL('..',import.meta.url));
 const md=fs.readFileSync(path.join(root,'skills/asc/references/implementation.md'),'utf8');
 const section=sectionText(md,METHOD_HEADING);
 
-test('the section: within 600 characters and 1,800 B; the self-questions, the scenarios first, then design and verification; the result is left in the tests',()=>{
+test('the section: within 760 characters and 1,880 B; the self-questions, the scenarios first, then design and verification; the result is left in the tests',()=>{
  assert(section,'the section is in implementation.md');
  // The cap set for the section. Well under the hook's limit, over which nothing of it would be given.
  // #2348: +101 characters (+293 B) for the five design questions answered in the plan (600 before).
- assert([...section].length<=710,`${[...section].length} characters`);
- assert(Buffer.byteLength(section)<=1800&&Buffer.byteLength(section)<=GUIDANCE_MAX_BYTES,`${Buffer.byteLength(section)} B`);
+ // +57 characters (+145 B) for the question of which logs an added operation, API, job or AI call leaves (710 before).
+ assert([...section].length<=760,`${[...section].length} characters`);
+ assert(Buffer.byteLength(section)<=1880&&Buffer.byteLength(section)<=GUIDANCE_MAX_BYTES,`${Buffer.byteLength(section)} B`);
  for(const want of ['根本の原因','症状を隠す','より単純な構造','その場限り','前提','照らせなかった前提は報告に未確認と書く','許可の範囲で',
-  '設計の問い','計画で各1行で答え','責務はどの層・境界','確立した方法','共通化できる既存のコード','依存の向きと循環','セキュリティの境界','Given・When・Thenのscenario','正常・拒否・境界','要求が定めない入力の扱い（正規化・拒否・変更前のまま）','scenarioごとにtestの名前か表の行を、実装と同じ編集で足す','別fileにしない','`.feature`','下に限らず','testに表す','既存の設計に従う'])
+  '設計の問い','計画で各1行で答え','責務はどの層・境界','確立した方法','共通化できる既存のコード','依存の向きと循環','セキュリティの境界','何をどのログに残すか','#ログを決めるとき','Given・When・Thenのscenario','正常・拒否・境界','要求が定めない入力の扱い（正規化・拒否・変更前のまま）','scenarioごとにtestの名前か表の行を、実装と同じ編集で足す','別fileにしない','`.feature`','下に限らず','testに表す','既存の設計に従う'])
   assert(section.includes(want),want);
  // Nothing is asked of the commit message (a self-declaration, and a line in the commits of the user's repository).
  assert(!/commit|ASC-Method/.test(section));
