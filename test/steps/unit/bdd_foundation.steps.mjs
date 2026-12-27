@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Given,When,Then,After} from '@cucumber/cucumber';
-import {verdict,unusedStepDefinitions} from '../../../scripts/bdd-run.mjs';
+import {verdict,unusedStepDefinitions,stepUsageProblems} from '../../../scripts/bdd-run.mjs';
 import {nodeTest} from '../../support/node-test.mjs';
 import {plan,apply} from '../../../scripts/bdd-codemod.mjs';
 import {staticCheck} from '../../../scripts/bdd-check.mjs';
@@ -98,3 +98,18 @@ Given('a message stream where {string} defines two steps and a scenario uses onl
 });
 Then('the unused step definitions of {string} are the second step only',function(uri){assert.deepEqual(unusedStepDefinitions(this.stream,uri),[`${uri}:4: second`]);});
 Then('a step file of another feature is not reported',function(){assert.deepEqual(unusedStepDefinitions(this.stream,'test/steps/unit/y.steps.mjs'),[]);});
+
+Given('a run of {string} whose stream records step definitions only under another path',function(feature){
+ this.runs=[{feature,own:'test/steps/unit/x.steps.mjs',usage:[{key:'C:\\\\w\\\\x.steps.mjs:3: first',uri:'C:/w/x.steps.mjs',used:true}]}];
+});
+Then('the step usage problems say no step definition of the own step file was recorded',function(){
+ assert.ok(stepUsageProblems(this.runs,{wholeSuite:false}).some(p=>p.includes('no step definition of test/steps/unit/x.steps.mjs was recorded')));
+});
+Given('runs of two features that both load the shared step {string} and neither uses it',function(uri){
+ const shared={key:`${uri}:1: shared`,uri,used:false};
+ this.runs=['a','b'].map(n=>({feature:`test/features/unit/${n}.feature`,own:`test/steps/unit/${n}.steps.mjs`,usage:[{key:`test/steps/unit/${n}.steps.mjs:1: own`,uri:`test/steps/unit/${n}.steps.mjs`,used:true},shared]}));
+});
+Then('the whole suite reports the shared step as used by no feature',function(){
+ assert.deepEqual(stepUsageProblems(this.runs,{wholeSuite:true}),['shared step definition used by no feature: test/steps/common/shared.steps.mjs:1: shared']);
+});
+Then('a run of only some features does not report it',function(){assert.deepEqual(stepUsageProblems(this.runs,{wholeSuite:false}),[]);});
