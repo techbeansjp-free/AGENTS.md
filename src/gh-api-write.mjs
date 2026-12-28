@@ -3,7 +3,8 @@
  * (`gh api`) or `gh repo sync --force`, with the reading of the words of a `gh api` call it needs. Both moments that
  * stop a call import ghWriteShape: the PreToolUse hook (src/merge-guard.mjs ghWriteDecision, from the lexed Bash
  * command) and the exec-time shim (src/exec-shim.mjs shimShape, on the argv as gh gets it, with no shell descriptor and
- * the default branches the remotes' HEAD names). It reads words only: no file, process, network or environment.
+ * the default branches the remotes' HEAD names). It reads words only: no file, process, network or environment (a query
+ * file is read by the reader the caller passes, src/gh-query-file.mjs).
  *
  * The kinds are those #2637 decided for the shim (row 1: a merge without evidence, row 3: force, row 4: the default
  * branch, row 5: deleting the repository), and a form whose effect cannot be read from its words, which is stopped:
@@ -18,13 +19,16 @@
  *   queueCalls, src/merge-evidence.mjs), which ASC's own merge procedure uses.
  * - `gh repo sync --force` (3).
  * - Not read: a method, body (--input, a value read from a file, a field the shell may change) or query that the words
- *   do not show, where the readable part leaves one of the kinds possible. Without -f, -F, --input and -X a call is a GET
+ *   do not show (#2671: a query read from a file, -F query=@<path>, is read through the reader the caller passes,
+ *   options.query), where the readable part leaves one of the kinds possible. Without -f, -F, --input and -X a call is a GET
  *   and passes. A quoted variable in the endpoint is read as standing for a name or an id
  *   ("repos/$R/pulls/1/comments" is a comment): the route words (git/refs, merge, merges) and the repository root are
  *   read from the literal text; an endpoint whose literal text names no route that rules them out (repos/o/r/$RESOURCE)
  *   is not read for a write. A word the shell may cut into more words, of which one may be an option (an unquoted
  *   variable in the endpoint or in an option's value, a brace), a second positional after the endpoint, and, in the
- *   hook, words that xargs, find -exec, env -S and the like add, are not read on any route, also as a read.
+ *   hook, words that xargs, find -exec, env -S and the like add, are not read on any route, also as a read (#2671: except
+ *   the values of fields other than the query that an xargs in replace mode fills, xargsReplacement, read as quoted
+ *   variables).
  * The default branches are main, master and those the caller passes (the shim reads the remote's HEAD; the hook reads
  * no Git).
  */
@@ -153,6 +157,75 @@ export const fieldOf=f=>{
  const value=f.text.slice(eq+1);
  return {key,value:f.expand||f.typed&&value.startsWith('@')?null:value,typed:f.typed};
 };
+
+/** #2671: the fields of a call with each typed query read from a file (-F query=@<path>, --field query=@<path>, also
+ * joined) replaced by the text gh sends, which query(path) gives (src/gh-query-file.mjs, in the hook and the shim), or
+ * left as it is (not read) when query gives no string or is no function. Only a typed field reads a file (gh's -f sends
+ * @<path> as written); @- (stdin) is never read. The caller passes the reader: this module reads no file. */
+export function queryFromFiles(fields,query){
+ if(typeof query!=='function')return fields;
+ return fields.map(f=>{
+  const m=f.typed&&!f.expand?/^query=@([\s\S]+)$/.exec(f.text):null;
+  if(!m||m[1]==='-')return f;
+  const text=query(m[1]);
+  return typeof text==='string'?{typed:false,text:`query=${text}`,expand:false}:f;
+ });
+}
+
+/* #2671: the replacement string of an xargs that runs gh in replace mode (-I R, -IR, and GNU's -i, -iR, --replace,
+ * --replace=R; the last one given), when every option of that xargs is read: with it xargs appends no input, and each
+ * word that holds the string becomes one word with the input line in it (GNU and BSD xargs). null when the words
+ * before gh hold another xargs, a word between that xargs and gh that is no option, or an option that is not one of
+ * these: the flags -0, -r, -t, -x, -p, -o (and their long names) and the options that take a value -d, -a, -E, -P, -s,
+ * -R, -S (and their long names). Left out: -n, -L, -l, --max-args and --max-lines (GNU then drops the replace mode, so
+ * the input is appended), BSD's -J (it puts the input in as several words), abbreviated long names and any other. */
+const XARGS_FLAG=new Set(['0','r','t','x','p','o']),XARGS_VALUE=new Set(['d','a','E','P','s','R','S']);
+const XARGS_LONG_FLAG=new Set(['--null','--no-run-if-empty','--verbose','--exit','--interactive','--open-tty']);
+const XARGS_LONG_VALUE=new Set(['--delimiter','--arg-file','--max-procs','--max-chars','--process-slot-var']);
+// A word of the xargs as written that the shell leaves as it is: no expansion, glob, brace list, tilde or zsh's =.
+const XARGS_LITERAL=w=>/^[\w@%+=:,./{}-]+$/.test(w)&&!w.startsWith('=')&&!/\{[^}]*(?:,|\.\.)[^}]*\}/.test(w);
+export function xargsReplacement(lead){
+ const at=lead.findIndex(w=>base(w)==='xargs');
+ if(at<0||lead.slice(at+1).some(w=>base(w)==='xargs')||!lead.slice(at).every(XARGS_LITERAL))return null;
+ let rep=null;
+ for(let k=at+1;k<lead.length;k++){
+  const w=lead[k];
+  if(w==='--'){if(k!==lead.length-1)return null;break;}
+  if(!w.startsWith('-')||w==='-')return null;
+  if(w.startsWith('--')){
+   const eq=w.indexOf('='),name=eq<0?w:w.slice(0,eq);
+   if(name==='--replace'){rep=eq<0?'{}':w.slice(eq+1);continue;}
+   if(XARGS_LONG_FLAG.has(name)&&eq<0)continue;
+   if(XARGS_LONG_VALUE.has(name)){if(eq<0&&++k>=lead.length)return null;continue;}
+   return null;
+  }
+  for(let j=1;j<w.length;j++){
+   const c=w[j],glued=w.slice(j+1);
+   if(XARGS_FLAG.has(c))continue;
+   if(c==='I'){if(glued)rep=glued;else if(k+1<lead.length)rep=lead[++k];else return null;break;}
+   if(c==='i'){rep=glued||'{}';break;}
+   if(XARGS_VALUE.has(c)){if(!glued&&++k>=lead.length)return null;break;}
+   return null;
+  }
+ }
+ return rep||null;
+}
+// Whether every word of cw that holds rep is the value of a -f, -F, --field or --raw-field field, as the word after the
+// option, whose key is a plain name before rep, other than query. Anywhere else (gh, the subcommand, the endpoint, an
+// option, a key, the query, a path read with @, and a value joined to its option, which apiWords reads as an option the
+// shell may change) the input may choose what the call does.
+function fieldValuesOnly(cw,rep){
+ const keyed=v=>{const m=/^([A-Za-z_]\w*)=/.exec(v);return m!==null&&m[1]!=='query'&&!m[1].includes(rep);};
+ return cw.every((w,k)=>!w.includes(rep)||['-f','-F','--field','--raw-field'].includes(cw[k-1])&&keyed(w));
+}
+/** #2671: the shell descriptors of the words of a gh call that an xargs in replace mode before it (lead: the words
+ * before cw) fills: a word holding its replacement string is read as a quoted variable (one word, its value not known).
+ * {shell, rep}: rep null when there is no such xargs (shell as given). */
+export function xargsFilled(cw,shell,lead){
+ const rep=Array.isArray(lead)&&lead.some(w=>base(String(w))==='xargs')?xargsReplacement(lead.map(String)):null;
+ if(rep===null)return {shell,rep};
+ return {shell:cw.map((w,k)=>String(w).includes(rep)?{...shell[k]??{},expand:true}:shell[k]),rep};
+}
 
 // --- the table ---
 /** The kind of each row in src/write-guidance.mjs: the way to write the call, which the hook and the shim both give. */
@@ -306,11 +379,13 @@ function routeOf(text,expand){
 /**
  * The kind of one gh call: {row, what} (a key of WRITE_ROWS; what names the form), or null (not one of them, or the
  * merge queue, which the merge guard judges). cw: the words from gh on. options.shell: per word, what the shell may do
- * to it (as apiWords; none for argv); options.defaultBranches: more names of default branches (main and master always).
+ * to it (as apiWords; none for argv); options.defaultBranches: more names of default branches (main and master always);
+ * options.lead: the words before gh (the hook); options.query: a reader of query files (path => text or null, #2671
+ * queryFromFiles), without which a query read from a file is not read.
  */
 export function ghWriteShape(cw,options){
  // Options that are not an object (null, a string) are read as none.
- let {shell=[],defaultBranches=[],lead=[]}=options!==null&&typeof options==='object'?options:{};
+ let {shell=[],defaultBranches=[],lead=[],query}=options!==null&&typeof options==='object'?options:{};
  if(!Array.isArray(cw))return null;
  const fed=fedShape(cw.map(String),Array.isArray(lead)?lead.map(String):[]);
  if(fed)return fed;
@@ -319,11 +394,18 @@ export function ghWriteShape(cw,options){
  // A descriptor list that is not one reads every word as literal; a name of a default branch that is not a plain
  // non-empty string is left out (main and master stay).
  if(!Array.isArray(shell))shell=[];
+ // #2671: the words that an xargs in replace mode fills (fedShape let it through) are read as quoted variables.
+ const filled=xargsFilled(cw,shell,lead);
+ shell=filled.shell;
  const names=[...new Set([...DEFAULT_BRANCHES,...(Array.isArray(defaultBranches)?defaultBranches:[]).filter(n=>typeof n==='string'&&n.trim()!=='')])];
  const sync=repoSync(cw,shell);
  if(sync)return sync;
  const call=apiWords(cw,shell);
  if(call?.unreadable)return {row:'unread',what:'gh api'};
+ // #2671: the endpoint that xargs fills (gh api -H -f x={} …: x={} is the endpoint) is not read; a query read from a file
+ // is read as written (queryFromFiles, the reader the caller passes).
+ if(filled.rep!==null&&call?.endpoint?.text.includes(filled.rep))return {row:'unread',what:'xargs … gh'};
+ if(call?.fields)call.fields=queryFromFiles(call.fields,query);
  // A word that may be cut into more words, an option among them, may also bring the endpoint (gh api -H $H), as may a
  // value's glob where no endpoint is written (gh api -X DELETE -H repos/o/* with a directory repos/o).
  if(call?.apart||call?.globbed&&call.endpoint===null)return {row:'unread',what:`gh api ${call.endpoint?.text??''}`.trim()};
@@ -424,7 +506,9 @@ function fedShape(cw,lead){
   if(name===null?!/^-[^-]*S/.test(v):name.length<1||!'split-string'.startsWith(name))continue;
   if(holds([v.replace(name===null?/^-[^-]*S/:/^--[^=]*=?/,''),...lead.slice(k+1),...cw].filter(Boolean)))return unread('env -S');
  }
- if(lead.some(w=>base(w)==='xargs')&&holds(cw))return unread('xargs');
+ // #2671: an xargs in replace mode whose input fills only the values of fields other than the query appends nothing
+ // (xargsReplacement): ghWriteShape reads those values as quoted variables.
+ if(lead.some(w=>base(w)==='xargs')&&holds(cw)){const rep=xargsReplacement(lead);if(rep===null||!fieldValuesOnly(cw,rep))return unread('xargs');}
  const name=cw.length?base(cw[0]):'';
  if(name==='parallel'&&holds(cw.slice(1)))return unread('parallel');
  if(Object.hasOwn(RUNS,name)){const k=cw.findIndex(w=>RUNS[name].test(w));if(k>=0&&holds(cw.slice(k+1)))return unread(`${name} ${cw[k]}`);}
