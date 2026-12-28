@@ -14,7 +14,9 @@
  *   as `git push` does (the shim's rows): those pass, its force update stops.
  * - GraphQL mutations (by name, aliases keep it): mergePullRequest and enablePullRequestAutoMerge (1), deleteRepository
  *   (5), updateRef with force (3), createRef of a default branch and mergeBranch into one (4); updateRef without force,
- *   deleteRef and updateRefs name the ref by an id the words do not show, so they stop as not read. enqueuePullRequest is
+ *   deleteRef and updateRefs name the ref by an id the words do not show, so they stop as not read. A document is read by
+ *   its tokens (graphqlTokens, the GraphQL spec's lexical grammar); one that names mutation and cannot be split into
+ *   tokens, and a createRef or mergeBranch whose name or base is not read, stop as not read. enqueuePullRequest is
  *   not judged here: the merge guard compares it with the evidence of a passed merge-check (src/merge-guard.mjs
  *   queueCalls, src/merge-evidence.mjs), which ASC's own merge procedure uses.
  * - `gh repo sync --force` (3).
@@ -240,42 +242,119 @@ export const WRITE_ROWS=Object.freeze({
  refs:'GraphQLの`updateRef`（forceなし）・`deleteRef`・`updateRefs`は、書き換えるrefをidで指し、どのbranchか・forceかを命令の文字から読めない',
  unread:'`gh api`のmethod・endpoint・本文（`--input`、fileから読む値、shellが変え得る値）・GraphQLのquery、または`xargs`等が足す語を命令の文字から読めず、mergeの経路・refの書換え・repositoryの削除に当たるかを確かめられない',
 });
-// A GraphQL document: the text of its strings and comments is blanked where names are read (a name has no escapes),
-// keeping every offset, so a place in the bare text is the same place in the document.
-const STRINGS=/"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*/g;
-const bare=doc=>doc.replace(STRINGS,m=>m.startsWith('#')?' '.repeat(m.length):`"${m.slice(1,-1).replace(/[^\n]/g,' ')}"`);
+/**
+ * The tokens of a GraphQL document as the GraphQL spec (October 2021, 2 Language: Source Text) splits it, or null when
+ * it cannot be split (a character with no token, an unterminated string, a number followed by a name start or a dot,
+ * an escape the spec has not, a line terminator in a string). The ignored tokens are left out: the byte order mark,
+ * white space (tab, space), line terminators (LF, CRLF, CR), comments (# to the next LF or CR) and commas. Each token
+ * is {kind: 'punct'|'name'|'int'|'float'|'string'|'block', text (as written), escaped (a string with a backslash)}.
+ * A block string ends at the first """ not escaped as \""". Values are not decoded: a reader that needs a string's value
+ * takes only a string without escapes (escaped false), and reads any other as not read.
+ */
+export function graphqlTokens(doc){
+ if(typeof doc!=='string')return null;
+ const out=[],n=doc.length;
+ const nameStart=c=>/[_A-Za-z]/.test(c??''),nameChar=c=>/[_0-9A-Za-z]/.test(c??'');
+ for(let i=0;i<n;){
+  const c=doc[i];
+  if(c==='\uFEFF'||c===' '||c==='\t'||c==='\n'||c==='\r'||c===','){i++;continue;}
+  if(c==='#'){while(i<n&&doc[i]!=='\n'&&doc[i]!=='\r')i++;continue;}
+  if(c==='.'){if(doc.startsWith('...',i)){out.push({kind:'punct',text:'...'});i+=3;continue;}return null;}
+  if('!$&()[]{}:=@|'.includes(c)){out.push({kind:'punct',text:c});i++;continue;}
+  if(nameStart(c)){let j=i+1;while(nameChar(doc[j]))j++;out.push({kind:'name',text:doc.slice(i,j)});i=j;continue;}
+  if(c==='-'||/[0-9]/.test(c)){
+   const m=/^-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(doc.slice(i));
+   if(!m)return null;
+   const j=i+m[0].length;
+   // A number is not followed by a digit (a leading 0), a name start or a dot.
+   if(/[0-9.]/.test(doc[j]??'')||nameStart(doc[j]))return null;
+   out.push({kind:m[1]!==undefined||m[2]!==undefined?'float':'int',text:m[0]});i=j;continue;
+  }
+  if(c==='"'){
+   if(doc.startsWith('"""',i)){
+    let j=i+3,escaped=false;
+    for(;;){
+     if(j>=n)return null;
+     if(doc.startsWith('\\"""',j)){escaped=true;j+=4;continue;}
+     if(doc.startsWith('"""',j))break;
+     j++;
+    }
+    out.push({kind:'block',text:doc.slice(i,j+3),escaped});i=j+3;continue;
+   }
+   let j=i+1,escaped=false;
+   for(;;){
+    const d=doc[j];
+    if(d===undefined||d==='\n'||d==='\r')return null;
+    if(d==='"')break;
+    if(d==='\\'){
+     escaped=true;
+     const e=doc[j+1];
+     if(e==='u'){
+      if(/^[0-9A-Fa-f]{4}$/.test(doc.slice(j+2,j+6))){j+=6;continue;}
+      const v=/^\{([0-9A-Fa-f]+)\}/.exec(doc.slice(j+2));
+      if(v&&parseInt(v[1],16)<=0x10ffff){j+=2+v[0].length;continue;}
+      return null;
+     }
+     if(e===undefined||!'"\\/bfnrt'.includes(e))return null;
+     j+=2;continue;
+    }
+    j++;
+   }
+   out.push({kind:'string',text:doc.slice(i,j+1),escaped});i=j+1;continue;
+  }
+  return null;
+ }
+ return out;
+}
+const isPunct=(t,p)=>t?.kind==='punct'&&t.text===p;
+const isName=(t,s)=>t?.kind==='name'&&(s===undefined||t.text===s);
+// The index of the punctuator that closes the one at k (( with ), { with }, [ with ]), or -1.
+function closing(toks,k){
+ const pair={'(':')','{':'}','[':']'},stack=[];
+ for(let j=k;j<toks.length;j++){
+  const t=toks[j];
+  if(t.kind!=='punct')continue;
+  if(pair[t.text])stack.push(pair[t.text]);
+  else if(')}]'.includes(t.text)){if(stack.pop()!==t.text)return -1;if(!stack.length)return j;}
+ }
+ return -1;
+}
+// A literal value at token k: a string without escapes (not a block string), true, false or null ({value}), a variable
+// ({variable}), or null when it is any other value.
+function literalAt(toks,k){
+ const t=toks[k];
+ if(t?.kind==='string'&&!t.escaped)return {value:t.text.slice(1,-1)};
+ if(isName(t)&&['true','false','null'].includes(t.text))return {value:t.text};
+ if(isPunct(t,'$')&&isName(toks[k+1]))return {variable:toks[k+1].text};
+ return null;
+}
+// Whether the name at k names a field that runs: not a variable ($x), a directive (@x), a fragment spread or a type
+// condition (...x, ... on X), an operation or fragment name, or an alias or an input key (followed by :).
+// depth: the number of brackets open before each token (an operation or fragment name is at depth 0).
+function fieldAt(toks,k,depth){
+ const before=toks[k-1];
+ if(isPunct(before,'$')||isPunct(before,'@')||isPunct(before,'...'))return false;
+ if(isName(before)&&depth[k-1]===0&&['mutation','query','subscription','fragment'].includes(before.text))return false;
+ if(isName(before,'on')&&isPunct(toks[k-2],'...'))return false;
+ return !isPunct(toks[k+1],':');
+}
 const MUTATIONS=new Map([
  ['mergePullRequest','merge'],['enablePullRequestAutoMerge','merge'],['deleteRepository','repoDelete'],
  ['updateRef','updateRef'],['deleteRef','refs'],['updateRefs','refs'],['createRef','createRef'],['mergeBranch','mergeBranch'],
 ]);
-const NAME_AT=new RegExp(`(?<![\\w$])(${[...MUTATIONS.keys()].join('|')})(?!\\w)`,'g');
-// The arguments of the field whose name ends at `at`: {raw (strings kept), bare (strings left out)}, '' for a field
-// without arguments, or null when they do not close. Their end is found in the bare document (a ) in a string is text).
-function argsAt(doc,b,at){
- let i=at;while(/\s/.test(b[i]??''))i++;
- if(b[i]!=='(')return {raw:'',bare:''};
- let depth=0;
- for(let j=i;j<b.length;j++){if(b[j]==='(')depth++;else if(b[j]===')'&&--depth===0)return {raw:doc.slice(i+1,j),bare:b.slice(i+1,j)};}
- return null;
-}
-// A literal value at the start of text: a string without escapes (not a block string), true, false or null ({value}), a
-// variable ({variable}), or null when it is neither.
-function literalAt(text){
- const v=/^(?:"((?:[^"\\\n])*)"(?!")|\$([A-Za-z_]\w*)|(true|false|null)(?![\w$]))/.exec(text);
- if(!v)return null;
- return v[2]!==undefined?{variable:v[2]}:{value:v[1]??v[3]};
-}
 /**
- * Every value of an input key in a mutation call: {absent}, {unread} or {values} (literal strings, or a variable's value
- * read by vars). The key is found where the bare text shows it (not in a string or a comment), and its value is read at
- * the same place of the call's text; a value that is not a plain literal or a variable is not read, and neither is an
+ * Every value of an input key in the arguments of a mutation call (the tokens from..to, inside its parentheses):
+ * {absent}, {unread} or {values} (literal strings, or a variable's value read by vars). The key is a name followed by :
+ * at any depth of the arguments; a value that is not a plain literal or a variable is not read, and neither is an
  * input given whole by one variable (input: $in).
  */
-function inputValues(raw,bareArgs,key,vars){
- if(/(?<![\w$])input\s*:\s*\$/.test(bareArgs))return {unread:true};
- const at=new RegExp(`(?<![\\w$])${key}\\s*:\\s*`,'g'),values=[];
- for(let m;(m=at.exec(bareArgs));){
-  const v=literalAt(raw.slice(m.index+m[0].length));
+function inputValues(toks,from,to,key,vars){
+ const values=[];
+ for(let k=from;k<to;k++){
+  if(!isName(toks[k])||!isPunct(toks[k+1],':'))continue;
+  if(toks[k].text==='input'&&isPunct(toks[k+2],'$'))return {unread:true};
+  if(toks[k].text!==key)continue;
+  const v=literalAt(toks,k+2);
   if(!v)return {unread:true};
   if(v.variable===undefined){values.push(v.value);continue;}
   const r=vars(v.variable);
@@ -296,18 +375,26 @@ const isDefault=(ref,names)=>{const b=branchOf(ref).toLowerCase();return names.s
 // A force value given: only a literal false (typed, or the GraphQL word) or none is not a force.
 const forced=v=>v.absent?false:v.unread?null:v.values.some(x=>!(x==='false'||x==='null'));
 
-/** The GraphQL kind of the query documents of a call: a row, or null. fields: the fields read (fieldOf). */
+/** The GraphQL kind of the query documents of a call: a row, or null. fields: the fields read (fieldOf). Each document
+ * is read by its tokens (graphqlTokens); one that names mutation and cannot be split into tokens is not read. */
 function graphqlShape(docs,fields,names){
  // A variable's value: the field that gives it, else the default of its definition in the document ($n:String="x").
- const vars=(name,doc,b)=>{
+ const vars=(name,toks)=>{
   const given=fields.filter(f=>f.key===name&&!f.missing);
   if(given.length>1||given.length&&(given[0].value===null||PLACEHOLDER_BRANCH.test(given[0].value)))return {unread:true};
   if(given.length)return {value:given[0].value};
-  const def=new RegExp(`\\$${name}\\s*:[^=,)]*=\\s*`,'g');
   // Each operation of the document may define the variable with its own default: which one applies is not read, so
-  // every default counts (two that differ are not read).
+  // every default counts (two that differ are not read). A definition is $name : Type (names, [, ], !) = value.
   const defaults=new Set();
-  for(let m;(m=def.exec(b));){const v=literalAt(doc.slice(m.index+m[0].length));if(!v||v.variable!==undefined)return {unread:true};defaults.add(v.value);}
+  for(let k=0;k<toks.length;k++){
+   if(!isPunct(toks[k],'$')||!isName(toks[k+1],name)||!isPunct(toks[k+2],':'))continue;
+   let j=k+3;
+   while(isName(toks[j])||isPunct(toks[j],'[')||isPunct(toks[j],']')||isPunct(toks[j],'!'))j++;
+   if(!isPunct(toks[j],'='))continue;
+   const v=literalAt(toks,j+1);
+   if(!v||v.variable!==undefined)return {unread:true};
+   defaults.add(v.value);
+  }
   return defaults.size>1?{unread:true}:defaults.size?{value:[...defaults][0]}:{absent:true};
  };
  let found=null;
@@ -315,23 +402,32 @@ function graphqlShape(docs,fields,names){
  // other row) must keep that row.
  const worse=r=>{const order=['repoDelete','force','default','refs','unread','merge'];if(found===null||order.indexOf(r)<order.indexOf(found))found=r;};
  for(const doc of docs){
-  const b=bare(doc);
-  // A document without a mutation operation only reads (query{…}, {…}).
-  if(!/(?:^|[\s{}),])mutation(?![\w$])/.test(b))continue;
-  NAME_AT.lastIndex=0;
-  for(let m;(m=NAME_AT.exec(b));){
-   // An operation or fragment name (mutation deleteRef {…}), a fragment spread, an alias (deleteRef: addComment) or an
-   // input key names no field that runs; an alias given to a field (x: mergePullRequest) keeps the field's name.
-   if(/(?:(?<![\w$])(?:mutation|query|subscription|fragment)\s+|\.\.\.\s*)$/.test(b.slice(0,m.index))||/^\s*:/.test(b.slice(m.index+m[1].length)))continue;
-   const kind=MUTATIONS.get(m[1]),args=argsAt(doc,b,m.index+m[1].length);
+  // A mutation operation needs the name mutation (a name has no escapes): a document without it only reads.
+  if(!doc.includes('mutation'))continue;
+  const toks=graphqlTokens(doc);
+  if(toks===null){worse('unread');continue;}
+  if(!toks.some((t,k)=>isName(t,'mutation')&&!isPunct(toks[k-1],'$')))continue;
+  const depth=[];
+  for(let k=0,d=0;k<toks.length;k++){depth.push(d);if(toks[k].kind==='punct'){if('({['.includes(toks[k].text))d++;else if(')}]'.includes(toks[k].text))d--;}}
+  // Every field of the table, wherever it is in the document (also in a fragment that a mutation may spread).
+  for(let k=0;k<toks.length;k++){
+   const kind=isName(toks[k])?MUTATIONS.get(toks[k].text):undefined;
+   if(kind===undefined||!fieldAt(toks,k,depth))continue;
    if(['merge','repoDelete','refs'].includes(kind)){worse(kind);continue;}
-   // The arguments of a field that do not close are not read (the document is not valid GraphQL).
-   if(args===null){worse('unread');continue;}
-   const read=name=>vars(name,doc,b);
-   if(kind==='updateRef'){const f=forced(inputValues(args.raw,args.bare,'force',read));worse(f===false?'refs':f===null?'unread':'force');continue;}
-   const v=inputValues(args.raw,args.bare,kind==='createRef'?'name':'base',read);
-   if(v.unread||v.absent&&kind==='mergeBranch'){worse('unread');continue;}
-   if(v.values?.some(x=>isDefault(x,names)))worse('default');
+   // The arguments: the tokens inside the parentheses after the name ((…) matched on punctuators), none without them.
+   let from=k+1,to=k+1;
+   if(isPunct(toks[k+1],'(')){
+    const e=closing(toks,k+1);
+    // Arguments that do not close are not read (the document is not valid GraphQL).
+    if(e<0){worse('unread');continue;}
+    from=k+2;to=e;
+   }
+   const read=name=>vars(name,toks);
+   if(kind==='updateRef'){const f=forced(inputValues(toks,from,to,'force',read));worse(f===false?'refs':f===null?'unread':'force');continue;}
+   // A createRef or mergeBranch whose name or base is not found is not read.
+   const v=inputValues(toks,from,to,kind==='createRef'?'name':'base',read);
+   if(v.unread||v.absent){worse('unread');continue;}
+   if(v.values.some(x=>isDefault(x,names)))worse('default');
   }
  }
  return found;

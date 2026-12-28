@@ -38,7 +38,7 @@ import {ruleText} from './rule-delivery.mjs';
 import {entryOutput,actionRules} from './action-rules.mjs';
 import {validNoticeContext} from './notice-delivery.mjs';
 import {guided,howOf} from './write-guidance.mjs';
-import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,WRITE_ROWS,WRITE_KINDS as WRITE_KIND} from './gh-api-write.mjs';
+import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,graphqlTokens,WRITE_ROWS,WRITE_KINDS as WRITE_KIND} from './gh-api-write.mjs';
 // #2671: a query read from a file (-F query=@<path>) is read as gh will send it, and xargs in replace mode is read.
 import {queryFromFiles,xargsFilled} from './gh-api-write.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
@@ -160,6 +160,29 @@ function literalHead(cw,tokens){
  }
  return sha;
 }
+/* The readings of one lexed command that every gh guard of this module reads (gh pr merge: mergeCalls; gh api writes and
+ * the merge queue: ghVisit), so that a launcher, a wrapper or a find, fd or parallel before gh is read the same way for
+ * each: {words, rds, reads, nested, itemsCut}.
+ * - rds: each reading of the wrappers' options (#2186 review M1: env -iC /w gh pr merge 12, an option not known may take
+ *   the next word or not), with the command that a launcher runs (setsid gh …, stdbuf -o0 gh …, mise exec -- gh …,
+ *   flock f gh …) read as the external-change guard reads it (launchReadings, the one table of launchers); rds.cut: too
+ *   many readings, or a launcher whose starts are too many to read.
+ * - reads: per reading, its gh tokens, the words before it (lead), whether an xargs is among them (xa), and the commands
+ *   that find -exec, fd -x and parallel run (items, itemReadings; #2640 step 2); itemsCut: such commands past the bound.
+ * - nested: the code inside the command (sh -c, eval, substitutions, env -S, parallel's code, redirection targets). */
+function callReadings(cmd){
+ const words=cmd.words.map(w=>w.v);
+ const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+ if(!rds.cut&&!launchReadings(rds))rds.cut=true;
+ const reads=rds.map(rd=>{
+  const pre=words.length-rd.cw.length,lead=words.slice(0,pre);
+  return {rd,tokens:cmd.words.slice(pre),lead,xa:isXargs(lead),items:itemReadings(rd.cw,rd.reps)};
+ });
+ const nested=new Set(reads.flatMap(({rd,lead,items})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),
+  ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead)])]]));
+ for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
+ return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut)};
+}
 /** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, to INNER_DEPTH levels; below
  * it, code that may hold one is one call {head:'deep'}, #2330).
  * options.detail (#2314): each call also carries its words (cw) and the literal HEAD (sha, null for a variable). */
@@ -200,29 +223,12 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   if(!dialect&&dialectIn(toks)){dialect=true;merges.push({dialect:true});}
   for(const cmd of commands(toks)){
    if(cmd.scope)continue;
-   const words=cmd.words.map(w=>w.v);
-   // #2186 (review M1): each reading of the wrappers' options (env -iC /w gh pr merge 12: an option not known may take
-   // the next word or not); too many readings are refused as code not read.
-   const rds=commandReadings(words[0]==='do'?words.slice(1):words);
-   // CodeRabbit (PR #2679): the command that a launcher runs (setsid gh pr merge 1, stdbuf -o0 gh …, mise exec -- gh …),
-   // read as the external-change guard reads it (launchReadings); too many readings are cut
-   if(!rds.cut&&!launchReadings(rds))rds.cut=true;
+   const {words,rds,reads,nested,itemsCut}=callReadings(cmd);
    if(rds.cut&&mayMerge())merges.push({cut:true});
-   // #2640 (step 2, PR #2679 comment 8135628623): the commands that find -exec, fd -x and parallel run, read here too (not
-   // only by the external-change guard, which ASC_EXTERNAL_CHANGE_ASK=0 turns off): [{rd, tokens, xa, items}]
-   const reads=rds.map(rd=>{
-    const pre=words.length-rd.cw.length,lead=words.slice(0,pre);
-    return {rd,tokens:cmd.words.slice(pre),lead,xa:isXargs(lead),items:itemReadings(rd.cw,rd.reps)};
-   });
    // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
    // the Bash command may merge, or where a gh among their words may take its operation from the input (parallel … gh <
    // tasks)
-   if(reads.some(r=>r.items.cut)&&(mayMerge()||words.some(w=>base(w)==='gh')))merges.push({cut:true});
-   // Inspect the boundary for remaining code, including redirection targets (read H < <(gh ...)), and the code that env -S
-   // and parallel run (#2640 step 2)
-   const nested=new Set(reads.flatMap(({rd,lead,items})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),
-    ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead)])]]));
-   for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
+   if(itemsCut&&(mayMerge()||words.some(w=>base(w)==='gh')))merges.push({cut:true});
    for(const inner of nested){
     if(level<INNER_DEPTH)visit(inner,level+1);
     else if(inner.trim()){
@@ -305,14 +311,25 @@ function shellOf(token,code){
  }
  return {expand,split,brace,glob,globs,lead};
 }
-// The binding of an enqueue in its document: {id, sha} or {problem}.
+// The binding of an enqueue in its document: {id, sha} or {problem}. The document is read by its tokens as the GraphQL
+// spec splits it (graphqlTokens: commas and comments ignored, a comment ends at LF, CRLF or CR); the name appears once
+// in the text, as one field whose arguments are exactly input: {pullRequestId: <v>, expectedHeadOid: <v>}, each a
+// string without escapes or a $variable. Any other shape, and a document that cannot be split, is unbound.
 function enqueueBinding(doc,fields){
- const m=/(?<![\w])enqueuePullRequest\s*\(\s*input\s*:\s*\{([^{}()]*)\}\s*\)/.exec(doc);
- if(!m||doc.split(ENQUEUE).length!==2)return {problem:'unbound'};
- const keys=new Map(),entry=/[\s,]*([A-Za-z_]\w*)\s*:\s*(?:"([^"\\]*)"|\$([A-Za-z_]\w*))[\s,]*/y;
- let at=0;
- for(;at<m[1].length;){entry.lastIndex=at;const e=entry.exec(m[1]);if(!e||e[0]==='')break;if(keys.has(e[1]))return {problem:'unbound'};keys.set(e[1],e[2]??{variable:e[3]});at=entry.lastIndex;}
- if(m[1].slice(at).trim()!==''||keys.size!==2||!keys.has('pullRequestId')||!keys.has('expectedHeadOid'))return {problem:'unbound'};
+ if(doc.split(ENQUEUE).length!==2)return {problem:'unbound'};
+ const t=graphqlTokens(doc);
+ const at=t?t.findIndex(x=>x.kind==='name'&&x.text===ENQUEUE):-1;
+ if(at<0||t[at+1]?.text!=='('||t[at+2]?.text!=='input'||t[at+3]?.text!==':'||t[at+4]?.text!=='{')return {problem:'unbound'};
+ const keys=new Map();
+ let k=at+5;
+ for(;k<t.length&&t[k].text!=='}';){
+  const key=t[k],colon=t[k+1],v=t[k+2];
+  if(key?.kind!=='name'||colon?.kind!=='punct'||colon.text!==':'||keys.has(key.text))return {problem:'unbound'};
+  if(v?.kind==='string'&&!v.escaped){keys.set(key.text,v.text.slice(1,-1));k+=3;}
+  else if(v?.kind==='punct'&&v.text==='$'&&t[k+3]?.kind==='name'){keys.set(key.text,{variable:t[k+3].text});k+=4;}
+  else return {problem:'unbound'};
+ }
+ if(t[k]?.text!=='}'||t[k+1]?.text!==')'||keys.size!==2||!keys.has('pullRequestId')||!keys.has('expectedHeadOid'))return {problem:'unbound'};
  const read=fields.map(fieldOf);
  const value=v=>{
   if(typeof v==='string')return v;
@@ -371,20 +388,38 @@ function ghVisit(command,depth,judge,clue,first){
   }
   return cut;
  };
+ // A code at a level is read once, as in mergeCalls (CodeRabbit on PR #2705: the codes that nested parallel runs overlap,
+ // parallel parallel … gh api, and were read again at each level); what a visit gives does not change on a second visit
+ const seen=new Set(),judged=new Set();
  function visit(code,level){
+  const key=`${level}\0${code}`;
+  if(seen.has(key))return;
+  seen.add(key);
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;
-   const words=cmd.words.map(w=>w.v);
-   const rds=commandReadings(words[0]==='do'?words.slice(1):words);
-   if(rds.cut&&mayHold())out.push(DEEP);
-   const nested=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw)));
-   for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
+   // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
+   // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
+   const {rds,reads,nested,itemsCut}=callReadings(cmd);
+   if((rds.cut||itemsCut)&&mayHold())out.push(DEEP);
+   // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
+   // holds), then the code inside it.
+   // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
+   // judged once for the same words at the same place with the same words before it.
+   const once=(cw,tokens,lead)=>{
+    const key=`${level}\0${code}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
+    if(judged.has(key))return;
+    judged.add(key);
+    const q=judge(cw,tokens,code,lead);if(q)out.push(q);
+   };
+   for(const {rd,tokens,lead,items} of reads){
+    once(rd.cw,tokens,lead);
+    if(!items.cut)for(const x of items)once(x.cw,tokens.slice(x.at),[...lead,...x.lead]);
+   }
    for(const inner of nested){
     if(level<INNER_DEPTH)visit(inner,level+1);
     // Below the depth, the words of gh api as clues, not only the word api: gh $A --input q.json with A='api graphql'.
     else if(!deep&&inner.trim()&&(first(unquoted(inner))||GH.test(inner)&&clue.test(inner))){deep=true;out.push(DEEP);}
    }
-   for(const {cw} of rds){const q=judge(cw,cmd.words.slice(words.length-cw.length),code,words.slice(0,words.length-cw.length));if(q)out.push(q);}
   }
  }
  visit(command,depth);

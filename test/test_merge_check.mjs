@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {REVIEW_EXIT} from '../src/write-guidance.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
@@ -3746,7 +3747,10 @@ test('#2646: two Mediums no question names, decided 対象外 with an Issue in o
  // (CodeRabbit, decided A) A finding the review marks as authorization over-permission is not settled by 対象外 (fix it in
  // this PR), nor by 保留 (re-check r0-Q1: such a finding is not left by a record).
  const over=directDecisionCase({over:['M1']});
- assert.equal(over.evidence.status,'fail');assert.match(over.evidence.detail,/marked by its review as an authorization over-permission[^\n]*Fix it in this PR/);
+ assert.equal(over.evidence.status,'fail');
+ // The Agent may not merge past it; the result names the owner's way out (the owner merges on GitHub, a finding in the
+ // distributed files goes to the distributor), as the hook's refusal does.
+ assert.ok(over.result.blocking.unmet.includes('reviewEvidence'));assert.equal(over.result.blocking.ownerExit,REVIEW_EXIT);assert.match(over.evidence.detail,/marked by its review as an authorization over-permission[^\n]*Fix it in this PR/);
  assert.match(over.evidence.detail,new RegExp(`not settled by a decision of the decision owner \\(f-${over.sha}-M1\\)`));
  const heldOver=directDecisionCase({over:['M1'],rest:'保留 #9'});
  assert.equal(heldOver.evidence.status,'fail');assert.match(heldOver.evidence.detail,/an authorization over-permission, which is fixed in this PR whatever its severity and not left by a record: 保留 does not settle it\. Fix it in this PR/);

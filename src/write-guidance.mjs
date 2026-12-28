@@ -26,6 +26,14 @@ export const GUIDANCE_GROUPS=Object.freeze({
  commit:'commit：`review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <worktreeの外のfile> && review-run <wt>`',
  memory:'Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要るので、ASCは拒否する）',
 });
+/* The way out of a merge that merge-check refuses on a review item (REVIEW_ITEMS: the review evidence and its findings,
+ * the open findings of the work, the questions, the unresolved review threads) that is not the Agent's: the owner, who
+ * read the finding, may merge on GitHub; a finding in the files ASC distributes, which the project does not change, is
+ * reported to the distributor. The hook (src/merge-evidence.mjs) and merge-check (blocking.ownerExit) give the same
+ * text. No exception lets the Agent merge: a quote of the owner that the Agent writes into a PR cannot be told from the
+ * owner's own word. */
+export const REVIEW_ITEMS=Object.freeze(['reviewEvidence','openFindings','questions','threads']);
+export const REVIEW_EXIT='レビューの指摘（記録・質問・未解決のthreadを含む）が残る間、Agentはこの確認を外してmergeしない。ownerは、指摘の内容を読んだうえで、GitHubで自分でmergeできる（hookが止めるのはAgentの操作だけである）。指摘がASCの配布物（利用先が直さないfile）の中にあれば、その指摘を配布元のIssueへ報告する';
 // The lines that only a Claude Code session needs (Codex has no auto memory).
 const CLAUDE_ONLY=new Set(['memory']);
 const INDEX_HEAD='ASCの書き方（hookが拒否・確認する操作の通る書き方。詳しくは拒否の理由に出る。許可は広げない）:';
