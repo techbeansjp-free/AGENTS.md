@@ -1692,23 +1692,27 @@ function launchDirs(cw,k){
  }
  return out.map(d=>UNKNOWN_DIR.test(d)?'$':d);
 }
-// The start of the command that a launcher (LAUNCHERS) runs where the shell is, read whole from the same grammar (for
-// the commit guard: mise exec -- git commit is read as git commit), or null: not a launcher, or one whose words are not
-// all read (an option not known or a word that is not a literal before the command; the tools of mise exec without --), one that joins its words as code (ssh, sg) or takes an operand before it (chroot dir, direnv exec
-// dir), one whose option moves the command (mise exec --cd, uv run --directory), one that runs a package of that name
-// (pnpm dlx, bun x, uvx, pipx run), or one that runs it in another place (a service, namespace, sandbox or user)
-const ELSEWHERE=new Set('systemd-run nsenter unshare firejail pkexec uvx pipx'.split(' '));
+// The start of the command that a launcher (LAUNCHERS) runs as it is, where the shell is (for the commit guard: mise
+// exec -- git commit is read as git commit), read from the same grammar, or null. Only the plain form is read: the
+// launcher's name, its subcommand that runs a command (exec, run; mise x), the tools of mise exec before --, and an
+// optional -- before the command. Any option of the launcher (it may load an environment from a file or a service:
+// uv run --env-file, op run --env-file; move the command: mise exec --cd; or take the next word) and any other word
+// (uv tool run, pnpm dlx: a package of that name) are not read, nor is a launcher that joins its words as code (ssh,
+// sg), takes an operand (chroot dir, direnv exec dir), runs the command in another place (a service, namespace, sandbox
+// or user) or with an environment it loads (op, doppler, dotenvx), or runs a package (uvx, pipx).
+const ELSEWHERE=new Set('systemd-run nsenter unshare firejail pkexec uvx pipx op doppler dotenvx'.split(' '));
 export const launcherNamed=n=>LAUNCHERS.has(n);
 export function launchedCommand(cw){
  const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);
- if(!spec||spec.skip||ELSEWHERE.has(n))return null;
+ if(!spec||spec.skip||spec.join||ELSEWHERE.has(n))return null;
  const ls=launchStarts(cw);
  if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
- // the first word that may start it is the command where every word before it is read whole (no option that may take it)
- const k=Math.min(...ls.starts),dashed=cw[k-1]==='--';
+ const k=Math.min(...ls.starts),dashed=cw[k-1]==='--',before=cw.slice(1,dashed?k-1:k);
  if(k<1||!ls.plain(dashed?k-1:k)||spec.tools&&!dashed||launchDirs(cw,k).length)return null;
- if(spec.sub&&spec!==MISE&&cw.slice(1,k).some(w=>/^(?:dlx|x)$/.test(w)))return null;
- return k;
+ if(before.some(w=>w.startsWith('-')))return null;
+ const [sub,...rest]=spec.sub?before:[undefined,...before];
+ if(spec.sub&&!(/^(?:exec|run)$/.test(sub)||spec===MISE&&sub==='x'))return null;
+ return rest.length&&!spec.tools?null:k;
 }
 function launchAt(cw,reps=[]){
  if(!cw.length)return [];
