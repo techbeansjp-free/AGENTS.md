@@ -19,6 +19,8 @@ const cli=path.join(path.dirname(fileURLToPath(import.meta.url)),'..','bin','asc
 const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
 const call=(command,cwd)=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
 const decide=(c,cwd)=>toolDecision(call(c,cwd),{commitRules:RULES});
+// Refused because the commit may record a tree other than the passed one (not for another reason such as a changed tree).
+const refusedOnTree=(c,cwd)=>{const d=decide(c,cwd);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/記録する内容が違う/,c);};
 // The joins that do not wait for the stage to succeed.
 const LOOSE=['; ',' || ',' & ','\n',' | '];
 const LAUNCHERS=['','mise exec -- ','setsid '];
@@ -50,13 +52,13 @@ test('a separate Bash: git add -A joined to the commit by anything but && is jud
  // a stage that the commit waits for, then a join that does not (a cd keeps the tree as read): not covered by the stage
  assert.equal(commitRecordDecision(call(`${add} && cd ${f.repo}; git -C ${f.repo} commit -m x`,f.root),{commitRules:RULES})?.reason?.match(/記録する内容が違う/)?.[0],'記録する内容が違う');
  // a `!` inverts the stage's status: the commit after its && runs when the stage failed
- for(const l of LAUNCHERS)for(const c of [`! ${add} && ${l}git -C ${f.repo} commit -m x`,`if ! ${add}; then ${l}git -C ${f.repo} commit -m x; fi`])assert.equal(decide(c,f.root)?.decision,'deny',c);
+ for(const l of LAUNCHERS)for(const c of [`! ${add} && ${l}git -C ${f.repo} commit -m x`,`if ! ${add}; then ${l}git -C ${f.repo} commit -m x; fi`])refusedOnTree(c,f.root);
  // a `!` before a group (`! ( git add -A )`) inverts the group's status too. Every top-level `!` before the commit
  // leaves the stage unknown, and the index is judged as well
- for(const c of [`! ( ${add} ) && git -C ${f.repo} commit -m x`,`! { ${add}; } && git -C ${f.repo} commit -m x`,`${add} && ! ( true ) && git -C ${f.repo} commit -m x`])assert.equal(decide(c,f.root)?.decision,'deny',c);
+ for(const c of [`! ( ${add} ) && git -C ${f.repo} commit -m x`,`( ! ${add} ) && git -C ${f.repo} commit -m x`,`${add} && ! ( cd ${f.repo} ) && git -C ${f.repo} commit -m x`])refusedOnTree(c,f.root);
  // a `||` before the stage may skip it: the commit after it records the index staged before
  const other=path.join(f.root,'other');
- for(const c of [`cd /tmp || ${add} && git -C ${f.repo} commit -m x`,`set -o pipefail || ${add} && git -C ${f.repo} commit -m x`,`git -C ${other} add -A || ${add} && git -C ${f.repo} commit -m x`,`cd /tmp || ( cd /tmp && ${add} ) && git -C ${f.repo} commit -m x`,`cd /tmp || { ${add}; } && git -C ${f.repo} commit -m x`])assert.equal(decide(c,f.root)?.decision,'deny',c);
+ for(const c of [`cd /tmp || ${add} && git -C ${f.repo} commit -m x`,`set -o pipefail || ${add} && git -C ${f.repo} commit -m x`,`git -C ${other} add -A || ${add} && git -C ${f.repo} commit -m x`,`cd /tmp || ( cd /tmp && ${add} ) && git -C ${f.repo} commit -m x`,`cd /tmp || ( ${add} ) && git -C ${f.repo} commit -m x`])refusedOnTree(c,f.root);
  assert.equal(decide(`cd ${f.repo}; ${add} && git -C ${f.repo} commit -m x`,f.root)?.decision==='deny',false,'a ; before the stage: it runs');
  // grouping keeps the wait: ( git add -A ) && git commit
  assert.equal(decide(`( ${add} ) && git -C ${f.repo} commit -m x`,f.root)?.decision==='deny',false);
