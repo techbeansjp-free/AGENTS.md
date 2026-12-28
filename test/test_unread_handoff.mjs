@@ -121,6 +121,7 @@ test('#2681: code that is not read given more words than are judged is refused, 
  assert.equal(decide(`bash ${dir}/log.sh rm -rf /tmp/x`,dir),null);
  // CodeRabbit (#2681): a script path from a quoted variable, a script written here from text not known, a later call of
  // a script not read, and a Monitor call: the words are judged as written directly
+ fs.writeFileSync(path.join(dir,'mix3.sh'),'#!/bin/sh\nshift\nshift\necho "$@"\n"${@:2}"\n');
  const mon=c=>toolDecision({tool_name:'Monitor',cwd:dir,tool_input:{command:c}},{env:{}});
  for(const [d,c,kind] of [[decide('bash "$S" gh pr merge 1 --admin',dir),'"$S"',/^merge\./],[decide('echo "$CODE" > w9.sh; bash w9.sh rm -rf /',dir),'written','delete.root'],
   [decide(`bash ${big} echo ok; bash ${big} rm -rf /`,dir),'again','delete.root'],[decide(`bash ${dir}/mix.sh x echo ok; bash ${dir}/mix.sh x rm -rf /`,dir),'again read','delete.root'],
@@ -130,12 +131,23 @@ test('#2681: code that is not read given more words than are judged is refused, 
   [decide(`bash ${dir}/mix.sh x echo ok; ${dir}/mix.sh x rm -rf /`,dir),'read, shell then path','delete.root'],[decide(`${dir}/mix.sh x echo ok; bash ${dir}/mix.sh x rm -rf /`,dir),'read, path then shell','delete.root'],
   // review 2681-008 M1: a script run later writes "$@" to a file written and run before, and runs it with words
   [decide(`printf 'echo ok\n' > a8.sh; printf 'printf "\\\\"\\\\$@\\\\"" > a8.sh; bash a8.sh rm -rf /\n' > b8.sh; bash a8.sh; bash b8.sh`,dir),'written later','delete.root'],
-  [decide(`printf 'echo ok\n' > a9.sh; printf 'printf "\\\\"\\\\$@\\\\"" > a9.sh; bash a9.sh gh pr merge 1 --admin\n' > b9.sh; bash a9.sh; bash b9.sh`,dir),'written later, merge',/^merge\./]]){
+  [decide(`printf 'echo ok\n' > a9.sh; printf 'printf "\\\\"\\\\$@\\\\"" > a9.sh; bash a9.sh gh pr merge 1 --admin\n' > b9.sh; bash a9.sh; bash b9.sh`,dir),'written later, merge',/^merge\./],
+  // CodeRabbit (#2681): interpreter code read from a file option, written here from text not known
+  [decide(`echo "$C" > p.awk; awk -f p.awk 'rm -rf /'`,dir),'awk -f','delete.root'],[decide(`echo "$C" > p.sed; sed -f p.sed 'gh pr merge 1 --admin'`,dir),'sed -f',/^merge\./],
+  // re-check 005 L1: a script read whose shift is not read, with echo "$@" and "${@:2}"
+  [decide(`bash ${dir}/mix3.sh a b c x rm -rf /`,dir),'shift, mix','delete.root']]){
   assert.equal(d?.decision,'deny',c);
   assert.ok(kinds(d).some(k=>typeof kind==='string'?k===kind:kind.test(k)),`${c}: ${kinds(d)}`);
  }
  // shell code written in the command that only prints its arguments is read, and passes as before
  for(const c of [`bash -c 'printf "%s\\n" "$@"' _ 'gh pr merge 1'`,`bash -c 'echo "$@"' _ rm -rf /`])assert.equal(decide(c,dir),null,c);
+ // review 2681-009 M2 (coordinator: option 1): a later script adds text to a file written and run before and runs it
+ // again (one level, and two levels of nesting): the text added is read as code, as the external-change guard reads it
+ for(const c of [`printf 'echo ok\n' > c1.sh; printf 'printf "terraform apply" > c1.sh; bash c1.sh\n' > d1.sh; bash c1.sh; bash d1.sh`,
+  `printf 'echo ok\n' > c3.sh; printf 'printf "terraform apply" > c3.sh; bash c3.sh\n' > e3.sh; printf 'bash e3.sh\n' > d3.sh; bash c3.sh; bash d3.sh`])
+  assert.deepEqual(kinds(decide(c,dir)),['external.ask'],c);
+ // CodeRabbit (#2681): words given to code that is read do not turn the ask of a listed operation elsewhere into a refusal
+ assert.deepEqual([decide(`bash -c 'echo "$@"' _ rm -rf /; terraform apply`,dir)?.decision,kinds(decide(`bash -c 'echo "$@"' _ rm -rf /; terraform apply`,dir))],['ask',['external.ask']]);
  // the bound of the words given is counted in UTF-8 bytes
  assert.deepEqual(kinds(decide(`bash -c "$X" _ ${'あ'.repeat(50000)}`,dir)),['external.tails']);
 });

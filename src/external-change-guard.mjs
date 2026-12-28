@@ -3216,6 +3216,9 @@ function writtenRuns(bound,ctx){
  if(!bound.runs?.length)return null;
  // review 005 M3: a file that an interpreter reads is read again where a shell runs it (each reading by its own kind)
  const read=new Set(),readInterp=new Set();
+ // review 2681-009 M2 (coordinator: option 1): how many texts of each written file were read as each kind of run; a run
+ // after a later script added text to the file reads only the texts added (each text once: linear time)
+ const given=new Map();
  // review 006 recheck M1 (A before B): a script that cannot be read does not stop the runs after it being read (bash
  // big.sh; python3 s.py asks for s.py as python3 s.py; bash big.sh does); it is given after them
  let late=null;
@@ -3234,9 +3237,11 @@ function writtenRuns(bound,ctx){
    // (each text written to it is read once for that: a file run many times is not read again, linear time; a text that a
    // script run later writes to it is read when it is added: review 2681-008 M1)
    if(r.kind!=='interp'&&argUseOf(w))handTails(bound,r.tails,dir,'unsure');
-   if(read.has(id))continue;
-   read.add(id);
-   for(const t of w.texts){const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',true);if(d)return d;}
+   const done=given.get(id)??0;
+   if(done>=w.texts.size)continue;
+   given.set(id,w.texts.size);
+   let i=0;
+   for(const t of w.texts){if(i++<done)continue;const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',true);if(d)return d;}
   }
   // #2548 (A1): a script file not written in the Bash command is read from disk where it can be (scriptFile)
   if(!any&&r.path!==undefined){
@@ -4221,7 +4226,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)return u;found.set(v,u);}if(depth===0)recordData(v,cmd,u,list[ci+1],rec);}
   if(depth===0)noteWords(cmd,rec,bound);
   // H2: a file written from outside before this command, named by its words
-  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)unsure(bound,u);}
+  // #2681 (CodeRabbit): the code of such a file is not read (awk -f p.awk after echo "$C" > p.awk), so the words given
+  // to it are judged by the other guards (handTails)
+  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u){unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
@@ -4453,7 +4460,9 @@ export function externalChangeDecision(input,options={}){
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
- if(Array.isArray(options.positional))for(const {ifUnsure,...x} of bound.positional??[])if(!ifUnsure||op)options.positional.push(x);
+ // CodeRabbit (#2681): only code not read (bound.unsure, not all of it covered by the files read: fed-read) keeps them; a
+ // listed operation elsewhere (bash -c 'echo "$@"' _ rm -rf /; terraform apply) does not
+ if(Array.isArray(options.positional))for(const {ifUnsure,...x} of bound.positional??[])if(!ifUnsure||bound.unsure&&!bound.allCovered||op===CUT)options.positional.push(x);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];
