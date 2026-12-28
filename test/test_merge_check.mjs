@@ -3373,6 +3373,22 @@ test('reviewed base suffix never substitutes a text review for binary or gitlink
  }
 });
 
+// #2675 (4): GitHub names the PR's head repository in its own letter case; the same repository named in another case
+// is the same repository for the reviewed base coverage, and another repository is still refused.
+test('#2675: reviewed base coverage takes the head repository named in another letter case as the same repository',t=>{
+ const f=reviewedBaseFixture(t),same=/reviewed base coverage requires the same PR repository/;
+ for(const name of [REPO.toUpperCase(),REPO.replace(/^./,c=>c.toUpperCase())]){
+  // (review r0-Q1) The merged PR of the base review is read with GitHub's spelling too (review-ledger.mjs).
+  f.w.pr.headRepository={nameWithOwner:name};f.merged.base.repo.full_name=name;f.merged.head.repo.full_name=name;
+  const result=f.run(f.baseReviews);
+  assert.doesNotMatch(String(result.items.find(item=>item.name==='reviewEvidence')?.detail),same,name);
+  assert.equal(result.passed,true,`${name}: ${JSON.stringify(result.items.filter(item=>item.status!=='pass'))}`);
+ }
+ f.w.pr.headRepository={nameWithOwner:REPO};f.merged.base.repo.full_name='o/other';
+ assert.equal(f.run(f.baseReviews).passed,false,'a merged PR of another repository');
+ f.w.pr.headRepository={nameWithOwner:'o/other'};f.merged.base.repo.full_name=REPO;
+ assert.equal(f.run(f.baseReviews).passed,false,'another repository');
+});
 test('reviewed base coverage preserves old debt and accepts the two adjacent formal review shapes',t=>{
  for(const recheck of [false,true]){
   // #2432: a first-parent base advance is proved from Git history, so the proof is no longer required for this shape.
@@ -3702,6 +3718,24 @@ test('#2646: two Mediums no question names, decided 対象外 with an Issue in o
   const r=directDecisionCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,/not settled by a decision of the decision owner/,why);
   if(reason)assert.match(r.evidence.detail,reason,why);
  }
+});
+// #2675 (3): the first review marks M1 as an authorization over-permission; its re-check leaves M1 open without writing
+// the mark again. The mark stays with the finding: neither 対象外 nor 保留 settles it, and the same chain without the mark
+// in the first review settles as before.
+function droppedMarkCase({over=['M1'],rest='対象外 #9'}={}){
+ const entries=reviewChain([{head:REVIEWED,result:DIRECT_RESULT(1,over)},{result:'## ASC findings\n- M1: a loop is not read: unresolved (a:1, still not read)\nASC-REVIEW high=0 medium=1 low=0 question=0\n',finishedAt:'2026-12-10T00:00:00Z'}]),sha=entries[1].statusSha256;
+ const comments=[comment(1,`> はい、#9で直す扱いで承認します\n\nasc-finding-decision f-${sha}-M1 ${rest}`,'OWNER','2026-12-11T00:00:00Z')];
+ const result=questions('Relates to #1\n',entries,w=>{withComments(...comments)(w);w.issues[9]={number:9,state:'open'};w.issues[7].number=7;w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ return {...result,evidence:result.result.items.find(i=>i.name==='reviewEvidence'),sha};
+}
+test('#2675: a mark of the first review that the re-check does not write again still stops 対象外 and 保留 at merge-check',()=>{
+ for(const rest of ['対象外 #9','保留 #9']){
+  const r=droppedMarkCase({rest});
+  assert.equal(r.evidence.status,'fail',rest);
+  assert.match(r.evidence.detail,new RegExp(`f-${r.sha}-M1 is marked by its review as an authorization over-permission`),rest);
+ }
+ const plain=droppedMarkCase({over:[]});
+ assert.equal(plain.evidence.status,'pass',plain.evidence.detail);
 });
 // #2575 (the shape of a second re-check that stopped a PR, in neutral words): the result mixes resolved lines, the
 // unresolved answer to a reached question (the one Medium of the verdict), a new Low with nested bullets and a list of

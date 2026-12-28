@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {settles,questionOpenAt,chainFindingList} from './question-decisions.mjs';
+import {settles,questionOpenAt,chainFindingList,sameRepositoryName} from './question-decisions.mjs';
 import {riskGate,deployReasons,isWorkflowFile,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
@@ -525,7 +525,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
   if(!first.gitDir||!first.gitCommonDir||!validBranchName(first.branch)||initial.some(status=>['targetDirectory','gitDir','gitCommonDir'].some(field=>status[field]!==first[field]))||!reviewRetirementChain(coverageCommon,entries,null,snapshots))return {evidence:item('reviewEvidence','fail','reviewed base coverage requires complete initial worktree metadata and a persistable clean review chain'),reviewed:null};
  }
  const baseCoverage=baseReviews.length?loadBaseReviewCoverage(coverageCommon,repo,baseReviews,number=>gh(['api',`repos/${repo}/pulls/${number}`]),snapshots,baseReviewSuffix,mergeBase):null;
- if(baseCoverage&&headRepo!==repo)return {evidence:item('reviewEvidence','fail','reviewed base coverage requires the same PR repository'),reviewed:null};
+ if(baseCoverage&&!sameRepositoryName(headRepo,repo))return {evidence:item('reviewEvidence','fail','reviewed base coverage requires the same PR repository'),reviewed:null};
  const scopeContains=(owed,chainBase,reviewHead)=>{
   try{
    const common=commonDirOf(chain.initial.items[0].status.targetDirectory);

@@ -1131,12 +1131,17 @@ export const designEscalationLine=outcome=>outcome?.kind==='escalate'?DESIGN_ESC
 export const OVER_PERMISSION_MARK='[over-permission]';
 const OVER_PERMISSION_ASK=` Add "overPermission": true only to a High or Medium that is an authorization over-permission (the change lets a caller, action or input through that the requirement or an existing authorization rule refuses); omit it for every other finding.`;
 /**
+ * A mark read fail closed: true, and any value that is not a boolean (the string "true", a number, null), mark the
+ * finding; only false and no field leave it unmarked. A mark that cannot be read as "no" does not let a decision settle it.
+ */
+export const overPermissionMarked=value=>value!==undefined&&value!==false;
+/**
  * The local ids (H1, M2, ...) of one review's High and Medium findings that the Reviewer marks as authorization
  * over-permission: "overPermission": true in the catalogue (a first review, a re-check of later commits, a check of base
  * merge resolutions), or the mark in the open line (a remediation re-check). Empty when the result marks none.
  */
 export function overPermissionIds({status,result}){
- if(status?.review?.kind!=='remediation')return new Set((findingsCatalogue(result)??[]).filter(f=>f.overPermission===true&&['High','Medium'].includes(f.severity)&&typeof f.id==='string').map(f=>f.id));
+ if(status?.review?.kind!=='remediation')return new Set((findingsCatalogue(result)??[]).filter(f=>overPermissionMarked(f.overPermission)&&['High','Medium'].includes(f.severity)&&typeof f.id==='string').map(f=>f.id));
  const lines=recheckLines(result);
  const ids=new Set((lines?.open??[]).filter(line=>line.includes(OVER_PERMISSION_MARK)).map(line=>/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1]).filter(Boolean));
  // (re-check M3 of the new first review) The unresolved answer of a reached question is a Medium too (its id is the
@@ -1317,7 +1322,7 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,delta
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
   ...(carried?{carried:{statusSha256:carried.statusSha256,files:carried.files,high:carried.high,medium:carried.medium}}:{}),
   // #2510: the earlier findings this request gave as settled by the decision owner; merge-check verifies each again.
-  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,raisedAt:f.raisedAt??null,...(f.overPermission===true?{overPermission:true}:{})}))}:{}),
+  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,raisedAt:f.raisedAt??null,...(overPermissionMarked(f.overPermission)?{overPermission:true}:{})}))}:{}),
   // #2179 independent review M1: the questions this re-check was asked to confirm, by the review that raised them (the
   // hash of its status.json) and their number there; merge-check matches them. Only when given: no field otherwise.
   // #2400: with the alias its request showed for an id that carries a hash (questionAliases).
