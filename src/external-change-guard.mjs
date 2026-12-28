@@ -2726,9 +2726,9 @@ function runsCode(n,t,narrow=false){
   // a name in a list of names (const {execSync}=…, from subprocess import run, PIPE)
   if((prev?.v==='{'||prev?.v===',')&&(nx?.v==='}'||nx?.v===','||nx?.k==='nl'||nx===undefined))continue;
   const paren=nx?.v==='(';
-  // #2708: a process whose program is a literal word that starts no other command and deletes nothing (a list whose first
+  // #2708: a process whose program is a literal word of ARGV_DATA (it takes no command from its arguments; a list whose first
   // word is it; execFile and spawn with it): the values after it are its arguments, data (subprocess.run(['git','log',r]),
-  // spawnSync('ls',[d])); git only with a subcommand that reads. With a shell option (shell=True) it is read as before.
+  // spawnSync('ls',[d])); git only with a subcommand that reads. With another keyword (shell=True, executable=) as before.
   if(paren){const e=argvData(toks,x,js,name);if(e>0){x=e;continue;}}
   // a method called with no arguments runs what its object holds (vm.Script(…).runInThisContext(), a compiled code)
   if(paren&&at(x+2)?.v===')'&&prev?.v==='.'&&!/^(?:fork|wait\w*|load|require|import)$/.test(name))return true;
@@ -2764,21 +2764,61 @@ function loadsByValue(n,t){
  if(!names)return false;
  return toks.some((a,x)=>a.k==='w'&&names.test(a.v)&&toks[x+1]?.v==='('&&!(litStr(toks[x+2])&&toks[x+3]?.v===')')&&toks[x-1]?.v!=='.'||a.k==='w'&&a.v==='import_module'&&toks[x+1]?.v==='('&&!litStr(toks[x+2]));
 }
-const DELETERS=/^(?:rm|rmdir|unlink|shred|srm|trash|find|rsync|dd|truncate|mv|cp|install|ln|tee|chmod|chown|kill|pkill|killall)$/;
-const GIT_READS=/^(?:log|show|diff|status|rev-parse|ls-files|ls-tree|cat-file|for-each-ref|merge-base|blame|describe|rev-list|name-rev|shortlog|grep|show-ref|symbolic-ref|var|version|help)$/;
+// #2708 (review M1): the programs known to take no command, code or program from their arguments (a closed list: a
+// launcher such as ssh or setsid, sort --compress-program, rg --pre, awk and sed with a value script, find -exec are not
+// in it); git only with a subcommand that reads and runs nothing from its arguments (git grep -O runs a pager: not in it)
+const ARGV_DATA=/^(?:ls|cat|head|tail|wc|echo|printf|pwd|date|basename|dirname|realpath|readlink|stat|file|du|df|diff|cmp|comm|cut|tr|uniq|nl|paste|fold|column|grep|egrep|fgrep|jq|test|true|false|mkdir|touch|id|whoami|uname|hostname)$/;
+const GIT_READS=/^(?:log|show|diff|status|rev-parse|ls-files|ls-tree|cat-file|for-each-ref|merge-base|blame|describe|rev-list|name-rev|shortlog|show-ref|symbolic-ref|var|version)$/;
+// the keywords of a process call that change no program it runs (executable=, shell=, env=, preexec_fn= and every other
+// one are read as before: env= may set GIT_EXTERNAL_DIFF or a pager)
+const ARGV_KEYS=new Set(['cwd','capture_output','text','check','encoding','errors','stdout','stderr','stdin','input','timeout','universal_newlines','stdio','maxBuffer','windowsHide']);
 function argvData(toks,x,js,name){
  const o=x+1,e=callEnd(toks,o);
  if(e<0)return -1;
- let prog,sub;
+ let prog,sub,y;
  const a=toks[o+1];
- if(js&&/^(?:execFile|execFileSync|spawn|spawnSync)$/.test(name)&&litStr(a)){prog=a.body;const b=toks[o+2]?.v===','&&toks[o+3]?.v==='['?toks[o+4]:null;sub=litStr(b)?b.body:null;}
- else if(!js&&(a?.v==='['||a?.v==='(')&&litStr(toks[o+2])){prog=toks[o+2].body;sub=toks[o+3]?.v===','&&litStr(toks[o+4])?toks[o+4].body:null;}
+ if(js&&/^(?:execFile|execFileSync|spawn|spawnSync)$/.test(name)&&litStr(a)){
+  prog=a.body;
+  if(toks[o+2]?.v!==','||toks[o+3]?.v!=='[')return -1;
+  const b=toks[o+4];sub=litStr(b)?b.body:null;y=callEnd(toks,o+3)+1;
+ }
+ else if(!js&&(a?.v==='['||a?.v==='(')&&litStr(toks[o+2])){prog=toks[o+2].body;sub=toks[o+3]?.v===','&&litStr(toks[o+4])?toks[o+4].body:null;y=callEnd(toks,o+1)+1;}
  else return -1;
- if(!prog||/[\s$`*?;&|<>]/.test(prog))return -1;
+ if(y<=0||!prog||/[\s$`*?;&|<>]/.test(prog))return -1;
  const b=base(prog);
- if(b==='git'?!GIT_READS.test(sub??''):launches(prog)||DELETERS.test(b))return -1;
- if(toks.slice(o,e).some((t,i,l)=>t.k==='w'&&t.v==='shell'&&(l[i+1]?.v==='='||l[i+1]?.v===':')))return -1;
+ if(b==='git'?!GIT_READS.test(sub??''):!ARGV_DATA.test(b))return -1;
+ // what follows the words: nothing, or keywords of ARGV_KEYS (python's k=v; node's one object literal {k: v}); a
+ // positional argument (Popen's executable), **kw, a spread or an options object held in a name is read as before
+ if(!keysOnly(toks,y,e,js))return -1;
  return e;
+}
+function keysOnly(toks,y,e,js){
+ if(y===e)return true;
+ if(toks[y]?.v!==',')return false;
+ y++;
+ if(js){
+  if(y===e)return true;
+  if(toks[y]?.v!=='{')return false;
+  const z=callEnd(toks,y);
+  if(z<0||z+1!==e&&!(toks[z+1]?.v===','&&z+2===e))return false;
+  let d=0;
+  for(let i=y+1;i<z;i++){
+   const v=toks[i].v;
+   if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;
+   else if(d===0&&(v==='.'&&toks[i+1]?.v==='.'||toks[i].k==='str'&&toks[i+1]?.v===':'))return false;
+   else if(d===0&&toks[i].k==='w'&&toks[i+1]?.v===':'&&!ARGV_KEYS.has(v))return false;
+   else if(d===0&&toks[i].k==='w'&&(toks[i-1]?.v==='{'||toks[i-1]?.v===',')&&toks[i+1]?.v!==':')return false;
+  }
+  return true;
+ }
+ let d=0,start=true;
+ for(let i=y;i<e;i++){
+  const v=toks[i].v;
+  if(start){if(toks[i].k!=='w'||toks[i+1]?.v!=='='||toks[i+2]?.v==='='||!ARGV_KEYS.has(v))return false;start=false;}
+  if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;
+  else if(v===','&&d===0)start=true;
+ }
+ return true;
 }
 // #2640 (step 2; decided in Issue #2640, comment 8132613238; its review, PR #2679 comment 8135628623): the words of gh
 // and git that choose the operation: gh's command and subcommand (pr merge; the third level of GH_THIRD) and git's
@@ -5083,8 +5123,13 @@ function literalLaunches(kind,t){
   if(a0?.s!==undefined)readings.push(a0.s);
   if(a0?.l)readings.push(a0.l.map(quote).join(' '));
   if(a0?.s!==undefined&&a1?.l)readings.push([a0.s,...a1.l].map(quote).join(' '));
+  // #2708 (review H1): exec*p, spawn*p and posix_spawn* take the program, then the whole argument vector whose first
+  // word is the new process's name (any word: execvp('terraform', ['terraform', 'apply']) and execvp('terraform',
+  // ['x', 'apply']) both run terraform apply): the program with the words after that first one is read too
+  if(a0?.s!==undefined&&a1?.l?.length)readings.push([a0.s,...a1.l.slice(1)].map(quote).join(' '));
   const strs=[];for(const a of args){if(a.s===undefined)break;strs.push(a.s);}
   if(strs.length>1)readings.push(strs.map(quote).join(' '));
+  if(strs.length>2)readings.push([strs[0],...strs.slice(2)].map(quote).join(' '));
  }
  // backquotes and %x(…) of perl, ruby and php, qx; JavaScript's $`…` (zx, Bun)
  if(BACKQUOTE_KINDS.has(kind))for(const m of t.matchAll(/`([^`\n]*)`|%x\(([^)\n]*)\)|\bqx[({]([^)}\n]*)[)}]/g))if(code[m.index]===(m[0][0]==='`'?2:1))readings.push(m[1]??m[2]??m[3]);

@@ -122,3 +122,41 @@ test('code that does not tokenize asks only where its text names a sink and a li
  assert.equal(decide(`python3 -c "print('it''s')" ; python3 -c 'x = "unclosed'`),'pass');
  assert.match(decide(`python3 -c 'import os; os.system("terraform apply)'`),/^ask:/);
 });
+
+// Review H1: exec*p, spawn*p and posix_spawn* take the program and then the argument vector whose first word is the new
+// process's name: the listed operation is read without that word, as subprocess.run(['terraform','apply']) is.
+test('a launch whose argument vector repeats the program decides as the same launch written once',()=>{
+ for(const c of [
+  `python3 -c "import os; os.execvp('terraform',['terraform','apply'])"`,
+  `python3 -c "import os; os.execlp('terraform','terraform','apply')"`,
+  `python3 -c "import os; os.execvp('terraform',['x','apply'])"`,
+  `python3 -c "import os; os.posix_spawnp('terraform',['terraform','apply'],{})"`,
+ ])assert.equal(decide(c),decide(`python3 -c "import subprocess; subprocess.run(['terraform','apply'])"`),c);
+ assert.match(decide(`python3 -c "import os; os.execvp('gh',['gh','pr','merge','1'])"`),/^deny:merge/);
+ for(const c of [`python3 -c "import os; os.execvp('ls',['ls','-l'])"`,`node -e "require('child_process').execFileSync('gh',['pr','view','1'])"`])assert.equal(decide(c),'pass',c);
+});
+
+// Review M1: the values after a constant program are data only where the program is known to take no command, code or
+// program from its arguments, and the call has no keyword that changes what runs.
+test('a value argument passes only after a program known to run nothing from it, with keywords that change nothing',()=>{
+ for(const c of [
+  `python3 -c "import subprocess,os; subprocess.run(['ssh','prod',os.environ['C']])"`,
+  `python3 -c "import subprocess,os; subprocess.run(['setsid','bash','-c',os.environ['C']])"`,
+  `python3 -c "import subprocess,os; subprocess.run(['ls','-c',os.environ['C']],executable='/bin/sh')"`,
+  `python3 -c "import subprocess,os; subprocess.run(['ls',os.environ['C']],env={'X':os.environ['C']})"`,
+  `python3 -c "import subprocess,os; subprocess.run(['ls',os.environ['C']],**os.environ)"`,
+  `python3 -c "import subprocess,os; subprocess.run(['git','grep','-O'+os.environ['C'],'x'])"`,
+  `python3 -c "import subprocess,os; subprocess.run(['awk',os.environ['P'],'f'])"`,
+  `python3 -c "import subprocess,os; subprocess.run(['sort','--compress-program',os.environ['P'],'f'])"`,
+  `python3 -c "import subprocess,os; subprocess.run(['make',os.environ['T']])"`,
+  `node -e "require('child_process').spawnSync('setsid',[process.argv[1]])" x`,
+  `node -e "require('child_process').spawnSync('ls',[process.argv[1]],{shell:true})" x`,
+  `node -e "const o={shell:true}; require('child_process').spawnSync('ls',[process.argv[1]],o)" x`,
+  `node -e "const o={shell:true}; require('child_process').spawnSync('ls',[process.argv[1]],{...o})" x`,
+ ])assert.match(decide(c),/^(?:ask|deny):/,c);
+ for(const c of [
+  `python3 -c "import subprocess,sys; subprocess.run(['git','log',sys.argv[1]],cwd='.',check=True,capture_output=True,text=True)" HEAD`,
+  `python3 -c "import subprocess,sys; subprocess.run(['cat',sys.argv[1]],stdout=subprocess.PIPE)" "$F"`,
+  `node -e "require('child_process').spawnSync('cat',[process.argv[1]],{cwd:require('path').join('.','a'),stdio:'inherit'})" "$F"`,
+ ])assert.equal(decide(c),'pass',c);
+});
