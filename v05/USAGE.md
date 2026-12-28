@@ -1031,6 +1031,38 @@ diskのinterpreterのscriptでは、自前の関数へ渡してから起動す�
 
 この一覧は、ownerの指示（2026-12-04「applyとかAWSを書き換えるようなものについても許可必須にした方がいいのでは？」）に基づく既定である。対象を変えるのはownerで、足すには次節のHostの確認つき権限（`permissions.ask`）を使い、一覧を外すには下の環境変数を使う。既に登録した利用先では、ASCの更新でこの判定が加わる。`claude -p`等の無人の運用では、一覧の操作（`gh workflow run`等）は実行されなくなる（理由がAgentへ返る）。続けて実行させる運用では、外すか、その操作を無人の実行に含めない。外すには、環境変数`ASC_EXTERNAL_CHANGE_ASK=0`をHostの設定に置く（読み切れないcommandの拒否も外れる。Claude Codeは`.claude/settings.json`、個人だけなら`.claude/settings.local.json`の`env`。案内と再帰削除の判定は残る）。
 
+### 安全と決めた外部変更の操作を確認から外す
+
+`ASC_EXTERNAL_CHANGE_ASK=0`は一覧の確認をすべて外し、`terraform apply`等の確認も一緒に外れる。利用先が安全と決めた操作だけを外すには、`.agent-skill-chain/external-change.json`に操作ごとの指定を書き、レビューを経てマージ先branchへマージする。
+
+```json
+{
+ "schemaVersion": "agent-skill-chain/external-change/v1",
+ "allow": [
+  {"operation": "gh workflow run", "workflow": "check.yml", "reason": "lintとtestを流すだけで、本番へ反映しない"},
+  {"operation": "git worktree remove --force", "under": ".worktrees", "irreversible": true, "reason": "作業ごとのworktreeを片付ける"}
+ ]
+}
+```
+
+- **読む場所**：hookは、remoteの既定branch（`refs/remotes/origin/HEAD`が指すcommit）にcommitされたfileを読む。作業中のbranchのcommitと作業treeのfileは読まない。そのため、作業中の変更で自分の確認を外すことはできない。マージした指定が効くのは、次に`git fetch`した後になる。`refs/remotes/origin/HEAD`が無ければ`git remote set-head origin --auto`で設定する。手元のrefは作業中のsessionでも書き換えられる（作業中のbranchをpushして`git remote set-head`で指す等）。そのため、指定が当たったときは外す前に`git ls-remote --symref origin HEAD`を1回実行する。そして、remoteの既定branchがそのrefであることと、そのcommitが読んだcommitと同じであることを確かめる。確かめられなければ、確認のままにする（fetchしていない古い内容でも外さない）。**守る範囲**：作業中の変更（その内容・file・branch）が、自分の確認を外せないことだけを守る。手元のgitやghの状態をわざと偽る操作は防がない。たとえば、偽のrepositoryを作り、`core.sshCommand`・remoteのURL・`~/.config/gh`等でそこへ向ける操作である。`git ls-remote`の照合は、こうした偽装の一部を見つける安い仕掛けにとどまる。手元の確認は安全の境界ではないので、偽装を防ぐにはHostのsandboxと権限設定を使う。hookはfetchしない。gitを起動するのは、外せる2つの操作が確認になるときだけである。通信するのは、指定が当たったときだけである。
+- **外せる操作**：次の2つだけを外せる。`terraform`・`aws`・`kubectl`等の本番の変更と、`gh release delete`・`gh repo delete`等の削除は、指定しても外れない。そうした指定が1つでもあれば、file全体を使わない。
+  - `gh workflow run`：`workflow`には、workflowのfile名をそのまま書く（例：`check.yml`。workflowの名前・ID・pathとは照合しない）。`ref`を書かなければ、`--ref`のない実行だけを外す。このときGitHubは既定branchのworkflowのfileを動かす。`"ref": "any"`ならどの`--ref`でも外れ、`"ref": ["main"]`なら書いたrefだけで外れる。
+  - `git worktree remove --force`：未commitの変更ごと消す、取り消せない削除である。そのため`"irreversible": true`が要る。実体のpath（symlinkを辿ったpath）が、本体のcheckoutから見た`under`の中にあるworktreeだけを外す。
+- **外れない形**：命令は1つの単純な命令として、字句どおりに読む。次の形は今までどおり確認になる（読み切れない形は拒否になる）：
+  - `&&`・`;`・pipe・redirect・改行で、ほかの命令とつないだもの
+  - 引用符・`$`・置換・glob・代入の前置きを含むもの
+  - `env`・`sudo`・`xargs`・`bash -c`、wrapperのscriptの`"$@"`を通したもの
+  - `gh`・`git`をpathで書いたもの
+  - `-R`・`--repo`、`gh`の前のoption、`-f`・`-F`・`--json`等の入力を付けたもの（入力は、検査用のworkflowの動きも変え得る）
+  - 2つ目のforce、`-C`等のgitのoptionを付けたもの
+  - 環境変数`GH_REPO`・`GH_HOST`・`GIT_DIR`等がある場合
+  - remoteが`origin`だけでない場合と、`gh repo set-default`が`origin`以外を既定にした場合（`gh`が別のrepositoryのworkflowを動かし得る）
+  - ASCが自分で起動する命令（`--test-command`等）
+  - 外せる操作をこれらの形で書いた場合、確認の理由とAgentへの案内に「1つの命令として書いた場合だけ外せる」と出る。
+- **形の違う指定**：知らない項目、`reason`の無い指定、workflowのfile名でない`workflow`、64件を超える指定、JSONとして読めないfileでは、file全体を使わない。このときは確認の理由に「確認から外す設定は使わなかった」とその理由が出る。
+- **`ref`を広げる危険**：`"ref": "any"`にすると、作業中のbranchを`--ref`に指定して実行できる。GitHubはそのbranchのworkflowのfileを動かすため、作業中の変更がworkflowの中身を変えられる。広げるなら、本番への権限（GitHubのenvironmentの保護・secret）を、その検査のworkflowから使えないようにしておく。
+
 ### Claude Codeのmemoryへ書くBashを止める
 
 Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確認を求める。auto-memory（`<設定directory>/projects/<project>/memory/`）はその外にあり、WriteとEditの道具なら確認なしで書ける。Bashで書くと、memoryを更新するたびに利用者の確認が要る。
