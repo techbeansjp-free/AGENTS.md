@@ -2791,6 +2791,8 @@ test('#2640 step 2: an operation of gh or git that the input or a substitution c
   'sh -c \'gh "$(echo pr)" merge 1\'',
   // review M2: an option's value that a substitution outside quotes fills splits into words, the operation among them
   'gh -R $(echo o/r pr merge 1)','gh --repo=$(echo o/r pr merge) 1','git -C $(echo . push --force origin main) status','git --git-dir=$(echo x push) --force',
+  // review N1: the quotes inside a substitution and $'…' are read as the shell reads them
+  `gh -R "$(: '"')"$(echo o/r pr merge 1)`,"git -C $'\\''$(echo . push --force origin main) status",
   // review Q1: the third level of gh (gh repo deploy-key delete, gh codespace ports forward)
   'gh repo deploy-key "$(echo delete)" 1','gh -R o/r repo autolink "$(x)"','gh codespace ports "$(x)"']){
   const d=decide(c);
@@ -2805,7 +2807,7 @@ test('#2640 step 2: an operation of gh or git that the input or a substitution c
   ['git log \\$(x)',null],['gh repo deploy-key list',null],
   // review M1: an option's value joined with = (or a replacement string, one word) is data, as the same value as its own word
   ['git --git-dir="$(git rev-parse --git-common-dir)" log',null],['find . -name .git -exec git --git-dir={} --work-tree={}/.. status \\;',null],
-  ['gh --repo="$(echo o/r)" pr view 1',null],['xargs -I% gh --repo=% pr view 1 < f',null],['xargs -I% git --git-dir=% log < f',null],['xargs -I% git -C % pull < f',null],['X=pr; gh $X merge 1','ask'],['echo 1 | xargs gh pr view','ask'],['echo 1 | xargs gh api','ask']])
+  ['gh --repo="$(echo o/r)" pr view 1',null],['gh -R "$(echo o/r)" pr view 1',null],['gh -R "$(: \')\')" pr view 1',null],['gh -R $REPO pr view 1',null],['xargs -I% gh --repo=% pr view 1 < f',null],['xargs -I% git --git-dir=% log < f',null],['xargs -I% git -C % pull < f',null],['X=pr; gh $X merge 1','ask'],['echo 1 | xargs gh pr view','ask'],['echo 1 | xargs gh api','ask']])
   assert.equal(decide(c)?.decision??null,want,c);
  // off with the guard's switch (the merge guard keeps refusing the gh forms that may merge: test_merge_guard.mjs)
  assert.equal(decide('echo push | xargs git',CWD,{ASC_EXTERNAL_CHANGE_ASK:'0'}),null);

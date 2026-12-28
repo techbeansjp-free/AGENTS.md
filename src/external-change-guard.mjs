@@ -2076,9 +2076,10 @@ function stdinCode(cmd,piped){
 // `…`, $((…))) outside single quotes, or a $'…' another shell may read otherwise; lex marks \$ in double quotes and $'…' as
 // expanding too. tail: only an expansion
 // after the last / outside the expansions (the name of a command run from a path: $(go env GOPATH)/bin/tool is not).
-// split: only one outside double quotes (its value may be split into words).
-function expands(s,{tail=false,split=false}={}){
- let dq=false,slash=-1,last=-1,outside=false;
+// split: only one outside double quotes (its value may be split into words). substitution (#2640 step 2, review N1): only
+// a command substitution ($(…) but not $((…)), `…`) outside double quotes.
+function expands(s,{tail=false,split=false,substitution=false}={}){
+ let dq=false,slash=-1,last=-1,outside=false,sub=false;
  const close=(i,o,c)=>{let d=0;for(let j=i;j<s.length;j++){const x=s[j];if(x==='\\'){j++;continue;}if(x==="'"&&o!=="'"){const e=s.indexOf("'",j+1);if(e<0)return s.length;j=e;continue;}if(x===o)d++;else if(x===c&&--d===0)return j;}return s.length;};
  for(let i=0;i<s.length;i++){
   const c=s[i];
@@ -2086,15 +2087,16 @@ function expands(s,{tail=false,split=false}={}){
   if(c==='"'){dq=!dq;continue;}
   if(c==="'"&&!dq){const e=s.indexOf("'",i+1);i=e<0?s.length:e;continue;}
   if(c==='/'){slash=i;continue;}
-  if(c==='`'){last=i;outside||=!dq;let j=i+1;for(;j<s.length&&s[j]!=='`';j++)if(s[j]==='\\')j++;i=j;continue;}
+  if(c==='`'){last=i;outside||=!dq;sub||=!dq;let j=i+1;for(;j<s.length&&s[j]!=='`';j++)if(s[j]==='\\')j++;i=j;continue;}
   if(c!=='$')continue;
   const d=s[i+1]??'';
   // $'…': fixed text, unless another shell may read it otherwise (ansiC exact false: an escape it keeps, a NUL)
   if(d==="'"&&!dq){const a=ansiC(s,i+2);if(!a.exact){last=i;outside=true;}i=a.end-1;continue;}
-  if(d==='('||d==='{'){last=i;outside||=!dq;i=close(i+1,d,d==='('?')':'}');continue;}
+  if(d==='('||d==='{'){last=i;outside||=!dq;if(d==='('&&s[i+2]!=='(')sub||=!dq;i=close(i+1,d,d==='('?')':'}');continue;}
   if(/[\w@*#?$!-]/.test(d)){last=i;outside||=!dq;i++;if(/[A-Za-z_]/.test(d))while(/\w/.test(s[i+1]??''))i++;continue;}
  }
  if(tail)return last>slash;
+ if(substitution)return sub;
  return split?outside:last>=0;
 }
 // Whether the reading v (cw, tok, reps) has its word i filled by a variable, a substitution or the input of xargs, find
@@ -2656,20 +2658,6 @@ const GH_ROOT_VALUE=/^(?:-R|--repo|--hostname)$/,GIT_ROOT_VALUE=/^(?:-[Cc]|--(?:
 const GH_ROOT_JOINED=/^(?:-R(?=.)|--(?:repo|hostname)=)/,GIT_ROOT_JOINED=/^(?:-[Cc](?=.)|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)=)/;
 // a command substitution in the text of a word ($((…)) is arithmetic: a number, never an operation)
 const SUBSTITUTION=/(?<!\\)\$\((?!\()|(?<!\\)`/;
-// review M2: whether the text of a word holds a command substitution outside double quotes: its value is split into words
-// (gh -R $(echo o/r pr merge 1) runs gh -R o/r pr merge 1), so it may give the operation after an option's value too
-function unquotedSubstitution(raw){
- let q=null;
- for(let i=0;i<raw.length;i++){
-  const c=raw[i];
-  if(q==="'"){if(c==="'")q=null;continue;}
-  if(c==='\\'){i++;continue;}
-  if(q===null&&c==="'"){q=c;continue;}
-  if(c==='"'){q=q==='"'?null:'"';continue;}
-  if(q===null&&(c==='`'||c==='$'&&raw[i+1]==='('&&raw[i+2]!=='('))return true;
- }
- return false;
-}
 export const OPERATION_CHOSEN=Object.freeze({gh:UNKNOWN_CODE('gh のcommand・subcommand・その前のoptionの語が、xargs・find・parallelの入力かコマンド置換で実行時に決まる'),
  git:UNKNOWN_CODE('git のsubcommand・その前のoptionの語が、xargs・find・parallelの入力かコマンド置換で実行時に決まる')});
 export function operationChosen(v,text){
@@ -2683,8 +2671,9 @@ export function operationChosen(v,text){
   if(v.par&&w.includes('{')||reps.some(x=>x&&w.includes(x)))return true;
   return SUBSTITUTION.test(raw(i));
  };
- // review M2: an option's value (separate or joined) that a substitution outside quotes fills may split into the operation
- const splits=i=>i<cw.length&&unquotedSubstitution(raw(i));
+ // review M2: an option's value (separate or joined) that a command substitution outside double quotes fills is split into
+ // words (gh -R $(echo o/r pr merge 1) runs gh -R o/r pr merge 1), so it may give the operation; read by expands (N1)
+ const splits=i=>i<cw.length&&expands(raw(i),{substitution:true});
  // xargs appends its input without a replacement string, parallel and fd -x, -X without one of their own ({…})
  const append=v.par||v.fd?!cw.some(x=>x.includes('{')):v.xa===true&&!reps.length&&!cw.some(x=>x.includes('{}'));
  if(n==='git'){
