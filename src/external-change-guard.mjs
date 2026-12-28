@@ -1658,7 +1658,7 @@ function launchStarts(cw,reps=[]){
   if(next.size>ITEM_STARTS)return {starts:[],join:false,cut:true};
   at=[...next];
  }
- return {starts:at,join:spec.join===true};
+ return {starts:at,join:spec.join===true,plain};
 }
 // The indexes in cw where the command that it starts begins: a launcher's starts (not for join: that is code), else the
 // first word that names such a program. CUT_STARTS: too many to read.
@@ -1691,6 +1691,24 @@ function launchDirs(cw,k){
   if(spec.value?.test(w))i++;
  }
  return out.map(d=>UNKNOWN_DIR.test(d)?'$':d);
+}
+// The start of the command that a launcher (LAUNCHERS) runs where the shell is, read whole from the same grammar (for
+// the commit guard: mise exec -- git commit is read as git commit), or null: not a launcher, or one whose words are not
+// all read (an option not known or a word that is not a literal before the command; the tools of mise exec without --), one that joins its words as code (ssh, sg) or takes an operand before it (chroot dir, direnv exec
+// dir), one whose option moves the command (mise exec --cd, uv run --directory), one that runs a package of that name
+// (pnpm dlx, bun x, uvx, pipx run), or one that runs it in another place (a service, namespace, sandbox or user)
+const ELSEWHERE=new Set('systemd-run nsenter unshare firejail pkexec uvx pipx'.split(' '));
+export const launcherNamed=n=>LAUNCHERS.has(n);
+export function launchedCommand(cw){
+ const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);
+ if(!spec||spec.skip||ELSEWHERE.has(n))return null;
+ const ls=launchStarts(cw);
+ if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
+ // the first word that may start it is the command where every word before it is read whole (no option that may take it)
+ const k=Math.min(...ls.starts),dashed=cw[k-1]==='--';
+ if(k<1||!ls.plain(dashed?k-1:k)||spec.tools&&!dashed||launchDirs(cw,k).length)return null;
+ if(spec.sub&&spec!==MISE&&cw.slice(1,k).some(w=>/^(?:dlx|x)$/.test(w)))return null;
+ return k;
 }
 function launchAt(cw,reps=[]){
  if(!cw.length)return [];

@@ -34,7 +34,7 @@ import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
-import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed} from './external-change-guard.mjs';
 import {externalExemption} from './external-change-allow-read.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
@@ -680,6 +680,18 @@ const GIT_ENV=/\bGIT_[A-Z_]+/;
 // Whether a simple command that is not git (keywords skipped) names a Git environment variable.
 const namesGitEnv=words=>{let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;const own=words.slice(k);return own.length>0&&!ascArgs(commandWords(own).map(w=>w.v))&&(own[0].v!=='git'||own[0].expand)&&own.some(w=>GIT_ENV.test(w.v));};
 const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
+// The words of the command that launchers run (mise exec -- git commit, uv run git commit), read with the external-change
+// guard's grammar of launchers (launchedCommand), so a commit behind one is judged as the same commit written alone; the
+// words as written where a launcher is not read whole (a word with an expansion or a Git variable before the command,
+// a launcher named by a path, or one launchedCommand does not read), which are judged as they are now.
+function launched(own){
+ for(let d=0;d<3&&own.length;d++){
+  const k=launchedCommand(own.map(w=>w.v));
+  if(k===null||own[0].v.includes('/')||own.slice(0,k).some(w=>w.expand||GIT_ENV.test(w.v)))return own;
+  own=own.slice(k);
+ }
+ return own;
+}
 // The simple commands of the top level, in order: {words (lexed, redirection targets left out), op (the operator after
 // it: &&, |, ;, a newline…, or null at the end)}.
 // writes: an output redirection to a file (`>f`, `>>f`, `&>f`, `>&f`; not a duplication such as `2>&1` or `>&-`, nor a
@@ -786,7 +798,7 @@ export function commitChainDecision(input,options={}){
   // whose name expands, or with a word that runs git (a wrapper with its values, `nice -n 5 git`, `xargs git`, a path
   // `/usr/bin/git`, code for `sh -c 'git …'`), cannot be bound here and is refused.
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
-  const own=words.slice(k);
+  const own=launched(words.slice(k));
   // #2603 (review N2): the check tested the tree as it was; a command between it and the commit (a formatter, a
   // fix-up, an output redirection) may change what is committed. Only the check's own pipeline (`| tee f`), `set`,
   // `true`/`:` and the chain's git add and commit come between.
@@ -896,7 +908,8 @@ const ASSIGNMENT=/^[A-Za-z_][A-Za-z0-9_]*=/;
 // A git commit this hook cannot place: a command name that expands ($G commit), a path to git (/usr/bin/git commit), a
 // wrapper before git (command, env, nice, sudo, xargs…), and any eval or shell -c code (in a call whose text names
 // commit: its code is not read for what it runs). Words that are only data (echo 'git commit', a PR body) are not.
-const WRAPPERS=new Set(['command','builtin','exec','env','nice','nohup','time','sudo','doas','xargs','noglob','timeout','caffeinate','chronic','stdbuf','ionice','taskset','mise','npx']);
+// A launcher (mise, uv, stdbuf…) is one too where launched does not read it whole.
+const WRAPPERS=new Set(['command','builtin','exec','env','nice','nohup','time','sudo','doas','xargs','noglob','timeout','chronic','npx']);
 const SHELLS=new Set(['sh','bash','zsh','dash','ksh']);
 const isGit=w=>!w.expand&&(w.v==='git'||/\/git$/.test(w.v));
 // review M6: code that comes from an expansion (eval, a shell's -c, a command name that expands) is refused as a whole
@@ -906,7 +919,7 @@ function hiddenCommit(own){
  if(own[0].expand||name==='eval')return true;
  if(SHELLS.has(name)&&own.some(w=>/^-[a-z]*c/.test(w.v)))return true;
  if(isGit(own[0]))return own.some(w=>w.v==='commit');
- if(WRAPPERS.has(name))return own.some(isGit)&&own.some(w=>w.v==='commit');
+ if(WRAPPERS.has(name)||launcherNamed(name))return own.some(isGit)&&own.some(w=>w.v==='commit');
  return false;
 }
 // The top-level `git commit` calls of `command`: {dir (null: the place cannot be read), form, fallback (the directory
@@ -926,6 +939,7 @@ function commitTargets(command,cwd){
   if(MOVES.has(own[0].v)){dir=own[0].v==='cd'&&own.length===2&&!own[1].expand&&dir?path.resolve(dir,own[1].v):null;continue;}
   // An assignment before git (HUSKY=0 git commit) keeps the place, unless it names Git's own (GIT_DIR=…).
   let gitEnvSet=false;while(own.length>1&&ASSIGNMENT.test(own[0].v)){if(/^GIT_/.test(own[0].v))gitEnvSet=true;own=own.slice(1);}
+  own=launched(own);
   if(own[0].v!=='git'||own[0].expand){
    if(hiddenCommit(own))out.push({dir:null,form:'unknown',fallback:dir??cwd});
    else edited=true;
