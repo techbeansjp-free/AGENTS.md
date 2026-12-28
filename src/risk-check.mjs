@@ -311,7 +311,7 @@ function localDeployWorkflows(wt,base,ref='HEAD'){
  const names=l.out.split('\0').filter(Boolean).map(rec=>/^(\d+) (\w+) [0-9a-f]+\t(.*)$/s.exec(rec)).filter(m=>m&&m[2]==='blob'&&m[1]!=='120000'&&isWorkflowFile(m[3])).map(m=>m[3]);
  for(const name of names){const t=git(cwd,['show',`${base}:${name}`]);if(t.ok)entries.push({name,text:t.out});else bad.push(`${name}: unreadable at the base (treated as deploy on merge)`);}
  // The paths the merge's push changes: both sides of a rename. Unreadable: none (a path filter then counts as matching).
- let paths=[];try{paths=mustIsolated(cwd,['diff','--no-ext-diff','--no-renames','--name-only','-z',mergeBaseOf(cwd,base),ref]).split('\0').filter(Boolean);}catch{paths=[];}
+ let paths;try{paths=mustIsolated(cwd,['diff','--no-ext-diff','--no-renames','--name-only','-z',mergeBaseOf(cwd,base),ref]).split('\0').filter(Boolean);}catch{paths=[];}
  return [...bad,...deployReasons(entries,{branches:mergeTargetBranches(cwd,base),paths})];
 }
 

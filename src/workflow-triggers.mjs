@@ -16,7 +16,7 @@ class Unreadable extends Error{}
 const bail=()=>{throw new Unreadable();};
 
 // A plain key of a block mapping (a quoted one is read by quotedScalar).
-const PLAIN_KEY=/^([A-Za-z0-9_][\w.\/-]*)\s*:(?:\s+(.*))?$/;
+const PLAIN_KEY=/^([A-Za-z0-9_][\w./-]*)\s*:(?:\s+(.*))?$/;
 
 /** The text of a line without its comment (a `#` at the start or after a space, outside quotes). */
 function stripComment(line){
@@ -24,7 +24,7 @@ function stripComment(line){
  for(let i=0;i<line.length;i++){
   const c=line[i];
   if(q){if(c===q){if(q==="'"&&line[i+1]==="'"){i++;continue;}q=null;}else if(c==='\\'&&q==='"')bail();continue;}
-  if((c==='"'||c==="'")&&(i===0||/[\s\[{,:]/.test(line[i-1])))q=c;
+  if((c==='"'||c==="'")&&(i===0||/[\s[{,:]/.test(line[i-1])))q=c;
   else if(c==='#'&&(i===0||/\s/.test(line[i-1])))return line.slice(0,i).trimEnd();
  }
  if(q)bail(); // a quoted scalar over more than one line
@@ -77,7 +77,7 @@ function flow(s){
    i++;return scalar(s.slice(start,i));
   }
   const start=i;
-  while(i<s.length&&!/[,\[\]{}]/.test(s[i])&&!(s[i]===':'&&(i+1>=s.length||/[\s,\[\]{}]/.test(s[i+1]))))i++;
+  while(i<s.length&&!/[,[\]{}]/.test(s[i])&&!(s[i]===':'&&(i+1>=s.length||/[\s,[\]{}]/.test(s[i+1]))))i++;
   if(i===start)bail(); // an empty entry or value (`[a,,b]`, `{push: }`)
   return scalar(s.slice(start,i));
  };
@@ -86,7 +86,7 @@ function flow(s){
  return v;
 }
 
-const inline=s=>/^[\[{]/.test(s.trim())?flow(s.trim()):scalar(s);
+const inline=s=>/^[[{]/.test(s.trim())?flow(s.trim()):scalar(s);
 
 /** Lines of a block, each `- x` split into a `-` and `x` one column further in, so a sequence entry is a nested block. */
 function blockItems(lines){
@@ -189,7 +189,7 @@ const list=v=>typeof v==='string'&&v?[v]:Array.isArray(v)&&v.length&&v.every(s=>
  * characters but `/`, `**` any characters, and `**`/ also no directory at all (`**`/a.md matches a.md at the root).
  */
 export function globRegExp(pattern){
- if(typeof pattern!=='string'||!pattern||/[?+\[\]\\{}!]/.test(pattern))return FAIL;
+ if(typeof pattern!=='string'||!pattern||/[?+[\]\\{}!]/.test(pattern))return FAIL;
  let re='';
  for(let i=0;i<pattern.length;){
   if(pattern.startsWith('**/',i)){re+='(?:.*/)?';i+=3;}
