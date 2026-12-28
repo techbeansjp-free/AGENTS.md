@@ -976,7 +976,7 @@ function sourceStays(v,run,bound,src,depth){
  }else if(P.isAbsolute(p))f=p;
  else if(typeof run!=='string')return false;
  else f=P.join(run,p);
- if(bound.writtenUnknown||bound.touchedAll||bound.touched?.has('*')||p.split('/').some(k=>k&&bound.touched?.has(k)))return false;
+ if(bound.writtenUnknown||bound.touchedAll||bound.touched?.has('*')||p.split('/').some(k=>k&&bound.touched?.has(k))||destinationHit(bound.touchDests,f,fs))return false;
  if((bound.top??src).split(P.basename(f)).length>2)return false;
  const t=localText(f,bound,new Set());
  return typeof t==='string'&&keepsPlace(t,bound.top??src);
@@ -2321,7 +2321,7 @@ function unknownCode(v,cmd,io,bound,text){
    for(const o of codeOptions(n,cw)){
     if(filled(o.i))return UNKNOWN_CODE(`${n} のoptionで渡すcode・commandが変数・コマンド置換・入力で決まる`);
     if(!o.shell&&signs(o.v,bound))return sure(bound,UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が一覧の操作を起動し得る`));
-    if(!o.shell&&runsCode(n,o.v))return evaluates(bound,UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`));
+    if(!o.shell&&runsCode(n,o.v)){const u=UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`);return shapeAsks(n,cw,filled,o.i,stdin(),[o.v])?evaluates(bound,u):u;}
    }
    const ls=launchStarts(cw,v.reps??[]);
    if(ls&&(v.xa||v.par)&&(ls.join||!ls.starts.length))return UNKNOWN_CODE(`xargs・parallel の入力が ${n} の起動するcommandになる`);
@@ -2368,7 +2368,7 @@ function unknownCode(v,cmd,io,bound,text){
   return UNKNOWN_CODE(`${n} が外からの標準入力を受け取り、dataとして読むだけと分かっているcommandではない：${s.unknown}`);
  }
  const src=shell?shellSource(cw):interpSource(n,cw);
- const lit=texts=>shell?null:texts.some(t=>signs(t,bound))?sure(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が一覧の操作を起動し得る`)):texts.some(t=>runsCode(n,t))?evaluates(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`)):null;
+ const lit=texts=>shell?null:texts.some(t=>signs(t,bound))?sure(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が一覧の操作を起動し得る`)):texts.some(t=>runsCode(n,t))?(u=>shapeAsks(n,cw,filled,src.code,src.code!==undefined?stdin():null,texts)?evaluates(bound,u):u)(UNKNOWN_CODE(`${n} のcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`)):null;
  if(src.ambiguous)return cw.slice(1).some((x,i)=>filled(i+1))?UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`):fromStdin(n);
  // Words that may become options (up to the word that gives the code or the script): an expansion that may be split into
  // words, or the input of xargs or parallel put at the start of a word, may give -c or -e with a code; the input that they
@@ -2585,9 +2585,15 @@ function perlCode(t){
  if(ev&&(ev.depth||!ev.any))return t;
  return last||tail?`${out+t.slice(last)}\n${tail}`:t;
 }
-function runsCode(n,t){
+// narrow (#2686): node's require(x) and import(x) of a value are not counted themselves, but the module they load may
+// be a process module (child_process): the code is then read as code that names one (proc, capable), so what it calls
+// on the module is read as before; a subscript of a plain name (d[k]) is not counted in code that names no process
+// module (python's os alone). shapeAsks asks by the shape only for the forms still counted.
+function runsCode(n,t,narrow=false){
  if(interpKind(n)==='perl')t=perlCode(t);
- const kind=interpKind(n),toks=codeTokens(t,kind),proc=PROC_MODULE.test(t),js=JS_KINDS.has(kind),capable=CAPABLE.test(t);
+ const kind=interpKind(n),toks=codeTokens(t,kind),js=JS_KINDS.has(kind);
+ const byValue=narrow&&js&&/\b(?:require|import)\s*\(\s*(?!["'][\w@][\w@/:.-]*["']\s*\))/.test(t);
+ const proc=byValue||PROC_MODULE.test(t),capable=byValue||CAPABLE.test(t);
  if(!toks)return API_TEXT.test(t);
  // a process function given another name (const {execSync:x}, from os import system as s)
  if(proc&&/\b(?:exec\w*|spawn\w*|fork)\s*:/.test(t)||/\bimport\b[^\n]*\bas\b/.test(t)&&/\b(?:system|exec\w*|spawn\w*|popen|Popen|run|call|check_output|getoutput)\s+as\b/.test(t))return true;
@@ -2599,7 +2605,7 @@ function runsCode(n,t){
   if(k.k==='str'&&k.q==='`'&&!js){if(/[$@]|#\{/.test(k.body))return true;continue;}
   // a subscript (after a name, a call or another subscript; a [ after a keyword opens a list) whose key is not a number
   // (a sign, a slice) or a written constant other than the name of a process or an evaluation, in code that names one
-  if(k.k==='p'&&k.v==='['&&capable&&x>0&&(at(x-1).k==='w'&&!LIST_KEYWORDS.test(at(x-1).v)||at(x-1).k==='str'||at(x-1).v===')'||at(x-1).v===']')){
+  if(k.k==='p'&&k.v==='['&&capable&&x>0&&(at(x-1).k==='w'&&!LIST_KEYWORDS.test(at(x-1).v)&&(!narrow||proc||CAPABLE.test(at(x-1).v))||at(x-1).k==='str'||at(x-1).v===')'||at(x-1).v===']')){
    let y=x+1,strs=0,ok=true;
    for(;y<toks.length&&y-x<=OPEN_TOKENS&&at(y).v!==']';y++){
     const a=at(y);
@@ -2639,6 +2645,10 @@ function runsCode(n,t){
   const method=prev?.v==='.'&&PROC_OBJECT.test(at(x-2)?.v??'');
   if(!(API.test(name)||method||proc&&/^(?:fork|run|call|Command)$/.test(name)||kind==='julia'&&name==='run'))continue;
   if(js&&/^(?:exec|spawn)/.test(name)&&!proc)continue;
+  if(narrow&&js&&/^(?:require|import)$/.test(name))continue;
+  // CodeRabbit (PR #2695): on a module loaded by a value, a call of a process function is not read by its arguments (a
+  // literal joined by + is not one word of the list)
+  if(byValue&&prev?.v==='.'&&/^(?:exec\w*|spawn\w*|fork)$/.test(name))return true;
   if(prev?.v==='.'&&/^(?:compile|load|require|import)$/.test(name))continue;
   if(prev?.k==='w'&&/^(?:def|function|sub|import|from)$/.test(prev.v))continue;
   const nx=at(x+1);
@@ -2909,7 +2919,7 @@ function wrote(bound,key,texts,raw){
   w.unknown=true;bound.writtenUnknown=true;bound.known?.delete(key);
   // after a fetch from another host, what is written may come from it (writtenUse); git reads what is written there unless
   // only a clone wrote it
-  if(bound.fetched){bound.outside=true;if(tracing)traceWrote=true;if(!bound.cloning)bound.gitRead=true;}
+  if(bound.fetched){bound.outside=true;(bound.outsideKeys??=new Set()).add(key);if(tracing)traceWrote=true;if(!bound.cloning)bound.gitRead=true;}
   // else its name is matched by the later words, and its name without the extension by a module name (python3 -m t loads
   // t.py)
   else if(key!=='*'){(bound.unknownNames??=new Set()).add(key);const d=key.lastIndexOf('.');if(d>0&&MODULE_EXT.test(key.slice(d)))(bound.unknownModules??=new Set()).add(key.slice(0,d));}
@@ -2933,7 +2943,16 @@ const nullSink=(bound,raw)=>{
  const p=P.normalize(raw);
  return /^\/dev\/null$/.test(p)||streamDevice(p)&&bound.streamsMoved!==true||bound.nulDevice===true&&/^nul$/i.test(raw);
 };
-const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(raw),texts,raw);};
+const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw)){linkWrite(bound);wrote(bound,pathKey(raw),texts,raw);}};
+// review 2686-006 M1: a copy that may leave a link (ln, mv, ditto, cp -l, -s, -R, -a …: bound.linkMaybe) is decided by its
+// destinations only while nothing else writes: a later write (a redirection, tee, curl -o, dd, sed -i, an editor) may go
+// through the link to another file, so the copies are read the wider way from then on (copyLost, with their words)
+function linkWrite(bound){
+ if(!bound.linkMaybe||bound.copyLost)return;
+ bound.copyLost=true;
+ for(const k of bound.copyWords??[])(bound.touched??=new Set()).add(k);
+ if(bound.copyAll)bound.touchedAll=true;
+}
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
 // unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
 // does not run what it reads: a program may load a written file by an option (awk -f, node -r, make -f) or by a default
@@ -2993,6 +3012,590 @@ function moduleNames(n,ws){
  }
  return out;
 }
+// #2686 (③): node or python whose own code is read (literal code given by -e, -c, -p, or a script file written in the Bash
+// command with a known text) reads the files that content from outside was written to as data when every one of them is a data file by its
+// name (dataNames: a JSON, a text, a log; not a module, a package or a name not known), no option or environment
+// variable loads a module (-r, --import, -m, NODE_OPTIONS, PYTHONPATH …), and the code does not run what it reads (code
+// that evaluates or runs a value is code not read, asked with the sign of content from outside: externalSign).
+const MODULE_ENV=/\b(?:NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PYTHONUSERBASE|PYTHONSAFEPATH)\b/;
+function readsAsData(v,bound,text){
+ const {cw}=v,n=base(cw[0]),kind=interpKind(n);
+ // CodeRabbit (PR #2695, architecture): a module that the environment of the hook (the Agent's, which the Bash command
+ // inherits) makes load is not seen in the command (bound.moduleEnv)
+ if(kind!=='node'&&kind!=='python'||bound.fns?.has(cw[0])||!dataNames(bound.outsideKeys)||MODULE_ENV.test(text)||bound.moduleEnv)return false;
+ const src=interpSource(n,cw),lit=i=>v.tok?.(i)?.expand===false;
+ // a script file only when written in the Bash command with a known text (one from disk may not be read: its code then
+ // is not known)
+ if(src.module||moduleNames(n,cw).length||!(src.code>0&&lit(src.code)||src.file!==undefined&&src.at<cw.length&&lit(src.at)&&bound.known?.has(pathKey(src.file))))return false;
+ if(!cw.slice(1,src.code??src.at).every((w,j)=>lit(j+1)))return false;
+ // CodeRabbit (PR #2695, c3dd2ae31): an option before the code may load a file or a module (node --env-file sets
+ // NODE_OPTIONS from it; python -W imports the module of a category): only the options known not to are allowed
+ const opts=cw.slice(1,src.code>0&&!src.glued?src.code-1:src.code??src.at);
+ if(!opts.every(w=>DATA_OPTIONS[kind].test(w)))return false;
+ // review 2686-001 H1: the code names a file from outside only as the path that a reading call opens (readFileSync('f.json'),
+ // open('f.json')); any other place (require('./t.txt'), runpy.run_path, subprocess.run(['sh','a.json']), a path built
+ // there) may load or run it as code
+ const texts=src.code>0?[cw[src.code]]:[...bound.written?.get(pathKey(src.file))?.texts??[]];
+ // review 2686-002 H1: code that starts a process or loads code (spawn('sh') fed by a read stream, runpy, a require or an
+ // import of a path) may run what it reads: not read as data. The names are looked for outside the quoted paths (a
+ // directory named exec-x is not a call); a require or an import is looked for in the whole text.
+ // review 2686-003 N3: a reader that runs what it reads (pickle.load, yaml.load with its Loader, numpy.load with pickles,
+ // a library of node) is not named by a list: only the modules known to read data without running it (DATA_MODULES) may be
+ // loaded, and code that runs or evaluates a value (runsCode) is not read as data
+ // CodeRabbit (PR #2695, architecture): python looks for a module first where the code is (the directory it runs in for
+ // -c, the script's for a file): a file or a directory there under the name of a module imported is loaded instead
+ // CodeRabbit (PR #2695, c3dd2ae31): python looks where the real file of a script is (a link is followed), and loads a
+ // module there by any file of its name (b.py, b.pyc, b.cpython-…so, a directory b)
+ const home=src.code>0?v.at:src.file!==undefined?scriptHome(typeof v.at==='string'&&!P.isAbsolute(src.file)?P.resolve(v.at,src.file):src.file):null;
+ const shadowed=t=>kind==='python'&&(typeof home!=='string'||!P.isAbsolute(home)||moduleFileIn(home,pyImports(t).map(m=>m.split('.')[0])));
+ // reviews 2686-007 N4, 008 N4, N5 and 009 N6 (the decision on alternatives 3 and 1, PR #2695): a command anywhere in the
+ // Bash command whose writes are not followed (sort -o, base64 -o, any program not known; a fetch by curl, wget, ssh … whose
+ // output names the input, the server or a config may decide; a copy that may leave a link: ln, mv, cp -s …) may put
+ // content from outside where python looks first for a module (json.py, re.py that json imports), over the script run or
+ // behind a link: then neither node nor python is read as data (writesFollowed). Outside content then comes in only by
+ // gh written by a redirection to a path.
+ if(bound.unfollowed)return false;
+ // review 2686-010 N7: in a loop or a function a write before the fetch, or before the code, runs again after it and may
+ // then put the fetched content on a module or the script: not read as data
+ if(bound.looped)return false;
+ // review 2686-009 N6: a script or a file read that is a link or has another name (a hard link) at the time of the decision
+ if(src.file!==undefined&&!plainFile(src.file,v.at))return false;
+ // the words after the code or the script (process.argv, sys.argv from argBase) for the paths that the code reads by them
+ const from=src.code>0?src.code+1:src.at+1,gctx={args:cw.slice(from),lit:j=>lit(from+j),argBase:kind==='node'&&!(src.code>0)?2:1,cwd:v.at};
+ return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&(kind==='node'||!LOADS_PATH.test(t)&&dataModulesOnly(kind,t))&&dataGrammar(kind,t,gctx)&&!shadowed(t)&&!runsCode(n,t,true)&&readsOnly(t,bound.outsideKeys);});
+}
+// reviews 2686-007 N4, 008 N4, N5 and 009 N6: the programs whose writes to files are all followed (by the redirections,
+// recordWrites and recordTouches: tee, a plain cp, install; gh and git count each write as one to any file) or that write
+// none; any other (base64, xxd, iconv, zstd, curl, wget, a copy that may leave a link, a program not known, one run by its
+// path) may write a file not followed. sort writes one only by -o, uniq by a second operand, sed by -i, sed and awk by a
+// script file not read.
+const FOLLOWED=/^(?:tee|cp|install|dd|gh|git|mkdir|rm|rmdir|touch|chmod|echo|printf|cat|tac|ls|grep|egrep|fgrep|rg|head|tail|wc|jq|cut|tr|nl|paste|column|fold|comm|diff|cmp|test|\[|true|false|:|cd|pwd|sleep|date|basename|dirname|realpath|readlink|stat|which|type|command|printenv|id|whoami|uname|hostname|md5|md5sum|shasum|sha1sum|sha256sum|seq|sort|uniq|g?sed|[gmn]?awk|node|nodejs|python3?|for|select|case|done|fi|esac|do|then|else|elif|if|while|until|export|set|local|read|shift|return|exit|unset)$/;
+function writesFollowed(cw){
+ const n=base(cw[0]);
+ if(!FOLLOWED.test(n)||cw[0].includes('/')||linkCapable(n,cw))return false;
+ if(n==='sort')return !cw.slice(1).some(w=>/^-[^-]*o|^--output/.test(w));
+ if(n==='uniq')return cw.slice(1).filter(w=>!w.startsWith('-')).length<=1;
+ if(/^g?sed$/.test(n)&&cw.slice(1).some(w=>/^-[^-]*i|^--in-place/.test(w)))return false;
+ if(/^(?:g?sed|[gmn]?awk)$/.test(n))return !scriptWords(n,cw).some(x=>x.file);
+ return true;
+}
+// review 2686-006 M1: a copy that may leave a link (any copier but install and a cp with no option that links, copies a
+// tree or keeps a link)
+const linkCapable=(n,cw)=>COPIERS.test(n)&&n!=='install'&&!(n==='cp'&&!cw.slice(1).some(w=>/^-[^-]*[lsRraPdH]|^--(?:link|symbolic-link|recursive|archive|no-dereference|preserve)/.test(w)));
+// review 2686-009 N6: whether the file p (from the directory at) is, at the time of the decision, not there or a regular
+// file with one name (not a link, not a hard link that another name writes through)
+function plainFile(p,at){
+ const f=P.isAbsolute(p)?p:typeof at==='string'&&P.isAbsolute(at)?P.resolve(at,p):null;
+ if(f===null)return false;
+ try{const st=fs.lstatSync(f);return st.isFile()&&st.nlink===1;}catch(e){return e?.code==='ENOENT';}
+}
+// The options of node and python before the code that load no file and no module
+const DATA_OPTIONS={node:/^(?:-[pe]|--(?:eval|print)|--no-warnings|--no-deprecation|--enable-source-maps|--trace-warnings|--input-type=(?:module|commonjs)|--)$/,
+ python:/^(?:-[IEsSBuqOR]+|--)$/};
+// The directory where python looks first for the script file f: the one of its real file (null: not known)
+function scriptHome(f){
+ if(typeof f!=='string'||!P.isAbsolute(f))return null;
+ try{return P.dirname(fs.realpathSync(f));}catch(e){if(e?.code!=='ENOENT')return null;}
+ try{return fs.realpathSync(P.dirname(f));}catch{return null;}
+}
+// Whether the directory d holds a file or a directory that python may load as one of the modules ms (any b, b.*);
+// a directory not read (but there) is taken as holding one
+function moduleFileIn(d,ms){
+ let names;
+ try{names=fs.readdirSync(d);}catch(e){return e?.code!=='ENOENT';}
+ return ms.some(b=>names.some(x=>x===b||x.startsWith(`${b}.`)));
+}
+// The modules that only read, parse or name data (a reader that may run what it reads, as pickle or yaml.load, is not one;
+// of yaml only the safe calls)
+const DATA_MODULES={python:/^(?:json|sys|os|csv|pathlib|re|collections|itertools|functools|math|statistics|datetime|time|textwrap|string|tomllib|tomli|yaml|glob|fnmatch|operator|typing|dataclasses|pprint|difflib|hashlib|base64|io|shlex|argparse|urllib\.parse)$/,
+ node:/^(?:node:)?(?:fs|fs\/promises|path|os|readline|util|url|crypto|assert|string_decoder)$/};
+// CodeRabbit (PR #2695): every import must be read (one inside a condition too: each word import is in a statement read)
+// and name a module of the list; yaml is not given another name, and of it only the safe calls are used or imported
+// The top modules that python code imports (as dataModulesOnly reads them)
+const pyImports=t=>[...t.matchAll(/\bfrom\s+([\w.]+)\s+import\b|\bimport\s+([^;\n]+)/g)].flatMap(m=>m[1]!==undefined?[m[1]]:m[2].split(',').map(x=>x.trim().split(/\s/)[0]));
+const YAML_SAFE=/^(?:safe_load|safe_load_all|safe_dump|dump|YAMLError)$/;
+function dataModulesOnly(kind,t){
+ const names=[];let read=0;
+ if(kind==='python'){
+  for(const m of t.matchAll(/\bfrom\s+([\w.]+)\s+import\s+([^;\n]+)|\bimport\s+([^;\n]+)/g)){
+   read++;
+   if(m[1]!==undefined){
+    const mod=m[1]==='os.path'?'os':m[1],members=m[2].replace(/[()]/g,'').split(',').map(x=>x.trim());
+    if(mod==='yaml'&&!members.every(x=>YAML_SAFE.test(x)))return false;
+    names.push(mod);continue;
+   }
+   for(const x of m[3].split(',')){
+    const w=x.trim().split(/\s/);
+    if(!/^[\w.]+$/.test(w[0]??'')||w[0]==='yaml'&&w.length>1)return false;
+    names.push(w[0]==='os.path'?'os':w[0]);
+   }
+  }
+  if(read!==(t.match(/\bimport\b/g)??[]).length)return false;
+  if(/\byaml\.(?!(?:safe_load|safe_load_all|safe_dump|dump|YAMLError)\b)\w+/.test(t))return false;
+ }else{
+  for(const m of t.matchAll(/\brequire\s*\(\s*["']([^"']*)["']\s*\)|\bimport\s*\(\s*["']([^"']*)["']|\bimport\s+[^;"'()]*?\bfrom\s*["']([^"']*)["']|\bimport\s*["']([^"']*)["']/g)){read++;names.push(m[1]??m[2]??m[3]??m[4]);}
+  if(read!==(t.match(/\b(?:require|import)\b/g)??[]).length)return false;
+ }
+ return names.every(x=>DATA_MODULES[kind].test(x));
+}
+// python's string prefixes are dropped; the parts of an f-string between braces are code (a conversion !r and a format
+// spec after a : outside brackets are not)
+function pyTokens(t){
+ const raw=codeTokens(t,'python');
+ if(!raw)return null;
+ const out=[];
+ for(let x=0;x<raw.length;x++){
+  const a=raw[x],b=raw[x+1];
+  if(a.k==='w'&&/^[rRbBuUfF]{1,2}$/.test(a.v)&&b?.k==='str'&&b.s===a.s+a.v.length){
+   if(/f/i.test(a.v)){
+    out.push({k:'p',v:'(',s:-1});
+    // review 2686 (astra): a brace left outside the fields (a format spec that holds a field: f"{x:{y}}") is not read
+    if(/[{}]/.test(b.body.replace(/\{\{|\}\}/g,'').replace(/\{[^{}]*\}/g,'')))return null;
+    for(const m of b.body.replace(/\{\{|\}\}/g,'').matchAll(/\{([^{}]*)\}/g)){
+     let seg=m[1].replace(/![rsa]\s*$/,''),d=0;
+     for(let i=0;i<seg.length;i++){if('([{'.includes(seg[i]))d++;else if(')]}'.includes(seg[i]))d--;else if(seg[i]===':'&&!d){seg=seg.slice(0,i).replace(/![rsa]\s*$/,'');break;}}
+     const s=codeTokens(seg,'python');
+     if(!s||/[{}]/.test(b.body.replace(/\{\{|\}\}/g,'').replace(/\{[^{}]*\}/g,'')))return null;
+     out.push(...s.filter(c=>c.k!=='nl').map(c=>({...c,s:-1})),{k:'p',v:',',s:-1});
+    }
+    out.push({k:'p',v:')',s:-1});
+   }else out.push(b);
+   x++;continue;
+  }
+  out.push(a);
+ }
+ return out;
+}
+// review 2686-005 H2 (coordinator, PR #2695: a closed grammar): a list of the names that code may use is passed by giving
+// a module, a member or a method another name (s=sys, w=io.open, const w=fs.writeFileSync), so code is read as data only
+// when all of it is made of a small fixed set of statement shapes (dataGrammar). A name is bound only to a value read from
+// data or made from one (a data name); the modules (fs, path, json, sys, yaml) and the functions that may be called
+// (print, len, console.log, JSON.stringify …) appear only in their fixed forms, never as a value, so no other name can hold
+// them. A call is a fixed function, a method of the list on a value, or a reading of data; the result of an expression is
+// never called, and a callback is an arrow written in place. On the values: a subscript (node's key a written constant
+// that is no inherited member: d['constructor'] is not one), an attribute (node's only, not an inherited member such as
+// toString: a data name holds only what JSON holds, never a function), the operators and the methods of the list (not
+// python's format, which reads attributes by its text). A data name is no global or builtin of the language (so a name
+// used out of its scope is not one of them). Data is read from a written path or a word of the command (not under /dev/
+// or /proc/), from the standard input, or by node's require of an existing regular .json file named by ./ or /. Any
+// token or form not in the grammar (an f-string whose format spec holds a brace, a /, an unknown character) leaves the
+// whole code asked about. The standard input gathered by events (process.stdin.on(…)) is not one of the forms.
+const NODE_PROTO=new Set([Object.prototype,Array.prototype,String.prototype,Number.prototype,Boolean.prototype].flatMap(o=>Object.getOwnPropertyNames(o)));
+NODE_PROTO.delete('length');
+const NODE_KEY_BAD=k=>/^_|\\/.test(k)||/^(?:constructor|prototype|caller|callee|arguments)$/.test(k)||NODE_PROTO.has(k);
+const JS_WORDS=new Set(('break case catch class const continue debugger default delete do else export extends finally for function if import in '+
+ 'instanceof new return super switch this throw try typeof var void while with yield let static enum await implements package protected '+
+ 'interface private public async of true false null undefined NaN Infinity arguments eval require module exports __dirname __filename '+
+ 'globalThis global process console JSON Object Array String Number Boolean Math Date Symbol Function Reflect Proxy fetch Buffer '+
+ 'setTimeout setInterval setImmediate queueMicrotask structuredClone parseInt parseFloat').split(' '));
+// node's own globals in lower case (in -e also the built-in modules by their names); a name in upper case is barred whole
+const JS_GLOBALS=new Set(('assert async_hooks atob btoa buffer child_process clearImmediate clearInterval clearTimeout cluster console constants '+
+ 'crypto decodeURI decodeURIComponent dgram diagnostics_channel dns domain encodeURI encodeURIComponent escape eval events exports fetch fs '+
+ 'global globalThis http http2 https inspector isFinite isNaN module navigator net os parseFloat parseInt path perf_hooks performance '+
+ 'process punycode querystring queueMicrotask readline repl require setImmediate setInterval setTimeout stream string_decoder '+
+ 'structuredClone sys timers tls trace_events tty undefined unescape url util v8 vm wasi worker_threads zlib self window').split(' '));
+const jsBarred=n=>JS_WORDS.has(n)||JS_GLOBALS.has(n)||/^[A-Z_]|\$/.test(n);
+// a module's name may be a global's (fs, path: the same module), not a word of the language or a global it relies on
+const jsModName=n=>!JS_WORDS.has(n)&&!/^[A-Z_]|\$/.test(n);
+const PY_BUILTINS=new Set(('ArithmeticError AssertionError AttributeError BaseException BaseExceptionGroup BlockingIOError BrokenPipeError '+
+ 'BufferError BytesWarning ChildProcessError ConnectionAbortedError ConnectionError ConnectionRefusedError ConnectionResetError '+
+ 'DeprecationWarning EOFError Ellipsis EncodingWarning EnvironmentError Exception ExceptionGroup False FileExistsError FileNotFoundError '+
+ 'FloatingPointError FutureWarning GeneratorExit IOError ImportError ImportWarning IndentationError IndexError InterruptedError '+
+ 'IsADirectoryError KeyError KeyboardInterrupt LookupError MemoryError ModuleNotFoundError NameError None NotADirectoryError '+
+ 'NotImplemented NotImplementedError OSError OverflowError PendingDeprecationWarning PermissionError ProcessLookupError '+
+ 'PythonFinalizationError RecursionError ReferenceError ResourceWarning RuntimeError RuntimeWarning StopAsyncIteration StopIteration '+
+ 'SyntaxError SyntaxWarning SystemError SystemExit TabError TimeoutError True TypeError UnboundLocalError UnicodeDecodeError '+
+ 'UnicodeEncodeError UnicodeError UnicodeTranslateError UnicodeWarning UserWarning ValueError Warning ZeroDivisionError abs aiter all '+
+ 'and anext any as ascii assert async await bin bool break breakpoint bytearray bytes callable case chr class classmethod compile '+
+ 'complex continue copyright credits def del delattr dict dir divmod elif else enumerate eval except exec exit filter finally float '+
+ 'for format from frozenset getattr global globals hasattr hash help hex id if import in input int is isinstance issubclass iter '+
+ 'lambda len license list locals map match max memoryview min next nonlocal not object oct open or ord pass pow print property quit '+
+ 'raise range repr return reversed round set setattr slice sorted staticmethod str sum super try tuple type vars while with yield zip').split(' '));
+const pyBarred=n=>PY_BUILTINS.has(n)||n.startsWith('_')||/[$@]/.test(n);
+const JS_OPS=['===','!==','...','==','!=','<=','>=','&&','||','??','?.','=>','+=','-=','**','++','--'];
+const PY_OPS=['==','!=','<=','>=','//','**','+=','-=','*=','->',':=','<<','>>'];
+// The tokens of code with the operators of more than one character joined (joining characters apart only makes code
+// that the language does not run read as an operator, which the grammar then refuses or reads as the language cannot)
+function joinOps(toks,ops){
+ const out=[];
+ for(let i=0;i<toks.length;i++){
+  const a=toks[i];
+  if(a.k==='p'){
+   let hit=null;
+   for(const o of ops){if(o.split('').every((c,j)=>toks[i+j]?.k==='p'&&toks[i+j].v===c)){hit=o;break;}}
+   if(hit){out.push({k:'p',v:hit,s:a.s});i+=hit.length-1;continue;}
+  }
+  // 1.5 and 1e5 are one number
+  if(a.k==='num'&&toks[i+1]?.v==='.'&&toks[i+2]?.k==='num'&&toks[i+1].s===a.s+a.v.length){out.push({k:'num',v:`${a.v}.${toks[i+2].v}`,s:a.s});i+=2;continue;}
+  out.push(a);
+ }
+ return out;
+}
+class Refused extends Error{}
+/**
+ * Whether the code t of an interpreter of the kind ('node', 'python') is all made of the shapes that read data (above).
+ * ctx: {args: the words after the code or the script (null where not known), lit(i): whether args[i] is a literal word,
+ * argBase: the index of process.argv / sys.argv that args[0] is, cwd: the directory it runs in}.
+ */
+function dataGrammar(kind,t,ctx={}){
+ try{return kind==='node'?jsGrammar(t,ctx):kind==='python'?pyGrammar(t,ctx):false;}catch(e){if(e instanceof Refused)return false;throw e;}
+}
+const no=()=>{throw new Refused();};
+// A path that data is read from: a written string (no escape, not under /dev/ or /proc/) or a literal word of the command
+function pathOk(tok,ctx,argIndex){
+ const p=tok!==undefined?tok:argIndex!==undefined?(ctx.args&&argIndex>=0&&argIndex<ctx.args.length&&ctx.lit?.(argIndex)?ctx.args[argIndex]:null):null;
+ if(typeof p!=='string'||!p||/\\|\$|`/.test(p)||/^\/(?:dev|proc)(?:\/|$)/.test(p)||!plainFile(p,ctx.cwd))return null;
+ return p;
+}
+// node's require(p) reads data only for an existing regular file (not a link) named by ./, ../ or / that ends in .json
+function requireOk(p,ctx){
+ if(!/^(?:\.\.?\/|\/)/.test(p)||!/\.json$/.test(p))return false;
+ const at=P.isAbsolute(p)?p:typeof ctx.cwd==='string'&&P.isAbsolute(ctx.cwd)?P.resolve(ctx.cwd,p):null;
+ if(at===null)return false;
+ try{const st=fs.lstatSync(at);return st.isFile()&&!st.isSymbolicLink();}catch{return false;}
+}
+function jsGrammar(t,ctx){
+ const raw=codeTokens(t,'node');
+ if(!raw)return false;
+ const T=joinOps(raw.filter(a=>a.k!=='nl'),JS_OPS);
+ if(T.some(a=>a.k==='str'&&a.q==='`'||a.k==='p'&&!/^(?:[()[\]{},;.:?!<>=+\-*%]|===|!==|\.\.\.|==|!=|<=|>=|&&|\|\||\?\?|\?\.|=>|\+=|-=)$/.test(a.v)||a.k==='w'&&/[@]/.test(a.v)))return false;
+ let i=0;
+ const data=new Set(),mods=new Map(),uses=[];
+ const at=(k=0)=>T[i+k]??{},isP=(v,k=0)=>at(k).k==='p'&&at(k).v===v,isW=(v,k=0)=>at(k).k==='w'&&at(k).v===v;
+ const eat=v=>{if(!isP(v)&&!isW(v))no();i++;};
+ const name=()=>{const a=at();if(a.k!=='w')no();i++;return a.v;};
+ const bindData=n=>{if(jsBarred(n)||mods.has(n))no();data.add(n);};
+ // an arrow written in place: its parameters are data names
+ const arrowAt=()=>{
+  let k=0;
+  if(isW('async',k))k++;
+  if(at(k).k==='w'&&isP('=>',k+1))return true;
+  if(!isP('(',k))return false;
+  k++;
+  while(!isP(')',k)){if(at(k).k!=='w')return false;k++;if(isP(',',k))k++;else if(!isP(')',k))return false;}
+  return isP('=>',k+1);
+ };
+ const arrow=()=>{
+  if(isW('async'))i++;
+  if(at().k==='w')bindData(name());
+  else{eat('(');while(!isP(')')){bindData(name());if(isP(','))i++;}eat(')');}
+  eat('=>');
+  if(isP('{'))block();else expr();
+ };
+ const args=(callbacks)=>{
+  eat('(');const out=[];
+  while(!isP(')')){
+   if(arrowAt()){if(!callbacks)no();arrow();out.push('arrow');}
+   else{out.push(T[i]);expr();}
+   if(isP(','))i++;else if(!isP(')'))no();
+  }
+  eat(')');return out;
+ };
+ const METHODS=/^(?:slice|substring|trim|trimStart|trimEnd|split|join|includes|indexOf|lastIndexOf|startsWith|endsWith|toLowerCase|toUpperCase|padStart|padEnd|replace|replaceAll|map|filter|find|findIndex|some|every|forEach|flat|flatMap|sort|reverse|reduce|pop|shift|at|concat|toFixed|toString|localeCompare|charAt)$/;
+ const CALLBACKS=/^(?:map|filter|find|findIndex|some|every|forEach|flatMap|sort|reduce|replace|replaceAll)$/;
+ // a reading of data from the module fs (its name or require('fs') in place): readFileSync(P[, enc]),
+ // promises.readFile(P[, enc])
+ const fsRead=()=>{
+  if(isP('.')&&isW('readFileSync',1)){i+=2;}
+  else if(isP('.')&&isW('promises',1)&&isP('.',2)&&isW('readFile',3)){i+=4;}
+  else no();
+  eat('(');
+  const a=at();
+  if(a.k==='str'){if(pathOk(a.body,ctx)===null)no();i++;}
+  else if(a.k==='num'&&a.v==='0')i++;
+  else if(isW('process')&&isP('.',1)&&isW('argv',2)&&isP('[',3)&&at(4).k==='num'&&isP(']',5)){if(pathOk(undefined,ctx,Number(at(4).v)-(ctx.argBase??1))===null)no();i+=6;}
+  else no();
+  if(isP(',')){
+   i++;
+   if(at().k==='str'&&/^utf-?8$/i.test(at().body))i++;
+   else if(isP('{')&&isW('encoding',1)&&isP(':',2)&&at(3).k==='str'&&/^utf-?8$/i.test(at(3).body)&&isP('}',4))i+=5;
+   else no();
+  }
+  eat(')');
+ };
+ const primary=()=>{
+  const a=at();
+  if(a.k==='num'||a.k==='str'){i++;return;}
+  if(a.k==='p'){
+   if(a.v==='['){i++;while(!isP(']')){expr();if(isP(','))i++;else if(!isP(']'))no();}i++;return;}
+   if(a.v==='{'){
+    i++;
+    while(!isP('}')){const k=at();if(!(k.k==='w'||k.k==='str')||NODE_KEY_BAD(k.k==='w'?k.v:k.body))no();i++;eat(':');expr();if(isP(','))i++;else if(!isP('}'))no();}
+    i++;return;
+   }
+   if(a.v==='('){
+    i++;
+    // (async () => {…})() and (() => {…})(): run in place
+    if(arrowAt()){arrow();eat(')');eat('(');eat(')');return;}
+    expr();while(isP(',')){i++;expr();}eat(')');return;
+   }
+   if(a.v==='!'||a.v==='-'||a.v==='+'){i++;unary();return;}
+   no();
+  }
+  const v=name();
+  if(/^(?:true|false|null|undefined|NaN|Infinity)$/.test(v))return;
+  if(v==='typeof'||v==='await'){unary();return;}
+  if(data.has(v)||!jsBarred(v)&&!mods.has(v)&&!isP('(')){uses.push(v);return;}
+  if(mods.has(v)){if(mods.get(v)!=='fs')no();fsRead();return;}
+  if(v==='require'){
+   eat('(');const s=at();
+   if(s.k==='str'&&/^(?:node:)?fs$/.test(s.body)){i++;eat(')');fsRead();return;}
+   if(s.k==='str'&&pathOk(s.body,ctx)&&requireOk(s.body,ctx)){i++;eat(')');return;}
+   if(isW('process')&&isP('.',1)&&isW('argv',2)&&isP('[',3)&&at(4).k==='num'&&isP(']',5)){const p=pathOk(undefined,ctx,Number(at(4).v)-(ctx.argBase??1));if(p===null||!requireOk(p,ctx))no();i+=6;eat(')');return;}
+   no();
+  }
+  if(v==='console'){eat('.');if(!/^(?:log|error|warn|info)$/.test(name()))no();args(false);return;}
+  if(v==='process'){
+   eat('.');const m=name();
+   if(m==='argv'){return;}
+   if(m==='exit'){args(false);return;}
+   if(m==='stdout'||m==='stderr'){eat('.');if(name()!=='write')no();args(false);return;}
+   no();
+  }
+  if(v==='JSON'){
+   eat('.');const m=name();
+   if(m==='parse'){if(args(false).length!==1)no();return;}
+   if(m==='stringify'){
+    eat('(');expr();
+    if(isP(',')){i++;if(isW('null'))i++;else if(isP('['))primary();else no();if(isP(',')){i++;expr();}}
+    eat(')');return;
+   }
+   no();
+  }
+  if(v==='Object'){eat('.');if(!/^(?:keys|values|entries)$/.test(name()))no();if(args(false).length!==1)no();return;}
+  if(v==='Array'){eat('.');if(name()!=='isArray')no();args(false);return;}
+  if(v==='Math'){eat('.');if(!/^(?:max|min|round|floor|ceil|abs)$/.test(name()))no();args(false);return;}
+  if(/^(?:String|Number|Boolean|parseInt|parseFloat)$/.test(v)){args(false);return;}
+  no();
+ };
+ const postfix=()=>{
+  primary();
+  for(;;){
+   if(isP('.')||isP('?.')){
+    i++;
+    if(isP('[')){i++;key();continue;}
+    const m=name();
+    if(isP('(')){
+     if(!METHODS.test(m))no();
+     const a=args(CALLBACKS.test(m));
+     // the replacement of replace is a written string or an arrow
+     if(/^replace/.test(m)&&a.length>1&&a[1]!=='arrow'&&!(a[1]?.k==='str'&&(T[T.indexOf(a[1])+1]?.v===')'||T[T.indexOf(a[1])+1]?.v===',')))no();
+     continue;
+    }
+    if(NODE_KEY_BAD(m))no();
+    continue;
+   }
+   if(isP('[')){i++;key();continue;}
+   if(isP('('))no();
+   return;
+  }
+ };
+ // a subscript's key: a written number or a string that names no inherited member
+ const key=()=>{const k=at();if(k.k==='num'||k.k==='str'&&!NODE_KEY_BAD(k.body)){i++;eat(']');return;}no();};
+ const unary=()=>{if(isP('!')||isP('-')||isP('+')){i++;unary();return;}if(isW('typeof')||isW('await')){i++;unary();return;}postfix();};
+ const BIN=/^(?:\|\||&&|\?\?|===|!==|==|!=|<|>|<=|>=|\+|-|\*|%)$/;
+ const expr=()=>{
+  unary();
+  while(at().k==='p'&&BIN.test(at().v)||isW('in')){i++;unary();}
+  if(isP('?')){i++;expr();eat(':');expr();}
+ };
+ const block=()=>{eat('{');while(!isP('}'))statement();eat('}');};
+ const statement=()=>{
+  if(isP(';')){i++;return;}
+  if(isP('{')){block();return;}
+  if(isW('const')||isW('let')||isW('var')){
+   i++;
+   do{
+    const n=name();
+    if(isP('=')&&isW('require',1)&&isP('(',2)&&at(3).k==='str'&&/^(?:node:)?(?:fs|path)$/.test(at(3).body)&&isP(')',4)&&(isP(',',5)||isP(';',5)||at(5).k===undefined||at(5).k==='w')){
+     if(!jsModName(n)||data.has(n))no();mods.set(n,at(3).body.replace('node:',''));i+=5;
+    }else{bindData(n);if(isP('=')){i++;expr();}}
+   }while(isP(',')&&++i);
+   return;
+  }
+  if(isW('import')){
+   i++;const n=name();eat('from');const s=at();
+   if(s.k!=='str'||!/^(?:node:)?(?:fs|path)$/.test(s.body)||!jsModName(n)||data.has(n))no();
+   mods.set(n,s.body.replace('node:',''));i++;return;
+  }
+  if(isW('if')){i++;eat('(');expr();eat(')');statement();if(isW('else')){i++;statement();}return;}
+  if(isW('for')){
+   i++;eat('(');if(!(isW('const')||isW('let')||isW('var')))no();i++;bindData(name());
+   if(!(isW('of')||isW('in')))no();i++;expr();eat(')');statement();return;
+  }
+  if(isW('return')){i++;if(!isP(';')&&!isP('}'))expr();return;}
+  if(isW('break')||isW('continue')){i++;return;}
+  if(at().k==='w'&&(isP('=',1)||isP('+=',1)||isP('-=',1))){const n=name();if(!data.has(n)&&(jsBarred(n)||mods.has(n)))no();data.add(n);i++;expr();return;}
+  expr();
+ };
+ while(i<T.length)statement();
+ // a name used is a data name bound somewhere in the code (none is a global: jsBarred)
+ return uses.every(n=>data.has(n))&&[...mods.keys()].every(n=>!data.has(n));
+}
+function pyGrammar(t,ctx){
+ if(/'''|"""/.test(t))return false;
+ const raw=pyTokens(t);
+ if(!raw)return false;
+ // a newline inside brackets joins the lines; a statement ends at a newline outside them or at ;
+ const lines=[];let d=0;
+ for(const a of raw){
+  if(a.k==='p'&&'([{'.includes(a.v))d++;else if(a.k==='p'&&')]}'.includes(a.v))d--;
+  if(a.k==='nl'){if(d>0||lines.at(-1)?.k==='nl'||!lines.length)continue;}
+  lines.push(a);
+ }
+ const T=joinOps(lines,PY_OPS);
+ if(T.some(a=>a.k==='p'&&!/^(?:[()[\]{},;.:<>=+\-*%]|==|!=|<=|>=|\/\/|\/|\+=|-=)$/.test(a.v)||a.k==='w'&&/[$@]/.test(a.v)||a.k==='str'&&a.q==='`'))return false;
+ let i=0;
+ const data=new Set(),mods=new Set(),uses=[];
+ const at=(k=0)=>T[i+k]??{},isP=(v,k=0)=>at(k).k==='p'&&at(k).v===v,isW=(v,k=0)=>at(k).k==='w'&&at(k).v===v;
+ const eat=v=>{if(!isP(v)&&!isW(v))no();i++;};
+ const name=()=>{const a=at();if(a.k!=='w')no();i++;return a.v;};
+ const bindData=n=>{if(pyBarred(n)||mods.has(n))no();data.add(n);};
+ const target=()=>{if(isP('(')){i++;target();while(isP(',')){i++;target();}eat(')');return;}bindData(name());while(isP(',')&&at(1).k==='w'&&!isW('in',1)){i++;bindData(name());}};
+ // a file read as data: open(P[, mode r/rb/rt][, encoding=…]) or sys.stdin
+ const file=()=>{
+  if(isW('sys')&&isP('.',1)&&isW('stdin',2)&&mods.has('sys')){i+=3;return;}
+  if(!isW('open'))no();
+  i++;eat('(');
+  const a=at();
+  if(a.k==='str'){if(pathOk(a.body,ctx)===null)no();i++;}
+  else if(isW('sys')&&isP('.',1)&&isW('argv',2)&&isP('[',3)&&at(4).k==='num'&&isP(']',5)&&mods.has('sys')){if(pathOk(undefined,ctx,Number(at(4).v)-(ctx.argBase??1))===null)no();i+=6;}
+  else no();
+  while(isP(',')){
+   i++;
+   if(at().k==='str'&&/^[rbt]{1,2}$/.test(at().body)&&!/b.*b|r.*r|t.*t/.test(at().body))i++;
+   else if(isW('encoding')&&isP('=',1)&&at(2).k==='str'&&/^(?:utf-?8|ascii|latin-?1)$/i.test(at(2).body))i+=3;
+   else no();
+  }
+  eat(')');
+ };
+ const callArgs=(kw={})=>{
+  eat('(');let n=0;
+  while(!isP(')')){
+   if(at().k==='w'&&isP('=',1)){const k=name();i++;const f=kw[k];if(!f)no();f();}
+   else{
+    if(isP('*'))no();
+    expr();n++;
+    // a generator in the call's parentheses
+    if(isW('for'))comp(')');
+   }
+   if(isP(','))i++;else if(!isP(')'))no();
+  }
+  eat(')');return n;
+ };
+ const stream=()=>{if(!(isW('sys')&&isP('.',1)&&(isW('stdout',2)||isW('stderr',2))&&mods.has('sys')))no();i+=3;};
+ const lambda=()=>{eat('lambda');bindData(name());while(isP(',')){i++;bindData(name());}eat(':');expr();};
+ const CALLEES={print:{sep:()=>expr(),end:()=>expr(),flush:()=>expr(),file:stream},len:{},str:{},int:{},float:{},bool:{},repr:{},
+  sorted:{key:lambda,reverse:()=>expr()},list:{},tuple:{},set:{},dict:{},min:{},max:{},sum:{},any:{},all:{},enumerate:{},zip:{},range:{},abs:{},round:{}};
+ const METHODS=/^(?:get|keys|values|items|strip|lstrip|rstrip|split|rsplit|splitlines|join|startswith|endswith|lower|upper|replace|count|find|ljust|rjust|zfill|title|append)$/;
+ const comp=close=>{while(isW('for')){i++;target();eat('in');orTest();while(isW('if')){i++;orTest();}}if(!isP(close))no();};
+ const primary=()=>{
+  const a=at();
+  if(a.k==='num'){i++;return;}
+  if(a.k==='str'){while(at().k==='str')i++;return;}
+  if(a.k==='p'){
+   const close={'(':')','[':']','{':'}'}[a.v];
+   if(!close)no();
+   i++;
+   if(isP(close)){i++;return;}
+   expr();
+   if(close==='}'&&isP(':')){i++;expr();}
+   if(isW('for'))comp(close);
+   while(isP(',')){i++;if(isP(close))break;expr();if(close==='}'&&isP(':')){i++;expr();}}
+   eat(close);return;
+  }
+  const v=name();
+  if(/^(?:True|False|None)$/.test(v))return;
+  if(data.has(v)||!pyBarred(v)&&!mods.has(v)&&!isP('(')){uses.push(v);return;}
+  if(v==='open'){i--;file();if(!(isP('.')&&(isW('read',1)||isW('readlines',1))&&isP('(',2)&&isP(')',3)))no();i+=4;return;}
+  if(mods.has(v)){
+   eat('.');const m=name();
+   if(v==='json'&&m==='load'){eat('(');file();eat(')');return;}
+   if(v==='yaml'&&m==='safe_load'){eat('(');if(isW('open')||isW('sys')&&isW('stdin',2))file();else expr();eat(')');return;}
+   if(v==='json'&&m==='loads'){if(callArgs()!==1)no();return;}
+   if(v==='json'&&m==='dumps'){callArgs({indent:()=>expr(),ensure_ascii:()=>expr(),sort_keys:()=>expr()});return;}
+   if(v==='sys'&&m==='argv')return;
+   if(v==='sys'&&m==='stdin'){if(!(isP('.')&&isW('read',1)&&isP('(',2)&&isP(')',3)))no();i+=4;return;}
+   if(v==='sys'&&m==='exit'){callArgs();return;}
+   no();
+  }
+  if(Object.hasOwn(CALLEES,v)&&isP('(')){callArgs(CALLEES[v]);return;}
+  no();
+ };
+ const postfix=()=>{
+  primary();
+  for(;;){
+   if(isP('[')){
+    i++;
+    if(!isP(':'))expr();
+    while(isP(':')){i++;if(!isP(']')&&!isP(':'))expr();}
+    eat(']');continue;
+   }
+   if(isP('.')){i++;const m=name();if(!METHODS.test(m)||!isP('('))no();callArgs();continue;}
+   if(isP('('))no();
+   return;
+  }
+ };
+ const unary=()=>{if(isP('-')||isP('+')){i++;unary();return;}postfix();};
+ const BIN=/^(?:\+|-|\*|\/|\/\/|%|==|!=|<|>|<=|>=)$/;
+ const arith=()=>{unary();for(;;){if(at().k==='p'&&BIN.test(at().v)){i++;unary();continue;}
+  if(isW('in')||isW('is')){i++;if(isW('not'))i++;unary();continue;}
+  if(isW('not')&&isW('in',1)){i+=2;unary();continue;}
+  return;}};
+ const notTest=()=>{if(isW('not')){i++;notTest();return;}arith();};
+ const orTest=()=>{notTest();while(isW('and')||isW('or')){i++;notTest();}};
+ const expr=()=>{orTest();if(isW('if')){i++;orTest();eat('else');expr();}};
+ const simple=()=>{
+  if(isW('pass')||isW('break')||isW('continue')){i++;return;}
+  if(isW('import')){
+   i++;
+   do{const m=name();while(isP('.')){i++;name();}if(isW('as'))no();if(data.has(m))no();mods.add(m);}while(isP(',')&&++i);
+   return;
+  }
+  // a target bound: a name or names, then = or +=
+  const save=i;
+  if(at().k==='w'&&!pyBarred(at().v)&&!mods.has(at().v)){
+   let k=0,ok=true;
+   for(;;){if(at(k).k!=='w'){ok=false;break;}k++;if(isP(',',k)){k++;continue;}break;}
+   if(ok&&(isP('=',k)||isP('+=',k)||isP('-=',k))){
+    for(;;){bindData(name());if(isP(',')){i++;continue;}break;}
+    i++;expr();while(isP(',')){i++;expr();}
+    return;
+   }
+  }
+  i=save;
+  expr();
+ };
+ const statement=()=>{
+  if(at().k==='nl'||isP(';')){i++;return;}
+  if(isW('for')){i++;target();eat('in');expr();eat(':');return;}
+  if(isW('if')||isW('elif')){i++;expr();eat(':');return;}
+  if(isW('else')){i++;eat(':');return;}
+  simple();
+  if(!(at().k==='nl'||isP(';')||i>=T.length))no();
+ };
+ while(i<T.length)statement();
+ return uses.every(n=>data.has(n));
+}
+const QUOTED_PATH=/(["'])[^"'\\\n$`]*\/[^"'\\\n$`]*\1/g;
+const LOADS_NAME=/\b(?:runpy|importlib|run_path|run_module|exec_module|load_source|SourceFileLoader|vm|Worker)\b/;
+const LOADS_PATH=/\b(?:require|import)\s*\(\s*(?!["'][\w@][\w@/:-]*["'])|\bimport\s+[^;\n]*?\bfrom\s*["'][./]|\bimport\s*["'][./]/;
+const READ_CALL=/(?:\b(?:readFileSync|readFile|createReadStream|open)\s*\(\s*)$/;
+// Whether every place where the text t names one of the files keys is a quoted path (a directory before the name, nothing
+// after it, no expansion) that is the first argument of a reading call.
+function readsOnly(t,keys){
+ for(const k of keys){
+  for(let i=t.indexOf(k);i>=0;i=t.indexOf(k,i+1)){
+   // another name that ends with it (xf.json) is another file
+   if(i>0&&!/[\s"'`/(=,]/.test(t[i-1]))continue;
+   const q=t[i+k.length];
+   if(q!=='"'&&q!=="'")return false;
+   const start=t.lastIndexOf(q,i-1),pre=start<0?'':t.slice(start+1,i);
+   if(start<0||pre&&!pre.endsWith('/')||/[\s"'`$\\{]/.test(pre)||!READ_CALL.test(t.slice(0,start)))return false;
+  }
+ }
+ return true;
+}
 function writtenUse(cmd,v,bound,text){
  const {cw}=v;
  if(!cw.length)return null;
@@ -3009,7 +3612,9 @@ function writtenUse(cmd,v,bound,text){
   // review 018 N1: after a redirection (>out for, do 2>&1 for) it is a command name; a redirection whose place is
   // not known keeps it one (fail-closed)
   cmd.redirs.every(r=>Number.isInteger(r.target?.start)&&r.target.start>w0.start);
- if(bound.outside&&!reserved&&!afterWriteData(cw,bound))return WRITTEN_USE;
+ // reviews 2686-007 N4, 008 N4 and N5: a write not followed after code read as data (in a loop, it may run again after it)
+ if(bound.outside&&bound.dataRead&&!writesFollowed(cw))return WRITTEN_USE;
+ if(bound.outside&&!reserved&&!afterWriteData(cw,bound)){if(!readsAsData(v,bound,text))return WRITTEN_USE;bound.dataRead=true;}
  if(bound.outside)tracing?.push({consumer:n,why:reserved?'shell-word':'data-program'});
  const names=bound.unknownNames??new Set();
  // #2538: the files written with a known text (a here-document, a literal echo or printf) that a later word or option
@@ -3106,8 +3711,149 @@ function extracts(n,cw){
 // A copy, move or link into a directory (., .., a path that ends in /, -r, -a, -t and the like) may change any file under
 // it (review M1): every script run after it is changed.
 const TO_DIR=/^-(?:[A-Za-z]*[rRat]|-(?:recursive|archive|target-directory)(?:=|$))/;
+// #2686 (#2681 item 6): the external-change confirmation asks only where a sign of an external change is on the path that
+// runs. Two parts of that are decided by the words of the Bash command (kept in this file: a new source file of the
+// distributed runtime needs the registration of the quality contract first):
+// - copyDestinations: where a copy, move or link writes (cp, mv, ln, install, ditto), from its literal words, so that a
+//   later run of another file is not taken as changed by it (destinationHit). A destination that the words do not decide
+//   (a variable, a glob, a substitution, ~, an option not known, no directory known) gives null: the caller keeps its
+//   wider reading (any file whose path shares a part with the copy's words, every file after a copy into a directory).
+// - dataNames: whether the files that content from outside was written to are all data by their names (a JSON, a text, a
+//   log), so that an interpreter whose own code is read does not load one of them as code (a downloaded json.py, a
+//   package, a module without an extension is not data).
+// The options that take the next word, per program (GNU and BSD); a long option with = holds its value.
+const SHORT_VALUES={cp:'St',mv:'St',ln:'St',install:'gmoSt',ditto:''};
+const LONG_VALUES={cp:/^--(?:suffix|target-directory|sparse|no-preserve)$/,mv:/^--(?:suffix|target-directory)$/,ln:/^--(?:suffix|target-directory)$/,
+ install:/^--(?:group|mode|owner|suffix|target-directory|strip-program)$/,ditto:/^--(?:arch|bom)$/};
+// install's short options that BSD and GNU read differently (-D: a directory or none; -B, -f, -h, -T take a value on BSD)
+// CodeRabbit (PR #2695): a backup (-b, -S, --backup, --suffix) leaves the old file under another name: not decided
+const SHORT_UNSURE={cp:/[bS]/,mv:/[bS]/,ln:/[bS]/,install:/[BDfhTMbS]/};
+const RECURSIVE=/^-(?:[A-Za-z]*[rRa])|^--(?:recursive|archive)$/;
+// review 2686-001 M2: the long options known exactly by their whole name (GNU getopt also takes an abbreviation, --target
+// for --target-directory): another long option is not decided
+const LONG_KNOWN=/^--(?:recursive|archive|force|interactive|no-clobber|verbose|parents|link|symbolic-link|dereference|no-dereference|one-file-system|remove-destination|strip-trailing-slashes|no-target-directory|attributes-only|copy-contents|debug|update|backup|preserve|reflink|relative|logical|physical|compare|preserve-timestamps|preserve-context|strip|directory|context|suffix|target-directory|sparse|no-preserve|group|mode|owner|strip-program|arch|bom|rsrc|norsrc|extattr|noextattr|qtn|noqtn|acl|noacl|keepParent|sequesterRsrc|hfsCompression|nohfsCompression|preserveHFSCompression|nopreserveHFSCompression|nocache)$/;
+
+/**
+ * The destinations of a copy, move or link command (cw: its words; lit(i): whether word i is literal, with no expansion,
+ * glob or substitution; at: the absolute directory it runs in, or null): [{path, all}] (path absolute and normalized; all:
+ * the destination is a directory that gets any file under it), or null when its words do not decide them.
+ */
+export function copyDestinations(cw,lit,at){
+ const n=P.basename(cw[0]??'');
+ if(!Object.hasOwn(SHORT_VALUES,n))return null;
+ const shortValues=SHORT_VALUES[n],longValues=LONG_VALUES[n];
+ const ops=[];let target=null,dirs=n==='ditto',ended=false;
+ for(let i=1;i<cw.length;i++){
+  const w=cw[i];
+  if(!lit(i))return null;
+  if(!ended&&w==='--'){ended=true;continue;}
+  if(ended||!w.startsWith('-')||w==='-'){ops.push(w);continue;}
+  if(w.startsWith('--')){
+   const [k,...v]=w.split('=');
+   if(!LONG_KNOWN.test(k)||/^--(?:backup|suffix)$/.test(k))return null;
+   if(k==='--target-directory'){if(v.length){target=v.join('=');continue;}if(i+1>=cw.length||!lit(i+1))return null;target=cw[++i];continue;}
+   if(!v.length&&longValues.test(k)){i++;continue;}
+   if(RECURSIVE.test(k))dirs=true;
+   continue;
+  }
+  if(SHORT_UNSURE[n]?.test(w.slice(1)))return null;
+  if(RECURSIVE.test(w))dirs=true;
+  // a cluster of short options: the first that takes a value takes the rest of the word, or the next word
+  for(let j=1;j<w.length;j++){
+   if(!shortValues.includes(w[j]))continue;
+   const value=j+1<w.length?w.slice(j+1):(i+1<cw.length&&lit(i+1)?cw[++i]:null);
+   if(value===null)return null;
+   if(w[j]==='t')target=value;
+   break;
+  }
+ }
+ const place=p=>{
+  // CodeRabbit (PR #2695): a .. after a name is resolved after a link (out/link/../x), so it is not normalized away
+  if(!p||p.startsWith('~')||/[*?[\]{}$`]/.test(p)||DOTDOT.test(p))return null;
+  if(P.isAbsolute(p))return P.normalize(p);
+  return typeof at==='string'&&P.isAbsolute(at)?P.resolve(at,p):null;
+ };
+ let dest,all;
+ if(target!==null){dest=place(target);all=true;}
+ else if(ops.length>=2){const last=ops.at(-1);dest=place(last);all=dirs||ops.length>2||/\/$|^\.\.?$|\/\.\.?$/.test(last);}
+ // ln with one operand makes the link in the directory it runs in
+ else if(n==='ln'&&ops.length===1){const b=P.basename(ops[0]);dest=b&&b!=='.'&&b!=='..'?place(b):null;all=false;}
+ else return null;
+ return dest?[{path:dest,all}]:null;
+}
+
+const DOTDOT=/(?:^|\/)\.\.(?:\/|$)/;
+// The real path of p: of the file, or of its directory and its name when it is not there yet; null when it is a link
+// whose target is not there, or when it cannot be read.
+function realOf(p,fs){
+ try{return fs.realpathSync(p);}catch(e){
+  if(e?.code!=='ENOENT')return null;
+  try{fs.lstatSync(p);return null;}catch(x){if(x?.code!=='ENOENT')return null;}
+  const d=P.dirname(p);
+  if(d===p)return p;
+  const r=realOf(d,fs);
+  return r===null?null:P.join(r,P.basename(p));
+ }
+}
+const under=(p,d)=>p===d||p.startsWith(d.endsWith('/')?d:`${d}/`);
+/**
+ * Whether a run of the absolute path run is changed by one of the destinations: 'all' (by a copy into a directory), 'one'
+ * (by a copy to that file, or to a directory it is under), or null (by none). A path that is not read (a link whose target
+ * is not there) is taken as changed ('one'), as are the destinations' and the run's real paths (a link to it, a link on
+ * the way). fs: {realpathSync, lstatSync} (node:fs); without it only the paths as written are compared.
+ */
+export function destinationHit(dests,run,fs){
+ if(!dests?.length)return null;
+ const real=fs?realOf(run,fs):P.normalize(run),runs=[P.normalize(run)];
+ if(real===null)return 'one';
+ // CodeRabbit (PR #2695): a file with another hard link may be written through it (its real path differs): taken as changed
+ if(fs)try{const st=fs.statSync(real);if(st.isFile?.()&&st.nlink>1)return 'one';}catch{/* not there yet */}
+ runs.push(real);
+ let hit=null;
+ for(const d of dests){
+  const r=fs?realOf(d.path,fs):d.path,forms=r===null?null:[d.path,r];
+  // CodeRabbit (PR #2695, c3dd2ae31): a copy into a directory follows a link already inside it, which may lead to the file
+  // run: such a directory changes every file
+  if(d.all&&fs&&r!==null&&linkInside(r,fs))return 'all';
+  if(forms===null||runs.some(x=>forms.some(f=>under(x,f)))){if(d.all)return 'all';hit='one';}
+ }
+ return hit;
+}
+// Whether the directory d (as it is now) holds a symbolic link at any depth; one past LINK_SCAN entries, or not read
+// (but not there), is taken as holding one
+const LINK_SCAN=2000;
+function linkInside(d,fs){
+ const queue=[d];let seen=0;
+ while(queue.length){
+  const x=queue.pop();let es;
+  try{es=fs.readdirSync(x,{withFileTypes:true});}catch(e){if(e?.code==='ENOENT'||e?.code==='ENOTDIR')continue;return true;}
+  for(const e of es){
+   if(++seen>LINK_SCAN||e.isSymbolicLink())return true;
+   if(e.isDirectory())queue.push(P.join(x,e.name));
+  }
+ }
+ return false;
+}
+
+// The names of files that are data to an interpreter: it does not load them as code by a name or a path it searches.
+const DATA_NAME=/^[^/]+\.(?:json|jsonl|ndjson|txt|md|markdown|log|out|err|csv|tsv|ya?ml|xml|html?|diff|patch|png|jpe?g|gif|svg|pdf|ttf|otf|woff2?)$/i;
+/** Whether every name in keys (the last parts of the paths written, '*' for one not known) is a data file's. */
+export const dataNames=keys=>keys instanceof Set&&keys.size>0&&[...keys].every(k=>k!=='*'&&k!=='package.json'&&DATA_NAME.test(k));
+// #2686 (①): whether a script run by the literal path p, from the directory d, may be changed by a copy, a move, a link or
+// an unpack before it in the Bash command ({touched, touchedAll}). A path with a / and a known place is matched against the
+// destinations the copiers' words give (destinationHit); a bare name (looked up in PATH too) or a place not known keeps
+// the wider reading (a part of the copiers' words, or every file after a copy into a directory).
+function runTouch(bound,p,d){
+ const parts=p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true,all=bound.touchedAll===true;
+ const at=p.includes('/')&&!DOTDOT.test(p)?P.isAbsolute(p)?P.normalize(p):typeof d==='string'&&P.isAbsolute(d)?P.resolve(d,p):null:null;
+ if(at===null)return {touchedAll:all||bound.copyAll===true,touched:parts||p.split('/').some(k=>k&&bound.copyWords?.has(k))};
+ const hit=destinationHit(bound.touchDests,at,fs);
+ return {touchedAll:all||hit==='all',touched:parts||hit==='one'};
+}
+const TOUCH_DESTS=16;
 function recordTouches(vs,bound){
- for(const {cw} of vs){
+ for(const v of vs){
+  const {cw}=v;
   if(!cw.length)continue;
   const n=base(cw[0]);
   if(UNPACKERS.test(n)){if(extracts(n,cw))bound.touchedAll=true;}
@@ -3117,6 +3863,27 @@ function recordTouches(vs,bound){
   else if(TOUCHERS.test(n)){
    // sed, perl and ruby change files only in place (-i); only the copiers copy into a directory
    if(EDITORS.test(n)&&!cw.slice(1).some(w=>/^-[A-Za-z]*i|^--in-place/.test(w)))continue;
+   if(!COPIERS.test(n))linkWrite(bound);
+   // #2686 (①): a copier whose destinations its literal words give changes only them (copyDestinations; a run elsewhere is
+   // not changed by it: runTouch); its words are kept for a run whose path is not decided (a bare name, no directory)
+   // review 2686-001 M1: a copy, move or link may leave a link at its destination (ln -s, cp -R of a link, mv of a link):
+   // a later destination at or under an earlier one (or over it) may be written through it, so it is not decided; and once
+   // one copy is not decided, every later one is read the wider way (copyLost), with the words of those decided before
+   let dests=COPIERS.test(n)&&!bound.copyLost?copyDestinations(cw,i=>{const t=v.tok?.(i);return t!==undefined&&t.expand===false&&!t.globs?.length;},v.at):null;
+   // CodeRabbit (PR #2695): the comparisons are bounded (TOUCH_DESTS): more copies are read the wider way
+   if(dests&&((bound.touchDests?.length??0)+dests.length>TOUCH_DESTS||dests.some(d=>(bound.touchDests??[]).some(e=>destinationHit([e],d.path,fs)||destinationHit([d],e.path,fs)))))dests=null;
+   if(!dests&&COPIERS.test(n)&&!bound.copyLost){
+    bound.copyLost=true;
+    for(const k of bound.copyWords??[])(bound.touched??=new Set()).add(k);
+    if(bound.copyAll)bound.touchedAll=true;
+   }
+   if(dests){
+    if(linkCapable(n,cw))bound.linkMaybe=true;
+    (bound.touchDests??=[]).push(...dests);
+    if(dests.some(d=>d.all))bound.copyAll=true;
+    for(const w of cw.slice(1))for(const k of w.split('/').filter(Boolean))(bound.copyWords??=new Set()).add(k);
+    continue;
+   }
    const ops=cw.slice(1).filter(w=>!w.startsWith('-'));
    if(COPIERS.test(n)&&(cw.slice(1).some(w=>TO_DIR.test(w))||ops.some(w=>w==='.'||w==='..'||w.endsWith('/'))))bound.touchedAll=true;
    for(const w of cw.slice(1)){const x=w.startsWith('-')?w.slice(w.indexOf('=')+1||w.length):w;if(x)for(const k of x.split('/').filter(Boolean))(bound.touched??=new Set()).add(k);}
@@ -3125,6 +3892,9 @@ function recordTouches(vs,bound){
 }
 function recordWrites(cmd,vs,bound,text,piped){
  for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
+ // reviews 2686-007 N4, 008 N4, N5 and 009 N6: a write not followed anywhere in the Bash command, before the fetch too (a
+ // link made before it is written through by it: writesFollowed)
+ for(const v of vs)if(v.cw.length&&!writesFollowed(v.cw))bound.unfollowed=true;
  // #2640 (reviews 012 L1, 013 M1, 020 M1): when an exec without a command has any redirection that is not a pure input
  // (checkExternal sets outMoved for every descriptor, since a later >&2 copies stdout into a moved stderr), a fetch may
  // write to a file without -o. A frame redirection does not set it (the same as main)
@@ -3144,7 +3914,7 @@ function recordWrites(cmd,vs,bound,text,piped){
   const n=base(cw[0]);
   // the files that a sed or awk script writes (what they write is read from their input: not known)
   if(/^(?:g?sed|[gmn]?awk)$/.test(n)&&!bound.fns?.has(cw[0])){
-   for(const x of scriptWords(n,cw))if(!x.file)for(const w of scriptWrites(n,x.value))wrote(bound,pathKey(w));
+   for(const x of scriptWords(n,cw))if(!x.file)for(const w of scriptWrites(n,x.value)){linkWrite(bound);wrote(bound,pathKey(w));}
    continue;
   }
   if(!WRITERS.test(n))continue;
@@ -3251,7 +4021,9 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  // Only for a caller that judges the commands they make (bound.expandArgs: toolDecision), and not for words that the
  // input of xargs, find or parallel fills or adds to (they are not in the command).
  const argsAt=(i,p)=>bound.expandArgs&&p&&lit(i,p)&&base(cw[0])!=='source'&&base(cw[0])!=='.'&&!v.xa&&!v.par&&!v.item&&!(v.reps??[]).length?positionalArgs(cw,v.tok,i+1):undefined;
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...{argAt:i>=0&&!fed?i:0},...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{},...args?{args}:{}});};
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...{argAt:i>=0&&!fed?i:0},...i>=0&&(cw.slice(i+1).some((x,j)=>v.tok?.(i+1+j)?.expand||(v.reps??[]).some(r=>r&&x.includes(r)))||v.xa||v.par)||kind==='interp'&&stdinCode(cmd,piped)?.unknown?{outsideArgs:true}:{},...fed?{fed}:{},...p&&lit(i,p)?{path:p,...runTouch(bound,p,d)}:{},...args?{args}:{}});};
+ // CodeRabbit (PR #2695, c3dd2ae31): the words that xargs, find or parallel fills or adds (v.reps, v.xa, v.par) come from
+ // outside the command too (outsideArgs)
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
  // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
  // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
@@ -3433,18 +4205,19 @@ function writtenRuns(bound,ctx){
   if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
   let any=false;
   for(const key of [r.key,'*']){
-   const w=m?.get(key),id=`${r.kind} ${r.n} ${key}`;
+   const w=m?.get(key),id=`${r.kind} ${r.n} ${key} ${r.outsideArgs?'outside':''}`;
    if(!w)continue;
    any=true;
    if(w.unknown){unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
    // (each text written to it is read once for that: a file run many times is not read again, linear time; a text that a
-   // script run later writes to it is read when it is added: review 2681-008 M1)
+   // script run later writes to it is read when it is added: review 2681-008 M1; a run with words or an input from outside
+   // the command reads them again: CodeRabbit PR #2695)
    if(r.kind!=='interp'&&argUseOf(w))handTails(bound,r.tails,dir,'unsure');
    const done=given.get(id)??0;
    if(done>=w.texts.size)continue;
    given.set(id,w.texts.size);
    let i=0;
-   for(const t of w.texts){if(i++<done)continue;const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',true);if(d)return d;}
+   for(const t of w.texts){if(i++<done)continue;const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',()=>handTails(bound,r.tails,dir));if(d)return d;}
   }
   // #2548 (A1): a script file not written in the Bash command is read from disk where it can be (scriptFile)
   if(!any&&r.path!==undefined){
@@ -3808,17 +4581,30 @@ export function expandPositional(t,args,made){
  return put(marked);
 }
 // The code of a script run (r) read as its program reads it: a shell's as shell code (a listed operation in it is named),
-// an interpreter's as its code (a sign of the list in it asks; code that evaluates or starts a process from a value not
-// written asks when the text is written in the Bash command (written; review H3); a script file from disk is read by
-// launchLiterals instead, decision 1); a program's both ways.
-function runText(r,t,bound,ctx,what,written){
+// an interpreter's as its code (a sign of the list in it asks; code written in the Bash command that evaluates or starts
+// a process from a value not written asks by that shape when shapeAsks holds (review H3); a script file from disk is read
+// by launchLiterals instead, decision 1); a program's both ways. given (optional, a text written in the Bash command):
+// called for code not read (the words after it are given to the other guards).
+// #2686 (②, ③): code written in the Bash command that evaluates or runs a value it does not hold as a literal asks by that
+// shape (review H3, owner 2026-12-26: うっかりを防ぐ) except where the only forms found are a module loaded by a value or a
+// plain name indexed (runsCode narrow), and the value cannot come from outside the Bash command: a word after the code
+// that a variable, a substitution or the input fills, a standard input not written in the command, or the environment
+// read by the code (ENV_READ) still ask. So require(process.argv[2]) ./package.json, import(process.argv[2]) ./a.mjs and
+// d[k] of a JSON read are code not read: asked only with a sign (externalSign), their literal words judged by the other
+// guards.
+const ENV_READ=/\bprocess\.env\b|\bos\.(?:environ|getenv)\b|\bgetenv\b|\bENV\s*\[|\$ENV\s*\{|\b(?:Deno|Bun)\.env\b|\bSys\.getenv\b/;
+function shapeAsks(n,cw,filled,at,stdin,texts){
+ return texts.some(t=>runsCode(n,t,true)||ENV_READ.test(t))||cw.slice(1).some((x,i)=>i+1!==at&&filled(i+1))||!!stdin?.unknown;
+}
+function runText(r,t,bound,ctx,what,given){
  if(r.kind!=='interp'){const d=checkExternal(t,{cwd:ctx.cwd,dir:r.dir??null},1,bound);if(d)return d;}
  if(r.kind!=='shell'&&signs(t,bound))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を起動し得る`);
  if(r.kind!=='shell'&&runsCode(r.n,t)){
   const u=UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが字句の定数でないcode・processを評価・起動し得る`);
-  // written in the Bash command: the shape asks (evaluates, review H3); a file from disk: not by its shape
-  if(written)return evaluates(bound,u);
-  unsure(bound,u);
+  // written in the Bash command, with a value that may come from outside it: the shape asks (evaluates, review H3); else
+  // code not read (#2686), its words judged by the other guards (given); a file from disk: not by its shape
+  if(given&&(r.outsideArgs||runsCode(r.n,t,true)||ENV_READ.test(t)))return evaluates(bound,u);
+  unsure(bound,u);given?.();
  }
  return null;
 }
@@ -4225,7 +5011,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  const unknown=()=>{moved();S.dir=S.after=null;};
  // a function (name ( ) …, function name) runs its body when it is called: with a word that may move anywhere in the
  // Bash command, nothing after the definition is known
- const defined=()=>{bound.fnMoves??=holds(FN_MOVES,bound.top??command,bound);if(bound.fnMoves){bound.lost=true;unknown();}};
+ // review 2686-010 N7: a function may run its body more than once (bound.looped: readsAsData)
+ const defined=()=>{bound.looped=true;bound.fnMoves??=holds(FN_MOVES,bound.top??command,bound);if(bound.fnMoves){bound.lost=true;unknown();}};
  const toks=lex(command);
  // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands
  // after it are not known
@@ -4262,6 +5049,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   const words=cmd.words.map(word);
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
+  // review 2686-010 N7: a loop runs its commands again, the writes before the fetch after it too (readsAsData): marked where
+  // its frame is opened (after coproc too), and here for a prefix that opens no frame (time for …)
+  for(const w of words){if(/^(?:for|while|until|select)$/.test(w)){bound.looped=true;break;}if(!/^(?:do|then|else|elif|if|time|!|\{|\}|done|fi|esac)$/.test(w))break;}
   if(words[0]==='done'&&loop>0)loop--;
   coIn=null;
   // the reserved words at its start open and close compound commands; the rest (from off) is the command
@@ -4277,6 +5067,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    }
    if(Object.hasOwn(OPENERS,v)){
     push({kind:v,saved:S,run,moved:false,ci,in:co??frameIn(closing.get(`${ci}:${off}`),off===0&&PIPE(cmd.start))});S=fresh(run);co=null;
+    if(/^(?:for|while|until|select)$/.test(v))bound.looped=true;
     // the words of for, select and case are not commands
     if(v==='for'||v==='select'||v==='case'){off=words.length;break;}
     continue;
@@ -4618,8 +5409,8 @@ const signs=(t,b)=>{const texts=[];return !readTexts(t,b,texts)||signIn(texts);}
 const NET_MODULES='requests|socket|urllib\\d?|urllib3|http\\.client|httpx|aiohttp|websockets?|ftplib|telnetlib|smtplib|paramiko|pycurl|https?|http2|net|dgram|tls|node-fetch|axios|undici|got|superagent|needle|ws|net/https?|open-uri|socket\\.io-client|faraday|httparty|rest-client|LWP(?:::\\w+)*|HTTP::\\w+|IO::Socket(?:::\\w+)*|Net::\\w+|Mojo::UserAgent|WWW::\\w+|guzzlehttp\\S*';
 // #2548 (review recheck H2): the import, require or use of a network module (import os,requests as r; require("https");
 // from urllib.request import …; use LWP::Simple; -MLWP; require 'socket'; __import__('socket')) is code that may fetch
-const NET_IMPORT=new RegExp(`(?:\\bimport\\s+[\\w,. ]{0,80}?\\b|\\bfrom\\s+|\\bfrom\\s*['"](?:node:)?|\\b(?:require|import|__import__|load|use)\\s*\\(?\\s*['"]?(?:node:)?|\\buse\\s+|-M-?)(?:${NET_MODULES})(?![\\w-]|:\\/\\/)`);
-const NETWORK_CALLS=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|netcat|socat|telnet|urlopen|urllib\d?|urlretrieve|requests\.(?:get|post|request|Session)|httpx|aiohttp|http\.client|https?\.(?:get|request)|XMLHttpRequest|axios|open-uri|URI\.open|curl_exec|fsockopen|create_connection|Invoke-WebRequest|Invoke-RestMethod|WebClient)\b|\bfetch\s*\(|\bfile_get_contents\s*\(\s*(?!["'][/.~\w])|\b(?:TCPSocket|UDPSocket|WebSocket|Socket\.new)\b|(?:LWP|Net|HTTP|IO::Socket|Mojo)::|\/dev\/(?:tcp|udp)\//;
+const NET_IMPORT=new RegExp(`(?:\\bimport\\s+[\\w,. ]{0,80}?\\b|\\bfrom\\s+|\\bfrom\\s*['"](?:node:)?|\\b(?:require|import|__import__|import_module|load|use)\\s*\\(?\\s*['"]?(?:node:)?|\\buse\\s+|-M-?)(?:${NET_MODULES})(?![\\w-]|:\\/\\/)`);
+const NETWORK_CALLS=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|netcat|socat|telnet|urlopen|urllib\d?|urlretrieve|requests\.(?:get|post|request|Session)|httpx|aiohttp|http\.client|https?\.(?:get|request)|XMLHttpRequest|axios|open-uri|URI\.open|curl_exec|fsockopen|create_connection|Invoke-WebRequest|Invoke-RestMethod|WebClient)\b|\bfetch\s*\(|\b(?:file_get_contents|fopen|readfile)\s*\(\s*(?!["'][/.~\w])|\b(?:TCPSocket|UDPSocket|WebSocket|Socket\.new)\b|\b(?:Deno|Bun)\.(?:connect\w*|listen\w*|serve)\b|(?:LWP|Net|HTTP|IO::Socket|Mojo)::|\/dev\/(?:tcp|udp)\//;
 const NETWORK=new RegExp(`${NETWORK_CALLS.source}|${NET_IMPORT.source}`);
 const FROM_OUTSIDE=new RegExp(`${NETWORK.source}|\\w:\\/\\/`);
 function externalSign(command,bound,cut){
@@ -4677,7 +5468,7 @@ export function externalChangeDecision(input,options={}){
  const env=options.env??process.env;
  if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const fresh=(moved,out)=>({left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0)});
+ const fresh=(moved,out)=>({left:READ_LIMIT,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0)});
  let bound=fresh(false,false),op=checkExternal(command,{cwd},0,bound);
  // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
  // loop or a function): the Bash command is decided again with the streams moved from the start
