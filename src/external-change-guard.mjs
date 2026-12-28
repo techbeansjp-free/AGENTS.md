@@ -3236,7 +3236,7 @@ function writtenRuns(bound,ctx){
    // #2681: a script whose code when it runs is not read (it may be unpacked, copied over, not readable, or its place not
    // known) may run the words after it: they are given to the other guards (handTails)
    // (refused past the bounds only where its code is not read: a script read is not stopped by them, as before)
-   const tailsAt=(over=true)=>handTails(bound,r.tails,typeof r.dir==='string'?r.dir:undefined,over);
+   const tailsAt=(mode=true)=>handTails(bound,r.tails,typeof r.dir==='string'?r.dir:undefined,mode);
    if(r.touchedAll||r.touched)tailsAt();
    let t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
    // #2609 (C): a wrapper whose "$@" an earlier call expanded is read again for each later call (bash w.sh a; bash w.sh
@@ -3263,18 +3263,17 @@ function writtenRuns(bound,ctx){
     // not read) or they would be past the bound, the script is read as before this reading (#2609: expandPositionalCommand),
     // so no wrapper is stopped that was not stopped before
     const u=run.kind!=='interp'&&r.args?.length?forwardedReadings(t,r.args,shown!==null?made:[]):null;
+    // #2681: a script read that uses its arguments may also run them where no reading gives them exactly ("${@:2}" beside
+    // echo "$@"): its words are judged when the Bash command holds code not read (handTails 'unsure')
+    if(run.kind!=='interp'&&ARG_USE.test(t))tailsAt('unsure');
     // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
     // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
     if(u&&!u.over&&!u.unread){
      if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;}
      if(u.commands.length)(bound.positional??=[]).push(...u.commands.map(command=>({command,...typeof r.dir==='string'?{cwd:r.dir}:{}})));
-     // #2681: no command was made from them ("$@" alone after a cd): the script may still run its arguments
-     else if(shown===null&&ARG_USE.test(t))tailsAt('unsure');
     }else{
      const before=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositionalCommand(t,r.args):null;
      if(before!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=before;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
-     // #2681: a script read whose arguments are used where this reading does not give them exactly may run them
-     else if(run.kind!=='interp'&&ARG_USE.test(t))tailsAt('unsure');
     }
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
@@ -3331,12 +3330,16 @@ function argTails(v,from,text){
  }
  return out;
 }
-// over: code that is not read is refused when words past the bounds are not judged. For a script or shell code that is
-// read (over 'unsure'), only when the Bash command still holds code not read (review 2681-003 M5: "${@:65}" as the
-// command's name is read as code not known): externalChangeDecision keeps it then, and drops it when all was read
-function handTails(bound,tails,cwd,over=true){
- for(const command of tails??[])(bound.positional??=[]).push({command,unread:true,...cwd?{cwd}:{}});
- if(tails?.over)(bound.positional??=[]).push({command:tails.at(-1)??'',unread:true,over:over===true?true:'unsure',...cwd?{cwd}:{}});
+// mode true: code that is not read; its words are judged, and past the bounds it is refused (over).
+// mode 'over': shell code written in the command that runs its arguments; its words are judged, and past the bounds it
+// is refused only when the Bash command still holds code not read (review 2681-003 M5: "${@:65}" as the command's name).
+// mode 'unsure': a script read that uses its arguments; its words are judged, and refused past the bounds, only when
+// the Bash command still holds code not read (review 2681-004 M1: echo "$@" and "${@:2}" in one script: the second is
+// code not known). externalChangeDecision keeps those marked (ifUnsure) then, and drops them when all was read.
+function handTails(bound,tails,cwd,mode=true){
+ const at=cwd?{cwd}:{},soft=mode==='unsure'?{ifUnsure:true}:{};
+ for(const command of tails??[])(bound.positional??=[]).push({command,unread:true,...soft,...at});
+ if(tails?.over)(bound.positional??=[]).push({command:tails.at(-1)??'',unread:true,over:true,...mode===true?{}:{ifUnsure:true},...at});
 }
 // #2609 (C): the text of a wrapper script with each "$@" (or "${@}") that is the script's own arguments replaced by the
 // literal words of its call; null when there is none, or when the script may change or hide its arguments, so that
@@ -4211,7 +4214,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(bound.tailArgs)for(const r of bound.runs.slice(from))if(r.argAt!==undefined)r.tails=argTails(v,r.argAt+1,command);
    // #2681: shell code written in the command that runs its own arguments (bash -c '"$@"' _ rm -rf /, sh -c '$0 "$@"' gh
    // pr merge 1) gives the words after it to the other guards too
-   if(!u&&bound.tailArgs&&(SHELL.test(v.n??'')||OTHER_SHELL.test(v.n??''))){const src=shellSource(v.cw);if(src.code>0&&v.cw.length>src.code+1&&ARG_USE0.test(v.cw[src.code]))handTails(bound,argTails(v,src.code+1,command),typeof v.at==='string'?v.at:undefined,'unsure');}
+   if(!u&&bound.tailArgs&&(SHELL.test(v.n??'')||OTHER_SHELL.test(v.n??''))){const src=shellSource(v.cw);if(src.code>0&&v.cw.length>src.code+1&&ARG_USE0.test(v.cw[src.code]))handTails(bound,argTails(v,src.code+1,command),typeof v.at==='string'?v.at:undefined,'over');}
    if(!u)continue;
    if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});
    else{unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}
@@ -4430,7 +4433,7 @@ export function externalChangeDecision(input,options={}){
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
- if(Array.isArray(options.positional))for(const x of bound.positional??[])if(x.over!=='unsure')options.positional.push(x);else if(op)options.positional.push({...x,over:true});
+ if(Array.isArray(options.positional))for(const {ifUnsure,...x} of bound.positional??[])if(!ifUnsure||op)options.positional.push(x);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];

@@ -108,6 +108,17 @@ test('#2681: code that is not read given more words than are judged is refused, 
   assert.equal(d?.decision,'deny',c.slice(0,60));
  }
  assert.equal(decide(`bash ${dir}/sh70.sh ${many} gh pr merge 1 --admin`,dir)?.decision,'deny');
+ // review 2681-004 M1: a script read that also forwards "$@" exactly (echo "$@") and runs "${@:2}": its words are judged too
+ fs.writeFileSync(path.join(dir,'mix.sh'),'#!/bin/sh\necho "$@"\n"${@:2}"\n');
+ fs.writeFileSync(path.join(dir,'mix2.sh'),'#!/bin/sh\n"$@"\n"${@:2}"\n');
+ for(const [c,kind] of [[`bash ${dir}/mix.sh x rm -rf /`,'delete.root'],[`bash ${dir}/mix.sh x gh pr merge 1 --admin`,/^merge\./],[`bash ${dir}/mix2.sh x rm -rf /`,'delete.root']]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'deny',c);
+  assert.ok(kinds(d).some(k=>typeof kind==='string'?k===kind:kind.test(k)),`${c}: ${kinds(d)}`);
+ }
+ // and a script read that only prints or forwards its words exactly is judged by them alone, as before
+ fs.writeFileSync(path.join(dir,'log.sh'),'#!/bin/sh\necho "$@"\n');
+ assert.equal(decide(`bash ${dir}/log.sh rm -rf /tmp/x`,dir),null);
 });
 
 test('#2681: force push, a push to the default branch and git push --delete are not stopped by this hook, wrapped or not (as before when written directly)',t=>{
