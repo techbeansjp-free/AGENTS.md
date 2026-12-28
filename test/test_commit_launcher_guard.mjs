@@ -137,6 +137,11 @@ test('--no-all after -a commits the index: a staged change that differs from the
  spawnSync('git',['-C',f.repo,'add','-A']);
  fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
- for(const l of ['','mise exec -- '])for(const c of ['git commit -a --no-all -m x','git commit --all --no-all -m x','git commit --al --no-al -m x'])assert.equal(commitRecordDecision(call(`${l}${c}`,inside))?.decision,'deny',`${l}${c}`);
- assert.equal(commitRecordDecision(call('mise exec -- git commit --no-all -a -m x',inside)),null,'-a after --no-all commits the tested tree');
+ // the commit records the index B: refused; a unique prefix names its option (--mess -a: -a is the message)
+ for(const l of ['','mise exec -- '])for(const c of ['git commit -a --no-all -m x','git commit --all --no-all -m x','git commit -a --no-a -m x','git commit --mess -a','git commit --auth "a <a@b>" --mess x','git commit --fix HEAD -m x'])assert.equal(commitRecordDecision(call(`${l}${c}`,inside))?.decision,'deny',`${l}${c}`);
+ // the commit records the tested tree A: passes; an ambiguous or unknown long option is not read
+ for(const l of ['','mise exec -- ']){
+  for(const c of ['git commit --no-all -a -m x','git commit -a --mess --no-all','git commit -a --message=--no-all','git commit -a --no-verify -m x'])assert.equal(commitRecordDecision(call(`${l}${c}`,inside)),null,`${l}${c}`);
+  for(const c of ['git commit -a --al -m x','git commit -a --unknown-option -m x'])assert.equal(commitRecordDecision(call(`${l}${c}`,inside))?.decision,'deny',`${l}${c}`);
+ }
 });

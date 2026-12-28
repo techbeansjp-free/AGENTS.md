@@ -892,16 +892,27 @@ function ascWorktreeOf(dir){
 // (a pathspec, -i, -o, --pathspec-from-file).
 const COMMIT_VALUED_SHORT=new Set(['m','F','C','c','t']);
 const COMMIT_VALUED=new Set(['--message','--file','--reuse-message','--reedit-message','--fixup','--squash','--author','--date','--template','--cleanup','--trailer']);
+// The long options of git commit (git commit -h), each with its --no- form where git has one. Git takes a unique prefix
+// of one (--mess is --message), so a long option is read by the one it names; an ambiguous or unknown one is not read.
+const COMMIT_LONG=(()=>{
+ const negatable='ahead-behind all amend author branch cleanup date dry-run edit file fixup gpg-sign include interactive long message null only patch pathspec-file-nul pathspec-from-file porcelain quiet reedit-message reset-author reuse-message short signoff squash status template untracked-files verbose'.split(' ');
+ return [...negatable.flatMap(n=>[`--${n}`,`--no-${n}`]),...'allow-empty allow-empty-message no-post-rewrite post-rewrite no-verify verify trailer'.split(' ').map(n=>`--${n}`)];
+})();
+const commitLong=a=>{const name=a.split('=')[0];if(COMMIT_LONG.includes(name))return name;const m=COMMIT_LONG.filter(n=>n.startsWith(name));return m.length===1?m[0]:null;};
 function commitForm(rest){
  let form='index';
  for(let i=0;i<rest.length;i++){
   const a=rest[i].v;
   if(a==='--')return rest.length>i+1?'unknown':form;
-  // Git takes a unique prefix of a long option (--al) and the last of --all and --no-all
-  if(a.length>=4&&'--all'.startsWith(a)){form='tracked';continue;}
-  if(a.length>=6&&'--no-all'.startsWith(a)){form='index';continue;}
-  if(a==='--include'||a==='--only'||a.startsWith('--pathspec-from-file'))return 'unknown';
-  if(a.startsWith('--')){if(COMMIT_VALUED.has(a))i++;continue;}
+  if(a.startsWith('--')){
+   // the last of --all and --no-all counts; a unique prefix names its option (--mess -a: -a is the message)
+   const o=commitLong(a);
+   if(!o||o==='--include'||o==='--only'||o==='--pathspec-from-file')return 'unknown';
+   if(o==='--all'){form='tracked';continue;}
+   if(o==='--no-all'){form='index';continue;}
+   if(COMMIT_VALUED.has(o)&&!a.includes('='))i++;
+   continue;
+  }
   if(a.startsWith('-')&&a.length>1){
    for(let k=1;k<a.length;k++){
     const c=a[k];
