@@ -1692,28 +1692,28 @@ function launchDirs(cw,k){
  }
  return out.map(d=>UNKNOWN_DIR.test(d)?'$':d);
 }
-// The start of the command that a launcher (LAUNCHERS) runs as it is, where the shell is (for the commit guard: mise
-// exec -- git commit is read as git commit), read from the same grammar, or null. Only the plain form is read: the
-// launcher's name, its subcommand that runs a command (exec, run; mise x), the tools of mise exec before --, and an
-// optional -- before the command. Any option of the launcher (it may load an environment from a file or a service:
-// uv run --env-file, op run --env-file; move the command: mise exec --cd; or take the next word) and any other word
-// (uv tool run, pnpm dlx: a package of that name) are not read, nor is a launcher that joins its words as code (ssh,
-// sg), takes an operand (chroot dir, direnv exec dir), runs the command in another place (a service, namespace, sandbox
-// or user) or with an environment it loads (op, doppler, dotenvx), or runs a package (uvx, pipx; the subcommands of
-// RUNS_PACKAGE: pixi exec runs the conda package of that name in a temporary environment).
-const ELSEWHERE=new Set('systemd-run nsenter unshare firejail pkexec uvx pipx op doppler dotenvx'.split(' '));
-const RUNS_PACKAGE=new Set(['pixi exec']);
+// The start of the command that a launcher (LAUNCHERS) runs as it is written, where the shell is (for the commit guard:
+// mise exec -- git commit is read as git commit), read from the same grammar, or null. Only the plain form of the
+// launchers in AS_WRITTEN is read: the launcher's name, its subcommand there, the tools of mise exec before --, and an
+// optional -- before the command. AS_WRITTEN names the launchers (and their subcommands) known to run the program of
+// that name from PATH, in the shell's directory and environment, with its words as they are; any other is not read
+// (one that looks the name up as a task or script of the project first: pixi run, pdm run, pipenv run; runs a package
+// of that name: uvx, pnpm dlx, pixi exec; runs its words as shell code: ssh, bun exec; runs elsewhere or with an
+// environment it loads: chroot, systemd-run, op run), nor is any option of the launcher (it may load an environment from
+// a file: uv run --env-file; move the command: mise exec --cd; or take the next word), nor another word (uv tool run).
+const AS_WRITTEN=new Set(['mise exec','mise x','rtx exec','rtx x','uv run','poetry run','conda run','mamba run','micromamba run','bundle exec','asdf exec','pnpm exec',
+ ...'setsid stdbuf caffeinate unbuffer ionice strace ltrace valgrind xvfb-run dbus-run-session catchsegv proxychains proxychains4 torsocks tsocks numactl prlimit'.split(' ')]);
 export const launcherNamed=n=>LAUNCHERS.has(n);
 export function launchedCommand(cw){
  const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);
- if(!spec||spec.skip||spec.join||ELSEWHERE.has(n))return null;
+ if(!spec)return null;
  const ls=launchStarts(cw);
  if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
  const k=Math.min(...ls.starts),dashed=cw[k-1]==='--',before=cw.slice(1,dashed?k-1:k);
  if(k<1||!ls.plain(dashed?k-1:k)||spec.tools&&!dashed||launchDirs(cw,k).length)return null;
  if(before.some(w=>w.startsWith('-')))return null;
  const [sub,...rest]=spec.sub?before:[undefined,...before];
- if(spec.sub&&(!(/^(?:exec|run)$/.test(sub)||spec===MISE&&sub==='x')||RUNS_PACKAGE.has(`${n} ${sub}`)))return null;
+ if(!AS_WRITTEN.has(spec.sub?`${n} ${sub}`:n))return null;
  return rest.length&&!spec.tools?null:k;
 }
 function launchAt(cw,reps=[]){

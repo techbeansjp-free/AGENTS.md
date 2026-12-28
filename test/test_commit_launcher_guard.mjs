@@ -17,7 +17,7 @@ import {recordOrigin} from '../src/review-run.mjs';
 process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-commit-launcher-config-');
 const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
 const call=(command,cwd)=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
-const LAUNCHED=['mise exec --','mise exec node@24 --','mise x node@24 --','uv run','uv run --','poetry run','pixi run','setsid','mise exec -- uv run'];
+const LAUNCHED=['mise exec --','mise exec node@24 --','mise x node@24 --','uv run','uv run --','poetry run','bundle exec','setsid','mise exec -- uv run'];
 function ascRepo(t){
  const f=setup(t,{testCommand:true});
  recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
@@ -32,7 +32,7 @@ test('launchedCommand reads the command a launcher starts with the grammar of LA
  assert.equal(at('mise exec -- git commit -am x'),3);
  assert.equal(at('mise exec node@24 -- git commit'),4);
  assert.equal(at('uv run git commit'),2);
- for(const s of ['git commit','mise exec node@24 git commit','mise exec --unknown -- git commit','uv run --unknown git commit','mise exec -C d -- git commit','mise -C d exec -- git commit','uv run --directory d git commit','pnpm -C d exec git commit','pnpm dlx git commit','uvx git commit','uv tool run git commit','uv run --python 3.12 git commit','uv run --env-file ./e git commit','op run --env-file ./e -- git commit','doppler run -- git commit','ssh h git commit','chroot d git commit','systemd-run git commit','setsid -f git commit'])assert.equal(at(s),null,s);
+ for(const s of ['git commit','mise exec node@24 git commit','mise exec --unknown -- git commit','uv run --unknown git commit','mise exec -C d -- git commit','mise -C d exec -- git commit','uv run --directory d git commit','pnpm -C d exec git commit','pnpm dlx git commit','uvx git commit','uv tool run git commit','uv run --python 3.12 git commit','uv run --env-file ./e git commit','op run --env-file ./e -- git commit','doppler run -- git commit','ssh h git commit','chroot d git commit','systemd-run git commit','setsid -f git commit','pixi run git commit','pdm run git commit'])assert.equal(at(s),null,s);
 });
 
 test('a separate git commit behind a launcher is judged as git commit: passes after a pass, the same refusal after a failure',async t=>{
@@ -59,7 +59,9 @@ test('a launcher not read whole, a git that names another place, and a variable,
   'uv run --unknown git commit -am x','uv run --unknown -- git commit -am x','mise exec --unknown -- git commit -am x','mise exec "$T" -- git commit -am x','uv run $O git commit -am x','mise exec node@24 git commit -am x',
   // an option of the launcher (it may load an environment from a file: GIT_DIR, GIT_INDEX_FILE), a package runner
   'uv run --env-file ./e git commit -am x','uv run --env-file=./e git commit -am x','op run --env-file ./e -- git commit -am x','dotenvx run -- git commit -am x','uv run --python 3.12 git commit -am x',
-  'uv tool run git commit -am x','uvx git commit -am x','pixi exec git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
+  'uv tool run git commit -am x','uvx git commit -am x','pixi exec git commit -am x',
+  // a launcher that looks the name up as a task or script of the project first, or runs its words as shell code
+  'pixi run git commit -am x','pdm run git commit -am x','pipenv run git commit -am x','hatch run git commit -am x','devbox run git commit -am x','rye run git commit -am x','bun exec git commit -am x','entr git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
   // the launcher moves the command
   'mise exec -C /elsewhere -- git commit -am x','uv run --directory /elsewhere git commit -am x','poetry -C /elsewhere run git commit -am x',
   // a launcher named by a path, one that runs elsewhere
