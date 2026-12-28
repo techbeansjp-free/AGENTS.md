@@ -1008,8 +1008,9 @@ function hiddenCommit(own){
 // them), found with the external-change guard's readings of wrappers and launchers (commandReadings, launchReadings:
 // the readings the merge guard takes too) and its reading of the programs that run a string (runnerCode), not with a
 // list of this guard. They over-read, so they only refuse (the place of such a commit is not read); a commit it reads
-// whole is judged as written (launched). Code that names commit is refused unread, as sh -c is.
-const namesCommit=code=>code===null||/\bcommit\b/.test(code);
+// whole is judged as written (launched). Code that names commit, or that holds an expansion or a command substitution
+// (flock f -c "$C": its code is not read), is refused unread (review N1), as sh -c "$C" is.
+const namesCommit=code=>code===null||/\bcommit\b|[$`]/.test(code);
 function startsCommit(own){
  const words=own.map(w=>w.v),rds=commandReadings(words);
  if(rds.cut||!launchReadings(rds))return words.some(w=>/\bcommit\b/.test(w));
@@ -1018,7 +1019,7 @@ function startsCommit(own){
   const n=path.basename(cw[0]);
   if(cw.length<words.length&&n==='git'&&cw.includes('commit'))return true;
   if(runnerCode(cw).some(namesCommit))return true;
-  return (n==='eval'||SHELLS.has(n)&&cw.some(w=>/^-[a-z]*c/.test(w)))&&cw.slice(1).some(w=>/\bcommit\b/.test(w));
+  return (n==='eval'||SHELLS.has(n)&&cw.some(w=>/^-[a-z]*c/.test(w)))&&cw.slice(1).some(namesCommit);
  });
 }
 // The top-level `git commit` calls of `command`: {dir (null: the place cannot be read), form, fallback (the directory
