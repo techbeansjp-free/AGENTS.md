@@ -743,7 +743,8 @@ const OPENS=new Set(['if','while','until','for','case','{']),CLOSES=new Set(['fi
 // (and a pipe that feeds the commit its message, `feeds(i)`): a `;`, `||`, `&`, newline or other pipe there runs the
 // commit when the stage failed, so it records the index staged before, not the tested tree.
 // A `!` inverts a status: the && after it runs the commit when the check or stage failed. Which command it inverts is not
-// read (a `! ( … )` group is split into its own entry), so any top-level `!` before the commit is refused (fail closed).
+// read (a `! ( … )` group is split into its own entry), so any top-level `!` up to the commit is refused (fail closed).
+// On the commit itself (`&& ! git commit … && review-run`), the review after it runs only when the commit failed.
 const inverted=words=>{for(const w of words){if(w.v==='!')return true;if(!SHELL_KEYWORDS.has(w.v))return false;}return false;};
 function chainOperatorProblem(cmds,pipefail,staged=-1,feeds=()=>false){
  let depth=0,joined=false;
@@ -850,7 +851,7 @@ export function commitChainDecision(input,options={}){
   if(g.sub!=='add'&&g.sub!=='commit')continue;
   committing=true;
   if(!linked){linked=true;stagedAt=index;}
-  if(cmds.slice(0,index).some(c=>inverted(c.words)))return chainDeny(wt,'commitより前に`!`があり、終了値を反転している（確認かstageが失敗したときにcommitが進み得る）',null);
+  if(cmds.slice(0,index+1).some(c=>inverted(c.words)))return chainDeny(wt,'commitまでに`!`があり、終了値を反転している（確認かstageが失敗したときにcommitが進み得る。commitに付けば、commitが成功したときに後のレビューが動かない）',null);
   {const problem=chainOperatorProblem(cmds.slice(preAt,index),pipefail,stagedAt===index?-1:stagedAt-preAt,i=>feedsAt(preAt+i));if(problem)return chainDeny(wt,problem,null);}
   if(between!==null&&!committed)return chainDeny(wt,`\`review-run --pre-commit\`とcommitの間に別の命令（${between.slice(0,80)}）がある（確認した後に作業treeを変え得るので、commitする内容が確認した内容と違い得る）`,false);
   if(g.sub==='commit')committed=true;

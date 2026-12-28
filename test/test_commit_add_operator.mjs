@@ -101,7 +101,7 @@ test('the chain: git add -A and git commit joined by anything but && are refused
  // a pipe from the stage into the commit
  assert.equal(chain(`${rr} --pre-commit && ${add} | ${commit} && ${rr}`)?.decision,'deny');
  // a `!` that inverts the stage's or the check's status
- for(const c of [`${rr} --pre-commit && ! ${add} && ${commit} && ${rr}`,`! ${rr} --pre-commit && ${add} && ${commit} && ${rr}`,`${rr} --pre-commit && if ! ${add}; then ${commit}; fi`,`! ( ${rr} --pre-commit ) && ${add} && ${commit} && ${rr}`,`${rr} --pre-commit && ! ( ${add} ) && ${commit} && ${rr}`]){
+ for(const c of [`${rr} --pre-commit && ! ${add} && ${commit} && ${rr}`,`! ${rr} --pre-commit && ${add} && ${commit} && ${rr}`,`${rr} --pre-commit && if ! ${add}; then ${commit}; fi`,`! ( ${rr} --pre-commit ) && ${add} && ${commit} && ${rr}`,`${rr} --pre-commit && ! ( ${add} ) && ${commit} && ${rr}`,`${rr} --pre-commit && ${add} && ! ${commit} && ${rr}`]){
   const d=chain(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/`!`/,c);
   assert(d.reason.includes(`review-run ${WT} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F`),d.reason);
  }
