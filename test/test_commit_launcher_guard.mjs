@@ -145,3 +145,37 @@ test('--no-all after -a commits the index: a staged change that differs from the
   for(const c of ['git commit -a --al -m x','git commit -a --unknown-option -m x'])assert.equal(commitRecordDecision(call(`${l}${c}`,inside))?.decision,'deny',`${l}${c}`);
  }
 });
+
+test('a Host rule that denies or asks for git commit gives a separate launcher commit the same outcome (Claude Code matches the start)',async t=>{
+ const f=ascRepo(t),inside=path.join(f.repo,'lib');
+ assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ const config=tempDir('asc-commit-launcher-rule-'),rules={env:{CLAUDE_CONFIG_DIR:config},platform:'linux',managed:path.join(config,'no-managed.json')};
+ const settings=p=>fs.writeFileSync(path.join(config,'settings.json'),JSON.stringify({permissions:p}));
+ const decide=c=>commitRecordDecision(call(c,inside),{commitRules:rules});
+ for(const [p,want] of [[{deny:['Bash(git commit:*)']},'deny'],[{ask:['Bash(git commit*)']},'ask'],[{deny:['Bash(git commit -am*)']},'deny']]){
+  settings(p);
+  for(const l of LAUNCHED)for(const c of ['git commit -am x',`git -C ${f.repo} commit -am x`]){
+   const d=decide(`${l} ${c}`);
+   assert.equal(d?.decision,want,`${JSON.stringify(p)} ${l} ${c}`);assert.match(d.reason,/Hostの設定/);
+  }
+ }
+ // a rule that stops neither, and no rule: the launcher commit passes as the plain one does
+ settings({deny:['Bash(git push:*)'],ask:['Bash(npm publish*)']});
+ for(const l of LAUNCHED)assert.equal(decide(`${l} git commit -am x`),null,l);
+ // only the commit's own text is matched, as the Host matches a plain commit: no git add, no other commit form
+ settings({deny:['Bash(git add*)','Bash(git commit -m*)']});
+ for(const l of LAUNCHED)for(const c of ['git commit -am x','git commit -a -F f'])assert.equal(decide(`${l} ${c}`),null,`${l} ${c}`);
+ assert.equal(decide('mise exec -- git commit -m x -a')?.decision,'deny');
+ // a second launcher commit of the same worktree and form is matched too
+ settings({deny:['Bash(git commit -a -F*)']});
+ assert.equal(decide('mise exec -- git commit -am x; mise exec -- git commit -a -F f')?.decision,'deny');
+ fs.rmSync(path.join(config,'settings.json'));
+ for(const l of LAUNCHED)assert.equal(decide(`${l} git commit -am x`),null,l);
+ // the plain commit is left to the Host's own matching (no extra read); a launcher commit after it is still judged
+ settings({deny:['Bash(git commit:*)']});
+ assert.equal(decide('git commit -am x'),null);
+ assert.equal(decide('git commit -am x; mise exec -- git commit -am y')?.decision,'deny');
+ // an ask does not hide a later refusal of the record
+ settings({ask:['Bash(git commit:*)']});
+ assert.equal(decide(`mise exec -- git commit -am x; git -C ${f.repo} commit -am y >out`)?.decision,'deny');
+});

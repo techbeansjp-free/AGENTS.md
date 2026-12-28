@@ -962,7 +962,7 @@ function commitTargets(command,cwd){
   if(MOVES.has(own[0].v)){dir=own[0].v==='cd'&&own.length===2&&!own[1].expand&&dir?path.resolve(dir,own[1].v):null;continue;}
   // An assignment before git (HUSKY=0 git commit) keeps the place, unless it names Git's own (GIT_DIR=…).
   let gitEnvSet=false,assigned=false;while(own.length>1&&ASSIGNMENT.test(own[0].v)){if(/^GIT_/.test(own[0].v))gitEnvSet=true;assigned=true;own=own.slice(1);}
-  if(!assigned)own=launched(own);
+  const plain=own;if(!assigned)own=launched(own);
   if(own[0].v!=='git'||own[0].expand){
    if(hiddenCommit(own))out.push({dir:null,form:'unknown',fallback:dir??cwd});
    else edited=true;
@@ -975,7 +975,8 @@ function commitTargets(command,cwd){
   if(g.sub!=='commit'){edited=true;continue;}
   if(chain)continue;
   const form=commitForm(g.rest);
-  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd,edited});
+  // A launcher's commit is not matched by the Host's rules (they match the command's start): its text is judged here.
+  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd,edited,launched:own!==plain?['git',g.sub,...g.rest.map(w=>w.v)].join(' '):null});
  }
  return out;
 }
@@ -985,21 +986,23 @@ export function commitRecordDecision(input,options={}){
  if(!/\bcommit\b/.test(command))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
  // review M4 (re-check): one deadline for every commit of the call; the same worktree and form is judged once.
- const clock=options.clock??Date.now,deadline=clock()+(options.budget??7000),judged=new Set();
+ const clock=options.clock??Date.now,deadline=clock()+(options.budget??7000),judged=new Set();let asked=null;
  for(const target of commitTargets(command,cwd)){
   const wt=ascWorktreeOf(target.dir??target.fallback);
-  if(!wt)continue;
+  // A commit behind a launcher that the record lets through still gets the deny or ask of a Host rule for git commit.
+  const ruled=()=>{const d=target.launched&&cwd?commitRuleDecision(cwd,wt?.top??target.dir??target.fallback,{...options.commitRules,commands:[target.launched],exact:true,at:'launcherの後ろの`git commit`',guard:'ASC'}):null;if(d?.decision==='deny')return d;asked??=d;return null;};
+  if(!wt){const d=ruled();if(d)return d;continue;}
   let state=target.dir?target.edited?'edited':null:'place';
   if(!state){
-   const key=`${wt.top}\0${target.form}`;if(judged.has(key))continue;judged.add(key);
+   const key=`${wt.top}\0${target.form}`;if(judged.has(key)){const d=ruled();if(d)return d;continue;}judged.add(key);
    try{state=(options.preCommitState??preCommitState)({worktree:wt.top,stateDir:path.join(wt.gitDir,STATE_DIR),index:path.join(wt.gitDir,'index'),form:target.form,budget:deadline-clock(),clock});}
    catch{state='unreadable';}
-   if(state==='passed'||state==='unchanged')continue;
+   if(state==='passed'||state==='unchanged'){const d=ruled();if(d)return d;continue;}
   }
   const issue=Number.isSafeInteger(wt.origin.issue)&&wt.origin.issue>0?` --issue ${wt.origin.issue}`:'';
   return guided('deny','commit.record',`ASC：このcommitは止めた。${RECORD_REASONS[state]??RECORD_REASONS.missing}。確認に合格した内容だけをcommitするように、${howOf('commit.record')}（確認の出力をpipeで流すなら先頭に\`set -o pipefail; \`を付ける。${NO_CD_IN_CHAIN}。baseのlight-path.jsonにtestCommandが無ければ、2つのreview-runに--test-command '<testの命令>'を足す）: ${commitChain(ascCli(options.packageRoot),wt.top,{platform:options.platform,args:issue})}`);
  }
- return null;
+ return asked;
 }
 /** #2326: the Claude Code settings files whose permission rules judge a Bash call: the user's, the session start
  * directory's, the worktree's and its main checkout's (shared and local), CLAUDE_PROJECT_DIR's and the managed one. */
@@ -1027,9 +1030,11 @@ export function bashRuleMatches(rule,commands){
  const rx=new RegExp(`^${re}$`,'s');
  return commands.some(c=>rx.test(c));
 }
-/** #2326: the deny or ask a settings rule gives a bare git add or commit, applied to the chain's git -C form; null if none. */
+/** #2326: the deny or ask a settings rule gives a bare git add or commit, applied to the chain's git -C form (and to a
+ * commit behind a launcher, options.at); null if none. */
 export function commitRuleDecision(cwd,worktree,options={}){
- const commands=['git add','git add -A','git commit','git commit -F x','git commit -m x',...(options.commands??[])];
+ // A launcher's commit is matched as the plain commit the Host matches: its own text only (options.exact).
+ const commands=[...(options.exact?[]:['git add','git add -A','git commit','git commit -F x','git commit -m x']),...(options.commands??[])];
  let ask=null;
  for(const file of options.files??commitSettingsFiles(cwd,worktree,options)){
   let json;
@@ -1041,7 +1046,7 @@ export function commitRuleDecision(cwd,worktree,options={}){
    if(!Array.isArray(list)){ask??=`Hostの設定（${file}）のpermissions.${kind}が配列でない`;continue;}
    const hit=list.find(rule=>bashRuleMatches(rule,commands));
    if(!hit)continue;
-   const reason=`ASCの鎖：Hostの設定（${file}）の${kind}の規則「${hit}」は\`git add\`・\`git commit\`に当たるが、Claude Codeは命令の先頭で照合するので、鎖の\`git -C <worktree> commit\`には効かない。その規則のとおりに扱う`;
+   const reason=`${options.guard??'ASCの鎖'}：Hostの設定（${file}）の${kind}の規則「${hit}」は\`git add\`・\`git commit\`に当たるが、Claude Codeは命令の先頭で照合するので、${options.at??'鎖の`git -C <worktree> commit`'}には効かない。その規則のとおりに扱う`;
    if(kind==='deny')return guided('deny','commit.rule',`${reason}（commitしない）。`);
    ask??=reason;
   }
