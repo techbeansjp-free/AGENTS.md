@@ -2864,6 +2864,13 @@ test('#2640 step 2: the split and substitution readings of a word come from the 
  assert.equal(expansionsOf(lex("$'/bin/\\zsh'")[0]).tail,true);
  for(const [w,tail] of [['"/x/"$C',true],['$C"/x"',false],["$C'/x'",false],['$(go env GOPATH)/bin/tool',false],['"$(go env GOPATH)/bin"/tool',false],['${C:-/bin/sh}',true]])
   assert.equal(expansionsOf(lex(w)[0]).tail,tail,w);
+ // re-check N3: in a quoted ${…} a '…' and a $'…' are pairs for its end (bash 3.2 and 5.2: "${X:-'}'}" is '}'), a "…" is
+ // quoted again (M2); the ' stays a character for the expansion ("${X:-'$(echo a)'}" runs the substitution)
+ assert.deepEqual(lex(`echo "\${X:-$'"'}"; gh pr merge 1 # }"`).filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-$\'"\'}','gh','pr','merge','1']);
+ assert.deepEqual(lex(`echo "\${X:-'"'}" x`).filter(x=>x.t==='w').map(x=>x.v),['echo',"${X:-'\"'}",'x']);
+ assert.deepEqual(lex(`echo "\${X:-'}'}" x`).filter(x=>x.t==='w').map(x=>x.v),['echo',"${X:-'}'}",'x']);
+ assert.deepEqual(lex(`echo "\${X:-"}"}" x`).filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-"}"}','x']);
+ assert.equal(expansionsOf(lex(`"\${X:-'$(echo a b)'}"`)[0]).command,true);
 });
 
 // #2640 (step 2; PR #2679 comment 8135628623): given gh or git with a command substitution in the body of an unquoted ${…}
@@ -2875,7 +2882,9 @@ test('#2640 step 2: a substitution in an unquoted ${…} of an option value is r
  for(const c of ['gh -R ${X:-$(echo o/r pr merge 1)}','git -C ${D:-$(echo . push --force origin main)} status','gh --repo=${X:-$(echo o/r pr merge)} 1',
   'gh -R ${X:-${Y:-$(echo o/r pr merge 1)}}','gh $((echo pr) ) merge 1',
   // after a variable the words are read as if it were an option: a substitution that fills the operation there is refused
-  'gh "$X" "$(echo pr)" merge 1','git "$X" "$(echo push)" --force']){
+  'gh "$X" "$(echo pr)" merge 1','git "$X" "$(echo push)" --force',
+  // re-check N3: the word ends at the " after the } of a quoted ${…} with a '…' or $'…' in it (bash 3.2 and 5.2)
+  `echo "\${X:-$'"'}"; gh "$(echo pr)" merge 1 # }"`,`echo "\${X:-'"'}"; gh "$(echo pr)" merge 1 # }"`]){
   const d=decide(c);
   assert.equal(d?.decision,'deny',c);
   assert.deepEqual(d.kinds,['external.operation'],c);

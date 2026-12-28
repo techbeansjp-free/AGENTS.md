@@ -147,7 +147,10 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
  for(const c of ['find . -name x -exec gh pr merge 1 \\;','echo 1 | parallel gh pr merge {}',"parallel 'gh pr merge {}' ::: 1",'fd x -x gh pr merge',"env -S 'gh pr merge 1'",
   'find . -name x -exec sh -c "gh pr merge 1" \\;','echo pr | parallel gh {} merge 1','fd x -X gh','find . -exec gh {} \\;','gh "$X" pr merge 1','gh pr "$X" 1','gh $X pr merge 1','gh "$X" merge 1','gh "$X" "$Y" 1',
   // new initial review M1: "$@" and "${a[@]}" give a word per item (pr merge 1)
-  'a=(pr merge 1); gh "${a[@]}"','set -- pr merge 1; gh "$@"','gh -R o/r "${a[@]}"','gh "${@:1}"']){
+  'a=(pr merge 1); gh "${a[@]}"','set -- pr merge 1; gh "$@"','gh -R o/r "${a[@]}"','gh "${@:1}"',
+  // re-check N3: a '…' or $'…' in a quoted ${…} is a pair (bash 3.2 and 5.2), so the word ends at the " after its } and
+  // the gh pr merge after it is a command, not hidden in one word up to a } in the comment
+  `echo "\${X:-$'"'}"; gh pr merge 1 # }"`,`echo "\${X:-'"'}"; gh pr merge 1 # }"`,`echo "\${X#'"'}"; gh pr merge 1 # }"`]){
   assert.equal(decide(c,off)?.decision,'deny',c);
   assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
  }
@@ -158,7 +161,7 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   // a quoted variable that no reading makes gh pr merge (S=pr gives gh pr view; an option or its value: no merge)
   'gh "$S" view 12','gh "$S" sync','gh -H "$H" api repos/o/r/issues','gh "$*" view 12','gh "${a[*]}" view 12',
   // new initial review M2: a "…" in a quoted ${…} is one word
-  'gh -R "${R:-"$(echo o/r)"}" pr view 1'])assert.equal(decide(c,off),null,c);
+  'gh -R "${R:-"$(echo o/r)"}" pr view 1',"gh -R \"${X:-'}'}\" pr view 1"])assert.equal(decide(c,off),null,c);
 });
 
 test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions ask',()=>{

@@ -33,6 +33,8 @@ const DENY=[
  'rm -rf ~','rm -rf ~/','rm -rf /','rm -rf /tmp','rm -rf /tmp/*','rm -rf /private/var/folders/qc/sqx/T','rm -rf /var/folders/qc/sqx/T/*',
  'find /tmp -type f -delete','rm -r -f /var/tmp','for d in /tmp /var/tmp; do rm -rf "$d"; done','rm -rf /Users','rm -rf /var/folders/qc','sudo rm -rf /usr',
  'T=$(mktemp -d); rm -rf "$T/.."','rm -rf /tmp/.*',
+ // a '…' or $'…' in a quoted ${…} is a pair (bash 3.2 and 5.2): the word ends at the " after its }, rm is a command
+ `echo "\${X:-$'"'}"; rm -rf /tmp # }"`,`echo "\${X:-'"'}"; rm -rf ~ # }"`,
  // (c) the repository root (also its parent and all of its contents) and .git
  `rm -rf ${REPO}`,`rm -rf ${REPO}/.git`,'rm -rf .git','rm -rf ..','rm -rf .','rm -rf ./*','find . -delete','find . -exec rm -rf {} +',
  // shell code run by sh -c, eval or a shell reading a here-document is read too; the first deny wins over an ask

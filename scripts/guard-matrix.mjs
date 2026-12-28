@@ -145,6 +145,10 @@ export const OPERATION_ROWS=[
  // a "…" in a quoted ${…} is quoted again (new initial review M2)
  {command:'gh -R "${R:-"$(echo o/r)"}" pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'git -C "${D:-"$(pwd)"}" status',base:'pass',head:'pass',merge:'pass'},
+ // a '…' or $'…' in a quoted ${…} is a pair: the word ends at the " after its }, the merge after it is read (re-check N3)
+ {command:`echo "\${X:-$'"'}"; gh pr merge 1 # }"`,base:'pass',head:'pass',merge:'deny'},
+ {command:`echo "\${X:-'"'}"; gh pr merge 1 # }"`,base:'pass',head:'pass',merge:'deny'},
+ {command:"gh -R \"${X:-'}'}\" pr view 1",base:'pass',head:'pass',merge:'pass'},
  {command:'gh -R $REPO pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'gh -R "$REPO" pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'gh "--repo=$R" pr view 1',base:'pass',head:'pass',merge:'pass'},

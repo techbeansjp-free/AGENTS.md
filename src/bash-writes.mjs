@@ -45,7 +45,7 @@ function skipDouble(s,i){
   if(s[i]==='\\'){i++;continue;}
   if(s[i]==='"')return i;
   if(s[i]==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')');continue;}
-  if(s[i]==='$'&&s[i+1]==='{'){i=braceEnd(s,i+1,true);continue;}
+  if(s[i]==='$'&&s[i+1]==='{'){i=braceEnd(s,i+1);continue;}
   if(s[i]==='`')i=backquote(s,i+1).end;
  }
  return s.length;
@@ -57,16 +57,17 @@ export const substitutionsIn=(raw,quotes=false)=>expansionsIn(raw,{quoted:!quote
 // Whether the $( at i, whose ) is at e, is arithmetic $((…)): its inner ( closes just before e. bash runs $((echo a) ) as
 // a command substitution of a subshell.
 const arithmetic=(s,i,e)=>s[i+2]==='('&&skipBalanced(s,i+2,'(',')')===e-1;
-// The end (the index of its }) of the ${ whose { is at i. A "…" in it is quoted (skipped); in unquoted text a '…' and a
-// $'…' are skipped too, in double-quoted text and here-documents a ' is a character (bash: "${X:-'$(echo a)'}" runs the
-// substitution).
-function braceEnd(s,i,quoted){
+// The end (the index of its }) of the ${ whose { is at i. A "…", a '…' and a $'…' in it are skipped as pairs, also in
+// double-quoted text and here-documents (bash 3.2 and 5.2: "${X:-'}'}" is '}', "${X:-$'"'}"; gh pr merge 1 # }" ends at
+// the " after its }, review N3 of #2640 step 2). Where the ' is a character for the expansion ("${X:-'$(echo a)'}" runs
+// the substitution), expansionsIn reads the body again.
+function braceEnd(s,i){
  let depth=0;
  for(;i<s.length;i++){
   const c=s[i];
   if(c==='\\'){i++;continue;}
-  if(!quoted&&c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
-  if(!quoted&&c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
+  if(c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
+  if(c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
   if(c==='"'){i=skipDouble(s,i+1);continue;}
   if(c==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')');continue;}
   if(c==='`'){i=backquote(s,i+1).end;continue;}
@@ -112,7 +113,7 @@ export function expansionsIn(raw,{quoted=false,split=!quoted,off=0,outer=null}={
    else add('cmd',i,raw.slice(i+2,e));
    i=e;continue;
   }
-  if(d==='{'){const e=braceEnd(raw,i+1,quoted),b=raw.slice(i+2,e);add('var',i);if(MANY.test(b))exps.at(-1).many=true;body(b,i);i=e;continue;}
+  if(d==='{'){const e=braceEnd(raw,i+1),b=raw.slice(i+2,e);add('var',i);if(MANY.test(b))exps.at(-1).many=true;body(b,i);i=e;continue;}
   if(/[\w@*#?$!-]/.test(d)){add('var',i);if(d==='@')exps.at(-1).many=true;i++;if(/[A-Za-z_]/.test(d))while(/\w/.test(raw[i+1]??''))i++;}
  }
  return {exps,slash};
