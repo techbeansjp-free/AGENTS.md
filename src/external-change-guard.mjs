@@ -3204,6 +3204,13 @@ function interpFed(cw,tok,src){
 const substituted=w=>{const m=/^\$\(([^()]*)\)$|^`([^`]*)`$/.exec(w??'');return m?m[1]??m[2]:null;};
 // The scripts run that the command wrote: WRITTEN for a file from an input that is not known, else the written text read
 // as the script (a shell's as shell code; an interpreter's as its code; a program's both ways), once per kind and name.
+// Whether a text written to a file uses the arguments of a script ($@, $1, shift): each text is read once, also those
+// added after an earlier answer (w.texts only grows, in order).
+function argUseOf(w){
+ const n=w.texts.size??w.texts.length;
+ if((w.argRead??0)<n&&!w.argUse){let i=0;for(const t of w.texts){if(i++<(w.argRead??0))continue;if(ARG_USE.test(t)){w.argUse=true;break;}}}
+ w.argRead=n;return w.argUse===true;
+}
 function writtenRuns(bound,ctx){
  const m=bound.written;
  if(!bound.runs?.length)return null;
@@ -3224,8 +3231,9 @@ function writtenRuns(bound,ctx){
    if(!w)continue;
    any=true;
    if(w.unknown){unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
-   // (whether its text uses them is read once per file: a file run many times is not read again, linear time)
-   if(r.kind!=='interp'&&(w.argUse??=[...w.texts].some(t=>ARG_USE.test(t))))handTails(bound,r.tails,dir,'unsure');
+   // (each text written to it is read once for that: a file run many times is not read again, linear time; a text that a
+   // script run later writes to it is read when it is added: review 2681-008 M1)
+   if(r.kind!=='interp'&&argUseOf(w))handTails(bound,r.tails,dir,'unsure');
    if(read.has(id))continue;
    read.add(id);
    for(const t of w.texts){const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',true);if(d)return d;}
