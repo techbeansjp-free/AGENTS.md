@@ -143,6 +143,8 @@ test('criterion 2: behind a launcher whose directory is not known (pnpm exec, np
  assert.deepEqual(wrong,[]);
  // an unquoted value of the directory option may split into more words: not read whole (refused with a deletion)
  assert.equal(decide('mise exec --cd $D -- rm -rf /r/repo/x'),'deny');
+ // so may a quoted "$@" or "${a[@]}" (zero or more words): not read whole either (re-check 2 L1)
+ for(const c of ['mise exec --cd "$@" -- rm -rf /r/repo/x','mise exec --cd "${a[@]}" -- rm -rf /r/repo/x'])assert.equal(decide(c),'deny',c);
 });
 
 test('criterion 4: a command that is not a deletion, or a deletion that is not recursive, behind such a launcher is judged as without it',()=>{

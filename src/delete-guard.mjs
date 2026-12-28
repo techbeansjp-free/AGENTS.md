@@ -419,9 +419,9 @@ function launch(words){
  const opts=launchCodes(cw,k),dirs=place==='cwd'?['$']:launchDirs(cw,k);
  return ls.join?{k,opts,code:cw.slice(k).join(' '),place,label}:{k,opts,dirs,place,label};
 }
-// Whether the lexed word is one word as the shell gives it: no unquoted expansion that splits, no glob, brace or ~ (a
-// quoted "$D", 'rm -rf x').
-const oneWord=w=>!!w&&w.globs.length===0&&w.exps.every(e=>!e.split)&&!/[{}]/.test(w.v)&&!w.v.startsWith('~');
+// Whether the lexed word is one word as the shell gives it: no unquoted expansion that splits, no "$@" or "${a[@]}" (zero
+// or more words: many), no glob, brace or ~ (a quoted "$D", 'rm -rf x').
+const oneWord=w=>!!w&&w.globs.length===0&&w.exps.every(e=>!e.split&&!e.many)&&!/[{}]/.test(w.v)&&!w.v.startsWith('~');
 // Whether the words of a launcher not read whole (seen.unread) name a deletion after it (the command it starts is not
 // known, so each of them may be it): a word naming rm, find or xargs; a word that deletes when it is run as shell code
 // (the value of an option of the launcher may be code: mise exec -c 'rm -rf /', pnpm exec -c 'rm -rf ~', bun exec
