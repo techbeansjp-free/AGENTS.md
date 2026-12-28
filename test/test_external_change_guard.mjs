@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {lex,expansionsOf,dialectIn} from '../src/bash-writes.mjs';
 import {checkExternal,externalChangeDecision,replayTrace,sessionNamingDecision,EXTERNAL_DECISION} from '../src/external-change-guard.mjs';
 import {howOf} from '../src/write-guidance.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
@@ -31,8 +32,11 @@ const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
 const SIGNED=/:\/\/|\b(?:curl|wget|ssh|scp|rsync|terraform|kubectl|aws|gcloud|helm|wrangler)\b|\bgh\b[\s\S]*\b(?:release|workflow)\b|\b(?:npm|npx|pnpm|yarn)\b[\s\S]*\bpublish\b|\bdocker\b[\s\S]*\bpush\b|\bgit\b[\s\S]*\b(?:reset|worktree)\b/;
 // ASKS: the examples that ask without such a word: a listed program whose words a variable or the input fills, a sign
 // written with escapes, and a fetch by a service's program or a copier (gh, rclone, sftp, rcp, svn: recordWrites).
-const ASKS=new Set(['git "$sub" remove --force wt','npm --prefix "$a" --registry "$b" --tag "$c" --otp "$d" $verb','ls | xargs git',"echo 'ls\\nterraform apply' | sh","echo 'gh\\0040release\\0040create\\0040v1' | bash",
+// #2640 (step 2): ls | xargs git is refused (the input gives git's subcommand: operationChosen; OPERATION_CHOSEN), not
+// passed as unread is
+const ASKS=new Set(['git "$sub" remove --force wt','npm --prefix "$a" --registry "$b" --tag "$c" --otp "$d" $verb',"echo 'ls\\nterraform apply' | sh","echo 'gh\\0040release\\0040create\\0040v1' | bash",
  "echo -e 'ls\\nterraform apply' | sh","printf 'ls\\nterraform \\141pply\\n' | sh","printf '\\164erraform apply' > s.sh && bash s.sh"]);
+const OPERATION_CHOSEN=new Set(['ls | xargs git']);
 const FETCHES=/\b(?:clone|rclone|sftp|rcp|pscp|svn|gsutil)\b|\bgh\s+(?:api|pr\s+checkout|release\s+download)\b/;
 // #2548 (review H3; owner 2026-12-26: うっかりを防ぐ): interpreter code written in the Bash command that evaluates or runs a
 // value it does not hold as a literal is found with this reason, and asks by that shape alone (as before #2548)
@@ -48,7 +52,7 @@ const classOf=(c,cwd=CWD,env={})=>{const o={};externalChangeDecision({tool_name:
 const unread=(c,why,cwd=CWD)=>{
  const found=checkExternal(c,{cwd})??'';
  assert.match(found,why,c);
- assert.equal(outcome(c,cwd),SIGNED.test(c)||FETCHES.test(c)||ASKS.has(c)||RUNTIME.test(found)?'ask':'unread',c);
+ assert.equal(outcome(c,cwd),OPERATION_CHOSEN.has(c)?'deny':SIGNED.test(c)||FETCHES.test(c)||ASKS.has(c)||RUNTIME.test(found)?'ask':'unread',c);
 };
 
 const ASK=[
@@ -1172,7 +1176,7 @@ test('#2311: a command or code that xargs, find or parallel fill with their inpu
   `fd . --base-directory ${O} -x ${R}`,`fd -e tf . -x terraform apply \\;`,`sem 'cd ${O} && ${R}'`,`env_parallel git -C ${O} reset --hard ::: 1`,
   // review M2: the input in the place that chooses the directory of git (its name, an option before the subcommand, the
   // subcommand), also through find around it
-  `xargs -I % git % reset --hard < f`,`xargs -I % git --git-dir=% reset --hard < f`,`xargs -I % git --work-tree % reset --hard < f`,
+  `xargs -I % git --git-dir=% reset --hard < f`,`xargs -I % git --work-tree % reset --hard < f`,
   `xargs -I % find . -exec sh -c '%; ${R}' \\; < f`,
   // review (final HEAD) M1: the code that npm exec -c and npx -c run for each item (as for the command's own; npm exec --
   // git … is not read as git there either)
@@ -1181,6 +1185,9 @@ test('#2311: a command or code that xargs, find or parallel fill with their inpu
   // the input as a shell's code: what runs is not known (passed before only the place of the input was read)
   `xargs -I % find . -exec sh -c '%' \\; -exec ${R} \\; < f`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
+ // #2640 (step 2; CodeRabbit on PR #2679): the input as git's subcommand chooses the operation at run time: refused before
+ // the reset it may move is asked
+ assert.equal(decide(`xargs -I % git % reset --hard < f`,wt)?.decision,'deny');
  // #2548: without a sign of the list, the input as a shell's code is found and passes
  unread(`ls | xargs -I % sh -c 'git status %'`,/実行内容が静的に決まらない/,wt);
  // #2186: the forms that do not put the input where it may move (or that run nothing listed) keep passing
@@ -1199,7 +1206,8 @@ test('#2311: a command or code that xargs, find or parallel fill with their inpu
 test('#2311: many replacement options, placeholders and runs of find and parallel are decided in linear time',t=>{
  const {wt}=checkouts(t);
  const R='git reset --hard';
- for(const [make,want] of [[n=>`xargs ${'-I % '.repeat(n/3)}sh -c '%; ${R}' < f`,'ask'],[n=>`xargs ${'-I a xargs '.repeat(n/4)}git status < f; ${R}`,null],
+ // #2640 (step 2): -I a fills the a of status (git st<input>tus: the subcommand is chosen by the input), so it is refused
+ for(const [make,want] of [[n=>`xargs ${'-I % '.repeat(n/3)}sh -c '%; ${R}' < f`,'ask'],[n=>`xargs ${'-I a xargs '.repeat(n/4)}git status < f; ${R}`,'deny'],
   [n=>`xargs -I % sh -c '${'echo %; '.repeat(n/3)}${R}' < f`,'ask'],[n=>`xargs -I % echo ${'% '.repeat(n)}; ${R}`,null],
   [n=>`find . ${'-exec echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`find . ${'-exec '.repeat(n)}\\;; ${R}`,null],
   [n=>`fd . ${'-x echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`xargs -I % git ${'-c a=b '.repeat(n/3)}reset --hard % < f`,null],
@@ -1207,6 +1215,21 @@ test('#2311: many replacement options, placeholders and runs of find and paralle
   const label=make(4).slice(0,40);
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
  }
+});
+
+// #2640 (step 2, new initial review 008 M1): given ${…}, $((…)) and "…" nested n deep, or a ${…} body holding n
+// expansions, when lex and the guards read them, then the time is linear in n and nothing throws (the ends are found in
+// one pass without recursion; the expansions are read to EXPANSION_LEVELS levels, below which a body is read as code).
+test('#2640 step 2: nested ${…}, $((…)) and "…" and a wide ${…} body are read in linear time without throwing',()=>{
+ for(const [make,label] of [[n=>'echo '+'${a:-'.repeat(n/5)+'x'+'}'.repeat(n/5),'${a:- nested'],[n=>'echo '+'$(( '.repeat(n/4)+'1'+' ))'.repeat(n/4),'$(( nested'],
+  [n=>'echo '+'"${a:-'.repeat(n/6)+'x'+'"}'.repeat(n/6),'"${a:- nested'],[n=>'echo ${a:-'+'$x'.repeat(n/2)+'}','wide ${a:-'],
+  [n=>'echo '+'$( "'.repeat(n/4)+'x'+'" )'.repeat(n/4),'$( " nested']])
+ // (the readers of "$@" of a script run with literal words: test/test_wrapper_positional.mjs)
+  assertLinear(c=>{lex(c);decide(c);},make,label);
+ // below the levels read, a body is read as code: a merge nested there is still found by the guards reading that code
+ const deep='gh -R '+'${a:-'.repeat(20)+'$(echo o/r pr merge 1)'+'}'.repeat(20)+' pr view 1';
+ assert.equal(decide(deep)?.decision,'deny');
+ assert.ok(lex(deep)[2].subs.length>0);
 });
 
 // A shell, eval, source or an interpreter whose code is not written in the Bash command (a pipe or another stream, a
@@ -1292,9 +1315,10 @@ test('code or a command that comes from outside the Bash command asks, for each 
   unread(c,UNKNOWN);
  }
  // a listed program whose operation a variable or the input of xargs may name
- for(const c of ['terraform $verb','terraform "$verb"','echo apply | xargs terraform','cat v | xargs gh release','git $sub','npm $cmd','kubectl "$v" -f k.yaml',
-  'ls | xargs git'])
+ for(const c of ['terraform $verb','terraform "$verb"','echo apply | xargs terraform','git $sub','npm $cmd','kubectl "$v" -f k.yaml'])
   assert.equal(decide(c)?.decision,'ask',c);
+ // #2640 (step 2): the input of xargs that gives gh's or git's operation (gh release <input>, git <input>) is refused
+ for(const c of ['cat v | xargs gh release','ls | xargs git'])assert.equal(decide(c)?.decision,'deny',c);
  // literal code of these is read: a listed operation in it is named
  for(const [c,want] of [["env -S 'terraform apply'",/terraform apply/],["watch 'terraform apply'",/terraform apply/],["fish -c 'gh release create v1'",/gh release/],
   ["su -c 'terraform apply'",/terraform apply/],["flock f terraform apply",/terraform apply/],["trap 'terraform apply' EXIT",/terraform apply/]]){
@@ -2041,9 +2065,10 @@ test('a word before the command and a module option at the end are decided witho
 // whose code is not read, when it shows no sign of the list or of code from outside, then it passes; with a sign (a listed
 // program, a program of other uses with a word of its listed operation, a fetch, a URL), then it asks.
 test('#2548: code that is not read asks only with a sign of the list or of code from outside',()=>{
- // #2681 (item 5): the four classes that #2560 refused pass; no class of the table refuses
- assert.deepEqual(EXTERNAL_DECISION,{'fed-read':'allow','unread-script':'allow',listed:'ask','runtime-code':'ask','unread-file':'allow','unread-outside':'ask','unread-signed':'ask',unread:'allow','cut-signed':'ask',cut:'allow'});
- assert.ok(!Object.values(EXTERNAL_DECISION).includes('deny'));
+ // #2681 (item 5): the four classes that #2560 refused pass; only operation (#2640 step 2: a gh or git operation chosen at
+ // run time) refuses
+ assert.deepEqual(EXTERNAL_DECISION,{operation:'deny','fed-read':'allow','unread-script':'allow',listed:'ask','runtime-code':'ask','unread-file':'allow','unread-outside':'ask','unread-signed':'ask',unread:'allow','cut-signed':'ask',cut:'allow'});
+ assert.deepEqual(Object.keys(EXTERNAL_DECISION).filter(k=>EXTERNAL_DECISION[k]==='deny'),['operation']);
  const UNKNOWN=/実行内容が静的に決まらない/;
  // unread: the examples from the users' reports, and the same forms
  for(const c of ['sed -i "s/$A/b/" f.txt','node -e "$(cat x.js)"','bash -c "$CMD"',"printf '%s\\n' \"$c\" > s.py && python3 s.py",
@@ -2753,4 +2778,177 @@ test('#2565: cd ~, cd $PWD, cd to the top of the checkout and a source that stay
  notRead('cd ~/x && bash ok.sh',repo,{});
  notRead('cd "$(git rev-parse --show-toplevel)" && bash ok.sh',home,env);
  notRead('cd "$(git rev-parse --show-toplevel)" && bash ok.sh',repo,{...env,GIT_DIR:other});
+});
+
+// #2640 (step 2; Issue #2640, comment 8132613238): given a word of gh or git that chooses the operation (the command, the
+// subcommand, an option before them) filled by the input of xargs, find, fd or parallel or by a command substitution, when
+// the guard decides, then it refuses it (not asks: the user cannot know the operation either) with the way to write the
+// operation directly. A variable keeps the ask; the words after the operation and the values of options before it are data.
+test('#2640 step 2: an operation of gh or git that the input or a substitution chooses is refused with the way to write it',()=>{
+ for(const c of ['echo pr | xargs -I{} gh {} merge 1','gh "$(echo pr)" merge 1','echo push | xargs -I{} git {} --force origin main','ls | xargs git',
+  'cat f | xargs gh','find . -exec gh {} \\;','echo pr | parallel gh {} merge 1','fd x -x git {} push','git -c a=b "$(echo push)" origin main',
+  'sh -c \'gh "$(echo pr)" merge 1\'',
+  // review M2: an option's value that a substitution outside quotes fills splits into words, the operation among them
+  'gh -R $(echo o/r pr merge 1)','gh --repo=$(echo o/r pr merge) 1','git -C $(echo . push --force origin main) status','git --git-dir=$(echo x push) --force',
+  // review N1: the quotes inside a substitution and $'…' are read as the shell reads them
+  `gh -R "$(: '"')"$(echo o/r pr merge 1)`,"git -C $'\\''$(echo . push --force origin main) status",
+  // review Q1: the third level of gh (gh repo deploy-key delete, gh codespace ports forward)
+  'gh repo deploy-key "$(echo delete)" 1','gh -R o/r repo autolink "$(x)"','gh codespace ports "$(x)"']){
+  const d=decide(c);
+  assert.equal(d?.decision,'deny',c);
+  assert.deepEqual(d.kinds,['external.operation'],c);
+  assert.match(d.reason,/実行時に決まる/,c);
+  assert.ok(d.reason.includes(howOf('external.operation')),c);
+ }
+ // as before: data positions, option values before the operation, arithmetic, a variable (asks), gh api's endpoint
+ for(const [c,want] of [['gh pr view "$(git branch --show-current)"',null],['git -C "$(pwd)" status',null],['gh -R "$(echo o/r)" pr view 1',null],
+  ['git push -u origin "$(git branch --show-current)"',null],['echo a | xargs -I{} git log {}',null],['gh browse "$(git rev-parse HEAD)"',null],
+  ['git log \\$(x)',null],['gh repo deploy-key list',null],
+  // review M1: an option's value joined with = (or a replacement string, one word) is data, as the same value as its own word
+  ['git --git-dir="$(git rev-parse --git-common-dir)" log',null],['find . -name .git -exec git --git-dir={} --work-tree={}/.. status \\;',null],
+  ['gh --repo="$(echo o/r)" pr view 1',null],['gh -R "$(echo o/r)" pr view 1',null],['gh -R "$(: \')\')" pr view 1',null],['gh -R $REPO pr view 1',null],['xargs -I% gh --repo=% pr view 1 < f',null],['xargs -I% git --git-dir=% log < f',null],['xargs -I% git -C % pull < f',null],['X=pr; gh $X merge 1','ask'],['echo 1 | xargs gh pr view','ask'],['echo 1 | xargs gh api','ask']])
+  assert.equal(decide(c)?.decision??null,want,c);
+ // off with the guard's switch (the merge guard keeps refusing the gh forms that may merge: test_merge_guard.mjs)
+ assert.equal(decide('echo push | xargs git',CWD,{ASC_EXTERNAL_CHANGE_ASK:'0'}),null);
+});
+
+// #2640 (step 2; PR #2679 comment 8135628623, review N2): given the text of a word, when the lexer records its expansions,
+// then the split reading and the substitution reading come from that one record and agree: a command substitution that
+// splits splits the word, and a word whose only expansions are command substitutions splits exactly when one of them does.
+// Each pair is the same word unquoted and quoted (the quoted one does not split). The unquoted ${…} with a substitution in
+// its body is the form the hand-written scans missed (M2, N1, N2); the "can split" column was checked once with bash.
+const EXPANSION_ROWS=[
+ // [word, split, substitution, command]
+ ['$(echo a b)',true,true,true],['"$(echo a b)"',false,false,true],
+ ['`echo a b`',true,true,true],['"`echo a b`"',false,false,true],
+ ['${X:-$(echo a b)}',true,true,true],['"${X:-$(echo a b)}"',false,false,true],
+ ['${X:-${Y:-$(echo a b)}}',true,true,true],['"${X:-${Y:-$(echo a b)}}"',false,false,true],
+ ['${X:-"$(echo a b)"}',true,false,true],['${X:-\'$(echo a b)\'}',true,false,false],['"${X:-\'$(echo a b)\'}"',false,false,true],
+ ['-R$(echo a b)',true,true,true],['-R"$(echo a b)"',false,false,true],
+ ["$'\\''$(echo a b)",true,true,true],["$'\\''\"$(echo a b)\"",false,false,true],
+ ['"$(: \'"\')"$(echo a b)',true,true,true],['"$(: \'"\')""$(echo a b)"',false,false,true],
+ ['$((echo a b) )',true,true,true],['"$((echo a b) )"',false,false,true],
+ ['$((1+2))',true,false,false],['"$((1+2))"',false,false,false],['$(( $(echo 1) + 1 ))',true,false,true],
+ ['$X',true,false,false],['"$X"',false,false,false],
+ // new initial review M2: a "…" in the body of a quoted ${…} is quoted again; it does not end the quoted text
+ ['"${X:-"$(echo a b)"}"',false,false,true],['"${X:-"}"}"$(echo a b)',true,true,true],
+];
+test('#2640 step 2: the split and substitution readings of a word come from the lexer\'s one record and agree',()=>{
+ for(const [w,split,substitution,command] of EXPANSION_ROWS){
+  const t=lex(`gh -R ${w} pr view 1`).filter(x=>x.t==='w')[2],e=expansionsOf(t);
+  assert.deepEqual({split:e.split,substitution:e.substitution,command:e.command},{split,substitution,command},w);
+  if(e.substitution)assert.ok(e.split,w);
+  if(t.exps.every(x=>x.kind==='cmd'))assert.equal(e.split,e.substitution,w);
+  // the guards read the same record: a value that a substitution splits is refused, the quoted one is data
+  const d=decide(`gh -R ${w} pr view 1`)?.decision??null;
+  assert.equal(d==='deny',substitution,`${w}: ${d}`);
+ }
+ // new initial review M1: "$@" and "${a[@]}" give a word per item also in double quotes (many); "$*", "${a[*]}" and
+ // "${#a[@]}" give one word
+ for(const [w,many] of [['"$@"',true],['"${@:2}"',true],['"${a[@]}"',true],['"${a[@]:1}"',true],['"${!p@}"',true],['"${!a[@]}"',true],['$@',true],
+  ['"$*"',false],['"${a[*]}"',false],['"${#a[@]}"',false],['"$X"',false],['"${ab}"',false]])
+  assert.equal(expansionsOf(lex(w)[0]).many,many,w);
+ // a token lexed otherwise has no record: read as expanding anything
+ assert.equal(expansionsOf(lex('<(echo a)')[0]),null);
+ assert.equal(expansionsOf(lex('plain')[0]),undefined);
+ // the code of the substitutions (subs) comes from the same reading: in the body of ${…}, after $'…' and a quoted part
+ assert.deepEqual(lex("${X:-$'\\''$(echo a)}")[0].subs,['echo a']);
+ assert.deepEqual(lex('${X:-"\'"$(echo a)}')[0].subs,['echo a']);
+ assert.deepEqual(lex('$((echo a) )')[0].subs,['(echo a) ']);
+ // a $'…' in ${…} and $(…) ends where the shell ends it: the words after it are words (gh pr merge is read)
+ assert.deepEqual(lex("gh -R ${X:-$'\\''} pr merge 1").map(x=>x.v).slice(3),['pr','merge','1']);
+ assert.deepEqual(lex("echo $(echo $'\\'') x").map(x=>x.v).slice(2),['x']);
+ // tail: a $'…' that another shell may read otherwise hides its /; a / after an expansion, quoted or not, is a path
+ assert.equal(expansionsOf(lex("$'/bin/\\zsh'")[0]).tail,true);
+ for(const [w,tail] of [['"/x/"$C',true],['$C"/x"',false],["$C'/x'",false],['$(go env GOPATH)/bin/tool',false],['"$(go env GOPATH)/bin"/tool',false],['${C:-/bin/sh}',true]])
+  assert.equal(expansionsOf(lex(w)[0]).tail,tail,w);
+ // re-check N3: in a quoted ${…} a '…' and a $'…' are pairs for its end (bash 3.2 and 5.2: "${X:-'}'}" is '}'), a "…" is
+ // quoted again (M2); the ' stays a character for the expansion ("${X:-'$(echo a)'}" runs the substitution)
+ assert.deepEqual(lex(`echo "\${X:-$'"'}"; gh pr merge 1 # }"`).filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-$\'"\'}','gh','pr','merge','1']);
+ assert.deepEqual(lex(`echo "\${X:-'"'}" x`).filter(x=>x.t==='w').map(x=>x.v),['echo',"${X:-'\"'}",'x']);
+ assert.deepEqual(lex(`echo "\${X:-'}'}" x`).filter(x=>x.t==='w').map(x=>x.v),['echo',"${X:-'}'}",'x']);
+ assert.deepEqual(lex(`echo "\${X:-"}"}" x`).filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-"}"}','x']);
+ assert.equal(expansionsOf(lex(`"\${X:-'$(echo a b)'}"`)[0]).command,true);
+ // re-check N4: where the reading of zsh, dash and POSIX-mode bash (that ' a character) ends the word elsewhere, the word
+ // is marked dialect (dialectIn); where both end it at the same place it is not
+ for(const [c,d] of [[`echo "\${X:-'}"; gh pr merge 1; echo "'}"`,true],[`echo "\${X:-$'"'}"; gh pr merge 1 # }"`,true],[`x=$(echo "\${X:-'}"); y`,true],
+  [`echo "\${X:-'}'}" x`,false],[`echo "\${X:-'a'}" x`,false],['echo "${R:-"$(echo o/r)"}" x',false],[`echo \${X:-'}'} x`,false],[`echo "it's" x`,false],
+  // CodeRabbit (PR #2679): a bare { in an unquoted ${…} is a character in bash, dash and POSIX-mode bash and nests in zsh
+  ['echo ${X:-{}; rm -rf /tmp',true],['echo ${X:-${Y}} z',false],['echo "${X:-{}"; rm -rf /tmp',false]])
+  assert.equal(dialectIn(lex(c)),d,c);
+ // CodeRabbit (PR #2679): only a ${ nests in a ${…}; a bare { in its body is a character (bash 3.2 and 5.2, zsh, dash in
+ // double quotes: "${X:-{}"; echo AFTER prints { and AFTER), so the word ends at the first } and the command after it is read
+ assert.deepEqual(lex('echo "${X:-{}"; rm -rf /tmp').filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-{}','rm','-rf','/tmp']);
+ assert.deepEqual(lex('echo ${X:-{}; rm -rf /tmp').filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-{}','rm','-rf','/tmp']);
+ assert.deepEqual(lex('echo "${X:-{a}b}" "${X:-${Y:-q}}r" z').filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-{a}b}','${X:-${Y:-q}}r','z']);
+});
+
+// CodeRabbit (PR #2679): the lexer reads the single-quoted parts of a ${…} body and the expansions of one double-quoted
+// word in linear time (the last / was searched back to the start of the text for each quoted part, and each expansion's
+// place unescaped the text before it again)
+test('#2640 step 2: many quoted parts in a ${…} body and many expansions in one quoted word are lexed in linear time',()=>{
+ assertLinear(c=>lex(c),n=>'echo ${a:-'+"'x'".repeat(n/4)+'}','quoted parts in a ${…} body');
+ assertLinear(c=>lex(c),n=>'echo "'+'$x'.repeat(n/4)+'"','expansions in one quoted word');
+});
+
+// #2640 (step 2; PR #2679 comment 8135628623): given gh or git with a command substitution in the body of an unquoted ${…}
+// in an option's value (review N2), when the guard decides, then it refuses it; given a variable before the operation or
+// in its place (gh "$X" pr merge 1: X='-Ro/r' gives gh another repository), then it asks where a reading of it may
+// write (the merge guard refuses the gh forms that may merge: test_merge_guard.mjs), and the words after it are read as
+// after an option.
+test('#2640 step 2: a substitution in an unquoted ${…} of an option value is refused; a variable before the operation asks',()=>{
+ for(const c of ['gh -R ${X:-$(echo o/r pr merge 1)}','git -C ${D:-$(echo . push --force origin main)} status','gh --repo=${X:-$(echo o/r pr merge)} 1',
+  'gh -R ${X:-${Y:-$(echo o/r pr merge 1)}}','gh $((echo pr) ) merge 1',
+  // after a variable the words are read as if it were an option: a substitution that fills the operation there is refused
+  'gh "$X" "$(echo pr)" merge 1','git "$X" "$(echo push)" --force']){
+  const d=decide(c);
+  assert.equal(d?.decision,'deny',c);
+  assert.deepEqual(d.kinds,['external.operation'],c);
+ }
+ // re-check N3 and N4: a ' or $' in a ${…} in double-quoted text ends the word in bash elsewhere than in zsh, dash and
+ // POSIX-mode bash: the commands after it are not known (asked; the merge and delete guards refuse)
+ for(const c of [`echo "\${X:-$'"'}"; gh "$(echo pr)" merge 1 # }"`,`echo "\${X:-'"'}"; gh "$(echo pr)" merge 1 # }"`,
+  `echo "\${X:-'}"; gh "$(echo pr)" merge 1; echo "'}"`,`echo "\${X:-$'}"; git push --force origin main; echo "'}"`]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/語の終わりがbashとzsh/,c);
+ }
+ for(const c of ['gh "$X" pr merge 1','gh pr "$X" 1','gh $X pr merge 1','gh ${X} pr merge 1','gh --$X pr merge 1','gh "$X" "$Y" 1','gh "$X" release create v1','git "$X" push --force origin main','git $X push']){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/変数で決まり/,c);
+ }
+ for(const c of ['gh -R "${X:-$(echo o/r)}" pr view 1','gh -R ${X:-"$(echo o/r)"} pr view 1','gh -R "$REPO" pr view 1','gh "--repo=$R" pr view 1','gh pr view "$X"','git -C "$D" status',
+  // a quoted variable no reading of which writes: each word that may stand there, an option, an option with a value
+  'gh "$S" view 12','gh -H "$H" api repos/o/r/issues','gh "$X" pr view "$(git branch --show-current)"'])
+  assert.equal(decide(c)?.decision??null,null,c);
+});
+
+// CodeRabbit (PR #2679): given a word of gh or git that chooses the operation filled at run time before a listed operation
+// (gh --$(echo repo=o/r) release create v1), when the guard decides, then it refuses it (the operation is not known) rather
+// than asking; given "$@" or "${a[@]}" as a root option's value (a word per item, the operation among them), then it asks
+// as for a variable that may be any words; given an xargs that find runs before gh or git, then its input is appended
+// there and refused.
+test('#2640 step 2: a chosen operation word refuses before a listed operation asks; "$@" as an option value asks; find -exec xargs gh refuses',()=>{
+ for(const c of ['gh --$(echo repo=o/r) release create v1','git --$(echo git-dir=x) worktree remove --force wt',
+  "printf 'pr merge 1\\n' | find . -maxdepth 0 -exec xargs gh \\;",'find . -exec xargs gh \\;','find . -exec xargs git \\;',
+  // the architecture finding: a listed operation found first (it asks) does not hide a later chosen operation
+  'terraform apply; git $(echo push) --force origin main','npm publish && echo push | xargs git','terraform apply; sh -c "git \\$(echo push) -f"'])
+  assert.equal(decide(c)?.decision,'deny',c);
+ for(const c of ['terraform apply; git push','terraform apply; gh -R "$R" pr view 1'])assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['set -- o/r pr merge 1; gh -R "$@"','a=(o/r pr merge 1); gh --repo="${a[@]}"','set -- . push --force origin main; git -C "$@"'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['gh -R "$REPO" pr view 1','find . -exec xargs -I % gh pr view % \\;','find . -name x -exec xargs git add \\;','setsid gh pr view 1'])
+  assert.equal(decide(c),null,c);
+});
+
+// re-check 013 M1: given a listed operation and nested parallel codes after it (terraform apply; parallel parallel … gh pr
+// view 1), when the guard looks for a chosen operation in the later commands (chosenOperationIn), then each code at a level
+// is read once: four times the words take well under the time of reading each code again for each parent.
+test('#2640 step 2: the later commands after a listed operation are read once each for a chosen operation',()=>{
+ const make=n=>'terraform apply; '+'parallel '.repeat(n)+'gh pr view 1';
+ const once=n=>{const t=process.cpuUsage();assert.equal(decide(make(n))?.decision,'ask');const u=process.cpuUsage(t);return (u.user+u.system)/1000;};
+ once(16);
+ const a=Math.min(once(16),once(16)),b=Math.min(once(64),once(64));
+ assert.ok(b<40*(a+5),`${a} ms, ${b} ms`);
 });

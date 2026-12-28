@@ -15,6 +15,7 @@ import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.m
 import {ascArgs} from '../src/bash-writes.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
+import {OPERATION_ROWS} from '../scripts/guard-matrix.mjs';
 
 const editContext=deliveredNotice(rawEditContext,{object:true});
 const preToolUse=deliveredNotice(rawPreToolUse);
@@ -116,6 +117,71 @@ test('a bound merge passes; --admin asks; other gh commands and quoted text give
  assert.equal(two?.decision,'ask');assert.match(two.reason,/--admin/);assert.match(two.reason,/release/);
  // A missing HEAD is refused before the --admin question: the corrected command is asked if it keeps --admin.
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
+});
+
+// #2640 (step 2): given gh whose command or subcommand the input of xargs or a command substitution fills (it may be
+// gh pr merge), when the merge guard decides, then it refuses it with the way to write the subcommand directly; the same
+// words read by both guards (operationChosen). git and gh calls whose operation is written are not merges here.
+test('#2640 step 2: gh whose subcommand xargs or a substitution fills is refused as a merge not read; ASC_MERGE_GUARD=0 drops it',()=>{
+ const wrong=[];
+ for(const r of OPERATION_ROWS){const got=decide(r.command)?.decision??'pass';if(got!==r.merge)wrong.push(`${got}, expected ${r.merge}: ${r.command}`);}
+ assert.deepEqual(wrong,[]);
+ const d=decide('echo pr | xargs -I{} gh {} merge 1');
+ assert.match(d.reason,/実行時に決まり、`gh pr merge`になり得る/);assert.match(d.reason,/subcommandとその前のoptionは字句で直接書く/);
+ assert.deepEqual(mergeCalls('cat f | xargs gh'),[{admin:false,head:'chosen'}]);
+ assert.deepEqual(mergeCalls('git "$(echo push)" --force origin main'),[]);
+ assert.equal(decide('gh "$(echo pr)" merge 1',{ASC_MERGE_GUARD:'0'}),null);
+ // both guards: the first refusal (the merge guard) is the decision; without the merge guard the external-change guard refuses
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{}})?.decision,'deny');
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0'}})?.decision,'deny');
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_EXTERNAL_CHANGE_ASK:'0'}})?.decision,'deny');
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0',ASC_EXTERNAL_CHANGE_ASK:'0'}}),null);
+});
+
+// #2640 (step 2; PR #2679 comment 8135628623): given gh run by find -exec, fd -x, parallel or env -S, or gh with a variable
+// before its operation or in its place, when the merge guard decides with the external-change guard off
+// (ASC_EXTERNAL_CHANGE_ASK=0), then it still reads the merge and refuses one that is not bound or not read: the merge guard
+// does not depend on the setting of the other guard.
+test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and env -S, and a variable before the operation, by itself',()=>{
+ const off={ASC_EXTERNAL_CHANGE_ASK:'0'};
+ for(const c of ['find . -name x -exec gh pr merge 1 \\;','echo 1 | parallel gh pr merge {}',"parallel 'gh pr merge {}' ::: 1",'fd x -x gh pr merge',"env -S 'gh pr merge 1'",
+  'find . -name x -exec sh -c "gh pr merge 1" \\;','echo pr | parallel gh {} merge 1','fd x -X gh','find . -exec gh {} \\;','gh "$X" pr merge 1','gh pr "$X" 1','gh $X pr merge 1','gh "$X" merge 1','gh "$X" "$Y" 1',
+  // new initial review M1: "$@" and "${a[@]}" give a word per item (pr merge 1)
+  'a=(pr merge 1); gh "${a[@]}"','set -- pr merge 1; gh "$@"','gh -R o/r "${a[@]}"','gh "${@:1}"',
+  // re-check N3: a '…' or $'…' in a quoted ${…} is a pair (bash 3.2 and 5.2), so the word ends at the " after its } and
+  // the gh pr merge after it is a command, not hidden in one word up to a } in the comment
+  `echo "\${X:-$'"'}"; gh pr merge 1 # }"`,`echo "\${X:-'"'}"; gh pr merge 1 # }"`,`echo "\${X#'"'}"; gh pr merge 1 # }"`,
+  // re-check N4: zsh, dash and POSIX-mode bash read that ' as a character; the two readings end the word elsewhere
+  `echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'}"; gh pr merge 1; echo "'}"`,
+  // CodeRabbit (PR #2679): a launcher before gh, also in find -exec and fd -x (launchReadings); "$@" and "${a[@]}" as a
+  // root option's value (a word per item); parallel past the bound of reading, gh among its words; an xargs that find
+  // runs appends its input to gh; a bare { in a quoted ${…} is a character
+  'setsid gh pr merge 1','stdbuf -o0 gh pr merge 1','mise exec -- gh pr merge 1','find . -exec setsid gh pr merge 1 \\;','fd x -x setsid gh pr merge 1',
+  'set -- o/r pr merge 1; gh -R "$@"','a=(o/r pr merge 1); gh --repo="${a[@]}"',
+  'parallel '+Array.from({length:16},(_,i)=>`--env V${i}`).join(' ')+' gh < tasks',
+  "printf 'pr merge 1\\n' | find . -maxdepth 0 -exec xargs gh \\;",'find . -exec xargs gh pr \\;',
+  'echo "${X:-{}"; gh pr merge 1 # }"']){
+  assert.equal(decide(c,off)?.decision,'deny',c);
+  assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
+ }
+ assert.match(decide('gh "$X" pr merge 1').reason,/変数で実行時に決まり/);
+ // a literal merge there is bound as one written directly: read as gh pr merge (its HEAD and evidence)
+ assert.deepEqual(mergeCalls('find . -name x -exec gh pr merge 1 \\;'),[{admin:false,head:'missing'}]);
+ for(const c of ['find . -name x -exec gh pr view {} \\;','fd x -x git push','gh -R "$REPO" pr view 1','git "$X" push --force origin main',
+  // a quoted variable that no reading makes gh pr merge (S=pr gives gh pr view; an option or its value: no merge)
+  'gh "$S" view 12','gh "$S" sync','gh -H "$H" api repos/o/r/issues','gh "$*" view 12','gh "${a[*]}" view 12',
+  // new initial review M2: a "…" in a quoted ${…} is one word
+  'gh -R "${R:-"$(echo o/r)"}" pr view 1',"gh -R \"${X:-'}'}\" pr view 1"])assert.equal(decide(c,off),null,c);
+ // the two readings ending the word elsewhere is its own reason (merge.dialect), N3's form and N4's
+ // new initial review 007 M1: also a gh that may be gh pr merge without the word merge (xargs gh, gh $S, gh pr "$M");
+ // re-check 1 N5: every such word, once the entry check matched (coordinator's decision on PR #2679)
+ for(const c of [`echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'"'}"; gh pr merge 1 # }"`,`echo "\${X:-'}"; cat f | xargs gh; echo "'}"`,
+  `echo "\${X:-'}"; gh $S 1; echo "'}"`,`echo "\${X:-'}"; gh pr "$M" 1; echo "'}"`,
+  // re-check 1 N5: a gh that only the other reading makes (g\h, "g"h); and with no gh at all: nothing after it is read
+  `echo "\${X:-'}"; g\\h pr merge 1; echo "'}"`,`echo "\${X:-'}"; "g"h pr merge 1; echo "'}"`,`echo "\${X:-'}"; ls; echo "'}"`]){
+  assert.deepEqual(decide(c,off)?.kinds,['merge.dialect'],c);
+  assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
+ }
 });
 
 test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions ask',()=>{
@@ -484,4 +550,18 @@ test('#2330: a gh pr merge nested past the depth read is refused, in any form of
   assert.equal(decide(nest(f,3,`gh pr merge 12 --merge --match-head-commit ${H}`)),null,f(''));
  }
  assert.match(decide(bq(3,'gh pr merge 12'))?.reason??'',/--match-head-commit <確認済みの完全HEAD>/);
+});
+
+// CodeRabbit (PR #2679): given codes that parallel runs one inside another (parallel parallel … gh pr view 1), when the
+// merge guard reads them, then each code at a level is read once: linear-ish in the length, not a high power of it.
+test('#2640 step 2: nested parallel codes are each read once by the merge guard',()=>{
+ const once=n=>{const t=process.cpuUsage();mergeCalls('parallel '.repeat(n)+'gh pr view 1');const u=process.cpuUsage(t);return (u.user+u.system)/1000;};
+ once(16);
+ const a=Math.min(once(16),once(16)),b=Math.min(once(64),once(64));
+ // four times the words: well under the 120 times (4198 ms against 34 ms) of reading each code again for each parent
+ assert.ok(b<40*(a+5),`${a} ms, ${b} ms`);
+ assert.deepEqual(mergeCalls('parallel '.repeat(64)+'gh pr view 1'),[]);
+ // the launchers and readings that pass: no merge among them
+ for(const c of ['setsid gh pr view 1','find . -exec xargs -I % gh pr view % \\;','find . -exec xargs gh pr view \\;','gh -R "$REPO" pr view 1','find . -name x -exec xargs git add \\;'])
+  assert.deepEqual(mergeCalls(c),[],c);
 });
