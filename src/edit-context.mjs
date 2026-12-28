@@ -696,7 +696,7 @@ function launched(own){
  return run!==own&&run[0]?.v==='git'&&!run[0].expand&&gitCall(run).sub==='commit'?run:own;
 }
 // In a chain, a launcher is read only where nothing but the check and git came before it in the call (the owner's
-// decision): any other command (cd, true, :, set, an edit, export, source…) may change the environment the launcher
+// decision); every other command (cd, true, :, set, an edit, export, source…) may change the environment the launcher
 // reads (MISE_ENV loads another mise.toml).
 const checkOrGit=own=>own.length>0&&!own[0].expand&&(Boolean(preCommitCheck(own))||own[0].v==='git'||launched(own)!==own);
 // The simple commands of the top level, in order: {words (lexed, redirection targets left out), op (the operator after
