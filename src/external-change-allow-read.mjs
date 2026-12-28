@@ -7,6 +7,9 @@
  * update-ref), so before an entry exempts, one git ls-remote --symref origin HEAD confirms that the remote's default
  * branch is that ref and its commit is the one read (else the ask stays). git runs only when the guard asks for one of
  * the kinds that can be exempted, and the network only when an entry matches; no fetch.
+ * What this protects: an in-progress change (its content, files and branch) cannot exempt itself. Local git or gh state
+ * spoofed on purpose (a fake repository reached through core.sshCommand, the remote URL or ~/.config/gh) is outside it:
+ * ls-remote is a cheap tripwire for some of it, and the Host sandbox and permissions are the boundary (v05/USAGE.md).
  *
  * Fails closed (no exemption, the ask stays): no cwd, a GIT_* place in the environment, no origin/HEAD, a file that
  * cannot be read or is not of the shape (the reason is given with the ask), and for gh workflow run a GH_REPO or GH_HOST
