@@ -17,7 +17,7 @@ import {recordOrigin} from '../src/review-run.mjs';
 process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-commit-launcher-config-');
 const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
 const call=(command,cwd)=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
-const LAUNCHED=['mise exec --','mise exec node@24 --','mise x node@24 --','uv run','uv run --','poetry run','setsid','mise exec -- uv run'];
+const LAUNCHED=['mise exec --','mise exec node@24 --','mise x node@24 --','uv run','uv run --','poetry run','pixi run','setsid','mise exec -- uv run'];
 function ascRepo(t){
  const f=setup(t,{testCommand:true});
  recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
@@ -59,7 +59,7 @@ test('a launcher not read whole, a git that names another place, and a variable,
   'uv run --unknown git commit -am x','uv run --unknown -- git commit -am x','mise exec --unknown -- git commit -am x','mise exec "$T" -- git commit -am x','uv run $O git commit -am x','mise exec node@24 git commit -am x',
   // an option of the launcher (it may load an environment from a file: GIT_DIR, GIT_INDEX_FILE), a package runner
   'uv run --env-file ./e git commit -am x','uv run --env-file=./e git commit -am x','op run --env-file ./e -- git commit -am x','dotenvx run -- git commit -am x','uv run --python 3.12 git commit -am x',
-  'uv tool run git commit -am x','uvx git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
+  'uv tool run git commit -am x','uvx git commit -am x','pixi exec git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
   // the launcher moves the command
   'mise exec -C /elsewhere -- git commit -am x','uv run --directory /elsewhere git commit -am x','poetry -C /elsewhere run git commit -am x',
   // a launcher named by a path, one that runs elsewhere

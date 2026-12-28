@@ -1699,8 +1699,10 @@ function launchDirs(cw,k){
 // uv run --env-file, op run --env-file; move the command: mise exec --cd; or take the next word) and any other word
 // (uv tool run, pnpm dlx: a package of that name) are not read, nor is a launcher that joins its words as code (ssh,
 // sg), takes an operand (chroot dir, direnv exec dir), runs the command in another place (a service, namespace, sandbox
-// or user) or with an environment it loads (op, doppler, dotenvx), or runs a package (uvx, pipx).
+// or user) or with an environment it loads (op, doppler, dotenvx), or runs a package (uvx, pipx; the subcommands of
+// RUNS_PACKAGE: pixi exec runs the conda package of that name in a temporary environment).
 const ELSEWHERE=new Set('systemd-run nsenter unshare firejail pkexec uvx pipx op doppler dotenvx'.split(' '));
+const RUNS_PACKAGE=new Set(['pixi exec']);
 export const launcherNamed=n=>LAUNCHERS.has(n);
 export function launchedCommand(cw){
  const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);
@@ -1711,7 +1713,7 @@ export function launchedCommand(cw){
  if(k<1||!ls.plain(dashed?k-1:k)||spec.tools&&!dashed||launchDirs(cw,k).length)return null;
  if(before.some(w=>w.startsWith('-')))return null;
  const [sub,...rest]=spec.sub?before:[undefined,...before];
- if(spec.sub&&!(/^(?:exec|run)$/.test(sub)||spec===MISE&&sub==='x'))return null;
+ if(spec.sub&&(!(/^(?:exec|run)$/.test(sub)||spec===MISE&&sub==='x')||RUNS_PACKAGE.has(`${n} ${sub}`)))return null;
  return rest.length&&!spec.tools?null:k;
 }
 function launchAt(cw,reps=[]){
