@@ -1571,7 +1571,9 @@ const launches=w=>{const b=base(w);return SHELL.test(b)||OTHER_SHELL.test(b)||IN
  ITEM_RUNNERS.has(b)||b==='eval'||b==='source'||b==='xargs'||WRAPPERS.has(b)&&!KEYWORDS.has(b)&&b!=='-';};
 // H2: the programs known to start a command from their arguments, as a table of where it starts: sub, the subcommand
 // that starts it (uv run, mise exec; also after other subcommand words: uv tool run); skip, the operands before it (ssh
-// host, chroot dir, chrt priority, taskset mask); join, the words are joined and run as shell code (ssh, sg); value, its
+// host, chroot dir, chrt priority, taskset mask); join, the words are joined and run as shell code (ssh, sg); elsewhere,
+// the command runs under another root, on another host or in a directory that its words do not give (chroot, nsenter,
+// ssh; systemd-run starts it as a unit in / by default), so its paths are not those of the shell; value, its
 // options that take a value (N4: strace -p "$pid" is not a command), known: every other option takes none. Any word after
 // their options may start it (an option not known may take the next word or not; a -- also ends the options), so each is
 // read as the command.
@@ -1584,7 +1586,7 @@ const MISE={sub:/^(?:exec|x)$/,tools:true,dir:/^(?:-C|--cd)$/,dirGlued:/^(?:--cd
 const LAUNCHERS=new Map([
  ...'setsid stdbuf caffeinate unbuffer pkexec unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
  ['ionice',{value:/^(?:-[cnpPu]|--(?:class|classdata|pid|pgid|uid))$/}],
- ['systemd-run',{value:/^(?:-[upEHM]|--(?:unit|property|description|slice|uid|gid|nice|working-directory|setenv|host|machine|service-type|on-active|on-boot|on-startup|on-unit-active|on-unit-inactive|on-calendar|timer-property|path-property|socket-property))$/}],
+ ['systemd-run',{elsewhere:true,value:/^(?:-[upEHM]|--(?:unit|property|description|slice|uid|gid|nice|working-directory|setenv|host|machine|service-type|on-active|on-boot|on-startup|on-unit-active|on-unit-inactive|on-calendar|timer-property|path-property|socket-property))$/}],
  ['prlimit',{value:/^(?:-[po]|--(?:pid|output))$/}],
  ['numactl',{value:/^(?:-[NmCpiP]|--(?:cpunodebind|membind|physcpubind|preferred|interleave|preferred-many))$/}],
  // firejail takes the values of its options after = only (--profile=x), so an option alone takes no value
@@ -1592,10 +1594,10 @@ const LAUNCHERS=new Map([
  ['op',{sub:/^run$/,value:/^(?:--(?:env-file|environment|account|config|session|encoding|format|cache))$/}],
  ['doppler',{sub:/^run$/,value:/^(?:-[pc]|--(?:project|config|token|scope|configuration|api-host|fallback|mount|mount-format|mount-template|name-transformer|command))$/}],
  ['strace',{value:/^(?:-[abeEIoOpPsSuUX]|--(?:attach|output|trace|signal|string-limit|user|env|absolute-timestamps|summary-sort))$/}],
- ['nsenter',{value:/^(?:-[tSG]|--(?:target|setuid|setgid))$/}],['uvx',{value:UV_VALUE}],
- ...'chrt taskset chroot'.split(' ').map(n=>[n,{skip:1}]),['sg',{skip:1,join:true}],
+ ['nsenter',{elsewhere:true,value:/^(?:-[tSG]|--(?:target|setuid|setgid))$/}],['uvx',{value:UV_VALUE}],
+ ...'chrt taskset'.split(' ').map(n=>[n,{skip:1}]),['chroot',{skip:1,elsewhere:true}],['sg',{skip:1,join:true}],
  // ssh: its options that take a value (OpenSSH ssh(1)); every other option takes none
- ['ssh',{skip:1,join:true,value:/^-[BbcDEeFIiJLlmOoPpQRSWw]$/,known:true}],
+ ['ssh',{skip:1,join:true,elsewhere:true,value:/^-[BbcDEeFIiJLlmOoPpQRSWw]$/,known:true}],
  ['uv',{sub:/^run$/,value:UV_VALUE,dir:/^--directory$/,dirGlued:/^--directory=(.+)$/s}],
  ...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
  ['poetry',{sub:/^run$/,dir:/^(?:-C|--directory)$/,dirGlued:/^(?:--directory=|-C)(.+)$/s}],
@@ -1604,6 +1606,8 @@ const LAUNCHERS=new Map([
  ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],['pnpm',{sub:/^(?:exec|dlx|x)$/,dir:/^(?:-C|--dir)$/,dirGlued:/^(?:--dir=|-C)(.+)$/s}],
  ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
 ]);
+// Whether the launcher cw[0] runs its command elsewhere (LAUNCHERS: elsewhere): the delete guard does not read its paths.
+export const launchesElsewhere=cw=>LAUNCHERS.get(base(cw[0]??''))?.elsewhere===true;
 const SUB_DEPTH=3;
 // N2: the command that a program not in WRAPPERS starts from its arguments (launchAt) is added to rds (the readings of
 // commandReadings) as another reading, with its own wrappers and the directory that the launcher's option moves it to

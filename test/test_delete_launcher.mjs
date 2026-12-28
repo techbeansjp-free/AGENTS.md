@@ -16,14 +16,15 @@ const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],root
 const decide=(command,cwd=REPO)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},options)?.decision??'pass';
 const external=command=>externalChangeDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{env:{}})?.decision??'pass';
 
-// One plain form of every launcher in LAUNCHERS (the words before the command it starts).
+// One plain form of every launcher in LAUNCHERS (the words before the command it starts) but those that run it elsewhere
+// (ELSEWHERE).
 const LAUNCHED=[
  'mise exec --','mise exec node@24 --','mise x --','rtx exec --','uv run','uv run --','conda run','mamba run','micromamba run','poetry run',
  'pipenv run','pdm run','rye run','hatch run','devbox run','dotenvx run','pipx run','pixi run','pixi exec','bundle exec','asdf exec',
  'pnpm exec','pnpm dlx','pnpm x','yarn exec','yarn dlx','bun exec','bun x','op run --','doppler run --','direnv exec .','aws-vault exec p',
  'setsid','stdbuf','caffeinate','unbuffer','pkexec','unshare','proxychains','proxychains4','torsocks','tsocks','ltrace','valgrind','xvfb-run',
- 'dbus-run-session','setpriv','catchsegv','entr','chpst','ionice','systemd-run','prlimit','numactl','firejail','strace','nsenter','uvx',
- 'chrt 10','taskset 0x1','chroot /x','sg g','ssh h',
+ 'dbus-run-session','setpriv','catchsegv','entr','chpst','ionice','prlimit','numactl','firejail','strace','uvx',
+ 'chrt 10','taskset 0x1','sg g',
  'mise exec -- uv run','nice mise exec --','mise exec -- env',
 ];
 // Deletions with each decision when written alone (deny: a root, a variable not assigned; ask: outside the working
@@ -82,6 +83,24 @@ test('criterion 1: the inherited $TMPDIR and $HOME are used behind a launcher re
  // a wrapper or a launcher not read whole keeps them unknown, as before
  assert.equal(at('sudo rm -rf "$TMPDIR/x"'),'deny');
  assert.equal(at('uv run --unknown rm -rf "$TMPDIR/x"'),'deny');
+});
+
+// The launchers whose command runs under another root, on another host or in a directory its words do not give
+// (LAUNCHERS: elsewhere): its paths are not the shell's, so a deletion behind one is refused (criterion 2).
+const ELSEWHERE=['chroot /x','sudo chroot /','nsenter','nsenter -t 1','ssh h','systemd-run','sudo systemd-run --working-directory=/'];
+test('criterion 2: a deletion behind a launcher that runs it elsewhere (chroot, nsenter, ssh, systemd-run) is refused',()=>{
+ for(const l of ELSEWHERE){
+  for(const del of [...ALONE.deny,...ALONE.ask,'rm -rf ./build','rm -rf usr','find dist -name "*.map" -delete',"'rm -rf ./build'"])assert.equal(decide(`${l} ${del}`),'deny',`${l} ${del}`);
+  for(const c of ['ls','git status','echo hi'])assert.equal(decide(`${l} ${c}`),'pass',`${l} ${c}`);
+ }
+});
+
+test('criterion 1: the substitutions of a command behind a launcher that moves its directory run in the shell\'s directory',()=>{
+ for(const c of ['uv run --directory /tmp/w/a echo "$(rm -rf ../../etc)"','mise exec --cd /tmp/w/a -- true $(rm -rf ../../etc)',
+  'uv run --directory /tmp/w/a cat <<EOF\n$(rm -rf ../../etc)\nEOF','rm -rf ../../etc; uv run --directory /tmp/w/a true'])assert.equal(decide(c),'deny',c);
+ // the code that the started shell runs is read in the launcher's directory
+ assert.equal(decide("mise exec --cd /tmp/w -- sh -c 'rm -rf out'"),'pass');
+ assert.equal(decide("mise exec --cd /opt/x -- sh -c 'rm -rf out'"),'ask');
 });
 
 test('criterion 4: ordinary deletions in the working areas behind a launcher still pass',()=>{
