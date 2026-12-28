@@ -140,7 +140,7 @@ test('a launch whose argument vector repeats the program decides as the same lau
   `perl -e "exec {'terraform'} 'terraform','apply'"`,
  ])assert.equal(decide(c),decide(`python3 -c "import subprocess; subprocess.run(['terraform','apply'])"`),c);
  for(const c of [`python3 -c "import os; os.execvp('gh',['gh','pr','merge','1'])"`,`python3 -c "import os; os.spawnlp(0,'gh','gh','pr','merge','1')"`,`perl -e "system { 'gh' } 'gh','pr','merge','1'"`])assert.match(decide(c),/^deny:merge/,c);
- for(const c of [`python3 -c "import subprocess; subprocess.run(['kubectl','get','pods'])"`,`node -e "require('child_process').execFileSync('kubectl',['get','pods'])"`,`python3 -c "import os; os.execvp('ls',['ls','-l'])"`,`node -e "require('child_process').execFileSync('gh',['pr','view','1'])"`])assert.equal(decide(c),'pass',c);
+ for(const c of [`python3 -c "import subprocess; subprocess.run(['kubectl','get','pods'])"`,`ruby -e "IO.popen(['kubectl','get','pods']).read"`,`ruby -e "system(['kubectl','get','pods'])"`,`node -e "require('child_process').execFileSync('kubectl',['get','pods'])"`,`python3 -c "import os; os.execvp('ls',['ls','-l'])"`,`node -e "require('child_process').execFileSync('gh',['pr','view','1'])"`])assert.equal(decide(c),'pass',c);
 });
 
 // Review M1: the values after a constant program are data only where the program is known to take no command, code or

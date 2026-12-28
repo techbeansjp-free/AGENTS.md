@@ -5139,11 +5139,7 @@ function literalLaunches(kind,t){
   // review (re-check H1): every string of the call in order is read too, whatever the shape of its arguments (a mode
   // first: os.spawnlp(0, 'terraform', 'terraform', 'apply'); a [prog, argv0] list; an indirect object), with and
   // without the word after the program (the new process's name, any word)
-  // only the calls that take the new process's name (argv0) after the program: python's os.exec*p, os.spawn*, posix_spawn*;
-  // perl's indirect object; ruby's [program, argv0] (subprocess.run(['kubectl', 'get', 'pods']) is not one)
-  const argv0=ARGV0_CALL.test(m[0])||t[i-1]!=='('&&t[i]==='{'||kind==='ruby'&&t[space(i)]==='[';
-  const all=callStrings(i,paren);
-  if(all.length){readings.push(all.map(quote).join(' '));if(argv0&&all.length>2)readings.push([all[0],...all.slice(2)].map(quote).join(' '));}
+  const all=callStrings(i,paren),indirect=t[i-1]!=='('&&t[i]==='{';
   const args=[];
   for(let n=0;n<LAUNCH_WORDS;n++){
    const a=arg(i);args.push(a);i=space(a.end);
@@ -5151,6 +5147,11 @@ function literalLaunches(kind,t){
    i++;
   }
   const [a0,a1]=args;
+  // only the calls that take the new process's name (argv0) after the program: python's os.exec*p, os.spawn*, posix_spawn*;
+  // perl's indirect object; ruby's [program, argv0] (a list of exactly two strings followed by the arguments:
+  // IO.popen(['kubectl', 'get', 'pods']) and subprocess.run(['kubectl', 'get', 'pods']) are not one)
+  const argv0=ARGV0_CALL.test(m[0])||indirect||kind==='ruby'&&a0?.l?.length===2&&a0.l.every(w=>w!==null)&&args.length>1;
+  if(all.length){readings.push(all.map(quote).join(' '));if(argv0&&all.length>2)readings.push([all[0],...all.slice(2)].map(quote).join(' '));}
   if(a0?.s!==undefined)readings.push(a0.s);
   if(a0?.l)readings.push(a0.l.map(quote).join(' '));
   if(a0?.s!==undefined&&a1?.l)readings.push([a0.s,...a1.l].map(quote).join(' '));
