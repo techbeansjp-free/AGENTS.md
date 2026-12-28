@@ -4992,6 +4992,14 @@
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },
   {
+   "kind": "merge.chosen",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "merge.dialect",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
    "kind": "merge.admin",
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },
@@ -5077,6 +5085,10 @@
   },
   {
    "kind": "external.ask",
+   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+  },
+  {
+   "kind": "external.operation",
    "code": "code:src/external-change-guard.mjs#externalChangeDecision"
   },
   {

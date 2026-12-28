@@ -61,7 +61,7 @@ test('#2681: words given to code that is not read are judged as the command writ
  const merge=/^merge\./,del=/^delete\./,api=/^ghapi\./;
  for(const [c,kind] of [
   [`bash ${big} gh pr merge 1 --admin`,merge],[`cd "$D" && bash w.sh gh pr merge 1 --admin`,merge],[`cp ${dir}/w.sh ${dir}/w2.sh && bash ${dir}/w2.sh gh pr merge 1 --admin`,merge],
-  ['bash $S gh pr merge 1 --admin',merge],['sh -c "$X" sh gh pr merge 1 --admin',merge],['$RUN gh pr merge "$N" --admin',merge],
+  ['bash $S gh pr merge 1 --admin',merge],['sh -c "$X" sh gh pr merge 1 --admin',merge],
   [`bash ${big} rm -rf /`,del],['$RUN rm -rf /','delete.root'],['bash -c "$X" _ rm -rf /',del],[`tar xf a.tar && bash ok.sh rm -rf /`,del],
   [`bash ${dir}/sh2.sh a b rm -rf /`,del],[`bash ${big} gh api -X DELETE repos/o/r`,api],['"$(which env)" gh api -X DELETE repos/o/r',api],
   // shell code written in the command that runs its own arguments ($@, $0, $1)
@@ -78,6 +78,10 @@ test('#2681: words given to code that is not read are judged as the command writ
   assert.ok(kinds(d).some(k=>typeof kind==='string'?k===kind:kind.test(k)),`${c}: ${kinds(d)}`);
   assert.match(d.reason,/読み切れないcodeに渡す語が実行し得る命令/,c);
  }
+ // #2640 (step 2; CodeRabbit on PR #2679): a command named by a variable may start the words after it (launchReadings), and
+ // the merge guard reads them itself as the external-change guard does: refused with the merge's own reason
+ const d=decide('$RUN gh pr merge "$N" --admin',dir);
+ assert.equal(d?.decision,'deny');assert.ok(kinds(d).some(k=>merge.test(k)),kinds(d).join());
 });
 
 test('#2681: code that is not read passes when it is given nothing a guard stops, and the words written to a script that is read as before',t=>{
@@ -96,7 +100,9 @@ test('#2681: code that is not read given more words than are judged is refused, 
  for(const c of [`bash ${big} ${many} gh pr merge 1`,`bash ${big} ${many}`,`$RUN ${many} rm -rf /`,`bash ${big} ${'x'.repeat(140*1024)} gh pr merge 1`]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'deny',c.slice(0,80));
-  assert.deepEqual(kinds(d),['external.tails'],c.slice(0,80));
+  // a word given (a0 …) may itself start gh pr merge 1 after it (launchReadings, also read by the merge guard: #2640 step 2):
+  // refused as that merge, before the bound is reached
+  assert.ok(kinds(d).length===1&&(kinds(d)[0]==='external.tails'||/^merge\./.test(kinds(d)[0])),`${c.slice(0,80)}: ${kinds(d)}`);
  }
  // review 2681-003 M5: shell code or a script read whose command's name is an argument ("${@:65}", shift 70; "$@") is code
  // not read: words past the bounds given to it are refused too; a script read that only reads its arguments as values
