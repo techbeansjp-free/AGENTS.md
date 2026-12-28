@@ -28,7 +28,7 @@
  */
 
 import {ghWriteShape,WRITE_ROWS,WRITE_KINDS} from './gh-api-write.mjs';
-import {howOf} from './write-guidance.mjs';
+import {howOf,kindsOf} from './write-guidance.mjs';
 
 // The exit code the judge gives the launcher for a refusal. 0 runs the program; any other code is a failed judgement.
 export const REFUSED=77;
@@ -371,7 +371,6 @@ export function mayBeStopped(prog,args){
  return true;
 }
 
-const kindsOf=d=>Array.isArray(d?.kind)?d.kind:typeof d?.kind==='string'?[d.kind]:[];
 /**
  * The shim's verdict on one call. decision: what the guards (toolDecision) answered for the call written as one Bash
  * command, or null. Returns {action:'refuse'|'log'|'pass', row, reason}.

@@ -14,9 +14,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {toolDecision} from '../src/edit-context.mjs';
+import {toolDecision,FAILED_CHECK} from '../src/edit-context.mjs';
+import {guided} from '../src/write-guidance.mjs';
 import {writeEvidence,revokeEvidence,EVIDENCE_TTL_MS} from '../src/merge-evidence.mjs';
-import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED} from '../src/exec-shim.mjs';
+import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason} from '../src/exec-shim.mjs';
 import {writeShimDir,sessionStart,envLine,pinnedEnv,codexShim,STALE_MS} from '../src/exec-shim-session.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,EXEC_SHIM_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -600,9 +601,12 @@ test('fail-closed verdicts: a deny, a malformed answer and a failed ask of a sto
  assert.equal(shimVerdict({prog:'gh',args:issue,decision:undefined}).action,'pass');
  for(const decision of [{decision:'deny',reason:'r'},{decision:'deny'},{decision:'block'},{},'deny',1,{decision:undefined}])
   assert.equal(shimVerdict({prog:'gh',args:issue,decision}).action,'refuse',JSON.stringify(decision));
- assert.equal(shimVerdict({prog:'gh',args:issue,decision:{decision:'ask',kind:'external.change',reason:'r'}}).action,'log');
- assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:{decision:'ask',kind:['check.failed'],reason:'r'}}).action,'refuse');
- assert.equal(shimVerdict({prog:'gh',args:issue,decision:{decision:'ask',kind:'check.failed',reason:'r'}}).action,'log');
+ // #2675 (1): the decisions the guards really give (guided, FAILED_CHECK), not objects written here.
+ assert.equal(shimVerdict({prog:'gh',args:issue,decision:guided('ask','external.ask','r')}).action,'log');
+ assert.deepEqual(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:guided('ask','check.failed','r')}),{action:'refuse',row:'failed',reason:failedJudgeReason('gh')});
+ assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:FAILED_CHECK}).row,'failed');
+ assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:guided('ask',['external.ask','check.failed'],'r')}).row,'failed');
+ assert.equal(shimVerdict({prog:'gh',args:issue,decision:guided('ask','check.failed','r')}).action,'log');
  assert.equal(shimShape('sh',['x']),null);assert.equal(mayBeStopped('sh',[]),true);
 });
 
