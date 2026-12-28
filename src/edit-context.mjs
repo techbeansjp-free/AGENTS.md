@@ -35,6 +35,7 @@ import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,howOf,kindsOf,askGuidance,UNREAD_PREFIX} from './write-guidance.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
+import {externalExemption} from './external-change-allow-read.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
 import {ghWriteDecision,mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
@@ -1052,7 +1053,9 @@ export function toolDecision(input,options={}){
  for(const decide of DECISIONS){
   try{
    // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
-   const d=decide(input,decide===externalChangeDecision?{...options,positional}:options);
+   // #2678: the project's exemptions apply only to the Bash command of the hook (options.exemptions), not to the
+   // commands a wrapper's "$@" runs (depth > 0), the exec shim's calls or the commands ASC starts itself
+   const d=decide(input,decide===externalChangeDecision?{...options,positional,exempt:options.exemptions&&depth===0?options.exemptions:undefined}:options);
    if(d?.decision==='deny')return d;
    if(d)asks.push(d);
   }catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);}
@@ -1062,11 +1065,13 @@ export function toolDecision(input,options={}){
  for(const x of positional){
   const at=`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
   if(depth+1>=POSITIONAL_DEPTH)return guided('deny',`${UNREAD_PREFIX}cut`,`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。wrapperを重ねず、実行する命令を直接書く。`);
-  const d=toolDecision({...input,...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,positionalDepth:depth+1});
+  const d=toolDecision({...input,...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1});
   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`,d.unreadDeny?{unreadDeny:d.unreadDeny}:{});
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }
- return asks.length<2?asks[0]??null:guided('ask',asks.flatMap(kindsOf),asks.map(d=>d.reason).join('\n'));
+ // #2678: the hint for the Agent of an ask (agentHint: how a project's exemption applies) is kept when asks are joined
+ const hints=asks.map(d=>d.agentHint).filter(Boolean);
+ return asks.length<2?asks[0]??null:guided('ask',asks.flatMap(kindsOf),asks.map(d=>d.reason).join('\n'),hints.length?{agentHint:hints.join('\n')}:{});
 }
 /**
  * The guards' judgement of a command ASC starts itself, not through the Bash tool, so no PreToolUse hook saw it: a test
@@ -1351,15 +1356,16 @@ export function preToolUse(input,options={}){
   value:()=>{ready??=storageCapability(original.stateDir??defaultStateDir());return ready();},enumerable:true,configurable:true,
  });
  // #2560: a refusal of a command not read stays a refusal when its memory cannot be read (guidance only adds a line)
- let d0=toolDecision(input,options.decision);
+ // #2678: the hook reads the project's exemptions from the merge target (options.decision.exemptions replaces the reader)
+ let d0=toolDecision(input,{exemptions:externalExemption,...options.decision});
  if(d0?.unreadDeny){const first=d0;try{d0=repeatedDeny(input,first,original.stateDir??defaultStateDir(),options.storageReady);}catch{d0=first;}}
  const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(input,options);
- const d=gate?guided(d0?.decision==='deny'?'deny':gate.decision,[...kindsOf(d0),...kindsOf(gate)],d0?`${d0.reason}\n\n${gate.reason}`:gate.reason):d0;
+ const d=gate?guided(d0?.decision==='deny'?'deny':gate.decision,[...kindsOf(d0),...kindsOf(gate)],d0?`${d0.reason}\n\n${gate.reason}`:gate.reason,d0?.agentHint?{agentHint:d0.agentHint}:{}):d0;
  if(d?.decision==='deny')return permissionOutput(d);
  try{
   const merge=operationText(input,options,!d);
   // #2594: an ask's reason reaches the person only; the way to write it without the ask comes to the model as context.
-  if(d){const how=askGuidance(d);return permissionOutput(d,how&&merge?`${how}\n\n${merge}`:how||merge);}
+  if(d){const how=[askGuidance(d),d.decision==='ask'?d.agentHint:''].filter(Boolean).join('\n');return permissionOutput(d,how&&merge?`${how}\n\n${merge}`:how||merge);}
   const output=editContext(input,options).output;
   if(!merge)return output;
   const edit=output?JSON.parse(output).hookSpecificOutput.additionalContext:'';
