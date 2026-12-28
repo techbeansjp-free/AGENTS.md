@@ -2801,20 +2801,23 @@ function keysOnly(toks,y,e,js){
   if(toks[y]?.v!=='{')return false;
   const z=callEnd(toks,y);
   if(z<0||z+1!==e&&!(toks[z+1]?.v===','&&z+2===e))return false;
-  let d=0;
+  // review (re-check M1): each key of the object is a plain name of ARGV_KEYS followed by : (a closed form: a computed
+  // key [k], a string key, a shorthand {shell}, a spread ...o and a method are not one of them)
+  let d=0,key=true;
   for(let i=y+1;i<z;i++){
    const v=toks[i].v;
+   if(toks[i].k==='nl')continue;
+   if(key&&d===0){if(toks[i].k!=='w'||!ARGV_KEYS.has(v)||toks[i+1]?.v!==':')return false;key=false;i++;continue;}
    if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;
-   else if(d===0&&(v==='.'&&toks[i+1]?.v==='.'||toks[i].k==='str'&&toks[i+1]?.v===':'))return false;
-   else if(d===0&&toks[i].k==='w'&&toks[i+1]?.v===':'&&!ARGV_KEYS.has(v))return false;
-   else if(d===0&&toks[i].k==='w'&&(toks[i-1]?.v==='{'||toks[i-1]?.v===',')&&toks[i+1]?.v!==':')return false;
+   else if(v===','&&d===0)key=true;
   }
   return true;
  }
  let d=0,start=true;
  for(let i=y;i<e;i++){
   const v=toks[i].v;
-  if(start){if(toks[i].k!=='w'||toks[i+1]?.v!=='='||toks[i+2]?.v==='='||!ARGV_KEYS.has(v))return false;start=false;}
+  if(toks[i].k==='nl')continue;
+  if(start&&d===0){if(toks[i].k!=='w'||toks[i+1]?.v!=='='||toks[i+2]?.v==='='||!ARGV_KEYS.has(v))return false;start=false;}
   if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;
   else if(v===','&&d===0)start=true;
  }
@@ -5096,6 +5099,25 @@ function literalLaunches(kind,t){
   }
   return s!==null&&/^[,)\n;]|^$/.test(t[j]??'')?{s,end:j}:{o:true,end:j};
  };
+ // the bodies of the strings of a call from i to its closing parenthesis (paren) or to the end of its statement (a ; or
+ // a line end outside brackets), at most LAUNCH_WORDS of them within LAUNCH_SPAN characters. The value of a keyword or
+ // an option (encoding='utf8', {stdio: ['ignore', 'pipe']}: a string after = or :, or in an object) is not a word of the
+ // command; a block that opens the arguments (perl's indirect object system { 'prog' } …) holds the program.
+ const callStrings=(i,paren)=>{
+  const out=[],open=[];let prev='',first=true,value=false;
+  for(let j=i;j<t.length&&j-i<LAUNCH_SPAN&&out.length<LAUNCH_WORDS;){
+   const c=t[j];
+   if(c==='"'||c==="'"||c==='`'){const x=str(j);if(!x)break;if(value&&!out.length)return [];if(prev!=='='&&prev!==':'&&!open.includes('o'))out.push(x[0]);prev='s';first=false;j=x[1];continue;}
+   if(/[ \t\r\n]/.test(c)&&!(c==='\n'&&!paren&&!open.length)){j++;continue;}
+   // a value before the first string (spawnSync(process.execPath, ['-e', …])) is the program: the strings are not the command
+   if(!out.length&&/[A-Za-z_$]/.test(c)&&!(/[rRbBuUfF]/.test(c)&&/['"]/.test(t[j+1]??'')))value=true;
+   if(c==='{')open.push(first?'b':'o');else if(c==='('||c==='[')open.push(c);
+   else if(')]}'.includes(c)){if(!open.length){if(paren)break;}else open.pop();}
+   else if(!paren&&!open.length&&(c===';'||c==='\n'))break;
+   prev=c;first=false;j++;
+  }
+  return out;
+ };
  const code=codeMask(t,kind);
  const aliases=[...t.matchAll(/\bimport\s+subprocess\s+as\s+(\w+)/g)].map(m=>m[1]);
  const procObject=new RegExp(`\\b(?:subprocess|Open3|Deno|${aliases.join('|')||'subprocess'})\\s*\\.\\s*$`);
@@ -5111,8 +5133,17 @@ function literalLaunches(kind,t){
   let i=space(m.index+m[0].length);
   const paren=t[i]==='(';
   // perl, ruby and php call system and exec without parentheses (system "ls")
-  if(!paren&&!(BACKQUOTE_KINDS.has(kind)&&/^(?:system|exec|spawn)$/.test(m[0])&&/['"]/.test(t[i]??'')))continue;
+  // (perl's indirect object system { 'prog' } 'argv0', …; ruby's system(['prog', 'argv0'], …) too)
+  if(!paren&&!(BACKQUOTE_KINDS.has(kind)&&/^(?:system|exec|spawn)$/.test(m[0])&&/['"{[]/.test(t[i]??'')))continue;
   if(paren)i++;
+  // review (re-check H1): every string of the call in order is read too, whatever the shape of its arguments (a mode
+  // first: os.spawnlp(0, 'terraform', 'terraform', 'apply'); a [prog, argv0] list; an indirect object), with and
+  // without the word after the program (the new process's name, any word)
+  // only the calls that take the new process's name (argv0) after the program: python's os.exec*p, os.spawn*, posix_spawn*;
+  // perl's indirect object; ruby's [program, argv0] (subprocess.run(['kubectl', 'get', 'pods']) is not one)
+  const argv0=ARGV0_CALL.test(m[0])||t[i-1]!=='('&&t[i]==='{'||kind==='ruby'&&t[space(i)]==='[';
+  const all=callStrings(i,paren);
+  if(all.length){readings.push(all.map(quote).join(' '));if(argv0&&all.length>2)readings.push([all[0],...all.slice(2)].map(quote).join(' '));}
   const args=[];
   for(let n=0;n<LAUNCH_WORDS;n++){
    const a=arg(i);args.push(a);i=space(a.end);
@@ -5126,10 +5157,10 @@ function literalLaunches(kind,t){
   // #2708 (review H1): exec*p, spawn*p and posix_spawn* take the program, then the whole argument vector whose first
   // word is the new process's name (any word: execvp('terraform', ['terraform', 'apply']) and execvp('terraform',
   // ['x', 'apply']) both run terraform apply): the program with the words after that first one is read too
-  if(a0?.s!==undefined&&a1?.l?.length)readings.push([a0.s,...a1.l.slice(1)].map(quote).join(' '));
+  if(argv0&&a0?.s!==undefined&&a1?.l?.length)readings.push([a0.s,...a1.l.slice(1)].map(quote).join(' '));
   const strs=[];for(const a of args){if(a.s===undefined)break;strs.push(a.s);}
   if(strs.length>1)readings.push(strs.map(quote).join(' '));
-  if(strs.length>2)readings.push([strs[0],...strs.slice(2)].map(quote).join(' '));
+  if(argv0&&strs.length>2)readings.push([strs[0],...strs.slice(2)].map(quote).join(' '));
  }
  // backquotes and %x(…) of perl, ruby and php, qx; JavaScript's $`…` (zx, Bun)
  if(BACKQUOTE_KINDS.has(kind))for(const m of t.matchAll(/`([^`\n]*)`|%x\(([^)\n]*)\)|\bqx[({]([^)}\n]*)[)}]/g))if(code[m.index]===(m[0][0]==='`'?2:1))readings.push(m[1]??m[2]??m[3]);
@@ -5137,6 +5168,8 @@ function literalLaunches(kind,t){
  return readings.slice(0,LAUNCH_READINGS);
 }
 const LAUNCH_WORDS=64,LAUNCH_SPAN=4096,LAUNCH_READINGS=4096;
+// the process calls whose argument vector starts with the new process's name (python's os.execv, os.execlp, os.spawnvp, …)
+const ARGV0_CALL=/^(?:exec[lv]p?e?|spawn[lv]p?e?|posix_spawnp?)$/;
 // The places of t that are code (1), not in a string or a comment (0); 2 marks the opening backquote of perl, ruby and
 // php (a command, not a string). Strings: ' " ` (and the triple quotes of python), comments: // and /* */ (JavaScript,
 // php), # (python, ruby, perl, php, R; not $#), and the regular expressions of JavaScript (a / where a value cannot end).

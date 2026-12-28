@@ -131,9 +131,16 @@ test('a launch whose argument vector repeats the program decides as the same lau
   `python3 -c "import os; os.execlp('terraform','terraform','apply')"`,
   `python3 -c "import os; os.execvp('terraform',['x','apply'])"`,
   `python3 -c "import os; os.posix_spawnp('terraform',['terraform','apply'],{})"`,
+  // re-check H1: a mode first, ruby's [prog, argv0] list, perl's indirect object
+  `python3 -c "import os; os.spawnlp(0,'terraform','terraform','apply')"`,
+  `python3 -c "import os; os.spawnvp(0,'terraform',['terraform','apply'])"`,
+  `python3 -c "import os; os.spawnlp(0,'terraform','x','apply')"`,
+  `ruby -e "system(['terraform','terraform'],'apply')"`,
+  `perl -e "system { 'terraform' } 'terraform','apply'"`,
+  `perl -e "exec {'terraform'} 'terraform','apply'"`,
  ])assert.equal(decide(c),decide(`python3 -c "import subprocess; subprocess.run(['terraform','apply'])"`),c);
- assert.match(decide(`python3 -c "import os; os.execvp('gh',['gh','pr','merge','1'])"`),/^deny:merge/);
- for(const c of [`python3 -c "import os; os.execvp('ls',['ls','-l'])"`,`node -e "require('child_process').execFileSync('gh',['pr','view','1'])"`])assert.equal(decide(c),'pass',c);
+ for(const c of [`python3 -c "import os; os.execvp('gh',['gh','pr','merge','1'])"`,`python3 -c "import os; os.spawnlp(0,'gh','gh','pr','merge','1')"`,`perl -e "system { 'gh' } 'gh','pr','merge','1'"`])assert.match(decide(c),/^deny:merge/,c);
+ for(const c of [`python3 -c "import subprocess; subprocess.run(['kubectl','get','pods'])"`,`node -e "require('child_process').execFileSync('kubectl',['get','pods'])"`,`python3 -c "import os; os.execvp('ls',['ls','-l'])"`,`node -e "require('child_process').execFileSync('gh',['pr','view','1'])"`])assert.equal(decide(c),'pass',c);
 });
 
 // Review M1: the values after a constant program are data only where the program is known to take no command, code or
@@ -153,6 +160,12 @@ test('a value argument passes only after a program known to run nothing from it,
   `node -e "require('child_process').spawnSync('ls',[process.argv[1]],{shell:true})" x`,
   `node -e "const o={shell:true}; require('child_process').spawnSync('ls',[process.argv[1]],o)" x`,
   `node -e "const o={shell:true}; require('child_process').spawnSync('ls',[process.argv[1]],{...o})" x`,
+  // re-check M1: a key not written as a plain name
+  `node -e "require('child_process').spawnSync('ls',[process.env.C],{['shell']:true})"`,
+  'node -e \'require("child_process").spawnSync("ls",[process.env.C],{[`shell`]:true})\'',
+  `node -e "require('child_process').spawnSync('ls',[process.env.C],{'shell':true})"`,
+  `node -e "const shell=true; require('child_process').spawnSync('ls',[process.env.C],{shell})"`,
+  `node -e "require('child_process').spawnSync('ls',[process.env.C],{cwd:'.',shell:true})"`,
  ])assert.match(decide(c),/^(?:ask|deny):/,c);
  for(const c of [
   `python3 -c "import subprocess,sys; subprocess.run(['git','log',sys.argv[1]],cwd='.',check=True,capture_output=True,text=True)" HEAD`,
