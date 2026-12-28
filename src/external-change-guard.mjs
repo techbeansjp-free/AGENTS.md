@@ -1736,7 +1736,8 @@ function launchDirs(cw,k){
 // command: mise exec --cd; or take the next word), nor another word (uv tool run). What the project's own settings
 // files put on PATH or in the environment (mise.toml [env] and _.path) is not
 // read, as for a git without a launcher under direnv.
-const AS_WRITTEN=new Set(['mise exec','mise x']);
+// setsid and stdbuf only start the program in a new session or with other buffers, in the same directory and environment
+const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf']);
 export const launcherNamed=n=>LAUNCHERS.has(n);
 export function launchedCommand(cw){
  const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);
