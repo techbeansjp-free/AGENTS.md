@@ -93,8 +93,12 @@ test('the chain: review-run --pre-commit && a launcher with git -C <wt> add/comm
   `mise exec -E GIT_DIR=/x -- git -C ${WT} commit -F /tmp/m`,`UV_ENV_FILE=/tmp/e uv run git -C ${WT} commit -F /tmp/m`,
  ])assert.equal(decide(`${rr} --pre-commit && ${c}`)?.decision,'deny',c);
  // a variable exported before the chain is inherited by the launcher
- for(const pre of ['export UV_ENV_FILE=/tmp/e; ','MISE_ENV=x; export MISE_ENV; ','declare -x UV_WORKING_DIRECTORY=/x; ','source /tmp/e; ','set -a; . /tmp/e; ','eval "$E"; '])for(const l of ['uv run','mise exec --'])assert.equal(decide(`${pre}${rr} --pre-commit && ${l} git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m`)?.decision,'deny',`${pre}${l}`);
- assert.equal(decide(`cat > ${WT}/a.mjs <<'E'\nx\nE\n${rr} --pre-commit && mise exec -- git -C ${WT} add -A && mise exec -- git -C ${WT} commit -F /tmp/m`),null,'an edit before the chain is not an export');
+ for(const pre of ['export UV_ENV_FILE=/tmp/e; ','MISE_ENV=x; export MISE_ENV; ','declare -x UV_WORKING_DIRECTORY=/x; ','source /tmp/e; ','set -a; . /tmp/e; ','eval "$E"; ','builtin export UV_ENV_FILE=/tmp/e; ','command export MISE_ENV=x; ','A=1 export UV_ENV_FILE=/tmp/e; ','builtin source /tmp/e; ','command . /tmp/e; ','./setup.sh; '])for(const l of ['uv run','mise exec --'])assert.equal(decide(`${pre}${rr} --pre-commit && ${l} git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m`)?.decision,'deny',`${pre}${l}`);
+ // fail-closed: after any other command (an edit too) the launcher is not read; the chain without one still passes
+ const edit=`cat > ${WT}/a.mjs <<'E'\nx\nE\n`;
+ assert.equal(decide(`${edit}${rr} --pre-commit && mise exec -- git -C ${WT} add -A && mise exec -- git -C ${WT} commit -F /tmp/m`)?.decision,'deny');
+ assert.equal(decide(`${edit}${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`),null);
+ assert.equal(decide(`set -o pipefail; ${rr} --pre-commit && mise exec -- git -C ${WT} add -A && mise exec -- git -C ${WT} commit -F /tmp/m && ${rr}`),null,'set without -a keeps the environment');
 });
 
 test('a change to production and an irreversible delete behind a launcher still ask or are refused, also after a commit that passes',async t=>{
