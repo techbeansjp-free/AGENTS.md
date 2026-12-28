@@ -3021,10 +3021,20 @@ function readsAsData(v,bound,text){
  // module there by any file of its name (b.py, b.pyc, b.cpython-…so, a directory b)
  const home=src.code>0?v.at:src.file!==undefined?scriptHome(typeof v.at==='string'&&!P.isAbsolute(src.file)?P.resolve(v.at,src.file):src.file):null;
  const shadowed=t=>kind==='python'&&(typeof home!=='string'||!P.isAbsolute(home)||moduleFileIn(home,pyImports(t).map(m=>m.split('.')[0])));
+ // review 2686-007 N4: python loads a module from where it runs (or where its script is) before its own library, and a
+ // command whose writes are not followed (sort -o, uniq, base64 -o, xxd -r …) may write one there, also one that the
+ // modules imported import themselves (re for json): a Bash command that names a module file of python anywhere (other
+ // than the script run) or holds a word filled when it runs is not read as data by python
+ if(kind==='python'){
+  const whole=String(bound.top??text??''),rest=(src.code>0?whole.split(cw[src.code]).join(''):whole).split(src.file??'\0').join('');
+  if(/[$`]/.test(rest)||PY_MODULE_FILE.test(rest))return false;
+ }
  // the words after the code or the script (process.argv, sys.argv from argBase) for the paths that the code reads by them
  const from=src.code>0?src.code+1:src.at+1,gctx={args:cw.slice(from),lit:j=>lit(from+j),argBase:kind==='node'&&!(src.code>0)?2:1,cwd:v.at};
  return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&(kind==='node'||!LOADS_PATH.test(t)&&dataModulesOnly(kind,t))&&dataGrammar(kind,t,gctx)&&!shadowed(t)&&!runsCode(n,t,true)&&readsOnly(t,bound.outsideKeys);});
 }
+// A name of a file that python may load as a module (b.py, b.pyc, b.cpython-…so, b.pth, a package's __init__)
+const PY_MODULE_FILE=/\.(?:py[cdiow]?|so|pth)(?![\w-])|__init__|__main__/i;
 // The options of node and python before the code that load no file and no module
 const DATA_OPTIONS={node:/^(?:-[pe]|--(?:eval|print)|--no-warnings|--no-deprecation|--enable-source-maps|--trace-warnings|--input-type=(?:module|commonjs)|--)$/,
  python:/^(?:-[IEsSBuqOR]+|--)$/};

