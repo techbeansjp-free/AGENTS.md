@@ -2832,6 +2832,8 @@ const EXPANSION_ROWS=[
  ['$((echo a b) )',true,true,true],['"$((echo a b) )"',false,false,true],
  ['$((1+2))',true,false,false],['"$((1+2))"',false,false,false],['$(( $(echo 1) + 1 ))',true,false,true],
  ['$X',true,false,false],['"$X"',false,false,false],
+ // new initial review M2: a "…" in the body of a quoted ${…} is quoted again; it does not end the quoted text
+ ['"${X:-"$(echo a b)"}"',false,false,true],['"${X:-"}"}"$(echo a b)',true,true,true],
 ];
 test('#2640 step 2: the split and substitution readings of a word come from the lexer\'s one record and agree',()=>{
  for(const [w,split,substitution,command] of EXPANSION_ROWS){
@@ -2843,6 +2845,11 @@ test('#2640 step 2: the split and substitution readings of a word come from the 
   const d=decide(`gh -R ${w} pr view 1`)?.decision??null;
   assert.equal(d==='deny',substitution,`${w}: ${d}`);
  }
+ // new initial review M1: "$@" and "${a[@]}" give a word per item also in double quotes (many); "$*", "${a[*]}" and
+ // "${#a[@]}" give one word
+ for(const [w,many] of [['"$@"',true],['"${@:2}"',true],['"${a[@]}"',true],['"${a[@]:1}"',true],['"${!p@}"',true],['"${!a[@]}"',true],['$@',true],
+  ['"$*"',false],['"${a[*]}"',false],['"${#a[@]}"',false],['"$X"',false],['"${ab}"',false]])
+  assert.equal(expansionsOf(lex(w)[0]).many,many,w);
  // a token lexed otherwise has no record: read as expanding anything
  assert.equal(expansionsOf(lex('<(echo a)')[0]),null);
  assert.equal(expansionsOf(lex('plain')[0]),undefined);

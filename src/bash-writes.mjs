@@ -38,11 +38,14 @@ function backquote(s,i){
  const end=Math.min(j,s.length);
  return {end,code:s.slice(i,end).replace(/\\([$`\\])/g,'$1')};
 }
+// The end of double-quoted text from i. A ${…} in it is skipped whole: a "…" in its body is quoted again (bash:
+// "${R:-"$(echo o/r)"}" is one word), it does not end the text (#2640 step 2).
 function skipDouble(s,i){
  for(;i<s.length;i++){
   if(s[i]==='\\'){i++;continue;}
   if(s[i]==='"')return i;
   if(s[i]==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')');continue;}
+  if(s[i]==='$'&&s[i+1]==='{'){i=braceEnd(s,i+1,true);continue;}
   if(s[i]==='`')i=backquote(s,i+1).end;
  }
  return s.length;
@@ -54,8 +57,9 @@ export const substitutionsIn=(raw,quotes=false)=>expansionsIn(raw,{quoted:!quote
 // Whether the $( at i, whose ) is at e, is arithmetic $((…)): its inner ( closes just before e. bash runs $((echo a) ) as
 // a command substitution of a subshell.
 const arithmetic=(s,i,e)=>s[i+2]==='('&&skipBalanced(s,i+2,'(',')')===e-1;
-// The end (the index of its }) of the ${ whose { is at i. In unquoted text a quoted part is skipped; in double-quoted
-// text and here-documents a quote is a character (bash: "${X:-'$(echo a)'}" runs the substitution).
+// The end (the index of its }) of the ${ whose { is at i. A "…" in it is quoted (skipped); in unquoted text a '…' and a
+// $'…' are skipped too, in double-quoted text and here-documents a ' is a character (bash: "${X:-'$(echo a)'}" runs the
+// substitution).
 function braceEnd(s,i,quoted){
  let depth=0;
  for(;i<s.length;i++){
@@ -63,7 +67,7 @@ function braceEnd(s,i,quoted){
   if(c==='\\'){i++;continue;}
   if(!quoted&&c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
   if(!quoted&&c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
-  if(!quoted&&c==='"'){i=skipDouble(s,i+1);continue;}
+  if(c==='"'){i=skipDouble(s,i+1);continue;}
   if(c==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')');continue;}
   if(c==='`'){i=backquote(s,i+1).end;continue;}
   if(c==='{')depth++;
@@ -77,10 +81,14 @@ function braceEnd(s,i,quoted){
  * 'cmd': a command substitution $(…) or `…`, with its code; 'arith': $((…)); 'ansi': a $'…' that another shell may read
  * otherwise), split (its value is split into words: outside double quotes and not in arithmetic), at (where it starts
  * in raw, plus off; one in the body of ${…} or $((…)) has the place of the outermost)}. Not inside a command substitution
- * (its code is lexed again by its reader). quoted: raw is double-quoted text or a here-document (a quote is a character);
+ * (its code is lexed again by its reader). many: a parameter that gives a word per item also in double quotes ($@,
+ * ${@…}, ${a[@]…}, ${!p@}, ${!a[@]}; not ${#a[@]}, $* or ${a[*]}). quoted: raw is double-quoted text or a here-document
+ * (a quote is a character);
  * else unquoted text such as the body of ${…} (a single-quoted part is data, a double-quoted part is quoted, $'…' is
  * ANSI-C). slash: the place of the last literal / outside the expansions (-1: none).
  */
+// the body of a ${…} that gives a word per item (${@}, ${@:2}, ${a[@]}, ${a[@]:1}, ${!p@}, ${!a[@]})
+const MANY=/^(?:@|!?[A-Za-z_]\w*\[@\]|![A-Za-z_]\w*@)(?![\w[])/;
 export function expansionsIn(raw,{quoted=false,split=!quoted,off=0,outer=null}={}){
  const exps=[];let slash=-1;
  const add=(kind,i,code)=>{const x={kind,split,at:outer??off+i};if(code!==undefined)x.code=code;exps.push(x);};
@@ -104,8 +112,8 @@ export function expansionsIn(raw,{quoted=false,split=!quoted,off=0,outer=null}={
    else add('cmd',i,raw.slice(i+2,e));
    i=e;continue;
   }
-  if(d==='{'){const e=braceEnd(raw,i+1,quoted);add('var',i);body(raw.slice(i+2,e),i);i=e;continue;}
-  if(/[\w@*#?$!-]/.test(d)){add('var',i);i++;if(/[A-Za-z_]/.test(d))while(/\w/.test(raw[i+1]??''))i++;}
+  if(d==='{'){const e=braceEnd(raw,i+1,quoted),b=raw.slice(i+2,e);add('var',i);if(MANY.test(b))exps.at(-1).many=true;body(b,i);i=e;continue;}
+  if(/[\w@*#?$!-]/.test(d)){add('var',i);if(d==='@')exps.at(-1).many=true;i++;if(/[A-Za-z_]/.test(d))while(/\w/.test(raw[i+1]??''))i++;}
  }
  return {exps,slash};
 }
@@ -116,7 +124,7 @@ export function expansionsIn(raw,{quoted=false,split=!quoted,off=0,outer=null}={
  * substitution: a command substitution split into words; command: a command substitution, quoted or not; tail: an
  * expansion after its last literal / (the name of a command run from a path: $(go env GOPATH)/bin/tool is not), or a
  * $'…' that another shell may read otherwise (its text, and the / in it, are not known); lead:
- * it starts with an expansion}. split and substitution come from the same record: an unquoted ${X:-$(…)} splits, and
+ * it starts with an expansion; many: a parameter that gives a word per item, quoted or not ("$@", "${a[@]}")}. split and substitution come from the same record: an unquoted ${X:-$(…)} splits, and
  * "${X:-$(…)}" and ${X:-"$(…)"} do not.
  */
 export function expansionsOf(t){
@@ -124,7 +132,7 @@ export function expansionsOf(t){
  const e=t.exps;
  if(!Array.isArray(e))return null;
  return {any:e.length>0,split:e.some(x=>x.split),substitution:e.some(x=>x.kind==='cmd'&&x.split),command:e.some(x=>x.kind==='cmd'),
-  tail:e.some(x=>x.kind==='ansi'||x.at>(t.slash??-1)),lead:e.some(x=>x.at===0)};
+  tail:e.some(x=>x.kind==='ansi'||x.at>(t.slash??-1)),lead:e.some(x=>x.at===0),many:e.some(x=>x.many===true)};
 }
 // #2186, #2295: whether the text s may hold a word that re finds once it is lexed. A quote or a backslash ($'…' and $"…"
 // included) can join the parts of a word (r'm', g\h, "gh", $'rm', a line continuation, the same nested in sh -c "…"), so a
@@ -318,7 +326,7 @@ export function lex(s){
      for(const x of expansionsIn(s.slice(i,e+1)).exps){if(x.kind==='cmd')subs.push(x.code);exps.push({...x,at:v.length});}
      v+=s.slice(i,e+1);i=e+1;continue;
     }
-    if(/[\w@*#?$!-]/.test(s[i+1]??''))exps.push({kind:'var',split:true,at:v.length});
+    if(/[\w@*#?$!-]/.test(s[i+1]??''))exps.push({kind:'var',split:true,at:v.length,...s[i+1]==='@'?{many:true}:{}});
     v+=c;i++;continue;
    }
    if(c==='`'){expand=true;const b=backquote(s,i+1);if(b.end>=s.length)open=true;subs.push(b.code);exps.push({kind:'cmd',split:true,at:v.length,code:b.code});v+=s.slice(i,b.end+1);i=b.end+1;continue;}

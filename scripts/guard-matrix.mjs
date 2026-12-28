@@ -106,6 +106,10 @@ export const OPERATION_ROWS=[
  {command:'gh pr "$X" 1',base:'pass',head:'ask',merge:'deny'},
  {command:'gh $X pr merge 1',base:'ask',head:'ask',merge:'deny'},
  {command:'git "$X" push --force origin main',base:'ask',head:'ask',merge:'pass'},
+ // "$@" and "${a[@]}" give a word per item also in double quotes (new initial review M1)
+ {command:'set -- pr merge 1; gh "$@"',base:'pass',head:'ask',merge:'deny'},
+ {command:'a=(pr merge 1); gh "${a[@]}"',base:'pass',head:'ask',merge:'deny'},
+ {command:'gh "$*" view 12',base:'pass',head:'pass',merge:'pass'},
  // the merge guard reads the commands that find -exec, fd -x, parallel and env -S run (also with ASC_EXTERNAL_CHANGE_ASK=0)
  {command:'find . -name x -exec gh pr merge 1 \\;',base:'pass',head:'pass',merge:'deny'},
  {command:'find . -name x -exec sh -c "gh pr merge 1" \\;',base:'pass',head:'pass',merge:'deny'},
@@ -138,6 +142,9 @@ export const OPERATION_ROWS=[
  {command:'gh --repo="$(echo o/r)" pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'gh -R "${X:-$(echo o/r)}" pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'gh -R ${X:-"$(echo o/r)"} pr view 1',base:'pass',head:'pass',merge:'pass'},
+ // a "…" in a quoted ${…} is quoted again (new initial review M2)
+ {command:'gh -R "${R:-"$(echo o/r)"}" pr view 1',base:'pass',head:'pass',merge:'pass'},
+ {command:'git -C "${D:-"$(pwd)"}" status',base:'pass',head:'pass',merge:'pass'},
  {command:'gh -R $REPO pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'gh -R "$REPO" pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'gh "--repo=$R" pr view 1',base:'pass',head:'pass',merge:'pass'},

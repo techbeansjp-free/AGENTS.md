@@ -2678,11 +2678,11 @@ const GH_TRIES=()=>[...GH_GROUPS,'merge',...OPERATION_WORDS];
 // the first two positional words of gh's words cw (the values of its root options skipped), and whether they are pr merge
 const ghPositionals=cw=>{const p=[];for(let i=1;i<cw.length&&p.length<2;i++){if(GH_ROOT_VALUE.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))p.push(cw[i]);}return p;};
 const ghMerge=cw=>{const p=ghPositionals(cw);return p[0]==='pr'&&p[1]==='merge';};
-// The readings of gh's variable word u (operationWords) as one word, or null where it may be any words (unquoted, or
-// another word not read among the operation's: gh "$X" "$Y" 1).
+// The readings of gh's variable word u (operationWords) as one word, or null where it may be any words (unquoted, "$@"
+// and "${a[@]}" (a word per item), or another word not read among the operation's: gh "$X" "$Y" 1).
 function ghTries(v,u){
  const e=expansionsOf(v.tok(u.at));
- if(e===null||e?.split===true||u.more)return null;
+ if(e===null||e?.split===true||e?.many===true||u.more)return null;
  const {cw}=v,k=u.at;
  return [[...cw.slice(0,k),...cw.slice(k+1)],[...cw.slice(0,k),...cw.slice(k+2)],...GH_TRIES().map(w=>[...cw.slice(0,k),w,...cw.slice(k+1)])];
 }
