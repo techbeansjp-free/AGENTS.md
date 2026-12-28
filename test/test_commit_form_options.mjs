@@ -32,7 +32,9 @@ test('-p, --patch, --interactive, -i, -o, a pathspec and an option not read are 
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  const unread=['-p','--patch','-p -m x','-vp -m x','-m x -p','--interactive','--inter -m x','--pat -m x','--pa -m x','--no-patch -m x',
   '--pathspec-from-file=/tmp/p -m x','--pathspec-from /tmp/p -m x','-i lib/calc.mjs -m x','-o lib/calc.mjs -m x','-m x lib/calc.mjs','-m x -- lib/calc.mjs',
-  '-x -m x','-U3 -p -m x','--unknown -m x','--all=1 -m x','--quiet=1 -m x','$F -m x','-a$X -m x','-m x $M','-m x lib/*.mjs','-F /tmp/m*','-m $M','-F $S/msg.txt','--message $M'];
+  '-x -m x','-U3 -p -m x','--unknown -m x','--all=1 -m x','--quiet=1 -m x','$F -m x','-a$X -m x','-m x $M','-m x lib/*.mjs','-F /tmp/m*','-m $M','-F $S/msg.txt','--message $M',
+  // a brace expansion and an expansion of many words give git more words than written
+  '-m {x,lib/calc.mjs}','-F /tmp/{m,lib/calc.mjs}','-m x lib/{a..c}.mjs','-m "$@"','-m "${a[@]}"'];
  for(const l of LAUNCHERS)for(const o of unread){
   const c=`${l}git commit ${o}`,d=decide(c,inside);
   assert.equal(d?.decision,'deny',c);
@@ -61,7 +63,7 @@ test('the options that keep the tree pass on the passed tree: message, file, aut
  const f=ascRepo(t),inside=path.join(f.repo,'lib');
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  git(f.repo,'add','-A');
- const kept=['-m x','-F /tmp/m','-F - <<\'E\'\nx\nE','-m "$MSG"','-m"$MSG"','-F "$S/msg.txt"','-q -F "$S"/m.txt','-m "$(cat <<\'EOF\'\nfix: x\nEOF\n)"','--message=x','--mess x','-qsvn -m x','-e -m x','--no-edit --amend',
+ const kept=['-m "feat: {x}"','-m "a,{b,c}"',"-m 'q{a,b}'",'-m a\\{b,c}','-m x','-F /tmp/m','-F - <<\'E\'\nx\nE','-m "$MSG"','-m"$MSG"','-F "$S/msg.txt"','-q -F "$S"/m.txt','-m "$(cat <<\'EOF\'\nfix: x\nEOF\n)"','--message=x','--mess x','-qsvn -m x','-e -m x','--no-edit --amend',
   '--amend -m x','-S -m x','-Sabc -m x','--gpg-sign=a1 -m x','--no-gpg-sign -m x','-uall -m x','-uno -m x','-u -m x','--untracked-files=all -m x',
   '--author "a <a@b>" -m x','--author="a <a@b>" -m x','--date now -m x','--trailer "A: b" -m x','--cleanup=strip -m x','-C HEAD','-c HEAD','--fixup HEAD',
   '--squash=HEAD','--allow-empty -m x','--allow-empty-message -m ""','--no-verify -m x','--verify -m x','--status -m x','--no-status -m x','-t /tmp/t','--dry-run','-h','-m x --'];

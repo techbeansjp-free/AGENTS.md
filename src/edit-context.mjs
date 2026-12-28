@@ -851,7 +851,7 @@ export function commitChainDecision(input,options={}){
   if(g.sub!=='add'&&g.sub!=='commit')continue;
   // #2693: a commit whose recorded tree is not read (-p, --interactive, -i, -o, a pathspec, an option not listed) may
   // record another tree than the one the check tested.
-  if(g.sub==='commit'){const f=readCommitForm(g.rest);if(f.form==='unknown')return chainDeny(wt,`\`git commit\`が、記録する内容を読めない形（${String(f.option).slice(0,40)}）で書かれている（-p・--interactive・-i・-o・pathspec・知らないoptionや省略形は、testした作業treeと違う内容を記録し得る）`,'その形を使わずに');}
+  if(g.sub==='commit'){const f=readCommitForm(g.rest,command);if(f.form==='unknown')return chainDeny(wt,`\`git commit\`が、記録する内容を読めない形（${String(f.option).slice(0,40)}）で書かれている（-p・--interactive・-i・-o・pathspec・知らないoptionや省略形は、testした作業treeと違う内容を記録し得る）`,'その形を使わずに');}
   committing=true;
   if(!linked){linked=true;stagedAt=index;}
   // A `||` before the check may skip it (`x || review-run … --pre-commit && git add -A && git commit`): the commit runs
@@ -950,13 +950,30 @@ const commitLong=a=>{const name=a.split('=')[0];if(COMMIT_LONG.includes(name))re
 // ordinary call such a variable is assigned in the same call, which refuses the commit already (edited).
 // (lex marks an unquoted expansion as a glob too: only a written *, ? or [ counts as one here)
 const globs=w=>(w?.globs??[]).some(p=>'*?['.includes(w.v[p]));
-const splits=w=>(w.exps??[]).some(x=>x.split)||globs(w);
-function readCommitForm(rest){
+// An unquoted brace expansion ({a,b}, {1..3}) in the word as written (src: the command; lex keeps no mark of it).
+function braces(w,src){
+ if(typeof src!=='string'||!Number.isInteger(w?.start)||!Number.isInteger(w?.adjacent))return false;
+ const raw=src.slice(w.start,w.adjacent);let q=null,open=-1,list=false;
+ for(let i=0;i<raw.length;i++){
+  const c=raw[i];
+  if(q==="'"){if(c==="'")q=null;continue;}
+  if(c==='\\'){i++;continue;}
+  if(q==='"'){if(c==='"')q=null;continue;}
+  if(c==="'"||c==='"'){q=c;continue;}
+  if(c==='{'){open=i;list=false;continue;}
+  if(open>=0&&(c===','||c==='.'&&raw[i+1]==='.'))list=true;
+  if(c==='}'&&open>=0&&list)return true;
+ }
+ return false;
+}
+// "$@" and "${a[@]}" give one word per item (many), as an unquoted expansion, a glob or a brace does.
+const splits=(w,src)=>(w.exps??[]).some(x=>x.split||x.many)||globs(w)||braces(w,src);
+function readCommitForm(rest,src){
  let form='index';
  const unknown=option=>({form:'unknown',option});
  for(let i=0;i<rest.length;i++){
   const w=rest[i],a=w.v;
-  if(splits(w))return unknown(a);
+  if(splits(w,src))return unknown(a);
   if(a==='--')return rest.length>i+1?unknown(rest[i+1].v):{form,option:null};
   if(a.startsWith('--')){
    const eq=a.indexOf('='),name=eq<0?a:a.slice(0,eq);
@@ -966,7 +983,7 @@ function readCommitForm(rest){
    if(o==='--all'||o==='--no-all'){if(eq>=0)return unknown(a);form=o==='--all'?'tracked':'index';continue;}
    if(COMMIT_KEEP_PLAIN.has(o)){if(eq>=0)return unknown(a);continue;}
    if(COMMIT_KEEP_OPTIONAL.has(o))continue;
-   if(COMMIT_KEEP_VALUED.has(o)){if(eq<0&&splits(rest[++i]??{}))return unknown(rest[i].v);continue;}
+   if(COMMIT_KEEP_VALUED.has(o)){if(eq<0&&splits(rest[++i]??{},src))return unknown(rest[i].v);continue;}
    return unknown(a);
   }
   if(a.startsWith('-')&&a.length>1){
@@ -975,7 +992,7 @@ function readCommitForm(rest){
     if(c==='a'){form='tracked';continue;}
     if(COMMIT_FLAGS.has(c))continue;
     if(COMMIT_OPTIONAL_SHORT.has(c))break;
-    if(COMMIT_VALUED_SHORT.has(c)){if(k===a.length-1&&splits(rest[++i]??{}))return unknown(rest[i].v);break;}
+    if(COMMIT_VALUED_SHORT.has(c)){if(k===a.length-1&&splits(rest[++i]??{},src))return unknown(rest[i].v);break;}
     return unknown(a);
    }
    continue;
@@ -1063,7 +1080,7 @@ function commitTargets(command,cwd){
   if(g.sub==='add'&&at&&g.rest.length===1&&(g.rest[0].v==='-A'||g.rest[0].v==='--all')){all.set(at,'staged');continue;}
   if(g.sub!=='commit'){edited=true;continue;}
   if(chain)continue;
-  const {form,option}=readCommitForm(g.rest);
+  const {form,option}=readCommitForm(g.rest,command);
   // A launcher's commit is not matched by the Host's rules (they match the command's start): its git words as written
   // (with -C, as the Host matches a plain `git -C <wt> commit`) are judged here.
   // #2693: after a `git add -A` the index is the whole tree, so -a (its tracked changes are staged already) records it too.
