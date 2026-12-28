@@ -1973,6 +1973,14 @@ function stringSource(n,cw){
  }
  return null;
 }
+// #2693: the shell code that a program of STRING_RUNNERS runs from a string (flock -c, script -c, su -c, watch, trap),
+// for the commit guard: [code], [null] where it runs a shell on its input (not read), [] where it runs none (flock f
+// command: that command is a reading of launchReadings).
+export function runnerCode(cw){
+ const n=cw.length?base(cw[0]):'',s=STRING_RUNNERS.has(n)?stringSource(n,cw):null;
+ if(s?.stdin)return [null];
+ return s?.code?.length&&!s.argv?[s.code.map(x=>x.v).join(' ')]:[];
+}
 // #2640 (step 2): the code that env -S runs (its string, with the words after it), for the merge guard (mergeCalls)
 export const envSplitCode=(cw,lead)=>splitStrings(lead).map(s=>[s.v,...cw.map(x=>sq(x))].join(' '));
 // The value of env -S (--split-string) in the wrapper words before a command: [{i, v}] (i: the index in lead).
