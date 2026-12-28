@@ -177,13 +177,6 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   }
   return cutMerges;
  };
- // #2640 (step 2, new initial review 007 M1): where a word's end differs between shells the commands after it are not
- // read, so any gh there may be gh pr merge (xargs gh, gh $S 1, gh pr "$M" 1 need no word merge): its text holding gh
- let ghText;
- const mayGh=()=>{
-  if(ghText===undefined){const b={left:1,text:4*command.length+1e5},parts=liveParts(command);ghText=parts?parts.some(p=>holds(GH,p,b)):holds(GH,command,b);}
-  return ghText;
- };
  // #2330: code below INNER_DEPTH is not read as commands. It passed as no merge (four levels of $(…), eval or sh -c around
  // gh pr merge gave null, also skipping the evidence check). If its text with quotes and backslashes removed (unquoted,
  // src/bash-writes.mjs, as the delete guard: #2186) holds gh … merge, the command is refused once (a shallower rewrite
@@ -192,8 +185,10 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  function visit(code,level){
   const toks=lex(code);
   // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands
-  // after it are not known; refused once where the Bash command may run gh (mayGh)
-  if(!dialect&&dialectIn(toks)&&mayGh()){dialect=true;merges.push({dialect:true});}
+  // after it are not known. Refused once, whenever the entry check (HINT) matched: nothing is searched for after a word not
+  // read (007 M1 and re-check 1 N5: a gh found by the bash reading misses xargs gh, g\h and "g"h; the coordinator's
+  // decision on PR #2679)
+  if(!dialect&&dialectIn(toks)){dialect=true;merges.push({dialect:true});}
   for(const cmd of commands(toks)){
    if(cmd.scope)continue;
    const words=cmd.words.map(w=>w.v);
