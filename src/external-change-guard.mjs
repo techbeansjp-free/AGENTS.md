@@ -1235,11 +1235,11 @@ const UNKNOWN_CODE=n=>`実行内容が静的に決まらないcommand（${n}）`
 // asks as before.
 const unsure=(b,s)=>{b.unsure??=s;};
 const sure=(b,s)=>(b.sure=s,s);
-// #2686 (②, ③; it changes #2548 review H3, owner 2026-12-26, where this shape alone asked): interpreter code written in
-// the Bash command (-c, -e, a file written in it) that evaluates or runs a value it does not hold as a literal (runsCode)
-// is code not read, as a script file read from disk is: it asks only with a sign (externalSign: a listed operation, code
-// from outside), and the words given to it are judged by the other guards (handTails). The class runtime-code is no
-// longer given (bound.evaluates is not set).
+// #2548 (review H3; owner 2026-12-26: うっかりを防ぐ): interpreter code written in the Bash command (-c, -e, a file written
+// in it) that evaluates or runs a value it does not hold as a literal (runsCode: a value received when it runs, from its
+// arguments, input, environment or the network) asks by this shape alone, as before #2548, whatever the signs: what it
+// runs is not in the command. A script file read from disk is local code and is read for signs only (runText).
+const evaluates=(b,s)=>(b.evaluates=s,sure(b,s));
 // The words that may start such code (the gate before lexing; a word with $ or ` may name the command). sudo, doas, su
 // and script may run a shell that reads its standard input.
 // Code below the depth bound is tested for the words only (a $ there is common and asks only where it names a command).
@@ -2283,7 +2283,7 @@ function unknownCode(v,cmd,io,bound,text){
    for(const o of codeOptions(n,cw)){
     if(filled(o.i))return UNKNOWN_CODE(`${n} のoptionで渡すcode・commandが変数・コマンド置換・入力で決まる`);
     if(!o.shell&&signs(o.v,bound))return sure(bound,UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が一覧の操作を起動し得る`));
-    if(!o.shell&&runsCode(n,o.v))return UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`);
+    if(!o.shell&&runsCode(n,o.v)){const u=UNKNOWN_CODE(`${n} のoptionで渡すcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`);return shapeAsks(n,cw,filled,o.i,stdin(),[o.v])?evaluates(bound,u):u;}
    }
    const ls=launchStarts(cw,v.reps??[]);
    if(ls&&(v.xa||v.par)&&(ls.join||!ls.starts.length))return UNKNOWN_CODE(`xargs・parallel の入力が ${n} の起動するcommandになる`);
@@ -2330,7 +2330,7 @@ function unknownCode(v,cmd,io,bound,text){
   return UNKNOWN_CODE(`${n} が外からの標準入力を受け取り、dataとして読むだけと分かっているcommandではない：${s.unknown}`);
  }
  const src=shell?shellSource(cw):interpSource(n,cw);
- const lit=texts=>shell?null:texts.some(t=>signs(t,bound))?sure(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が一覧の操作を起動し得る`)):texts.some(t=>runsCode(n,t))?UNKNOWN_CODE(`${n} のcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`):null;
+ const lit=texts=>shell?null:texts.some(t=>signs(t,bound))?sure(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が一覧の操作を起動し得る`)):texts.some(t=>runsCode(n,t))?(u=>shapeAsks(n,cw,filled,src.code,src.code!==undefined?stdin():null,texts)?evaluates(bound,u):u)(UNKNOWN_CODE(`${n} のcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`)):null;
  if(src.ambiguous)return cw.slice(1).some((x,i)=>filled(i+1))?UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`):fromStdin(n);
  // Words that may become options (up to the word that gives the code or the script): an expansion that may be split into
  // words, or the input of xargs or parallel put at the start of a word, may give -c or -e with a code; the input that they
@@ -2547,9 +2547,15 @@ function perlCode(t){
  if(ev&&(ev.depth||!ev.any))return t;
  return last||tail?`${out+t.slice(last)}\n${tail}`:t;
 }
-function runsCode(n,t){
+// narrow (#2686): node's require(x) and import(x) of a value are not counted themselves, but the module they load may
+// be a process module (child_process): the code is then read as code that names one (proc, capable), so what it calls
+// on the module is read as before; a subscript of a plain name (d[k]) is not counted in code that names no process
+// module (python's os alone). shapeAsks asks by the shape only for the forms still counted.
+function runsCode(n,t,narrow=false){
  if(interpKind(n)==='perl')t=perlCode(t);
- const kind=interpKind(n),toks=codeTokens(t,kind),proc=PROC_MODULE.test(t),js=JS_KINDS.has(kind),capable=CAPABLE.test(t);
+ const kind=interpKind(n),toks=codeTokens(t,kind),js=JS_KINDS.has(kind);
+ const byValue=narrow&&js&&/\b(?:require|import)\s*\(\s*(?!["'][\w@][\w@/:.-]*["']\s*\))/.test(t);
+ const proc=byValue||PROC_MODULE.test(t),capable=byValue||CAPABLE.test(t);
  if(!toks)return API_TEXT.test(t);
  // a process function given another name (const {execSync:x}, from os import system as s)
  if(proc&&/\b(?:exec\w*|spawn\w*|fork)\s*:/.test(t)||/\bimport\b[^\n]*\bas\b/.test(t)&&/\b(?:system|exec\w*|spawn\w*|popen|Popen|run|call|check_output|getoutput)\s+as\b/.test(t))return true;
@@ -2561,7 +2567,7 @@ function runsCode(n,t){
   if(k.k==='str'&&k.q==='`'&&!js){if(/[$@]|#\{/.test(k.body))return true;continue;}
   // a subscript (after a name, a call or another subscript; a [ after a keyword opens a list) whose key is not a number
   // (a sign, a slice) or a written constant other than the name of a process or an evaluation, in code that names one
-  if(k.k==='p'&&k.v==='['&&capable&&x>0&&(at(x-1).k==='w'&&!LIST_KEYWORDS.test(at(x-1).v)||at(x-1).k==='str'||at(x-1).v===')'||at(x-1).v===']')){
+  if(k.k==='p'&&k.v==='['&&capable&&x>0&&(at(x-1).k==='w'&&!LIST_KEYWORDS.test(at(x-1).v)&&(!narrow||proc||CAPABLE.test(at(x-1).v))||at(x-1).k==='str'||at(x-1).v===')'||at(x-1).v===']')){
    let y=x+1,strs=0,ok=true;
    for(;y<toks.length&&y-x<=OPEN_TOKENS&&at(y).v!==']';y++){
     const a=at(y);
@@ -2601,6 +2607,7 @@ function runsCode(n,t){
   const method=prev?.v==='.'&&PROC_OBJECT.test(at(x-2)?.v??'');
   if(!(API.test(name)||method||proc&&/^(?:fork|run|call|Command)$/.test(name)||kind==='julia'&&name==='run'))continue;
   if(js&&/^(?:exec|spawn)/.test(name)&&!proc)continue;
+  if(narrow&&js&&/^(?:require|import)$/.test(name))continue;
   if(prev?.v==='.'&&/^(?:compile|load|require|import)$/.test(name))continue;
   if(prev?.k==='w'&&/^(?:def|function|sub|import|from)$/.test(prev.v))continue;
   const nx=at(x+1);
@@ -2808,8 +2815,14 @@ function readsAsData(v,bound,text){
  // open('f.json')); any other place (require('./t.txt'), runpy.run_path, subprocess.run(['sh','a.json']), a path built
  // there) may load or run it as code
  const texts=src.code>0?[cw[src.code]]:[...bound.written?.get(pathKey(src.file))?.texts??[]];
- return texts.length>0&&texts.every(t=>readsOnly(t,bound.outsideKeys));
+ // review 2686-002 H1: code that starts a process or loads code (spawn('sh') fed by a read stream, runpy, a require or an
+ // import of a path) may run what it reads: not read as data. The names are looked for outside the quoted paths (a
+ // directory named exec-x is not a call); a require or an import is looked for in the whole text.
+ return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&!LOADS_PATH.test(t)&&readsOnly(t,bound.outsideKeys);});
 }
+const QUOTED_PATH=/(["'])[^"'\\\n$`]*\/[^"'\\\n$`]*\1/g;
+const LOADS_NAME=/\b(?:runpy|importlib|run_path|run_module|exec_module|load_source|SourceFileLoader|vm|Worker)\b/;
+const LOADS_PATH=/\b(?:require|import)\s*\(\s*(?!["'][\w@][\w@/-]*["'])|\bimport\s+[^;\n]*?\bfrom\s*["'][./]|\bimport\s*["'][./]/;
 const READ_CALL=/(?:\b(?:readFileSync|readFile|createReadStream|open)\s*\(\s*)$/;
 // Whether every place where the text t names one of the files keys is a quoted path (a directory before the name, nothing
 // after it, no expansion) that is the first argument of a reading call.
@@ -3073,7 +3086,7 @@ function recordTouches(vs,bound){
    // a later destination at or under an earlier one (or over it) may be written through it, so it is not decided; and once
    // one copy is not decided, every later one is read the wider way (copyLost), with the words of those decided before
    let dests=COPIERS.test(n)&&!bound.copyLost?copyDestinations(cw,i=>{const t=v.tok?.(i);return t!==undefined&&t.expand===false&&!t.globs?.length;},v.at):null;
-   if(dests&&dests.some(d=>(bound.touchDests??[]).some(e=>destinationHit([e],d.path)||destinationHit([d],e.path))))dests=null;
+   if(dests&&dests.some(d=>(bound.touchDests??[]).some(e=>destinationHit([e],d.path,fs)||destinationHit([d],e.path,fs))))dests=null;
    if(!dests&&COPIERS.test(n)&&!bound.copyLost){
     bound.copyLost=true;
     for(const k of bound.copyWords??[])(bound.touched??=new Set()).add(k);
@@ -3219,7 +3232,7 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  // Only for a caller that judges the commands they make (bound.expandArgs: toolDecision), and not for words that the
  // input of xargs, find or parallel fills or adds to (they are not in the command).
  const argsAt=(i,p)=>bound.expandArgs&&p&&lit(i,p)&&base(cw[0])!=='source'&&base(cw[0])!=='.'&&!v.xa&&!v.par&&!v.item&&!(v.reps??[]).length?positionalArgs(cw,v.tok,i+1):undefined;
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...{argAt:i>=0&&!fed?i:0},...fed?{fed}:{},...p&&lit(i,p)?{path:p,...runTouch(bound,p,d)}:{},...args?{args}:{}});};
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...{argAt:i>=0&&!fed?i:0},...i>=0&&cw.slice(i+1).some((x,j)=>v.tok?.(i+1+j)?.expand)?{outsideArgs:true}:{},...fed?{fed}:{},...p&&lit(i,p)?{path:p,...runTouch(bound,p,d)}:{},...args?{args}:{}});};
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
  // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
  // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
@@ -3768,17 +3781,29 @@ export function expandPositional(t,args,made){
  return put(marked);
 }
 // The code of a script run (r) read as its program reads it: a shell's as shell code (a listed operation in it is named),
-// an interpreter's as its code (a sign of the list in it asks; code that evaluates or starts a process from a value not
-// written is code not read: asked only with a sign, #2686; a script file from disk is read by launchLiterals instead,
-// decision 1); a program's both ways. given (optional): called for code not read that is written in the Bash command (the
-// words after it are given to the other guards).
+// an interpreter's as its code (a sign of the list in it asks; code written in the Bash command that evaluates or starts
+// a process from a value not written asks by that shape when shapeAsks holds (review H3); a script file from disk is read
+// by launchLiterals instead, decision 1); a program's both ways. given (optional, a text written in the Bash command):
+// called for code not read (the words after it are given to the other guards).
+// #2686 (②, ③): code written in the Bash command that evaluates or runs a value it does not hold as a literal asks by that
+// shape (review H3, owner 2026-12-26: うっかりを防ぐ) except where the only forms found are a module loaded by a value or a
+// plain name indexed (runsCode narrow), and the value cannot come from outside the Bash command: a word after the code
+// that a variable, a substitution or the input fills, a standard input not written in the command, or the environment
+// read by the code (ENV_READ) still ask. So require(process.argv[2]) ./package.json, import(process.argv[2]) ./a.mjs and
+// d[k] of a JSON read are code not read: asked only with a sign (externalSign), their literal words judged by the other
+// guards.
+const ENV_READ=/\bprocess\.env\b|\bos\.(?:environ|getenv)\b|\bgetenv\b|\bENV\s*\[|\$ENV\s*\{|\b(?:Deno|Bun)\.env\b|\bSys\.getenv\b/;
+function shapeAsks(n,cw,filled,at,stdin,texts){
+ return texts.some(t=>runsCode(n,t,true)||ENV_READ.test(t))||cw.slice(1).some((x,i)=>i+1!==at&&filled(i+1))||!!stdin?.unknown;
+}
 function runText(r,t,bound,ctx,what,given){
  if(r.kind!=='interp'){const d=checkExternal(t,{cwd:ctx.cwd,dir:r.dir??null},1,bound);if(d)return d;}
  if(r.kind!=='shell'&&signs(t,bound))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を起動し得る`);
  if(r.kind!=='shell'&&runsCode(r.n,t)){
   const u=UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが字句の定数でないcode・processを評価・起動し得る`);
-  // #2686 (②; it changes #2548 review H3, where the shape alone asked): code not read, written in the Bash command or
-  // read from disk alike; it may run its arguments, so they are judged by the other guards (given)
+  // written in the Bash command, with a value that may come from outside it: the shape asks (evaluates, review H3); else
+  // code not read (#2686), its words judged by the other guards (given); a file from disk: not by its shape
+  if(given&&(r.outsideArgs||runsCode(r.n,t,true)||ENV_READ.test(t)))return evaluates(bound,u);
   unsure(bound,u);given?.();
  }
  return null;
