@@ -191,19 +191,30 @@ function callReadings(cmd){
  * the external-change guard's reading of them (runnerCode, the one the commit guard takes too), so that gh pr merge, gh
  * api and the merge queue in it are read as sh -c code is. Where it starts a shell on its input ([null]: su u, script),
  * the here-documents and here-strings of the command are that code, as sh reads them (shellCode of src/bash-writes.mjs);
- * an input not written in the command (a pipe, a file) is not read. Code whose command is named at run time (flock f -c
- * "$C", su -c "X=1 $C": its first word, after assignments, expands) is not read either. Both set runner.unread. */
-const ASSIGNMENT=/^[A-Za-z_]\w*=/;
+ * an input not written in the command (a pipe, a file) is not read. Code whose command is named at run time is not read
+ * either: in any command of the code (also a here-document's), the word that starts a reading (after assignments,
+ * wrappers and launchers: flock f -c "$C", su -c 'nice $C', su u <<< "$C") expands, or the readings are too many.
+ * Both set runner.unread. */
+function namedAtRun(code){
+ for(const c of commands(lex(code))){
+  if(c.scope)continue;
+  const words=c.words.map(w=>w.v),rds=commandReadings(words[0]==='do'?words.slice(1):words);
+  if(rds.cut||!launchReadings(rds))return true;
+  if(rds.some(rd=>rd.cw.length&&c.words[words.length-rd.cw.length]?.expand))return true;
+ }
+ return false;
+}
 function runnerCodes(cmd,cw,runner){
  const out=[];
  for(const code of runnerCode(cw)){
   if(code===null){
    const input=cmd.redirs.flatMap(r=>r.heredoc!==undefined?[r.heredoc]:r.op==='<<<'&&r.target?[r.target.v]:[]);
-   if(input.length)out.push(...input);else runner.unread=true;
+   if(!input.length)runner.unread=true;
+   for(const x of input){out.push(x);if(namedAtRun(x))runner.unread=true;}
    continue;
   }
   out.push(code);
-  if(commands(lex(code)).some(c=>!c.scope&&c.words.find(w=>!ASSIGNMENT.test(w.v))?.expand))runner.unread=true;
+  if(namedAtRun(code))runner.unread=true;
  }
  return out;
 }

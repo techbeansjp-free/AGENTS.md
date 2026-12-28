@@ -38,8 +38,12 @@ const RUNNERS=[
  c=>`flock /tmp/l -c ${sq(c)}`,c=>`flock -w 5 /tmp/l -c ${sq(c)}`,c=>`flock /tmp/l --command=${sq(c)}`,c=>`flock /tmp/l --command ${sq(c)}`,
  c=>`flock -x 9 -c ${sq(c)}`,
  c=>`script -q -c ${sq(c)} /dev/null`,c=>`script -qc ${sq(c)} /dev/null`,c=>`script --command ${sq(c)} /dev/null`,
+ // review M2: util-linux -t and --timing take no next word (-tfile, --timing=file)
+ c=>`script -t -c ${sq(c)} /dev/null`,c=>`script --timing -c ${sq(c)} /dev/null`,c=>`script -qt -c ${sq(c)} /dev/null`,c=>`script --timing=t.log -c ${sq(c)} /dev/null`,
  c=>`su -c ${sq(c)} root`,c=>`su - u -c ${sq(c)}`,c=>`su -l u --command=${sq(c)}`,c=>`su -s /bin/sh u -c ${sq(c)}`,
  c=>`runuser -u u -c ${sq(c)}`,c=>`runuser -l u -c ${sq(c)}`,
+ // review Q1: runuser -u user command runs the command itself (as flock file command)
+ c=>`runuser -u u ${c}`,c=>`runuser -u u -- ${c}`,c=>`runuser --user=u ${c}`,c=>`runuser --user u -g g ${c}`,
  c=>`watch ${sq(c)}`,c=>`watch -n 1 ${sq(c)}`,c=>`watch -n1 -t ${sq(c)}`,c=>`watch -- ${sq(c)}`,
  c=>`trap ${sq(c)} EXIT`,
  c=>`nice flock /tmp/l -c ${sq(c)}`,c=>`sudo su -c ${sq(c)}`,c=>`sudo -u u runuser -l u -c ${sq(c)}`,c=>`setsid flock /tmp/l -c ${sq(c)}`,
@@ -64,7 +68,7 @@ test('the gh calls in the code of a program that runs a string are read as writt
   assert.deepEqual(queueCalls(r(UNBOUND)),[{problem:'unbound'}],`${r('…')}: unbound enqueue`);
  }
  // The hook refuses each, with the reason it gives when the call is written directly.
- for(const r of [RUNNERS[0],RUNNERS[6],RUNNERS[8],RUNNERS[12],RUNNERS[15],RUNNERS[18],RUNNERS[21]]){
+ for(const r of RUNNERS.filter(r=>/^(?:flock \/tmp\/l -c|script -t -c|su -c|runuser -u u -c|runuser -u u gh|watch -n 1|trap|sudo su)/.test(r('gh')))){
   const direct=c=>kindsOf(decide(root,c));
   for(const c of ['gh pr merge 12','gh api -X PUT repos/o/r/pulls/1/merge','gh api -X DELETE repos/o/r',GQL_MERGE,ENQUEUE,UNBOUND]){
    const want=direct(c);
@@ -98,7 +102,10 @@ test('code that is not read from the command text is refused where the command m
  const root=repo(t);
  const refused=['C="gh pr merge 12"; flock /tmp/l -c "$C"',"C='gh pr merge 12'; flock /tmp/l -c '$C'",'C="gh pr merge 12"; su -c "$C"',
   'C="gh pr merge 12"; watch "$C"','flock /tmp/l -c "$(cat c.sh)" # gh pr merge','echo "gh pr merge 12" | su u','printf "gh pr merge 12" | script -q',
-  'C="gh pr merge 12"; runuser -u u -c "X=1 $C"'];
+  'C="gh pr merge 12"; runuser -u u -c "X=1 $C"',
+  // review M1: the command named at run time behind a wrapper or a launcher, and in a here-document or here-string
+  "C='gh pr merge 12'; flock /tmp/l -c 'nice $C'","C='gh pr merge 12'; su -c 'sudo $C'","C='gh pr merge 12'; su -c 'setsid $C'",
+  'C="gh pr merge 12"; su u <<EOF\n$C\nEOF',"C=\"gh pr merge 12\"; su u <<'EOF'\n$C\nEOF",'C="gh pr merge 12"; su u <<< "$C"','C="gh pr merge 12"; script -q <<EOF\nnice $C\nEOF'];
  for(const c of refused){
   assert.deepEqual(mergeCalls(c).map(x=>x.head),['live'],c);
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
@@ -116,13 +123,27 @@ test('ordinary commands in such a program pass (no new asks or denials)',t=>{
   "su -c 'gh pr view 1'","runuser -u u -c 'gh api repos/o/r/pulls/1'","flock /tmp/l -c 'npm test'",'flock /tmp/l -c \'gh pr view "$N"\'',
   "flock /tmp/l -c 'gh api repos/o/r/pulls/1'","flock /tmp/l -c 'gh api -X POST repos/o/r/issues -f title=x'",'flock /tmp/l -c "$C"','su -c "$C"','watch "$C"',
   "trap 'rm -f /tmp/x.lock' EXIT","trap - EXIT",'su u','script -q /dev/null','echo hi | su u',"flock /tmp/l -c 'git push origin feat/x'",
-  'C="gh pr view 1"; flock /tmp/l -c "$C"',"watch 'gh pr merge --help'","su -c 'echo gh pr merge'"];
+  'C="gh pr view 1"; flock /tmp/l -c "$C"',"watch 'gh pr merge --help'","su -c 'echo gh pr merge'",
+  // review M1: the same forms without gh and merge in the text, and literal here-documents
+  'su u <<EOF\n$C\nEOF','su u <<< "$C"',"flock /tmp/l -c 'nice $C'",'su u <<EOF\ngh pr view 1\nEOF','su u <<EOF\ncd $D && npm test\nEOF',
+  // review Q1: runuser -u user command is read as that command
+  'runuser -u u gh pr view 12','runuser -u u -- npm test',
+  // review M2: BSD script -t time file command
+  'script -t 0 out.log gh pr view 1'];
  for(const c of pass){
   assert.deepEqual(mergeCalls(c).filter(x=>x.head!=='ok'),[],`${c}: mergeCalls`);
   assert.deepEqual(writeCalls(c),[],`${c}: writeCalls`);
   assert.deepEqual(queueCalls(c),[],`${c}: queueCalls`);
   assert.equal(decide(root,c),null,`${c}: hook passes`);
  }
+});
+
+test('runuser -u user command reads the command as its own (review Q1: a bound merge is not refused as unread)',()=>{
+ assert.deepEqual(mergeCalls(`runuser -u u gh pr merge 12 --merge --match-head-commit ${H}`).map(c=>c.head),['ok']);
+ assert.deepEqual(mergeCalls(`runuser -u u -- gh pr merge 12 --merge --match-head-commit ${H}`).map(c=>c.head),['ok']);
+ assert.deepEqual(mergeCalls('runuser -u u gh pr merge 12').map(c=>c.head),['missing']);
+ // runuser without -u is su: a shell on the input (here-document read; nothing else written is not read)
+ assert.deepEqual(mergeCalls('runuser u <<EOF\ngh pr merge 12\nEOF').map(c=>c.head),['missing']);
 });
 
 test('the forms that were refused before stay refused (setsid sh -c, mise exec -- sh -c, flock f gh …)',()=>{

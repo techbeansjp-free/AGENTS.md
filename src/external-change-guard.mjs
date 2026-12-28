@@ -1755,8 +1755,9 @@ function launchAt(cw,reps=[]){
  if(!cw.length)return [];
  const n=base(cw[0]),ls=launchStarts(cw,reps);
  if(ls)return ls.cut?CUT_STARTS:ls.join?[]:ls.starts;
- // flock file command, BSD script file command: the command after the file (L1: its arguments are read as its own)
- if(n==='flock'||n==='script'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
+ // flock file command, BSD script file command, runuser -u user command: the command after the file or the user (L1:
+ // its arguments are read as its own)
+ if(n==='flock'||n==='script'||n==='runuser'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
  if(launches(cw[0])||DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||n==='.')return [];
  for(let k=1;k<cw.length;k++)if(launches(cw[k]))return [k];
  return [];
@@ -1939,11 +1940,16 @@ function stringSource(n,cw){
   }
   return i<cw.length?{code:[{i,v:cw.slice(i).join(' ')}],argv:false,from:i}:null;
  }
+ // #2709 (review Q1): runuser -u user [--] command [arguments] runs the command itself, not a shell (util-linux
+ // runuser(1)): read as flock file command is (argv, launchAt)
  if(n==='su'||n==='runuser'){
+  let user=false;
   for(let i=1;i<cw.length;i++){
    const v=cw[i];
-   if(v==='--')break;
+   if(v==='--'){if(user&&i+1<cw.length)return {code:cw.slice(i+1).map((x,k)=>({i:i+1+k,v:x})),argv:true};break;}
    if(/^-[A-Za-z]*c/.test(v)&&!v.startsWith('--')||long(v,['command','session-command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
+   if(n==='runuser'&&(/^-[A-Za-z]*u/.test(v)&&!v.startsWith('--')||/^--user(?:=|$)/.test(v)))user=true;
+   if(user&&!v.startsWith('-'))return {code:cw.slice(i).map((x,k)=>({i:i+k,v:x})),argv:true};
    if(/^-[A-Za-z]*[sgGwu]$/.test(v)||/^--(?:shell|group|supp-group|whitelist-environment|user)$/.test(v))i++;
   }
   return {stdin:true};
@@ -1966,7 +1972,9 @@ function stringSource(n,cw){
   for(let i=1;i<cw.length;i++){
    const v=cw[i];
    if(/^-[A-Za-z]*c/.test(v)&&!v.startsWith('--')||long(v,['command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
-   if(v.startsWith('-')&&v.length>1){if(/^-[A-Za-z]*[tTIOBEmo]$/.test(v)||/^--(?:log-\w+|echo|logging-format|output-limit|timing)$/.test(v))i++;continue;}
+   // #2709 (review M2): util-linux takes the value of -t and --timing only in the same word (-tfile, --timing=file),
+   // BSD the next word as -t's time (never an option): an option after -t is read as an option, not as its value
+   if(v.startsWith('-')&&v.length>1){if(/^-[A-Za-z]*[TIOBEmo]$/.test(v)||/^-[A-Za-z]*t$/.test(v)&&!cw[i+1]?.startsWith('-')||/^--(?:log-\w+|echo|logging-format|output-limit)$/.test(v))i++;continue;}
    pos.push(i);
   }
   return pos.length>1?{code:pos.slice(1).map(i=>({i,v:cw[i]})),argv:true}:{stdin:true};
