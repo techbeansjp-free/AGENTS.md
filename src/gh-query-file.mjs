@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {lex} from './bash-writes.mjs';
 import {commands,commandReadings,innerCode,INNER_DEPTH} from './external-change-guard.mjs';
+import {apiWords} from './gh-api-write.mjs';
 
 export const QUERY_FILE_MAX=1<<20;
 const UNSURE_PATH=/[\0\n$`~*?[\]{}\\]/;
@@ -115,7 +116,9 @@ function mayWrite(command,dir,file,p){
    // The words that are gh's in every reading (after its wrappers and their options), and whether that gh is gh api,
    // which writes no file (its words, as --jq ., are not paths it writes).
    const ghFrom=rds.length&&rds.every(r=>r.cw.length&&base(r.cw[0])==='gh')?Math.max(...rds.map(r=>words.length-r.cw.length)):words.length;
-   const api=ghFrom<words.length&&rds.every(r=>r.cw.includes('api'));
+   // gh api by the position of its subcommand, read as the guards read it (apiWords: gh -R x api … too); a reading
+   // that is not surely gh api (another subcommand, one the shell may change) keeps every word read as a path.
+   const api=ghFrom<words.length&&rds.every(r=>{const c=apiWords(r.cw);return c!==null&&!c.unreadable;});
    // Every other word (wrappers, any other command, gh other than gh api: gh release download -D "$OUT") is read as a
    // path it may write.
    for(let k=0;k<cmd.words.length;k++){

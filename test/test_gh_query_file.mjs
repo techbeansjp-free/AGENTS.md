@@ -67,6 +67,8 @@ test('a query file without enqueuePullRequest or a mutation of the table is read
   // Relative to the hook's cwd when nothing in the command moves the directory.
   'gh api graphql -F query=@q/field.graphql -f item=PVTI_1','gh api graphql -F query=@./q/read.graphql',
   `sh -c 'gh api graphql -F query=@${f} -f item=PVTI_1'`,
+  // Options before api (gh -R x api …) are read as the guards read them.
+  `gh -R o/r api graphql -F query=@${f} -f item=PVTI_1 --jq .`,
   // gh's own words may expand, and those of gh api are not paths it writes; another command naming other paths.
   `gh api graphql -F query=@${f} -f item="$ITEM" --jq .`,`for id in PVTI_1 PVTI_2; do gh api graphql -F query=@${f} -f item="$id"; done`,
   `gh api graphql -F query=@${f} -f item=PVTI_1 > /tmp/2671-out.json 2>/dev/null`,
@@ -144,6 +146,8 @@ test('a query file the hook cannot read as gh will is refused as before',t=>{
   // gh other than gh api writes files through its words, which the shell may change (re-check 1 M1).
   `gh release download v1 -D ~/q --clobber && gh api graphql -F query=@${f}`,`gh run download 1 -D "$OUT" && gh api graphql -F query=@${f}`,
   `gh release download v1 -D ${path.join(root,'{q,x}')} && gh api graphql -F query=@${f}`,
+  // gh api is decided by the subcommand's position, not by a word api among the arguments (re-check 2 M2).
+  `gh run download 123 -n api -D . && gh api graphql -F query=@${f}`,`gh release download api -D . --clobber && gh api graphql -F query=@${f}`,
   // Variables, substitutions, globs, braces, ~, stdin, --input.
   'gh api graphql -F query=@$Q','gh api graphql -F "query=@$Q"','gh api graphql -F query=@$(echo q/field.graphql)',
   'gh api graphql -F query=@q/fie*.graphql','gh api graphql -F query=@q/{field,merge}.graphql','gh api graphql -F query=@~/q.graphql',
