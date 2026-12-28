@@ -17,7 +17,7 @@ import {fileURLToPath} from 'node:url';
 import {runChecks,compareBaseline,DEFAULT_GRAPH,DEFAULT_BASELINE} from '../scripts/rule-graph-check.mjs';
 import {reviewTransitions,transitionOf,MAX_RECHECKS,REVIEW_KINDS} from '../src/review-evidence.mjs';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
-import {mergeDecision} from '../src/merge-guard.mjs';
+import {mergeDecision,ghWriteDecision} from '../src/merge-guard.mjs';
 import {mergeEvidenceDecision} from '../src/merge-evidence.mjs';
 import {DECISIONS} from '../src/question-decisions.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -39,7 +39,8 @@ test('the checker finds no violation outside the baseline, no stale entry, and e
  assert.deepEqual(stale,[]);
  const labels=new Set(known.map(v=>v.label));
  // A1 and A3 are resolved by #2548 (a script file's listed operation asks; code not read without a sign is not asked about: refused with guidance, #2560)
- for(const label of ['A2','A4','B1','B2','B3','B4','C1','C2','C3','C4','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
+ // B3 (the gh api merge route reached merged without merge-check) is resolved by #2663: the hook refuses it.
+ for(const label of ['A2','A4','B1','B2','B4','C1','C2','C3','C4','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
  // C2 alone compares a declared attribute: what a word says, read in the #2550 analysis (no owner decision is recorded;
  // the owner renames the words in phase 2). Its effect is found in the doc. Every other label is derived from the rows, whose conditions and meanings are written by hand from the code
  // and compared with it below.
@@ -268,14 +269,15 @@ test('each external-change form decides as its example does in externalChangeDec
  assert.deepEqual([...exercised].sort(),rows.map(r=>r.id).sort(),'every row of the hook has an example');
 });
 
-test('the merge actions the guard does not read pass both merge hooks',()=>{
+test('each merge action of the examples is refused by a merge hook, or passes them where the graph says it is not read',()=>{
  const dir=tempDir('asc-rule-graph-merge-');
  try{
   for(const x of graph.examples.filter(e=>e.node==='pr.ready')){
    const input={tool_name:'Bash',cwd:dir,tool_input:{command:x.command}},options={env:{},evidenceDir:dir};
-   const decisions=[mergeDecision(input,options),mergeEvidenceDecision(input,options)];
+   // #2663: the gh api merge route is refused by ghWriteDecision (src/gh-api-write.mjs), which runs after these two.
+   const decisions=[mergeDecision(input,options),mergeEvidenceDecision(input,options),ghWriteDecision(input,options)];
    if(x.expect==='unchecked'){
-    assert.deepEqual(decisions,[null,null],x.command);
+    assert.deepEqual(decisions,[null,null,null],x.command);
     assert.deepEqual(graph.edges.find(e=>e.from==='pr.ready'&&e.when.some(([v,,value])=>v==='prAction'&&value===x.assign.prAction)).evaluators,[]);
    }else assert.ok(decisions.some(d=>d?.decision==='deny'),x.command);
   }

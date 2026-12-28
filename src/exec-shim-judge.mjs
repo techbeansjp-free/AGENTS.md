@@ -195,6 +195,17 @@ function gitContext(words){
  out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
  return out;
 }
+// The default branches a gh api call or gh repo sync must not write: main, master and the HEAD of every remote of the
+// repository the call is started in (gh fills {owner}/{repo} from it; another repository named in the words may have
+// one of these names, so they are all kept: stricter, never looser).
+function ghContext(words){
+ // Not by ghCall's command: gh takes the options of api before it too (gh -X DELETE api …), so ghCall may name a value
+ // as the command. A call that is gh api or gh repo sync has the word api or repo itself in its argv.
+ if(!words.includes('api')&&!words.includes('repo'))return {};
+ const names=new Set(['main','master']);
+ for(const name of (realGit([],['for-each-ref','--format=%(symref:lstrip=3)','refs/remotes/*/HEAD'])??'').split('\n'))if(name)names.add(name);
+ return {defaultBranches:[...names]};
+}
 
 function log(entry){
  try{fs.appendFileSync(path.join(dir,LOG),JSON.stringify({at:new Date().toISOString(),cwd:startDir,program:prog,...entry})+'\n',{mode:0o600});}catch{/* the log never stops a call */}
@@ -210,7 +221,7 @@ async function main(){
  const resolved=prog==='git'?resolveGit([...carried,...args]):resolveGh(args);
  const words=resolved.words;
  if(resolved.refuse)return refuse(resolved.refuse);
- const context=prog==='git'?gitContext(words):{};
+ const context=prog==='git'?gitContext(words):ghContext(words);
  // A shell alias: its git and gh commands by the table, then its text as the Bash command it is.
  const shell=resolved.shell;
  if(shell!==undefined){

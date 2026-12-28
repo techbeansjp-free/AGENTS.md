@@ -12,8 +12,11 @@
  *   not run; its corrected command gets the sections).
  * - #2536: the GraphQL enqueuePullRequest through `gh api` (merge queue) gets the same evidence check (queueCalls below);
  *   a graphql call whose query cannot be read from the text is refused.
- * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file, a
- * command built at run time (`$(…)` naming gh itself) and `gh api` calls to the REST merge route.
+ * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file and a
+ * command built at run time (`$(…)` naming gh itself).
+ * - #2663: `gh api` calls to the REST merge route, mergePullRequest and enablePullRequestAutoMerge, and the gh calls that
+ *   force or write a default branch's ref or delete the repository, are refused by ghWriteDecision below (the table of
+ *   src/gh-api-write.mjs, shared with the exec-time shim).
  * The same reading gives two more moments their rules, as additionalContext only (never a refusal). Without a decision,
  * a PreToolUse hook's context reaches the model with the result of the call, so these serve what follows the call (the
  * PR body, the review's result and a re-launch), not a check before it:
@@ -35,6 +38,7 @@ import {ruleText} from './rule-delivery.mjs';
 import {entryOutput,actionRules} from './action-rules.mjs';
 import {validNoticeContext} from './notice-delivery.mjs';
 import {guided,howOf} from './write-guidance.mjs';
+import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,WRITE_ROWS,WRITE_KINDS as WRITE_KIND} from './gh-api-write.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -54,8 +58,8 @@ const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)};
 const GH=/\bgh\b/,MERGE=/\bmerge\b/;
 const OFF=/^(?:0|off|false|no)$/i;
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
-// gh options that take the next word before or after the subcommands.
-export const VALUE_OPTION=/^(?:-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$/;
+// gh options that take the next word before or after the subcommands (written in src/gh-api-write.mjs).
+export {VALUE_OPTION};
 const base=v=>v.split('/').at(-1);
 const headOf=(value,token,live,source)=>{
  if(value===undefined||value==='')return 'missing';
@@ -221,14 +225,10 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  * - a graphql call whose query cannot be read from the text (--input, -F query=@file or @-, a variable or substitution
  *   in a query field, an option not known) is refused (unreadable): it may hold enqueuePullRequest. Read-only REST
  *   calls and GraphQL queries written literally are untouched; so is a literal document without the name.
- * Not read, as for gh pr merge: an alias, a script file, a command built at run time, other clients (curl), the REST
- * merge route and the mutations mergePullRequest and enablePullRequestAutoMerge. */
-const ENQUEUE='enqueuePullRequest';
+ * Not read, as for gh pr merge: an alias, a script file, a command built at run time and other clients (curl). The REST
+ * merge route and the mutations mergePullRequest and enablePullRequestAutoMerge are refused by ghWriteDecision (#2663). */
 const API_WORD=/\bapi\b|graphql|enqueuePullRequest|--input\b|(?:^|\s)-[fF]/,GH_API=after(GH,/\bapi\b/g),API_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&API_WORD.test(s)};
-const API_VALUE=new Set(['--cache','-F','--field','-H','--header','--hostname','--input','-q','--jq','-X','--method','-p','--preview','-f','--raw-field','-t','--template']);
-const API_FLAG=new Set(['--allow-escape-sequences','-i','--include','--paginate','--silent','--slurp','--verbose']);
-const GRAPHQL=/(?:^|\/)graphql\/?(?:[?#].*)?$/i,NODE_ID=/^[A-Za-z0-9_=-]+$/;
-const MAY_BE_API=w=>w==='api'||GRAPHQL.test(w)||w.includes(ENQUEUE)||/^(?:-[fF]|--(?:field|raw-field|input)(?:=|$))/.test(w)||/^-[^-]*[fF]/.test(w);
+const NODE_ID=/^[A-Za-z0-9_=-]+$/;
 // What the shell may still do to a word, from its text as written (code.slice(start, adjacent)): expand (a $ or `
 // outside single quotes and not escaped: lex marks a double-quoted escaped \$ as an expansion too, though its value is
 // literal), brace (an unquoted , or .. inside an unquoted {…}: bash's brace expansion, which lex does not apply, may
@@ -240,103 +240,27 @@ const MAY_BE_API=w=>w==='api'||GRAPHQL.test(w)||w.includes(ENQUEUE)||/^(?:-[fF]|
 // --jq=.data[0], which names at most one). A word without its text keeps lex's expand and counts as all of them.
 function shellOf(token,code){
  const raw=typeof code==='string'&&Number.isInteger(token?.start)&&Number.isInteger(token?.adjacent)?code.slice(token.start,token.adjacent):null;
- if(raw===null)return {expand:!!token?.expand,split:true,brace:true,glob:true,globs:true};
- let q=null,expand=false,split=false,open=0,brace=false,glob=false,globs=false;
+ if(raw===null)return {expand:!!token?.expand,split:true,brace:true,glob:true,globs:true,lead:true};
+ // lead: the first character of the word, after quote removal, may come from an unquoted expansion, a glob, a tilde or
+ // zsh's = (so the word may begin with -, an option, whatever the rest is). started: a character of the value was seen.
+ let q=null,expand=false,split=false,open=0,brace=false,glob=false,globs=false,started=false,lead=false;
+ const first=changes=>{if(!started){started=true;if(changes)lead=true;}};
  for(let i=0;i<raw.length;i++){
   const c=raw[i];
-  if(q==="'"){if(c==="'")q=null;continue;}
-  if(q==="$'"){if(c==='\\'){expand=true;i++;}else if(c==="'")q=null;continue;}
-  if(c==='\\'){i++;continue;}
+  if(q==="'"){if(c==="'")q=null;else first(false);continue;}
+  if(q==="$'"){if(c==='\\'){expand=true;first(true);i++;}else if(c==="'")q=null;else first(false);continue;}
+  if(c==='\\'){first(false);i++;continue;}
   if(c==='$'&&q===null&&raw[i+1]==="'"){q="$'";i++;continue;}
-  if(c==='$'||c==='`'){expand=true;if(q===null||c==='$'&&/^\$(?:@|\{[^}]*@)/.test(raw.slice(i)))split=true;continue;}
-  if(q==='"'){if(c==='"')q=null;continue;}
-  if(c==="'"||c==='"')q=c;else if(c==='{')open++;else if(c==='}'&&open)open--;else if(open&&(c===','||c==='.'&&raw[i+1]==='.'))brace=true;else if('*?['.includes(c)){glob=true;if(c!=='['||!/^\[[^\]]\]/.test(raw.slice(i)))globs=true;}
- }
- return {expand,split,brace,glob,globs};
-}
-// The words of a `gh api` call: {endpoint, method[], fields[{typed, text, expand}], input, unknown}, or null (not gh api,
-// or help), or {unreadable} (a subcommand the shell may change, see below). A word the shell may change (shellOf:
-// an expansion, a brace, and in a field or option value a glob) is not read.
-function apiWords(cw,tokens,code){
- if(!cw.length||base(cw[0])!=='gh')return null;
- let shell=tokens.map(t=>shellOf(t,code));
- // changed: the shell may change the word; splits: it may also become no word or several (an unquoted expansion, a
- // brace, a glob), so a value it is taken as may bring more options (call.unknown).
- const changed=k=>shell[k]?.expand||shell[k]?.brace||shell[k]?.glob;
- const splits=k=>shell[k]?.split||shell[k]?.brace||shell[k]?.globs;
- // gh takes the options of api before it too (gh -H x api …, gh --hostname h api …): the options before the
- // subcommand are skipped with the gh pr merge and the gh api tables, and read below with the others.
- let i=1,shifted=false;
- for(;i<cw.length&&cw[i].startsWith('-')&&!changed(i);i++){
-  if(cw[i]==='-h'||cw[i]==='--help')return null;
-  // A quoted value ("$HOST") stays one word, so the word after it is still the subcommand.
-  if(VALUE_OPTION.test(cw[i])||API_VALUE.has(cw[i])){i++;if(splits(i))shifted=true;}
- }
- // A subcommand the shell may change (gh $X api …, gh "$S" …, gh ap? …, a glob may name a file api), or the value of
- // an option before it that may vanish or split into words (gh $A -f …, gh -t $X graphql …): where the subcommand is
- // is not known. A literal api after it is read
- // as the subcommand. Without one, the call is not read when a later word may be part of gh api with a body (graphql,
- // the name, a field or --input) or may itself be changed; else it is not gh api with an enqueue (gh "$S" view 12).
- // What the variable itself holds is a command built at run time.
- if(changed(i)||shifted){
-  const k=cw.indexOf('api',i+1);
-  if(k<0)return cw.slice(i+1).some((w,n)=>MAY_BE_API(w)||changed(i+1+n))?{unreadable:true}:null;
-  i=k;
- }
- else if(cw[i]!=='api')return null;
- // The words before the subcommand are read as gh api's: the subcommand is moved to the front.
- const order=[0,i,...cw.keys()].filter((k,n)=>n<2||k!==0&&k!==i);
- if(i>1){cw=order.map(k=>cw[k]);tokens=order.map(k=>tokens[k]);shell=order.map(k=>shell[k]);}
- i=1;
- const call={endpoint:null,method:[],fields:[],input:false,unknown:false};
- const take=(name,text,expand)=>{
-  if(name==='-X'||name==='--method')call.method.push({text,expand});
-  else if(name==='-f'||name==='--raw-field'||name==='-F'||name==='--field')call.fields.push({typed:name==='-F'||name==='--field',text,expand});
-  else if(name==='--input')call.input=true;
- };
- let rest=false;
- for(i++;i<cw.length;i++){
-  const w=cw[i];
-  // A word the shell may change may be any option, except as the endpoint (the first word that is not an option; any
-  // glob there may name a file graphql). An option with a glob that names at most one file (--jq=.data[0]) keeps its
-  // name; a later word that is not an option with any glob may name a file --input=q.json ([-]-input=q.json).
-  const endpoint=call.endpoint===null&&!w.startsWith('-');
-  if(endpoint||!rest&&!w.startsWith('-')?changed(i):splits(i)||shell[i]?.expand){if(endpoint)call.endpoint={text:w,expand:true};else call.unknown=true;continue;}
-  if(rest||w==='-'||!w.startsWith('-')){if(call.endpoint===null)call.endpoint={text:w,expand:false};continue;}
-  if(w==='--'){rest=true;continue;}
-  if(w==='-h'||w==='--help')return null;
-  if(w.startsWith('--')){
-   const eq=w.indexOf('='),name=eq<0?w:w.slice(0,eq);
-   if(API_FLAG.has(name))continue;
-   if(!API_VALUE.has(name)){call.unknown=true;continue;}
-   if(eq>=0){if(splits(i))call.unknown=true;take(name,w.slice(eq+1),changed(i));}
-   else if(i+1<cw.length){i++;if(splits(i))call.unknown=true;take(name,cw[i],changed(i));}
-   continue;
-  }
-  // Short options, also joined (-ifquery=…, -f=query=…, as pflag reads them).
-  for(let j=1;j<w.length;j++){
-   const name=`-${w[j]}`;
-   if(name==='-h')return null;
-   if(API_FLAG.has(name))continue;
-   if(!API_VALUE.has(name)){call.unknown=true;break;}
-   const joined=w.slice(j+1).replace(/^=/,'');
-   if(joined){if(splits(i))call.unknown=true;take(name,joined,changed(i));}
-   else if(i+1<cw.length){i++;if(splits(i))call.unknown=true;take(name,cw[i],changed(i));}
-   break;
+  if(c==='$'||c==='`'){expand=true;first(q!=='"');if(q===null||c==='$'&&/^\$(?:@|\{[^}]*@)/.test(raw.slice(i)))split=true;continue;}
+  if(q==='"'){if(c==='"')q=null;else first(false);continue;}
+  if(c==="'"||c==='"')q=c;
+  else{
+   first(!started&&(c==='~'||c==='='||'*?['.includes(c)));
+   if(c==='{')open++;else if(c==='}'&&open)open--;else if(open&&(c===','||c==='.'&&raw[i+1]==='.'))brace=true;else if('*?['.includes(c)){glob=true;if(c!=='['||!/^\[[^\]]\]/.test(raw.slice(i)))globs=true;}
   }
  }
- return call;
+ return {expand,split,brace,glob,globs,lead};
 }
-// One field's key and value ({key, value}; value null when it cannot be read: the shell may change it, or a typed
-// value is read from a file or stdin), or null when its key cannot be read either.
-const fieldOf=f=>{
- const eq=f.text.indexOf('='),key=eq<0?f.text:f.text.slice(0,eq);
- // A word the shell may change keeps its key only when the key is a plain name (no expansion, brace or glob in it).
- if(f.expand&&!/^[A-Za-z_]\w*$/.test(key))return null;
- if(eq<0)return {key,value:null,missing:true};
- const value=f.text.slice(eq+1);
- return {key,value:f.expand||f.typed&&value.startsWith('@')?null:value};
-};
 // The binding of an enqueue in its document: {id, sha} or {problem}.
 function enqueueBinding(doc,fields){
  const m=/(?<![\w])enqueuePullRequest\s*\(\s*input\s*:\s*\{([^{}()]*)\}\s*\)/.exec(doc);
@@ -361,8 +285,9 @@ function enqueueBinding(doc,fields){
 }
 // The enqueue judgement of one `gh api` call: null (not an enqueue), {problem}, or {id, sha}.
 function queueCall(cw,tokens,code){
- const call=apiWords(cw,tokens,code);
- if(call?.unreadable)return {problem:'unreadable'};
+ const call=apiWords(cw,tokens.map(t=>shellOf(t,code)));
+ // A call that may be gh api without a body (gh "$S" -X DELETE …) holds no query: the write table judges it.
+ if(call?.unreadable)return call.bodyless?null:{problem:'unreadable'};
  if(!call||call.endpoint===null)return null;
  const literalGet=call.method.length>0&&call.method.every(x=>!x.expand&&x.text.toUpperCase()==='GET');
  const graphql=call.endpoint.expand?!literalGet&&(call.method.length>0||call.fields.length>0||call.input):GRAPHQL.test(call.endpoint.text);
@@ -380,34 +305,62 @@ function queueCall(cw,tokens,code){
  * {problem:'deep'}). Each is {problem: 'unreadable'|'unbound'|'deep'} or {id (the PR node id), sha (expectedHeadOid)}. */
 export function queueCalls(command,depth=0){
  if(typeof command!=='string'||!API_HINT.test(command))return [];
+ return ghVisit(command,depth,queueCall,API_WORD,GH_API).map(q=>q===DEEP?{problem:'deep'}:q);
+}
+const DEEP=Symbol('deep');
+/* The gh calls of a Bash command judged one by one (judge(cw, tokens, code): a value, or null), in order, also inside
+ * sh -c, eval and substitutions, to INNER_DEPTH levels. Below it, or where its readings are cut, code whose words may
+ * hold gh and a word of clue (or the words gh … word as written, first) is one DEEP: it may hold such a call. */
+function ghVisit(command,depth,judge,clue,first){
  const out=[];
- let cutApi,deep=false;
- const mayApi=()=>{
-  if(cutApi===undefined){
+ let cut,deep=false;
+ const mayHold=()=>{
+  if(cut===undefined){
    const b={left:1,text:4*command.length+1e5},parts=liveParts(command);
    // Not only api: a word cut may be the subcommand (gh $A --input q.json with A='api graphql').
-   cutApi=parts?GH_API(parts.join('\n'))||parts.some(p=>holds(GH,p,b))&&parts.some(p=>holds(API_WORD,p,b)):GH_API(command)||holds(GH,command,b)&&holds(API_WORD,command,b);
+   cut=parts?first(parts.join('\n'))||parts.some(p=>holds(GH,p,b))&&parts.some(p=>holds(clue,p,b)):first(command)||holds(GH,command,b)&&holds(clue,command,b);
   }
-  return cutApi;
+  return cut;
  };
  function visit(code,level){
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;
    const words=cmd.words.map(w=>w.v);
    const rds=commandReadings(words[0]==='do'?words.slice(1):words);
-   if(rds.cut&&mayApi())out.push({problem:'deep'});
+   if(rds.cut&&mayHold())out.push(DEEP);
    const nested=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw)));
    for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
    for(const inner of nested){
     if(level<INNER_DEPTH)visit(inner,level+1);
     // Below the depth, the words of gh api as clues, not only the word api: gh $A --input q.json with A='api graphql'.
-    else if(!deep&&inner.trim()&&(GH_API(unquoted(inner))||GH.test(inner)&&API_WORD.test(inner))){deep=true;out.push({problem:'deep'});}
+    else if(!deep&&inner.trim()&&(first(unquoted(inner))||GH.test(inner)&&clue.test(inner))){deep=true;out.push(DEEP);}
    }
-   for(const {cw} of rds){const q=queueCall(cw,cmd.words.slice(words.length-cw.length),code);if(q)out.push(q);}
+   for(const {cw} of rds){const q=judge(cw,cmd.words.slice(words.length-cw.length),code,words.slice(0,words.length-cw.length));if(q)out.push(q);}
   }
  }
  visit(command,depth);
  return out;
+}
+/* #2663: the gh calls that write the refs or the repository of GitHub, or merge, through the API (the table of
+ * src/gh-api-write.mjs, which the exec-time shim imports too), read with the same lexing, nesting and shell reading
+ * (shellOf) as the enqueue above. Each is {row, what} (a key of WRITE_ROWS); code below the depth or whose readings are
+ * cut, holding gh and a word of a call of the table, is {row:'unread', what:'deep'}. */
+const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&(WRITE_WORD.test(s)||/\brepo\b/.test(s))};
+export function writeCalls(command,depth=0){
+ if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead}),WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
+}
+/** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
+ * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's
+ * rows, have no switch. enqueuePullRequest is left to mergeDecision and mergeEvidenceDecision. */
+export function ghWriteDecision(input,options={}){
+ const command=bash(input);
+ if(command===null)return null;
+ const off=OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
+ const hit=writeCalls(command).find(w=>!(off&&w.row==='merge'));
+ if(!hit)return null;
+ const what=hit.what==='deep'?'入れ子（sh -c・eval・$(…)・`…`等）が深いか読み方が多すぎて読み切れない`gh`の呼出し':`\`${hit.what}\``;
+ return guided('deny',WRITE_KIND[hit.row],`ASCのGitHubの書換えの確認：${what}は止めた。${WRITE_ROWS[hit.row]}ため。${howOf(WRITE_KIND[hit.row])}`);
 }
 const QUEUE_NOTE=`merge queueに入れる\`gh api graphql\`の\`enqueuePullRequest\`は、\`gh pr merge\`と同じく合格したmerge-checkの記録と照合する（${GRANT}の「合格の記録の照合」）`;
 const QUEUE_REASON={

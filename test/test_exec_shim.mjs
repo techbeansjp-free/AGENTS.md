@@ -200,6 +200,74 @@ test('rows 1–5 are refused through every wrapper form: a shell function shifti
  assert(s.log().every(e=>e.action==='refused'));
 });
 
+// #2663: the gh calls that write GitHub's refs or repository through the API, as gh gets them. Criterion 1: the forms
+// the Issue lists; criterion 3: a method, body or query the words do not show.
+const API_STOPPED=[
+ [['gh','api','-X','PATCH','repos/o/r/git/refs/heads/main','-F','sha=abc','-F','force=true'],'ghapi.force'],
+ [['gh','api','-X','DELETE','repos/o/r/git/refs/heads/main'],'ghapi.default'],
+ [['gh','api','-X','POST','repos/o/r/git/refs','-f','ref=refs/heads/main','-f','sha=abc'],'ghapi.default'],
+ [['gh','api','-X','PUT','repos/o/r/pulls/1/merge'],'ghapi.merge'],
+ [['gh','api','-X','POST','repos/o/r/merges','-f','base=main','-f','head=x'],'ghapi.default'],
+ [['gh','api','-X','DELETE','repos/o/r'],'ghapi.repo'],
+ [['gh','repo','sync','--force'],'ghapi.force'],
+ [['gh','api','graphql','-f','query=mutation{mergePullRequest(input:{pullRequestId:"P"}){clientMutationId}}'],'ghapi.merge'],
+ [['gh','api','graphql','-f','query=mutation{updateRef(input:{refId:"R",oid:"a",force:true}){clientMutationId}}'],'ghapi.force'],
+ [['gh','api','graphql','-f','query=mutation{deleteRef(input:{refId:"R"}){clientMutationId}}'],'ghapi.refs'],
+ [['gh','api','graphql','-f','query=mutation{deleteRepository(input:{repositoryId:"R"}){clientMutationId}}'],'ghapi.repo'],
+ // criterion 3: the method gh gets is the word itself; a body or query read from a file is not read.
+ [['gh','api','-X','$M','repos/o/r/git/refs/heads/x'],'ghapi.unread'],
+ [['gh','api','--input','file.json','repos/o/r/git/refs'],'ghapi.unread'],
+ [['gh','api','graphql','-f','query=@file'],'ghapi.unread'],
+];
+test('#2663 criteria 1 and 3 at exec time: the gh api writes of the table are refused through every wrapper form; reads and a feature branch update run',t=>{
+ const s=setup(t);
+ fs.writeFileSync(path.join(s.repo,'w.sh'),'f(){ "$@"; }\nwhile [ "$1" = -x ]; do shift; done\nf "$@"\n');
+ for(const [argv,kind] of API_STOPPED){
+  // The shim's own table is the hook's: every row but the merge one (row 1, the hook's decision) is read here.
+  assert.equal(shimShape('gh',argv.slice(1)),kind==='ghapi.merge'?null:kind,argv.join(' '));
+  for(const form of [line(argv),`sh w.sh -x -x ${line(argv)}`]){
+   s.clear();
+   const r=s.sh(form);
+   assert.notEqual(r.status,0,`${form}\n${r.stdout}${r.stderr}`);
+   assert.match(r.stderr,/ASC/,form);
+   assert(!s.called().includes(argv.slice(1).join(' ')),`the fake ran: ${form}\n${s.called()}`);
+  }
+ }
+ for(const argv of [['gh','api','repos/o/r/pulls/1'],['gh','api','-X','PATCH','repos/o/r/git/refs/heads/feature-x','-F','sha=abc'],['gh','api','-X','DELETE','repos/o/r/git/refs/heads/feature-x'],['gh','repo','sync','o/fork','--branch','main']]){
+  s.clear();
+  const r=s.sh(`sh w.sh -x ${line(argv)}`);
+  assert.equal(r.status,0,`${argv.join(' ')}\n${r.stderr}`);
+  assert(s.called().includes(argv.slice(1).join(' ')),argv.join(' '));
+ }
+ // The default branch the remote's HEAD names is a default branch at exec time (the hook knows main and master only).
+ spawnSync(REAL_GIT,['update-ref','refs/remotes/origin/trunk','HEAD'],{cwd:s.repo,env:BASE_ENV});
+ spawnSync(REAL_GIT,['symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/trunk'],{cwd:s.repo,env:BASE_ENV});
+ s.clear();
+ const r=s.sh(line(['gh','api','-X','DELETE','repos/o/r/git/refs/heads/trunk']));
+ assert.notEqual(r.status,0,r.stderr);assert.match(r.stderr,/既定のbranch/);
+ // Also with gh api's options before api (gh takes them there): the remote's HEAD is read for these calls too.
+ for(const argv of [['gh','-X','DELETE','api','repos/o/r/git/refs/heads/trunk'],['gh','-H','x','api','-X','DELETE','repos/o/r/git/refs/heads/trunk'],['gh','-f','ref=refs/heads/trunk','-f','sha=a','api','repos/o/r/git/refs']]){
+  s.clear();
+  const b=s.sh(line(argv));
+  assert.notEqual(b.status,0,`${argv.join(' ')}\n${b.stderr}`);assert.match(b.stderr,/既定のbranch/,argv.join(' '));
+  assert(!s.called().includes(argv.slice(1).join(' ')),argv.join(' '));
+ }
+ assert.equal(shimShape('gh',['api','-X','DELETE','repos/o/r/git/refs/heads/trunk']),null);
+ assert.equal(shimShape('gh',['api','-X','DELETE','repos/o/r/git/refs/heads/trunk'],{defaultBranches:['main','master','trunk']}),'ghapi.default');
+});
+// The hook does not read the words xargs adds (it refuses the form); the shim judges the argv gh gets from xargs.
+test('words that xargs adds to gh api are judged at exec time as gh gets them',t=>{
+ const s=setup(t);
+ const r=s.sh('echo -XDELETE | xargs gh api repos/o/r');
+ assert.notEqual(r.status,0,r.stdout+r.stderr);
+ assert.match(r.stderr,/ASC/);
+ assert(!s.called().includes('api repos/o/r'),s.called());
+ s.clear();
+ const ok=s.sh('echo repos/o/r/pulls/1 | xargs gh api');
+ assert.equal(ok.status,0,ok.stderr);
+ assert(s.called().includes('gh api repos/o/r/pulls/1'),s.called());
+});
+
 test('a valid merge record lets the bound merge through; missing, expired, revoked or another HEAD is refused',t=>{
  const s=setup(t);
  const merge=['gh','pr','merge','12','--merge','--match-head-commit',H];
