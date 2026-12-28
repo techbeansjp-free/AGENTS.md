@@ -916,11 +916,6 @@ test('--light: path filters are not trusted when the merge may change other path
  const moved=lightWorld([['docs/a.md']]);moved.workflows={'w.yml':deploy};moved.commitInfo.main={commit:{tree:{sha:'TBx'+Buffer.from('src').toString('hex')}}};
  assert.match(light(moved).items.find(i=>i.name==='lightPath').detail,/w\.yml: can run on a merge into main/);
 });
-test('--light: the old path of a renamed file counts for a path filter, as in the push of the merge',()=>{
- const w=lightWorld([['docs/new.md','+x','renamed']]);w.prFiles[0].previous_filename='src/old.md';
- w.workflows={'w.yml':'on:\n  push:\n    paths: [\'src/**\']\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n'};
- assert.match(light(w).items.find(i=>i.name==='lightPath').detail,/w\.yml: can run on a merge into main/);
-});
 
 const lightDetail=w=>{const r=light(w);assert.equal(status(r,'lightPath'),'fail');return r.items.find(i=>i.name==='lightPath').detail;};
 test('--light fails for a symlink or a submodule by Git tree mode (also a symlink to a repo file) and for a mode change',()=>{

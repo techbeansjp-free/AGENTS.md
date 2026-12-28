@@ -310,6 +310,8 @@ function deploys(entry,byName,seen=new Set()){
  if(seen.has(entry.name))return false;
  seen.add(entry.name);
  if(DEPLOY.test(entry.text))return true;
+ // A `uses:` whose value is a block scalar (`>`, `|`) names a callee this reader does not follow: it may deploy.
+ if(/["']?\buses["']?[ \t]*:[ \t]*[>|]/.test(entry.text))return true;
  for(const m of entry.text.matchAll(LOCAL_CALL)){const callee=byName.get(m[1]);if(callee&&deploys(callee,byName,seen))return true;}
  return false;
 }

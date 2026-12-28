@@ -131,6 +131,8 @@ test('the glob is matched without backtracking: many ** parts and a deep path st
 });
 
 test('a local reusable workflow is followed from a quoted `uses` key and from a flow mapping',()=>{
+ // A block scalar value is not followed: it may name a callee that deploys.
+ assert.deepEqual(deployWorkflows([{name:'.github/workflows/ci.yml',text:'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    uses: >-\n      ./.github/workflows/shared.yml\n'}],{branches:['main'],paths:['docs/a.md']}),['.github/workflows/ci.yml']);
  const callee={name:'.github/workflows/shared.yml',text:'on: workflow_call\njobs:\n  d:\n    steps:\n      - run: npm publish\n'};
  for(const job of ['  d:\n    "uses": ./.github/workflows/shared.yml\n','  d: {uses: ./.github/workflows/shared.yml}\n','  d: {uses: ./.github/workflows/shared.yml, with: {a: 1}}\n',"  d:\n    'uses': './.github/workflows/shared.yml'\n"])
   assert.deepEqual(deployWorkflows([{name:'.github/workflows/ci.yml',text:`on:\n  push:\n    branches: [main]\njobs:\n${job}`},callee],{branches:['main'],paths:['docs/a.md']}),['.github/workflows/ci.yml'],job);

@@ -66,3 +66,18 @@ test('a re-check refused --no-test names the reasons but does not offer the ligh
   assert.doesNotMatch(stop,/testも独立レビューも要らない/);
  }finally{r.done();}
 });
+
+test('a full first review (--restart) refused --no-test does not offer the light path either',()=>{
+ const r=repo({'deploy.yml':deployOnMain});
+ try{
+  r.put('docs/README.md','a\nb\n');
+  const stop=testPlan({worktree:r.dir,base:'main',o:{noTest:'文書だけ'},recheck:false,bound:null,tree:worktreeTree(r.dir),forced:true}).stop;
+  assert.match(stop,/文書だけの変更で、risk-checkの判定はlight pathにならない（理由: .*）。完全な初回レビュー（--restart等）はlight pathでも検証が要るので、--no-testを外し/);
+  assert.doesNotMatch(stop,/testも独立レビューも要らない/);
+  r.git('add','-A');r.git('commit','-q','-m','docs');
+  for(const [noLight,word] of [['forced','完全な初回レビュー'],['recheck','再確認']]){
+   const after=runVerification({worktree:r.dir,base:'main',head:'HEAD',o:{noTest:'文書だけ'},noLight});
+   assert.match(after.message,new RegExp(`${word}.*はlight pathでも検証が要るので、--no-testを外し`));assert.doesNotMatch(after.message,/testも独立レビューも要らない/);
+  }
+ }finally{r.done();}
+});

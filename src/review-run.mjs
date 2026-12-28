@@ -795,12 +795,12 @@ export function testCommandStop(command,worktree,decide=defaultToolDecision){
 /** Whether a verification ran the declared test at `head` that `headConfig` (HEAD's light-path.json) declares. */
 export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&verification.source==='declared'
  &&verification.head===head&&Array.isArray(verification.command)&&JSON.stringify(headConfig?.testCommand)===JSON.stringify(verification.command));
-export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=groupSpawnSync,decide,platform=process.platform,recorded=null,slot=null}){
+export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=groupSpawnSync,decide,platform=process.platform,recorded=null,slot=null,noLight}){
  const declared=hasTestCommand(config)?config.testCommand:null;
  if(!declared&&o.testCommand===undefined){
   if(o.noTest!==undefined){
    const evidence=testEvidence(worktree,head,{base});
-   if(evidence)return {ok:false,message:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,head,true)}--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};
+   if(evidence)return {ok:false,message:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,head,true,noLight)}--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};
   }
   if(o.noTest!==undefined)return {ok:true,unrun:true,request:[`検証は未実行（親の理由: ${oneLine(o.noTest,300)}）。Reviewerは検証の結果を未確認として扱う。`],shown:'ASC review-run: 検証は未実行（--no-test）。'};
   return {ok:false,message:`ASC review-run: projectの必須の検証を命令の中で実行する（review.md：HEADで必須の検証を通してからレビューする）。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。Reviewerを起動していない。`};
@@ -1045,14 +1045,16 @@ function conventionPlan({worktree,base,tree}){
  * before the project's test (a docs-only change it takes light needs no test; a reason such as a workflow that deploys
  * on the merge may be the one thing in the way). After the commit, risk-check itself gives all of them; before it, the
  * tree is not committed, so the reasons come from the same judgement here. Empty for any other change, whose message
- * stays as it was. A re-check (`recheck`) names the reasons only: it is never light, so its test stays required.
+ * stays as it was. A call that is never light (`noLight`: 'recheck', or 'forced' for a full first review) names the
+ * reasons only, and that its test stays required.
  */
-function docsOnlyNoTestHint(worktree,base,ref,committed,recheck=false){
+function docsOnlyNoTestHint(worktree,base,ref,committed,noLight){
  const v=docsOnlyVerdict(worktree,base,ref);
  if(!v.docsOnly||v.light)return '';
  const shown=v.reasons.slice(0,3).map(r=>oneLine(r,200)).join('; '),more=v.reasons.length>3?` ほか${v.reasons.length-3}件`:'';
- // A re-check is never taken light: the reasons are shown for what they are, and the test is still needed.
- if(recheck)return `文書だけの変更で、risk-checkの判定はlight pathにならない（理由: ${shown}${more}）。再確認はlight pathでも検証が要るので、`;
+ // A re-check, and a full first review (--restart, a retry), is never taken light: the reasons are shown for what they
+ // are, and the test is still needed.
+ if(noLight)return `文書だけの変更で、risk-checkの判定はlight pathにならない（理由: ${shown}${more}）。${noLight==='recheck'?'再確認':'完全な初回レビュー（--restart等）'}はlight pathでも検証が要るので、`;
  const all=committed?`全部の理由とJSONは node ${shellArg(ascCli())} risk-check ${shellArg(worktree)} --base ${shellArg(base)} で確かめる。`:'理由はcommitの後に node '+shellArg(ascCli())+` risk-check ${shellArg(worktree)} --base ${shellArg(base)} でも確かめられる。`;
  return `文書だけの変更だが、risk-checkの判定でlight pathにならない（理由: ${shown}${more}）。testを流す前に、まずこの理由を確かめる（light pathならtestも独立レビューも要らない）。${all}理由を取り除けない場合に限り、`;
 }
@@ -1065,7 +1067,7 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
   // #2442 (CodeRabbit on 686238ae5): a chain with no binding and no declaration has no test of its own: the commit
   // waits for --test-command (or --no-test), as the re-check after it does.
   // A --no-test there is taken only where the project has no test, as for a first review (independent review 006 M1).
-  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,tree,false,true)}--no-testを外し、--test-command '<testの命令>'を付ける。`};}
+  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,tree,false,'recheck')}--no-testを外し、--test-command '<testの命令>'を付ける。`};}
   if(!plan&&!bound&&o.noTest===undefined)return {stop:`ASC review-run: この鎖には検証の命令の記録が無く（初回をreview-runが始めていない）、HEADにもbaseにもtestの宣言が無い。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'（検証が無いprojectなら--no-test '<理由>'）を付けて同じ命令を実行する。`};
   if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`};}
   return {plan};
@@ -1078,7 +1080,7 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  const atBase=declaredAt(base);
  if(atBase)return {plan:{declared:atBase}};
  if(o.testCommand!==undefined)return {plan:{command:o.testCommand}};
- if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,tree,false)}--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
+ if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,tree,false,forced?'forced':undefined)}--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
  return {stop:`ASC review-run: projectの必須の検証をcommitの前に実行する。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。commitしていない。Reviewerを起動していない。`};
 }
 /**
@@ -2257,7 +2259,7 @@ export async function runReviewRun(args,deps={}){
   // #2622: the command added to the recorded one ran there too: both and their results go to the Reviewer
   if(pre.xAdded){const more=testPassed(pre.xAdded,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`);verification={...verification,request:[addedTestLine({stored:storedTest,added:pre.added}),...verification.request,...more.request],...addedUnrun(more)};}
  }else if(!recheck){
-  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:chainTest&&!declared?'chain':null});
+  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:chainTest&&!declared?'chain':null,noLight:forcedFull?'forced':undefined});
   if(!verification.ok){stdout.push(verification.message);return stopped();}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&hasTestCommand(baseConfig())){
@@ -2283,7 +2285,7 @@ export async function runReviewRun(args,deps={}){
  }else if(!headDeclares()&&!bound){
   // #2442 (r0-Q1): a chain with no binding (its first review not started by review-run, and not carrying a chain of this
   // record) has no recorded test: the call is verified by --no-test or stops asking for --test-command, never "run".
-  verification=verify({worktree,base,head:r.head,r,o,config:null,decide});
+  verification=verify({worktree,base,head:r.head,r,o,config:null,decide,noLight:'recheck'});
   if(!verification.ok){stdout.push(verification.message);return done(2);}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&bound?.verification==='unrun'){

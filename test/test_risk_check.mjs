@@ -247,6 +247,10 @@ test('riskCheck: path filters are not trusted when the merge may change other pa
  withRepo(r=>{enable()(r);r.put('.github/workflows/w.yml',deploy);r.put('docs/a.md','a\n');},r=>{r.put('docs/new.md','n\n');r.commit('c');},r=>{
   assert.deepEqual(mergePushPaths(r.dir,'main'),['docs/new.md']);assert.equal(riskCheck(r.dir,'main').path,'light');
  });
+ // A rename gives both of its paths, as the push of the merge does (a path filter on either side matches).
+ withRepo(r=>{enable()(r);r.put('docs/a.md','a\n');},r=>{r.git('mv','docs/a.md','docs/b.md');r.commit('c');},r=>{
+  assert.deepEqual(mergePushPaths(r.dir,'main').sort(),['docs/a.md','docs/b.md']);
+ });
  // 1,000 commits on the branch (GitHub runs the workflow whatever the paths).
  withRepo(r=>{enable()(r);r.put('.github/workflows/w.yml',deploy);r.put('docs/a.md','a\n');},r=>{
   r.put('docs/a.md','a\nb\n');r.commit('c');
