@@ -3222,12 +3222,15 @@ test('reviewed base suffix never substitutes a text review for binary or gitlink
 test('#2675: reviewed base coverage takes the head repository named in another letter case as the same repository',t=>{
  const f=reviewedBaseFixture(t),same=/reviewed base coverage requires the same PR repository/;
  for(const name of [REPO.toUpperCase(),REPO.replace(/^./,c=>c.toUpperCase())]){
-  f.w.pr.headRepository={nameWithOwner:name};
+  // (review r0-Q1) The merged PR of the base review is read with GitHub's spelling too (review-ledger.mjs).
+  f.w.pr.headRepository={nameWithOwner:name};f.merged.base.repo.full_name=name;f.merged.head.repo.full_name=name;
   const result=f.run(f.baseReviews);
   assert.doesNotMatch(String(result.items.find(item=>item.name==='reviewEvidence')?.detail),same,name);
   assert.equal(result.passed,true,`${name}: ${JSON.stringify(result.items.filter(item=>item.status!=='pass'))}`);
  }
- f.w.pr.headRepository={nameWithOwner:'o/other'};
+ f.w.pr.headRepository={nameWithOwner:REPO};f.merged.base.repo.full_name='o/other';
+ assert.equal(f.run(f.baseReviews).passed,false,'a merged PR of another repository');
+ f.w.pr.headRepository={nameWithOwner:'o/other'};f.merged.base.repo.full_name=REPO;
  assert.equal(f.run(f.baseReviews).passed,false,'another repository');
 });
 test('reviewed base coverage preserves old debt and accepts the two adjacent formal review shapes',t=>{

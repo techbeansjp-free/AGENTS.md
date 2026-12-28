@@ -662,6 +662,12 @@ test('an unknown option before the subcommand of a call that may be stopped is r
   assert.equal(shape('git',[...before,...force]),'optionUnread',before.join(' '));
  assert.equal(shape('git',['--shallow-file','/tmp/s','push','origin','topic']),'optionUnread','a push that is not forced: which word is the subcommand cannot be told');
  assert.equal(shape('git',['--version']),null);assert.equal(shape('git',['--unknown-flag','status']),null);
+ // An alias or an external git-<name> after the option (git runs it after taking the option's value): the word is none of
+ // git's own commands, so it may be a push (review M1). The option's value is such a word too, so the value form refuses.
+ for(const args of [['--shallow-file','/tmp/s','pf','origin','topic'],['--unknown-flag','pf','origin','topic'],['--shallow-file','/tmp/s','foo'],['--shallow-file','/tmp/s','status']])
+  assert.equal(shape('git',args),'optionUnread',args.join(' '));
+ // gh: an alias or an extension after the option (a command that is none of gh's own).
+ assert.equal(shape('gh',['-t','x','myalias','1']),'optionUnread','gh alias after an unknown option');
  const admin=['merge','1','--admin'];
  assert.equal(shape('gh',['pr',...admin]),'admin','control');
  assert.equal(shape('gh',['-R','o/r','pr',...admin]),'admin','a known option');

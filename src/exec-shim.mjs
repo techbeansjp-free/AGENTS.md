@@ -351,14 +351,16 @@ export function shimShape(prog,args,{defaultBranches=['main','master'],config,cu
   // gh api and gh repo sync --force: the hook's table, on the argv as gh gets it (no shell descriptor).
   const write=ghWriteShape(['gh',...g.words],{defaultBranches});
   if(write&&write.row!=='merge')return WRITE_KINDS[write.row];
-  // #2675: an unknown option before the subcommand hides which word it is; with a word of a stopped operation, refused.
-  return g.option!==undefined&&g.words.some(GH_STOP_WORD)?'optionUnread':null;
+  // #2675: an unknown option before the subcommand hides which word it is: refused with a word of a stopped operation,
+  // and when the command read is none of gh's own (an alias or an extension gh would run).
+  return g.option!==undefined&&(g.words.some(GH_STOP_WORD)||!GH_COMMANDS.has(g.cmd??''))?'optionUnread':null;
  }
  if(prog==='git'){
   const g=gitCall(args);
   // #2675: an option before the subcommand that git's table does not hold (it may take the next word as its value) ends
-  // the reading without a subcommand; with a word that may start a remote write, refused.
-  if(g.option!==undefined&&words(args).some(REMOTE_WRITE_WORD))return 'optionUnread';
+  // the reading without a subcommand. Refused with a word that may start a remote write, and with a word that is not a
+  // command of git's own (an alias or an external git-<name> git would run after the option's value; the value itself).
+  if(g.option!==undefined&&g.rest.slice(1).some(w=>REMOTE_WRITE_WORD(w)||!w.startsWith('-')&&!GIT_BUILTIN.has(w)))return 'optionUnread';
   const shape=remoteWriteShape(g.sub,g.rest);
   if(!shape)return null;
   if(shape.unread)return 'remoteUnread';
