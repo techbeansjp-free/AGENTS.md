@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
-import {launchStarts,launchDirs,launchesElsewhere} from './external-change-guard.mjs';
+import {launchStarts,launchDirs,launchesElsewhere,codeOptions} from './external-change-guard.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -382,7 +382,10 @@ function commandWords(words,links,seen={}){
    if(!l)return words.slice(k);
    seen.program=true;
    if(!l.k){seen.unread=words.slice(k);seen.unreadJoin=l.join;return words.slice(k);}
-   if(l.code){(seen.code??=[]).push(l.code);return words.slice(k);}
+   // the values of the launcher's own options that it runs as shell code (mise exec -c CODE, doppler run --command CODE:
+   // codeOptions, as the external-change guard reads them)
+   (seen.code??=[]).push(...l.opts);
+   if(l.code){seen.code.push(l.code);return words.slice(k);}
    (seen.dirs??=[]).push(...l.dirs);
    k+=l.k;continue;
   }
@@ -401,15 +404,18 @@ function launch(words){
  if(!ls)return null;
  const k=ls.cut||ls.starts.length!==1||launchesElsewhere(cw)?0:ls.starts[0];
  if(k<1||!ls.plain(cw[k-1]==='--'?k-1:k))return {k:0,join:ls.join===true};
- return ls.join?{k,code:cw.slice(k).join(' ')}:{k,dirs:launchDirs(cw,k)};
+ const opts=codeOptions(name({v:cw[0]}),cw.slice(0,k)).filter(o=>o.shell).map(o=>o.v);
+ return ls.join?{k,opts,code:cw.slice(k).join(' ')}:{k,opts,dirs:launchDirs(cw,k)};
 }
 // Whether the words of a launcher not read whole (seen.unread) name a deletion after it (the command it starts is not
-// known, so each of them may be it): a word naming rm, find or xargs; the code that a shell or eval among them runs
-// (sh -c 'rm -rf x'); and the words of a launcher that joins them as code (ssh h 'rm -rf x'). A quoted value of another
-// program (git commit -m "drop rm -rf old") is not code.
+// known, so each of them may be it): a word naming rm, find or xargs; a word that deletes when it is run as shell code
+// (the value of an option of the launcher may be code: mise exec -c 'rm -rf /', pnpm exec -c 'rm -rf ~', bun exec
+// 'rm -rf /'; which option takes code is not known for such a launcher, so every word is read so: a quoted message that
+// holds a recursive deletion, git commit -m "drop rm -rf old", is refused too); the code that a shell or eval among
+// them runs (sh -c 'rm -rf x'); and the words of a launcher that joins them as code (ssh h 'rm -rf x').
 function launchDeletes(seen){
  const ws=seen.unread,code=i=>codeDeletes(ws.slice(i).map(w=>w.v).join(' '),1,false);
- return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs)$/.test(name(w))||(SHELL.test(name(w))||name(w)==='eval')&&code(i)))||seen.unreadJoin===true&&code(1);
+ return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs)$/.test(name(w))||codeDeletes(w.v,1,false)||(SHELL.test(name(w))||name(w)==='eval')&&code(i)))||seen.unreadJoin===true&&code(1);
 }
 const UNREAD_LAUNCH=ws=>`起動役 ${ws[0].v} の語を読み切れない（知らないoption・静的に読めない語・命令の始まりが1つに決まらない・別のroot・host・dirで動かす）ため、後ろの削除の命令を読めない（起動役を外すか、optionを付けずに書く）`;
 // The index of the last word that the find primary at j takes as its operands (its -exec command to the terminator, the

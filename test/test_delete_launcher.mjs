@@ -62,8 +62,19 @@ test('criterion 2: a launcher whose words are not read whole, with a deletion am
   assert.match(d.reason,/^ASCの削除の拒否：起動役/,c);
  }
  // without a deletion among its words such a launcher is not the delete guard's to judge
- for(const c of ['uv run --unknown pytest','mise exec node script.js','setsid -w sleep 1','uv run --frozen bash test.sh','uv run --frozen git commit -m "drop rm -rf old"','chroot /x git commit -m "rm -rf x"'])assert.equal(decide(c),'pass',c);
+ for(const c of ['uv run --unknown pytest','mise exec node script.js','setsid -w sleep 1','uv run --frozen bash test.sh','uv run --frozen git commit -m "drop old"','chroot /x git commit -m "rm x"'])assert.equal(decide(c),'pass',c);
  assert.equal(decide("uv run --frozen bash -c 'rm -rf ./build'"),'deny');
+});
+
+test('criterion 1 and 2: shell code in the value of a launcher\'s option is read (mise exec -c, doppler run --command, pnpm exec -c)',()=>{
+ for(const c of ["mise exec -c 'rm -rf /'","mise exec --command='rm -rf ~'","rtx exec -c 'rm -rf .git'","doppler run --command 'rm -rf /'","pnpm exec -c 'rm -rf ~'",
+  "bun exec 'rm -rf /'","mise exec -c 'rm -rf /' -- ls","doppler run --command 'rm -rf ~' -- ls","mise exec -qc 'rm -rf /'"])assert.equal(decide(c),'deny',c);
+ // behind a launcher not read whole, which option takes code is not known: a quoted value that holds a recursive deletion
+ // is refused too (the safe side)
+ for(const c of ['uv run --frozen git commit -m "drop rm -rf old"','chroot /x git commit -m "rm -rf x"'])assert.equal(decide(c),'deny',c);
+ // a value that is not a literal word is not read whole: a deletion in it is refused even in the working areas
+ assert.equal(decide("mise exec -c 'rm -rf ./build' -- ls"),'deny');
+ assert.equal(decide("mise exec -c 'echo hi'"),'pass');
 });
 
 test('criterion 2: a launcher that moves the command to a directory reads relative targets there',()=>{
