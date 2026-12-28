@@ -967,12 +967,15 @@ function hiddenCommit(own){
 // index.lock left makes it fail), so it may record the index staged before or the `git add -A` tree: both are judged.
 // A `!` before a command inverts its status: the && after it runs when the command failed (`! git add -A && git commit`,
 // `! ( git add -A ) && git commit`). Which command it inverts is not read: after any top-level `!`, the stage is unknown.
+// A `||` makes what follows it conditional: `cd /tmp || git add -A && git commit` and `x || ( y && git add -A ) && git
+// commit` run the commit with the stage skipped. Which part it skips is not read either: after any top-level `||`, the
+// stage is unknown as well.
 function commitTargets(command,cwd){
- const out=[],all=new Map();let dir=cwd,chain=false,edited=false,op=null,bang=false;
+ const out=[],all=new Map();let dir=cwd,chain=false,edited=false,op=null,unsure=false;
  for(const {words,writes,op:next} of simpleCommandsWithOps(command)){
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
-  bang||=inverted(words);
-  const waits=(op===null||op==='&&'||op==='(')&&!bang;op=next;
+  unsure||=inverted(words)||op==='||';
+  const waits=(op===null||op==='&&'||op==='(')&&!unsure;op=next;
   if(!waits)for(const at of all.keys())all.set(at,'maybe');
   let own=words.slice(k);
   if(preCommitCheck(own)){chain=true;continue;}

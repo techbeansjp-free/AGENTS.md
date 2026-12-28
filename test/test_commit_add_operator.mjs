@@ -54,6 +54,10 @@ test('a separate Bash: git add -A joined to the commit by anything but && is jud
  // a `!` before a group (`! ( git add -A )`) inverts the group's status too. Every top-level `!` before the commit
  // leaves the stage unknown, and the index is judged as well
  for(const c of [`! ( ${add} ) && git -C ${f.repo} commit -m x`,`! { ${add}; } && git -C ${f.repo} commit -m x`,`${add} && ! ( true ) && git -C ${f.repo} commit -m x`])assert.equal(decide(c,f.root)?.decision,'deny',c);
+ // a `||` before the stage may skip it: the commit after it records the index staged before
+ const other=path.join(f.root,'other');
+ for(const c of [`cd /tmp || ${add} && git -C ${f.repo} commit -m x`,`set -o pipefail || ${add} && git -C ${f.repo} commit -m x`,`git -C ${other} add -A || ${add} && git -C ${f.repo} commit -m x`,`cd /tmp || ( cd /tmp && ${add} ) && git -C ${f.repo} commit -m x`,`cd /tmp || { ${add}; } && git -C ${f.repo} commit -m x`])assert.equal(decide(c,f.root)?.decision,'deny',c);
+ assert.equal(decide(`cd ${f.repo}; ${add} && git -C ${f.repo} commit -m x`,f.root)?.decision==='deny',false,'a ; before the stage: it runs');
  // grouping keeps the wait: ( git add -A ) && git commit
  assert.equal(decide(`( ${add} ) && git -C ${f.repo} commit -m x`,f.root)?.decision==='deny',false);
 });
