@@ -38,7 +38,7 @@ import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,
 import {externalExemption} from './external-change-allow-read.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
-import {ghWriteDecision,mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
+import {shellOf,ghWriteDecision,mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -945,29 +945,12 @@ const COMMIT_LONG=(()=>{
  return [...negatable.flatMap(n=>[`--${n}`,`--no-${n}`]),...'allow-empty allow-empty-message no-post-rewrite post-rewrite no-verify verify trailer'.split(' ').map(n=>`--${n}`)];
 })();
 const commitLong=a=>{const name=a.split('=')[0];if(COMMIT_LONG.includes(name))return name;const m=COMMIT_LONG.filter(n=>n.startsWith(name));return m.length===1?m[0]:null;};
-// A word the shell may turn into more words (an unquoted expansion, a written glob), also as an option's value
-// (-F $S/msg: a value with a space or a glob adds a pathspec or an option): the words git gets are not these. In an
-// ordinary call such a variable is assigned in the same call, which refuses the commit already (edited).
-// (lex marks an unquoted expansion as a glob too: only a written *, ? or [ counts as one here)
-const globs=w=>(w?.globs??[]).some(p=>'*?['.includes(w.v[p]));
-// An unquoted brace expansion ({a,b}, {1..3}) in the word as written (src: the command; lex keeps no mark of it).
-function braces(w,src){
- if(typeof src!=='string'||!Number.isInteger(w?.start)||!Number.isInteger(w?.adjacent))return false;
- const raw=src.slice(w.start,w.adjacent);let q=null,open=-1,list=false;
- for(let i=0;i<raw.length;i++){
-  const c=raw[i];
-  if(q==="'"){if(c==="'")q=null;continue;}
-  if(c==='\\'){i++;continue;}
-  if(q==='"'){if(c==='"')q=null;continue;}
-  if(c==="'"||c==='"'){q=c;continue;}
-  if(c==='{'){open=i;list=false;continue;}
-  if(open>=0&&(c===','||c==='.'&&raw[i+1]==='.'))list=true;
-  if(c==='}'&&open>=0&&list)return true;
- }
- return false;
-}
-// "$@" and "${a[@]}" give one word per item (many), as an unquoted expansion, a glob or a brace does.
-const splits=(w,src)=>(w.exps??[]).some(x=>x.split||x.many)||globs(w)||braces(w,src);
+// A word the shell may turn into more words, also as an option's value (-F $S/msg): an expansion outside double
+// quotes, "$@" and "${a[@]}", an unquoted brace list ({a,b}, {1..3}) and a glob that may name several files. Read
+// from the word as written in the command (src) with the merge guard's reading of words (shellOf: quotes, $'…', escapes),
+// not with one of this guard (review N3); a word without its text counts as all of them. In an ordinary call such a
+// variable is assigned in the same call, which refuses the commit already (edited).
+const splits=(w,src)=>{const s=shellOf(w,src);return s.split||s.brace||s.globs||(w.exps??[]).some(x=>x.split||x.many);};
 function readCommitForm(rest,src){
  let form='index';
  const unknown=option=>({form:'unknown',option});

@@ -282,7 +282,7 @@ const NODE_ID=/^[A-Za-z0-9_=-]+$/;
 // stays one word. An ANSI-C quote $'…' without a backslash is a quote; with one it counts as an expansion (its escapes,
 // \x65 or \145 for e, may spell a name, and the hook does not depend on reading them as bash does). globs: a glob that may name several files (not a class of one character, as in
 // --jq=.data[0], which names at most one). A word without its text keeps lex's expand and counts as all of them.
-function shellOf(token,code){
+export function shellOf(token,code){
  const raw=typeof code==='string'&&Number.isInteger(token?.start)&&Number.isInteger(token?.adjacent)?code.slice(token.start,token.adjacent):null;
  if(raw===null)return {expand:!!token?.expand,split:true,brace:true,glob:true,globs:true,lead:true};
  // lead: the first character of the word, after quote removal, may come from an unquoted expansion, a glob, a tilde or
