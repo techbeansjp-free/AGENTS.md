@@ -102,7 +102,7 @@ function runner(w,log=[]){
   if(route===`repos/${REPO}/pulls/7/files`)return ok(slice(w.prFiles??[]));
   // Contents routes answer only for ?ref=main (the base): reading the default branch must find nothing.
   const onBase=query==='ref=main';
-  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:query!==`ref=${w.configRef??'main'}`||w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:![w.configRef??'main',...(w.configAlso??[])].map(r=>`ref=${r}`).includes(query)||w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
   // The review evidence setting answers on the base like light-path.json (404 when unset).
   if(route===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`)return w.evidenceConfigError?{status:1,stdout:'',stderr:w.evidenceConfigError}:(!onBase&&query!==`ref=${w.branch.commit?.sha}`)||w.evidenceConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(typeof w.evidenceConfig==='string'?w.evidenceConfig:JSON.stringify(w.evidenceConfig)).toString('base64')});
   if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
@@ -961,6 +961,24 @@ test('--light passes for a small plain document when the base enables it, and re
  assert.equal(result.passed,true,JSON.stringify(result.items));
  assert.equal(status(result,'lightPath'),'pass');assert.equal(status(result,'reviewedHead'),undefined);
  for(const args of log)assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));
+});
+
+// A base with no required check and no testCommand (a docs-only repository): a docs-only PR that passed --light has
+// nothing that runs a test, so requiredChecks passes on the light judgement, bound to the PR HEAD and base. Before this,
+// it was told to pass --review-status, which --light excludes, so no way in the session led to a pass.
+test('--light: a docs-only PR on a base with no required check and no testCommand passes requiredChecks',()=>{
+ const baseSha='f'.repeat(40),make=(files,config={enabled:true})=>{const w=lightWorld(files,config);w.rules=[];w.runs=[];w.branch={protected:false,commit:{sha:baseSha}};w.configAlso=[baseSha];return w;};
+ const r=light(make([['docs/util.md']])),checks=r.items.find(i=>i.name==='requiredChecks');
+ assert.equal(checks.status,'pass',JSON.stringify(checks));assert.equal(checks.source,'light-docs-only');assert.equal(r.passed,true,JSON.stringify(r.items));
+ // Not docs only: the light judgement is not a verification of code, so the ways named are a testCommand and local-check, a
+ // GitHub check, or the normal path (--review-status in place of --light, never beside it).
+ const code=light(make([['src/a.mjs']])).items.find(i=>i.name==='requiredChecks');
+ assert.notEqual(code.status,'pass');assert.match(code.detail,/declare testCommand[\s\S]*--review-status <status\.json>\.\.\. instead of --light/);
+ // A declared testCommand still needs its local-check evidence; another HEAD does not pass.
+ assert.notEqual(status(light(make([['docs/util.md']],{enabled:true,testCommand:['npm','test']})),'requiredChecks'),'pass');
+ const moved=make([['docs/util.md']]);moved.pr.headRefOid=MAIN;assert.notEqual(status(light(moved),'requiredChecks'),'pass');
+ // A failed light judgement does not pass requiredChecks.
+ assert.notEqual(status(light(make([['src/auth.mjs']])),'requiredChecks'),'pass');
 });
 
 test('--light fails for a protected path, a missing config, a deploy workflow and a missing patch',()=>{
