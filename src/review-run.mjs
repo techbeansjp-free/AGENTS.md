@@ -425,7 +425,8 @@ export const SELF_RESTART_FILE='self-restart.json',SELF_RESTART_SCHEMA='asc-revi
  * conditions, the test before the commit and the run after it alike. As for every first review, only the base's
  * testCommand is a declaration: one the work branch adds (HEAD, or the tree before the commit) is read by the Reviewer in
  * the diff and run by the re-checks after it, and does not stand in for the chain's verification. Without the base's, the
- * chain's recorded command runs, and no other --test-command or --no-test takes its place.
+ * chain's recorded command runs, and no other --test-command or --no-test takes its place, except where the guard of
+ * this ASC stops the recorded command (takeoverReplacement).
  * {declared: argv} | {command} | null (no verification to run).
  */
 export function takeoverTest(worktree,base,chainTest){
@@ -2270,8 +2271,10 @@ export async function runReviewRun(args,deps={}){
  {const declaredIn=c=>hasTestCommand(c)?c.testCommand:null,declared=(recheck?declaredIn(localConfig(worktree,r.head)):null)??declaredIn(baseConfig());
   const unused=unusedTestCommand(o.testCommand,{declared,stored:recheck?recheckTestCommand(bound,o.testCommand).command:null});if(unused)stdout.push(unused);}
  // (CodeRabbit on cc29f809f) A new first review that takes over a failed re-check is verified as that chain was: by its
- // command when neither HEAD nor the base declares one. A different command or --no-test is another verification,
- // which needs the decision owner's approval of a new first review (host-session), not this automatic one.
+ // command when the base declares none (a declaration only HEAD adds is not one, takeoverTest). A different command or
+ // --no-test is another verification, which needs the decision owner's approval of a new first review (host-session),
+ // not this automatic one; except for a recorded command the guard of this ASC stops, which cannot run: the --test-command
+ // given takes its place and the Reviewer reads both commands and the reason (takeoverReplacement, as for a re-check).
  const chainOfRetry=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test),chainTest=chainOfRetry?.binding.test;
  // The base's declaration, else the chain's command (takeoverTest, as the conditions and the test before the commit read
  // it): a declaration only HEAD adds neither runs here nor lets another command take the chain's place.
