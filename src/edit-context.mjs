@@ -33,7 +33,7 @@ import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs,DE
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
-import {guided,howOf,kindsOf,askGuidance,UNREAD_PREFIX} from './write-guidance.mjs';
+import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
 import {externalExemption} from './external-change-allow-read.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
@@ -1063,10 +1063,15 @@ export function toolDecision(input,options={}){
  // #2609 (C): each command a wrapper's "$@" runs is judged by every guard as if written directly where the wrapper runs
  // (bash w.sh gh pr merge 1 as gh pr merge 1), so reading the wrapper's "$@" does not let a merge or deletion through
  for(const x of positional){
-  const at=`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
-  if(depth+1>=POSITIONAL_DEPTH)return guided('deny',`${UNREAD_PREFIX}cut`,`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。wrapperを重ねず、実行する命令を直接書く。`);
-  const d=toolDecision({...input,...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1});
-  if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`,d.unreadDeny?{unreadDeny:d.unreadDeny}:{});
+  // #2681: the words given to code that is not read (x.unread), which may run them
+  const at=x.unread?`読み切れないcodeに渡す語が実行し得る命令（${x.command}）`:`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
+  // more words than are judged: one not judged may start a merge or a deletion (the refusing side)
+  if(x.over)return guided('deny','external.tails',`ASCの外部変更の確認：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令をすべては読まない。`);
+  if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);
+  // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
+  // delete and merge guards judge Bash only)
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1});
+  if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }
  // #2678: the hint for the Agent of an ask (agentHint: how a project's exemption applies) is kept when asks are joined
@@ -1329,36 +1334,13 @@ function gateOf(input,options){
   return ruleGate(input,{env:options.decision?.env,packageRoot:options.packageRoot,preparedModel:preparedReviewerModel,once:onceGiven(input,stateDir,true,options.storageReady),read:text=>(read??=alreadyRead(input,{stateDir,storageReady:options.storageReady}))(text),sameResponse:earlier=>{const t=responseTranscript(input);return input.asc_host==='codex'?codexSameResponse(t.file,earlier,input?.tool_use_id):sameResponse(t.file,earlier,input?.tool_use_id,{sidechain:t.sidechain});}});
  }catch{return null;}
 }
-// #2560: a refusal of a command that cannot be read (externalChangeDecision: unreadDeny) that the same session (or
-// subagent) was given before for the same command says not to try the same form again, but to change the way or to report
-// to the one who gave the work. It stays a refusal: it never turns into an ask or a pass. The commands refused are kept as
-// their SHA-256 in one file of this user's own state directory per session, the last DENY_KEEP of them; without a
-// session id or the directory, no refusal counts as repeated.
-const DENY_KEEP=64,DENY_FILE='external-deny';
-export const REPEATED_DENY='同じ形のcommandは、このsessionで既に拒否した。同じ形で再試行せず、上の書き方など別の方法に変えるか、進行役（作業を任せた親のAgent・利用者）へ報告する。';
-export function repeatedDeny(input,d,stateDir=defaultStateDir(),storageReady=storageCapability(stateDir)){
- if(!d?.unreadDeny)return d;
- let file;
- try{file=markerOf(input?.session_id,stateDir,DENY_FILE,input?.agent_id);}catch{return d;}
- if(!storageReady())return d;
- const key=createHash('sha256').update(String(input?.tool_input?.command??'').trim()).digest('hex');
- let seen=[];
- try{const j=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(j))seen=j.filter(x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x)).slice(-DENY_KEEP);}catch{/* none yet, or not readable: not repeated */}
- if(seen.includes(key))return guided('deny',kindsOf(d),`${d.reason}\n${REPEATED_DENY}`,{unreadDeny:d.unreadDeny});
- const tmp=`${file}.${randomUUID()}`;
- try{fs.writeFileSync(tmp,JSON.stringify([...seen,key].slice(-DENY_KEEP)),{mode:0o600,flag:'wx'});fs.renameSync(tmp,file);}
- catch{/* not kept: a later repeat is refused as the first one */try{fs.rmSync(tmp,{force:true});}catch{/* gone */}}
- return d;
-}
 export function preToolUse(input,options={}){
  const original=options;let ready;
  options=Object.defineProperty(Object.create(Object.getPrototypeOf(original),Object.getOwnPropertyDescriptors(original)),'storageReady',{
   value:()=>{ready??=storageCapability(original.stateDir??defaultStateDir());return ready();},enumerable:true,configurable:true,
  });
- // #2560: a refusal of a command not read stays a refusal when its memory cannot be read (guidance only adds a line)
  // #2678: the hook reads the project's exemptions from the merge target (options.decision.exemptions replaces the reader)
- let d0=toolDecision(input,{exemptions:externalExemption,...options.decision});
- if(d0?.unreadDeny){const first=d0;try{d0=repeatedDeny(input,first,original.stateDir??defaultStateDir(),options.storageReady);}catch{d0=first;}}
+ const d0=toolDecision(input,{exemptions:externalExemption,...options.decision});
  const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(input,options);
  const d=gate?guided(d0?.decision==='deny'?'deny':gate.decision,[...kindsOf(d0),...kindsOf(gate)],d0?`${d0.reason}\n\n${gate.reason}`:gate.reason,d0?.agentHint?{agentHint:d0.agentHint}:{}):d0;
  if(d?.decision==='deny')return permissionOutput(d);
