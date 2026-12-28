@@ -113,7 +113,7 @@ const STAGES={index:[],tracked:['-u'],all:['-A']};
 /**
  * What the record says of the tree a commit in `worktree` would record now (`form`: 'index' for `git commit` and
  * `--amend`, 'tracked' for `git commit -a`, 'all' after a `git add -A` of the same worktree in the call, 'unknown'
- * for a pathspec, -i or -o): 'passed' (the last check passed on this tree), 'unchanged' (the tree is HEAD's: a
+ * for a form whose tree is not read: -p, --interactive, a pathspec, -i, -o, an option not listed): 'passed' (the last check passed on this tree), 'unchanged' (the tree is HEAD's: a
  * message-only amend, or nothing to commit), or the reason it has no pass: 'failed' (the last check stopped), 'changed'
  * (it passed on another tree, or the form's tree cannot be told), 'missing' (no check recorded), or 'unreadable' (the
  * tree could not be read in time). `stateDir` is `<git-dir>/asc-review`, `index` the worktree's index file.
