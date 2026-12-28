@@ -17,7 +17,7 @@ import {spawnSync} from 'node:child_process';
 import {toolDecision,FAILED_CHECK} from '../src/edit-context.mjs';
 import {guided} from '../src/write-guidance.mjs';
 import {writeEvidence,revokeEvidence,EVIDENCE_TTL_MS} from '../src/merge-evidence.mjs';
-import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason} from '../src/exec-shim.mjs';
+import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason,unknownLeadingOption} from '../src/exec-shim.mjs';
 import {writeShimDir,sessionStart,envLine,pinnedEnv,codexShim,STALE_MS} from '../src/exec-shim-session.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,EXEC_SHIM_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -661,7 +661,9 @@ test('an unknown option before the subcommand of a call that may be stopped is r
  for(const before of [['--shallow-file','/tmp/s'],['--shallow-file=/tmp/s'],['-x'],['--unknown-flag']])
   assert.equal(shape('git',[...before,...force]),'optionUnread',before.join(' '));
  assert.equal(shape('git',['--shallow-file','/tmp/s','push','origin','topic']),'optionUnread','a push that is not forced: which word is the subcommand cannot be told');
- assert.equal(shape('git',['--version']),null);assert.equal(shape('git',['--unknown-flag','status']),null);
+ assert.equal(shape('git',['--version']),null);assert.equal(shape('gh',['--version']),null,'only options: no subcommand is hidden');
+ // Decision A: any option before the subcommand that the table does not hold refuses, whatever follows it.
+ assert.equal(shape('git',['--unknown-flag','status']),'optionUnread');
  // An alias or an external git-<name> after the option (git runs it after taking the option's value): the word is none of
  // git's own commands, so it may be a push (review M1). The option's value is such a word too, so the value form refuses.
  for(const args of [['--shallow-file','/tmp/s','pf','origin','topic'],['--unknown-flag','pf','origin','topic'],['--shallow-file','/tmp/s','foo'],['--shallow-file','/tmp/s','status']])
@@ -674,12 +676,41 @@ test('an unknown option before the subcommand of a call that may be stopped is r
  for(const args of [['pr','-t','x',...admin],['-t','x','pr',...admin],['pr','--title','x','merge','1'],['--unknown','x','repo','delete','o/r'],['pr','-t','x','api','repos/o/r/git/refs/heads/main','-X','DELETE']])
   assert.equal(shape('gh',args),'optionUnread',args.join(' '));
  assert.equal(shape('gh',['--repo=o/r','pr',...admin]),'admin','a value given with = takes no next word');
- assert.equal(shape('gh',['pr','-t','x','view','1']),null,'no word of a stopped operation');
+ assert.equal(shape('gh',['pr','-t','x','view','1']),'optionUnread','decision A: also without a word of a stopped operation');
+ assert.equal(shape('gh',['-t','pr','myalias']),'optionUnread','an option that takes a command name as its value (review M2)');
+ assert.equal(shape('gh',['pr','--title=x','merge','1']),'optionUnread','an option with its value joined');
  assert.equal(shape('gh',['api','-X','PATCH','repos/o/r/git/refs/heads/main','-F','sha=abc','-F','force=true']),'ghapi.force','the flags of gh api are its own, read by its table');
  assert.notEqual(shape('gh',['-H','x','api','repos/o/r/git/refs/heads/main','-X','DELETE']),null,'an unknown option before gh api: its table or optionUnread');
  assert.equal(shape('gh',['-H','x','api','repos/o/r/pulls/1/merge','-X','PUT']),'optionUnread','the table gives no row of its own');
  assert.equal(shape('gh',['pr','merge','1','-t','x','--admin']),'admin','an option after the subcommand');
  const v=shimVerdict({prog:'gh',args:['pr','-t','x',...admin],decision:null,defaultBranches:['main'],config:[],current:'topic'});
- assert.deepEqual([v.action,v.row,v.reason],['refuse','optionUnread',ROW_REASONS.optionUnread]);
+ assert.deepEqual([v.action,v.row],['refuse','optionUnread']);
+ assert(v.reason.includes('`-t`')&&v.reason.includes('subcommandの後に書く'),v.reason);
  assert.equal(shimVerdict({prog:'git',args:['--shallow-file','/tmp/s',...force],decision:null,defaultBranches:['main'],config:[],current:'topic'}).action,'refuse');
+});
+
+// #2675 decision A: one rule (unknownLeadingOption) for an option before the subcommand that the tables do not hold.
+// shimShape refuses by it, the launcher's fast path never runs such a form itself (it goes to the judge), and the judge
+// refuses it naming the option; a known option, an option after the subcommand and an option-only call run as before.
+test('#2675 decision A: the rule, shimShape, the launcher fast path and the judge agree on an option before the subcommand',t=>{
+ const s=setup(t);
+ const forms=[[['git','--unknown-flag','status'],true],[['git','--shallow-file','/tmp/s','status'],true],[['git','--version'],false],
+  [['git','--no-pager','status'],false],[['git','-C','.','status'],false],
+  [['gh','-t','pr','view','1'],true],[['gh','pr','-t','x','view','1'],true],[['gh','--title=x','pr','view','1'],true],[['gh','--version'],false],
+  [['gh','-R','o/r','pr','view','1'],false],[['gh','--repo=o/r','pr','view','1'],false],[['gh','pr','view','1','-t','x'],false]];
+ const fast=name=>{const text=launcherText({name,dir:'/nonexistent',node:'/nonexistent/node',judge:'/nonexistent/judge.mjs'});return text.slice(text.indexOf('asc_scan() {'),text.indexOf('\nif asc_fast'));};
+ for(const [argv,refused] of forms){
+  const [prog,...args]=argv,label=argv.join(' '),option=unknownLeadingOption(prog,args);
+  assert.equal(option!==null,refused,`rule: ${label}`);
+  assert.equal(shimShape(prog,args)==='optionUnread',refused,`shimShape: ${label}`);
+  const f=spawnSync('sh',['-c',`${fast(prog)}\nasc_fast "$@"`,'sh',...args],{encoding:'utf8'});
+  if(refused)assert.equal(f.status,1,`the fast path sends it to the judge: ${label}`);
+  s.clear();
+  const r=s.sh(line(argv));
+  if(refused){
+   assert.notEqual(r.status,0,`${label}\n${r.stderr}`);
+   assert(r.stderr.includes(`\`${option}\``)&&r.stderr.includes('subcommandの後に書く'),`${label}\n${r.stderr}`);
+   assert(!s.called().includes(args.join(' ')),`the real program ran: ${label}`);
+  }else assert.equal(r.status,0,`${label}\n${r.stderr}`);
+ }
 });

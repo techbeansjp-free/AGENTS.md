@@ -298,13 +298,14 @@ export function envConfigWords(env){
 
 // --- gh ---
 const GH_VALUE=new Set(['-R','--repo','--hostname']);
+// The same options with their value in the word (-Ro/r, --repo=o/r, --hostname=h).
+const GH_VALUE_JOINED=/^(?:-R.|--repo=|--hostname=)/;
 // The top-level commands of gh without subcommands: the word after one is its argument (gh api <endpoint>).
 const GH_LEAF=new Set(['api','browse','status','completion','licenses','version','help','accessibility']);
 /**
  * The command and subcommand of a gh call (the first two words that are not flags or flag values). `option`: the first
- * flag before the subcommand that gh is not known to read without a value (not -R, --repo or --hostname, and not
- * --name=value; after a command of GH_LEAF none): it may take the next word as its value, so which word is the
- * subcommand cannot be told (shimShape).
+ * flag before the subcommand that the table does not hold (GH_VALUE with its value, or -R<value>, --repo=…,
+ * --hostname=…; after a command of GH_LEAF its flags are its own): see unknownLeadingOption.
  */
 export function ghCall(args){
  const a=words(args),found=[];
@@ -313,13 +314,29 @@ export function ghCall(args){
   const w=a[i];
   if(GH_VALUE.has(w)){i++;continue;}
   // After a command without subcommands (gh api's flags and endpoint), the flags are that command's own.
-  if(w.startsWith('-')){if(option===undefined&&!GH_LEAF.has(found[0])&&/^(?:-[^-]|--[^=]+)$/.test(w))option=w;continue;}
+  if(w.startsWith('-')){if(option===undefined&&!GH_LEAF.has(found[0])&&!GH_VALUE_JOINED.test(w))option=w;continue;}
   found.push(w);
  }
  return {cmd:found[0]??null,sub:found[1]??null,words:a,...(option!==undefined?{option}:{})};
 }
-// The words of a gh call that may make one of rows 1–5 (mayBeStopped reads them too).
+// The words of a gh call that may make one of rows 1–5 (mayBeStopped).
 const GH_STOP_WORD=w=>w==='merge'||w==='delete'||w==='api'||w==='sync'||w==='--admin';
+
+/**
+ * #2675 (owner-side decision A): the one rule for an option before the subcommand that the tables do not hold (gitCall,
+ * ghCall). It may take the next word as its value, so which word is the subcommand (or an alias, or an external
+ * command) cannot be told: such a call may be a stopped operation and is refused (row optionUnread). Returns that option,
+ * or null when there is none or only options follow it (git --version: no subcommand is hidden). shimShape refuses by it,
+ * the judge does not expand an alias of such a call, and the launcher's fast path sends every such form to the judge
+ * (launcherFast holds the same tables; a test holds the three to the same answer).
+ */
+export function unknownLeadingOption(prog,args){
+ const a=words(args),option=prog==='git'?gitCall(a).option:prog==='gh'?ghCall(a).option:undefined;
+ if(option===undefined)return null;
+ return a.slice(a.indexOf(option)+1).some(w=>!w.startsWith('-'))?option:null;
+}
+/** The refusal of optionUnread, naming the option and the ways to write the call without it. */
+export const optionUnreadReason=(prog,option)=>`ASCのshim（起動時の確認）：subcommandの前の\`${option}\`は、shimの表に無いoptionで、次の語を値に取るかを読めない。どの語がsubcommand（別名・外部commandを含む）かが分からず、止める操作（merge・push・repositoryの削除・gh api）に当たり得るため止めた。\`${option}\`を外して書くか、subcommandのoptionならsubcommandの後に書く（例：\`${prog} <subcommand> ${option} …\`）。`;
 // The top-level commands of gh (gh help): another first word is an alias or an extension.
 export const GH_COMMANDS=new Set(['auth','browse','codespace','gist','issue','org','pr','project','release','repo','cache','run','workflow','agent-task','alias','api','attestation','completion','config','extension','gpg-key','label','licenses','preview','ruleset','search','secret','ssh-key','status','variable','copilot','help','version','accessibility']);
 
@@ -330,7 +347,7 @@ export const ROW_REASONS={
  default:'ASCのshim（起動時の確認）：既定のbranchへの直接のpush（refspecの行き先が既定のbranch、`--all`、両方にあるbranchをすべて送る形（refspecの`:`、refの無い`send-pack`・`http-push`、`push.default=matching`）、既定のbranchの削除、既定のbranchにいる時のrefspecの無いpush・`HEAD`のpush）は止めた。作業用のbranchへpushし、PRを作ってmergeの手順を通す。',
  remoteUnread:'ASCのshim（起動時の確認）：remoteのrefを書き換える命令のうち、書き換えるrefを引数から読めないもの（`receive-pack`、`remote-<helper>`、refを標準入力から読む`send-pack`、知らないoptionの付いた`send-pack`・`http-push`、`svn dcommit`等・`p4 submit`）は、force pushや既定のbranchへのpushに当たるかを読めないため止めた。`git push <remote> <作業用のbranch>`の形でpushする。',
  repoDelete:'ASCのshim（起動時の確認）：`gh repo delete`はrepositoryを取り消せない形で消すため止めた。消すなら、利用者が判断して自分の端末で行う。',
- optionUnread:'ASCのshim（起動時の確認）：subcommandの前に、shimの知らないoptionがある（`git --shallow-file <file> push …`・`gh pr -t x merge …`等）。そのoptionが次の語を値に取るかを読めず、どの語がsubcommandかが分からない。止める操作（merge・push・repositoryの削除・gh api）に当たり得るため止めた。そのoptionを外すか、subcommandの後に書いて実行する。',
+ optionUnread:'ASCのshim（起動時の確認）：subcommandの前に、shimの表に無いoptionがあり、次の語を値に取るかを読めない。どの語がsubcommand（別名・外部commandを含む）かが分からず、止める操作（merge・push・repositoryの削除・gh api）に当たり得るため止めた。そのoptionを外して書くか、subcommandのoptionならsubcommandの後に書く。',
  aliasUnread:'ASCのshim（起動時の確認）：別名の本文を読み切れないため止めた（変数・置換・関数・quoteの読めない本文、展開が20段を超える・輪になる別名、命令が2つ以上ある`!`の別名（`&&`・`;`・`|`でつないだもの）、外に`-C`・`--git-dir`・`--config-env`等の付いた`!`の別名、別名の読み取りの失敗）。gitは`!`の別名のshellのPATHの先頭に自分のdirectoryを置くので、中の`git`はshimを通らない。別名を使わずに命令を直接書く。',
  configUnread:'ASCのshim（起動時の確認）：環境変数で渡したgitの設定（`GIT_CONFIG_PARAMETERS`・`GIT_CONFIG_COUNT`）を読み切れないため止めた。設定は`-c <名前>=<値>`で命令に直接書く。',
  ...Object.fromEntries(Object.entries(WRITE_KINDS).filter(([row])=>row!=='merge').map(([row,kind])=>[kind,`ASCのshim（起動時の確認）：${WRITE_ROWS[row]}ため止めた。${howOf(kind)}`])),
@@ -351,16 +368,13 @@ export function shimShape(prog,args,{defaultBranches=['main','master'],config,cu
   // gh api and gh repo sync --force: the hook's table, on the argv as gh gets it (no shell descriptor).
   const write=ghWriteShape(['gh',...g.words],{defaultBranches});
   if(write&&write.row!=='merge')return WRITE_KINDS[write.row];
-  // #2675: an unknown option before the subcommand hides which word it is: refused with a word of a stopped operation,
-  // and when the command read is none of gh's own (an alias or an extension gh would run).
-  return g.option!==undefined&&(g.words.some(GH_STOP_WORD)||!GH_COMMANDS.has(g.cmd??''))?'optionUnread':null;
+  // #2675: an option before the subcommand that the table does not hold (unknownLeadingOption), after the rows above.
+  return unknownLeadingOption('gh',g.words)?'optionUnread':null;
  }
  if(prog==='git'){
   const g=gitCall(args);
-  // #2675: an option before the subcommand that git's table does not hold (it may take the next word as its value) ends
-  // the reading without a subcommand. Refused with a word that may start a remote write, and with a word that is not a
-  // command of git's own (an alias or an external git-<name> git would run after the option's value; the value itself).
-  if(g.option!==undefined&&g.rest.slice(1).some(w=>REMOTE_WRITE_WORD(w)||!w.startsWith('-')&&!GIT_BUILTIN.has(w)))return 'optionUnread';
+  // #2675: an option before the subcommand that the table does not hold (unknownLeadingOption).
+  if(unknownLeadingOption('git',args))return 'optionUnread';
   const shape=remoteWriteShape(g.sub,g.rest);
   if(!shape)return null;
   if(shape.unread)return 'remoteUnread';
@@ -396,7 +410,7 @@ export function mayBeStopped(prog,args){
  */
 export function shimVerdict({prog,args,decision,defaultBranches,config,current}){
  const shape=shimShape(prog,args,{defaultBranches,config,current});
- if(shape)return {action:'refuse',row:shape,reason:ROW_REASONS[shape]};
+ if(shape)return {action:'refuse',row:shape,reason:shape==='optionUnread'?optionUnreadReason(prog,unknownLeadingOption(prog,args)):ROW_REASONS[shape]};
  if(decision!==null&&decision!==undefined&&(typeof decision!=='object'||decision.decision!=='ask')){
   // A deny, and any answer the guards do not give (a malformed decision): refused (fail-closed).
   if(decision?.decision==='deny'&&typeof decision.reason==='string'&&decision.reason)return {action:'refuse',row:'deny',reason:decision.reason};
@@ -440,7 +454,7 @@ export function launcherText({name,dir,node,judge,timeout=JUDGE_TIMEOUT_SECONDS}
    -c) [ $# -ge 2 ] || return 1; case $2 in ${GIT_FAST_CONFIG_CASE}) ;; *) return 1;; esac; shift 2;;
    -C|--git-dir|--work-tree|--namespace) [ $# -ge 2 ] || return 1; shift 2;;
    -P|--no-pager|--no-optional-locks|--literal-pathspecs|--no-advice|--git-dir=*|--work-tree=*|--namespace=*) shift;;
-   -*) case $1 in --version|--help) return 0;; esac; return 1;;
+   -*) case $1 in --version|--help) [ $# -eq 1 ] && return 0;; esac; return 1;;
    *) break;;
   esac
  done
@@ -457,14 +471,15 @@ export function launcherText({name,dir,node,judge,timeout=JUDGE_TIMEOUT_SECONDS}
  esac
  asc_scan "$@"
 }`:`asc_fast() {
- asc_cmd=; asc_sub=; asc_skip=
- for w do
-  if [ -n "$asc_skip" ]; then asc_skip=; continue; fi
-  case $w in -R|--repo|--hostname) asc_skip=1; continue;; -*) continue;; esac
-  if [ -z "$asc_cmd" ]; then asc_cmd=$w; elif [ -z "$asc_sub" ]; then asc_sub=$w; break; fi
- done
  case $# in 0) return 0;; esac
  case $1 in --version|--help) [ $# -eq 1 ] && return 0;; esac
+ asc_cmd=; asc_sub=; asc_skip=
+ # An option before the subcommand that the table does not hold goes to the judge (unknownLeadingOption).
+ for w do
+  if [ -n "$asc_skip" ]; then asc_skip=; continue; fi
+  case $w in ${[...GH_VALUE].join('|')}) asc_skip=1; continue;; -R?*|--repo=*|--hostname=*) continue;; -*) return 1;; esac
+  if [ -z "$asc_cmd" ]; then asc_cmd=$w; elif [ -z "$asc_sub" ]; then asc_sub=$w; break; fi
+ done
  case "$asc_cmd $asc_sub" in
   ${GH_READ}) ;;
   *) return 1;;
