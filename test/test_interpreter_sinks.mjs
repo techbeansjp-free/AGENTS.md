@@ -1,0 +1,124 @@
+/**
+ * Interpreter code written in the Bash command (python3 -c, python3 - <<'EOF', node -e, a script written in the
+ * command) is judged by what reaches the places that run something (the sinks: a process launch, an evaluation of
+ * code, a network write, a recursive delete), not by the words of its whole text. A word in a string, a comment or the
+ * content written to a local file is data: the same local edit passes however it is written. The owner's decision
+ * (2026-12-29): 「1 は危ないことを実行する箇所だけ確認する作りに変えてよい」.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {toolDecision} from '../src/edit-context.mjs';
+
+const ENV={HOME:'/home/user'};
+const repo=(()=>{const d=tempDir('asc-sinks-');fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'draft.md'),'# PR\n\nbody\n');return d;})();
+const decide=(command,cwd=repo)=>{const d=toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:ENV});return d?`${d.decision}:${[...(d.kinds??[])].join('+')}`:'pass';};
+const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
+
+// The paired table of the Issue: each row asks on the left and passes on the right.
+const ASK=[
+ [`python3 -c "import os; os.system('terraform apply')"`,'a listed operation reaches a process launch'],
+ [`python3 -c "import subprocess,sys; subprocess.run(['bash','-c',sys.argv[1]])" x`,'a value reaches a shell string'],
+ [`node -e "require('child_process').execSync(process.argv[1])" x`,'a value reaches a shell string (node)'],
+ [`python3 -c "exec(open('f.py').read())"`,'code read from a file is evaluated'],
+ [`python3 -c "import sys; eval(sys.argv[1])" x`,'a value is evaluated'],
+ [`python3 -c "exec('import os; os.system(\\"terraform apply\\")')"`,'a constant string evaluated launches a listed operation'],
+ [`python3 -c "import requests; requests.post('https://example.com', data='x')"`,'a network write (requests.post)'],
+ [`python3 -c "import urllib.request as u; u.urlopen(u.Request('https://example.com', data=b'x', method='POST'))"`,'a network write (urllib with data)'],
+ [`node -e "fetch('https://example.com',{method:'POST',body:'x'})"`,'a network write (fetch POST)'],
+ [`node -e "require('https').request('https://example.com',{method:'DELETE'}).end()"`,'a network write (https.request DELETE)'],
+ [`python3 -c "import shutil; shutil.rmtree('/home/user/project')"`,'a recursive delete outside the work place'],
+ [`node -e "require('fs').rmSync('/home/user/project',{recursive:true,force:true})"`,'a recursive delete outside the work place (node)'],
+ [`python3 -c "import os,sys; getattr(os,'sys'+'tem')(sys.argv[1])" x`,'a sink named by a built name'],
+ [`node -e "const cp=require('child_process'); cp['exec'+'Sync'](process.argv[1])" x`,'a sink named by a built subscript'],
+];
+const PASS=[
+ [`python3 -c "print('terraform apply')"`,'a listed operation in a printed string'],
+ [`python3 -c "import subprocess,sys; subprocess.run(['git','log',sys.argv[1]])" HEAD`,'a constant read program with a value argument'],
+ [`python3 -c "import subprocess,sys; subprocess.run(['ls','-l',sys.argv[1]])" "$D"`,'a constant program not in the list with a value argument'],
+ [`node -e "const fs=require('fs'); const s=fs.readFileSync('draft.md','utf8'); fs.writeFileSync('draft.md', s.replace('body','npm publish'))"`,'a local edit writing a listed word'],
+ [`node -e "const p=require(process.argv[1]); console.log(p.a)" "$F"`,'a JSON read by require of a value path'],
+ [`python3 -c "import re; print(re.compile('x').sub('y','x'))"`,'compile and load as words'],
+ [`python3 -c "import requests; print(requests.get('https://example.com').status_code)"`,'a network read (GET)'],
+ [`node -e "fetch('https://example.com').then(r=>r.text()).then(console.log)"`,'a network read (fetch GET)'],
+ [`python3 -c "import shutil; shutil.rmtree('build')"`,'a recursive delete inside the work place'],
+ [`python3 -c "import shutil; shutil.rmtree('/tmp/asc-x')"`,'a recursive delete under /tmp'],
+ [`python3 -c "import os; print(os.path.join('a','b'))"`,'os as a word'],
+ [`python3 -c "import json,sys; d=json.load(open(sys.argv[1])); k=sys.argv[2]; print(d[k])" a.json key`,'a subscript by a value'],
+ [`node -e "console.log(\\"run: kubectl apply -f x\\")" # aws s3 rm`,'a listed word in a string and a comment'],
+];
+for(const [c,why] of ASK)test(`asks: ${why}`,()=>assert.match(decide(c),/^(?:ask|deny):/,c));
+for(const [c,why] of PASS)test(`passes: ${why}`,()=>assert.equal(decide(c),'pass',c));
+
+// The downstream case: a long program that edits a local draft (a PR description) and writes text that names listed
+// operations, with comments, triple-quoted strings with apostrophes and #, f-strings, and loops.
+const EDIT=`import re, sys, os, json
+from pathlib import Path
+# kubectl and terraform are only named in the text below
+p = Path('draft.md')
+s = p.read_text()
+note = """It's the plan: run \`terraform apply\` after review; don't run # npm publish here.
+Also: gh release create v1 is done by the owner."""
+rows = []
+for i, line in enumerate(s.splitlines()):
+    if line.startswith('#'):
+        rows.append(f"{i}: {line!r} (aws s3 rm is not run)")
+    else:
+        rows.append(line.replace('body', 'kubectl apply -f deploy.yaml'))
+d = {'a': 1}
+for k in sorted(d):
+    rows.append(str(d[k]))
+s = '\\n'.join(rows) + '\\n\\n' + note + '\\n'
+p.write_text(s)
+print(len(s), 'bytes written to', os.path.basename(str(p)))
+`;
+test('the local edit of a draft passes however it is written: -c, a quoted here-document, an unquoted one without $, a written script',()=>{
+ const forms={
+  '-c':`python3 -c ${sq(EDIT)}`,
+  'quoted heredoc':`python3 - <<'EOF'\n${EDIT}EOF`,
+  'unquoted heredoc':`python3 - <<EOF\n${EDIT.replace(/\\/g,'\\\\').replace(/`/g,'\\`')}EOF`,
+  'written script':`cat > /tmp/asc-edit.py <<'EOF'\n${EDIT}EOF\npython3 /tmp/asc-edit.py`,
+  'stdin pipe':`printf '%s' ${sq(EDIT)} | python3 -`,
+ };
+ for(const [k,c] of Object.entries(forms))assert.equal(decide(c),'pass',k);
+});
+test('the same local edit in node passes as -e, a here-document and a written script',()=>{
+ const js=`const fs=require('fs');\n// npm publish and terraform apply are text here\nconst s=fs.readFileSync('draft.md','utf8');\nconst out=s.replace(/body/g,\`run \${'npm publish'} later\`) + "\\nIt's done: kubectl apply.\\n";\nfs.writeFileSync('draft.md', out);\nconsole.log(out.length);\n`;
+ for(const [k,c] of Object.entries({'-e':`node -e ${sq(js)}`,heredoc:`node - <<'EOF'\n${js}EOF`,script:`cat > /tmp/asc-edit.js <<'EOF'\n${js}EOF\nnode /tmp/asc-edit.js`}))assert.equal(decide(c),'pass',k);
+});
+test('the same launch of a listed operation asks however it is written',()=>{
+ const py=`import subprocess\nsubprocess.run(['terraform','apply'])\n`;
+ for(const [k,c] of Object.entries({'-c':`python3 -c ${sq(py)}`,heredoc:`python3 - <<'EOF'\n${py}EOF`,script:`cat > /tmp/asc-run.py <<'EOF'\n${py}EOF\npython3 /tmp/asc-run.py`}))assert.match(decide(c),/^ask:/,k);
+});
+// A process launch with constant words is judged as the same command written directly, by every guard
+test('a constant launch is judged by every guard as the command written directly',()=>{
+ assert.match(decide(`python3 -c "import subprocess; subprocess.run(['gh','pr','merge','1'])"`),/^deny:merge/);
+ assert.match(decide(`node -e "require('child_process').execSync('gh pr merge 1')"`),/^deny:merge/);
+ assert.equal(decide(`python3 -c "import subprocess; print(subprocess.run(['git','status'],capture_output=True).stdout)"`),'pass');
+ // the reason names where the command comes from
+ const d=toolDecision({tool_name:'Bash',cwd:repo,tool_input:{command:`python3 -c "import shutil; shutil.rmtree('/home/user/project')"`}},{env:ENV});
+ assert.match(d.reason,/interpreterのcodeが実行する命令（rm -rf \/home\/user\/project）/);
+});
+// A listed word in the code does not make another part of the Bash command ask: a command not read there is judged with
+// the strings and comments of the code that passed left out
+test('a listed word in data of code that passed is not a sign for another command of the same Bash command',()=>{
+ const c=`python3 - <<'EOF'\nprint("terraform apply is planned")\nEOF\nbash "$X"`;
+ assert.equal(decide(c),'pass');
+ assert.match(decide(`echo terraform apply >/dev/null; bash "$X"`),/^ask:/);
+});
+// The protections around content fetched from outside stay as they are (the closed grammar of the code that reads it as
+// data, a module that the fetch may shadow, a later launch of what the code wrote): the sinks do not cover the ways such
+// code may reach code to run without one (process.getBuiltinModule, a method given another name; the #2686 tests)
+test('content fetched from outside: code that only reads it passes, a sink or a later run of what it wrote asks',()=>{
+ assert.equal(decide(`gh api repos/o/r/issues > /tmp/a.json && python3 -c "import json; d=json.load(open('/tmp/a.json')); print(len(d), [x['n'] for x in d][:3])"`),'pass');
+ assert.match(decide(`gh api repos/o/r/issues > /tmp/a.json && python3 -c "import json,os; d=json.load(open('/tmp/a.json')); os.system(d['c'])"`),/^ask:/);
+ assert.match(decide(`gh api repos/o/r/issues > /tmp/a.json && python3 -c "import json; open('/tmp/r.sh','w').write(json.load(open('/tmp/a.json'))['c'])" && bash /tmp/r.sh`),/^ask:/);
+ assert.match(decide(`gh api repos/o/r/contents/json.py > json.py && python3 -c "import json; print(1)"`),/^ask:/);
+});
+// Code that does not tokenize keeps the decision before: it asks only where its text names a sink
+test('code that does not tokenize asks only where its text names a sink and a listed operation',()=>{
+ assert.equal(decide(`python3 -c "print('it''s')" ; python3 -c 'x = "unclosed'`),'pass');
+ assert.match(decide(`python3 -c 'import os; os.system("terraform apply)'`),/^ask:/);
+});

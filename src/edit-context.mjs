@@ -1146,7 +1146,8 @@ export function toolDecision(input,options={}){
  // (bash w.sh gh pr merge 1 as gh pr merge 1), so reading the wrapper's "$@" does not let a merge or deletion through
  for(const x of positional){
   // #2681: the words given to code that is not read (x.unread), which may run them
-  const at=x.unread?`読み切れないcodeに渡す語が実行し得る命令（${x.command}）`:`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
+  // #2708: x.via names where the command comes from (the interpreter code that starts it or deletes recursively)
+  const at=x.via?`${x.via}（${x.command}）`:x.unread?`読み切れないcodeに渡す語が実行し得る命令（${x.command}）`:`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
   // more words than are judged: one not judged may start a merge or a deletion (the refusing side)
   if(x.over)return guided('deny','external.tails',`ASCの外部変更の確認：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令をすべては読まない。`);
   if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);
