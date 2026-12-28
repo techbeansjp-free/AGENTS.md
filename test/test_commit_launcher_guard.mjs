@@ -154,11 +154,15 @@ test('a Host rule that denies or asks for git commit gives a separate launcher c
  const decide=c=>commitRecordDecision(call(c,inside),{commitRules:rules});
  for(const [p,want] of [[{deny:['Bash(git commit:*)']},'deny'],[{ask:['Bash(git commit*)']},'ask'],[{deny:['Bash(git commit -am*)']},'deny']]){
   settings(p);
-  for(const l of LAUNCHED)for(const c of ['git commit -am x',`git -C ${f.repo} commit -am x`]){
-   const d=decide(`${l} ${c}`);
-   assert.equal(d?.decision,want,`${JSON.stringify(p)} ${l} ${c}`);assert.match(d.reason,/Hostの設定/);
+  for(const l of LAUNCHED){
+   const d=decide(`${l} git commit -am x`);
+   assert.equal(d?.decision,want,`${JSON.stringify(p)} ${l}`);assert.match(d.reason,/Hostの設定/);
+   // the Host does not match a plain git -C <wt> commit with these rules, so the launcher's one is not stopped either
+   assert.equal(decide(`${l} git -C ${f.repo} commit -am x`),null,`${JSON.stringify(p)} ${l} -C`);
   }
  }
+ settings({deny:['Bash(git -C *)']});
+ for(const l of LAUNCHED)assert.equal(decide(`${l} git -C ${f.repo} commit -am x`)?.decision,'deny',l);
  // a rule that stops neither, and no rule: the launcher commit passes as the plain one does
  settings({deny:['Bash(git push:*)'],ask:['Bash(npm publish*)']});
  for(const l of LAUNCHED)assert.equal(decide(`${l} git commit -am x`),null,l);

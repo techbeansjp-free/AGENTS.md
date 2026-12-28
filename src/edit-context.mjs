@@ -975,8 +975,9 @@ function commitTargets(command,cwd){
   if(g.sub!=='commit'){edited=true;continue;}
   if(chain)continue;
   const form=commitForm(g.rest);
-  // A launcher's commit is not matched by the Host's rules (they match the command's start): its text is judged here.
-  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd,edited,launched:own!==plain?['git',g.sub,...g.rest.map(w=>w.v)].join(' '):null});
+  // A launcher's commit is not matched by the Host's rules (they match the command's start): its git words as written
+  // (with -C, as the Host matches a plain `git -C <wt> commit`) are judged here.
+  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd,edited,launched:own!==plain?own.map(w=>w.v).join(' '):null});
  }
  return out;
 }
