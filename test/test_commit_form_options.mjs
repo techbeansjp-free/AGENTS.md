@@ -34,12 +34,14 @@ test('-p, --patch, --interactive, -i, -o, a pathspec and an option not read are 
   '--pathspec-from-file=/tmp/p -m x','--pathspec-from /tmp/p -m x','-i lib/calc.mjs -m x','-o lib/calc.mjs -m x','-m x lib/calc.mjs','-m x -- lib/calc.mjs',
   '-x -m x','-U3 -p -m x','--unknown -m x','--all=1 -m x','--quiet=1 -m x','$F -m x','-a$X -m x','-m x $M','-m x lib/*.mjs','-F /tmp/m*','-m $M','-F $S/msg.txt','--message $M',
   // a brace expansion and an expansion of many words give git more words than written
-  '-m {x,lib/calc.mjs}','-F /tmp/{m,lib/calc.mjs}','-m x lib/{a..c}.mjs','-m "$@"','-m "${a[@]}"',"-m $'\\''{x,lib/calc.mjs}"];
+  '-m {x,lib/calc.mjs}','-F /tmp/{m,lib/calc.mjs}','-m x lib/{a..c}.mjs','-m "$@"','-m "${a[@]}"',"-m $'\\''{x,lib/calc.mjs}",
+  // review L1: an option without its value (git refuses it) is named in the reason
+  '-m','--message','-vm'];
  for(const l of LAUNCHERS)for(const o of unread){
   const c=`${l}git commit ${o}`,d=decide(c,inside);
   assert.equal(d?.decision,'deny',c);
   assert.match(d.reason,/このcommitが記録する内容を読めない/,c);
-  assert.match(d.reason,/変更をstageしてから/,c);
+  assert.match(d.reason,/変更をstageしてから/,c);assert.doesNotMatch(d.reason,/undefined/,c);
  }
  // the same through the hook's decisions, from outside with -C
  assert.equal(toolDecision(call(`git -C ${f.repo} commit -p -m x`,f.root),{commitRules:RULES})?.decision,'deny');

@@ -951,6 +951,9 @@ const commitLong=a=>{const name=a.split('=')[0];if(COMMIT_LONG.includes(name))re
 // not with one of this guard (review N3); a word without its text counts as all of them. In an ordinary call such a
 // variable is assigned in the same call, which refuses the commit already (edited).
 const splits=(w,src)=>{const s=shellOf(w,src);return s.split||s.brace||s.globs||(w.exps??[]).some(x=>x.split||x.many);};
+// The word after an option that takes a value: not read when it is missing (git refuses the call: review L1) or may
+// become more words.
+const valueUnread=(rest,i,src)=>i>=rest.length||splits(rest[i],src);
 function readCommitForm(rest,src){
  let form='index';
  const unknown=option=>({form:'unknown',option});
@@ -966,7 +969,7 @@ function readCommitForm(rest,src){
    if(o==='--all'||o==='--no-all'){if(eq>=0)return unknown(a);form=o==='--all'?'tracked':'index';continue;}
    if(COMMIT_KEEP_PLAIN.has(o)){if(eq>=0)return unknown(a);continue;}
    if(COMMIT_KEEP_OPTIONAL.has(o))continue;
-   if(COMMIT_KEEP_VALUED.has(o)){if(eq<0&&splits(rest[++i]??{},src))return unknown(rest[i].v);continue;}
+   if(COMMIT_KEEP_VALUED.has(o)){if(eq<0&&valueUnread(rest,++i,src))return unknown(rest[i]?.v??a);continue;}
    return unknown(a);
   }
   if(a.startsWith('-')&&a.length>1){
@@ -975,7 +978,7 @@ function readCommitForm(rest,src){
     if(c==='a'){form='tracked';continue;}
     if(COMMIT_FLAGS.has(c))continue;
     if(COMMIT_OPTIONAL_SHORT.has(c))break;
-    if(COMMIT_VALUED_SHORT.has(c)){if(k===a.length-1&&splits(rest[++i]??{},src))return unknown(rest[i].v);break;}
+    if(COMMIT_VALUED_SHORT.has(c)){if(k===a.length-1&&valueUnread(rest,++i,src))return unknown(rest[i]?.v??a);break;}
     return unknown(a);
    }
    continue;
