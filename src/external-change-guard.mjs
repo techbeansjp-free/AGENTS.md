@@ -2992,6 +2992,10 @@ function readsAsData(v,bound,text){
  // is not known)
  if(src.module||moduleNames(n,cw).length||!(src.code>0&&lit(src.code)||src.file!==undefined&&src.at<cw.length&&lit(src.at)&&bound.known?.has(pathKey(src.file))))return false;
  if(!cw.slice(1,src.code??src.at).every((w,j)=>lit(j+1)))return false;
+ // CodeRabbit (PR #2695, c3dd2ae31): an option before the code may load a file or a module (node --env-file sets
+ // NODE_OPTIONS from it; python -W imports the module of a category): only the options known not to are allowed
+ const opts=cw.slice(1,src.code>0&&!src.glued?src.code-1:src.code??src.at);
+ if(!opts.every(w=>DATA_OPTIONS[kind].test(w)))return false;
  // review 2686-001 H1: the code names a file from outside only as the path that a reading call opens (readFileSync('f.json'),
  // open('f.json')); any other place (require('./t.txt'), runpy.run_path, subprocess.run(['sh','a.json']), a path built
  // there) may load or run it as code
@@ -3004,9 +3008,29 @@ function readsAsData(v,bound,text){
  // loaded, and code that runs or evaluates a value (runsCode) is not read as data
  // CodeRabbit (PR #2695, architecture): python looks for a module first where the code is (the directory it runs in for
  // -c, the script's for a file): a file or a directory there under the name of a module imported is loaded instead
- const home=src.code>0?v.at:src.file!==undefined?P.dirname(typeof v.at==='string'&&!P.isAbsolute(src.file)?P.resolve(v.at,src.file):src.file):null;
- const shadowed=t=>kind==='python'&&(typeof home!=='string'||!P.isAbsolute(home)||pyImports(t).some(m=>{const b=m.split('.')[0];return fs.existsSync(P.join(home,`${b}.py`))||fs.existsSync(P.join(home,b));}));
- return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&!LOADS_PATH.test(t)&&dataModulesOnly(kind,t)&&namesKnown(kind,t)&&!shadowed(t)&&!runsCode(n,t,true)&&readsOnly(t,bound.outsideKeys);});
+ // CodeRabbit (PR #2695, c3dd2ae31): python looks where the real file of a script is (a link is followed), and loads a
+ // module there by any file of its name (b.py, b.pyc, b.cpython-…so, a directory b)
+ const home=src.code>0?v.at:src.file!==undefined?scriptHome(typeof v.at==='string'&&!P.isAbsolute(src.file)?P.resolve(v.at,src.file):src.file):null;
+ const shadowed=t=>kind==='python'&&(typeof home!=='string'||!P.isAbsolute(home)||moduleFileIn(home,pyImports(t).map(m=>m.split('.')[0])));
+ // the words after the code or the script (process.argv, sys.argv from argBase) for the paths that the code reads by them
+ const from=src.code>0?src.code+1:src.at+1,gctx={args:cw.slice(from),lit:j=>lit(from+j),argBase:kind==='node'&&!(src.code>0)?2:1,cwd:v.at};
+ return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&(kind==='node'||!LOADS_PATH.test(t)&&dataModulesOnly(kind,t))&&dataGrammar(kind,t,gctx)&&!shadowed(t)&&!runsCode(n,t,true)&&readsOnly(t,bound.outsideKeys);});
+}
+// The options of node and python before the code that load no file and no module
+const DATA_OPTIONS={node:/^(?:-[pe]|--(?:eval|print)|--no-warnings|--no-deprecation|--enable-source-maps|--trace-warnings|--input-type=(?:module|commonjs)|--)$/,
+ python:/^(?:-[IEsSBuqOR]+|--)$/};
+// The directory where python looks first for the script file f: the one of its real file (null: not known)
+function scriptHome(f){
+ if(typeof f!=='string'||!P.isAbsolute(f))return null;
+ try{return P.dirname(fs.realpathSync(f));}catch(e){if(e?.code!=='ENOENT')return null;}
+ try{return fs.realpathSync(P.dirname(f));}catch{return null;}
+}
+// Whether the directory d holds a file or a directory that python may load as one of the modules ms (any b, b.*);
+// a directory not read (but there) is taken as holding one
+function moduleFileIn(d,ms){
+ let names;
+ try{names=fs.readdirSync(d);}catch(e){return e?.code!=='ENOENT';}
+ return ms.some(b=>names.some(x=>x===b||x.startsWith(`${b}.`)));
 }
 // The modules that only read, parse or name data (a reader that may run what it reads, as pickle or yaml.load, is not one;
 // of yaml only the safe calls)
@@ -3041,55 +3065,6 @@ function dataModulesOnly(kind,t){
  }
  return names.every(x=>DATA_MODULES[kind].test(x));
 }
-// review 2686-004 H1: code reaches code to run without the name of an API (module._compile, [].constructor.constructor,
-// module.constructor._load, a key read from the data in a subscript), so a list of the names that run code is never
-// complete. The code read as data names only what is known (namesKnown): each free name is a keyword, a global of the
-// list (JS_FREE, PY_FREE) or a name the code binds (never one of JS_DANGER, PY_DANGER); each method called is one of the
-// list (the methods of the built-in values, of the modules of DATA_MODULES and of the standard streams); the members of a
-// global or a module that holds a way to code are listed (process, Object, os, sys …); a name that reaches the internals
-// of an object (REFLECT: constructor, prototype, a name that starts with _ …) is not written, as a word or as a quoted
-// key; node's subscript (a property) has one written constant as its key (python's d[k] reads a dict); the result of a
-// call or a subscript is not called (but node's (()=>{…})()); node's require takes a written name; python opens a file
-// only to read it (a module written there is loaded by an import, even one of the standard library). A member read
-// (d.files) is not listed: data has any key.
-const REFLECT=/^(?:_\w+|constructor|prototype|caller|callee|arguments|mainModule|binding|dlopen|getBuiltinModule|call|apply|bind|getPrototypeOf|setPrototypeOf|getOwnPropertyDescriptors?|defineProperty|defineProperties)$/;
-const JS_DANGER=/^(?:module|exports|globalThis|global|Function|eval|Reflect|Proxy|WebAssembly|this|self|window|Deno|Bun|Symbol|structuredClone|setTimeout|setInterval|setImmediate|queueMicrotask)$/;
-const PY_DANGER=/^(?:eval|exec|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint|input|type|object|super|memoryview|classmethod|staticmethod|property|dir|help)$/;
-const protoNames=(...os)=>os.flatMap(o=>Object.getOwnPropertyNames(o)).filter(x=>typeof x==='string'&&!REFLECT.test(x));
-const JS_FREE=new Set(('const let var function return if else for of in while do break continue new typeof instanceof void delete true false '+
- 'null undefined try catch finally throw switch case default async await import from as NaN Infinity JSON console Object Array String '+
- 'Number Boolean Math Date Map Set RegExp Error TypeError RangeError SyntaxError parseInt parseFloat isNaN isFinite encodeURIComponent '+
- 'decodeURIComponent encodeURI decodeURI URL URLSearchParams Promise Buffer process require __dirname __filename').split(' '));
-const JS_LIST=/^(?:return|of|in|typeof|void|delete|await|case|yield|else|do|throw)$/;
-// the globals whose members are listed (the others of JS_FREE hold no way to code but REFLECT's)
-const JS_MEMBERS={process:/^(?:stdout|stderr|stdin|argv|exit|exitCode|cwd|platform|env|version|versions|on|once)$/,
- Object:/^(?:keys|values|entries|fromEntries|assign|freeze|isFrozen|hasOwn|is)$/,Buffer:/^(?:from|concat|isBuffer|byteLength|alloc)$/};
-const JS_NEW=/^(?:Map|Set|Date|RegExp|URL|URLSearchParams|Error|TypeError|RangeError|Array|Promise)$/;
-const JS_METHODS=new Set([...protoNames(String.prototype,Array.prototype,Number.prototype,Map.prototype,Set.prototype,Date.prototype,
- RegExp.prototype,Promise.prototype,JSON,Math,Number,Array,Promise),...Object.keys(P).filter(x=>!REFLECT.test(x)),
- ...('keys values entries fromEntries assign freeze isFrozen hasOwn is log error warn info table dir debug readFileSync readFile '+
- 'readdirSync readdir existsSync statSync lstatSync stat lstat realpathSync createReadStream write end on once setEncoding resume '+
- 'isFile isDirectory isSymbolicLink inspect format from concat isBuffer byteLength alloc createHash update digest randomUUID '+
- 'createInterface close homedir tmpdir hostname fileURLToPath pathToFileURL cwd exit').split(' ')]);
-const PY_FREE=new Set(('import from as for in if else elif while def return lambda and or not is with try except finally raise pass break '+
- 'continue yield None True False del assert global nonlocal print len open sorted list dict str int float sum min max range enumerate '+
- 'zip map filter set tuple bool any all isinstance repr round abs reversed frozenset next iter chr ord hex format divmod pow slice '+
- 'Exception ValueError KeyError TypeError IndexError StopIteration OSError FileNotFoundError _').split(' '));
-// the modules whose members are listed (the others of DATA_MODULES hold no way to code but REFLECT's)
-const PY_MEMBERS={os:/^(?:path|getcwd|listdir|sep|linesep|environ|getenv|walk|scandir|name|stat)$/,
- sys:/^(?:argv|stdin|stdout|stderr|exit|version|version_info|platform|maxsize)$/,operator:/^itemgetter$/,functools:/^(?:reduce|cmp_to_key)$/};
-const PY_METHODS=new Set(('join split rsplit strip lstrip rstrip lower upper replace startswith endswith find rfind index count format '+
- 'splitlines encode decode title capitalize casefold isdigit isalpha isalnum isspace zfill ljust rjust center partition rpartition '+
- 'append extend insert pop remove sort reverse copy clear get items keys values setdefault update add discard union intersection '+
- 'difference issubset read readline readlines close write flush load loads dump dumps safe_load safe_load_all safe_dump reader '+
- 'DictReader writer DictWriter writerow writerows writeheader match search findall finditer sub subn fullmatch group groups groupdict '+
- 'span start end exists isfile isdir basename dirname splitext abspath getsize relpath normpath expanduser getcwd listdir getenv walk '+
- 'scandir stat exit Counter defaultdict OrderedDict most_common now today fromisoformat isoformat strftime fromtimestamp timestamp '+
- 'date datetime timedelta total_seconds mean median stdev floor ceil sqrt log fabs dedent fill wrap indent shorten Path read_text '+
- 'read_bytes iterdir glob rglob is_file is_dir resolve relative_to with_suffix fnmatch b64decode b64encode urlsafe_b64decode '+
- 'urlsafe_b64encode sha256 sha1 md5 hexdigest digest quote unquote urlparse urlencode parse_qs parse_qsl urljoin chain groupby '+
- 'islice product permutations combinations accumulate reduce cmp_to_key itemgetter unified_diff ndiff pprint pformat time sleep '+
- 'ArgumentParser add_argument parse_args StringIO getvalue').split(' '));
 // python's string prefixes are dropped; the parts of an f-string between braces are code (a conversion !r and a format
 // spec after a : outside brackets are not)
 function pyTokens(t){
@@ -3101,6 +3076,8 @@ function pyTokens(t){
   if(a.k==='w'&&/^[rRbBuUfF]{1,2}$/.test(a.v)&&b?.k==='str'&&b.s===a.s+a.v.length){
    if(/f/i.test(a.v)){
     out.push({k:'p',v:'(',s:-1});
+    // review 2686 (astra): a brace left outside the fields (a format spec that holds a field: f"{x:{y}}") is not read
+    if(/[{}]/.test(b.body.replace(/\{\{|\}\}/g,'').replace(/\{[^{}]*\}/g,'')))return null;
     for(const m of b.body.replace(/\{\{|\}\}/g,'').matchAll(/\{([^{}]*)\}/g)){
      let seg=m[1].replace(/![rsa]\s*$/,''),d=0;
      for(let i=0;i<seg.length;i++){if('([{'.includes(seg[i]))d++;else if(')]}'.includes(seg[i]))d--;else if(seg[i]===':'&&!d){seg=seg.slice(0,i).replace(/![rsa]\s*$/,'');break;}}
@@ -3116,106 +3093,417 @@ function pyTokens(t){
  }
  return out;
 }
-function namesKnown(kind,t){
- const js=kind==='node',all=js?codeTokens(t,kind):pyTokens(t);
- if(!all)return false;
- const toks=all.filter(a=>a.k!=='nl');
- const at=y=>toks[y]??{},p=(y,v)=>at(y).k==='p'&&at(y).v===v;
- const bound=new Set(),mods=new Map(),opens=[];
- // python's imports, read by their lines (import a.b, c as d; from m import x, y as z; from m import (x,\n y))
- if(!js)for(let x=0;x<all.length;x++){
-  if(!(all[x].k==='w'&&all[x].v==='import'&&all[x-1]?.v!=='.'))continue;
-  let f=x-1;
-  while(f>=0&&(all[f].k==='w'&&all[f].v!=='from'||all[f].v==='.'))f--;
-  const from=f>=0&&all[f].v==='from'&&f<x-1?all.slice(f+1,x).map(c=>c.v).join(''):null;
-  for(let y=x+1,d=0;y<all.length;y++){
-   const b=all[y];
-   if(b.v==='(')d++;else if(b.v===')')d--;
-   if(b.k==='nl'&&!d||b.v===';'||b.k==='w'&&/^(?:import|from)$/.test(b.v))break;
-   if(b.k!=='w'||all[y-1]?.v==='.'||b.v==='as'||all[y-1]?.v==='as')continue;
-   if(from!==null){if(PY_MEMBERS[from]&&!PY_MEMBERS[from].test(b.v))return false;bound.add(b.v);}
-   else{bound.add(b.v);mods.set(b.v,b.v);}
-  }
- }
- // the names the code binds: an assignment or a keyword argument (x=, x+=, x:=; not x==), the names after const, let,
- // var, function and def, of for … in, as, lambda and catch, node's imports, and the parameters of a function or an arrow
- const params=y=>{for(let d=0;y<toks.length;y++){const a=at(y);if(a.k==='p'&&'([{'.includes(a.v))d++;else if(a.k==='p'&&')]}'.includes(a.v)){if(!d--)return;}
-  else if(a.k==='w'&&/^[,([{.*]$/.test(at(y-1).v??''))bound.add(a.v);}};
- for(let x=0;x<toks.length;x++){
-  const a=at(x);
-  if(js&&p(x,'=')&&p(x+1,'>')&&p(x-1,')')){let d=0,y=x-1;for(;y>=0;y--){if(p(y,')'))d++;else if(p(y,'(')&&!--d)break;}if(y>=0)params(y+1);}
-  if(a.k!=='w'||p(x-1,'.')&&!p(x-2,'.'))continue;
-  if(p(x+1,'=')&&!p(x+2,'=')||/^[-+*/%|&^]$/.test(at(x+1).v??'')&&p(x+2,'=')||!js&&p(x+1,':')&&p(x+2,'='))bound.add(a.v);
-  if(js&&/^(?:const|let|var)$/.test(a.v))for(let y=x+1,d=0;y<toks.length;y++){const b=at(y);if(b.k==='p'&&'([{'.includes(b.v))d++;else if(b.k==='p'&&')]}'.includes(b.v))d--;
-   if(!d&&(b.v==='='||b.v===';'||b.v==='of'||b.v==='in'))break;if(b.k==='w')bound.add(b.v);}
-  if(/^(?:function|def)$/.test(a.v)){if(at(x+1).k==='w')bound.add(at(x+1).v);const o=toks.findIndex((b,y)=>y>x&&b.v==='(');if(o>0)params(o+1);}
-  if(a.v==='catch'&&p(x+1,'('))params(x+2);
-  if(!js&&a.v==='for')for(let y=x+1;y<toks.length&&at(y).v!=='in';y++)if(at(y).k==='w')bound.add(at(y).v);
-  if(!js&&a.v==='lambda')for(let y=x+1;y<toks.length&&!p(y,':');y++)if(at(y).k==='w'&&!p(y-1,'='))bound.add(at(y).v);
-  if(a.v==='as'&&at(x+1).k==='w'){bound.add(at(x+1).v);if(!js&&at(x-1).k==='w'&&mods.has(at(x-1).v))mods.set(at(x+1).v,mods.get(at(x-1).v));}
-  if(js&&a.v==='import'&&!p(x+1,'('))for(let y=x+1;y<toks.length&&at(y).v!=='from'&&at(y).k!=='str';y++)if(at(y).k==='w')bound.add(at(y).v);
- }
- const stack=[];
- for(let x=0;x<toks.length;x++){
-  const a=at(x),prev=at(x-1);
-  if(a.k==='str'){
-   if(a.q==='`'||(js?REFLECT.test(a.body):/__/.test(a.body)))return false;
-   continue;
-  }
+// review 2686-005 H2 (coordinator, PR #2695: a closed grammar): a list of the names that code may use is passed by giving
+// a module, a member or a method another name (s=sys, w=io.open, const w=fs.writeFileSync), so code is read as data only
+// when all of it is made of a small fixed set of statement shapes (dataGrammar). A name is bound only to a value read from
+// data or made from one (a data name); the modules (fs, path, json, sys, yaml) and the functions that may be called
+// (print, len, console.log, JSON.stringify …) appear only in their fixed forms, never as a value, so no other name can hold
+// them. A call is a fixed function, a method of the list on a value, or a reading of data; the result of an expression is
+// never called, and a callback is an arrow written in place. On the values: a subscript (node's key a written constant
+// that is no inherited member: d['constructor'] is not one), an attribute (node's only, not an inherited member such as
+// toString: a data name holds only what JSON holds, never a function), the operators and the methods of the list (not
+// python's format, which reads attributes by its text). A data name is no global or builtin of the language (so a name
+// used out of its scope is not one of them). Data is read from a written path or a word of the command (not under /dev/
+// or /proc/), from the standard input, or by node's require of an existing regular .json file named by ./ or /. Any
+// token or form not in the grammar (an f-string whose format spec holds a brace, a /, an unknown character) leaves the
+// whole code asked about. The standard input gathered by events (process.stdin.on(…)) is not one of the forms.
+const NODE_PROTO=new Set([Object.prototype,Array.prototype,String.prototype,Number.prototype,Boolean.prototype].flatMap(o=>Object.getOwnPropertyNames(o)));
+NODE_PROTO.delete('length');
+const NODE_KEY_BAD=k=>/^_|\\/.test(k)||/^(?:constructor|prototype|caller|callee|arguments)$/.test(k)||NODE_PROTO.has(k);
+const JS_WORDS=new Set(('break case catch class const continue debugger default delete do else export extends finally for function if import in '+
+ 'instanceof new return super switch this throw try typeof var void while with yield let static enum await implements package protected '+
+ 'interface private public async of true false null undefined NaN Infinity arguments eval require module exports __dirname __filename '+
+ 'globalThis global process console JSON Object Array String Number Boolean Math Date Symbol Function Reflect Proxy fetch Buffer '+
+ 'setTimeout setInterval setImmediate queueMicrotask structuredClone parseInt parseFloat').split(' '));
+// node's own globals in lower case (in -e also the built-in modules by their names); a name in upper case is barred whole
+const JS_GLOBALS=new Set(('assert async_hooks atob btoa buffer child_process clearImmediate clearInterval clearTimeout cluster console constants '+
+ 'crypto decodeURI decodeURIComponent dgram diagnostics_channel dns domain encodeURI encodeURIComponent escape eval events exports fetch fs '+
+ 'global globalThis http http2 https inspector isFinite isNaN module navigator net os parseFloat parseInt path perf_hooks performance '+
+ 'process punycode querystring queueMicrotask readline repl require setImmediate setInterval setTimeout stream string_decoder '+
+ 'structuredClone sys timers tls trace_events tty undefined unescape url util v8 vm wasi worker_threads zlib self window').split(' '));
+const jsBarred=n=>JS_WORDS.has(n)||JS_GLOBALS.has(n)||/^[A-Z_]|\$/.test(n);
+// a module's name may be a global's (fs, path: the same module), not a word of the language or a global it relies on
+const jsModName=n=>!JS_WORDS.has(n)&&!/^[A-Z_]|\$/.test(n);
+const PY_BUILTINS=new Set(('ArithmeticError AssertionError AttributeError BaseException BaseExceptionGroup BlockingIOError BrokenPipeError '+
+ 'BufferError BytesWarning ChildProcessError ConnectionAbortedError ConnectionError ConnectionRefusedError ConnectionResetError '+
+ 'DeprecationWarning EOFError Ellipsis EncodingWarning EnvironmentError Exception ExceptionGroup False FileExistsError FileNotFoundError '+
+ 'FloatingPointError FutureWarning GeneratorExit IOError ImportError ImportWarning IndentationError IndexError InterruptedError '+
+ 'IsADirectoryError KeyError KeyboardInterrupt LookupError MemoryError ModuleNotFoundError NameError None NotADirectoryError '+
+ 'NotImplemented NotImplementedError OSError OverflowError PendingDeprecationWarning PermissionError ProcessLookupError '+
+ 'PythonFinalizationError RecursionError ReferenceError ResourceWarning RuntimeError RuntimeWarning StopAsyncIteration StopIteration '+
+ 'SyntaxError SyntaxWarning SystemError SystemExit TabError TimeoutError True TypeError UnboundLocalError UnicodeDecodeError '+
+ 'UnicodeEncodeError UnicodeError UnicodeTranslateError UnicodeWarning UserWarning ValueError Warning ZeroDivisionError abs aiter all '+
+ 'and anext any as ascii assert async await bin bool break breakpoint bytearray bytes callable case chr class classmethod compile '+
+ 'complex continue copyright credits def del delattr dict dir divmod elif else enumerate eval except exec exit filter finally float '+
+ 'for format from frozenset getattr global globals hasattr hash help hex id if import in input int is isinstance issubclass iter '+
+ 'lambda len license list locals map match max memoryview min next nonlocal not object oct open or ord pass pow print property quit '+
+ 'raise range repr return reversed round set setattr slice sorted staticmethod str sum super try tuple type vars while with yield zip').split(' '));
+const pyBarred=n=>PY_BUILTINS.has(n)||n.startsWith('_')||/[$@]/.test(n);
+const JS_OPS=['===','!==','...','==','!=','<=','>=','&&','||','??','?.','=>','+=','-=','**','++','--'];
+const PY_OPS=['==','!=','<=','>=','//','**','+=','-=','*=','->',':=','<<','>>'];
+// The tokens of code with the operators of more than one character joined (joining characters apart only makes code
+// that the language does not run read as an operator, which the grammar then refuses or reads as the language cannot)
+function joinOps(toks,ops){
+ const out=[];
+ for(let i=0;i<toks.length;i++){
+  const a=toks[i];
   if(a.k==='p'){
+   let hit=null;
+   for(const o of ops){if(o.split('').every((c,j)=>toks[i+j]?.k==='p'&&toks[i+j].v===c)){hit=o;break;}}
+   if(hit){out.push({k:'p',v:hit,s:a.s});i+=hit.length-1;continue;}
+  }
+  // 1.5 and 1e5 are one number
+  if(a.k==='num'&&toks[i+1]?.v==='.'&&toks[i+2]?.k==='num'&&toks[i+1].s===a.s+a.v.length){out.push({k:'num',v:`${a.v}.${toks[i+2].v}`,s:a.s});i+=2;continue;}
+  out.push(a);
+ }
+ return out;
+}
+const FAIL=Symbol('fail');
+class Refused extends Error{}
+/**
+ * Whether the code t of an interpreter of the kind ('node', 'python') is all made of the shapes that read data (above).
+ * ctx: {args: the words after the code or the script (null where not known), lit(i): whether args[i] is a literal word,
+ * argBase: the index of process.argv / sys.argv that args[0] is, cwd: the directory it runs in}.
+ */
+function dataGrammar(kind,t,ctx={}){
+ try{return kind==='node'?jsGrammar(t,ctx):kind==='python'?pyGrammar(t,ctx):false;}catch(e){if(e instanceof Refused)return false;throw e;}
+}
+const no=()=>{throw new Refused();};
+// A path that data is read from: a written string (no escape, not under /dev/ or /proc/) or a literal word of the command
+function pathOk(tok,ctx,argIndex){
+ const p=tok!==undefined?tok:argIndex!==undefined?(ctx.args&&argIndex>=0&&argIndex<ctx.args.length&&ctx.lit?.(argIndex)?ctx.args[argIndex]:null):null;
+ if(typeof p!=='string'||!p||/\\|\$|`/.test(p)||/^\/(?:dev|proc)(?:\/|$)/.test(p))return null;
+ return p;
+}
+// node's require(p) reads data only for an existing regular file (not a link) named by ./, ../ or / that ends in .json
+function requireOk(p,ctx){
+ if(!/^(?:\.\.?\/|\/)/.test(p)||!/\.json$/.test(p))return false;
+ const at=P.isAbsolute(p)?p:typeof ctx.cwd==='string'&&P.isAbsolute(ctx.cwd)?P.resolve(ctx.cwd,p):null;
+ if(at===null)return false;
+ try{const st=fs.lstatSync(at);return st.isFile()&&!st.isSymbolicLink();}catch{return false;}
+}
+function jsGrammar(t,ctx){
+ const raw=codeTokens(t,'node');
+ if(!raw)return false;
+ const T=joinOps(raw.filter(a=>a.k!=='nl'),JS_OPS);
+ if(T.some(a=>a.k==='str'&&a.q==='`'||a.k==='p'&&!/^(?:[()[\]{},;.:?!<>=+\-*%]|===|!==|\.\.\.|==|!=|<=|>=|&&|\|\||\?\?|\?\.|=>|\+=|-=)$/.test(a.v)||a.k==='w'&&/[@]/.test(a.v)))return false;
+ let i=0;
+ const data=new Set(),mods=new Map(),uses=[];
+ const at=(k=0)=>T[i+k]??{},isP=(v,k=0)=>at(k).k==='p'&&at(k).v===v,isW=(v,k=0)=>at(k).k==='w'&&at(k).v===v;
+ const eat=v=>{if(!isP(v)&&!isW(v))no();i++;};
+ const name=()=>{const a=at();if(a.k!=='w')no();i++;return a.v;};
+ const bindData=n=>{if(jsBarred(n)||mods.has(n))no();data.add(n);};
+ // an arrow written in place: its parameters are data names
+ const arrowAt=()=>{
+  let k=0;
+  if(isW('async',k))k++;
+  if(at(k).k==='w'&&isP('=>',k+1))return true;
+  if(!isP('(',k))return false;
+  k++;
+  while(!isP(')',k)){if(at(k).k!=='w')return false;k++;if(isP(',',k))k++;else if(!isP(')',k))return false;}
+  return isP('=>',k+1);
+ };
+ const arrow=()=>{
+  if(isW('async'))i++;
+  if(at().k==='w')bindData(name());
+  else{eat('(');while(!isP(')')){bindData(name());if(isP(','))i++;}eat(')');}
+  eat('=>');
+  if(isP('{'))block();else expr();
+ };
+ const args=(callbacks)=>{
+  eat('(');const out=[];
+  while(!isP(')')){
+   if(arrowAt()){if(!callbacks)no();arrow();out.push('arrow');}
+   else{out.push(T[i]);expr();}
+   if(isP(','))i++;else if(!isP(')'))no();
+  }
+  eat(')');return out;
+ };
+ const METHODS=/^(?:slice|substring|trim|trimStart|trimEnd|split|join|includes|indexOf|lastIndexOf|startsWith|endsWith|toLowerCase|toUpperCase|padStart|padEnd|replace|replaceAll|map|filter|find|findIndex|some|every|forEach|flat|flatMap|sort|reverse|reduce|pop|shift|at|concat|toFixed|toString|localeCompare|charAt)$/;
+ const CALLBACKS=/^(?:map|filter|find|findIndex|some|every|forEach|flatMap|sort|reduce|replace|replaceAll)$/;
+ // a reading of data from the module fs (its name or require('fs') in place): readFileSync(P[, enc]),
+ // promises.readFile(P[, enc])
+ const fsRead=()=>{
+  if(isP('.')&&isW('readFileSync',1)){i+=2;}
+  else if(isP('.')&&isW('promises',1)&&isP('.',2)&&isW('readFile',3)){i+=4;}
+  else no();
+  eat('(');
+  const a=at();
+  if(a.k==='str'){if(pathOk(a.body,ctx)===null)no();i++;}
+  else if(a.k==='num'&&a.v==='0')i++;
+  else if(isW('process')&&isP('.',1)&&isW('argv',2)&&isP('[',3)&&at(4).k==='num'&&isP(']',5)){if(pathOk(undefined,ctx,Number(at(4).v)-(ctx.argBase??1))===null)no();i+=6;}
+  else no();
+  if(isP(',')){
+   i++;
+   if(at().k==='str'&&/^utf-?8$/i.test(at().body))i++;
+   else if(isP('{')&&isW('encoding',1)&&isP(':',2)&&at(3).k==='str'&&/^utf-?8$/i.test(at(3).body)&&isP('}',4))i+=5;
+   else no();
+  }
+  eat(')');
+ };
+ const primary=()=>{
+  const a=at();
+  if(a.k==='num'||a.k==='str'){i++;return;}
+  if(a.k==='p'){
+   if(a.v==='['){i++;while(!isP(']')){expr();if(isP(','))i++;else if(!isP(']'))no();}i++;return;}
+   if(a.v==='{'){
+    i++;
+    while(!isP('}')){const k=at();if(!(k.k==='w'||k.k==='str')||NODE_KEY_BAD(k.k==='w'?k.v:k.body))no();i++;eat(':');expr();if(isP(','))i++;else if(!isP('}'))no();}
+    i++;return;
+   }
    if(a.v==='('){
-    // the result of a call or a subscript called (node's (function(){…})() and ((…)=>…)() are a function written there)
-    if(p(x-1,']')||prev.k==='str')return false;
-    if(p(x-1,')')){
-     let d=0,y=x-1;for(;y>=0;y--){if(p(y,')'))d++;else if(p(y,'(')&&!--d)break;}
-     const g=toks.slice(y+1,x-1);
-     if(!(js&&(at(y+1).v==='function'||at(y+1).v==='async'||g.some((c,i)=>c.v==='='&&g[i+1]?.v==='>'))))return false;
+    i++;
+    // (async () => {…})() and (() => {…})(): run in place
+    if(arrowAt()){arrow();eat(')');eat('(');eat(')');return;}
+    expr();while(isP(',')){i++;expr();}eat(')');return;
+   }
+   if(a.v==='!'||a.v==='-'||a.v==='+'){i++;unary();return;}
+   no();
+  }
+  const v=name();
+  if(/^(?:true|false|null|undefined|NaN|Infinity)$/.test(v))return;
+  if(v==='typeof'||v==='await'){unary();return;}
+  if(data.has(v)||!jsBarred(v)&&!mods.has(v)&&!isP('(')){uses.push(v);return;}
+  if(mods.has(v)){if(mods.get(v)!=='fs')no();fsRead();return;}
+  if(v==='require'){
+   eat('(');const s=at();
+   if(s.k==='str'&&/^(?:node:)?fs$/.test(s.body)){i++;eat(')');fsRead();return;}
+   if(s.k==='str'&&pathOk(s.body,ctx)&&requireOk(s.body,ctx)){i++;eat(')');return;}
+   if(isW('process')&&isP('.',1)&&isW('argv',2)&&isP('[',3)&&at(4).k==='num'&&isP(']',5)){const p=pathOk(undefined,ctx,Number(at(4).v)-(ctx.argBase??1));if(p===null||!requireOk(p,ctx))no();i+=6;eat(')');return;}
+   no();
+  }
+  if(v==='console'){eat('.');if(!/^(?:log|error|warn|info)$/.test(name()))no();args(false);return;}
+  if(v==='process'){
+   eat('.');const m=name();
+   if(m==='argv'){return;}
+   if(m==='exit'){args(false);return;}
+   if(m==='stdout'||m==='stderr'){eat('.');if(name()!=='write')no();args(false);return;}
+   no();
+  }
+  if(v==='JSON'){
+   eat('.');const m=name();
+   if(m==='parse'){if(args(false).length!==1)no();return;}
+   if(m==='stringify'){
+    eat('(');expr();
+    if(isP(',')){i++;if(isW('null'))i++;else if(isP('['))primary();else no();if(isP(',')){i++;expr();}}
+    eat(')');return;
+   }
+   no();
+  }
+  if(v==='Object'){eat('.');if(!/^(?:keys|values|entries)$/.test(name()))no();if(args(false).length!==1)no();return;}
+  if(v==='Array'){eat('.');if(name()!=='isArray')no();args(false);return;}
+  if(v==='Math'){eat('.');if(!/^(?:max|min|round|floor|ceil|abs)$/.test(name()))no();args(false);return;}
+  if(/^(?:String|Number|Boolean|parseInt|parseFloat)$/.test(v)){args(false);return;}
+  no();
+ };
+ const postfix=()=>{
+  primary();
+  for(;;){
+   if(isP('.')||isP('?.')){
+    i++;
+    if(isP('[')){i++;key();continue;}
+    const m=name();
+    if(isP('(')){
+     if(!METHODS.test(m))no();
+     const a=args(CALLBACKS.test(m));
+     // the replacement of replace is a written string or an arrow
+     if(/^replace/.test(m)&&a.length>1&&a[1]!=='arrow'&&!(a[1]?.k==='str'&&(T[T.indexOf(a[1])+1]?.v===')'||T[T.indexOf(a[1])+1]?.v===',')))no();
+     continue;
     }
+    if(NODE_KEY_BAD(m))no();
+    continue;
    }
-   if(a.v==='['){
-    const sub=js?(prev.k==='w'&&!JS_LIST.test(prev.v)||prev.k==='str'||p(x-1,')')||p(x-1,']')||p(x-1,'.')||stack.at(-1)==='{'&&(p(x-1,'{')||p(x-1,','))):p(x-1,'.');
-    if(sub&&!(js&&(at(x+1).k==='num'||at(x+1).k==='str')&&p(x+2,']')))return false;
+   if(isP('[')){i++;key();continue;}
+   if(isP('('))no();
+   return;
+  }
+ };
+ // a subscript's key: a written number or a string that names no inherited member
+ const key=()=>{const k=at();if(k.k==='num'||k.k==='str'&&!NODE_KEY_BAD(k.body)){i++;eat(']');return;}no();};
+ const unary=()=>{if(isP('!')||isP('-')||isP('+')){i++;unary();return;}if(isW('typeof')||isW('await')){i++;unary();return;}postfix();};
+ const BIN=/^(?:\|\||&&|\?\?|===|!==|==|!=|<|>|<=|>=|\+|-|\*|%)$/;
+ const expr=()=>{
+  unary();
+  while(at().k==='p'&&BIN.test(at().v)||isW('in')){i++;unary();}
+  if(isP('?')){i++;expr();eat(':');expr();}
+ };
+ const block=()=>{eat('{');while(!isP('}'))statement();eat('}');};
+ const statement=()=>{
+  if(isP(';')){i++;return;}
+  if(isP('{')){block();return;}
+  if(isW('const')||isW('let')||isW('var')){
+   i++;
+   do{
+    const n=name();
+    if(isP('=')&&isW('require',1)&&isP('(',2)&&at(3).k==='str'&&/^(?:node:)?(?:fs|path)$/.test(at(3).body)&&isP(')',4)&&(isP(',',5)||isP(';',5)||at(5).k===undefined||at(5).k==='w')){
+     if(!jsModName(n)||data.has(n))no();mods.set(n,at(3).body.replace('node:',''));i+=5;
+    }else{bindData(n);if(isP('=')){i++;expr();}}
+   }while(isP(',')&&++i);
+   return;
+  }
+  if(isW('import')){
+   i++;const n=name();eat('from');const s=at();
+   if(s.k!=='str'||!/^(?:node:)?(?:fs|path)$/.test(s.body)||!jsModName(n)||data.has(n))no();
+   mods.set(n,s.body.replace('node:',''));i++;return;
+  }
+  if(isW('if')){i++;eat('(');expr();eat(')');statement();if(isW('else')){i++;statement();}return;}
+  if(isW('for')){
+   i++;eat('(');if(!(isW('const')||isW('let')||isW('var')))no();i++;bindData(name());
+   if(!(isW('of')||isW('in')))no();i++;expr();eat(')');statement();return;
+  }
+  if(isW('return')){i++;if(!isP(';')&&!isP('}'))expr();return;}
+  if(isW('break')||isW('continue')){i++;return;}
+  if(at().k==='w'&&(isP('=',1)||isP('+=',1)||isP('-=',1))){const n=name();if(!data.has(n)&&(jsBarred(n)||mods.has(n)))no();data.add(n);i++;expr();return;}
+  expr();
+ };
+ while(i<T.length)statement();
+ // a name used is a data name bound somewhere in the code (none is a global: jsBarred)
+ return uses.every(n=>data.has(n))&&[...mods.keys()].every(n=>!data.has(n));
+}
+function pyGrammar(t,ctx){
+ if(/'''|"""/.test(t))return false;
+ const raw=pyTokens(t);
+ if(!raw)return false;
+ // a newline inside brackets joins the lines; a statement ends at a newline outside them or at ;
+ const lines=[];let d=0;
+ for(const a of raw){
+  if(a.k==='p'&&'([{'.includes(a.v))d++;else if(a.k==='p'&&')]}'.includes(a.v))d--;
+  if(a.k==='nl'){if(d>0||lines.at(-1)?.k==='nl'||!lines.length)continue;}
+  lines.push(a);
+ }
+ const T=joinOps(lines,PY_OPS);
+ if(T.some(a=>a.k==='p'&&!/^(?:[()[\]{},;.:<>=+\-*%]|==|!=|<=|>=|\/\/|\/|\+=|-=)$/.test(a.v)||a.k==='w'&&/[$@]/.test(a.v)||a.k==='str'&&a.q==='`'))return false;
+ let i=0;
+ const data=new Set(),mods=new Set(),uses=[];
+ const at=(k=0)=>T[i+k]??{},isP=(v,k=0)=>at(k).k==='p'&&at(k).v===v,isW=(v,k=0)=>at(k).k==='w'&&at(k).v===v;
+ const eat=v=>{if(!isP(v)&&!isW(v))no();i++;};
+ const name=()=>{const a=at();if(a.k!=='w')no();i++;return a.v;};
+ const bindData=n=>{if(pyBarred(n)||mods.has(n))no();data.add(n);};
+ const target=()=>{if(isP('(')){i++;target();while(isP(',')){i++;target();}eat(')');return;}bindData(name());while(isP(',')&&at(1).k==='w'&&!isW('in',1)){i++;bindData(name());}};
+ // a file read as data: open(P[, mode r/rb/rt][, encoding=…]) or sys.stdin
+ const file=()=>{
+  if(isW('sys')&&isP('.',1)&&isW('stdin',2)&&mods.has('sys')){i+=3;return;}
+  if(!isW('open'))no();
+  i++;eat('(');
+  const a=at();
+  if(a.k==='str'){if(pathOk(a.body,ctx)===null)no();i++;}
+  else if(isW('sys')&&isP('.',1)&&isW('argv',2)&&isP('[',3)&&at(4).k==='num'&&isP(']',5)&&mods.has('sys')){if(pathOk(undefined,ctx,Number(at(4).v)-(ctx.argBase??1))===null)no();i+=6;}
+  else no();
+  while(isP(',')){
+   i++;
+   if(at().k==='str'&&/^[rbt]{1,2}$/.test(at().body)&&!/b.*b|r.*r|t.*t/.test(at().body))i++;
+   else if(isW('encoding')&&isP('=',1)&&at(2).k==='str'&&/^(?:utf-?8|ascii|latin-?1)$/i.test(at(2).body))i+=3;
+   else no();
+  }
+  eat(')');
+ };
+ const callArgs=(kw={})=>{
+  eat('(');let n=0;
+  while(!isP(')')){
+   if(at().k==='w'&&isP('=',1)){const k=name();i++;const f=kw[k];if(!f)no();f();}
+   else{
+    if(isP('*'))no();
+    expr();n++;
+    // a generator in the call's parentheses
+    if(isW('for'))comp(')');
    }
-   if('([{'.includes(a.v))stack.push(a.v);else if(')]}'.includes(a.v))stack.pop();
-   continue;
+   if(isP(','))i++;else if(!isP(')'))no();
   }
-  if(a.k!=='w')continue;
-  const v=a.v;
-  if(v!=='_'&&REFLECT.test(v)||/@/.test(v))return false;
-  if(p(x-1,'.')&&!p(x-2,'.')){
-   // a member: of a global or a module that holds a way to code, one of its list; a method called is one of the list
-   const ri=p(x-2,'?')?x-3:x-2,r=at(ri),recv=r.k==='w'&&!p(ri-1,'.')?r.v:undefined;
-   const of=recv===undefined?undefined:js?(bound.has(recv)?undefined:recv):mods.get(recv);
-   const list=js?JS_MEMBERS[of]:PY_MEMBERS[of];
-   if(list&&!list.test(v))return false;
-   if(p(x+1,'(')&&!(js?JS_METHODS:PY_METHODS).has(v))return false;
-   continue;
+  eat(')');return n;
+ };
+ const stream=()=>{if(!(isW('sys')&&isP('.',1)&&(isW('stdout',2)||isW('stderr',2))&&mods.has('sys')))no();i+=3;};
+ const lambda=()=>{eat('lambda');bindData(name());while(isP(',')){i++;bindData(name());}eat(':');expr();};
+ const CALLEES={print:{sep:()=>expr(),end:()=>expr(),flush:()=>expr(),file:stream},len:{},str:{},int:{},float:{},bool:{},repr:{},
+  sorted:{key:lambda,reverse:()=>expr()},list:{},tuple:{},set:{},dict:{},min:{},max:{},sum:{},any:{},all:{},enumerate:{},zip:{},range:{},abs:{},round:{}};
+ const METHODS=/^(?:get|keys|values|items|strip|lstrip|rstrip|split|rsplit|splitlines|join|startswith|endswith|lower|upper|replace|count|find|ljust|rjust|zfill|title|append)$/;
+ const comp=close=>{while(isW('for')){i++;target();eat('in');orTest();while(isW('if')){i++;orTest();}}if(!isP(close))no();};
+ const primary=()=>{
+  const a=at();
+  if(a.k==='num'){i++;return;}
+  if(a.k==='str'){while(at().k==='str')i++;return;}
+  if(a.k==='p'){
+   const close={'(':')','[':']','{':'}'}[a.v];
+   if(!close)no();
+   i++;
+   if(isP(close)){i++;return;}
+   expr();
+   if(close==='}'&&isP(':')){i++;expr();}
+   if(isW('for'))comp(close);
+   while(isP(',')){i++;if(isP(close))break;expr();if(close==='}'&&isP(':')){i++;expr();}}
+   eat(close);return;
   }
-  if(js&&p(x+1,':')&&(p(x-1,'{')||p(x-1,','))&&stack.at(-1)==='{')continue;
-  if((js?JS_DANGER:PY_DANGER).test(v))return false;
-  if(js&&v==='new'&&!(at(x+1).k==='w'&&JS_NEW.test(at(x+1).v)))return false;
-  if(js&&v==='require'&&!(p(x+1,'(')&&at(x+2).k==='str'&&p(x+3,')')))return false;
-  if(js&&JS_MEMBERS[v]&&!bound.has(v)&&!p(x+1,'.')&&!(p(x+1,'?')&&p(x+2,'.')))return false;
-  if(!js&&v==='open'&&!bound.has(v)){if(!p(x+1,'('))return false;opens.push(x+1);}
-  if((js?JS_FREE:PY_FREE).has(v)||bound.has(v))continue;
-  return false;
- }
- // python opens a file only to read it: a mode, if any, is a written constant of r, b and t
- const readMode=g=>g.length===1&&g[0].k==='str'&&/^[rbt]*$/.test(g[0].body);
- for(const o of opens){
-  const args=[[]];
-  for(let y=o+1,d=0;y<toks.length;y++){
-   const b=at(y);
-   if(b.k==='p'&&'([{'.includes(b.v))d++;else if(b.k==='p'&&')]}'.includes(b.v)&&!d--)break;
-   if(!d&&p(y,',')){args.push([]);continue;}
-   args.at(-1).push(b);
+  const v=name();
+  if(/^(?:True|False|None)$/.test(v))return;
+  if(data.has(v)||!pyBarred(v)&&!mods.has(v)&&!isP('(')){uses.push(v);return;}
+  if(v==='open'){i--;file();if(!(isP('.')&&(isW('read',1)||isW('readlines',1))&&isP('(',2)&&isP(')',3)))no();i+=4;return;}
+  if(mods.has(v)){
+   eat('.');const m=name();
+   if(v==='json'&&m==='load'){eat('(');file();eat(')');return;}
+   if(v==='yaml'&&m==='safe_load'){eat('(');if(isW('open')||isW('sys')&&isW('stdin',2))file();else expr();eat(')');return;}
+   if(v==='json'&&m==='loads'){if(callArgs()!==1)no();return;}
+   if(v==='json'&&m==='dumps'){callArgs({indent:()=>expr(),ensure_ascii:()=>expr(),sort_keys:()=>expr()});return;}
+   if(v==='sys'&&m==='argv')return;
+   if(v==='sys'&&m==='stdin'){if(!(isP('.')&&isW('read',1)&&isP('(',2)&&isP(')',3)))no();i+=4;return;}
+   if(v==='sys'&&m==='exit'){callArgs();return;}
+   no();
   }
-  for(const [i,g] of args.entries()){
-   const kw=g[0]?.k==='w'&&g[1]?.v==='='&&g[2]?.v!=='=';
-   if(kw?g[0].v==='mode'&&!readMode(g.slice(2)):i===1&&!readMode(g))return false;
+  if(Object.hasOwn(CALLEES,v)&&isP('(')){callArgs(CALLEES[v]);return;}
+  no();
+ };
+ const postfix=()=>{
+  primary();
+  for(;;){
+   if(isP('[')){
+    i++;
+    if(!isP(':'))expr();
+    while(isP(':')){i++;if(!isP(']')&&!isP(':'))expr();}
+    eat(']');continue;
+   }
+   if(isP('.')){i++;const m=name();if(!METHODS.test(m)||!isP('('))no();callArgs();continue;}
+   if(isP('('))no();
+   return;
   }
- }
- return true;
+ };
+ const unary=()=>{if(isP('-')||isP('+')){i++;unary();return;}postfix();};
+ const BIN=/^(?:\+|-|\*|\/|\/\/|%|==|!=|<|>|<=|>=)$/;
+ const arith=()=>{unary();for(;;){if(at().k==='p'&&BIN.test(at().v)){i++;unary();continue;}
+  if(isW('in')||isW('is')){i++;if(isW('not'))i++;unary();continue;}
+  if(isW('not')&&isW('in',1)){i+=2;unary();continue;}
+  return;}};
+ const notTest=()=>{if(isW('not')){i++;notTest();return;}arith();};
+ const orTest=()=>{notTest();while(isW('and')||isW('or')){i++;notTest();}};
+ const expr=()=>{orTest();if(isW('if')){i++;orTest();eat('else');expr();}};
+ const simple=()=>{
+  if(isW('pass')||isW('break')||isW('continue')){i++;return;}
+  if(isW('import')){
+   i++;
+   do{const m=name();while(isP('.')){i++;name();}if(isW('as'))no();if(data.has(m))no();mods.add(m);}while(isP(',')&&++i);
+   return;
+  }
+  // a target bound: a name or names, then = or +=
+  const save=i;
+  if(at().k==='w'&&!pyBarred(at().v)&&!mods.has(at().v)){
+   let k=0,ok=true;
+   for(;;){if(at(k).k!=='w'){ok=false;break;}k++;if(isP(',',k)){k++;continue;}break;}
+   if(ok&&(isP('=',k)||isP('+=',k)||isP('-=',k))){
+    for(;;){bindData(name());if(isP(',')){i++;continue;}break;}
+    i++;expr();while(isP(',')){i++;expr();}
+    return;
+   }
+  }
+  i=save;
+  expr();
+ };
+ const statement=()=>{
+  if(at().k==='nl'||isP(';')){i++;return;}
+  if(isW('for')){i++;target();eat('in');expr();eat(':');return;}
+  if(isW('if')||isW('elif')){i++;expr();eat(':');return;}
+  if(isW('else')){i++;eat(':');return;}
+  simple();
+  if(!(at().k==='nl'||isP(';')||i>=T.length))no();
+ };
+ while(i<T.length)statement();
+ return uses.every(n=>data.has(n));
 }
 const QUOTED_PATH=/(["'])[^"'\\\n$`]*\/[^"'\\\n$`]*\1/g;
 const LOADS_NAME=/\b(?:runpy|importlib|run_path|run_module|exec_module|load_source|SourceFileLoader|vm|Worker)\b/;
@@ -3450,9 +3738,27 @@ export function destinationHit(dests,run,fs){
  let hit=null;
  for(const d of dests){
   const r=fs?realOf(d.path,fs):d.path,forms=r===null?null:[d.path,r];
+  // CodeRabbit (PR #2695, c3dd2ae31): a copy into a directory follows a link already inside it, which may lead to the file
+  // run: such a directory changes every file
+  if(d.all&&fs&&r!==null&&linkInside(r,fs))return 'all';
   if(forms===null||runs.some(x=>forms.some(f=>under(x,f)))){if(d.all)return 'all';hit='one';}
  }
  return hit;
+}
+// Whether the directory d (as it is now) holds a symbolic link at any depth; one past LINK_SCAN entries, or not read
+// (but not there), is taken as holding one
+const LINK_SCAN=2000;
+function linkInside(d,fs){
+ const queue=[d];let seen=0;
+ while(queue.length){
+  const x=queue.pop();let es;
+  try{es=fs.readdirSync(x,{withFileTypes:true});}catch(e){if(e?.code==='ENOENT'||e?.code==='ENOTDIR')continue;return true;}
+  for(const e of es){
+   if(++seen>LINK_SCAN||e.isSymbolicLink())return true;
+   if(e.isDirectory())queue.push(P.join(x,e.name));
+  }
+ }
+ return false;
 }
 
 // The names of files that are data to an interpreter: it does not load them as code by a name or a path it searches.
@@ -3636,7 +3942,9 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  // Only for a caller that judges the commands they make (bound.expandArgs: toolDecision), and not for words that the
  // input of xargs, find or parallel fills or adds to (they are not in the command).
  const argsAt=(i,p)=>bound.expandArgs&&p&&lit(i,p)&&base(cw[0])!=='source'&&base(cw[0])!=='.'&&!v.xa&&!v.par&&!v.item&&!(v.reps??[]).length?positionalArgs(cw,v.tok,i+1):undefined;
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...{argAt:i>=0&&!fed?i:0},...i>=0&&cw.slice(i+1).some((x,j)=>v.tok?.(i+1+j)?.expand)||kind==='interp'&&stdinCode(cmd,piped)?.unknown?{outsideArgs:true}:{},...fed?{fed}:{},...p&&lit(i,p)?{path:p,...runTouch(bound,p,d)}:{},...args?{args}:{}});};
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...{argAt:i>=0&&!fed?i:0},...i>=0&&(cw.slice(i+1).some((x,j)=>v.tok?.(i+1+j)?.expand||(v.reps??[]).some(r=>r&&x.includes(r)))||v.xa||v.par)||kind==='interp'&&stdinCode(cmd,piped)?.unknown?{outsideArgs:true}:{},...fed?{fed}:{},...p&&lit(i,p)?{path:p,...runTouch(bound,p,d)}:{},...args?{args}:{}});};
+ // CodeRabbit (PR #2695, c3dd2ae31): the words that xargs, find or parallel fills or adds (v.reps, v.xa, v.par) come from
+ // outside the command too (outsideArgs)
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
  // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
  // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
@@ -3818,12 +4126,13 @@ function writtenRuns(bound,ctx){
   if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
   let any=false;
   for(const key of [r.key,'*']){
-   const w=m?.get(key),id=`${r.kind} ${r.n} ${key}`;
+   const w=m?.get(key),id=`${r.kind} ${r.n} ${key} ${r.outsideArgs?'outside':''}`;
    if(!w)continue;
    any=true;
    if(w.unknown){unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
    // (each text written to it is read once for that: a file run many times is not read again, linear time; a text that a
-   // script run later writes to it is read when it is added: review 2681-008 M1)
+   // script run later writes to it is read when it is added: review 2681-008 M1; a run with words or an input from outside
+   // the command reads them again: CodeRabbit PR #2695)
    if(r.kind!=='interp'&&argUseOf(w))handTails(bound,r.tails,dir,'unsure');
    const done=given.get(id)??0;
    if(done>=w.texts.size)continue;
