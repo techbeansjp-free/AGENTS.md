@@ -227,6 +227,9 @@ async function main(){
  const words=resolved.words;
  if(resolved.refuse)return refuse(resolved.refuse);
  const context=prog==='git'?gitContext(words):ghContext(words);
+ // #2671: a query file (-F query=@<path>) is read here, as gh will read it next, from the directory gh runs in (the
+ // reader is loaded only for such a call).
+ if(prog==='gh'&&words.some(w=>w.includes('query=@')))context.query=(await import('./gh-query-file.mjs')).queryFileReader(['gh',...words].join(' '),process.cwd());
  // A shell alias: its git and gh commands by the table, then its text as the Bash command it is.
  const shell=resolved.shell;
  if(shell!==undefined){

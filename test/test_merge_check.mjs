@@ -102,7 +102,7 @@ function runner(w,log=[]){
   if(route===`repos/${REPO}/pulls/7/files`)return ok(slice(w.prFiles??[]));
   // Contents routes answer only for ?ref=main (the base): reading the default branch must find nothing.
   const onBase=query==='ref=main';
-  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:query!==`ref=${w.configRef??'main'}`||w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:![w.configRef??'main',...(w.configAlso??[])].map(r=>`ref=${r}`).includes(query)||w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
   // The review evidence setting answers on the base like light-path.json (404 when unset).
   if(route===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`)return w.evidenceConfigError?{status:1,stdout:'',stderr:w.evidenceConfigError}:(!onBase&&query!==`ref=${w.branch.commit?.sha}`)||w.evidenceConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(typeof w.evidenceConfig==='string'?w.evidenceConfig:JSON.stringify(w.evidenceConfig)).toString('base64')});
   if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
@@ -963,6 +963,35 @@ test('--light passes for a small plain document when the base enables it, and re
  for(const args of log)assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));
 });
 
+// A base with no required check and no testCommand (a docs-only repository): a docs-only PR that passed --light has
+// nothing that runs a test, so requiredChecks passes on the light judgement, bound to the PR HEAD and base. Before this,
+// it was told to pass --review-status, which --light excludes, so no way in the session led to a pass.
+test('--light: a docs-only PR on a base with no required check and no testCommand passes requiredChecks',()=>{
+ const baseSha='f'.repeat(40),make=(files,config={enabled:true})=>{const w=lightWorld(files,config);w.rules=[];w.runs=[];w.branch={protected:false,commit:{sha:baseSha}};w.configAlso=[baseSha];return w;};
+ const r=light(make([['docs/util.md']])),checks=r.items.find(i=>i.name==='requiredChecks');
+ assert.equal(checks.status,'pass',JSON.stringify(checks));assert.equal(checks.source,'light-docs-only');assert.equal(r.passed,true,JSON.stringify(r.items));
+ // Not docs only: the light judgement is not a verification of code, so the ways named are a testCommand and local-check, a
+ // GitHub check, or the normal path (--review-status in place of --light, never beside it).
+ const code=light(make([['src/a.mjs']])).items.find(i=>i.name==='requiredChecks');
+ assert.notEqual(code.status,'pass');assert.match(code.detail,/declare testCommand[\s\S]*--review-status <status\.json>\.\.\. instead of --light/);
+ // A declared testCommand still needs its local-check evidence; another HEAD does not pass.
+ assert.notEqual(status(light(make([['docs/util.md']],{enabled:true,testCommand:['npm','test']})),'requiredChecks'),'pass');
+ const moved=make([['docs/util.md']]);moved.pr.headRefOid=MAIN;assert.notEqual(status(light(moved),'requiredChecks'),'pass');
+ // A failed light judgement does not pass requiredChecks.
+ assert.notEqual(status(light(make([['src/auth.mjs']])),'requiredChecks'),'pass');
+});
+
+// A light judgement that cannot be read (GitHub's compare fails past its retries) is not one that judged the change: the
+// PR is held and the same check runs again, not sent to a testCommand or the normal path.
+test('--light: a light judgement that cannot be read holds requiredChecks on a base with no required check and no testCommand',()=>{
+ const w=lightWorld([['docs/util.md']],{enabled:true});w.rules=[];w.runs=[];w.branch={protected:false,commit:{sha:'f'.repeat(40)}};w.configAlso=['f'.repeat(40)];
+ w.fail=args=>/\/compare\//.test(args[1]??'');
+ const r=light(w),checks=r.items.find(i=>i.name==='requiredChecks');
+ assert.equal(r.items.find(i=>i.name==='lightPath').kind,'undetermined');
+ assert.equal(checks.kind,'undetermined',JSON.stringify(checks));assert.match(checks.detail,/run the same merge-check again/);
+ assert.deepEqual(r.blocking.unmet,[],JSON.stringify(r.items.filter(i=>i.kind==='unmet')));assert(r.hold);
+});
+
 test('--light fails for a protected path, a missing config, a deploy workflow and a missing patch',()=>{
  for(const w of [lightWorld([['src/auth.mjs']]),lightWorld([['src/a.mjs']],null),lightWorld([['src/a.mjs']],{enabled:false}),lightWorld([['img/a.png',undefined]])]){
   if(w.lightConfig===undefined||w.lightConfig===null)delete w.lightConfig;
@@ -1154,6 +1183,25 @@ function evidenceWorld(){
 }
 const withEvidence=(w,entries)=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(w),sleep:()=>{}});
 const detail=(result,name)=>result.items.find(i=>i.name===name)?.detail??'';
+
+// A review chain whose evidence cannot be read because GitHub does not answer (a compare that fails for a moment past its
+// retries) holds the PR: the reviewed HEAD is not known, which is not a condition the PR leaves unmet, so the result
+// names the same check again (hold), not a fix of the PR.
+test('a review chain that cannot be read for a GitHub read holds the PR, on a base with and without required checks',()=>{
+ const chain=reviewChain([{head:REVIEWED,medium:1},{}]);
+ for(const [why,change] of [['required checks',()=>{}],['no required check and no testCommand',w=>{w.rules=[];w.runs=[];w.branch={protected:false,commit:{sha:'f'.repeat(40)}};}]]){
+  const w=evidenceWorld();change(w);if(why==='required checks')assert.equal(withEvidence(w,chain).passed,true,`${why}: control`);
+  w.fail=args=>/\/compare\//.test(args[1]??'');
+  const r=withEvidence(w,chain),kinds=Object.fromEntries(r.items.filter(i=>i.kind).map(i=>[i.name,i.kind]));
+  assert.equal(r.passed,false,why);
+  assert.equal(kinds.reviewEvidence,'undetermined',`${why}: ${JSON.stringify(r.items.find(i=>i.name==='reviewEvidence'))}`);
+  assert.equal(kinds.reviewedHead,'undetermined',why);
+  // On the base with no required check, requiredChecks reads the chain: it cannot be read either, so it is held too.
+  if(why!=='required checks')assert.equal(kinds.requiredChecks,'undetermined',`${why}: ${JSON.stringify(r.items.find(i=>i.name==='requiredChecks'))}`);
+  assert.deepEqual(r.blocking.unmet,[],`${why}: ${JSON.stringify(r.items.filter(i=>i.kind==='unmet'))}`);
+  assert(r.hold,why);
+ }
+});
 
 test('#2340 H12: merge-check rejects an otherwise intact previous link to another output directory',()=>{
  const proof=reviewChain([{head:REVIEWED,medium:1},{}]);

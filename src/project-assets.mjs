@@ -93,7 +93,9 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The operations a project exempts from the external-change ask (src/external-change-allow.mjs and its reader
 // src/external-change-allow-read.mjs): 388 (same reserve).
 // The reader of a workflow's `on:` that risk-check and merge-check --light share, src/workflow-triggers.mjs: 389 (same reserve).
-const maxAssets=389;
+// The reader of the query file of `gh api graphql -F query=@<path>` the hook and the shim share, src/gh-query-file.mjs: 390
+// (same reserve).
+const maxAssets=390;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
