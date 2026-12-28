@@ -739,12 +739,19 @@ const PIPE_READERS=new Set(['tail','head','grep','cat']);
 const outside=(dir,file)=>{const rel=path.relative(dir,file);return rel==='..'||rel.startsWith(`..${path.sep}`)||path.isAbsolute(rel);};
 const OPENS=new Set(['if','while','until','for','case','{']),CLOSES=new Set(['fi','done','esac','}']);
 // A pipe matters only on the check's own pipeline (before the first &&): one after it cannot hide the check's failure.
-function chainOperatorProblem(cmds,pipefail){
+// #2698: `staged` (the index in cmds of the chain's first git add or commit, or -1): from it to the commit, only && joins
+// (and a pipe that feeds the commit its message, `feeds(i)`): a `;`, `||`, `&`, newline or other pipe there runs the
+// commit when the stage failed, so it records the index staged before, not the tested tree.
+function chainOperatorProblem(cmds,pipefail,staged=-1,feeds=()=>false){
  let depth=0,joined=false;
  for(const [i,{words,op}] of cmds.entries()){
   if(i>0){const first=words[0]?.v;if(OPENS.has(first))depth++;else if(CLOSES.has(first))depth=Math.max(0,depth-1);}
   if(op==='&&'){joined=true;continue;}
   if(op==='(')continue;
+  if(staged>=0&&i>=staged){
+   if((op==='|'||op==='|&')&&feeds(i))continue;
+   return `\`git add\`と\`git commit\`の間が\`&&\`でなく\`${op==='\n'?'改行':op}\`でつながっている（stageが失敗してもcommitが進み、確認した内容と違う前のindexをcommitし得る）`;
+  }
   if((op===';'||op==='\n')&&depth>0)continue;
   if((op==='|'||op==='|&')&&(pipefail||joined))continue;
   return op==='|'||op==='|&'?`\`review-run --pre-commit\`の出力をpipe（\`${op}\`）で流している。pipeの終了値は最後の命令（teeなど）の値なので、確認が失敗してもcommitが進む`:`\`review-run --pre-commit\`とcommitの間が\`&&\`でなく\`${op==='\n'?'改行':op}\`でつながっている（確認が失敗してもcommitが進む）`;
@@ -790,8 +797,12 @@ export function commitChainDecision(input,options={}){
  const command=String(input.tool_input?.command??'');
  if(!/\breview-run\b/.test(command)||!command.includes('--pre-commit'))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
- let wt=null,committing=false,envBefore=false,exported=false,moved=false,pipefail=false,preAt=-1,linked=false,between=null,piped=false,committed=false;const ran=[];
+ let wt=null,committing=false,envBefore=false,exported=false,moved=false,pipefail=false,preAt=-1,linked=false,stagedAt=-1,between=null,piped=false,committed=false;const ran=[];
  const cmds=simpleCommandsWithOps(command);
+ const isChainGit=ws=>ws[0]?.v==='git'&&!ws[0].expand&&['add','commit'].includes(gitCall(ws).sub);
+ const ownOf=j=>launched(cmds[j]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[]);
+ // #2698: a pipe from a command that is not the chain's git into the chain's git commit (`cat m | git -C <wt> commit -F -`).
+ const feedsAt=j=>(cmds[j].op==='|'||cmds[j].op==='|&')&&!isChainGit(ownOf(j))&&isChainGit(ownOf(j+1))&&gitCall(ownOf(j+1)).sub==='commit';
  for(const [index,{words,writes}] of cmds.entries()){
   const check=wt===null?preCommitCheck(words.filter(w=>!SHELL_KEYWORDS.has(w.v))):null;
   if(wt===null)pipefail=pipefailOf(words.filter(w=>!SHELL_KEYWORDS.has(w.v)),pipefail);
@@ -813,7 +824,6 @@ export function commitChainDecision(input,options={}){
   // `true`/`:` and the chain's git add and commit come between.
   piped=piped&&(cmds[index-1]?.op==='|'||cmds[index-1]?.op==='|&');
   if(index===preAt+1)piped=cmds[preAt].op==='|'||cmds[preAt].op==='|&';
-  const isChainGit=ws=>ws[0]?.v==='git'&&!ws[0].expand&&['add','commit'].includes(gitCall(ws).sub);
   const chainGit=isChainGit(own);
   // What feeds the commit's message (`cat m | git -C <wt> commit -F -`) is the Host's matter (owner decision on #2335).
   const next=launched(cmds[index+1]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[]),feeds=(cmds[index].op==='|'||cmds[index].op==='|&')&&isChainGit(next);
@@ -836,7 +846,8 @@ export function commitChainDecision(input,options={}){
   const g=gitCall(own);
   if(g.sub!=='add'&&g.sub!=='commit')continue;
   committing=true;
-  if(!linked){linked=true;const problem=chainOperatorProblem(cmds.slice(preAt,index),pipefail);if(problem)return chainDeny(wt,problem,null);}
+  if(!linked){linked=true;stagedAt=index;}
+  {const problem=chainOperatorProblem(cmds.slice(preAt,index),pipefail,stagedAt===index?-1:stagedAt-preAt,i=>feedsAt(preAt+i));if(problem)return chainDeny(wt,problem,null);}
   if(between!==null&&!committed)return chainDeny(wt,`\`review-run --pre-commit\`とcommitの間に別の命令（${between.slice(0,80)}）がある（確認した後に作業treeを変え得るので、commitする内容が確認した内容と違い得る）`,false);
   if(g.sub==='commit')committed=true;
   // CodeRabbit on #2335: a rule written with the chain's own arguments (Bash(git commit -F /tmp/m.txt)) is matched too.
@@ -947,9 +958,14 @@ function hiddenCommit(own){
 }
 // The top-level `git commit` calls of `command`: {dir (null: the place cannot be read), form, fallback (the directory
 // the shell is in, for a place that cannot be read)}. Commits after a `review-run … --pre-commit` are the chain's.
+// #2698: a `git add -A` counts as staged for a later commit only while `&&` joins every command from it to the commit
+// (`(` only groups). Joined by `;`, `||`, `&`, a newline or a pipe, the commit runs whether or not the stage succeeded (an
+// index.lock left makes it fail), so it may record the index staged before or the `git add -A` tree: both are judged.
 function commitTargets(command,cwd){
- const out=[],all=new Set();let dir=cwd,chain=false,edited=false;
- for(const {words,writes} of simpleCommandsWithOps(command)){
+ const out=[],all=new Map();let dir=cwd,chain=false,edited=false,op=null;
+ for(const {words,writes,op:next} of simpleCommandsWithOps(command)){
+  const waits=op===null||op==='&&'||op==='(';op=next;
+  if(!waits)for(const at of all.keys())all.set(at,'maybe');
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
   let own=words.slice(k);
   if(preCommitCheck(own)){chain=true;continue;}
@@ -971,13 +987,16 @@ function commitTargets(command,cwd){
   const g=gitCall(own);
   const at=g.redirected||gitEnvSet||!dir||g.dirs.some(w=>!w||w.expand)?null:g.dirs.reduce((d,w)=>path.resolve(d,w.v),dir);
   // Exactly `git add -A` (no pathspec) stages the whole tree the hook computes; it is recorded, not counted as a change.
-  if(g.sub==='add'&&at&&g.rest.length===1&&(g.rest[0].v==='-A'||g.rest[0].v==='--all')){all.add(at);continue;}
+  if(g.sub==='add'&&at&&g.rest.length===1&&(g.rest[0].v==='-A'||g.rest[0].v==='--all')){all.set(at,'staged');continue;}
   if(g.sub!=='commit'){edited=true;continue;}
   if(chain)continue;
   const form=commitForm(g.rest);
   // A launcher's commit is not matched by the Host's rules (they match the command's start): its git words as written
   // (with -C, as the Host matches a plain `git -C <wt> commit`) are judged here.
-  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd,edited,launched:own!==plain?own.map(w=>w.v).join(' '):null});
+  const target={dir:at,form,fallback:dir??cwd,edited,launched:own!==plain?own.map(w=>w.v).join(' '):null},staged=at&&form==='index'?all.get(at):undefined;
+  if(staged==='staged')target.form='all';
+  out.push(target);
+  if(staged==='maybe')out.push({...target,form:'all'});
  }
  return out;
 }
