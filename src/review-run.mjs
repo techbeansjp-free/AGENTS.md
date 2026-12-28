@@ -420,6 +420,20 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],histo
 }
 export const SELF_RESTART_FILE='self-restart.json',SELF_RESTART_SCHEMA='asc-review-self-restart/v1';
 /**
+ * The verification of a new first review that takes over a chain (the start after the re-check limit, limitSelfRestart,
+ * or one over a failed re-check, partialInitialRetry): the one answer to both "is it declared" and "what runs", read by the
+ * conditions, the test before the commit and the run after it alike. As for every first review, only the base's
+ * testCommand is a declaration: one the work branch adds (HEAD, or the tree before the commit) is read by the Reviewer in
+ * the diff and run by the re-checks after it, and does not stand in for the chain's verification. Without the base's, the
+ * chain's recorded command runs, and no other --test-command or --no-test takes its place.
+ * {declared: argv} | {command} | null (no verification to run).
+ */
+export function takeoverTest(worktree,base,chainTest){
+ const config=localConfig(worktree,base);
+ if(hasTestCommand(config))return {declared:config.testCommand};
+ return typeof chainTest==='string'&&chainTest?{command:chainTest}:null;
+}
+/**
  * #2611 (4): the new first review `--restart` starts itself after the re-check limit (the chain's last review `owed` left a
  * High or Medium open after MAX_RECHECKS re-checks). It is started only when facts review-run measures all hold; whether
  * the decision owner allowed a new first review is the user's word in the conversation, kept by the parent Agent (the CLI
@@ -476,10 +490,10 @@ export function limitSelfRestart({worktree,runs,history,owed,chain,untrusted,bas
  if(o.noTest!==undefined)return refuse('--no-testではそのHEADでtestを実行しない');
  if(bound.verification!=='run')return refuse('この鎖はtestで検証していない（--no-test等）。そのHEADでtestが通ったことを確かめられない');
  const adopted=chainTestOf(bound,[...(bindingOf.runs??[]),...members].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test));
- const declared=hasTestCommand(localConfig(worktree,head))||hasTestCommand(localConfig(worktree,baseRef));
- if(!adopted&&!declared)return refuse('この鎖の検証の命令が無い（testCommandの宣言も、記録した--test-commandも無い）');
- if(o.testCommand!==undefined&&adopted&&!declared&&o.testCommand!==adopted)return refuse(`鎖の検証の命令（${oneLine(adopted,200)}）と違う--test-commandが渡された`);
- conditions.push({id:'test',detail:`鎖の検証の命令（${declared?'testCommandの宣言':oneLine(adopted,200)}）をHEAD ${head} で起動の前に実行し、通った場合だけ起動する`});
+ const plan=takeoverTest(worktree,baseRef,adopted);
+ if(!plan)return refuse('この鎖の検証の命令が無い（baseのtestCommandの宣言も、記録した--test-commandも無い。作業のbranchだけの宣言は初回のレビューの検証にしない）');
+ if(plan.command&&o.testCommand!==undefined&&o.testCommand!==plan.command)return refuse(`鎖の検証の命令（${oneLine(plan.command,200)}）と違う--test-commandが渡された`);
+ conditions.push({id:'test',detail:`鎖の検証の命令（${plan.declared?'baseのtestCommandの宣言':oneLine(plan.command,200)}）をHEAD ${head} で起動の前に実行し、通った場合だけ起動する`});
  // progress: a chain that began with such a start must have fewer High and Medium open than that start carried. The
  // start is looked for back along the carried line: a first review that carried findings (another start that took over
  // a failed re-check, partialInitialRetry) continues the chain before it, so the count is not begun again there. A first
@@ -500,7 +514,7 @@ export function limitSelfRestart({worktree,runs,history,owed,chain,untrusted,bas
  const order=['limit','fix-commit','test','no-escalation','records','progress'];
  conditions.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
  return {conditions,open:{high:v.high,medium:v.medium},chainDir,members,
-  retry:{head,branch,hashes:[],bindings:[{binding:adopted&&!declared?{...bound,test:adopted}:bound,requestFile:path.join(chainDir,'request.md'),chain:true}]}};
+  retry:{head,branch,hashes:[],bindings:[{binding:plan.command?{...bound,test:plan.command}:bound,requestFile:path.join(chainDir,'request.md'),chain:true}]}};
 }
 const RUN_TRIES=100;
 const nextRunNumber=runs=>runs.length?Number(path.basename(runs.at(-1).dir))+1:1;
@@ -1165,10 +1179,11 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  // #2517: a new first review that takes over a failed re-check verifies with that chain's command after the commit, and
  // refuses another command or --no-test there; the test before the commit takes the same command and refuses the same,
  // so it never commits a change the next call refuses, nor reports a command it did not run.
- const chainDeclared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,tree))||hasTestCommand(localConfig(worktree,base)));
- {const g=chainTest&&!chainDeclared?chainGuardStop(chainTest,worktree,decide,'判断者が許可した場合だけ、新しい初回からレビューする。'):null;if(g)return stop(g.replace('Reviewerを起動していない。','testしていない。commitしていない。Reviewerを起動していない。'));}
- if(chainTest&&!chainDeclared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest))return stop(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。testしていない。commitしていない。Reviewerを起動していない。同じ鎖の検証で続けるなら、--test-commandと--no-testを外して同じ命令を実行する。`);
- const planOptions=chainTest&&!chainDeclared?{...o,testCommand:chainTest,noTest:undefined}:o;
+ // The base's declaration, else the chain's command (takeoverTest): a declaration only the tree adds is not one here.
+ const byChain=Boolean(chainTest&&takeoverTest(worktree,base,chainTest)?.command);
+ {const g=byChain?chainGuardStop(chainTest,worktree,decide,'判断者が許可した場合だけ、新しい初回からレビューする。'):null;if(g)return stop(g.replace('Reviewerを起動していない。','testしていない。commitしていない。Reviewerを起動していない。'));}
+ if(byChain&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest))return stop(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。testしていない。commitしていない。Reviewerを起動していない。同じ鎖の検証で続けるなら、--test-commandと--no-testを外して同じ命令を実行する。`);
+ const planOptions=byChain?{...o,testCommand:chainTest,noTest:undefined}:o;
  const p=testPlan({worktree,base,o:planOptions,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
@@ -2244,22 +2259,24 @@ export async function runReviewRun(args,deps={}){
  // command when neither HEAD nor the base declares one. A different command or --no-test is another verification,
  // which needs the decision owner's approval of a new first review (host-session), not this automatic one.
  const chainOfRetry=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test),chainTest=chainOfRetry?.binding.test;
- const declared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,r.head))||hasTestCommand(baseConfig()));
- const verifyOptions=chainTest&&!declared?{...o,testCommand:chainTest,noTest:undefined}:o;
- {const g=chainTest&&!declared?chainGuardStop(chainTest,worktree,decide,allowedRestart()):null;if(g){stdout.push(g);return stopped();}}
- if(chainTest&&!declared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest)){
+ // The base's declaration, else the chain's command (takeoverTest, as the conditions and the test before the commit read
+ // it): a declaration only HEAD adds neither runs here nor lets another command take the chain's place.
+ const byChain=Boolean(chainTest&&takeoverTest(worktree,base,chainTest)?.command);
+ const verifyOptions=byChain?{...o,testCommand:chainTest,noTest:undefined}:o;
+ {const g=byChain?chainGuardStop(chainTest,worktree,decide,allowedRestart()):null;if(g){stdout.push(g);return stopped();}}
+ if(byChain&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest)){
   stdout.push(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。Reviewerを起動していない。同じ鎖の検証で続けるなら--test-commandと--no-testを外して実行する。検証を変えるなら、${allowedRestart()}`);return stopped();
  }
  // The base's testCountPattern is checked on every path of a re-check too: one whose HEAD declares testCommand has its test
  // run by host-session's gate, which reads no count line, and an invalid declaration still stops before any test.
  if(recheck){const counted=declaredCountPattern(worktree,base);if(counted.stop){stdout.push(counted.stop);return done(2);}}
  // The test --pre-commit ran on the tree that is HEAD now is this call's verification (not run a second time).
- if(pre&&pre.head===r.head&&!(chainTest&&!declared)){
+ if(pre&&pre.head===r.head&&!byChain){
   verification=testPassed(pre.x,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`,{head:r.head,command:pre.command});
   // #2622: the command added to the recorded one ran there too: both and their results go to the Reviewer
   if(pre.xAdded){const more=testPassed(pre.xAdded,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`);verification={...verification,request:[addedTestLine({stored:storedTest,added:pre.added}),...verification.request,...more.request],...addedUnrun(more)};}
  }else if(!recheck){
-  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:chainTest&&!declared?'chain':null,noLight:forcedFull||initialRetry?'forced':undefined});
+  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:byChain?'chain':null,noLight:forcedFull||initialRetry?'forced':undefined});
   if(!verification.ok){stdout.push(verification.message);return stopped();}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&hasTestCommand(baseConfig())){
@@ -2302,7 +2319,7 @@ export async function runReviewRun(args,deps={}){
  // A new first review that goes on with the command a failed re-check replaced says the replacement too (that re-check's
  // review is void, so no Reviewer has judged it yet).
  const replaced=recheck&&!headDeclares()&&!hasTestCommand(baseConfig())&&verification?.source==='given'?recheckTestCommand(bound,o.testCommand).replaced
-  :!recheck&&chainOfRetry?.replaced&&verification?.source==='given'&&!hasTestCommand(localConfig(worktree,r.head))&&!hasTestCommand(baseConfig())?chainOfRetry.replaced:null;
+  :!recheck&&chainOfRetry?.replaced&&verification?.source==='given'&&byChain?chainOfRetry.replaced:null;
  if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(recheck?`ASC review-run: ${replaced.why==='guard'?'この鎖が記録した検証の命令は今のASCのguardが止める':'この鎖の初回の検証は件数の行が無い（no-evidence）'}ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`
   :`ASC review-run: 引き継ぐ失敗した再確認は、件数の行が無い（no-evidence）初回の検証の命令を差し替えていた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。その再確認のレビューは無効なので、差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた。この鎖は新しい命令で検証する。`);}
  const runDir=newRunDir(stateDir,history),outputDir=path.join(runDir,'review');

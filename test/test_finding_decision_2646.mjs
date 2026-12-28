@@ -173,7 +173,10 @@ test('#2646: neither 対象外 nor 保留 settles a finding the review marks as 
  assert.deepEqual(list.map(f=>[f.finding,f.overPermission??false]),[['M1',true],['M2',false]]);
  const recheck={status:{review:{kind:'remediation',verdict:{high:0,medium:2}}},result:['## ASC findings','- M1: resolved',`- M2: a wrapper passes the merge through ${OVER_PERMISSION_MARK}`,'- M3: a loop','ASC-REVIEW high=0 medium=2 low=0 question=0'].join('\n')};
  assert.deepEqual([...overPermissionIds(recheck)],['M2']);
- assert.deepEqual([...overPermissionIds({status:{review:{kind:'initial'}},result:'no catalogue'})],[]);
+ // A review whose High and Medium cannot be told (here: no verdict counts and no catalogue) has unknown marks (null):
+ // its findings count as marked; one with no High and no Medium has none.
+ assert.equal(overPermissionIds({status:{review:{kind:'initial'}},result:'no catalogue'}),null);
+ assert.deepEqual([...overPermissionIds({status:{review:{kind:'initial',verdict:{high:0,medium:0}}},result:'no catalogue'})],[]);
  // The unresolved answer of a reached question carries its mark on its answer line (written with its alias or its id).
  const qid=`r0-${'d'.repeat(64)}-Q1`,asked=[{id:qid,statusSha256:'d'.repeat(64),alias:'C1'}];
  const answered=text=>({status:{review:{kind:'remediation',verdict:{high:0,medium:1},inScopeQuestions:asked}},result:['## ASC findings',text,'ASC-REVIEW high=0 medium=1 low=0 question=0'].join('\n')});
