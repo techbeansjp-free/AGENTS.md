@@ -14,6 +14,8 @@ function defaultCommand(argv,cwd){
  const subcommand=argv.slice(1).find((arg,i,rest)=>arg!=='-c'&&rest[i-1]!=='-c')??'command';
  if(p.error||p.status!==0)throw Error(gitFailureMessage(`Delivery Git ${subcommand} failed`,p,commandOptions.timeout));return p.stdout.trim();
 }
+// #2675: GitHub compares owner/name without case; a name it gives in another case is the same repository.
+const sameName=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
 export class Github {
   constructor({repository,issue,repo,branch,baseBranch,base,workflowPath,command,ciTimeoutMilliseconds=null}) {
     demand(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository),'Invalid repository');
@@ -29,8 +31,8 @@ export class Github {
   intent(){return this.api(`repos/${this.repository}/issues/${this.issue}`).body;}
   assertPr(data){
     demand(data.state==='open' && data.draft===true && data.merged===false &&
-      data.head?.repo?.full_name===this.repository && data.head.ref===this.branch && data.head.sha===this.expectedHead &&
-      data.base?.repo?.full_name===this.repository && data.base.ref===this.baseBranch && data.base.sha===this.base,
+      sameName(data.head?.repo?.full_name,this.repository) && data.head.ref===this.branch && data.head.sha===this.expectedHead &&
+      sameName(data.base?.repo?.full_name,this.repository) && data.base.ref===this.baseBranch && data.base.sha===this.base,
       'PR identity, target or Draft contract changed');
   }
   assertTransportConfiguration(){
@@ -77,7 +79,7 @@ export class Github {
       const data=this.api(`repos/${this.repository}/pulls/${pr}`);this.assertPr(data);
       const runs=this.api(`repos/${this.repository}/actions/runs?head_sha=${this.expectedHead}&event=pull_request`).workflow_runs;
       const bound=runs.filter(r=>r.head_sha===this.expectedHead && r.event==='pull_request' && typeof r.path==='string' && r.path.split('@',1)[0]===this.workflowPath &&
-        r.repository?.full_name===this.repository && r.pull_requests?.some(p=>p.number===pr && p.head?.sha===this.expectedHead && p.base?.sha===this.base));
+        sameName(r.repository?.full_name,this.repository) && r.pull_requests?.some(p=>p.number===pr && p.head?.sha===this.expectedHead && p.base?.sha===this.base));
       if(bound.length){
         const run=bound.sort((a,b)=>b.id-a.id)[0];
         if(run.status==='completed'){

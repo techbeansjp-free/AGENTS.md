@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,remoteWriteShape,shimShape,shimVerdict,envConfigWords} from './exec-shim.mjs';
+import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
 
 const FAILED=70;
@@ -68,6 +68,9 @@ function external(sub,globals){
  * git it starts does not pass the shim: such a program passes only when what it runs is read here.
  */
 function resolveGit(words,depth=0){
+ // #2675: a call with an option before the subcommand that the table does not hold is not expanded (which word is the
+ // alias cannot be told); shimShape refuses it (unknownLeadingOption).
+ if(unknownLeadingOption('git',words))return {words};
  const g=gitCall(words);
  if(!g.sub||isBuiltin(g.sub,g.global))return {words};
  const where=external(g.sub,g.global);
@@ -152,6 +155,8 @@ function shellShape(text,depth,config=[]){
 // A gh alias (gh alias set) is expanded inside gh, as an alias of git is: {words} as gh runs them, with refuse when
 // they cannot be read. A shell alias (!) and an extension (gh-<name>) start their gh again from PATH, so the shim sees it.
 function resolveGh(words){
+ // #2675: as for git (resolveGit): not expanded, refused by shimShape.
+ if(unknownLeadingOption('gh',words))return {words};
  const g=ghCall(words);
  if(!g.cmd||GH_COMMANDS.has(g.cmd))return {words};
  const listed=real('gh',[],['alias','list']);

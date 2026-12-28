@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion,carriedQuestionId,QUESTION_ID,openFindingsDetail,findingFullId,FINDING_FULL_ID,reviewEndedAt,overPermissionIds} from './review-evidence.mjs';
+import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion,carriedQuestionId,QUESTION_ID,openFindingsDetail,findingFullId,FINDING_FULL_ID,reviewEndedAt,overPermissionIds,overPermissionMarked} from './review-evidence.mjs';
 
 /**
  * The read-only GitHub access and the decision owner's question decisions (asc-question-decision in PR comments), shared
@@ -80,13 +80,14 @@ export function answeredQuestionSource(fullId,{inScope=[],recorded=null}={}){
  * open findings cannot be told exactly is in `unread` ({file, why}) and a record id that is not a finding id in `malformed`
  * ({file, id}): each reader decides what they mean for it (merge-check fails, review-run reads nothing, host-session asks).
  */
-export function chainFindingList(items=[],records=[]){
+export function chainFindingList(items=[],records=[],{chain=records}={}){
  const findings=[],seen=new Set(),unread=[],malformed=[];
  const add=finding=>{if(!seen.has(finding.id)){seen.add(finding.id);findings.push(finding);}};
  for(const item of items){
   const {ids,why}=openFindingsDetail(item);
   if(!ids){unread.push({file:item.file??null,why});continue;}
-  const over=overPermissionIds(item);
+  // #2675: a re-check that leaves a finding open keeps the mark an earlier review of the chain gave it.
+  const over=item.status?.review?.kind==='remediation'?chainOverPermission(item.statusSha256,chain)??new Set(ids):overPermissionIds(item);
   for(const id of ids){
    const full=findingFullId(item.statusSha256,id),questionSource=answeredQuestionSource(full,{inScope:item.status?.review?.inScopeQuestions});
    add({id:full,finding:id,statusSha256:item.statusSha256,raisedAt:reviewEndedAt(item.status),given:false,file:item.file??null,dir:item.status?.outputDir??null,...(questionSource?{questionSource}:{}),...(over.has(id)?{overPermission:true}:{})});
@@ -98,9 +99,33 @@ export function chainFindingList(items=[],records=[]){
   const questionSource=answeredQuestionSource(record.id,{recorded:record.question});
   // (re-check M2) The over-permission mark goes on with a finding given to a later Reviewer as decided, so a newer 対象外
   // is refused there as on the first path.
-  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{}),...(record.overPermission===true?{overPermission:true}:{})});
+  // #2675: the mark is read again from the review that raised the finding when the chain has it, so a record written
+  // without the mark (a mark dropped by a re-check before the carry) is marked as merge-check reads it.
+  const raisedBy=chain.find(review=>review?.statusSha256===match[1]);
+  const marks=!raisedBy?null:raisedBy.status?.review?.kind==='remediation'?chainOverPermission(match[1],chain)??new Set([match[2]]):overPermissionIds(raisedBy);
+  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{}),...(overPermissionMarked(record.overPermission)||marks?.has(match[2])?{overPermission:true}:{})});
  }
  return {findings,unread,malformed};
+}
+/**
+ * #2675: the over-permission marks a remediation re-check (`statusSha256`, a review of `chain`, the chain's reviews in
+ * order) carries: its own, those of the re-checks before it and those of the review with a catalogue they re-check (every
+ * part of it). A re-check keeps the ids of the findings it re-checks, and a review with a catalogue numbers its own from 1
+ * again, so the walk stops there: an unrelated finding of an earlier phase with the same id is not marked. The ids of the
+ * parts of a split review may repeat; a mark of either part marks the id (fail closed). null when the chain does not
+ * hold the review or does not reach the review it re-checks: the caller then marks every open finding of it.
+ */
+export function chainOverPermission(statusSha256,chain=[]){
+ const at=chain.findIndex(entry=>entry?.statusSha256===statusSha256);
+ if(at<0)return null;
+ const ids=new Set();let source=null;
+ for(let index=at;index>=0;index--){
+  const entry=chain[index],review=entry?.status?.review;
+  if(source&&(review?.kind!==source.kind||review?.round!==source.round||entry.status?.targetHead!==source.targetHead))break;
+  for(const id of overPermissionIds(entry??{}))ids.add(id);
+  if(!source&&review?.kind!=='remediation')source={kind:review?.kind,round:review?.round,targetHead:entry.status?.targetHead};
+ }
+ return source?ids:null;
 }
 // The question of byId an unresolved answer answers: its own id in the same chain; after a new first review carried that
 // question, the carried id of the same source and number (`finding.questionSource`, answeredQuestionSource). With the
@@ -113,6 +138,8 @@ function answeredQuestion(byId,fullId,finding){
  return byId.get(carried)?.source===source?carried:null;
 }
 
+/** #2675: two owner/name spellings of one GitHub repository (GitHub compares them without case); false for a non-string. */
+export const sameRepositoryName=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
 export function defaultGhRunner(args,spawn=spawnSync,env=undefined){
  const p=spawn('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024,...(env?{env}:{})});
  return {status:p.status,stdout:p.stdout??'',stderr:p.stderr??'',error:p.error};
@@ -131,7 +158,8 @@ export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
  return args=>{
   if(!Array.isArray(args)||!args.every(a=>typeof a==='string')||args[0]!=='api')throw Error('gh arguments must be an api call');
   const graphql=args[1]==='graphql'&&args.length===4&&args[2]==='-f'&&/^query=\{/.test(args[3])&&!/\b(?:mutation|subscription)\b/.test(args[3].replace(/"(?:[^"\\]|\\.)*"/g,'""'));
-  const get=args.length===2&&/^(?:repos|search)\//.test(args[1]);
+  // apps/<slug>: the public description of one GitHub App (its id), read to name the app that issued a commit status.
+  const get=args.length===2&&(/^(?:repos|search)\//.test(args[1])||/^apps\/[A-Za-z0-9-]+$/.test(args[1]));
   if(!graphql&&!get)throw Error(`gh call is not read-only: ${args.slice(0,3).join(' ')}`);
   counter.calls++;
   const p=runner(args);
@@ -250,7 +278,7 @@ function closedByMergedPr(gh,repo,number){
  if(issue?.state!=='CLOSED'||issue.stateReason!=='COMPLETED')return {why:`closed as ${String(issue?.stateReason??'unknown').toLowerCase().slice(0,20)}`};
  if(!event)return {why:'no closed event of it names its closer'};
  if(event.stateReason!=='COMPLETED')return {why:`its last closed event is ${String(event.stateReason??'unknown').toLowerCase().slice(0,20)}`};
- if(closer?.__typename!=='PullRequest'||closer.merged!==true||closer.repository?.nameWithOwner!==repo||!Number.isSafeInteger(closer.number))return {why:'closed as completed, but not by a merged pull request of this repository'};
+ if(closer?.__typename!=='PullRequest'||closer.merged!==true||!sameRepositoryName(closer.repository?.nameWithOwner,repo)||!Number.isSafeInteger(closer.number))return {why:'closed as completed, but not by a merged pull request of this repository'};
  const at=reviewTimestamp(event.createdAt);
  if(!Number.isFinite(at))return {why:'its closed event could not be dated'};
  return {pr:closer.number,at};

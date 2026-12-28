@@ -19,7 +19,7 @@
 // The lines of the index, in order. Each kind names one of them (group).
 export const GUIDANCE_GROUPS=Object.freeze({
  delete:'再帰削除：自分が作ったものの明示の絶対pathだけ（`find -L`・ln・cp・mvと同じcommandにしない）',
- unread:'命令：codeはWriteでfileに書き、次の別のBashで字句のpathで実行する。変数・pipe・`xargs`で命令を組み立てない。長い内容はfileに書いて分ける',
+ unread:'命令：読み切れないだけの命令は止めない。外部の兆候（URL・取得・一覧の操作）と同じ命令にあると確認になるので、codeはWriteでfileに書き、字句のpathで実行する。長い内容はfileに書いて分ける',
  external:'外部の変更（push・deploy・公開・GitHub等）：plan・diff・`--dry-run`の結果を示して利用者に委ねる',
  session:"別session：`host-session claude|codex …`（直接なら`claude -p -n '自動: …'`・`codex exec --ephemeral`）。レビューのsubagentは`host-session claude-subagent`で用意し`run_in_background: false`",
  merge:'merge：`merge-check`の合格の後、`gh pr merge <PR> --merge --match-head-commit <完全SHA>`と字句で書く（`--admin`なし）',
@@ -29,22 +29,6 @@ export const GUIDANCE_GROUPS=Object.freeze({
 // The lines that only a Claude Code session needs (Codex has no auto memory).
 const CLAUDE_ONLY=new Set(['memory']);
 const INDEX_HEAD='ASCの書き方（hookが拒否・確認する操作の通る書き方。詳しくは拒否の理由に出る。許可は広げない）:';
-
-// The ways for a command whose code is not read (src/external-change-guard.mjs: denyKinds), by kind.
-const UNREAD_WAYS={
- written:'fileはWriteツールで作り、次の別のBashで実行する（同じBashの中で書いて実行しない）',
- touched:'書庫の展開・作業treeを変えるgit・copy・移動は先の別のBashで行い、scriptは次のBashで実行する（実行する時の中身を読めるように）',
- value:'変数・コマンド置換をやめ、実行する命令と値を字句で直接書く（`$CMD`・`$(cat f)`でなく`npm test`のように）',
- stdin:'shell・interpreterへpipe・`<(…)`・標準入力でcodeを渡さず、codeはWriteツールでfileに書き、そのfileを字句のpathで実行する',
- input:'xargs・parallelに命令を組み立てさせず、対象を先に読み、1つずつ字句の命令として書く',
- cut:'入れ子（`sh -c`・`eval`・`$(…)`の重なり）と長いoptionの並びを減らし、命令を分けて別のBashで実行する',
- split:'展開を二重引用符で囲んで1つの語にする（`node $D/x.mjs`でなく`node "$D/x.mjs"`）か、値を字句で直接書く',
- file:'名指すfileを字句のpath（絶対pathか、今あるdirectoryへの字句の`cd`の後の相対path）で書く（実行するscriptも同じ。確かなのは`bash /abs/x.sh`のような絶対path）。`cd "$D"`・`cd`し得るfileの`source`の後の相対path、`HOME`の無い`~/`、大きすぎるfileは読めない（`cd ~/x`・`cd "$PWD"`・`cd "$(git rev-parse --show-toplevel)"`の後は読める）。名指すfileが読む上限を超えるなら、命令を分けて別のBashで実行する',
- loop:'loopで待たず、命令をrun_in_backgroundで動かして終了の通知を待つ。loopが要るなら、本体の命令を字句で書き、loopの変数を命令の名前・codeにしない',
- other:'実行する内容を字句で書き、命令を分けて別のBashで実行する',
-};
-/** The prefix of the kinds of src/external-change-guard.mjs's DENY_KINDS. */
-export const UNREAD_PREFIX='external.unread.';
 
 const HOST_SESSION_CLAUDE="独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --rename-model haiku --prompt-file <依頼file> --diff-base <base>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。";
 const HOST_SESSION_CODEX='独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name \'<Issue> <内容>\' --model <model> --prompt-file <依頼file>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。';
@@ -86,7 +70,8 @@ export const WRITE_GUIDANCE=Object.freeze({
  'review.prepare':entry('session','`host-session claude-subagent <対象directory> --name \'<Issue> <内容>\' --prompt-file <依頼file> --diff-base <base>`'),
  'external.ask':entry('external','Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる',{classes:Object.freeze(['listed','runtime-code','unread-outside','unread-signed','cut-signed'])}),
  'external.operation':entry('unread','gh・gitのsubcommand（`pr merge`・`push`等）とその前のoptionは字句で直接書く。xargs・find -exec・parallelの入力や`$(…)`で埋めない。対象が複数なら、対象を先に読み、1つずつ字句の命令として書く',{classes:Object.freeze(['operation'])}),
- ...Object.fromEntries(Object.entries(UNREAD_WAYS).map(([k,how])=>[UNREAD_PREFIX+k,entry('unread',how)])),
+ 'external.deep':entry('unread','wrapperを重ねず、実行する命令を直接書く'),
+ 'external.tails':entry('unread','読み切れないcodeに多くの語を渡さない。codeはWriteでfileに書いて字句のpathで実行し、多い語はfileに書いてそこから読む'),
  'memory.bash':entry('memory','Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。'),
  'check.failed':entry('unread','Agentは、命令を短く分けて字句で書き直して再試行する'),
  'check.oversized':entry('unread','長い内容はfileに書いてcommandを短くするか、分けて実行する'),
@@ -98,15 +83,11 @@ export function howOf(kind){
  if(!e)throw Error(`unknown write-guidance kind ${kind}`);
  return e.how;
 }
-/** The way of a kind of src/external-change-guard.mjs's DENY_KINDS (written, value, …). */
-export const unreadWay=k=>howOf(UNREAD_PREFIX+k);
-/** The DENY_KINDS of src/external-change-guard.mjs, in the order of their ways. */
-export const UNREAD_KINDS=Object.freeze(Object.keys(UNREAD_WAYS));
 
 /**
  * The only constructor of a hook's deny or ask: {decision, reason} with the kinds kept on it (a non-enumerable `kinds`, so
  * the decision compares as before). The reason holds the how of each kind: the how of a kind that the reason does not
- * hold already is appended. extra: more non-enumerable properties (unreadDeny).
+ * hold already is appended. extra: more non-enumerable properties.
  */
 export function guided(decision,kinds,reason,extra={}){
  if(decision!=='deny'&&decision!=='ask')throw Error(`a guided decision is deny or ask, not ${decision}`);

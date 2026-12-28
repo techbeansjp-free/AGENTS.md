@@ -2,10 +2,13 @@
  * cluster, infrastructure state, a public registry, GitHub releases and workflows) or that cannot be undone in another
  * place (git reset --hard outside the session's worktree, git worktree remove --force, closing Issues/PRs in a loop or
  * by xargs). It asks (permissionDecision 'ask') for such an operation: the owner confirms, and an unattended run (claude -p)
- * does not run it and gets the reason. #2560 (owner 2026-12-26: 拒否して案内する): a command whose code cannot be read and
- * that shows no sign of the outside is refused (permissionDecision 'deny') with how the Agent writes it so that it can be
- * read (externalDeny): asking would not make it safe, as the user cannot read it either; a sign of the outside asks. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
+ * does not run it and gets the reason. #2681 (item 5, owner 2026-12-28: 読み切れない拒否を外して進めて; it changes the
+ * decision of #2560): a command whose code cannot be read and that shows no sign of the outside passes (it is not refused
+ * and not asked: no case it guarded was found, and it was the largest cause of rewrites); a sign of the outside asks. The
+ * commands it reads are still given to the merge, delete and gh api guards, which decide them as before. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
+ * #2678: a project exempts single operations it judged safe (a check-only gh workflow run, git worktree remove --force under
+ * its worktree directory) in .agent-skill-chain/external-change.json at its merge target: the hook gives options.exempt.
  * #2347: this lexical check is an early confirmation aid. Effective execution and network restrictions belong to the
  * Host sandbox, permission controls and the environment in which they are enforced.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
@@ -15,13 +18,13 @@
  * `.git` upwards, and (#2548) reads the script files that it runs by a literal path: no process, no network. A shell, eval, source or interpreter whose code
  * is not written in the command (a pipe, a variable, a substitution, the input of xargs; unknownCode) asks too, #2548: only
  * with a sign of the list or of code from outside (EXTERNAL_DECISION), and a script file run by a literal path is read (#2565: one
- * whose place is not known is code not read, and the files named past the bound of the reading are not read: refused, or
+ * whose place is not known is code not read, and the files named past the bound of the reading are not read: passed, or
  * asked with a sign). A command
  * without a listed word, a word that may run such code, a quote or a backslash gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted,expansionsOf,dialectIn} from './bash-writes.mjs';
-import {guided,howOf,unreadWay,UNREAD_KINDS,UNREAD_PREFIX} from './write-guidance.mjs';
+import {guided,howOf} from './write-guidance.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -427,7 +430,7 @@ function optionWays(spec,v,next){
  return [...ways,{take:0,dirs}];
 }
 // The bound of the readings of one command's wrappers (a reading is a state: a word index, the wrapper whose options are
-// read, and what was collected); past it the command is not read (cut: asked, or refused by merge-guard).
+// read, and what was collected); past it the command is not read (cut: passed, asked with a listed program, or refused by merge-guard).
 const MAX_READINGS=64;
 // #2295: a list that grows at its end and is shared by the readings: a node holds its last value and the list before it
 // (an array, the same for the same node, is made only where the list is given out: listed).
@@ -3170,7 +3173,7 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  // Only for a caller that judges the commands they make (bound.expandArgs: toolDecision), and not for words that the
  // input of xargs, find or parallel fills or adds to (they are not in the command).
  const argsAt=(i,p)=>bound.expandArgs&&p&&lit(i,p)&&base(cw[0])!=='source'&&base(cw[0])!=='.'&&!v.xa&&!v.par&&!v.item&&!(v.reps??[]).length?positionalArgs(cw,v.tok,i+1):undefined;
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{},...args?{args}:{}});};
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...{argAt:i>=0&&!fed?i:0},...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{},...args?{args}:{}});};
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
  // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
  // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
@@ -3326,26 +3329,44 @@ function interpFed(cw,tok,src){
 const substituted=w=>{const m=/^\$\(([^()]*)\)$|^`([^`]*)`$/.exec(w??'');return m?m[1]??m[2]:null;};
 // The scripts run that the command wrote: WRITTEN for a file from an input that is not known, else the written text read
 // as the script (a shell's as shell code; an interpreter's as its code; a program's both ways), once per kind and name.
+// Whether a text written to a file uses the arguments of a script ($@, $1, shift): each text is read once, also those
+// added after an earlier answer (w.texts only grows, in order).
+function argUseOf(w){
+ const n=w.texts.size??w.texts.length;
+ if((w.argRead??0)<n&&!w.argUse){let i=0;for(const t of w.texts){if(i++<(w.argRead??0))continue;if(ARG_USE.test(t)){w.argUse=true;break;}}}
+ w.argRead=n;return w.argUse===true;
+}
 function writtenRuns(bound,ctx){
  const m=bound.written;
  if(!bound.runs?.length)return null;
  // review 005 M3: a file that an interpreter reads is read again where a shell runs it (each reading by its own kind)
  const read=new Set(),readInterp=new Set();
+ // review 2681-009 M2 (coordinator: option 1): how many texts of each written file were read as each kind of run; a run
+ // after a later script added text to the file reads only the texts added (each text once: linear time)
+ const given=new Map();
  // review 006 recheck M1 (A before B): a script that cannot be read does not stop the runs after it being read (bash
  // big.sh; python3 s.py asks for s.py as python3 s.py; bash big.sh does); it is given after them
  let late=null;
  for(let k=0;k<bound.runs.length;k++){
   const r=bound.runs[k];
-  if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);continue;}
+  // #2681 (CodeRabbit): a script whose path is not known (bash "$S"), or written here from text not known, is code not
+  // read: the words after it are given to the other guards; one written here that uses its arguments, as a script read
+  const dir=typeof r.dir==='string'?r.dir:undefined;
+  if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
   let any=false;
   for(const key of [r.key,'*']){
    const w=m?.get(key),id=`${r.kind} ${r.n} ${key}`;
    if(!w)continue;
    any=true;
-   if(read.has(id))continue;
-   if(w.unknown){unsure(bound,WRITTEN);continue;}
-   read.add(id);
-   for(const t of w.texts){const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',true);if(d)return d;}
+   if(w.unknown){unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
+   // (each text written to it is read once for that: a file run many times is not read again, linear time; a text that a
+   // script run later writes to it is read when it is added: review 2681-008 M1)
+   if(r.kind!=='interp'&&argUseOf(w))handTails(bound,r.tails,dir,'unsure');
+   const done=given.get(id)??0;
+   if(done>=w.texts.size)continue;
+   given.set(id,w.texts.size);
+   let i=0;
+   for(const t of w.texts){if(i++<done)continue;const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',true);if(d)return d;}
   }
   // #2548 (A1): a script file not written in the Bash command is read from disk where it can be (scriptFile)
   if(!any&&r.path!==undefined){
@@ -3355,15 +3376,27 @@ function writtenRuns(bound,ctx){
    // one that it may copy, move or link from another file: read as now, and its code is not read (the files named are
    // read for a sign: operandFiles)
    if(r.touched)unsure(bound,TOUCHED_COPY);
+   // #2681: a script whose code when it runs is not read (it may be unpacked, copied over, not readable, or its place not
+   // known) may run the words after it: they are given to the other guards (handTails)
+   // (refused past the bounds only where its code is not read: a script read is not stopped by them, as before)
+   const tailsAt=(mode=true)=>handTails(bound,r.tails,typeof r.dir==='string'?r.dir:undefined,mode);
+   if(r.touchedAll||r.touched)tailsAt();
    let t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
+   // #2681 (CodeRabbit): a later call of a script read already (scriptFile gives null) gives its own words as the first
+   // call did: a script not read (bash big.sh echo ok; bash big.sh rm -rf /), one read that uses its arguments
+   // (keyed as the read sets are: a shell's and a program's run of one path share it, an interpreter's has its own)
+   const seen=r.resolved?`${r.kind==='interp'?'i':'s'}:${r.resolved}`:null;
+   if(t===null&&seen){if(bound.unreadScripts?.has(seen))tailsAt();else if(bound.argScripts?.has(seen))tailsAt('unsure');}
+   if(seen&&(t===UNREADABLE||t===LOST_PLACE))(bound.unreadScripts??=new Set()).add(seen);
+   if(seen&&typeof t==='string'&&r.kind!=='interp'&&ARG_USE.test(t))(bound.argScripts??=new Set()).add(seen);
    // #2609 (C): a wrapper whose "$@" an earlier call expanded is read again for each later call (bash w.sh a; bash w.sh
    // b; bash w.sh "$X"): what it runs is that call's words, and a call not expanded keeps "$@" not known
    if(t===null&&r.resolved&&bound.expandedScripts?.has(r.resolved))t=bound.rawScripts.get(r.resolved);
    else if(typeof t==='string'&&r.resolved&&r.kind!=='interp')(bound.rawScripts??=new Map()).set(r.resolved,t);
-   if(t===UNREADABLE){late??=UNREADABLE_SCRIPT;continue;}
-   // #2565: a script file whose place is not known (cd "$D" && bash ok.sh) is code that is not read (unsure): refused,
+   if(t===UNREADABLE){late??=UNREADABLE_SCRIPT;tailsAt();continue;}
+   // #2565: a script file whose place is not known (cd "$D" && bash ok.sh) is code that is not read (unsure): passed,
    // asked where a sign is (A before B: the runs after it are still read)
-   if(t===LOST_PLACE){unsure(bound,LOST_SCRIPT);continue;}
+   if(t===LOST_PLACE){unsure(bound,LOST_SCRIPT);tailsAt();continue;}
    if(t!==null){
     // #2548 (decision 1): a file run by a program (./x) is read as its #! line names: an interpreter's code or a shell's
     const run=r.kind==='exec'?shebangRun(r,t):r;
@@ -3380,6 +3413,9 @@ function writtenRuns(bound,ctx){
     // not read) or they would be past the bound, the script is read as before this reading (#2609: expandPositionalCommand),
     // so no wrapper is stopped that was not stopped before
     const u=run.kind!=='interp'&&r.args?.length?forwardedReadings(t,r.args,shown!==null?made:[]):null;
+    // #2681: a script read that uses its arguments may also run them where no reading gives them exactly ("${@:2}" beside
+    // echo "$@"): its words are judged when the Bash command holds code not read (handTails 'unsure')
+    if(run.kind!=='interp'&&ARG_USE.test(t))tailsAt('unsure');
     // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
     // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
     if(u&&!u.over&&!u.unread){
@@ -3411,9 +3447,51 @@ function positionalArgs(cw,tok,from){
  return out;
 }
 const shellWord=w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w.replaceAll("'","'\\''")}'`;
+// #2681 (item 5; coordinator's decision B under the owner's approval 2026-12-28): code that is not read passes, so the
+// words given to it are judged by the other guards (merge, delete, gh api) as commands written directly, as the "$@" of
+// a wrapper read is (#2609): code not read may run its arguments ($RUN rm -rf /, sh -c "$X" sh gh pr merge 1, bash
+// big.sh gh pr merge 1, cd "$D" && bash w.sh rm -rf /). Which word starts the command is not known, so each word after
+// the code that is not an option and not an expansion starts one, up to TAIL_STARTS of them (past them the code is refused:
+// a command not judged could be any of them); each word is as written
+// (a variable stays a variable: the guard judges it as written). Only where the caller judges them (toolDecision) and
+// only in the Bash command itself, not in a command already given this way (its words are judged there already).
+const TAIL_STARTS=64,TAIL_CHARS=128*1024;
+// the uses of a script's arguments ($@, $*, $1…$9, ${@…}, ${1…}, shift)
+const ARG_USE=/\$[@*1-9]|\$\{[#!]?[@*1-9]|(?:^|[\s;&|(])shift(?:[\s;&|)]|$)/;
+// and $0, which shell code given by -c reads as the first word after it
+const ARG_USE0=new RegExp(`${ARG_USE.source}|\\$\\{?0`);
+function argTails(v,from,text){
+ const {cw}=v,out=[];let left=TAIL_CHARS;
+ // a word that would start a command past the bounds is not judged: the code is then refused (out.over: edit-context)
+ // the commands made are bounded in characters too (TAIL_CHARS): a command past it is not made. Each word is taken once,
+ // and the length of each suffix is summed from the end, so a long command is read in linear time.
+ const raw=i=>{const t=v.tok?.(i);return t?.start!==undefined&&t.adjacent!==undefined?text.slice(t.start,t.adjacent):t?.expand?'"$ASC_UNREAD"':shellWord(cw[i]);};
+ const start=Math.max(from,1);
+ if(start>=cw.length)return out;
+ const words=cw.slice(start).map((x,j)=>raw(start+j)),len=new Array(words.length+1).fill(0);
+ for(let j=words.length-1;j>=0;j--)len[j]=len[j+1]+Buffer.byteLength(words[j],'utf8')+(j<words.length-1?1:0);
+ for(let k=start;k<cw.length;k++){
+  const t=v.tok?.(k),j=k-start;
+  if(t?.expand!==false||cw[k].startsWith('-')||!cw[k])continue;
+  if(out.length>=TAIL_STARTS||len[j]>left){out.over=true;break;}
+  left-=len[j];out.push(words.slice(j).join(' '));
+  // one word that holds a command (eval "$1", sh -c "$1" with 'rm -rf /') is also a command of its own
+  if(/\s/.test(cw[k])){const n=Buffer.byteLength(cw[k],'utf8');if(out.length>=TAIL_STARTS||n>left){out.over=true;break;}left-=n;out.push(cw[k]);}
+ }
+ return out;
+}
+// mode true: code that is not read; its words are judged, and past the bounds it is refused (over).
+// mode 'unsure': a script read that uses its arguments; its words are judged, and refused past the bounds, only when
+// the Bash command still holds code not read (review 2681-004 M1: echo "$@" and "${@:2}" in one script: the second is
+// code not known). externalChangeDecision keeps those marked (ifUnsure) then, and drops them when all was read.
+function handTails(bound,tails,cwd,mode=true){
+ const at=cwd?{cwd}:{},soft=mode==='unsure'?{ifUnsure:true}:{};
+ for(const command of tails??[])(bound.positional??=[]).push({command,unread:true,...soft,...at});
+ if(tails?.over)(bound.positional??=[]).push({command:tails.at(-1)??'',unread:true,over:true,...mode===true?{}:{ifUnsure:true},...at});
+}
 // #2609 (C): the text of a wrapper script with each "$@" (or "${@}") that is the script's own arguments replaced by the
 // literal words of its call; null when there is none, or when the script may change or hide its arguments, so that
-// "$@" is not the words of the call where it is used (as before, it is then a value not known and asks or is refused):
+// "$@" is not the words of the call where it is used (as before, it is then a value not known and asks or passes):
 // a function (its "$@" is its own), shift and set with operands (they change them), source, ., eval and alias (code
 // not read here may change them), a here-document or a case (not followed by this reading), cd, pushd and popd (the words
 // would run elsewhere than where the guards judge them). A "$@" in single quotes, $'…', inside other double quotes or
@@ -3686,8 +3764,7 @@ const LOST_PLACE={},OVER_BOUND={},LOST_SCRIPT='実行するscript fileの場所�
 const OPERAND_FILES=256,OPERAND_WORDS=1024,OPERAND_DIRS=8,OPERAND_BYTES=1<<26,CHUNK=1<<20,OVERLAP=256;
 function operandFiles(command,bound,cwd,ctx){
  const texts=[],b={left:READ_LIMIT,text:TEXT_TIMES*command.length+TEXT_BASE};
- // #2565: past a bound of the files named (bound.fileLimit) the files after it are not read: refused as not read, and the
- // reason names the bound (the text bound of readTexts is not one of them: it is not named)
+ // #2565: past a bound of the files named the files after it are not read: passed as not read (#2681), asked with a sign
  const over=()=>{bound.fileLimit=true;return UNREADABLE;};
  if(!readTexts(command,b,texts))return UNREADABLE;
  const words=new Set(),dirs=new Set(cwd?[cwd]:[]);let lost=false,top=false;
@@ -4286,7 +4363,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)return u;found.set(v,u);}if(depth===0)recordData(v,cmd,u,list[ci+1],rec);}
   if(depth===0)noteWords(cmd,rec,bound);
   // H2: a file written from outside before this command, named by its words
-  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u)unsure(bound,u);}
+  // #2681 (CodeRabbit): the code of such a file is not read (awk -f p.awk after echo "$C" > p.awk), so the words given
+  // to it are judged by the other guards (handTails)
+  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u){unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
@@ -4294,9 +4373,15 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of [...views,...items]){
    // #2576 (review H1, N3): the files that the shell opens are found where it runs (run), the paths named as words where
    // the command runs (v.runAt: recordRunsOf)
-   const fed=recordRuns(cmd,v,bound,run,pipeIn),u=found.get(v);
+   const from=(bound.runs??=[]).length,fed=recordRuns(cmd,v,bound,run,pipeIn),u=found.get(v);
+   // #2681: the words after a script file run, kept to be given to the other guards when its code is not read (handTails)
+   if(bound.tailArgs)for(const r of bound.runs.slice(from))if(r.argAt!==undefined)r.tails=argTails(v,r.argAt+1,command);
+   // #2681: shell code written in the command that runs its own arguments (bash -c '"$@"' _ rm -rf /, sh -c '$0 "$@"' gh
+   // pr merge 1) gives the words after it to the other guards too
+   if(!u&&bound.tailArgs&&(SHELL.test(v.n??'')||OTHER_SHELL.test(v.n??''))){const src=shellSource(v.cw);if(src.code>0&&v.cw.length>src.code+1&&ARG_USE0.test(v.cw[src.code]))handTails(bound,argTails(v,src.code+1,command),typeof v.at==='string'?v.at:undefined,'unsure');}
    if(!u)continue;
-   if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});else unsure(bound,u);
+   if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});
+   else{unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}
   }
   // #2640 (reviews 012 L1, 013 M1): an exec without a command and with a redirection that is not a pure input (>, <>, >&,
   // <&, …) may move the streams of the commands after it to a file (exec 1>M; read from the words: ex\ec, $'exec' too).
@@ -4413,12 +4498,15 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
 // unread-signed / unread-outside: code that is not read, with a sign of the list or of code from outside in the Bash
 // command or in a text written or read for it; unread: code that is not read, with neither; cut-*: the same for a
 // command read only in part (any listed program is a sign there).
-// #2560 (owner 2026-12-26: 拒否して案内する): unread-file, unread and cut are refused with guidance to the Agent (deny), not
-// asked and not passed: the user cannot read them either, and the Agent can write them so that they are read.
+// #2681 (item 5, owner 2026-12-28: 読み切れない拒否を外して進めて; it changes #2560's 拒否して案内する): unread-script,
+// unread-file, unread and cut pass: a command only not read, with no sign, is neither refused nor asked. A cut command
+// with any listed program in what is read of it is cut-signed and asks. The merge, delete and gh api guards still decide
+// the same command, and the commands that a wrapper's "$@" runs (toolDecision), as before.
 // fed-read: code that is the text of files given to a shell or an interpreter (cat f | sh), each read whole, with no sign.
 // operation (#2640 step 2): a word of gh or git that chooses the operation, filled by the input of xargs and the like or by
-// a command substitution (operationChosen): refused with the way to write the operation directly.
-export const EXTERNAL_DECISION=Object.freeze({operation:'deny','fed-read':'allow','unread-script':'deny',listed:'ask','runtime-code':'ask','unread-file':'deny','unread-outside':'ask','unread-signed':'ask',unread:'deny','cut-signed':'ask',cut:'deny'});
+// a command substitution (operationChosen): refused with the way to write the operation directly (the one class that
+// refuses; #2681 item 5 lets the classes of code not read pass).
+export const EXTERNAL_DECISION=Object.freeze({operation:'deny','fed-read':'allow','unread-script':'allow',listed:'ask','runtime-code':'ask','unread-file':'allow','unread-outside':'ask','unread-signed':'ask',unread:'allow','cut-signed':'ask',cut:'allow'});
 function decisionClass(op,command,bound,cwd){
  if(op===OPERATION_CHOSEN.gh||op===OPERATION_CHOSEN.git)return 'operation';
  const cut=op===CUT;
@@ -4433,7 +4521,7 @@ function decisionClass(op,command,bound,cwd){
  if(!cut&&!bound.unsureOnly)return bound.evaluates!==undefined&&op===bound.evaluates?'runtime-code':'listed';
  // #2548 (review H1): the local files that the Bash command names (cat f | sh, $(cat x.js), awk … f, < f) are read too
  const files=operandFiles(command,bound,cwd,{cwd});
- // #2560: a sign in the command or in what is read for it asks before a file that cannot be read is refused (A before B)
+ // #2560: a sign in the command or in what is read for it asks; a file that cannot be read alone passes (#2681)
  // a listed operation in a file named that is read as code
  if(files.listed)return 'listed';
  if(files!==UNREADABLE)bound.operandHits=files;
@@ -4510,21 +4598,29 @@ export function externalChangeDecision(input,options={}){
  const env=options.env??process.env;
  if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const fresh=(moved,out)=>({left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional)});
+ const fresh=(moved,out)=>({left:READ_LIMIT,home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0)});
  let bound=fresh(false,false),op=checkExternal(command,{cwd},0,bound);
  // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
  // loop or a function): the Bash command is decided again with the streams moved from the start
  if(bound.streamsMoved){if(tracing){tracing.length=0;traceWrote=false;}bound=fresh(true,bound.outMoved===true);op=checkExternal(command,{cwd},0,bound);}
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
- if(Array.isArray(options.positional))options.positional.push(...(bound.positional??[]));
+ // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
+ // CodeRabbit (#2681): only code not read (bound.unsure, not all of it covered by the files read: fed-read) keeps them; a
+ // listed operation elsewhere (bash -c 'echo "$@"' _ rm -rf /; terraform apply) does not
+ if(Array.isArray(options.positional))for(const {ifUnsure,...x} of bound.positional??[])if(!ifUnsure||bound.unsure&&!bound.allCovered||op===CUT)options.positional.push(x);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];
+ // #2681: the class, for a caller that tells a command passed as not read from one passed as read (the tests)
+ if(options.classOut&&typeof options.classOut==='object')Object.assign(options.classOut,{cls,op});
  if(to==='allow')return null;
  if(cls==='operation')return guided('deny','external.operation',`ASCの外部変更の確認：${op} ため、実行しない。gh・gitが行う操作（merge・force push・既定のbranchへのpush・その他の書込み）が実行の時まで決まらず、利用者に確かめても何が起きるか分からないので、確認は求めない。通る書き方：${howOf('external.operation')}。書き直した命令も、同じhookが判定する。`);
- if(to==='deny')return externalDeny(op,cls,command,bound);
- return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。`);
+ // #2678: an operation of the list that the project exempts at its merge target (options.exempt: the hook's reader,
+ // src/external-change-allow-read.mjs; given only for a Bash command written directly) is not asked
+ const ex=cls==='listed'&&input.tool_name==='Bash'&&typeof options.exempt==='function'?options.exempt(command,cwd,op,{env,platform:options.platform}):null;
+ if(ex?.exempt)return null;
+ return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。${ex?.why?`確認から外す設定は使わなかった：${ex.why}。`:''}`,ex?.why?{agentHint:`ASCの外部変更の確認から外す設定は使わなかった：${ex.why}。`}:{});
 }
 
 // #2640: the replay (scripts/guard-replay.mjs) asks why a command passes: for each command after content from outside was
@@ -4547,41 +4643,6 @@ export function replayTrace(input,options={}){
 // standard input, its code word, or the path of its code. A word that a split expansion fills is not one (review 006 M1:
 // cat f | bash -s $X may run bash -c with code from outside)
 const FED_CODE=/標準入力からcodeを読む|のcodeが変数・コマンド置換・入力で決まる|の内容が変数・コマンド置換・入力で決まる|標準入力・process substitution・変数で決まるpathのcodeを読む/;
-// #2560: the refusal of a command that cannot be read and shows no sign of the outside: what was not read, that it was
-// not judged to change the outside, and for the kind of what was not read at least one way to write it that is read (the
-// rewritten command is decided by this hook again: none of them goes around it). unreadDeny marks it for the hook, which
-// adds the guidance for a refusal repeated in the session (src/edit-context.mjs: repeatedDeny).
-// #2594: the ways are written once in src/write-guidance.mjs (UNREAD_WAYS), the kinds external.unread.<kind>.
-const DENY_WAYS=Object.fromEntries(UNREAD_KINDS.map(k=>[k,unreadWay(k)]));
-export const DENY_KINDS=Object.freeze(Object.keys(DENY_WAYS));
-// The kinds of what was not read (op: the first reason; cls: the class of decisionClass), each with its way: a reason
-// that names more than one (sed のscriptが標準入力・process substitution・変数で決まる) gives each.
-export function denyKinds(op,cls){
- if(cls==='unread-file'||op===LOST_SCRIPT)return ['file'];
- if(cls==='unread-script')return [op===TOUCHED_SCRIPT?'touched':'file'];
- if(cls==='cut'||op===CUT||/入れ子/.test(op))return ['cut'];
- // an unquoted expansion that may split into options (node $D/x.mjs): quoting it makes one word
- if(/分割される展開/.test(op))return ['split'];
- const kinds=[];
- if(op===TOUCHED_COPY)kinds.push('touched');
- else if(/同じBash commandの中で/.test(op))kinds.push('written');
- if(/xargs|parallel|の入力がcommand|入力をcommandとして/.test(op))kinds.push('input');
- if(/標準入力|pipe|process substitution|stream/.test(op))kinds.push('stdin');
- if(/変数|コマンド置換|入力で決まる/.test(op))kinds.push('value');
- return kinds.length?kinds:['other'];
-}
-const LOOP=/(?:^|[\s;&|(])(?:for|while|until|select)\s[\s\S]*?(?:^|[\s;&|])do(?:[\s;]|$)/;
-function externalDeny(op,cls,command,bound={}){
- const kinds=denyKinds(op,cls);
- if(LOOP.test(command))kinds.push('loop');
- // #2565: past the bound of the files named, the reason names it (the files after it are not read)
- const what=cls==='unread-file'?`読み切れないcodeがあり、名指す手元のfileを読み切れない${bound.fileLimit?`（名指すfileが読む上限（${OPERAND_FILES}個・合わせて${OPERAND_BYTES>>20}MiB・codeとして読むfile ${SCRIPT_FILES}個・語${OPERAND_WORDS}個・directory ${OPERAND_DIRS}個）を超え、その後のfileを読まない）`:''}（${op}）`:op;
- const reason=`ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：${what}。`+
-  'これは外部を変えると判定したのではない（外部の兆候は見つかっていない）。利用者に確かめても中身を読めないので、確認は求めない。'+
-  `通る書き方：${kinds.map(k=>DENY_WAYS[k]).join('。または、')}。書き直した命令も、同じhookが判定する。`;
- return guided('deny',kinds.map(k=>UNREAD_PREFIX+k),reason,{unreadDeny:kinds.join(',')});
-}
-
 // #2098: a separate session that an Agent starts from Bash (a review, a deliberation, a probe) is listed with the
 // person's own sessions unless it is named `自動: …` (renamed `済: 自動: …` when it completed; skills/asc/references/
 // host-session.md) or is not kept. host-session starts its Hosts as child processes, not through the Bash tool, so it is

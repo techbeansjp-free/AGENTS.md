@@ -20,6 +20,7 @@ import {createHash} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
 import {REVIEW_RUN_NAME,STATE_DIR,reviewSchemaOk,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
+import {sameRepositoryName} from './question-decisions.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
 
 export const LEDGER_DIR='asc-review-open',LEDGER_SCHEMA='asc-review-open/v1';
@@ -343,8 +344,8 @@ function baseReviewSegment(common,repo,segment,snapshots){
  const entries=loadReviewStatus(segment.status.map(item=>item.file),{snapshots});
  if(entries.length!==segment.status.length||entries.some((entry,index)=>entry.statusSha256!==segment.status[index].statusSha256))throw baseReviewError('review evidence changed');
  const receipt=readReviewSettlement(common,segment.receipt,entries,snapshots),chain=reviewRetirementChain(common,entries,null,snapshots),merged=segment.merged;
- if(!receipt||!chain||chain.counts.high||chain.counts.medium||(receipt.baseReviews!==undefined||receipt.baseReviewSuffix!==undefined)||receipt.repo!==repo||receipt.headRepo!==repo||receipt.reviewed!==receipt.head||chain.reviewed!==receipt.head||chain.initial.items.some(({status})=>status.diff?.mergeBase!==receipt.baseSha)||receipt.mergeBase!==receipt.baseSha)throw baseReviewError('a complete clean independent review and its matching settlement are required');
- if(!merged||merged.repo!==repo||merged.headRepo!==repo||merged.pr!==receipt.pr||merged.base!==receipt.base||merged.branch!==receipt.prBranch||merged.head!==receipt.head||!validHead(merged.commit)||typeof merged.mergedAt!=='string'||!Number.isFinite(Date.parse(merged.mergedAt)))throw baseReviewError('merged PR identity does not match the settlement');
+ if(!receipt||!chain||chain.counts.high||chain.counts.medium||(receipt.baseReviews!==undefined||receipt.baseReviewSuffix!==undefined)||!sameRepositoryName(receipt.repo,repo)||!sameRepositoryName(receipt.headRepo,repo)||receipt.reviewed!==receipt.head||chain.reviewed!==receipt.head||chain.initial.items.some(({status})=>status.diff?.mergeBase!==receipt.baseSha)||receipt.mergeBase!==receipt.baseSha)throw baseReviewError('a complete clean independent review and its matching settlement are required');
+ if(!merged||!sameRepositoryName(merged.repo,repo)||!sameRepositoryName(merged.headRepo,repo)||merged.pr!==receipt.pr||merged.base!==receipt.base||merged.branch!==receipt.prBranch||merged.head!==receipt.head||!validHead(merged.commit)||typeof merged.mergedAt!=='string'||!Number.isFinite(Date.parse(merged.mergedAt)))throw baseReviewError('merged PR identity does not match the settlement');
  const ownership=prReviewBranchMapping(common,repo,receipt.prBranch,snapshots);
  if(!ownership.matching.size)throw baseReviewError('repository origin does not map to the merged PR');
  if(entries.some(({status})=>status.branch!==receipt.prBranch||!matchesPrReviewBranch(status,ownership.selected)))throw baseReviewError('review branch does not map to the merged PR');
@@ -479,9 +480,9 @@ export function loadBaseReviewCoverage(common,repo,locators,observe,snapshots=ne
  for(const locator of locators){
   if(!locator||Object.keys(locator).some(key=>!['receipt','reviewStatus'].includes(key))||!HEX.test(locator.receipt??'')||!Array.isArray(locator.reviewStatus)||!locator.reviewStatus.length||locator.reviewStatus.length>1024||locator.reviewStatus.some(file=>typeof file!=='string'||!path.isAbsolute(file)))throw baseReviewError('only a receipt and ordered status paths may be supplied');
   const entries=loadReviewStatus(locator.reviewStatus,{snapshots}),receipt=readReviewSettlement(common,locator.receipt,entries,snapshots);
-  if(!receipt||receipt.repo!==repo||receipt.headRepo!==repo)throw baseReviewError('settlement belongs to a different or unknown repository');
+  if(!receipt||!sameRepositoryName(receipt.repo,repo)||!sameRepositoryName(receipt.headRepo,repo))throw baseReviewError('settlement belongs to a different or unknown repository');
   const pr=observe(receipt.pr);
-  if(pr?.merged!==true||pr.state!=='closed'||pr.number!==receipt.pr||pr.base?.repo?.full_name!==repo||pr.head?.repo?.full_name!==repo||pr.head?.sha!==receipt.head||pr.base?.ref!==receipt.base||pr.head?.ref!==receipt.prBranch)throw baseReviewError('the official PR is not the expected merged change');
+  if(pr?.merged!==true||pr.state!=='closed'||pr.number!==receipt.pr||!sameRepositoryName(pr.base?.repo?.full_name,repo)||!sameRepositoryName(pr.head?.repo?.full_name,repo)||pr.head?.sha!==receipt.head||pr.base?.ref!==receipt.base||pr.head?.ref!==receipt.prBranch)throw baseReviewError('the official PR is not the expected merged change');
   segments.push({receipt:locator.receipt,status:entries.map(({file,statusSha256})=>({file,statusSha256})),merged:{repo,headRepo:pr.head.repo.full_name,pr:pr.number,base:pr.base.ref,branch:pr.head.ref,head:pr.head.sha,commit:pr.merge_commit_sha,mergedAt:pr.merged_at}});
  }
  const coverage={repo,segments};
@@ -750,7 +751,7 @@ function resolvedMarker(dir,key,expected=null,worktree=null,commonDir,acceptedSn
        const coverage=baseReviewCoverageOf(receipt);
        // #2432: a receipt without base proof still attests the PR's actual merge base (merge-check read it from GitHub),
        // so a first-parent base advance is proved from Git history; a receipt whose base proof is inconsistent is not used.
-       if(!receipt||receipt.baseReviews&&!coverage||receipt.repo!==receipt.headRepo||coverage&&receipt.repo!==coverage.repo||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
+       if(!receipt||receipt.baseReviews&&!coverage||!sameRepositoryName(receipt.repo,receipt.headRepo)||coverage&&!sameRepositoryName(receipt.repo,coverage.repo)||receipt.mergeBase!==from||receipt.reviewed!==chain.reviewed||chain.counts.high||chain.counts.medium||!prReviewBranchMapping(target,receipt.headRepo,receipt.prBranch,snapshots).selected.includes(owner))return false;
        if(!reviewScopeContains(commonDir,coverageSource,from,chain.initial.targetHead,snapshots,coverage,{attestedBase:receipt.mergeBase}))return false;
       }
      }
