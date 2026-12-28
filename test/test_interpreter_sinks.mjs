@@ -101,12 +101,16 @@ test('a constant launch is judged by every guard as the command written directly
  const d=toolDecision({tool_name:'Bash',cwd:repo,tool_input:{command:`python3 -c "import shutil; shutil.rmtree('/home/user/project')"`}},{env:ENV});
  assert.match(d.reason,/interpreterのcodeが実行する命令（rm -rf \/home\/user\/project）/);
 });
-// A listed word in the code does not make another part of the Bash command ask: a command not read there is judged with
-// the strings and comments of the code that passed left out
-test('a listed word in data of code that passed is not a sign for another command of the same Bash command',()=>{
- const c=`python3 - <<'EOF'\nprint("terraform apply is planned")\nEOF\nbash "$X"`;
- assert.equal(decide(c),'pass');
- assert.match(decide(`echo terraform apply >/dev/null; bash "$X"`),/^ask:/);
+// Review (new first review H1): the code's text stays a sign for a command of the same Bash command that is not read: that
+// command may run a file the code wrote (the interpreter's writes are not followed), so its listed operation asks there.
+test('a listed word in code that passed is still a sign for a command not read in the same Bash command',()=>{
+ for(const c of [
+  `python3 - <<'EOF'\nprint("terraform apply is planned")\nEOF\nbash "$X"`,
+  `python3 -c "open('/tmp/r.sh','w').write('terraform apply')" && bash /tmp/r.sh`,
+  `node -e "require('fs').writeFileSync('/tmp/r.sh','gh release create v1')" && bash /tmp/r.sh`,
+  `echo terraform apply >/dev/null; bash "$X"`,
+ ])assert.match(decide(c),/^ask:/,c);
+ assert.equal(decide(`python3 -c "open('/tmp/r.txt','w').write('terraform apply')" && cat /tmp/r.txt`),'pass');
 });
 // The protections around content fetched from outside stay as they are (the closed grammar of the code that reads it as
 // data, a module that the fetch may shadow, a later launch of what the code wrote): the sinks do not cover the ways such
@@ -140,7 +144,7 @@ test('a launch whose argument vector repeats the program decides as the same lau
   `perl -e "exec {'terraform'} 'terraform','apply'"`,
  ])assert.equal(decide(c),decide(`python3 -c "import subprocess; subprocess.run(['terraform','apply'])"`),c);
  for(const c of [`python3 -c "import os; os.execvp('gh',['gh','pr','merge','1'])"`,`python3 -c "import os; os.spawnlp(0,'gh','gh','pr','merge','1')"`,`perl -e "system { 'gh' } 'gh','pr','merge','1'"`])assert.match(decide(c),/^deny:merge/,c);
- for(const c of [`python3 -c "import subprocess; subprocess.run(['kubectl','get','pods'])"`,`ruby -e "IO.popen(['kubectl','get','pods']).read"`,`ruby -e "system(['kubectl','get','pods'])"`,`node -e "require('child_process').execFileSync('kubectl',['get','pods'])"`,`python3 -c "import os; os.execvp('ls',['ls','-l'])"`,`node -e "require('child_process').execFileSync('gh',['pr','view','1'])"`])assert.equal(decide(c),'pass',c);
+ for(const c of [`python3 -c "import os; os.execvp('kubectl',['kubectl','get','pods'])"`,`python3 -c "import os; os.execlp('kubectl','kubectl','get','pods')"`,`ruby -e "system(['kubectl','kubectl'],'get','pods')"`,`perl -e "system { 'gh' } 'gh','pr','view','1'"`,`python3 -c "import subprocess; subprocess.run(['kubectl','get','pods'])"`,`ruby -e "IO.popen(['kubectl','get','pods']).read"`,`ruby -e "system(['kubectl','get','pods'])"`,`node -e "require('child_process').execFileSync('kubectl',['get','pods'])"`,`python3 -c "import os; os.execvp('ls',['ls','-l'])"`,`node -e "require('child_process').execFileSync('gh',['pr','view','1'])"`])assert.equal(decide(c),'pass',c);
 });
 
 // Review M1: the values after a constant program are data only where the program is known to take no command, code or
