@@ -3547,6 +3547,24 @@ test('#2646: two Mediums no question names, decided 対象外 with an Issue in o
   if(reason)assert.match(r.evidence.detail,reason,why);
  }
 });
+// #2675 (3): the first review marks M1 as an authorization over-permission; its re-check leaves M1 open without writing
+// the mark again. The mark stays with the finding: neither 対象外 nor 保留 settles it, and the same chain without the mark
+// in the first review settles as before.
+function droppedMarkCase({over=['M1'],rest='対象外 #9'}={}){
+ const entries=reviewChain([{head:REVIEWED,result:DIRECT_RESULT(1,over)},{result:'## ASC findings\n- M1: a loop is not read: unresolved (a:1, still not read)\nASC-REVIEW high=0 medium=1 low=0 question=0\n',finishedAt:'2026-12-10T00:00:00Z'}]),sha=entries[1].statusSha256;
+ const comments=[comment(1,`> はい、#9で直す扱いで承認します\n\nasc-finding-decision f-${sha}-M1 ${rest}`,'OWNER','2026-12-11T00:00:00Z')];
+ const result=questions('Relates to #1\n',entries,w=>{withComments(...comments)(w);w.issues[9]={number:9,state:'open'};w.issues[7].number=7;w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ return {...result,evidence:result.result.items.find(i=>i.name==='reviewEvidence'),sha};
+}
+test('#2675: a mark of the first review that the re-check does not write again still stops 対象外 and 保留 at merge-check',()=>{
+ for(const rest of ['対象外 #9','保留 #9']){
+  const r=droppedMarkCase({rest});
+  assert.equal(r.evidence.status,'fail',rest);
+  assert.match(r.evidence.detail,new RegExp(`f-${r.sha}-M1 is marked by its review as an authorization over-permission`),rest);
+ }
+ const plain=droppedMarkCase({over:[]});
+ assert.equal(plain.evidence.status,'pass',plain.evidence.detail);
+});
 // #2575 (the shape of a second re-check that stopped a PR, in neutral words): the result mixes resolved lines, the
 // unresolved answer to a reached question (the one Medium of the verdict), a new Low with nested bullets and a list of
 // notes. The open Medium is that answer, so it is the question's: the decision owner's decision on the question settles it.

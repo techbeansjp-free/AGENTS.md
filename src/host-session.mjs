@@ -1438,11 +1438,21 @@ function earlierOpenFindings(previous,carried){
   let status;try{status=JSON.parse(text);}catch{continue;}
   items.push({status,statusSha256:carried.statusSha256[index],result:carried.results?.[index]});
  }
+ // #2675: the over-permission marks of the whole chain (chainOverPermission): a re-check that leaves a finding open
+ // without writing its mark again keeps the mark. The chain is the previous review's, else that of the reviews a new first
+ // review carries. Unread, a re-check's open findings are all marked (fail closed).
+ let chain=items;
+ const dirs=previous?.items?.length?previous.items.map(item=>item.outputDir):(carried?.files??[]).map(file=>path.dirname(file));
+ if(dirs.length)try{
+  const snapshots=new Map(),earlier=loadReviewStatus(previousReviewChainFiles(dirs,{relatedBranches:(worktree,branches)=>relatedReviewBranches(worktree,branches,snapshots),snapshots}),{snapshots});
+  const known=new Set(earlier.map(entry=>entry.statusSha256));
+  chain=[...earlier,...items.filter(item=>!known.has(item.statusSha256))];
+ }catch{/* chain stays the reviews read here */}
  // The one list review-run and merge-check bind the decisions to as well (chainFindingList). (CodeRabbit on 01513982e)
  // The findings the previous review was given as settled go on with it: each is bound again only by the decision read on
  // GitHub now (ownerDecisions), so a revoked one is not given as settled again. A review whose open findings cannot be
  // told exactly gives none: they are asked as before.
- return chainFindingList(items,previous?.items??[]).findings;
+ return chainFindingList(items,previous?.items??[],{chain}).findings;
 }
 /** The decided questions and the earlier findings bound to one decided 対象外 or 保留. */
 function ownerDecisions(target,branch,previous,carriedQuestions,findings,options){
