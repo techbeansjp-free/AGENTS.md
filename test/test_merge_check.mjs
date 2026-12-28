@@ -639,8 +639,12 @@ test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD,
  assert.deepEqual(st.statuses,[{context:'CodeRabbit',state:'success'}]);assert.match(st.detail,/^2 of 3 .*; commit statuses, bound to no event \(not counted\): CodeRabbit success$/);
  byStatus.statusList[0].creator={login:'someone',id:2,type:'User'};assert.equal(after(byStatus).items.find(i=>i.name==='mergeCommitChecks').statuses,undefined);
  byStatus.statusList[0].creator=RABBIT;byStatus.apps={};assert.deepEqual(after(byStatus).items.find(i=>i.name==='mergeCommitChecks').statuses,[{context:'CodeRabbit',state:'unverified'}]);
- // Statuses that cannot be read leave the check runs listed and say so; the item stays information.
- byStatus.apps={coderabbitai:347564};byStatus.fail=args=>/\/statuses(\?|$)/.test(args[1]);
+ // Statuses that cannot be read (the combined status) leave the check runs listed and say so; the item stays information.
+ // A list of statuses that cannot be read names no issuer: the check is listed as unverified.
+ const listFail=merged();listFail.rules.find(r=>r.type==='required_status_checks').parameters.required_status_checks.push({context:'CodeRabbit',integration_id:347564});
+ Object.assign(listFail,{apps:{coderabbitai:347564},statuses:[{context:'CodeRabbit',state:'success',creator:null}],fail:args=>/\/statuses(\?|$)/.test(args[1])});
+ assert.deepEqual(after(listFail).items.find(i=>i.name==='mergeCommitChecks').statuses,[{context:'CodeRabbit',state:'unverified'}]);
+ byStatus.apps={coderabbitai:347564};byStatus.fail=args=>new RegExp(`commits/${MERGE}/status(\\?|$)`).test(args[1]);
  const sf=after(byStatus).items.find(i=>i.name==='mergeCommitChecks');
  assert.equal(sf.status,'info');assert.deepEqual(sf.checks.slice(0,2),[{context:'linux',state:'success'},{context:'mac',state:'success'}]);
  assert.match(sf.detail,/^2 of 3 .*; the commit statuses were not read \(.*HTTP 502.*\)$/);assert.match(sf.statusesUnreadable,/HTTP 502/);
@@ -867,13 +871,33 @@ test('a commit status whose issuer cannot be bound to the app fails with the rea
 test('a required check that names an app and reports a check run is judged as before, and reads no commit status issuer',()=>{
  const log=[],w=world();run(w,{},log);
  assert(!log.some(a=>/\/statuses$|^apps\//.test(a[1].split('?')[0])),'no list of statuses nor app read without a status of the name');
- // A check run of the app with a same-named status of another issuer, or of one that cannot be bound: the run decides, as before.
+ // A check run of the app with a same-named status of another issuer: the run decides, as before (that status is not the check).
  const runs=[{id:1,name:'CodeRabbit',status:'completed',conclusion:'success',app:{id:347564},details_url:'https://example.test'}];
  assert.equal(checkOf(rabbit([{state:'failure',creator:{login:'someone',id:2,type:'User'}}],{runs})).status,'pass');
- assert.equal(checkOf(rabbit([{state:'failure',creator:RABBIT}],{runs,apps:{}})).status,'pass');
- assert.equal(checkOf(rabbit([],{runs:[{...runs[0],conclusion:'failure'}]})).status,'fail');
- // A run and a status of the app both count: the worse decides.
+ // Every run and status of the app must succeed (GitHub requires each of them): a success run with the app's failing or pending
+ // status, or a success status with the app's failing run, does not pass.
  assert.equal(checkOf(rabbit([{state:'failure',creator:RABBIT}],{runs})).status,'fail');
+ assert.equal(checkOf(rabbit([{state:'pending',creator:RABBIT}],{runs})).status,'pending');
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT}],{runs:[{...runs[0],conclusion:'failure'}]})).status,'fail');
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT}],{runs:[{...runs[0],status:'in_progress',conclusion:null}]})).status,'pending');
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT}],{runs})).status,'pass');
+ // A status whose issuer cannot be bound may be the app's: one that is not success keeps a success run from passing; a success one does not.
+ const doubt=checkOf(rabbit([{state:'failure',creator:RABBIT}],{runs,apps:{}}));
+ assert.equal(doubt.status,'fail');assert.equal(doubt.checks[0].state,'unverified');assert.match(doubt.detail,/cannot be bound to the app 347564/);assert.match(doubt.next[0],/^gh api apps\/coderabbitai --jq \.id /);
+ assert.equal(checkOf(rabbit([{state:'pending',creator:null}],{runs})).status,'fail');
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT}],{runs,apps:{}})).status,'pass');
+ // Another app's status alone is missing; no run and no status is missing.
+ assert.equal(checkOf(rabbit([{state:'success',creator:{login:'other-app[bot]',id:3,type:'Bot'}}],{apps:{coderabbitai:347564,'other-app':999}})).detail.split(' (')[0],'CodeRabbit: missing');
+ assert.equal(checkOf(rabbit([])).detail,'CodeRabbit: missing');
+ assert.equal(checkOf(rabbit([],{runs:[{...runs[0],conclusion:'failure'}]})).status,'fail');
+ // The list of statuses that cannot be read names no issuer: the app's run decides as before; without a run it is unverified, not passed.
+ const unread=rabbit([{state:'success',creator:RABBIT}],{runs});unread.fail=args=>/\/statuses(\?|$)/.test(args[1]);
+ // The combined status says success here, so the unbound status is a success and the run decides.
+ assert.equal(checkOf(unread).status,'pass');
+ const unreadFailing=rabbit([{state:'failure',creator:RABBIT}],{runs});unreadFailing.fail=unread.fail;assert.equal(checkOf(unreadFailing).status,'fail');
+ const alone=rabbit([{state:'success',creator:RABBIT}]);alone.fail=unread.fail;const al=checkOf(alone);
+ assert.equal(al.status,'fail');assert.equal(al.checks[0].state,'unverified');assert.match(al.detail,/the list of statuses with their creators could not be read \(.*HTTP 502.*\)/);assert.match(al.next.at(-1),/run merge-check again/);
+
 });
 // The merge hook lets `gh pr merge` through only with a passed merge-check: each state of the required check above that does not
 // pass leaves no pass to write, so the hook refuses the merge; the app's own success lets it through.

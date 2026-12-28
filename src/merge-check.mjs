@@ -197,7 +197,9 @@ function commitStatuses(gh,repo,sha){
   const named=all().filter(s=>s?.context===req.context);
   if(req.integrationId===null)return {status:named[0],ignored:[],unverified:[]};
   if(!named.length)return {status:undefined,ignored:[],unverified:[]};
-  const rows=list().filter(s=>s?.context===req.context);
+  // A list that cannot be read names no issuer: unverified, so a check run of the app still decides as before.
+  let rows;try{rows=list().filter(s=>s?.context===req.context);}
+  catch(error){return {status:undefined,ignored:[],unverified:[{login:null,state:named[0].state,reason:`the list of statuses with their creators could not be read (${error.message})`}]};}
   if(rows.some(s=>!Number.isSafeInteger(s.id)))throw Error(`a commit status of ${req.context} has no integer id, so its latest status is unknown`);
   const byIssuer=new Map();
   for(const s of rows){const who=issuer(s.creator,req.integrationId),key=`${who.kind}\0${who.login}`;if(!byIssuer.has(key)||byIssuer.get(key).status.id<s.id)byIssuer.set(key,{...who,status:s});}
@@ -222,16 +224,19 @@ function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null){
   const issuers={...(ignored.length?{ignored}:{}),...(unverified.length?{unverified}:{})};
   const why=!unverified.length?ignored.length?` (a commit status of this name is not from the app ${req.integrationId} the rule names: ${ignored.map(u=>u.reason).join('; ')})`:''
    :` (a commit status of this name, issued by ${unverified.map(u=>`${u.login??'an unnamed creator'}: ${u.reason}`).join('; ')}, cannot be bound to the app ${req.integrationId} the rule names, so it is not taken as passed)`;
-  // A check run and a commit status of the same name must both succeed. A status whose issuer cannot be bound to the app
-  // counts against the check only when nothing else reports it: it is then the only evidence, and it is not taken as passed.
+  // Every check run and commit status of the name from the rule's issuer must succeed. A status whose issuer cannot be bound to
+  // the app may be the app's: it never passes the check, and one that is not success keeps it from passing even beside the app's
+  // own success. A status that is known to be from someone else (a user, an organization, another app) is not the check.
+  const doubt=unverified.filter(u=>u.state!=='success');
   const found=[
+   ...(doubt.length?[{state:'unverified',conclusion:doubt[0].state??null,runId:null,url:null}]:[]),
    ...(run?[{state:run.status!=='completed'?'pending':run.conclusion==='success'?'pass':run.conclusion==='cancelled'?'cancelled':'fail',conclusion:run.conclusion??run.status,runId:runIdOf(run.details_url),url:run.details_url??null}]:[]),
    ...(status?[{state:status.state==='success'?'pass':status.state==='pending'?'pending':'fail',conclusion:status.state,runId:null,url:status.target_url??null}]:[])
   ];
   if(!found.length&&unverified.length)return {context:req.context,source:req.source,state:'unverified',conclusion:unverified[0].state??null,runId:null,url:null,...issuers,why};
   if(!found.length)return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null,...issuers,...(why?{why}:{})};
-  const rank=['fail','cancelled','pending','pass'],worst=found.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state))[0];
-  return {context:req.context,source:req.source,...worst,...issuers};
+  const rank=['fail','unverified','cancelled','pending','pass'],worst=found.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state))[0];
+  return {context:req.context,source:req.source,...worst,...issuers,...(worst.state==='unverified'?{why}:{})};
  });
  const notPassing=results.filter(r=>r.state!=='pass');
  const status=!notPassing.length?'pass':notPassing.some(r=>['fail','cancelled','missing','unverified'].includes(r.state))?'fail':'pending';
