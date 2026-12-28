@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushRemote,pushUrlElsewhere,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption} from './exec-shim.mjs';
+import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushRemote,pushesWhereFetched,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
 
 const FAILED=70;
@@ -179,9 +179,9 @@ function resolveGh(words){
 }
 // What the table needs to read a git call that writes the refs of another repository: the default branches of its
 // destination (main, master and refs/remotes/<remote>/HEAD of the remote a push goes to, as git picks it: its words
-// (also --repo), else pushRemote's configuration; for a URL, a path, a remote whose HEAD is not known, or one whose push
-// is sent elsewhere (pushurl, pushInsteadOf), the HEAD of every remote), and, for a push, the current branch and the
-// configuration git reads (git config --list: the files, the environment and -c).
+// (also --repo), else pushRemote's configuration; for a URL, a path, a remote whose HEAD is not known, or one that git
+// does not resolve to the same single url to fetch and to push (pushesWhereFetched), the HEAD of every remote), and, for
+// a push, the current branch and the configuration git reads (git config --list: the files, the environment and -c).
 function gitContext(words){
  const g=gitCall(words),names=new Set(['main','master']);
  const shape=remoteWriteShape(g.sub,g.rest);
@@ -196,7 +196,9 @@ function gitContext(words){
   out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
   remote=pushRemote(out.config,{repository:shape.repository,current:out.current});
  }
- const named=remote&&/^[A-Za-z0-9._-]+$/.test(remote)&&!pushUrlElsewhere(out.config,remote);
+ // The urls as git resolves them, with the same global options as the push (a failed call is null: not the same).
+ const urls=args=>{const t=realGit(g.global,['remote','get-url',...args,'--',remote]);return t===null?null:t.split('\n').filter(Boolean);};
+ const named=remote&&/^[A-Za-z0-9._-]+$/.test(remote)&&pushesWhereFetched(remote,urls(['--all']),urls(['--push','--all']));
  const head=named?realGit(g.global,['symbolic-ref','--quiet','--short',`refs/remotes/${remote}/HEAD`]):null;
  if(head?.startsWith(`${remote}/`))names.add(head.slice(remote.length+1));
  else for(const name of (realGit(g.global,['for-each-ref','--format=%(symref:lstrip=3)','refs/remotes/*/HEAD'])??'').split('\n'))if(name)names.add(name);

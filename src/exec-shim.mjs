@@ -220,19 +220,20 @@ const lastValue=(config,key)=>{let found;for(const [k,v] of config)if(configKey(
 export function pushRemote(config,{repository=null,current=null}={}){
  return repository??(current&&lastValue(config,`branch.${current}.pushremote`))??lastValue(config,'remote.pushdefault')??(current&&lastValue(config,`branch.${current}.remote`))??'origin';
 }
-/** Whether a push to the remote named `remote` may reach another repository than the one its fetch refs (and
- * refs/remotes/<remote>/HEAD) were read from. Only a remote with exactly one url, no remote.<remote>.pushurl and no
- * url.<base>.pushInsteadOf whose value begins that url pushes where it fetches from: a pushurl replaces the url, a second
- * url is pushed to as well (its HEAD is not the one recorded, which comes from the first), a pushInsteadOf rewrites the
- * url it begins (git applies it only without a pushurl; one that begins no url changes nothing), and a name without a
- * url is not a configured remote (git reads it as a path). The judge then takes the HEAD of every remote as a default
- * branch, as for a URL or a path. */
-export function pushUrlElsewhere(config,remote){
- const pairs=config.map(([k,v])=>[configKey(k),v]);
- if(pairs.some(([k])=>k===`remote.${remote}.pushurl`))return true;
- const urls=pairs.filter(([k])=>k===`remote.${remote}.url`).map(([,v])=>v);
- if(urls.length!==1||urls[0]===undefined)return true;
- return pairs.some(([k,v])=>/^url\..*\.pushinsteadof$/.test(k)&&(v===undefined||urls[0].startsWith(v)));
+/**
+ * Whether a push to the remote named `remote` goes to the repository its fetch refs (and refs/remotes/<remote>/HEAD)
+ * come from, from what git itself resolves (the judge asks `git remote get-url --all <remote>` and
+ * `git remote get-url --push --all <remote>`): true only when both answered (an array; null for a failed call), each
+ * holds exactly one url, the two are the same, and that url is not the remote's own name (git reads a name without a
+ * url as a path: after an empty remote.<remote>.url resets the list, get-url prints the name). git applies every rule
+ * that makes a push go elsewhere (pushurl, a second url, insteadOf and pushInsteadOf, the reset by an empty value, the
+ * files of .git/remotes): the shim does not copy them. Otherwise the judge takes the HEAD of every remote as a default
+ * branch, as for a URL or a path.
+ */
+export function pushesWhereFetched(remote,fetchUrls,pushUrls){
+ if(!Array.isArray(fetchUrls)||!Array.isArray(pushUrls)||fetchUrls.length!==1||pushUrls.length!==1)return false;
+ const [url]=fetchUrls;
+ return typeof url==='string'&&url!==''&&url===pushUrls[0]&&url!==remote;
 }
 /**
  * What a push without a refspec sends, as git reads its configuration: {mirror, refspecs}. config: [key, value] pairs,

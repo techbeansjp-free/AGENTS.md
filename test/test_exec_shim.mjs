@@ -17,7 +17,7 @@ import {spawnSync} from 'node:child_process';
 import {toolDecision,FAILED_CHECK} from '../src/edit-context.mjs';
 import {guided} from '../src/write-guidance.mjs';
 import {writeEvidence,revokeEvidence,EVIDENCE_TTL_MS} from '../src/merge-evidence.mjs';
-import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,pushRemote,pushUrlElsewhere,writesBranch,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason,unknownLeadingOption} from '../src/exec-shim.mjs';
+import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,pushRemote,pushesWhereFetched,writesBranch,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason,unknownLeadingOption} from '../src/exec-shim.mjs';
 import {writeShimDir,sessionStart,envLine,pinnedEnv,codexShim,STALE_MS} from '../src/exec-shim-session.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,EXEC_SHIM_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -29,13 +29,14 @@ const BASE_ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>
 
 // The fakes: they record "<name> <words>" (one call per line), copy stdin to stdout, write to stderr and exit with
 // FAKE_RC. git runs the real git for every call but one that may write another repository (a word with push in it, an
-// alias that may push, send-pack, receive-pack, remote-<helper>, svn, p4).
+// alias that may push, send-pack, receive-pack, remote-<helper>, svn, p4); the judge's `remote get-url --push` reads
+// run the real git too.
 function fakes(root){
  const bin=path.join(root,'fake');fs.mkdirSync(bin);
  const calls=path.join(root,'calls.log');
  // gh alias list answers three aliases, as the real gh prints them (m expands to a row 2 form, co and q to reads).
  fs.writeFileSync(path.join(bin,'gh'),`#!/bin/sh\nprintf 'gh %s\\n' "$*" >> '${calls}'\n[ "$1 $2" = "alias list" ] && { printf 'co: pr checkout\\nm: pr merge --admin\\nq: pr view $1 --json title\\n'; exit 0; }\n[ -n "$FAKE_STDIN" ] && cat\necho "gh-out $*"\necho "gh-err" >&2\nexit \${FAKE_RC:-0}\n`,{mode:0o755});
- fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf 'git %s\\n' "$*" >> '${calls}'\nfor w do case $w in *push*|send-pack|receive-pack|remote-?*|svn|p4) echo "git-push-recorded"; exit \${FAKE_RC:-0};; esac; done\nexec '${REAL_GIT}' "$@"\n`,{mode:0o755});
+ fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf 'git %s\\n' "$*" >> '${calls}'\ncase " $* " in *" remote get-url "*) exec '${REAL_GIT}' "$@";; esac\nfor w do case $w in *push*|send-pack|receive-pack|remote-?*|svn|p4) echo "git-push-recorded"; exit \${FAKE_RC:-0};; esac; done\nexec '${REAL_GIT}' "$@"\n`,{mode:0o755});
  // A program git runs for a subcommand it does not have (git zz): it is not read, so it is refused.
  fs.writeFileSync(path.join(bin,'git-zz'),`#!/bin/sh\nprintf 'git-zz %s\\n' "$*" >> '${calls}'\n`,{mode:0o755});
  return {bin,calls};
@@ -189,7 +190,6 @@ test('the table: rows 2–5 are read from the words (flags, clusters, values, re
 });
 
 test('#2693: a push destination is read as a full ref name, globs on either side included; --repo is the destination',()=>{
- const D=['main','master'];
  // Every refspec form (src:dst, +, globs on either side, :dst, a bare name, HEAD) by one reading.
  for(const [spec,stopped] of [
   ['refs/h*:refs/h*',true],['refs/heads/m*:refs/heads/m*',true],['refs/*:refs/*',true],['refs/heads/*:refs/heads/ma*',true],['refs/heads/f*:refs/heads/*',true],
@@ -230,12 +230,11 @@ test('#2693: a push destination is read as a full ref name, globs on either side
  assert.equal(pushRemote([['branch.feat.remote','r']],{current:'feat'}),'r');
  assert.equal(pushRemote([['remote.pushDefault','pd']],{repository:'x',current:'feat'}),'x');
  assert.equal(pushRemote([],{}),'origin');
- assert.equal(pushUrlElsewhere([['remote.up.pushurl','x']],'up'),true);
- assert.equal(pushUrlElsewhere([['remote.up.url','https://x/o/r.git'],['url.git@x:.pushInsteadOf','https://x/']],'up'),true);
- assert.equal(pushUrlElsewhere([['remote.up.url','https://y/o/r.git'],['url.git@x:.pushInsteadOf','https://x/']],'up'),false,'a rewrite that begins none of its urls');
- assert.equal(pushUrlElsewhere([['remote.up.url','x'],['remote.other.pushurl','y']],'up'),false);
- assert.equal(pushUrlElsewhere([['remote.up.url','x'],['remote.up.url','y']],'up'),true,'a second url is pushed to as well');
- assert.equal(pushUrlElsewhere([],'up'),true,'a name without a url is read as a path');
+ // The same single url to fetch and to push, as git resolves them: only then is the remote's own HEAD enough.
+ assert.equal(pushesWhereFetched('up',['https://x/o/r.git'],['https://x/o/r.git']),true);
+ for(const [fetch,push,why] of [[['https://x/o/r.git'],['git@x:o/r.git'],'pushurl or pushInsteadOf'],[['a','b'],['a','b'],'a second url'],
+  [null,['a'],'get-url failed'],[['a'],null,'get-url --push failed'],[[],[],'no url'],[['up'],['up'],'the name as a path (an empty url reset the list)'],
+  [[''],[''],'an empty url'],['a',['a'],'not a list']])assert.equal(pushesWhereFetched('up',fetch,push),false,why);
  // Without case, on the safe side (as gh-api-write compares a ref).
  for(const spec of ['feat:Main','feat:refs/heads/MAIN','refs/heads/M*:refs/heads/M*'])assert.equal(shimShape('git',['push','origin',spec]),'default',spec);
 });
@@ -266,6 +265,11 @@ test('#2693: the judge takes the default branch of the remote a push really goes
  git('remote','set-url','--delete','origin','/nonexistent/u.git');
  assert.equal(through(['git','push','origin','trunk']),true,'origin with one url again');
  assert.equal(through(['git','push','--repo=nope']),false,'--repo naming no configured remote (a path to git)');
+ // An empty value resets git's url list (git then reads the name as a path): origin's recorded HEAD is not its push's.
+ git('config','remote.origin.url','');
+ assert.equal(through(['git','push','origin','trunk']),false,'origin whose url list an empty value reset');
+ git('config','--unset-all','remote.origin.url');git('config','remote.origin.url','/nonexistent/o.git');
+ assert.equal(through(['git','push','origin','trunk']),true,'origin with one url again');
  assert.equal(configured('url./nonexistent/x.git.pushInsteadOf','https://example.invalid/',['git','push','origin','trunk']),true,'a pushInsteadOf that begins none of origin\'s urls');
  assert.equal(through(['git','push','--repo=up','origin']),true,'the positional repository wins over --repo');
  git('checkout','-q','-b','work2');
