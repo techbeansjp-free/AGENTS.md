@@ -29,7 +29,7 @@
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
-import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,itemReadings,envSplitCode} from './external-change-guard.mjs';
+import {commands,commandReadings,launchReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,itemReadings,isXargs,envSplitCode} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -182,7 +182,13 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  // src/bash-writes.mjs, as the delete guard: #2186) holds gh … merge, the command is refused once (a shallower rewrite
  // always exists); deep code without it passes. A name made at run time is not read here, as at any depth.
  let deep=false,dialect=false;
+ // CodeRabbit (PR #2679): a code at a level is read once (the codes that parallel runs overlap: parallel parallel … gh);
+ // what a visit records (deep, dialect, live, the calls) does not change on a second visit
+ const seen=new Set();
  function visit(code,level){
+  const key=`${level}\0${code}`;
+  if(seen.has(key))return;
+  seen.add(key);
   const toks=lex(code);
   // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands
   // after it are not known. Refused once, whenever the entry check (HINT) matched: nothing is searched for after a word not
@@ -195,14 +201,20 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
    // #2186 (review M1): each reading of the wrappers' options (env -iC /w gh pr merge 12: an option not known may take
    // the next word or not); too many readings are refused as code not read.
    const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+   // CodeRabbit (PR #2679): the command that a launcher runs (setsid gh pr merge 1, stdbuf -o0 gh …, mise exec -- gh …),
+   // read as the external-change guard reads it (launchReadings); too many readings are cut
+   if(!rds.cut&&!launchReadings(rds))rds.cut=true;
    if(rds.cut&&mayMerge())merges.push({cut:true});
    // #2640 (step 2, PR #2679 comment 8135628623): the commands that find -exec, fd -x and parallel run, read here too (not
    // only by the external-change guard, which ASC_EXTERNAL_CHANGE_ASK=0 turns off): [{rd, tokens, xa, items}]
    const reads=rds.map(rd=>{
     const pre=words.length-rd.cw.length,lead=words.slice(0,pre);
-    return {rd,tokens:cmd.words.slice(pre),lead,xa:lead.some(w=>w==='xargs'||w.endsWith('/xargs')),items:itemReadings(rd.cw,rd.reps)};
+    return {rd,tokens:cmd.words.slice(pre),lead,xa:isXargs(lead),items:itemReadings(rd.cw,rd.reps)};
    });
-   if(reads.some(r=>r.items.cut)&&mayMerge())merges.push({cut:true});
+   // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
+   // the Bash command may merge, or where a gh among their words may take its operation from the input (parallel … gh <
+   // tasks)
+   if(reads.some(r=>r.items.cut)&&(mayMerge()||words.some(w=>base(w)==='gh')))merges.push({cut:true});
    // Inspect the boundary for remaining code, including redirection targets (read H < <(gh ...)), and the code that env -S
    // and parallel run (#2640 step 2)
    const nested=new Set(reads.flatMap(({rd,lead,items})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),
@@ -226,7 +238,8 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
    };
    for(const {rd,tokens,xa,items} of reads){
     read(rd.cw,tokens,{reps:rd.reps,xa});
-    if(!items.cut)for(const x of items)read(x.cw,tokens.slice(x.at),{reps:x.reps,par:x.par,fd:x.fd,xa});
+    // an xargs before the item's command appends its input there (find . -exec xargs gh \;: itemReadings xa, xaReps)
+    if(!items.cut)for(const x of items)read(x.cw,tokens.slice(x.at),{reps:x.reps,par:x.par,fd:x.fd,xa:xa||x.xa===true,xaReps:x.xa?x.xaReps:undefined});
    }
   }
  }

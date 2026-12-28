@@ -121,7 +121,9 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   // $X) is refused first by the merge guard as a merge whose words are not read (merge.chosen); the others as an
   // enqueue not read
   const chosen=[`gh $A -f query='${MUTATION}' -f id=${ID} -f h=${H}`,'gh $X api graphql --input q.json',`gh $X api graphql -F query=@q.graphql -f id=${ID} -f h=${H}`,
-   `gh -t $X graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,'gh $A --input q.json'];
+   `gh -t $X graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,'gh $A --input q.json',
+   // CodeRabbit (PR #2679): "$@" as a root option's value gives a word per item, the operation among them
+   `gh --hostname "$@" api graphql -f query='{viewer{login}}'`];
   if(d.kinds?.includes('merge.chosen'))assert.ok(chosen.includes(command),command);
   else{assert.ok(!chosen.includes(command),command);assert.match(d.reason,/命令の文字から読めない/,command);}
  }

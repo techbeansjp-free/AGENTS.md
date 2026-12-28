@@ -1176,7 +1176,7 @@ test('#2311: a command or code that xargs, find or parallel fill with their inpu
   `fd . --base-directory ${O} -x ${R}`,`fd -e tf . -x terraform apply \\;`,`sem 'cd ${O} && ${R}'`,`env_parallel git -C ${O} reset --hard ::: 1`,
   // review M2: the input in the place that chooses the directory of git (its name, an option before the subcommand, the
   // subcommand), also through find around it
-  `xargs -I % git % reset --hard < f`,`xargs -I % git --git-dir=% reset --hard < f`,`xargs -I % git --work-tree % reset --hard < f`,
+  `xargs -I % git --git-dir=% reset --hard < f`,`xargs -I % git --work-tree % reset --hard < f`,
   `xargs -I % find . -exec sh -c '%; ${R}' \\; < f`,
   // review (final HEAD) M1: the code that npm exec -c and npx -c run for each item (as for the command's own; npm exec --
   // git … is not read as git there either)
@@ -1185,6 +1185,9 @@ test('#2311: a command or code that xargs, find or parallel fill with their inpu
   // the input as a shell's code: what runs is not known (passed before only the place of the input was read)
   `xargs -I % find . -exec sh -c '%' \\; -exec ${R} \\; < f`])
   assert.equal(decide(c,wt)?.decision,'ask',c);
+ // #2640 (step 2; CodeRabbit on PR #2679): the input as git's subcommand chooses the operation at run time: refused before
+ // the reset it may move is asked
+ assert.equal(decide(`xargs -I % git % reset --hard < f`,wt)?.decision,'deny');
  // #2548: without a sign of the list, the input as a shell's code is found and passes
  unread(`ls | xargs -I % sh -c 'git status %'`,/実行内容が静的に決まらない/,wt);
  // #2186: the forms that do not put the input where it may move (or that run nothing listed) keep passing
@@ -2869,8 +2872,23 @@ test('#2640 step 2: the split and substitution readings of a word come from the 
  // re-check N4: where the reading of zsh, dash and POSIX-mode bash (that ' a character) ends the word elsewhere, the word
  // is marked dialect (dialectIn); where both end it at the same place it is not
  for(const [c,d] of [[`echo "\${X:-'}"; gh pr merge 1; echo "'}"`,true],[`echo "\${X:-$'"'}"; gh pr merge 1 # }"`,true],[`x=$(echo "\${X:-'}"); y`,true],
-  [`echo "\${X:-'}'}" x`,false],[`echo "\${X:-'a'}" x`,false],['echo "${R:-"$(echo o/r)"}" x',false],[`echo \${X:-'}'} x`,false],[`echo "it's" x`,false]])
+  [`echo "\${X:-'}'}" x`,false],[`echo "\${X:-'a'}" x`,false],['echo "${R:-"$(echo o/r)"}" x',false],[`echo \${X:-'}'} x`,false],[`echo "it's" x`,false],
+  // CodeRabbit (PR #2679): a bare { in an unquoted ${…} is a character in bash, dash and POSIX-mode bash and nests in zsh
+  ['echo ${X:-{}; rm -rf /tmp',true],['echo ${X:-${Y}} z',false],['echo "${X:-{}"; rm -rf /tmp',false]])
   assert.equal(dialectIn(lex(c)),d,c);
+ // CodeRabbit (PR #2679): only a ${ nests in a ${…}; a bare { in its body is a character (bash 3.2 and 5.2, zsh, dash in
+ // double quotes: "${X:-{}"; echo AFTER prints { and AFTER), so the word ends at the first } and the command after it is read
+ assert.deepEqual(lex('echo "${X:-{}"; rm -rf /tmp').filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-{}','rm','-rf','/tmp']);
+ assert.deepEqual(lex('echo ${X:-{}; rm -rf /tmp').filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-{}','rm','-rf','/tmp']);
+ assert.deepEqual(lex('echo "${X:-{a}b}" "${X:-${Y:-q}}r" z').filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-{a}b}','${X:-${Y:-q}}r','z']);
+});
+
+// CodeRabbit (PR #2679): the lexer reads the single-quoted parts of a ${…} body and the expansions of one double-quoted
+// word in linear time (the last / was searched back to the start of the text for each quoted part, and each expansion's
+// place unescaped the text before it again)
+test('#2640 step 2: many quoted parts in a ${…} body and many expansions in one quoted word are lexed in linear time',()=>{
+ assertLinear(c=>lex(c),n=>'echo ${a:-'+"'x'".repeat(n/4)+'}','quoted parts in a ${…} body');
+ assertLinear(c=>lex(c),n=>'echo "'+'$x'.repeat(n/4)+'"','expansions in one quoted word');
 });
 
 // #2640 (step 2; PR #2679 comment 8135628623): given gh or git with a command substitution in the body of an unquoted ${…}
@@ -2904,4 +2922,22 @@ test('#2640 step 2: a substitution in an unquoted ${…} of an option value is r
   // a quoted variable no reading of which writes: each word that may stand there, an option, an option with a value
   'gh "$S" view 12','gh -H "$H" api repos/o/r/issues','gh "$X" pr view "$(git branch --show-current)"'])
   assert.equal(decide(c)?.decision??null,null,c);
+});
+
+// CodeRabbit (PR #2679): given a word of gh or git that chooses the operation filled at run time before a listed operation
+// (gh --$(echo repo=o/r) release create v1), when the guard decides, then it refuses it (the operation is not known) rather
+// than asking; given "$@" or "${a[@]}" as a root option's value (a word per item, the operation among them), then it asks
+// as for a variable that may be any words; given an xargs that find runs before gh or git, then its input is appended
+// there and refused.
+test('#2640 step 2: a chosen operation word refuses before a listed operation asks; "$@" as an option value asks; find -exec xargs gh refuses',()=>{
+ for(const c of ['gh --$(echo repo=o/r) release create v1','git --$(echo git-dir=x) worktree remove --force wt',
+  "printf 'pr merge 1\\n' | find . -maxdepth 0 -exec xargs gh \\;",'find . -exec xargs gh \\;','find . -exec xargs git \\;',
+  // the architecture finding: a listed operation found first (it asks) does not hide a later chosen operation
+  'terraform apply; git $(echo push) --force origin main','npm publish && echo push | xargs git','terraform apply; sh -c "git \\$(echo push) -f"'])
+  assert.equal(decide(c)?.decision,'deny',c);
+ for(const c of ['terraform apply; git push','terraform apply; gh -R "$R" pr view 1'])assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['set -- o/r pr merge 1; gh -R "$@"','a=(o/r pr merge 1); gh --repo="${a[@]}"','set -- . push --force origin main; git -C "$@"'])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['gh -R "$REPO" pr view 1','find . -exec xargs -I % gh pr view % \\;','find . -name x -exec xargs git add \\;','setsid gh pr view 1'])
+  assert.equal(decide(c),null,c);
 });

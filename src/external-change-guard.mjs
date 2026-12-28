@@ -1215,6 +1215,9 @@ function itemRuns(cw){
 // words before cw)}] with codes (the words that parallel joins and runs as shell code), or {cut:true} (more than
 // ITEM_READS readings, or one cut).
 const ITEM_READS=64;
+// CodeRabbit (PR #2679): an xargs among the wrapper words before a command appends its input to it (find . -exec xargs gh
+// \;); xaReps: that xargs's own replacement strings (-I), so that the {} of the find around it does not stop the append
+export const isXargs=lead=>lead.some(w=>w==='xargs'||w.endsWith('/xargs'));
 export function itemReadings(cw,reps=[]){
  const out=[],queue=[{cw,at:0,reps,par:false}];out.codes=[];
  for(let q=0;q<queue.length;q++){
@@ -1224,11 +1227,13 @@ export function itemReadings(cw,reps=[]){
    const seg=v.cw.slice(it.from,it.to);
    if(!seg.length)continue;
    if(it.code)out.codes.push(seg.join(' '));
+   // CodeRabbit (PR #2679): the command that a launcher runs (find -exec setsid gh …) is read too, as checkExternal does
    const rs=commandReadings(seg,true);
-   if(rs.cut||out.length+rs.length>ITEM_READS)return {cut:true};
+   if(rs.cut||!launchReadings(rs)||out.length+rs.length>ITEM_READS)return {cut:true};
    for(const rd of rs){
-    const lead=seg.slice(0,seg.length-rd.cw.length);
-    const x={cw:rd.cw,at:v.at+it.from+lead.length,reps:[...v.reps,...it.reps,...rd.reps],par:it.code===true||v.par,fd:it.fd===true,lead};
+    const lead=seg.slice(0,seg.length-rd.cw.length),ixa=isXargs(lead);
+    const x={cw:rd.cw,at:v.at+it.from+lead.length,reps:[...v.reps,...it.reps,...rd.reps],par:it.code===true||v.par,fd:it.fd===true,lead,
+     ...ixa?{xa:true,xaReps:rd.reps}:v.xa?{xa:true,xaReps:v.xaReps}:{}};
     out.push(x);queue.push(x);
    }
   }
@@ -1604,7 +1609,7 @@ const SUB_DEPTH=3;
 // commandReadings) as another reading, with its own wrappers and the directory that the launcher's option moves it to
 // (#2576 review H1: mise exec --cd d -- git reset --hard); also for the commands that find, fd and parallel run (CodeRabbit).
 // false: too many to read
-function launchReadings(rds){
+export function launchReadings(rds){
  for(let q=0;q<rds.length;q++){
   const rd=rds[q],ks=launchAt(rd.cw,rd.reps);
   if(ks===CUT_STARTS)return false;
@@ -2671,6 +2676,44 @@ export const OPERATION_CHOSEN=Object.freeze({gh:UNKNOWN_CODE('gh のcommand・su
 export const OPERATION_UNREAD=Object.freeze({gh:UNKNOWN_CODE('gh のcommand・subcommand・その前のoptionの語が変数で決まり、どの操作か・どのrepositoryかを読めない'),
  git:UNKNOWN_CODE('git のsubcommand・その前のoptionの語が変数で決まり、どの操作かを読めない')});
 export const operationChosen=v=>operationWords(v)?.reason??null;
+const isChosen=u=>u===OPERATION_CHOSEN.gh||u===OPERATION_CHOSEN.git;
+// CodeRabbit (PR #2679, architecture finding): checkExternal stops at the first operation it finds, so a listed operation
+// that asks (terraform apply; git $(echo push) --force origin main) hid a later word that chooses gh's or git's operation at
+// run time, which is refused: the user would confirm a command whose refused part the reason does not name. The commands
+// of the Bash command (and those that wrappers, launchers, find, fd and parallel run, and the code nested in them to
+// INNER_DEPTH levels) are read for such a word with the same readings as the merge guard (mergeCalls); the reason of the
+// first one, or null.
+export function chosenOperationIn(code,level=0){
+ let toks;
+ try{toks=lex(code);}catch{return null;}
+ // a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands after it are not known, and the
+ // Bash command asks for that (re-check N4: checkExternal); nothing is searched for after it (as the merge guard, N5)
+ if(dialectIn(toks))return null;
+ for(const cmd of commands(toks)){
+  if(cmd.scope)continue;
+  const words=cmd.words.map(w=>w.v);
+  const rds=commandReadings(words[0]==='do'?words.slice(1):words,true);
+  // too many readings: checkExternal cuts the command already (CUT asks)
+  if(rds.cut||!launchReadings(rds))continue;
+  const nested=new Set(cmd.redirs.flatMap(r=>r.target?.subs??[]));
+  for(const rd of rds){
+   const pre=words.length-rd.cw.length,lead=words.slice(0,pre),tokens=cmd.words.slice(pre),xa=isXargs(lead);
+   const u=operationChosen({cw:rd.cw,tok:k=>tokens[k],reps:rd.reps,xa});
+   if(isChosen(u))return u;
+   const items=itemReadings(rd.cw,rd.reps);
+   for(const c of innerCode(cmd,rd.cw))nested.add(c);
+   if(items.cut)continue;
+   for(const c of items.codes)nested.add(c);
+   for(const x of items){
+    const t=tokens.slice(x.at),v=operationChosen({cw:x.cw,tok:k=>t[k],reps:x.reps,par:x.par,fd:x.fd,xa:xa||x.xa===true,xaReps:x.xa?x.xaReps:undefined});
+    if(isChosen(v))return v;
+    for(const c of innerCode(cmd,x.cw))nested.add(c);
+   }
+  }
+  if(level<INNER_DEPTH)for(const c of nested){const v=chosenOperationIn(c,level+1);if(v)return v;}
+ }
+ return null;
+}
 // The external-change guard's reading of operationWords: a word of a variable there asks where some reading of it may
 // write. For gh, a quoted variable is one word: the command or subcommand (each word that may be one), an option without
 // a value, or one with the next word as its value; a reading that is a listed operation or gh pr merge (a change of
@@ -2719,22 +2762,26 @@ export function operationWords(v){
   if(v.par&&cw[i].includes('{')||reps.some(x=>x&&cw[i].includes(x))||e?.command===true)return {reason:chosen,at:i};
   return e===null||e?.any===true?{reason:unread,at:i}:null;
  };
+ // CodeRabbit (PR #2679): an option's value of "$@" or "${a[@]}" gives a word per item also in double quotes (gh -R "$@":
+ // set -- o/r pr merge 1), the operation among them: a variable that may be any words (unread, more)
+ const many=i=>i<cw.length&&ex(i)?.many===true;
  // review M2, N2: an option's value (separate or joined) that a command substitution outside double quotes fills is split
  // into words (gh -R $(echo o/r pr merge 1) runs gh -R o/r pr merge 1), so it may give the operation
  const splits=i=>i<cw.length&&ex(i)?.substitution===true;
  // xargs appends its input without a replacement string, parallel and fd -x, -X without one of their own ({…})
- const append=v.par||v.fd?!cw.some(x=>x.includes('{')):v.xa===true&&!reps.length&&!cw.some(x=>x.includes('{}'));
+ const append=v.par||v.fd?!cw.some(x=>x.includes('{')):v.xa===true&&!(v.xaReps??reps).length&&!cw.some(x=>x.includes('{}'));
  // the first word of a variable (unread): the words after it are read as if it were an option without a value, so a
  // substitution or the input that fills the operation there is still refused (gh "$X" "$(echo pr)" merge 1)
  let pending=null;
  const end=r=>r?.reason===chosen?r:pending??r;
  // an option before the operation: the next index to read, or a reason
  const option=(i,joined,value)=>{
-  if(joined.test(cw[i]))return splits(i)?{reason:chosen,at:i}:i+1;
+  const items=k=>{if(pending)pending.more=true;else pending={reason:unread,at:k,more:true};};
+  if(joined.test(cw[i])){if(splits(i))return {reason:chosen,at:i};if(many(i))items(i);return i+1;}
   const w=word(i);
   if(w?.reason===chosen)return w;
   if(w){if(pending)pending.more=true;else pending=w;return i+1;}
-  if(value.test(cw[i]))return splits(i+1)?{reason:chosen,at:i+1}:i+2;
+  if(value.test(cw[i])){if(splits(i+1))return {reason:chosen,at:i+1};if(many(i+1))items(i+1);return i+2;}
   return i+1;
  };
  if(n==='git'){
@@ -4314,9 +4361,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
      const n=cw.length?base(cw[0]):'',dir=known?execDir(cw,n,rs.runs,seg,at,bound.ws):null;
      if(rd!==rs[0]&&!spend(r,cost(cw)))return CUT;
      for(const c of [...rs.calls,...execCalls(cw,0,r),...rs.runs.flatMap(s=>execCalls(s,0,r))])put(c,dir===null||fedBy(reps,[c],[])?LOST:dir);
-     const pre=v.pre+it.from+seg.length-cw.length,from=v.pre+it.from,lead=seg.slice(0,seg.length-cw.length);
+     const pre=v.pre+it.from+seg.length-cw.length,from=v.pre+it.from,lead=seg.slice(0,seg.length-cw.length),ixa=isXargs(lead);
      for(const c of extraCode(cw,lead,cmd))put(c,LOST);
-     items.push({cw,n,at,runAt:it.known?placeAt(reps,rd.dirs,v.runAt):null,pre,tok:i=>cmd.words[pre+i],reps,item:true,fd:it.fd===true,xa:it.code===true||v.xa,par:it.code===true||v.par,lead,leadTok:i=>cmd.words[from+i]});
+     items.push({cw,n,at,runAt:it.known?placeAt(reps,rd.dirs,v.runAt):null,pre,tok:i=>cmd.words[pre+i],reps,item:true,fd:it.fd===true,xa:it.code===true||v.xa||ixa,xaReps:ixa?rd.reps:v.xaReps,par:it.code===true||v.par,lead,leadTok:i=>cmd.words[from+i]});
     }
    }
   }
@@ -4402,6 +4449,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    }
    if(cmd.redirs.some(x=>x.op.startsWith('<')&&x.fd!=null&&x.fd!==0))execFds=true;
   }
+  // #2640 (step 2): first, a word of gh or git that chooses the operation, filled at run time: refused before any reading
+  // asks (CodeRabbit, PR #2679: gh --$(echo repo=o/r) release create v1 asked as a listed operation; a word of a variable
+  // there asks, as M4 does, below)
+  const chosen=[...views,...items].map(v=>operationDecision(v));
+  const refused=chosen.find(isChosen);
+  if(refused)return refused;
   if(r.deep){
    let op=null;
    for(const v of [...views,...items])op||=externalOperation(v.cw,r);
@@ -4433,12 +4486,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
    }
   }
-  // M4: a word of a listed program that a variable or the input fills may name a listed operation
-  // #2640 (step 2): first, a word of gh or git that chooses the operation, filled at run time (refused before any reading
-  // asks: a word of a variable there asks, as M4 does)
-  const chosen=[...views,...items].map(v=>operationDecision(v));
-  const refused=chosen.find(u=>u===OPERATION_CHOSEN.gh||u===OPERATION_CHOSEN.git);
-  if(refused)return refused;
+  // M4: a word of a listed program that a variable or the input fills may name a listed operation (chosen: above)
   for(const [k,v] of [...views,...items].entries()){const u=chosen[k]??filledOperation(v,command);if(u)return u;}
   // Re-check N1: the directory after this command. A known form keeps it known only where it surely runs in the shell;
   // after a move in a branch of && it is known for the commands joined by && to it, not after the list.
@@ -4611,7 +4659,11 @@ export function externalChangeDecision(input,options={}){
  if(Array.isArray(options.positional))for(const {ifUnsure,...x} of bound.positional??[])if(!ifUnsure||bound.unsure&&!bound.allCovered||op===CUT)options.positional.push(x);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
- const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];
+ let cls=decisionClass(op,command,bound,cwd);
+ // CodeRabbit (PR #2679, architecture finding): a word that chooses gh's or git's operation in a later command is refused
+ // too, not hidden by the operation found first (chosenOperationIn)
+ if(cls!=='operation'){const u=chosenOperationIn(command);if(u){op=u;cls='operation';}}
+ const to=EXTERNAL_DECISION[cls];
  // #2681: the class, for a caller that tells a command passed as not read from one passed as read (the tests)
  if(options.classOut&&typeof options.classOut==='object')Object.assign(options.classOut,{cls,op});
  if(to==='allow')return null;

@@ -40,6 +40,14 @@ function scanEnd(s,i,first,posix){
    if(c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
    if(c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
    if(c==='"'){stack.push({k:'dq'});continue;}
+   // the body of an unquoted ${…} (param): only a ${ nests; a bare { is a character in bash, dash and POSIX-mode bash
+   // (echo ${X:-{}; rm -rf /tmp ends at the first }), and zsh nests it (posix: the ends differ, the word is a dialect)
+   if(f.param){
+    if(c==='$'&&s[i+1]==='{'){f.depth++;i++;continue;}
+    if(c==='{'){if(posix)f.depth++;continue;}
+    if(c==='}'&&--f.depth===0&&close())return i;
+    continue;
+   }
    if(c===f.open)f.depth++;
    else if(c===f.close&&--f.depth===0&&close())return i;
    continue;
@@ -49,8 +57,10 @@ function scanEnd(s,i,first,posix){
   if(c==='"'){stack.push({k:'dq'});continue;}
   if(c==='$'&&s[i+1]==='('){stack.push({k:'bal',open:'(',close:')',depth:1});i++;continue;}
   if(c==='`'){i=backquote(s,i+1).end;continue;}
-  if(c==='{')f.depth++;
-  else if(c==='}'&&--f.depth===0&&close())return i;
+  // CodeRabbit (PR #2679): only a ${ nests in the body of a ${…} in double-quoted text; a bare { is a character there in
+  // every shell ("${X:-{}"; rm -rf /tmp ends at the first })
+  if(c==='$'&&s[i+1]==='{'){f.depth++;i++;continue;}
+  if(c==='}'&&--f.depth===0&&close())return i;
  }
  return s.length;
 }
@@ -80,7 +90,9 @@ const arithmetic=(s,i,e)=>s[i+2]==='('&&skipBalanced(s,i+2,'(',')')===e-1;
 // the " after its }, review N3 of #2640 step 2). With posix (only reached in double-quoted text) a ' and a $' are
 // characters, as zsh, dash and bash in POSIX mode read them (review N4). Where the ' is a character for the expansion
 // ("${X:-'$(echo a)'}" runs the substitution), expansionsIn reads the body again.
-function braceEnd(s,i,posix=false){return scanEnd(s,i,{k:'brace',depth:0},posix);}
+function braceEnd(s,i,posix=false){return scanEnd(s,i+1,{k:'brace',depth:1},posix);}
+// The end of an unquoted ${…} whose { is at i (lex)
+function paramEnd(s,i,posix=false){return scanEnd(s,i+1,{k:'bal',open:'{',close:'}',depth:1,param:true},posix);}
 /**
  * #2640 (step 2, review N2): the expansions that the shell makes in the text raw, in order: the one reading of them, from
  * which lex records each word's (exps) and the guards read it (expansionsOf). Each is {kind ('var': a parameter $x, ${…};
@@ -110,7 +122,8 @@ export function expansionsIn(raw,{quoted=false,split=!quoted,off=0,outer=null,le
   const c=raw[i];
   if(c==='\\'){i++;if(raw[i]==='/')slash=off+i;continue;}
   if(c==='/'){slash=off+i;continue;}
-  if(!quoted&&c==="'"){const j=raw.indexOf("'",i+1),e=j<0?raw.length:j,k=raw.lastIndexOf('/',e);if(k>i)slash=off+k;i=e;continue;}
+  // CodeRabbit (PR #2679): the last / of the single-quoted part, searched in that part only (linear in the text)
+  if(!quoted&&c==="'"){const j=raw.indexOf("'",i+1),e=j<0?raw.length:j;for(let k=e-1;k>i;k--)if(raw[k]==='/'){slash=off+k;break;}i=e;continue;}
   if(!quoted&&c==='"'){
    const e=skipDouble(raw,i+1);
    if(level>=EXPANSION_LEVELS){exps.push({kind:'cmd',split:true,at:outer??off+i,code:raw.slice(i+1,e)});i=e;continue;}
@@ -324,7 +337,10 @@ export function lex(s){
    if(c==='"'){
     const e=skipDouble(s,i+1),inner=s.slice(i+1,e);if(e>=s.length)open=true;if(skipDouble(s,i+1,true)!==e)dialect=true;
     // the places in v of the record: the text before them with its escapes removed
-    const unescape=t=>t.replace(/\\([$`"\\\n])/g,(m,x)=>x==='\n'?'':x),place=k=>v.length+unescape(inner.slice(0,k)).length;
+    // (CodeRabbit, PR #2679: from the last place on, so many expansions in one word are placed in linear time; a place
+    // before it is counted from the start, once: the last /)
+    const unescape=t=>t.replace(/\\([$`"\\\n])/g,(m,x)=>x==='\n'?'':x),from=v.length;let lastK=0,lastN=0;
+    const place=k=>{if(k<lastK)return from+unescape(inner.slice(0,k)).length;lastN+=unescape(inner.slice(lastK,k)).length;lastK=k;return from+lastN;};
     if(/[$`]/.test(inner)){
      expand=true;const r=expansionsIn(inner,{quoted:true});
      for(const x of r.exps){if(x.kind==='cmd')subs.push(x.code);exps.push({...x,at:place(x.at)});}
@@ -338,8 +354,9 @@ export function lex(s){
    if(c==='$'){
     expand=true;
     if(s[i+1]==='('||s[i+1]==='{'){
-     const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(e>=s.length)open=true;
-     if(skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}',true)!==e)dialect=true;
+     const end=posix=>s[i+1]==='('?skipBalanced(s,i+1,'(',')',posix):paramEnd(s,i+1,posix);
+     const e=end(false);if(e>=s.length)open=true;
+     if(end(true)!==e)dialect=true;
      // one reading of the expansion and its body (expansionsIn), its places those of v
      for(const x of expansionsIn(s.slice(i,e+1)).exps){if(x.kind==='cmd')subs.push(x.code);exps.push({...x,at:v.length});}
      v+=s.slice(i,e+1);i=e+1;continue;

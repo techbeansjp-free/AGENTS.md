@@ -152,7 +152,15 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   // the gh pr merge after it is a command, not hidden in one word up to a } in the comment
   `echo "\${X:-$'"'}"; gh pr merge 1 # }"`,`echo "\${X:-'"'}"; gh pr merge 1 # }"`,`echo "\${X#'"'}"; gh pr merge 1 # }"`,
   // re-check N4: zsh, dash and POSIX-mode bash read that ' as a character; the two readings end the word elsewhere
-  `echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'}"; gh pr merge 1; echo "'}"`]){
+  `echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'}"; gh pr merge 1; echo "'}"`,
+  // CodeRabbit (PR #2679): a launcher before gh, also in find -exec and fd -x (launchReadings); "$@" and "${a[@]}" as a
+  // root option's value (a word per item); parallel past the bound of reading, gh among its words; an xargs that find
+  // runs appends its input to gh; a bare { in a quoted ${…} is a character
+  'setsid gh pr merge 1','stdbuf -o0 gh pr merge 1','mise exec -- gh pr merge 1','find . -exec setsid gh pr merge 1 \\;','fd x -x setsid gh pr merge 1',
+  'set -- o/r pr merge 1; gh -R "$@"','a=(o/r pr merge 1); gh --repo="${a[@]}"',
+  'parallel '+Array.from({length:16},(_,i)=>`--env V${i}`).join(' ')+' gh < tasks',
+  "printf 'pr merge 1\\n' | find . -maxdepth 0 -exec xargs gh \\;",'find . -exec xargs gh pr \\;',
+  'echo "${X:-{}"; gh pr merge 1 # }"']){
   assert.equal(decide(c,off)?.decision,'deny',c);
   assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
  }
@@ -542,4 +550,18 @@ test('#2330: a gh pr merge nested past the depth read is refused, in any form of
   assert.equal(decide(nest(f,3,`gh pr merge 12 --merge --match-head-commit ${H}`)),null,f(''));
  }
  assert.match(decide(bq(3,'gh pr merge 12'))?.reason??'',/--match-head-commit <確認済みの完全HEAD>/);
+});
+
+// CodeRabbit (PR #2679): given codes that parallel runs one inside another (parallel parallel … gh pr view 1), when the
+// merge guard reads them, then each code at a level is read once: linear-ish in the length, not a high power of it.
+test('#2640 step 2: nested parallel codes are each read once by the merge guard',()=>{
+ const once=n=>{const t=process.cpuUsage();mergeCalls('parallel '.repeat(n)+'gh pr view 1');const u=process.cpuUsage(t);return (u.user+u.system)/1000;};
+ once(16);
+ const a=Math.min(once(16),once(16)),b=Math.min(once(64),once(64));
+ // four times the words: well under the 120 times (4198 ms against 34 ms) of reading each code again for each parent
+ assert.ok(b<40*(a+5),`${a} ms, ${b} ms`);
+ assert.deepEqual(mergeCalls('parallel '.repeat(64)+'gh pr view 1'),[]);
+ // the launchers and readings that pass: no merge among them
+ for(const c of ['setsid gh pr view 1','find . -exec xargs -I % gh pr view % \\;','find . -exec xargs gh pr view \\;','gh -R "$REPO" pr view 1','find . -name x -exec xargs git add \\;'])
+  assert.deepEqual(mergeCalls(c),[],c);
 });
