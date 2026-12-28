@@ -108,6 +108,10 @@ test('a listed word in code that passed is still a sign for a command not read i
   `python3 - <<'EOF'\nprint("terraform apply is planned")\nEOF\nbash "$X"`,
   `python3 -c "open('/tmp/r.sh','w').write('terraform apply')" && bash /tmp/r.sh`,
   `node -e "require('fs').writeFileSync('/tmp/r.sh','gh release create v1')" && bash /tmp/r.sh`,
+  // re-check: a program that loads a file by its default name, and a script written in the command whose code writes one
+  `python3 -c "open('Makefile','w').write('x:\\n\\tterraform apply\\n')" && make x`,
+  "python3 - <<'EOF'\nopen('Makefile','w').write('x:\\n\\tterraform apply\\n')\nEOF\nmake x",
+  "cat > a.py <<'EOF'\nopen('r.sh','w').write('terraform apply')\nEOF\npython3 a.py && bash r.sh",
   `echo terraform apply >/dev/null; bash "$X"`,
  ])assert.match(decide(c),/^ask:/,c);
  assert.equal(decide(`python3 -c "open('/tmp/r.txt','w').write('terraform apply')" && cat /tmp/r.txt`),'pass');
