@@ -1624,10 +1624,11 @@ export function launchReadings(rds){
  }
  return true;
 }
-// The indexes in cw where a launcher (LAUNCHERS) may start its command: {starts, join} (cut: too many; null: cw is not
-// a launcher, or its subcommand is not one that starts a command).
+// The indexes in cw where a launcher (LAUNCHERS) may start its command: {starts, join, plain} (cut: too many; null: cw is
+// not a launcher, or its subcommand is not one that starts a command; plain(to): the words cw[1..to) are read whole). The
+// delete guard (src/delete-guard.mjs) reads a launcher with this grammar and launchDirs, not with a list of its own.
 // reps: the replacement strings that an xargs before it fills with its input (commandReadings)
-function launchStarts(cw,reps=[]){
+export function launchStarts(cw,reps=[]){
  // #2669: whether the words cw[1..to) are read whole: each one a literal (as the shell gives it as written: no expansion,
  // glob, brace or ~ that could become an option such as -c, or more words) and an operand, a known option with a literal
  // value, or --name=value of a known one (an option not known, or a bundle of letters, may take the next word)
@@ -1690,7 +1691,7 @@ function launchStarts(cw,reps=[]){
   if(next.size>ITEM_STARTS)return {starts:[],join:false,cut:true};
   at=[...next];
  }
- return {starts:at,join:spec.join===true};
+ return {starts:at,join:spec.join===true,plain};
 }
 // The indexes in cw where the command that it starts begins: a launcher's starts (not for join: that is code), else the
 // first word that names such a program. CUT_STARTS: too many to read.
@@ -1703,7 +1704,7 @@ const CUT_STARTS=Object.freeze([-1]);
 // as taking no value (a launcher without such a table: every letter): if one did take the C, the command would run in
 // the shell's own folder, where the hook reads it anyway
 const LETTERS=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'];
-function launchDirs(cw,k){
+export function launchDirs(cw,k){
  const spec=LAUNCHERS.get(base(cw[0])),out=[];
  if(!spec?.dir)return out;
  const dirLetters=LETTERS.filter(c=>spec.dir.test(`-${c}`));

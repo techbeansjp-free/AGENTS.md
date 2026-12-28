@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
+import {launchStarts,launchDirs} from './external-change-guard.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -53,7 +54,10 @@ function plainCommand(command){
   // An assignment before a command (X=/rm unset TMPDIR) is not plain: its word is never read as the command name.
   const assigns=cmd.words.filter(w=>/^[A-Za-z_]\w*=/.test(w.v)).length;
   if(assigns===cmd.words.length)continue;
-  if(assigns||!PLAIN.has(name(cmd.words[0])))return false;
+  // A launcher read whole (mise exec -- rm, uv run rm) is followed to the command it starts: the shell expands the
+  // words before the launcher runs, so the inherited values are the same as without it.
+  let at=0;for(let l;!assigns&&(l=launch(cmd.words.slice(at)))?.k&&!l.code;)at+=l.k;
+  if(assigns||!PLAIN.has(name(cmd.words[at])))return false;
  }
  return true;
 }
@@ -368,13 +372,40 @@ function commandWords(words,links,seen={}){
   }
   // #2295: a wrapper named by its path (/usr/bin/sudo, /usr/bin/env) is that wrapper, as in src/external-change-guard.mjs.
   const v=w.v.includes('/')&&!KEYWORDS.has(name(w))?name(w):w.v;
-  if(!WRAPPERS.has(v))return words.slice(k);
+  if(!WRAPPERS.has(v)){
+   // A launcher (mise exec --, uv run, setsid …: LAUNCHERS of src/external-change-guard.mjs) is read with that grammar
+   // and its command is judged as one written alone. It runs the command as a program (a cd there does not move this
+   // shell), in the directory of its option (seen.dirs), or as shell code joined from its words (ssh, sg: seen.code).
+   // One whose words are not read whole (an option not known, more than one place where the command may start) is kept
+   // as the command, and its words are given in seen.unread (the caller refuses one that names a deletion).
+   const l=launch(words.slice(k));
+   if(!l)return words.slice(k);
+   seen.program=true;
+   if(!l.k){seen.unread=words.slice(k);return words.slice(k);}
+   if(l.code){(seen.code??=[]).push(l.code);return words.slice(k);}
+   (seen.dirs??=[]).push(...l.dirs);
+   k+=l.k;continue;
+  }
   if(!(w.v==='builtin'||KEYWORDS.has(w.v)&&w.adjacent-w.start===w.v.length))seen.program=true;
   const arg=OPTION_ARG[v];k++;
   while(words[k]&&(words[k].v.startsWith('-')&&words[k].v.length>1||v==='env'&&/^[A-Za-z_]\w*=/.test(words[k].v))){if(words[k].v==='--'){k++;break;}if(arg?.test(words[k].v))k++;k++;}
   if(v==='timeout')k++;
  }
 }
+// The command that a launcher in words[0] starts, read with the external-change guard's grammar (launchStarts): {k} the
+// index where it starts, with {dirs} (launchDirs: '$' not known) or {code} (join: its words as shell code); {k: 0} where
+// its words are not read whole (cut, not one place to start, or plain fails); null for a program that is not a launcher.
+function launch(words){
+ const cw=words.map(w=>w.v),ls=launchStarts(cw);
+ if(!ls)return null;
+ const k=ls.cut||ls.starts.length!==1?0:ls.starts[0];
+ if(k<1||!ls.plain(cw[k-1]==='--'?k-1:k))return {k:0};
+ return ls.join?{k,code:cw.slice(k).join(' ')}:{k,dirs:launchDirs(cw,k)};
+}
+// Whether the words of a launcher not read whole name a deletion after it: rm, find or xargs, or a shell or eval with code
+// that may hold one (the command it starts is not known, so each of them may be it).
+const launchDeletes=ws=>ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs)$/.test(name(w))||(SHELL.test(name(w))||name(w)==='eval')&&mayHold(HINT,ws.slice(i).map(x=>x.v).join(' '))));
+const UNREAD_LAUNCH=ws=>`起動役 ${ws[0].v} の語を読み切れない（知らないoption・静的に読めない語・命令の始まりが1つに決まらない）ため、後ろの削除の命令を読めない（起動役を外すか、optionを付けずに書く）`;
 // The index of the last word that the find primary at j takes as its operands (its -exec command to the terminator, the
 // value of a test), or j for a primary without them. Without a terminator find fails, so nothing is skipped.
 function skipOperands(args,j){
@@ -399,7 +430,9 @@ function deletion(cw,data=false){
  }
  if(n==='find'){
   // The command of -exec after its wrappers (-exec sudo rm …).
-  const execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1))]:[]).filter(c=>c.length);
+  const seen={},execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1),null,seen)]:[]).filter(c=>c.length);
+  if(seen.unread&&launchDeletes(seen.unread))return {hidden:UNREAD_LAUNCH(seen.unread)};
+  if(seen.code?.some(c=>codeDeletes(c,1,data)))return {hidden:'find -execの起動役がshellに渡す対象はcommandの文字から分からない'};
   if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
   // #2186 (review H1): a find run by -exec (find . -exec find / -delete \;; the words after -exec are not this find's
   // primaries) deletes from where the text does not show.
@@ -549,7 +582,8 @@ function codeDeletes(code,depth,data){
  if(!mayHold(HINT,code))return false;
  return commands(lex(code)).some(cmd=>{
   if(cmd.scope)return false;
-  const cw=commandWords(cmd.words);
+  const seen={},cw=commandWords(cmd.words,null,seen);
+  if(seen.unread&&launchDeletes(seen.unread))return true;
   // printsOnly (src/bash-writes.mjs): a bare echo or printf as the first word (a wrapper's option may take a value that
   // looks like one: time -o echo rm -rf x)
   const k=(depth===1||data)&&printsOnly(cmd.words)?1:cmd.words.length;
@@ -567,7 +601,7 @@ function codeDeletes(code,depth,data){
   // they run in turn): its targets come from find or the input, so the text does not show them. It passed when only rm
   // was looked for (find . -exec sh -c 'find / -delete' \;).
   if(cw.length&&deletion(cw,data))return true;
-  const inner=innerCode(cmd,cw);
+  const inner=[...innerCode(cmd,cw),...seen.code??[]];
   return depth>=INNER_DEPTH?unread(inner,HINT):inner.some(c=>codeDeletes(c,depth+1,data));
  });
 }
@@ -658,19 +692,23 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
  for(const cmd of list){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
-  const seen={},cw=commandWords(cmd.words,links,seen),inner=innerCode(cmd,cw);
+  const seen={},cw=commandWords(cmd.words,links,seen),inner=[...innerCode(cmd,cw),...seen.code??[]];
+  if(seen.unread&&launchDeletes(seen.unread))return deny(UNREAD_LAUNCH(seen.unread),'rewrite');
+  // The directory of this command: a launcher's option moves it (mise exec --cd d, uv run --directory d); one not known
+  // ('$') or more than one is not known.
+  const d=seen.dirs??[],at=!d.length?base:d.length>1||d[0]==='$'||base===null&&!P.isAbsolute(d[0])?null:absolute(d[0],base);
   // #2186: below the bound the code is not read; one that may delete refuses the command once the rest is read.
   if(depth>=INNER_DEPTH){if(unread(inner,HINT))deep=true;}
   else for(const code of inner){
-   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars),links);
-   if(d?.decision==='deny')return d;
-   ask??=d;
+   const r=checkDelete(code,{...ctx,cwd:at,roots:ctx.roots},depth+1,new Map(vars),links);
+   if(r?.decision==='deny')return r;
+   ask??=r;
   }
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
   const n=name(cw[0]);
   if(n==='ln')links.explicit=true;
-  if(n==='cp'||n==='mv')recordCopy(cw,base,ctx,links);
+  if(n==='cp'||n==='mv')recordCopy(cw,at,ctx,links);
   if(n==='cd'||n==='pushd'){
    // A cd run as a program (env cd, /usr/bin/cd, sudo cd) does not move this shell; after command or time it may or may
    // not. Either way the directory is read as not known (#2295 H1): keeping the old one would let `env cd /etc; rm -rf x`,
@@ -702,13 +740,13 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    const variable=t.expand&&t.globs?.length===0&&/^\$(?:\{(\w+)\}|(\w+))$/.exec(t.v);
    const quotedAssignment=variable&&vars.get(variable[1]??variable[2])?.fixed;
    for(const v of r.values){
-    if(!P.isAbsolute(v)&&base===null)return deny(`対象 ${t.v} は、静的に決まらないcdの後の相対pathである`,'rewrite');
-    const raw=absolute(v,base),abs=strip(P.normalize(raw));
+    if(!P.isAbsolute(v)&&at===null)return deny(`対象 ${t.v} は、静的に決まらないcd（起動役のdirの指定を含む）の後の相対pathである`,'rewrite');
+    const raw=absolute(v,at),abs=strip(P.normalize(raw));
     // From an inherited $HOME: home itself, an entry right under it or a path outside it stays refused as before (#2186);
     // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
     if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
     // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
-    const patterns=!P.isAbsolute(v)&&GLOB.test(base)?undefined:pathPatterns(t);
+    const patterns=!P.isAbsolute(v)&&GLOB.test(at)?undefined:pathPatterns(t);
     const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t),patterns);
     if(!resolved)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');
     let j=resolved.why?{level:'ask',why:resolved.why}:null;
