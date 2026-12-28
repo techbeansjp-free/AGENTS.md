@@ -131,7 +131,8 @@ export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
  return args=>{
   if(!Array.isArray(args)||!args.every(a=>typeof a==='string')||args[0]!=='api')throw Error('gh arguments must be an api call');
   const graphql=args[1]==='graphql'&&args.length===4&&args[2]==='-f'&&/^query=\{/.test(args[3])&&!/\b(?:mutation|subscription)\b/.test(args[3].replace(/"(?:[^"\\]|\\.)*"/g,'""'));
-  const get=args.length===2&&/^(?:repos|search)\//.test(args[1]);
+  // apps/<slug>: the public description of one GitHub App (its id), read to name the app that issued a commit status.
+  const get=args.length===2&&(/^(?:repos|search)\//.test(args[1])||/^apps\/[A-Za-z0-9-]+$/.test(args[1]));
   if(!graphql&&!get)throw Error(`gh call is not read-only: ${args.slice(0,3).join(' ')}`);
   counter.calls++;
   const p=runner(args);
