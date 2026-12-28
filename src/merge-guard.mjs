@@ -28,7 +28,7 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted} from './bash-writes.mjs';
+import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
 import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,itemReadings,envSplitCode} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
@@ -181,9 +181,13 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  // gh pr merge gave null, also skipping the evidence check). If its text with quotes and backslashes removed (unquoted,
  // src/bash-writes.mjs, as the delete guard: #2186) holds gh … merge, the command is refused once (a shallower rewrite
  // always exists); deep code without it passes. A name made at run time is not read here, as at any depth.
- let deep=false;
+ let deep=false,dialect=false;
  function visit(code,level){
-  for(const cmd of commands(lex(code))){
+  const toks=lex(code);
+  // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands
+  // after it are not known; refused once where the Bash command may merge
+  if(!dialect&&dialectIn(toks)&&mayMerge()){dialect=true;merges.push({dialect:true});}
+  for(const cmd of commands(toks)){
    if(cmd.scope)continue;
    const words=cmd.words.map(w=>w.v);
    // #2186 (review M1): each reading of the wrappers' options (env -iC /w gh pr merge 12: an option not known may take
@@ -225,8 +229,8 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   }
  }
  visit(command,depth);
- return merges.map(({cut,deep,chosen,cw,tokens,code,flags})=>{
-  const c=cut?{admin:false,head:'live'}:deep?{admin:false,head:'deep'}:chosen?{admin:false,head:'chosen'}:mergeCall(cw,tokens,live,code,flags);
+ return merges.map(({cut,deep,chosen,dialect,cw,tokens,code,flags})=>{
+  const c=cut?{admin:false,head:'live'}:deep?{admin:false,head:'deep'}:chosen?{admin:false,head:'chosen'}:dialect?{admin:false,head:'dialect'}:mergeCall(cw,tokens,live,code,flags);
   return c&&detail&&cw?{...c,cw,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
  }).filter(Boolean);
 }
@@ -399,6 +403,8 @@ const DENY_REASON={
 const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。${howOf('merge.deep')}${SECTION_NOTE}。`;
 // #2640 (step 2): gh whose command or subcommand is filled at run time; the variable note does not apply to it.
 const CHOSEN_REASON=`ASCのmergeの期待HEAD拘束：\`gh\`のcommand・subcommand・その前のoptionの語が、xargs・find・parallelの入力、コマンド置換か変数で実行時に決まり、\`gh pr merge\`になり得る。期待HEADの拘束とmerge-checkの記録を確かめられないため、実行しない。${howOf('merge.chosen')}${SECTION_NOTE}。`;
+// #2640 (step 2, re-check N4): a word whose end differs between shells; the variable note does not apply to it.
+const DIALECT_REASON=`ASCのmergeの期待HEAD拘束：二重引用符の中の\`\${…}\`にある\`'\`・\`$'\`で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない。\`gh pr merge\`を含み得るので、期待HEADの拘束とmerge-checkの記録を確かめられず、実行しない。${howOf('merge.dialect')}${SECTION_NOTE}。`;
 // #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
 const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。`;
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
@@ -411,7 +417,7 @@ export function mergeDecision(input,options={}){
  if(enabled(input,options)){
   const calls=mergeCalls(input.tool_input.command);
   const unbound=calls.find(c=>c.head!=='ok');
-  if(unbound)return unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
+  if(unbound)return unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):unbound.head==='dialect'?guided('deny','merge.dialect',DIALECT_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
   if(calls.some(c=>c.admin))ask=guided('ask','merge.admin',ADMIN_REASON);
  }
  // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.

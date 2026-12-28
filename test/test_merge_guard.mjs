@@ -150,7 +150,9 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   'a=(pr merge 1); gh "${a[@]}"','set -- pr merge 1; gh "$@"','gh -R o/r "${a[@]}"','gh "${@:1}"',
   // re-check N3: a '…' or $'…' in a quoted ${…} is a pair (bash 3.2 and 5.2), so the word ends at the " after its } and
   // the gh pr merge after it is a command, not hidden in one word up to a } in the comment
-  `echo "\${X:-$'"'}"; gh pr merge 1 # }"`,`echo "\${X:-'"'}"; gh pr merge 1 # }"`,`echo "\${X#'"'}"; gh pr merge 1 # }"`]){
+  `echo "\${X:-$'"'}"; gh pr merge 1 # }"`,`echo "\${X:-'"'}"; gh pr merge 1 # }"`,`echo "\${X#'"'}"; gh pr merge 1 # }"`,
+  // re-check N4: zsh, dash and POSIX-mode bash read that ' as a character; the two readings end the word elsewhere
+  `echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'}"; gh pr merge 1; echo "'}"`]){
   assert.equal(decide(c,off)?.decision,'deny',c);
   assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
  }
@@ -162,6 +164,8 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   'gh "$S" view 12','gh "$S" sync','gh -H "$H" api repos/o/r/issues','gh "$*" view 12','gh "${a[*]}" view 12',
   // new initial review M2: a "…" in a quoted ${…} is one word
   'gh -R "${R:-"$(echo o/r)"}" pr view 1',"gh -R \"${X:-'}'}\" pr view 1"])assert.equal(decide(c,off),null,c);
+ // the two readings ending the word elsewhere is its own reason (merge.dialect), N3's form and N4's
+ for(const c of [`echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'"'}"; gh pr merge 1 # }"`])assert.deepEqual(decide(c,off)?.kinds,['merge.dialect'],c);
 });
 
 test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions ask',()=>{

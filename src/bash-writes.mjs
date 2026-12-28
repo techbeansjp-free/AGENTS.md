@@ -16,14 +16,16 @@ const opAt=(s,i)=>OP_START.has(s[i])&&OPS.some(o=>s.startsWith(o,i));
 const PLAIN_RUN=/[^ \t\n&|;<>()\\'"$`*?[\]]+/y;
 // Balanced $( ), ${ }, $(( )) and backquotes are kept in the word as written (not analysed). A $'…' in them is ANSI-C
 // quoted (#2640 step 2: $'\'' does not end at its \').
-function skipBalanced(s,i,open,close){
+// posix (#2640 step 2, re-check N4): the end as zsh, dash and bash in POSIX mode find it, where a ' and a $' in a ${…} in
+// double-quoted text are characters (bash pairs them). lex compares both ends (dialect).
+function skipBalanced(s,i,open,close,posix=false){
  let depth=0;
  for(;i<s.length;i++){
   const c=s[i];
   if(c==='\\'){i++;continue;}
   if(c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
   if(c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
-  if(c==='"'){i=skipDouble(s,i+1);continue;}
+  if(c==='"'){i=skipDouble(s,i+1,posix);continue;}
   if(c===open)depth++;
   else if(c===close&&--depth===0)return i;
  }
@@ -40,12 +42,12 @@ function backquote(s,i){
 }
 // The end of double-quoted text from i. A ${…} in it is skipped whole: a "…" in its body is quoted again (bash:
 // "${R:-"$(echo o/r)"}" is one word), it does not end the text (#2640 step 2).
-function skipDouble(s,i){
+function skipDouble(s,i,posix=false){
  for(;i<s.length;i++){
   if(s[i]==='\\'){i++;continue;}
   if(s[i]==='"')return i;
-  if(s[i]==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')');continue;}
-  if(s[i]==='$'&&s[i+1]==='{'){i=braceEnd(s,i+1);continue;}
+  if(s[i]==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')',posix);continue;}
+  if(s[i]==='$'&&s[i+1]==='{'){i=braceEnd(s,i+1,posix);continue;}
   if(s[i]==='`')i=backquote(s,i+1).end;
  }
  return s.length;
@@ -53,23 +55,26 @@ function skipDouble(s,i){
 // The code of the command substitutions $(…) and `…` that run in raw text: double-quoted text (an escaped \$ or \` is
 // data) or, with quotes, unquoted text such as ${…}, $((…)) and [[…]] (a single-quoted part is data). Read by
 // expansionsIn, the one reading of the expansions in a text.
+// Whether a word of the tokens ends elsewhere in bash than in zsh, dash and bash in POSIX mode (#2640 step 2, re-check N4).
+export const dialectIn=tokens=>tokens.some(t=>t.dialect===true);
 export const substitutionsIn=(raw,quotes=false)=>expansionsIn(raw,{quoted:!quotes}).exps.filter(x=>x.kind==='cmd').map(x=>x.code);
 // Whether the $( at i, whose ) is at e, is arithmetic $((…)): its inner ( closes just before e. bash runs $((echo a) ) as
 // a command substitution of a subshell.
 const arithmetic=(s,i,e)=>s[i+2]==='('&&skipBalanced(s,i+2,'(',')')===e-1;
 // The end (the index of its }) of the ${ whose { is at i. A "…", a '…' and a $'…' in it are skipped as pairs, also in
 // double-quoted text and here-documents (bash 3.2 and 5.2: "${X:-'}'}" is '}', "${X:-$'"'}"; gh pr merge 1 # }" ends at
-// the " after its }, review N3 of #2640 step 2). Where the ' is a character for the expansion ("${X:-'$(echo a)'}" runs
-// the substitution), expansionsIn reads the body again.
-function braceEnd(s,i){
+// the " after its }, review N3 of #2640 step 2). With posix (only reached in double-quoted text) a ' and a $' are
+// characters, as zsh, dash and bash in POSIX mode read them (review N4). Where the ' is a character for the expansion
+// ("${X:-'$(echo a)'}" runs the substitution), expansionsIn reads the body again.
+function braceEnd(s,i,posix=false){
  let depth=0;
  for(;i<s.length;i++){
   const c=s[i];
   if(c==='\\'){i++;continue;}
-  if(c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
-  if(c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
-  if(c==='"'){i=skipDouble(s,i+1);continue;}
-  if(c==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')');continue;}
+  if(!posix&&c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
+  if(!posix&&c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
+  if(c==='"'){i=skipDouble(s,i+1,posix);continue;}
+  if(c==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')',posix);continue;}
   if(c==='`'){i=backquote(s,i+1).end;continue;}
   if(c==='{')depth++;
   else if(c==='}'&&--depth===0)return i;
@@ -286,11 +291,13 @@ export const printsOnly=words=>{const v=w=>typeof w==='string'?w:w.v;return word
 // Tokens: {t:'w', v (quotes removed), expand (a $ or ` outside single quotes), subs (the code of the command and
 // process substitutions that run), exps and slash (the record of its expansions, places in v: expansionsIn; a word
 // lexed by word() only), start? and adjacent (its offsets in s), open? (a quote, substitution or ${ } in it
-// does not close before the end of s)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
+// does not close before the end of s), dialect? (#2640 step 2, re-check N4: a ' or $' in a ${…} in double-quoted text
+// ends it in bash elsewhere than in zsh, dash and bash in POSIX mode: where the word ends is not known; the guards refuse
+// or ask, dialectIn)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
 export function lex(s){
  const out=[],pending=[];let i=0;
  const word=()=>{
-  let v='',expand=false,any=false,bracket=false,open=false,slash=-1;const subs=[],globs=[],exps=[];
+  let v='',expand=false,any=false,bracket=false,open=false,dialect=false,slash=-1;const subs=[],globs=[],exps=[];
   // the literal text t is added to v (its / are literal)
   const lit=t=>{const k=t.lastIndexOf('/');if(k>=0)slash=v.length+k;v+=t;};
   while(i<s.length){
@@ -306,7 +313,7 @@ export function lex(s){
    // A $'…' that another shell may read otherwise is not known, as an expansion is (the guards ask about such a name).
    if(c==='$'&&s[i+1]==="'"){const a=ansiC(s,i+2);if(!a.exact){expand=true;exps.push({kind:'ansi',split:true,at:v.length});}lit(a.text);i=a.end;continue;}
    if(c==='"'){
-    const e=skipDouble(s,i+1),inner=s.slice(i+1,e);if(e>=s.length)open=true;
+    const e=skipDouble(s,i+1),inner=s.slice(i+1,e);if(e>=s.length)open=true;if(skipDouble(s,i+1,true)!==e)dialect=true;
     // the places in v of the record: the text before them with its escapes removed
     const unescape=t=>t.replace(/\\([$`"\\\n])/g,(m,x)=>x==='\n'?'':x),place=k=>v.length+unescape(inner.slice(0,k)).length;
     if(/[$`]/.test(inner)){
@@ -323,6 +330,7 @@ export function lex(s){
     expand=true;
     if(s[i+1]==='('||s[i+1]==='{'){
      const e=skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}');if(e>=s.length)open=true;
+     if(skipBalanced(s,i+1,s[i+1],s[i+1]==='('?')':'}',true)!==e)dialect=true;
      // one reading of the expansion and its body (expansionsIn), its places those of v
      for(const x of expansionsIn(s.slice(i,e+1)).exps){if(x.kind==='cmd')subs.push(x.code);exps.push({...x,at:v.length});}
      v+=s.slice(i,e+1);i=e+1;continue;
@@ -333,7 +341,7 @@ export function lex(s){
    if(c==='`'){expand=true;const b=backquote(s,i+1);if(b.end>=s.length)open=true;subs.push(b.code);exps.push({kind:'cmd',split:true,at:v.length,code:b.code});v+=s.slice(i,b.end+1);i=b.end+1;continue;}
    v+=c;i++;
   }
-  return any?{t:'w',v,expand,subs,globs,exps,slash,...open?{open}:{}}:null;
+  return any?{t:'w',v,expand,subs,globs,exps,slash,...open?{open}:{},...dialect?{dialect}:{}}:null;
  };
  const readHeredocs=()=>{
   for(const h of pending.splice(0)){
@@ -355,10 +363,10 @@ export function lex(s){
   if(c==='\n'){i++;out.push({t:'op',v:'\n'});if(pending.length)readHeredocs();continue;}
   if(c==='#'){while(i<s.length&&s[i]!=='\n')i++;continue;}
   // Arithmetic (( … )) and the test [[ … ]] are kept as one word: their < and > compare, they do not redirect.
-  if(c==='('&&s[i+1]==='('){const e=skipBalanced(s,i,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,subs:substitutionsIn(s.slice(i+2,e-1),true),adjacent:e+1});i=e+1;continue;}
+  if(c==='('&&s[i+1]==='('){const e=skipBalanced(s,i,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,subs:substitutionsIn(s.slice(i+2,e-1),true),adjacent:e+1,...skipBalanced(s,i,'(',')',true)!==e?{dialect:true}:{}});i=e+1;continue;}
   if(c==='['&&s[i+1]==='['&&/[ \t]/.test(s[i+2]??'')){let e=s.indexOf(']]',i+2);while(e>0&&!/[ \t]/.test(s[e-1]))e=s.indexOf(']]',e+1);e=e<0?s.length:e+2;out.push({t:'w',v:s.slice(i,e),expand:true,subs:substitutionsIn(s.slice(i+2,e-2),true),adjacent:e});i=e;continue;}
   // Process substitution <(…) / >(…) is a word (not a redirection); its code is kept in subs and not analysed here.
-  if((c==='<'||c==='>')&&s[i+1]==='('){const e=skipBalanced(s,i+1,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,subs:[s.slice(i+2,e)],adjacent:e+1});i=e+1;continue;}
+  if((c==='<'||c==='>')&&s[i+1]==='('){const e=skipBalanced(s,i+1,'(',')');out.push({t:'w',v:s.slice(i,e+1),expand:true,subs:[s.slice(i+2,e)],adjacent:e+1,...skipBalanced(s,i+1,'(',')',true)!==e?{dialect:true}:{}});i=e+1;continue;}
   const op=OP_START.has(c)?OPS.find(o=>s.startsWith(o,i)):undefined;
   if(op){
    i+=op.length;

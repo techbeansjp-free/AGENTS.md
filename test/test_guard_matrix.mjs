@@ -17,6 +17,7 @@ import {compare,decide,mergeRows,metrics,reasonFragments,reasonKey,redact,stubFs
 import {assertLinear} from './helpers/linear-time.mjs';
 import {scanScript,regexProblems} from '../src/design-warnings.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {lex,dialectIn} from '../src/bash-writes.mjs';
 
 const ROOT=path.dirname(path.dirname(new URL(import.meta.url).pathname));
 // as the replay loads it: the forwarders are installed before the guard is loaded (a function it copied out of node:fs
@@ -53,7 +54,7 @@ test('#2640 step 2: a gh or git operation that the input or a substitution choos
  assert.deepEqual(wrong,[]);
  // every form the decision names is a row that moves to deny (a variable there: to ask, PR #2679 comment 8135628623); the
  // rows of data positions do not move
- assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head).every(r=>r.head==='deny'||r.head==='ask'&&/"?\$(?:X\b|@|\{a\[@\]\})/.test(r.command)));
+ assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head).every(r=>r.head==='deny'||r.head==='ask'&&(/"?\$(?:X\b|@|\{a\[@\]\})/.test(r.command)||dialectIn(lex(r.command)))));
  assert.ok(OPERATION_ROWS.filter(r=>r.base===r.head).length>=10);
 });
 

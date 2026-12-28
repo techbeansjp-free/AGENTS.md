@@ -20,7 +20,7 @@
  * without a listed word, a word that may run such code, a quote or a backslash gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted,expansionsOf} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted,expansionsOf,dialectIn} from './bash-writes.mjs';
 import {guided,howOf,unreadWay,UNREAD_KINDS,UNREAD_PREFIX} from './write-guidance.mjs';
 
 const P=path.posix;
@@ -4061,7 +4061,11 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // a function (name ( ) …, function name) runs its body when it is called: with a word that may move anywhere in the
  // Bash command, nothing after the definition is known
  const defined=()=>{bound.fnMoves??=holds(FN_MOVES,bound.top??command,bound);if(bound.fnMoves){bound.lost=true;unknown();}};
- const list=commands(lex(command));
+ const toks=lex(command);
+ // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands
+ // after it are not known
+ if(dialectIn(toks))return UNKNOWN_CODE('二重引用符の中の `${…}` の `\'`・`$\'` で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違う');
+ const list=commands(toks);
  // H2: the standard input that the commands get from outside their own redirections: the redirections that close a
  // frame (closing), an exec without a command (shellIn; execFds: one of another descriptor), and that of the command
  // whose code this is (ctx.stdin)

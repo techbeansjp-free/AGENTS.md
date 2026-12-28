@@ -62,6 +62,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'merge.head':entry('merge','`merge-check`で照合した完全なSHAを直接書く'),
  'merge.chosen':entry('merge','`gh pr merge`などのsubcommandとその前のoptionは字句で直接書く（xargsの入力・`$(…)`で埋めない。変数は引用してoptionの値に置く：`gh -R "$REPO" pr view 1`）。mergeは確認済みの完全なSHAつきで1件ずつ書く'),
  'merge.deep':entry('merge','入れ子を浅くし、`gh pr merge`を確認済みの完全なSHAつきで直接書く'),
+ 'merge.dialect':entry('merge','二重引用符の中の`${…}`に`\'`・`$\'`を置かない（既定値は先に変数へ入れ、`"${X:-$D}"`と書く）。`gh pr merge`は確認済みの完全なSHAつきで直接書く'),
  'merge.admin':entry('merge','Agentは`--admin`を付けず、必須checkの合格と`merge-check`の合格を待って`--match-head-commit <完全SHA>`でmergeする。'),
  'merge.queue.unreadable':entry('merge','queryと値は`-f query=\'…\'`・`-f <名前>=<値>`で直接書き、他のoptionの変数は`"$X"`と引用する。'),
  'merge.queue.unbound':entry('merge','`next`の命令をそのまま実行する。'),

@@ -5005,6 +5005,10 @@
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },
   {
+   "kind": "merge.dialect",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
    "kind": "merge.admin",
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },

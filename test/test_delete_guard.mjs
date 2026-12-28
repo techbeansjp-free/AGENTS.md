@@ -35,6 +35,8 @@ const DENY=[
  'T=$(mktemp -d); rm -rf "$T/.."','rm -rf /tmp/.*',
  // a '…' or $'…' in a quoted ${…} is a pair (bash 3.2 and 5.2): the word ends at the " after its }, rm is a command
  `echo "\${X:-$'"'}"; rm -rf /tmp # }"`,`echo "\${X:-'"'}"; rm -rf ~ # }"`,
+ // ... and a character in zsh, dash and POSIX-mode bash: where the two end the word differently, refused (re-check N4)
+ `echo "\${X:-'}"; rm -rf ~; echo "'}"`,`echo "\${X:-$'}"; rm -rf /tmp; echo "'}"`,
  // (c) the repository root (also its parent and all of its contents) and .git
  `rm -rf ${REPO}`,`rm -rf ${REPO}/.git`,'rm -rf .git','rm -rf ..','rm -rf .','rm -rf ./*','find . -delete','find . -exec rm -rf {} +',
  // shell code run by sh -c, eval or a shell reading a here-document is read too; the first deny wins over an ask

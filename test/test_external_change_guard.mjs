@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {lex,expansionsOf} from '../src/bash-writes.mjs';
+import {lex,expansionsOf,dialectIn} from '../src/bash-writes.mjs';
 import {checkExternal,externalChangeDecision,replayTrace,sessionNamingDecision,EXTERNAL_DECISION,DENY_KINDS,denyKinds} from '../src/external-change-guard.mjs';
 import {howOf} from '../src/write-guidance.mjs';
 import {DECISIONS,editContext,preToolUse,repeatedDeny,REPEATED_DENY} from '../src/edit-context.mjs';
@@ -2871,6 +2871,11 @@ test('#2640 step 2: the split and substitution readings of a word come from the 
  assert.deepEqual(lex(`echo "\${X:-'}'}" x`).filter(x=>x.t==='w').map(x=>x.v),['echo',"${X:-'}'}",'x']);
  assert.deepEqual(lex(`echo "\${X:-"}"}" x`).filter(x=>x.t==='w').map(x=>x.v),['echo','${X:-"}"}','x']);
  assert.equal(expansionsOf(lex(`"\${X:-'$(echo a b)'}"`)[0]).command,true);
+ // re-check N4: where the reading of zsh, dash and POSIX-mode bash (that ' a character) ends the word elsewhere, the word
+ // is marked dialect (dialectIn); where both end it at the same place it is not
+ for(const [c,d] of [[`echo "\${X:-'}"; gh pr merge 1; echo "'}"`,true],[`echo "\${X:-$'"'}"; gh pr merge 1 # }"`,true],[`x=$(echo "\${X:-'}"); y`,true],
+  [`echo "\${X:-'}'}" x`,false],[`echo "\${X:-'a'}" x`,false],['echo "${R:-"$(echo o/r)"}" x',false],[`echo \${X:-'}'} x`,false],[`echo "it's" x`,false]])
+  assert.equal(dialectIn(lex(c)),d,c);
 });
 
 // #2640 (step 2; PR #2679 comment 8135628623): given gh or git with a command substitution in the body of an unquoted ${…}
@@ -2882,12 +2887,18 @@ test('#2640 step 2: a substitution in an unquoted ${…} of an option value is r
  for(const c of ['gh -R ${X:-$(echo o/r pr merge 1)}','git -C ${D:-$(echo . push --force origin main)} status','gh --repo=${X:-$(echo o/r pr merge)} 1',
   'gh -R ${X:-${Y:-$(echo o/r pr merge 1)}}','gh $((echo pr) ) merge 1',
   // after a variable the words are read as if it were an option: a substitution that fills the operation there is refused
-  'gh "$X" "$(echo pr)" merge 1','git "$X" "$(echo push)" --force',
-  // re-check N3: the word ends at the " after the } of a quoted ${…} with a '…' or $'…' in it (bash 3.2 and 5.2)
-  `echo "\${X:-$'"'}"; gh "$(echo pr)" merge 1 # }"`,`echo "\${X:-'"'}"; gh "$(echo pr)" merge 1 # }"`]){
+  'gh "$X" "$(echo pr)" merge 1','git "$X" "$(echo push)" --force']){
   const d=decide(c);
   assert.equal(d?.decision,'deny',c);
   assert.deepEqual(d.kinds,['external.operation'],c);
+ }
+ // re-check N3 and N4: a ' or $' in a ${…} in double-quoted text ends the word in bash elsewhere than in zsh, dash and
+ // POSIX-mode bash: the commands after it are not known (asked; the merge and delete guards refuse)
+ for(const c of [`echo "\${X:-$'"'}"; gh "$(echo pr)" merge 1 # }"`,`echo "\${X:-'"'}"; gh "$(echo pr)" merge 1 # }"`,
+  `echo "\${X:-'}"; gh "$(echo pr)" merge 1; echo "'}"`,`echo "\${X:-$'}"; git push --force origin main; echo "'}"`]){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/語の終わりがbashとzsh/,c);
  }
  for(const c of ['gh "$X" pr merge 1','gh pr "$X" 1','gh $X pr merge 1','gh ${X} pr merge 1','gh --$X pr merge 1','gh "$X" "$Y" 1','gh "$X" release create v1','git "$X" push --force origin main','git $X push']){
   const d=decide(c);
