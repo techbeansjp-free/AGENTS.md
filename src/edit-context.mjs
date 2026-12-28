@@ -1062,6 +1062,8 @@ export function toolDecision(input,options={}){
  for(const x of positional){
   // #2681: the words given to code that is not read (x.unread), which may run them
   const at=x.unread?`読み切れないcodeに渡す語が実行し得る命令（${x.command}）`:`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
+  // more words than are judged: one not judged may start a merge or a deletion (the refusing side)
+  if(x.over)return guided('deny','external.tails',`ASCの外部変更の確認：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令をすべては読まない。`);
   if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);
   const d=toolDecision({...input,...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,positionalDepth:depth+1});
   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);

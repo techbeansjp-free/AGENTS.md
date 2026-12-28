@@ -84,6 +84,8 @@ function examples(dir,ctx){
   'external.ask':()=>t('npm publish'),
   // #2681: a wrapper whose "$@" runs a wrapper, past the depth that is read (the deny that stays for wrappers)
   'external.deep':()=>{const w=path.join(dir,'w.sh');fs.writeFileSync(w,'"$@"\n');return t(Array(4).fill(`bash ${w}`).join(' ')+' ls');},
+  // #2681: code that is not read given more words than are judged as the commands it may run
+  'external.tails':()=>t('bash -c "$X" _ '+Array.from({length:70},(_,i)=>`a${i}`).join(' ')),
   'memory.bash':()=>{
    // a Claude Code transcript under <home>/.claude/projects/<project>/ and that project's memory
    const project=path.join(dir,'.claude','projects','-p'),memory=path.join(project,'memory');fs.mkdirSync(memory,{recursive:true});

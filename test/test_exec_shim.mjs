@@ -367,20 +367,18 @@ test('the sh prefilter runs only forms the guards answer null for, and sends eve
  }
 });
 
-test('configuration the guards refuse is refused through the judge, also carried in the environment; readable configuration runs',t=>{
+test('configuration the guards pass runs through the judge, also carried in the environment; configuration the shim refuses or cannot read is refused',t=>{
  const s=setup(t);
  // The judge's own reads of git (an alias, the builtin list) reach the fake too: the call itself must not.
  const stopped=(argv,env={})=>{s.clear();const r=s.sh(line(argv),env);return {refused:r.status!==0&&!s.called().split('\n').includes(argv.join(' ')),stderr:r.stderr};};
- // The guards refuse a command-valued key whose value the shell expands ($SSH runs when git starts the command).
+ // #2681: a command-valued key whose value the shell expands ($SSH runs when git starts the command) is code that is not
+ // read, which the guards pass: the shim, which asks them, runs it too, given as -c or in the environment.
  const guard=toolDecision({tool_name:'Bash',cwd:s.repo,tool_input:{command:line(['git','-c','core.sshCommand=$SSH','status'])}},{env:{}});
- assert.equal(guard?.decision,'deny');
- for(const words of [['status'],['fetch','origin']]){
-  const r=stopped(['git','-c','core.sshCommand=$SSH',...words]);
-  assert(r.refused,words.join(' '));assert(r.stderr.includes(guard.reason.slice(0,40)),r.stderr);
- }
+ assert.equal(guard,null);
+ for(const words of [['status'],['fetch','origin']])assert.equal(stopped(['git','-c','core.sshCommand=$SSH',...words]).refused,false,words.join(' '));
  // The same configuration in GIT_CONFIG_COUNT or GIT_CONFIG_PARAMETERS is read as the -c it stands for.
- assert(stopped(['git','status'],{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'core.sshCommand',GIT_CONFIG_VALUE_0:'$SSH'}).refused);
- assert(stopped(['git','status'],{GIT_CONFIG_PARAMETERS:"'core.sshCommand'='$SSH'"}).refused);
+ assert.equal(stopped(['git','status'],{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'core.sshCommand',GIT_CONFIG_VALUE_0:'$SSH'}).refused,false);
+ assert.equal(stopped(['git','status'],{GIT_CONFIG_PARAMETERS:"'core.sshCommand'='$SSH'"}).refused,false);
  assert(stopped(['git','pf','origin','feat'],{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'alias.pf',GIT_CONFIG_VALUE_0:'push --force'}).refused);
  // Environment configuration that cannot be read is refused; readable configuration runs.
  const unread=stopped(['git','status'],{GIT_CONFIG_PARAMETERS:"'core.sshCommand"});

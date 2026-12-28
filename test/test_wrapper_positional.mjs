@@ -229,11 +229,13 @@ test('the readings of a forwarding command are bounded before they are made: a l
  // #2681: only the words of the call, as code not read may run them (no reading of the script is made)
  assert.ok(many.every(x=>x.unread),JSON.stringify(many));
  assert.doesNotMatch(decide('bash many.sh pr merge 1',dir)?.reason??'',/上限/);
- // under 64 readings but past the bound of their characters (two readings of about 600 KiB): none is made, and it passes
- // as before
+ // under 64 readings but past the bound of their characters (two readings of about 600 KiB): none is made. #2681: the
+ // script uses its arguments (shift) where the readings do not give them, so its words would be judged as commands it
+ // may run, and past that bound too (TAIL_CHARS) they are not: it is refused (a word not judged may start a merge)
  const big=['a'.repeat(150*1024),'b'.repeat(150*1024)].join(' '),large=[];
  assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${big}`}},{env:{},positional:large}),null);
- assert.equal(large.length,0);
+ assert.deepEqual(large.map(x=>!!x.over),[true]);
+ assert.equal(decide(`bash es.sh x ${big}`,dir)?.reason?.includes('渡す語が多すぎて'),true);
  // review 007 N1: lines that only read $1 do not use up the bound of a "$@" replaced exactly: gh "$@" after 31 of them is
  // still judged as gh pr merge 1, and cargo "$@" after them still passes
  const echoes=Array.from({length:31},()=>'echo "arg: $1"').join('\n');
@@ -250,5 +252,6 @@ test('the readings of a forwarding command are bounded before they are made: a l
  put('wide.sh',`#!/bin/bash\n${Array.from({length:2000},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
  const wide=[],w0=Date.now();
  externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash wide.sh ${'c'.repeat(200*1024)}`}},{env:{},positional:wide});
- assert.equal(wide.length,0);assert(Date.now()-w0<20000,`${Date.now()-w0} ms`);
+ // #2681: the one word past the bound of the words given to the commands it may run (TAIL_CHARS) marks it refused
+ assert.deepEqual(wide.map(x=>!!x.over),[true]);assert(Date.now()-w0<20000,`${Date.now()-w0} ms`);
 });

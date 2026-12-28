@@ -5084,6 +5084,10 @@
    "code": "code:src/edit-context.mjs#toolDecision"
   },
   {
+   "kind": "external.tails",
+   "code": "code:src/edit-context.mjs#toolDecision"
+  },
+  {
    "kind": "memory.bash",
    "code": "code:src/memory-write.mjs#memoryWriteDecision"
   },

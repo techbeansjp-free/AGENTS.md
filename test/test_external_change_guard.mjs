@@ -14,7 +14,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {checkExternal,externalChangeDecision,replayTrace,sessionNamingDecision,EXTERNAL_DECISION} from '../src/external-change-guard.mjs';
 import {howOf} from '../src/write-guidance.mjs';
-import {DECISIONS,editContext,preToolUse,toolDecision} from '../src/edit-context.mjs';
+import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {cpuTime,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {BREAKS_DATA} from './helpers/print-data-forms.mjs';

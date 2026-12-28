@@ -3046,7 +3046,7 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  // Only for a caller that judges the commands they make (bound.expandArgs: toolDecision), and not for words that the
  // input of xargs, find or parallel fills or adds to (they are not in the command).
  const argsAt=(i,p)=>bound.expandArgs&&p&&lit(i,p)&&base(cw[0])!=='source'&&base(cw[0])!=='.'&&!v.xa&&!v.par&&!v.item&&!(v.reps??[]).length?positionalArgs(cw,v.tok,i+1):undefined;
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...kind!=='interp'&&i>=0&&!fed?{argAt:i}:{},...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{},...args?{args}:{}});};
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...{argAt:i>=0&&!fed?i:0},...fed?{fed}:{},...p&&lit(i,p)?{path:p,touchedAll:bound.touchedAll===true,touched:p.split('/').some(k=>k&&bound.touched?.has(k))||bound.touched?.has('*')===true}:{},...args?{args}:{}});};
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
  // run as bash f runs them (they are code, not data: operandFiles does not read them again); review 005 M4: those given
  // to an interpreter as its code (node -e "$(cat f)") as node f runs them (decision 1: launchLiterals)
@@ -3299,16 +3299,18 @@ const shellWord=w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w.replaceAll("'","'\\''")}'`
 // words given to it are judged by the other guards (merge, delete, gh api) as commands written directly, as the "$@" of
 // a wrapper read is (#2609): code not read may run its arguments ($RUN rm -rf /, sh -c "$X" sh gh pr merge 1, bash
 // big.sh gh pr merge 1, cd "$D" && bash w.sh rm -rf /). Which word starts the command is not known, so each word after
-// the code that is not an option and not an expansion starts one, up to TAIL_STARTS of them; each word is as written
+// the code that is not an option and not an expansion starts one, up to TAIL_STARTS of them (past them the code is refused:
+// a command not judged could be any of them); each word is as written
 // (a variable stays a variable: the guard judges it as written). Only where the caller judges them (toolDecision) and
 // only in the Bash command itself, not in a command already given this way (its words are judged there already).
-const TAIL_STARTS=12,TAIL_CHARS=128*1024;
+const TAIL_STARTS=64,TAIL_CHARS=128*1024;
 // the uses of a script's arguments ($@, $*, $1…$9, ${@…}, ${1…}, shift)
 const ARG_USE=/\$[@*1-9]|\$\{[#!]?[@*1-9]|(?:^|[\s;&|(])shift(?:[\s;&|)]|$)/;
 // and $0, which shell code given by -c reads as the first word after it
 const ARG_USE0=new RegExp(`${ARG_USE.source}|\\$\\{?0`);
 function argTails(v,from,text){
  const {cw}=v,out=[];let left=TAIL_CHARS;
+ // a word that would start a command past the bounds is not judged: the code is then refused (out.over: edit-context)
  // the commands made are bounded in characters too (TAIL_CHARS): a command past it is not made. Each word is taken once,
  // and the length of each suffix is summed from the end, so a long command is read in linear time.
  const raw=i=>{const t=v.tok?.(i);return t?.start!==undefined&&t.adjacent!==undefined?text.slice(t.start,t.adjacent):t?.expand?'"$ASC_UNREAD"':shellWord(cw[i]);};
@@ -3316,17 +3318,19 @@ function argTails(v,from,text){
  if(start>=cw.length)return out;
  const words=cw.slice(start).map((x,j)=>raw(start+j)),len=new Array(words.length+1).fill(0);
  for(let j=words.length-1;j>=0;j--)len[j]=len[j+1]+words[j].length+(j<words.length-1?1:0);
- for(let k=start;k<cw.length&&out.length<TAIL_STARTS;k++){
+ for(let k=start;k<cw.length;k++){
   const t=v.tok?.(k),j=k-start;
   if(t?.expand!==false||cw[k].startsWith('-')||!cw[k])continue;
-  if(len[j]<=left){left-=len[j];out.push(words.slice(j).join(' '));}
+  if(out.length>=TAIL_STARTS||len[j]>left){out.over=true;break;}
+  left-=len[j];out.push(words.slice(j).join(' '));
   // one word that holds a command (eval "$1", sh -c "$1" with 'rm -rf /') is also a command of its own
-  if(/\s/.test(cw[k])&&out.length<TAIL_STARTS&&cw[k].length<=left){left-=cw[k].length;out.push(cw[k]);}
+  if(/\s/.test(cw[k])){if(out.length>=TAIL_STARTS||cw[k].length>left){out.over=true;break;}left-=cw[k].length;out.push(cw[k]);}
  }
  return out;
 }
 function handTails(bound,tails,cwd){
  for(const command of tails??[])(bound.positional??=[]).push({command,unread:true,...cwd?{cwd}:{}});
+ if(tails?.over)(bound.positional??=[]).push({command:tails.at(-1)??'',unread:true,over:true,...cwd?{cwd}:{}});
 }
 // #2609 (C): the text of a wrapper script with each "$@" (or "${@}") that is the script's own arguments replaced by the
 // literal words of its call; null when there is none, or when the script may change or hide its arguments, so that

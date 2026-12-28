@@ -68,6 +68,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'review.prepare':entry('session','`host-session claude-subagent <対象directory> --name \'<Issue> <内容>\' --prompt-file <依頼file> --diff-base <base>`'),
  'external.ask':entry('external','Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる',{classes:Object.freeze(['listed','runtime-code','unread-outside','unread-signed','cut-signed'])}),
  'external.deep':entry('unread','wrapperを重ねず、実行する命令を直接書く'),
+ 'external.tails':entry('unread','読み切れないcodeに多くの語を渡さない。codeはWriteでfileに書いて字句のpathで実行し、多い語はfileに書いてそこから読む'),
  'memory.bash':entry('memory','Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。'),
  'check.failed':entry('unread','Agentは、命令を短く分けて字句で書き直して再試行する'),
  'check.oversized':entry('unread','長い内容はfileに書いてcommandを短くするか、分けて実行する'),

@@ -22,6 +22,8 @@ const fixture=t=>{
  put('w.sh','#!/bin/sh\n"$@"\n');put('ok.sh','echo ok\n');
  // larger than a shell script that is read (256KiB): its code is not read
  put('big.sh',`#!/bin/sh\n${'# pad\n'.repeat(60000)}"$@"\n`);
+ // larger than an interpreter's script that is read (4MiB)
+ put('big.mjs',`${'// pad\n'.repeat(700000)}`);
  // reads its arguments in a way the "$@" reading does not give exactly
  put('sh2.sh','#!/bin/sh\nshift\nshift\n"$@"\n');
  fs.mkdirSync(path.join(dir,'x'));
@@ -63,6 +65,13 @@ test('#2681: words given to code that is not read are judged as the command writ
   [`bash ${big} rm -rf /`,del],['$RUN rm -rf /','delete.root'],['bash -c "$X" _ rm -rf /',del],[`tar xf a.tar && bash ok.sh rm -rf /`,del],
   [`bash ${dir}/sh2.sh a b rm -rf /`,del],[`bash ${big} gh api -X DELETE repos/o/r`,api],['"$(which env)" gh api -X DELETE repos/o/r',api],
   // shell code written in the command that runs its own arguments ($@, $0, $1)
+  // a script an interpreter runs, and code given to a shell or an interpreter from a file it prints (fed): the place not
+  // known, the file too large to read
+  ['cd "$D" && node run.mjs gh pr merge 1 --admin',merge],['cd "$D" && python3 run.py rm -rf /','delete.root'],
+  [`node ${dir}/big.mjs gh pr merge 1 --admin`,merge],[`cat ${big} | bash -s gh pr merge 1 --admin`,merge],
+  [`bash -c "$(cat ${big})" _ rm -rf /`,'delete.root'],[`node -e "$(cat ${dir}/big.mjs)" gh pr merge 1`,merge],[`bash <(cat ${big}) gh pr merge 1`,merge],
+  // a command that starts after many words, within the bounds
+  [`bash ${big} a b c d e f g h i j k l gh pr merge 1 --admin`,merge],
   ["bash -c '\"$@\"' _ rm -rf /",'delete.root'],["sh -c '$0 \"$@\"' gh pr merge 1",merge],["bash -c 'eval \"$1\"' _ 'rm -rf /'",'delete.root']]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'deny',c);
@@ -74,11 +83,21 @@ test('#2681: words given to code that is not read are judged as the command writ
 test('#2681: code that is not read passes when it is given nothing a guard stops, and the words written to a script that is read as before',t=>{
  const dir=fixture(t),big=path.join(dir,'big.sh');
  for(const c of ['bash -c "$X"','eval "$C"','echo $(echo $(echo $(echo $(echo ok))))','for c in $(cat list); do $c; done','ls | xargs gosu app','python3 $S/run.py --x y',
+  'cd "$D" && node run.mjs --verbose',`node ${dir}/big.mjs --x`,`bash ${big} ${Array.from({length:40},(_,i)=>`a${i}`).join(' ')}`,
   `bash ${big} --verbose`,`bash ${big} cargo test`,'$RUN npm test','cd "$D" && bash w.sh ls','sed -i "s/$A/b/" f.txt',"bash -c 'echo hi' _ rm -rf /"])
   assert.equal(decide(c,dir),null,c);
  // a script read whose "$@" is read exactly keeps the wrapper's own reason (not that of code not read)
  const d=decide(`bash ${dir}/w.sh gh pr merge 1 --admin`,dir);
  assert.equal(d?.decision,'deny');assert.match(d.reason,/wrapperのscriptが"\$@"で実行する命令/);
+});
+
+test('#2681: code that is not read given more words than are judged is refused, as one of them not judged may start a merge or a deletion',t=>{
+ const dir=fixture(t),big=path.join(dir,'big.sh'),many=Array.from({length:70},(_,i)=>`a${i}`).join(' ');
+ for(const c of [`bash ${big} ${many} gh pr merge 1`,`bash ${big} ${many}`,`$RUN ${many} rm -rf /`,`bash ${big} ${'x'.repeat(140*1024)} gh pr merge 1`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'deny',c.slice(0,80));
+  assert.deepEqual(kinds(d),['external.tails'],c.slice(0,80));
+ }
 });
 
 test('#2681: force push, a push to the default branch and git push --delete are not stopped by this hook, wrapped or not (as before when written directly)',t=>{
