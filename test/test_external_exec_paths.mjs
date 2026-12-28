@@ -355,6 +355,21 @@ test('#2686: node and python after curl or wget, a link or a command that may le
  fs.writeFileSync(path.join(dir,'t.txt'),'{}');
  assert.equal(decide(`${G}${Q}`,dir),null);
 });
+// review 2686-010 N7: a loop or a function runs a write before the fetch again after it, so the fetched content may then be
+// a module python loads (json.py) or the script run: node and python in a Bash command with a loop or a function ask
+test('#2686: node and python with a loop or a function in the Bash command still ask',t=>{
+ const dir=fixture(t);
+ const Q=`python3 -c "import json;print(json.load(open('t.txt')))"`,G='gh api t > t.txt';
+ for(const c of [`for i in 1 2; do cp t.txt json.py; ${G}; ${Q}; done`,`for i in 1 2; do cat t.txt > json.py; ${G}; ${Q}; done`,
+  `for i in 1 2; do tee json.py < t.txt; ${G}; ${Q}; done`,`while true; do cp t.txt json.py; ${G}; ${Q}; done`,
+  `until false; do cp t.txt json.py; ${G}; ${Q}; done`,`if true; then for i in 1 2; do cp t.txt json.py; ${G}; ${Q}; done; fi`,
+  `${H('t.js',"console.log(require('fs').readFileSync('t.txt','utf8'))")}for i in 1 2; do cp t.txt t.js; ${G}; node t.js; done`,
+  `for i in 1 2; do cp t.txt json.py; ${G}; done; ${Q}`,`f(){ cp t.txt json.py; ${G}; ${Q}; }; f; f`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
+ assert.equal(decide(`${G}; ${Q}`,dir),null);
+});
 // CodeRabbit (PR #2695, c3dd2ae31): an option that loads a file (--env-file), a module python finds where a script's
 // real file is or as a .pyc, a word a launcher fills, a run with an input from outside after one with an input known, and
 // a link inside a directory copied into still ask

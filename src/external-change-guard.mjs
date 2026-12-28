@@ -3028,6 +3028,9 @@ function readsAsData(v,bound,text){
  // behind a link: then neither node nor python is read as data (writesFollowed). Outside content then comes in only by
  // gh written by a redirection to a path.
  if(bound.unfollowed)return false;
+ // review 2686-010 N7: in a loop or a function a write before the fetch, or before the code, runs again after it and may
+ // then put the fetched content on a module or the script: not read as data
+ if(bound.looped)return false;
  // review 2686-009 N6: a script or a file read that is a link or has another name (a hard link) at the time of the decision
  if(src.file!==undefined&&!plainFile(src.file,v.at))return false;
  // the words after the code or the script (process.argv, sys.argv from argBase) for the paths that the code reads by them
@@ -4981,7 +4984,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  const unknown=()=>{moved();S.dir=S.after=null;};
  // a function (name ( ) …, function name) runs its body when it is called: with a word that may move anywhere in the
  // Bash command, nothing after the definition is known
- const defined=()=>{bound.fnMoves??=holds(FN_MOVES,bound.top??command,bound);if(bound.fnMoves){bound.lost=true;unknown();}};
+ // review 2686-010 N7: a function may run its body more than once (bound.looped: readsAsData)
+ const defined=()=>{bound.looped=true;bound.fnMoves??=holds(FN_MOVES,bound.top??command,bound);if(bound.fnMoves){bound.lost=true;unknown();}};
  const toks=lex(command);
  // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands
  // after it are not known
@@ -5018,6 +5022,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   const words=cmd.words.map(word);
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
+  // review 2686-010 N7: a loop runs its commands again, the writes before the fetch after it too (readsAsData)
+  for(const w of words){if(/^(?:for|while|until|select)$/.test(w)){bound.looped=true;break;}if(!/^(?:do|then|else|elif|if|time|!|\{|\}|done|fi|esac)$/.test(w))break;}
   if(words[0]==='done'&&loop>0)loop--;
   coIn=null;
   // the reserved words at its start open and close compound commands; the rest (from off) is the command
