@@ -108,3 +108,38 @@ test('given the re-check limit and a base that declares testCommand, when --rest
  const tests=f.testRuns(),launches=f.launches().length,r=await f.run(['--request-file',f.requestFile,'--restart']);
  assert.equal(r.exitCode,0,r.stdout);assert.equal(f.launches().length,launches+1,r.stdout);assert.equal(f.testRuns(),tests+1);
 });
+
+// (CodeRabbit on a8f03f9de) A takeover whose recorded command the guard of this ASC now stops: a declaration on the work
+// branch no longer stands in for it, so the stop names the way that passes, a --test-command that takes its place (as a
+// re-check takes it, #2609 A), and the Reviewer reads both commands and the reason. The new chain records the new command.
+const STOP_REASON='ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない（試験の再現）';
+const stopping=stopped=>input=>input?.tool_input?.command===stopped?{decision:'deny',reason:STOP_REASON}:null;
+test('given the re-check limit and a recorded command the guard now stops, when --restart is given without and with a --test-command, then it stops naming the --test-command, and with it starts and tells the Reviewer of the replacement',async t=>{
+ const f=await capped(t),replacement=printer(f,'replacement');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||NaN;\n','fix 3');f.review(CLEAN);
+ const deps={toolDecision:stopping(f.given)},launches=f.launches().length,tests=f.testRuns();
+ const stopped=await f.run(['--request-file',f.requestFile,'--restart'],deps);
+ assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,launches);assert.equal(f.testRuns(),tests);
+ assert.match(stopped.stdout,/testだけを実行する命令を--test-commandに渡して同じ命令を実行する/);
+ assert.doesNotMatch(stopped.stdout,/light-path.jsonにtestだけを実行するtestCommandを宣言する/);
+ const r=await f.run(['--request-file',f.requestFile,'--restart','--test-command',replacement.command],deps);
+ assert.equal(r.exitCode,0,r.stdout);assert.equal(f.launches().length,launches+1,r.stdout);
+ assert.equal(replacement.runs(),1);assert.equal(f.testRuns(),tests,'the stopped command did not run');
+ assert.match(r.stdout,/新しい初回のレビューを自分で起動した/);assert.match(r.stdout,/差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた/);
+ const input=f.launches().at(-1).input;
+ assert(input.includes(`旧: \`${f.given}\``)&&input.includes(`新: \`${replacement.command}\``),input);
+ const run=reviewRuns(stateOf(f)).at(-1);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(run.dir,'binding.json'),'utf8')).test,replacement.command);
+});
+
+test('given the re-check limit and a takeover verified before the commit, when the call after the commit takes the same command, then the test is not run twice',async t=>{
+ const f=await capped(t);
+ fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b)||NaN;\n');f.review(CLEAN);
+ const tests=f.testRuns();
+ const pre=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--restart','--pre-commit','--test-command',f.given],{...f.deps,cwd:f.repo});
+ assert.equal(pre.exitCode,0,pre.stdout);assert.equal(f.testRuns(),tests+1);
+ git(f.repo,'commit','-qam','fix 3');
+ const r=await f.run(['--request-file',f.requestFile,'--restart']);
+ assert.equal(r.exitCode,0,r.stdout);assert.match(r.stdout,/新しい初回のレビューを自分で起動した/);
+ assert.equal(f.testRuns(),tests+1,'the test before the commit is the verification');
+});
