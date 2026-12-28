@@ -105,6 +105,12 @@ test('the chain: git add -A and git commit joined by anything but && are refused
   const d=chain(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/`!`/,c);
   assert(d.reason.includes(`review-run ${WT} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F`),d.reason);
  }
+ // a `||` before the check may skip it while the commit runs
+ for(const c of [`true || ${rr} --pre-commit && ${add} && ${commit} && ${rr}`,`cd /tmp || ( ${rr} --pre-commit ) && ${add} && ${commit} && ${rr}`]){
+  const d=chain(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/`\|\|`/,c);
+  assert(d.reason.includes(`review-run ${WT} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F`),d.reason);
+ }
+ assert.equal(chain(`cd /tmp; ${rr} --pre-commit && ${add} && ${commit} && ${rr}`),null,'a ; before the check: the check runs');
  assert.equal(chain(`${rr} --pre-commit && ( ${add} ) && ${commit} && ${rr}`),null,'grouping keeps the wait');
 });
 

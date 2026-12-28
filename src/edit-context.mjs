@@ -851,6 +851,9 @@ export function commitChainDecision(input,options={}){
   if(g.sub!=='add'&&g.sub!=='commit')continue;
   committing=true;
   if(!linked){linked=true;stagedAt=index;}
+  // A `||` before the check may skip it (`x || review-run … --pre-commit && git add -A && git commit`): the commit runs
+  // without the check. Which part it skips is not read, so every top-level `||` before the check is refused.
+  if(cmds.slice(0,preAt).some(c=>c.op==='||'))return chainDeny(wt,'`review-run --pre-commit`より前に`||`がある（その前の命令が成功すると確認が飛ばされ、確認していない内容がcommitされ得る）',null);
   if(cmds.slice(0,index+1).some(c=>inverted(c.words)))return chainDeny(wt,'commitまでに`!`があり、終了値を反転している（確認かstageが失敗したときにcommitが進み得る。commitに付けば、commitが成功したときに後のレビューが動かない）',null);
   {const problem=chainOperatorProblem(cmds.slice(preAt,index),pipefail,stagedAt===index?-1:stagedAt-preAt,i=>feedsAt(preAt+i));if(problem)return chainDeny(wt,problem,null);}
   if(between!==null&&!committed)return chainDeny(wt,`\`review-run --pre-commit\`とcommitの間に別の命令（${between.slice(0,80)}）がある（確認した後に作業treeを変え得るので、commitする内容が確認した内容と違い得る）`,false);
