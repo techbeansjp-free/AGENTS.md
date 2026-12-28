@@ -1794,7 +1794,8 @@ export function launchDirs(cw,k){
 // read, as for a git without a launcher under direnv.
 // setsid and stdbuf only start the program in a new session or with other buffers, in the same directory and environment
 const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf']);
-export const launcherNamed=n=>LAUNCHERS.has(n);
+// For the commit guard: the package runners (runner:true, read by the delete guard only) are not its launchers.
+export const launcherNamed=n=>!!launcher(n);
 export function launchedCommand(cw){
  const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);
  if(!spec)return null;

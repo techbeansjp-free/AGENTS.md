@@ -8,8 +8,16 @@
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {deleteDecision} from '../src/delete-guard.mjs';
-import {externalChangeDecision} from '../src/external-change-guard.mjs';
+import {externalChangeDecision,launcherNamed} from '../src/external-change-guard.mjs';
+import {commitRecordDecision} from '../src/edit-context.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {setup} from './helpers/review-run-fixtures.mjs';
+import {recordOrigin} from '../src/review-run.mjs';
+
+process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-delete-launcher-config-');
 
 const REPO='/r/repo',HOME='/Users/u';
 const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
@@ -223,4 +231,19 @@ test('the confirmation before a change of production and before an irreversible 
   'mise exec -- terraform apply','uv run kubectl apply -f k.yaml','setsid gh release delete v1'])assert.equal(external(c),'ask',c);
  for(const c of ['rm -rf /opt/homebrew/var/x','mise exec -- rm -rf /opt/x','uv run rm -rf ~/other/build','pnpm exec rm -rf /opt/x','npx rm -rf /opt/x'])assert.equal(decide(c),'ask',c);
  for(const c of ['rm -rf /','mise exec -- rm -rf /','uv run rm -rf ~','setsid rm -rf /','pnpm exec rm -rf ~','npx rm -rf ~','chroot /x rm -rf /r/repo/build'])assert.equal(decide(c),'deny',c);
+});
+
+// The package runners (npm, npx, bunx, pnpx) are in LAUNCHERS for the delete guard only (runner:true). The commit guard,
+// whose launchers are out of this change's scope, still reads them as on main: not as launchers.
+test('the package runners added to LAUNCHERS for the delete guard do not change the commit guard',async t=>{
+ for(const n of ['npm','npx','bunx','pnpx'])assert.equal(launcherNamed(n),false,n);
+ for(const n of ['mise','uv','setsid','pnpm','chroot'])assert.equal(launcherNamed(n),true,n);
+ const f=setup(t,{testCommand:true});
+ recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
+ assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ const inside=path.join(f.repo,'lib'),call=command=>({session_id:'s',cwd:inside,tool_name:'Bash',tool_input:{command}});
+ const at=c=>commitRecordDecision(call(c))?.decision??null;
+ const plain=at('othertool exec -- git commit -am x');
+ for(const c of ['npm exec -- git commit -am x','bunx git commit -am x','pnpx git commit -am x'])assert.equal(at(c),plain,c);
 });
