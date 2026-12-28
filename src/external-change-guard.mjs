@@ -3245,7 +3245,8 @@ function writtenRuns(bound,ctx){
    let t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
    // #2681 (CodeRabbit): a later call of a script read already (scriptFile gives null) gives its own words as the first
    // call did: a script not read (bash big.sh echo ok; bash big.sh rm -rf /), one read that uses its arguments
-   const seen=r.resolved?`${r.kind}:${r.resolved}`:null;
+   // (keyed as the read sets are: a shell's and a program's run of one path share it, an interpreter's has its own)
+   const seen=r.resolved?`${r.kind==='interp'?'i':'s'}:${r.resolved}`:null;
    if(t===null&&seen){if(bound.unreadScripts?.has(seen))tailsAt();else if(bound.argScripts?.has(seen))tailsAt('unsure');}
    if(seen&&(t===UNREADABLE||t===LOST_PLACE))(bound.unreadScripts??=new Set()).add(seen);
    if(seen&&typeof t==='string'&&r.kind!=='interp'&&ARG_USE.test(t))(bound.argScripts??=new Set()).add(seen);

@@ -124,7 +124,10 @@ test('#2681: code that is not read given more words than are judged is refused, 
  const mon=c=>toolDecision({tool_name:'Monitor',cwd:dir,tool_input:{command:c}},{env:{}});
  for(const [d,c,kind] of [[decide('bash "$S" gh pr merge 1 --admin',dir),'"$S"',/^merge\./],[decide('echo "$CODE" > w9.sh; bash w9.sh rm -rf /',dir),'written','delete.root'],
   [decide(`bash ${big} echo ok; bash ${big} rm -rf /`,dir),'again','delete.root'],[decide(`bash ${dir}/mix.sh x echo ok; bash ${dir}/mix.sh x rm -rf /`,dir),'again read','delete.root'],
-  [mon('bash -c "$X" _ rm -rf /'),'Monitor','delete.root']]){
+  [mon('bash -c "$X" _ rm -rf /'),'Monitor','delete.root'],
+  // review 2681-006 M1: the same script run by a shell and then by its path, or the other way round
+  [decide(`bash ${big} echo ok; ${big} rm -rf /`,dir),'shell then path','delete.root'],[decide(`${big} echo ok; bash ${big} gh pr merge 1 --admin`,dir),'path then shell',/^merge\./],
+  [decide(`bash ${dir}/mix.sh x echo ok; ${dir}/mix.sh x rm -rf /`,dir),'read, shell then path','delete.root'],[decide(`${dir}/mix.sh x echo ok; bash ${dir}/mix.sh x rm -rf /`,dir),'read, path then shell','delete.root']]){
   assert.equal(d?.decision,'deny',c);
   assert.ok(kinds(d).some(k=>typeof kind==='string'?k===kind:kind.test(k)),`${c}: ${kinds(d)}`);
  }
