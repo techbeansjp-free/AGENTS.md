@@ -1013,7 +1013,8 @@ function hiddenCommit(own){
 const namesCommit=code=>code===null||/\bcommit\b|[$`]/.test(code);
 function startsCommit(own){
  const words=own.map(w=>w.v),rds=commandReadings(words);
- if(rds.cut||!launchReadings(rds))return words.some(w=>/\bcommit\b/.test(w));
+ // review N2: readings too many to read are not read for what they start (the call names commit: the prefilter)
+ if(rds.cut||!launchReadings(rds))return true;
  return rds.some(({cw})=>{
   if(!cw.length)return false;
   const n=path.basename(cw[0]);

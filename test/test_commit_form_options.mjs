@@ -111,7 +111,9 @@ test('a git commit that another program starts (flock, script, nice flock) is re
  for(const c of ["flock /tmp/l -c 'git commit -p -m x'","flock /tmp/l --command 'git commit -am x'","flock -w 5 /tmp/l -c 'git commit -am x'","script -qc 'git commit -am x' /dev/null","su -c 'git commit -am x' u","runuser -u u -c 'git commit -am x'","watch git commit -am x","flock /tmp/l sh -c 'git commit -am x'","setsid bash -c 'git commit -am x'","nice flock /tmp/l -c 'git commit -am x'",
   // review N1: code from an expansion is not read (the call names commit in its assignment)
   `C='git commit -am x'; flock /tmp/l -c "$C"`,`C='git commit -am x'; flock /tmp/l eval "$C"`,`C='git commit -am x'; flock /tmp/l sh -c "$C"`,`C='git commit -am x'; script -qc "$C" /dev/null`,
-  `C='git commit -am x'; su -c "$C" u`,`C='git commit -am x'; nice flock /tmp/l -c "$C"`,`C='git commit -am x'; flock /tmp/l -c "$(echo $C)"`]){
+  `C='git commit -am x'; su -c "$C" u`,`C='git commit -am x'; nice flock /tmp/l -c "$C"`,`C='git commit -am x'; flock /tmp/l -c "$(echo $C)"`,
+  // review N2: readings too many to read (a launcher with more starts than are read) are not passed unread
+  `C='git commit -am x'; mise exec "$V" ${Array.from({length:17},(_,i)=>`t${i}`).join(' ')} -- flock /tmp/l -c "$C"`]){
   const d=decide(c,inside);
   assert.equal(d?.decision,'deny',c);assert.match(d.reason,/どのworktreeでcommitするかを読めない/,c);
  }
