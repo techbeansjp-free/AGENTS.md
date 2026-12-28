@@ -87,7 +87,7 @@ export function chainFindingList(items=[],records=[],{chain=records}={}){
   const {ids,why}=openFindingsDetail(item);
   if(!ids){unread.push({file:item.file??null,why});continue;}
   // #2675: a re-check that leaves a finding open keeps the mark an earlier review of the chain gave it.
-  const over=item.status?.review?.kind==='remediation'?chainOverPermission(item.statusSha256,chain)??new Set(ids):overPermissionIds(item);
+  const over=item.status?.review?.kind==='remediation'?chainOverPermission(item.statusSha256,chain)??new Set(ids):overPermissionIds(item)??new Set(ids);
   for(const id of ids){
    const full=findingFullId(item.statusSha256,id),questionSource=answeredQuestionSource(full,{inScope:item.status?.review?.inScopeQuestions});
    add({id:full,finding:id,statusSha256:item.statusSha256,raisedAt:reviewEndedAt(item.status),given:false,file:item.file??null,dir:item.status?.outputDir??null,...(questionSource?{questionSource}:{}),...(over.has(id)?{overPermission:true}:{})});
@@ -101,9 +101,11 @@ export function chainFindingList(items=[],records=[],{chain=records}={}){
   // is refused there as on the first path.
   // #2675: the mark is read again from the review that raised the finding when the chain has it, so a record written
   // without the mark (a mark dropped by a re-check before the carry) is marked as merge-check reads it.
+  // Without that review (a carried review the chain does not hold), the record's own mark is all there is: false is a mark
+  // read as "no" (reviewRecord writes it); no field (a record written before it was) is unknown, so it is marked.
   const raisedBy=chain.find(review=>review?.statusSha256===match[1]);
-  const marks=!raisedBy?null:raisedBy.status?.review?.kind==='remediation'?chainOverPermission(match[1],chain)??new Set([match[2]]):overPermissionIds(raisedBy);
-  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{}),...(overPermissionMarked(record.overPermission)||marks?.has(match[2])?{overPermission:true}:{})});
+  const marks=!raisedBy?null:raisedBy.status?.review?.kind==='remediation'?chainOverPermission(match[1],chain)??new Set([match[2]]):overPermissionIds(raisedBy)??new Set([match[2]]);
+  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{}),...(overPermissionMarked(record.overPermission)||marks?.has(match[2])||!marks&&record.overPermission!==false?{overPermission:true}:{})});
  }
  return {findings,unread,malformed};
 }
@@ -113,7 +115,8 @@ export function chainFindingList(items=[],records=[],{chain=records}={}){
  * part of it). A re-check keeps the ids of the findings it re-checks, and a review with a catalogue numbers its own from 1
  * again, so the walk stops there: an unrelated finding of an earlier phase with the same id is not marked. The ids of the
  * parts of a split review may repeat; a mark of either part marks the id (fail closed). null when the chain does not
- * hold the review or does not reach the review it re-checks: the caller then marks every open finding of it.
+ * hold the review, does not reach the review it re-checks, or a review on the way has marks that cannot be read
+ * (overPermissionIds null): the caller then marks every open finding of it.
  */
 export function chainOverPermission(statusSha256,chain=[]){
  const at=chain.findIndex(entry=>entry?.statusSha256===statusSha256);
@@ -122,7 +125,10 @@ export function chainOverPermission(statusSha256,chain=[]){
  for(let index=at;index>=0;index--){
   const entry=chain[index],review=entry?.status?.review;
   if(source&&(review?.kind!==source.kind||review?.round!==source.round||entry.status?.targetHead!==source.targetHead))break;
-  for(const id of overPermissionIds(entry??{}))ids.add(id);
+  // A review of the walk whose marks cannot be read (its High and Medium not told exactly) leaves them unknown: null,
+  // so the caller marks every open finding (fail closed), as for a chain that does not reach the review it re-checks.
+  const own=overPermissionIds(entry??{});if(!own)return null;
+  for(const id of own)ids.add(id);
   if(!source&&review?.kind!=='remediation')source={kind:review?.kind,round:review?.round,targetHead:entry.status?.targetHead};
  }
  return source?ids:null;

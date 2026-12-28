@@ -420,6 +420,30 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],histo
 }
 export const SELF_RESTART_FILE='self-restart.json',SELF_RESTART_SCHEMA='asc-review-self-restart/v1';
 /**
+ * The verification of a new first review that takes over a chain (the start after the re-check limit, limitSelfRestart,
+ * or one over a failed re-check, partialInitialRetry): the one answer to both "is it declared" and "what runs", read by the
+ * conditions, the test before the commit and the run after it alike. As for every first review, only the base's
+ * testCommand is a declaration: one the work branch adds (HEAD, or the tree before the commit) is read by the Reviewer in
+ * the diff and run by the re-checks after it, and does not stand in for the chain's verification. Without the base's, the
+ * chain's recorded command runs, and no other --test-command or --no-test takes its place, except where the guard of
+ * this ASC stops the recorded command (takeoverReplacement).
+ * {declared: argv} | {command} | null (no verification to run).
+ */
+export function takeoverTest(worktree,base,chainTest){
+ const config=localConfig(worktree,base);
+ if(hasTestCommand(config))return {declared:config.testCommand};
+ return typeof chainTest==='string'&&chainTest?{command:chainTest}:null;
+}
+/**
+ * The replacement of a takeover's recorded command (takeoverTest's {command}) that the guard of this ASC stops, by the
+ * --test-command given ({from, to, why:'guard'}), as a re-check takes it (#2609 A); null when the recorded command runs,
+ * none or the same is given, or the base's declaration runs.
+ */
+export function takeoverReplacement(plan,o,worktree,decide){
+ if(!plan?.command||typeof o.testCommand!=='string'||o.testCommand===plan.command)return null;
+ return testCommandStop(plan.command,worktree,decide)?{from:plan.command,to:o.testCommand,why:'guard'}:null;
+}
+/**
  * #2611 (4): the new first review `--restart` starts itself after the re-check limit (the chain's last review `owed` left a
  * High or Medium open after MAX_RECHECKS re-checks). It is started only when facts review-run measures all hold; whether
  * the decision owner allowed a new first review is the user's word in the conversation, kept by the parent Agent (the CLI
@@ -438,7 +462,7 @@ export const SELF_RESTART_FILE='self-restart.json',SELF_RESTART_SCHEMA='asc-revi
  * Returns null (not after the limit), {refused: why}, or {retry, conditions, open, chainDir}: `retry` has the shape of
  * partialInitialRetry's answer (head, base, branch, hashes, bindings); `hashes` are filled in by the caller from openChain.
  */
-export function limitSelfRestart({worktree,runs,history,owed,chain,untrusted,baseRef,head,branch,o}){
+export function limitSelfRestart({worktree,runs,history,owed,chain,untrusted,baseRef,head,branch,o,decide}){
  if(!atLimit(owed))return null;
  const v=owed.status.review.verdict,refuse=why=>({refused:why}),conditions=[];
  conditions.push({id:'limit',detail:`${owed.outputDir}: 再確認${owed.status.review.round}回の後にHigh ${v.high}件・Medium ${v.medium}件が未解決`});
@@ -476,10 +500,13 @@ export function limitSelfRestart({worktree,runs,history,owed,chain,untrusted,bas
  if(o.noTest!==undefined)return refuse('--no-testではそのHEADでtestを実行しない');
  if(bound.verification!=='run')return refuse('この鎖はtestで検証していない（--no-test等）。そのHEADでtestが通ったことを確かめられない');
  const adopted=chainTestOf(bound,[...(bindingOf.runs??[]),...members].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test));
- const declared=hasTestCommand(localConfig(worktree,head))||hasTestCommand(localConfig(worktree,baseRef));
- if(!adopted&&!declared)return refuse('この鎖の検証の命令が無い（testCommandの宣言も、記録した--test-commandも無い）');
- if(o.testCommand!==undefined&&adopted&&!declared&&o.testCommand!==adopted)return refuse(`鎖の検証の命令（${oneLine(adopted,200)}）と違う--test-commandが渡された`);
- conditions.push({id:'test',detail:`鎖の検証の命令（${declared?'testCommandの宣言':oneLine(adopted,200)}）をHEAD ${head} で起動の前に実行し、通った場合だけ起動する`});
+ const plan=takeoverTest(worktree,baseRef,adopted);
+ if(!plan)return refuse('この鎖の検証の命令が無い（baseのtestCommandの宣言も、記録した--test-commandも無い。作業のbranchだけの宣言は初回のレビューの検証にしない）');
+ // A recorded command the guard of this ASC stops cannot run: the --test-command given takes its place, as for a re-check
+ // (#2609 A), and the Reviewer reads both commands and the reason (takeoverReplacement). Any other command is refused.
+ const replacing=Boolean(takeoverReplacement(plan,o,worktree,decide));
+ if(plan.command&&o.testCommand!==undefined&&o.testCommand!==plan.command&&!replacing)return refuse(`鎖の検証の命令（${oneLine(plan.command,200)}）と違う--test-commandが渡された`);
+ conditions.push({id:'test',detail:replacing?`鎖の検証の命令（${oneLine(plan.command,200)}）は今のASCのguardが止めるので、--test-commandの命令（${oneLine(o.testCommand,200)}）に差し替え、HEAD ${head} で起動の前に実行し、通った場合だけ起動する（差し替えた事実と新旧の命令は依頼に入る）`:`鎖の検証の命令（${plan.declared?'baseのtestCommandの宣言':oneLine(plan.command,200)}）をHEAD ${head} で起動の前に実行し、通った場合だけ起動する`});
  // progress: a chain that began with such a start must have fewer High and Medium open than that start carried. The
  // start is looked for back along the carried line: a first review that carried findings (another start that took over
  // a failed re-check, partialInitialRetry) continues the chain before it, so the count is not begun again there. A first
@@ -500,7 +527,7 @@ export function limitSelfRestart({worktree,runs,history,owed,chain,untrusted,bas
  const order=['limit','fix-commit','test','no-escalation','records','progress'];
  conditions.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
  return {conditions,open:{high:v.high,medium:v.medium},chainDir,members,
-  retry:{head,branch,hashes:[],bindings:[{binding:adopted&&!declared?{...bound,test:adopted}:bound,requestFile:path.join(chainDir,'request.md'),chain:true}]}};
+  retry:{head,branch,hashes:[],bindings:[{binding:plan.command?{...bound,test:plan.command}:bound,requestFile:path.join(chainDir,'request.md'),chain:true}]}};
 }
 const RUN_TRIES=100;
 const nextRunNumber=runs=>runs.length?Number(path.basename(runs.at(-1).dir))+1:1;
@@ -882,17 +909,18 @@ export function recheckTestCommand(bound,given){
 /** Why a recorded command was replaced (recheckTestCommand), for the request of the re-check and the parent. */
 const replacedWhy=why=>why==='guard'?'この鎖が記録した検証の命令は、今のASCのguardが止める命令（実行できない）なので':'この鎖の初回の検証はexit 0だが出力にtestの件数の行が無く（no-evidence）、testが走った証拠が無かったので';
 /** The line of the request of a re-check that says its command was replaced (recheckTestCommand). */
-const replacedTestLine=({from,to,why})=>`検証の命令の差し替え：${replacedWhy(why)}、再確認では親が--test-commandに渡した命令で検証した。旧: \`${from}\`、新: \`${to}\`。Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないか（同じtestを含むか）を確かめる。`;
+const replacedTestLine=({from,to,why})=>`検証の命令の差し替え：${replacedWhy(why)}、親が--test-commandに渡した命令で検証した。旧: \`${from}\`、新: \`${to}\`。Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないか（同じtestを含むか）を確かめる。`;
 /**
  * #2609 (A): the stop of a new first review that takes over a failed re-check whose recorded command the guard of this ASC
- * stops: that chain goes on only with its own command, which cannot run, so the stop names only the ways that pass (a
- * declaration the Reviewer reads in the diff, or the restart the decision owner allows). null: the guard lets it run.
+ * stops, when no other --test-command is given: the way that passes is a --test-command, which takes its place
+ * (takeoverReplacement) and is named to the Reviewer, or the restart the decision owner allows. A testCommand the work
+ * branch declares is not one (takeoverTest). null: the guard lets it run.
  */
 function chainGuardStop(chainTest,worktree,decide,restart){
  const refused=testCommandStop(chainTest,worktree,decide);
  if(!refused)return null;
  const why=/（(.*)）。ASCが起動する検証では/.exec(refused)?.[1]??'';
- return `ASC review-run: 引き継ぐ再確認の鎖が記録した検証の命令 ${JSON.stringify(chainTest)} は、今のASCのguardが止める命令なので実行しない（${oneLine(why,200)}）。この鎖は記録した命令で検証するので、--test-commandを渡しても続けられない。Reviewerを起動していない。続けるには、変更の中で.agent-skill-chain/light-path.jsonにtestだけを実行するtestCommandを宣言する（宣言はReviewerが差分として読む）。検証の命令を変えて続けるなら、${restart}`;
+ return `ASC review-run: 引き継ぐ再確認の鎖が記録した検証の命令 ${JSON.stringify(chainTest)} は、今のASCのguardが止める命令なので実行しない（${oneLine(why,200)}）。Reviewerを起動していない。続けるには、testだけを実行する命令を--test-commandに渡して同じ命令を実行する（記録した命令をその命令に差し替えて検証し、差し替えた事実と新旧の命令をReviewerへの依頼に書く。--pre-commitを使うなら、commitの後のreview-runにも同じ--test-commandを付ける）。作業のbranchのlight-path.jsonの宣言は、初回の検証には使わない。新しい初回から検証を選び直すなら、${restart}`;
 }
 /**
  * #2609 (A): the stop of a re-check whose recorded command the guard stops, when no --test-command was given: the way
@@ -1165,10 +1193,12 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  // #2517: a new first review that takes over a failed re-check verifies with that chain's command after the commit, and
  // refuses another command or --no-test there; the test before the commit takes the same command and refuses the same,
  // so it never commits a change the next call refuses, nor reports a command it did not run.
- const chainDeclared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,tree))||hasTestCommand(localConfig(worktree,base)));
- {const g=chainTest&&!chainDeclared?chainGuardStop(chainTest,worktree,decide,'判断者が許可した場合だけ、新しい初回からレビューする。'):null;if(g)return stop(g.replace('Reviewerを起動していない。','testしていない。commitしていない。Reviewerを起動していない。'));}
- if(chainTest&&!chainDeclared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest))return stop(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。testしていない。commitしていない。Reviewerを起動していない。同じ鎖の検証で続けるなら、--test-commandと--no-testを外して同じ命令を実行する。`);
- const planOptions=chainTest&&!chainDeclared?{...o,testCommand:chainTest,noTest:undefined}:o;
+ // The base's declaration, else the chain's command (takeoverTest): a declaration only the tree adds is not one here.
+ const takeover=chainTest?takeoverTest(worktree,base,chainTest):null,byChain=Boolean(takeover?.command);
+ const replacement=byChain?takeoverReplacement(takeover,o,worktree,decide):null;
+ {const g=byChain&&!replacement?chainGuardStop(chainTest,worktree,decide,'判断者が許可した場合だけ、新しい初回からレビューする。'):null;if(g)return stop(g.replace('Reviewerを起動していない。','testしていない。commitしていない。Reviewerを起動していない。'));}
+ if(byChain&&!replacement&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest))return stop(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。testしていない。commitしていない。Reviewerを起動していない。同じ鎖の検証で続けるなら、--test-commandと--no-testを外して同じ命令を実行する。`);
+ const planOptions=byChain?{...o,testCommand:replacement?replacement.to:chainTest,noTest:undefined}:o;
  const p=testPlan({worktree,base,o:planOptions,recheck,bound,tree,forced});
  if(p.stop)return stop(p.stop);
  const plan=p.plan;
@@ -1742,7 +1772,7 @@ export async function runReviewRun(args,deps={}){
   const v=owed.status.review.verdict;
   if(v.high+v.medium>0){
    if(runDesignEscalation(owed)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT,escalationRestart(restart(owed)));return done(2);}
-   const self=limitSelfRestart({worktree,runs,history,owed,chain,untrusted,baseRef:o.base??originBase??REVIEW_RUN_DEFAULT_BASE,head:retryHead,branch:retryBranch,o});
+   const self=limitSelfRestart({worktree,runs,history,owed,chain,untrusted,baseRef:o.base??originBase??REVIEW_RUN_DEFAULT_BASE,head:retryHead,branch:retryBranch,o,decide:deps.toolDecision});
    if(self?.retry)selfStart=self;
   if(!selfStart){
    if(self?.refused)stdout.push(`ASC review-run: 再確認の上限の後の新しい初回を自分で起動しない（${self.refused}）。`);
@@ -2241,25 +2271,33 @@ export async function runReviewRun(args,deps={}){
  {const declaredIn=c=>hasTestCommand(c)?c.testCommand:null,declared=(recheck?declaredIn(localConfig(worktree,r.head)):null)??declaredIn(baseConfig());
   const unused=unusedTestCommand(o.testCommand,{declared,stored:recheck?recheckTestCommand(bound,o.testCommand).command:null});if(unused)stdout.push(unused);}
  // (CodeRabbit on cc29f809f) A new first review that takes over a failed re-check is verified as that chain was: by its
- // command when neither HEAD nor the base declares one. A different command or --no-test is another verification,
- // which needs the decision owner's approval of a new first review (host-session), not this automatic one.
+ // command when the base declares none (a declaration only HEAD adds is not one, takeoverTest). A different command or
+ // --no-test is another verification, which needs the decision owner's approval of a new first review (host-session),
+ // not this automatic one; except for a recorded command the guard of this ASC stops, which cannot run: the --test-command
+ // given takes its place and the Reviewer reads both commands and the reason (takeoverReplacement, as for a re-check).
  const chainOfRetry=recheck?null:initialRetry?.bindings.find(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test),chainTest=chainOfRetry?.binding.test;
- const declared=Boolean(chainTest)&&(hasTestCommand(localConfig(worktree,r.head))||hasTestCommand(baseConfig()));
- const verifyOptions=chainTest&&!declared?{...o,testCommand:chainTest,noTest:undefined}:o;
- {const g=chainTest&&!declared?chainGuardStop(chainTest,worktree,decide,allowedRestart()):null;if(g){stdout.push(g);return stopped();}}
- if(chainTest&&!declared&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest)){
+ // The base's declaration, else the chain's command (takeoverTest, as the conditions and the test before the commit read
+ // it): a declaration only HEAD adds neither runs here nor lets another command take the chain's place.
+ const takeover=chainTest?takeoverTest(worktree,base,chainTest):null,byChain=Boolean(takeover?.command);
+ // A recorded command the guard stops takes the --test-command given in its place (takeoverReplacement, as a re-check does).
+ const replacement=byChain?takeoverReplacement(takeover,o,worktree,decide):null;
+ const verifyOptions=byChain?{...o,testCommand:replacement?replacement.to:chainTest,noTest:undefined}:o;
+ {const g=byChain&&!replacement?chainGuardStop(chainTest,worktree,decide,allowedRestart()):null;if(g){stdout.push(g);return stopped();}}
+ if(byChain&&!replacement&&(o.noTest!==undefined||o.testCommand!==undefined&&o.testCommand!==chainTest)){
   stdout.push(`ASC review-run: 引き継ぐ再確認の鎖は検証の命令 ${JSON.stringify(chainTest)} で検証した。別の命令や--no-testでは引き継がない。Reviewerを起動していない。同じ鎖の検証で続けるなら--test-commandと--no-testを外して実行する。検証を変えるなら、${allowedRestart()}`);return stopped();
  }
  // The base's testCountPattern is checked on every path of a re-check too: one whose HEAD declares testCommand has its test
  // run by host-session's gate, which reads no count line, and an invalid declaration still stops before any test.
  if(recheck){const counted=declaredCountPattern(worktree,base);if(counted.stop){stdout.push(counted.stop);return done(2);}}
  // The test --pre-commit ran on the tree that is HEAD now is this call's verification (not run a second time).
- if(pre&&pre.head===r.head&&!(chainTest&&!declared)){
+ // The test before the commit ran the plan of this call's --test-command (preCommitTested): it is the verification when
+ // that is the command a takeover runs (CodeRabbit on a8f03f9de: a takeover ran it twice).
+ if(pre&&pre.head===r.head&&(!byChain||o.testCommand===verifyOptions.testCommand)){
   verification=testPassed(pre.x,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`,{head:r.head,command:pre.command});
   // #2622: the command added to the recorded one ran there too: both and their results go to the Reviewer
   if(pre.xAdded){const more=testPassed(pre.xAdded,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`);verification={...verification,request:[addedTestLine({stored:storedTest,added:pre.added}),...verification.request,...more.request],...addedUnrun(more)};}
  }else if(!recheck){
-  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:chainTest&&!declared?'chain':null,noLight:forcedFull||initialRetry?'forced':undefined});
+  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:byChain&&!replacement?'chain':null,noLight:forcedFull||initialRetry?'forced':undefined});
   if(!verification.ok){stdout.push(verification.message);return stopped();}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&hasTestCommand(baseConfig())){
@@ -2301,10 +2339,18 @@ export async function runReviewRun(args,deps={}){
  // to the Reviewer in the request of the re-check (the verification's lines), as is the command adopted for the chain.
  // A new first review that goes on with the command a failed re-check replaced says the replacement too (that re-check's
  // review is void, so no Reviewer has judged it yet).
- const replaced=recheck&&!headDeclares()&&!hasTestCommand(baseConfig())&&verification?.source==='given'?recheckTestCommand(bound,o.testCommand).replaced
-  :!recheck&&chainOfRetry?.replaced&&verification?.source==='given'&&!hasTestCommand(localConfig(worktree,r.head))&&!hasTestCommand(baseConfig())?chainOfRetry.replaced:null;
- if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(recheck?`ASC review-run: ${replaced.why==='guard'?'この鎖が記録した検証の命令は今のASCのguardが止める':'この鎖の初回の検証は件数の行が無い（no-evidence）'}ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`
-  :`ASC review-run: 引き継ぐ失敗した再確認は、件数の行が無い（no-evidence）初回の検証の命令を差し替えていた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。その再確認のレビューは無効なので、差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた。この鎖は新しい命令で検証する。`);}
+ const replaced=recheck&&!headDeclares()&&!hasTestCommand(baseConfig())&&verification?.source==='given'?recheckTestCommand(bound,o.testCommand).replaced:null;
+ if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(`ASC review-run: ${replaced.why==='guard'?'この鎖が記録した検証の命令は今のASCのguardが止める':'この鎖の初回の検証は件数の行が無い（no-evidence）'}ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`);}
+ // A new first review that takes over a chain says every replacement no Reviewer has judged yet, in order: the one a failed
+ // re-check made (its review is void) and the one made here for a command the guard stops (independent review Q1: the
+ // second does not hide the first, so the Reviewer can compare the last command with the first).
+ const takeoverReplaced=!recheck&&byChain&&verification?.source==='given'?[chainOfRetry?.replaced,replacement].filter(Boolean):[];
+ if(takeoverReplaced.length){
+  verification={...verification,request:[...takeoverReplaced.map(replacedTestLine),...verification.request]};
+  for(const item of takeoverReplaced)stdout.push(item===replacement
+   ?`ASC review-run: 引き継ぐ鎖が記録した検証の命令は今のASCのguardが止めるので、この初回の検証の命令を--test-commandの命令に差し替えた（旧: ${oneLine(item.from,200)}、新: ${oneLine(item.to,200)}）。差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた。この鎖は新しい命令で検証する。`
+   :`ASC review-run: 引き継ぐ失敗した再確認は、${item.why==='guard'?'guardが止める':'件数の行が無い（no-evidence）'}初回の検証の命令を差し替えていた（旧: ${oneLine(item.from,200)}、新: ${oneLine(item.to,200)}）。その再確認のレビューは無効なので、差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた。この鎖は新しい命令で検証する。`);
+ }
  const runDir=newRunDir(stateDir,history),outputDir=path.join(runDir,'review');
  if(!recheck)fs.writeFileSync(path.join(runDir,BINDING_FILE),JSON.stringify({schema:BINDING_SCHEMA,issue:issueNumber??null,base,requestSha256,requestFile:o.requestFile!==undefined?digest(original):null,
   session:o.requestFile===undefined&&identified?.ok?{start:identified.startDigest}:null,at:seenAt,
