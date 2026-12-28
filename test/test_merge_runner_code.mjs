@@ -44,6 +44,11 @@ const RUNNERS=[
  c=>`runuser -u u -c ${sq(c)}`,c=>`runuser -l u -c ${sq(c)}`,
  // review Q1: runuser -u user command runs the command itself (as flock file command)
  c=>`runuser -u u ${c}`,c=>`runuser -u u -- ${c}`,c=>`runuser --user=u ${c}`,c=>`runuser --user u -g g ${c}`,
+ // re-check N1: a group of one-letter options is read as getopt reads it (a value in the same word)
+ c=>`runuser -upostgres ${c}`,c=>`runuser -ujack ${c}`,c=>`runuser -uwww ${c}`,c=>`runuser -u u -gdocker ${c}`,c=>`runuser -lgadmins u -c ${sq(c)}`,
+ c=>`su -gstaff -c ${sq(c)}`,c=>`su -s/bin/sh -c ${sq(c)}`,c=>`su -lc ${sq(c)} u`,c=>`su -c${sq(c)}`,
+ c=>`flock -w5 /tmp/l -c ${sq(c)}`,c=>`flock -nw 5 /tmp/l -c ${sq(c)}`,c=>`flock -E3 /tmp/l -c ${sq(c)}`,c=>`flock --wait 5 /tmp/l -c ${sq(c)}`,
+ c=>`script -Iinc.log -c ${sq(c)} /dev/null`,c=>`script -qB ioc.log -c ${sq(c)} /dev/null`,c=>`script -tt.log -c ${sq(c)} /dev/null`,
  c=>`watch ${sq(c)}`,c=>`watch -n 1 ${sq(c)}`,c=>`watch -n1 -t ${sq(c)}`,c=>`watch -- ${sq(c)}`,
  c=>`trap ${sq(c)} EXIT`,
  c=>`nice flock /tmp/l -c ${sq(c)}`,c=>`sudo su -c ${sq(c)}`,c=>`sudo -u u runuser -l u -c ${sq(c)}`,c=>`setsid flock /tmp/l -c ${sq(c)}`,
@@ -142,6 +147,9 @@ test('runuser -u user command reads the command as its own (review Q1: a bound m
  assert.deepEqual(mergeCalls(`runuser -u u gh pr merge 12 --merge --match-head-commit ${H}`).map(c=>c.head),['ok']);
  assert.deepEqual(mergeCalls(`runuser -u u -- gh pr merge 12 --merge --match-head-commit ${H}`).map(c=>c.head),['ok']);
  assert.deepEqual(mergeCalls('runuser -u u gh pr merge 12').map(c=>c.head),['missing']);
+ // re-check N1: the user in the same word as -u
+ assert.deepEqual(mergeCalls(`runuser -upostgres gh pr merge 12 --merge --match-head-commit ${H}`).map(c=>c.head),['ok']);
+ assert.deepEqual(mergeCalls(`runuser -ujack gh pr merge 12 --merge --match-head-commit ${H}`).map(c=>c.head),['ok']);
  // runuser without -u is su: a shell on the input (here-document read; nothing else written is not read)
  assert.deepEqual(mergeCalls('runuser u <<EOF\ngh pr merge 12\nEOF').map(c=>c.head),['missing']);
 });

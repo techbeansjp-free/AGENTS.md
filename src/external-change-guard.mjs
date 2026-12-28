@@ -1922,6 +1922,18 @@ function shellSource(cw){
 // code; argv: the words are a command and its arguments, not one shell code), {stdin: true} (it starts a shell that
 // reads its standard input) or null. Their options as util-linux, procps and bash read them (a letter group, =value).
 const valueOf=(cw,i,name)=>{const v=cw[i];if(v.startsWith('--'))return v.includes('=')?{i,v:v.slice(v.indexOf('=')+1)}:i+1<cw.length?{i:i+1,v:cw[i+1]}:null;const k=v.indexOf(name);return k+1<v.length?{i,v:v.slice(k+1)}:i+1<cw.length?{i:i+1,v:cw[i+1]}:null;};
+// #2709 (re-check N1): a group of one-letter options as getopt reads it: the first letter of takes in the group takes
+// the rest of the word as its value (-upostgres, -gdocker, -w5), or the next word when it is last (next). Other letters
+// take none. {f, value: {i, v} | null, next} or null (no letter of takes).
+function shortOption(cw,i,takes){
+ const v=cw[i];
+ for(let k=1;k<v.length;k++){
+  if(!takes.includes(v[k]))continue;
+  const rest=v.slice(k+1);
+  return {f:v[k],value:rest?{i,v:rest}:i+1<cw.length?{i:i+1,v:cw[i+1]}:null,next:!rest};
+ }
+ return null;
+}
 function stringSource(n,cw){
  const long=(v,names)=>v.startsWith('--')&&names.some(x=>x.startsWith(v.slice(2).split('=')[0])&&v.length>3);
  if(n==='trap'){
@@ -1947,10 +1959,20 @@ function stringSource(n,cw){
   for(let i=1;i<cw.length;i++){
    const v=cw[i];
    if(v==='--'){if(user&&i+1<cw.length)return {code:cw.slice(i+1).map((x,k)=>({i:i+1+k,v:x})),argv:true};break;}
-   if(/^-[A-Za-z]*c/.test(v)&&!v.startsWith('--')||long(v,['command','session-command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
-   if(n==='runuser'&&(/^-[A-Za-z]*u/.test(v)&&!v.startsWith('--')||/^--user(?:=|$)/.test(v)))user=true;
-   if(user&&!v.startsWith('-'))return {code:cw.slice(i).map((x,k)=>({i:i+k,v:x})),argv:true};
-   if(/^-[A-Za-z]*[sgGwu]$/.test(v)||/^--(?:shell|group|supp-group|whitelist-environment|user)$/.test(v))i++;
+   if(v.startsWith('--')){
+    if(long(v,['command','session-command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
+    if(n==='runuser'&&long(v,['user']))user=true;
+    if(!v.includes('=')&&long(v,['shell','group','supp-group','whitelist-environment',...n==='runuser'?['user']:[]]))i++;
+    continue;
+   }
+   if(v.startsWith('-')&&v.length>1){
+    const o=shortOption(cw,i,n==='runuser'?'cgGswu':'cgGsw');
+    if(o?.f==='c')return {code:[o.value].filter(Boolean)};
+    if(o?.f==='u')user=true;
+    if(o?.next)i++;
+    continue;
+   }
+   if(user&&v!=='-')return {code:cw.slice(i).map((x,k)=>({i:i+k,v:x})),argv:true};
   }
   return {stdin:true};
  }
@@ -1959,9 +1981,18 @@ function stringSource(n,cw){
   const pos=[];
   for(let i=1;i<cw.length;i++){
    const v=cw[i];
-   if(/^-[A-Za-z]*c/.test(v)&&!v.startsWith('--')||long(v,['command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
    if(v==='--'){for(let k=i+1;k<cw.length;k++)pos.push(k);break;}
-   if(v.startsWith('-')&&v.length>1){if(/^-[A-Za-z]*[wE]$/.test(v)||/^--(?:timeout|wait|conflict-exit-code)$/.test(v))i++;continue;}
+   if(v.startsWith('--')){
+    if(long(v,['command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
+    if(!v.includes('=')&&long(v,['timeout','wait','conflict-exit-code']))i++;
+    continue;
+   }
+   if(v.startsWith('-')&&v.length>1){
+    const o=shortOption(cw,i,'cwE');
+    if(o?.f==='c')return {code:[o.value].filter(Boolean)};
+    if(o?.next)i++;
+    continue;
+   }
    pos.push(i);if(pos.length===2){for(let k=i+1;k<cw.length;k++)pos.push(k);break;}
   }
   return pos.length>1?{code:pos.slice(1).map(i=>({i,v:cw[i]})),argv:true}:null;
@@ -1971,10 +2002,21 @@ function stringSource(n,cw){
   const pos=[];
   for(let i=1;i<cw.length;i++){
    const v=cw[i];
-   if(/^-[A-Za-z]*c/.test(v)&&!v.startsWith('--')||long(v,['command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
-   // #2709 (review M2): util-linux takes the value of -t and --timing only in the same word (-tfile, --timing=file),
-   // BSD the next word as -t's time (never an option): an option after -t is read as an option, not as its value
-   if(v.startsWith('-')&&v.length>1){if(/^-[A-Za-z]*[TIOBEmo]$/.test(v)||/^-[A-Za-z]*t$/.test(v)&&!cw[i+1]?.startsWith('-')||/^--(?:log-\w+|echo|logging-format|output-limit)$/.test(v))i++;continue;}
+   if(v.startsWith('--')){
+    if(long(v,['command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
+    // --timing takes its value only after = (util-linux)
+    if(!v.includes('=')&&long(v,['log-in','log-out','log-io','log-timing','echo','logging-format','output-limit']))i++;
+    continue;
+   }
+   if(v.startsWith('-')&&v.length>1){
+    const o=shortOption(cw,i,'cEIOBTmot');
+    if(o?.f==='c')return {code:[o.value].filter(Boolean)};
+    // #2709 (review M2): util-linux takes the value of -t only in the same word (-tfile), BSD the next word as its time
+    // (never an option): an option after -t is read as an option, not as its value
+    if(o?.f==='t'){if(o.next&&!cw[i+1]?.startsWith('-'))i++;continue;}
+    if(o?.next)i++;
+    continue;
+   }
    pos.push(i);
   }
   return pos.length>1?{code:pos.slice(1).map(i=>({i,v:cw[i]})),argv:true}:{stdin:true};
