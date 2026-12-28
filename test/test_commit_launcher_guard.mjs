@@ -7,6 +7,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {setup} from './helpers/review-run-fixtures.mjs';
@@ -127,4 +128,15 @@ test('a separate Bash: a stage behind a launcher is not read as git add -A, so t
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  for(const sep of ['; ',' && '])assert.equal(commitRecordDecision(call(`mise exec -- git -C ${f.repo} add -A${sep}git -C ${f.repo} commit -m x`,inside))?.decision,'deny',sep);
  assert.equal(commitRecordDecision(call(`git -C ${f.repo} add -A && mise exec -- git -C ${f.repo} commit -m x`,inside)),null);
+});
+
+test('--no-all after -a commits the index: a staged change that differs from the tested tree is refused, behind a launcher too',async t=>{
+ const f=ascRepo(t),inside=path.join(f.repo,'lib');
+ // B is staged, then the tree is changed to A and A passes the check
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');
+ spawnSync('git',['-C',f.repo,'add','-A']);
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
+ assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ for(const l of ['','mise exec -- '])for(const c of ['git commit -a --no-all -m x','git commit --all --no-all -m x','git commit --al --no-al -m x'])assert.equal(commitRecordDecision(call(`${l}${c}`,inside))?.decision,'deny',`${l}${c}`);
+ assert.equal(commitRecordDecision(call('mise exec -- git commit --no-all -a -m x',inside)),null,'-a after --no-all commits the tested tree');
 });

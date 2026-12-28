@@ -897,7 +897,9 @@ function commitForm(rest){
  for(let i=0;i<rest.length;i++){
   const a=rest[i].v;
   if(a==='--')return rest.length>i+1?'unknown':form;
-  if(a==='--all'){form='tracked';continue;}
+  // Git takes a unique prefix of a long option (--al) and the last of --all and --no-all
+  if(a.length>=4&&'--all'.startsWith(a)){form='tracked';continue;}
+  if(a.length>=6&&'--no-all'.startsWith(a)){form='index';continue;}
   if(a==='--include'||a==='--only'||a.startsWith('--pathspec-from-file'))return 'unknown';
   if(a.startsWith('--')){if(COMMIT_VALUED.has(a))i++;continue;}
   if(a.startsWith('-')&&a.length>1){
