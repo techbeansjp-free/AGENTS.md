@@ -51,8 +51,8 @@ test('a separate Bash: git add -A joined to the commit by anything but && is jud
  assert.equal(commitRecordDecision(call(`${add} && cd ${f.repo}; git -C ${f.repo} commit -m x`,f.root),{commitRules:RULES})?.reason?.match(/記録する内容が違う/)?.[0],'記録する内容が違う');
  // a `!` inverts the stage's status: the commit after its && runs when the stage failed
  for(const l of LAUNCHERS)for(const c of [`! ${add} && ${l}git -C ${f.repo} commit -m x`,`if ! ${add}; then ${l}git -C ${f.repo} commit -m x; fi`])assert.equal(decide(c,f.root)?.decision,'deny',c);
- // a `!` before a group (`! ( git add -A )`) inverts the group's status too: any top-level `!` before the commit
- // leaves the stage unknown, so the index is judged as well
+ // a `!` before a group (`! ( git add -A )`) inverts the group's status too. Every top-level `!` before the commit
+ // leaves the stage unknown, and the index is judged as well
  for(const c of [`! ( ${add} ) && git -C ${f.repo} commit -m x`,`! { ${add}; } && git -C ${f.repo} commit -m x`,`${add} && ! ( true ) && git -C ${f.repo} commit -m x`])assert.equal(decide(c,f.root)?.decision,'deny',c);
  // grouping keeps the wait: ( git add -A ) && git commit
  assert.equal(decide(`( ${add} ) && git -C ${f.repo} commit -m x`,f.root)?.decision==='deny',false);
