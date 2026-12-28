@@ -22,6 +22,7 @@ const REMOVE={operation:'git worktree remove --force',under:'.worktrees',irrever
 const file=allow=>JSON.stringify({schemaVersion:ALLOW_SCHEMA,allow},null,1);
 // A repository whose merge target (origin/HEAD → origin/main) holds `target` as the file (undefined: no file), and whose
 // working tree and branch HEAD may hold another (`branch`, committed after the merge target; `tree`, not committed).
+const BARE=new Map();
 function repo({target,branch,tree,remotes=['origin'],originHead=true}={}){
  const dir=tempDir('asc-2678-');
  git(dir,'init','-q','-b','main');
@@ -29,14 +30,17 @@ function repo({target,branch,tree,remotes=['origin'],originHead=true}={}){
  fs.writeFileSync(path.join(dir,'README.md'),'x\n');
  if(target!==undefined)fs.writeFileSync(path.join(dir,ALLOW_FILE),target);
  git(dir,'add','-A');git(dir,'commit','-q','-m','base');
- const base=git(dir,'rev-parse','HEAD');
- for(const r of remotes)git(dir,'remote','add',r,`https://example.invalid/${r}/repo.git`);
- git(dir,'update-ref','refs/remotes/origin/main',base);
- if(originHead)git(dir,'symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');
+ // origin is a local bare repository whose default branch is main; another remote is never reached
+ const bare=tempDir('asc-2678-origin-');git(bare,'init','-q','--bare','-b','main');
+ for(const r of remotes)git(dir,'remote','add',r,r==='origin'?bare:`https://example.invalid/${r}/repo.git`);
+ git(dir,'push','-q','origin','main');git(dir,'fetch','-q','origin');
+ // a recent fetch may create origin/HEAD itself (remote.origin.followRemoteHEAD)
+ git(dir,'remote','set-head','origin',originHead?'main':'-d');
  git(dir,'switch','-q','-c','feature/x');
  if(branch!==undefined){fs.writeFileSync(path.join(dir,ALLOW_FILE),branch);git(dir,'add','-A');git(dir,'commit','-q','-m','branch');}
  if(tree!==undefined)fs.writeFileSync(path.join(dir,ALLOW_FILE),tree);
  fs.mkdirSync(path.join(dir,'.worktrees','a'),{recursive:true});
+ BARE.set(dir,bare);
  return dir;
 }
 const ENV={HOME:'/nonexistent-home'};
@@ -118,6 +122,26 @@ test('#2678 the file in the working tree or on the branch in progress does not e
  const narrowed=repo({target:file([CHECK]),branch:file([{...CHECK,ref:'any'}])});
  assert.ok(asked(hook(narrowed,'gh workflow run check.yml --ref feature/x')));
  assert.equal(guardOnly(narrowed,'gh workflow run check.yml'),null);
+});
+
+test('#2678 a merge target set by the session itself does not exempt: the remote\'s default branch and commit are confirmed', () => {
+ // the branch in progress, pushed, made the local merge target by set-head
+ const head=repo({branch:file([CHECK,REMOVE])});
+ git(head,'push','-q','origin','feature/x');git(head,'fetch','-q','origin');git(head,'remote','set-head','origin','feature/x');
+ for(const c of ['gh workflow run check.yml','git worktree remove --force .worktrees/a']){const d=hook(head,c);assert.ok(asked(d),c);assert.match(d.reason,/remoteの既定branch（main）でない/,c);}
+ // the local ref of main moved to the branch's commit (not pushed)
+ const forged=repo({branch:file([CHECK])});
+ git(forged,'update-ref','refs/remotes/origin/main',git(forged,'rev-parse','HEAD'));
+ assert.match(hook(forged,'gh workflow run check.yml').reason,/今のcommitと違う/);
+ // a remote that cannot be reached keeps the ask
+ const lost=repo({target:file([CHECK])});
+ fs.rmSync(BARE.get(lost),{recursive:true,force:true});
+ assert.match(hook(lost,'gh workflow run check.yml').reason,/remoteの既定branchを確かめられない/);
+ // a merge target removed on the remote after the fetch: the stale local commit does not exempt
+ const stale=repo({target:file([CHECK])});
+ const other=tempDir('asc-2678-other-');git(other,'clone','-q',BARE.get(stale),'c');
+ const c=path.join(other,'c');fs.rmSync(path.join(c,ALLOW_FILE));git(c,'commit','-q','-am','drop');git(c,'push','-q','origin','main');
+ assert.match(hook(stale,'gh workflow run check.yml').reason,/今のcommitと違う/);
 });
 
 test('#2678 the hook (preToolUse) reads the merge target by default', () => {

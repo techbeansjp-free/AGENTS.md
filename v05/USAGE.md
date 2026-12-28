@@ -1045,7 +1045,7 @@ diskのinterpreterのscriptでは、自前の関数へ渡してから起動す�
 }
 ```
 
-- **読む場所**：hookは、remoteの既定branch（`refs/remotes/origin/HEAD`が指すcommit）にcommitされたfileを読む。作業中のbranchのcommitと作業treeのfileは読まない。そのため、作業中の変更で自分の確認を外すことはできない。マージした指定が効くのは、次に`git fetch`した後になる。`refs/remotes/origin/HEAD`が無ければ`git remote set-head origin --auto`で設定する。hookはfetchも通信もしない。gitを起動するのは、外せる2つの操作が確認になるときだけである。
+- **読む場所**：hookは、remoteの既定branch（`refs/remotes/origin/HEAD`が指すcommit）にcommitされたfileを読む。作業中のbranchのcommitと作業treeのfileは読まない。そのため、作業中の変更で自分の確認を外すことはできない。マージした指定が効くのは、次に`git fetch`した後になる。`refs/remotes/origin/HEAD`が無ければ`git remote set-head origin --auto`で設定する。手元のrefは作業中のsessionでも書き換えられる（作業中のbranchをpushして`git remote set-head`で指す等）。そのため、指定が当たったときは外す前に`git ls-remote --symref origin HEAD`を1回実行する。そして、remoteの既定branchがそのrefであることと、そのcommitが読んだcommitと同じであることを確かめる。確かめられなければ、確認のままにする（fetchしていない古い内容でも外さない）。hookはfetchしない。gitを起動するのは、外せる2つの操作が確認になるときだけである。通信するのは、指定が当たったときだけである。
 - **外せる操作**：次の2つだけを外せる。`terraform`・`aws`・`kubectl`等の本番の変更と、`gh release delete`・`gh repo delete`等の削除は、指定しても外れない。そうした指定が1つでもあれば、file全体を使わない。
   - `gh workflow run`：`workflow`には、workflowのfile名をそのまま書く（例：`check.yml`。workflowの名前・ID・pathとは照合しない）。`ref`を書かなければ、`--ref`のない実行だけを外す。このときGitHubは既定branchのworkflowのfileを動かす。`"ref": "any"`ならどの`--ref`でも外れ、`"ref": ["main"]`なら書いたrefだけで外れる。
   - `git worktree remove --force`：未commitの変更ごと消す、取り消せない削除である。そのため`"irreversible": true`が要る。実体のpath（symlinkを辿ったpath）が、本体のcheckoutから見た`under`の中にあるworktreeだけを外す。
