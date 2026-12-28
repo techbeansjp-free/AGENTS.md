@@ -32,7 +32,7 @@ test('-p, --patch, --interactive, -i, -o, a pathspec and an option not read are 
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  const unread=['-p','--patch','-p -m x','-vp -m x','-m x -p','--interactive','--inter -m x','--pat -m x','--pa -m x','--no-patch -m x',
   '--pathspec-from-file=/tmp/p -m x','--pathspec-from /tmp/p -m x','-i lib/calc.mjs -m x','-o lib/calc.mjs -m x','-m x lib/calc.mjs','-m x -- lib/calc.mjs',
-  '-x -m x','-U3 -p -m x','--unknown -m x','--all=1 -m x','--quiet=1 -m x','$F -m x','-a$X -m x','-m x $M','-m x lib/*.mjs','-F /tmp/m*'];
+  '-x -m x','-U3 -p -m x','--unknown -m x','--all=1 -m x','--quiet=1 -m x','$F -m x','-a$X -m x','-m x $M','-m x lib/*.mjs','-F /tmp/m*','-m $M','-F $S/msg.txt','--message $M'];
  for(const l of LAUNCHERS)for(const o of unread){
   const c=`${l}git commit ${o}`,d=decide(c,inside);
   assert.equal(d?.decision,'deny',c);
@@ -44,13 +44,24 @@ test('-p, --patch, --interactive, -i, -o, a pathspec and an option not read are 
  // nothing to commit in any form (the whole tree is HEAD's): not refused
  git(f.repo,'checkout','--','lib/calc.mjs');
  for(const o of ['-p','--interactive','-m x -- lib/calc.mjs'])assert.equal(decide(`git commit ${o}`,inside),null,o);
+ // review M1: a change staged and then undone in the working tree: the whole tree is HEAD's, but -p, --interactive and
+ // -i start from the index, which records the untested change
+ const original=fs.readFileSync(path.join(f.repo,'lib/calc.mjs'),'utf8');
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');git(f.repo,'add','lib/calc.mjs');
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),original);
+ for(const o of ['-p','--interactive','-i lib/calc.mjs -m x','-m x -- lib/calc.mjs']){
+  const d=decide(`git commit ${o}`,inside);
+  assert.equal(d?.decision,'deny',o);assert.match(d.reason,/このcommitが記録する内容を読めない/,o);
+ }
+ // the plain commit records that index too: refused as a tree that differs from the passed one
+ assert.match(decide('git commit -m x',inside)?.reason??'',/記録する内容が違う/);
 });
 
 test('the options that keep the tree pass on the passed tree: message, file, author, sign, hooks, status, amend, -u and -S values',async t=>{
  const f=ascRepo(t),inside=path.join(f.repo,'lib');
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  git(f.repo,'add','-A');
- const kept=['-m x','-F /tmp/m','-F - <<\'E\'\nx\nE','-m "$MSG"','-m"$MSG"','-F $S/msg.txt','-q -F $S/m.txt','-m "$(cat <<\'EOF\'\nfix: x\nEOF\n)"','--message=x','--mess x','-qsvn -m x','-e -m x','--no-edit --amend',
+ const kept=['-m x','-F /tmp/m','-F - <<\'E\'\nx\nE','-m "$MSG"','-m"$MSG"','-F "$S/msg.txt"','-q -F "$S"/m.txt','-m "$(cat <<\'EOF\'\nfix: x\nEOF\n)"','--message=x','--mess x','-qsvn -m x','-e -m x','--no-edit --amend',
   '--amend -m x','-S -m x','-Sabc -m x','--gpg-sign=a1 -m x','--no-gpg-sign -m x','-uall -m x','-uno -m x','-u -m x','--untracked-files=all -m x',
   '--author "a <a@b>" -m x','--author="a <a@b>" -m x','--date now -m x','--trailer "A: b" -m x','--cleanup=strip -m x','-C HEAD','-c HEAD','--fixup HEAD',
   '--squash=HEAD','--allow-empty -m x','--allow-empty-message -m ""','--no-verify -m x','--verify -m x','--status -m x','--no-status -m x','-t /tmp/t','--dry-run','-h','-m x --'];
@@ -96,8 +107,13 @@ test('a git commit that another program starts (flock, script, nice flock) is re
   const d=decide(c,inside);
   assert.equal(d?.decision,'deny',c);assert.match(d.reason,/どのworktreeでcommitするかを読めない/,c);
  }
+ // review M2: the code a program runs from a string (flock -c, script -c, su -c, watch, a shell -c behind a launcher)
+ for(const c of ["flock /tmp/l -c 'git commit -p -m x'","flock /tmp/l --command 'git commit -am x'","flock -w 5 /tmp/l -c 'git commit -am x'","script -qc 'git commit -am x' /dev/null","su -c 'git commit -am x' u","runuser -u u -c 'git commit -am x'","watch git commit -am x","flock /tmp/l sh -c 'git commit -am x'","setsid bash -c 'git commit -am x'","nice flock /tmp/l -c 'git commit -am x'"]){
+  const d=decide(c,inside);
+  assert.equal(d?.decision,'deny',c);assert.match(d.reason,/どのworktreeでcommitするかを読めない/,c);
+ }
  // data that names git commit, and a program that does not start it, are not judged; outside an ASC worktree neither
- for(const c of ['flock /tmp/l echo git commit','echo flock /tmp/l git commit','grep -r "git commit" lib','gh pr create --body "flock f git commit"','flock /tmp/l npm test # commit'])assert.equal(decide(c,inside),null,c);
+ for(const c of ['flock /tmp/l echo git commit','echo flock /tmp/l git commit','grep -r "git commit" lib','gh pr create --body "flock f git commit"','flock /tmp/l npm test # commit',"flock /tmp/l -c 'npm test' # commit","script -qc 'npm test' /dev/null # commit"])assert.equal(decide(c,inside),null,c);
  assert.equal(decide('flock /tmp/l git commit -am x',f.root),null,'outside an ASC worktree');
 });
 
