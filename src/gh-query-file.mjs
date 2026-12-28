@@ -52,7 +52,7 @@ export function queryFileReader(command,cwd){
   if(typeof p!=='string'||p===''||p==='-'||UNSURE_PATH.test(p)||moves)return null;
   if(!path.isAbsolute(p)&&dir===null)return null;
   const file=path.resolve(dir??'/',p);
-  if(mayWrite(text,dir,file,p))return null;
+  if(mayWrite(text,dir,file))return null;
   return regularText(file);
  }
 }
@@ -80,9 +80,9 @@ function globRe(g){
  return new RegExp(`^${re}/?$`);
 }
 
-/* Whether the command may write, move, link or copy over the file (see the header). p: the path as the query field
- * names it; file: resolved from dir (the hook's cwd, or null). */
-function mayWrite(command,dir,file,p){
+/* Whether the command may write, move, link or copy over the file (see the header). file: the query field's path
+ * resolved from dir (the hook's cwd, or null). */
+function mayWrite(command,dir,file){
  const realFile=real(file);
  const targets=new Set();
  for(const f of [file,realFile])for(let d=f;;d=path.dirname(d)){targets.add(d);if(path.dirname(d)===d)break;}
