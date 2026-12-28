@@ -12,7 +12,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {setup} from './helpers/review-run-fixtures.mjs';
 import {commitChainDecision,commitRecordDecision,toolDecision} from '../src/edit-context.mjs';
 import {launchedCommand} from '../src/external-change-guard.mjs';
-import {recordOrigin,reviewStateDir} from '../src/review-run.mjs';
+import {recordOrigin} from '../src/review-run.mjs';
 
 process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-commit-launcher-config-');
 const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
