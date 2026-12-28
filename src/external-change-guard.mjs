@@ -1693,8 +1693,9 @@ export function launchStarts(cw,reps=[],{runners=false,one=()=>false}={}){
   for(let j=1;j<to;j++){
    const w=cw[j];
    if(!literal(w))return false;
-   if(spec.value?.test(w)){if(!(literal(cw[++j])||one(j))||j>=to)return false;continue;}
-   if(w.startsWith('-')&&!(spec.known||spec.flag?.test(w)||w.includes('=')&&spec.value?.test(w.slice(0,w.indexOf('=')))))return false;
+   // a directory option (spec.dir: pnpm -C d, yarn --cwd d) takes a value too; the directory is read by launchDirs
+   if(spec.value?.test(w)||spec.dir?.test(w)){if(!(literal(cw[++j])||one(j))||j>=to)return false;continue;}
+   if(w.startsWith('-')&&!(spec.known||spec.flag?.test(w)||spec.dirGlued?.test(w)||w.includes('=')&&spec.value?.test(w.slice(0,w.indexOf('=')))))return false;
   }
   return true;
  };

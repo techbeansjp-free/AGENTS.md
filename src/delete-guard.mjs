@@ -56,7 +56,8 @@ function plainCommand(command){
   if(assigns===cmd.words.length)continue;
   // A launcher read whole (mise exec -- rm, uv run rm) is followed to the command it starts: the shell expands the
   // words before the launcher runs, so the inherited values are the same as without it.
-  let at=0;for(let l;!assigns&&(l=launch(cmd.words.slice(at)))?.k&&!l.code;)at+=l.k;
+  let at=0,n=0;for(let l;!assigns&&n<LAUNCH_DEPTH&&(l=launch(cmd.words.slice(at)))?.k&&!l.code;n++)at+=l.k;
+  if(n>=LAUNCH_DEPTH)return false;
   // (a launcher that only runs the code of its option, npx -c CODE, starts no command: not plain)
   if(assigns||!cmd.words[at]||!PLAIN.has(name(cmd.words[at])))return false;
  }
@@ -359,8 +360,12 @@ function assign(cw,words,vars,ctx){
 // quoted keyword (a command named if) run a program; command and time run the builtin in some shells only (bash's
 // `command cd` moves, zsh's does not; time is a keyword in bash and zsh, /usr/bin/time in sh), and so do noglob,
 // nocorrect and - (zsh's cd; bash finds no such command).
+// At most LAUNCH_DEPTH launchers in a row are read (setsid setsid … rm): past them the words are kept as not read whole
+// (seen.unread: refused when they name a deletion), so the reading stays linear in the words.
+const LAUNCH_DEPTH=16;
+const pastDepth=w=>{const p=launchPlace([w.v]);return p&&{k:0,join:false,place:null,label:p.label};};
 function commandWords(words,links,seen={}){
- let k=0;
+ let k=0,launches=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k].v))k++;
   const w=words[k];if(!w)return [];
@@ -381,8 +386,9 @@ function commandWords(words,links,seen={}){
    // runs it under another root, host or user (place 'root') is kept as the command, and its words are given in
    // seen.unread (the caller refuses one that names a deletion). One that runs it in a directory not surely the shell's
    // (place 'cwd': pnpm exec, npx) or whose directory option is not known (mise exec --cd "$D") gives seen.unknownAt.
-   const l=launch(words.slice(k));
+   const l=launches<LAUNCH_DEPTH?launch(words.slice(k)):pastDepth(words[k]);
    if(!l)return words.slice(k);
+   launches++;
    seen.program=true;
    if(!l.k){seen.unread=words.slice(k);seen.unreadJoin=l.join;seen.unreadAt=l;return words.slice(k);}
    // the values of the launcher's own options that it runs as shell code (mise exec -c CODE, doppler run --command CODE,
@@ -421,7 +427,8 @@ function launch(words){
 }
 // Whether the lexed word is one word as the shell gives it: no unquoted expansion that splits, no "$@" or "${a[@]}" (zero
 // or more words: many), no glob, brace or ~ (a quoted "$D", 'rm -rf x').
-const oneWord=w=>!!w&&w.globs.length===0&&w.exps.every(e=>!e.split&&!e.many)&&!/[{}]/.test(w.v)&&!w.v.startsWith('~');
+// A token of the lexer that is not a word as written (<(…), (( … )), [[ … ]]: no globs or exps) is not one.
+const oneWord=w=>!!w&&Array.isArray(w.globs)&&Array.isArray(w.exps)&&w.globs.length===0&&w.exps.every(e=>!e.split&&!e.many)&&!/[{}]/.test(w.v)&&!w.v.startsWith('~');
 // Whether the words of a launcher not read whole (seen.unread) name a deletion after it (the command it starts is not
 // known, so each of them may be it): a word naming rm, find or xargs; a word that deletes when it is run as shell code
 // (the value of an option of the launcher may be code: mise exec -c 'rm -rf /', pnpm exec -c 'rm -rf ~', bun exec
@@ -467,11 +474,18 @@ function deletion(cw,data=false){
  }
  if(n==='find'){
   // The command of -exec after its wrappers (-exec sudo rm …).
-  const seen={},execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1),null,seen)]:[]).filter(c=>c.length);
-  if(seen.unread&&launchDeletes(seen))return {hidden:UNREAD_LAUNCH(seen)};
-  if(seen.code?.some(c=>codeDeletes(c,1,data)))return {hidden:'find -execの起動役がshellに渡す対象はcommandの文字から分からない'};
+  // Each action reads its own words, to its terminator (; or {} +; without one find fails: the rest), with its own record
+  // of the launchers (one action's launcher is not another's).
+  const acts=args.flatMap((a,i)=>{
+   if(!['-exec','-execdir','-ok','-okdir'].includes(a.v))return [];
+   const end=skipOperands(args,i),seen={};
+   return [{c:commandWords(args.slice(i+1,end>i?end:args.length),null,seen),seen}];
+  });
+  const execs=acts.map(a=>a.c).filter(c=>c.length),unread=acts.find(a=>a.seen.unread&&launchDeletes(a.seen));
+  if(unread)return {hidden:UNREAD_LAUNCH(unread.seen)};
+  if(acts.some(a=>a.seen.code?.some(c=>codeDeletes(c,1,data))))return {hidden:'find -execの起動役がshellに渡す対象はcommandの文字から分からない'};
   // a launcher that moves the command (mise exec --cd d, pnpm exec) reads the paths that find gives in another directory
-  if(seen.dirs?.length&&execs.some(c=>deletion(c,data)))return {hidden:'find -execの起動役が命令を動かすdirは、findが渡すpathのdirと違い得る'};
+  if(acts.some(a=>a.seen.dirs?.length&&a.c.length&&deletion(a.c,data)))return {hidden:'find -execの起動役が命令を動かすdirは、findが渡すpathのdirと違い得る'};
   if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
   // #2186 (review H1): a find run by -exec (find . -exec find / -delete \;; the words after -exec are not this find's
   // primaries) deletes from where the text does not show.

@@ -248,3 +248,39 @@ test('the package runners added to LAUNCHERS for the delete guard do not change 
  const plain=at('othertool exec -- git commit -am x');
  for(const c of ['npm exec -- git commit -am x','bunx git commit -am x','pnpx git commit -am x'])assert.equal(at(c),plain,c);
 });
+
+// CodeRabbit: each find -exec action is read to its terminator, with its own record of launchers.
+test('each find -exec action reads its own launcher, only up to its terminator',()=>{
+ assert.equal(decide('find . -exec ssh host rm -rf / \\; -exec ssh host ls \\;'),'deny');
+ assert.equal(decide('find . -exec ssh host ls \\; -exec ssh host rm -rf / \\;'),'deny');
+ assert.equal(decide('find dist -exec uv run --directory /tmp/w echo ok \\; -exec rm -rf {} \\;'),'pass');
+ assert.equal(decide('find dist -exec uv run --directory /tmp/w rm -rf {} \\;'),'deny');
+ assert.equal(decide("find dist -exec setsid echo ok \\; -name 'rm -rf /' -print"),'pass');
+ assert.equal(decide("find dist -exec setsid sh -c 'rm -rf /' \\;"),'deny');
+});
+
+// CodeRabbit: a token that is not a word (a process substitution) as the value of a launcher's option does not throw.
+test('a process substitution as the value of a launcher option is judged, not thrown on',()=>{
+ for(const c of ['uv run --directory <(rm -rf /) true','mise exec --cd >(rm -rf ~) -- true'])assert.equal(decide(c),'deny',c);
+ assert.equal(decide('uv run --directory <(echo x) true'),'pass');
+});
+
+// CodeRabbit: the directory options of a launcher (pnpm -C, --dir=, yarn --cwd, poetry -C) are known options with a value.
+test('a directory option of a launcher is read whole: an absolute target as written, a relative one refused',()=>{
+ for(const c of ['pnpm -C pkg exec rm -rf /r/repo/build','pnpm --dir=pkg exec rm -rf /r/repo/build','pnpm --dir pkg exec rm -rf /r/repo/build','yarn --cwd pkg exec rm -rf /r/repo/build','bun --cwd=pkg x rm -rf /r/repo/build','poetry -C d run rm -rf /r/repo/build'])assert.equal(decide(c),'pass',c);
+ for(const c of ['pnpm -C pkg exec rm -rf build','yarn --cwd pkg exec rm -rf build','pnpm -C pkg exec rm -rf /'])assert.equal(decide(c),'deny',c);
+});
+
+// CodeRabbit: launchers in a row are read up to a bound, so the reading stays linear; past it a deletion is refused.
+test('launchers in a row are read up to a bound, and a long row stays fast',()=>{
+ assert.equal(decide('setsid '.repeat(15)+'rm -rf ./build'),'pass');
+ assert.equal(decide('setsid '.repeat(15)+'rm -rf /'),'deny');
+ assert.equal(decide('setsid '.repeat(40)+'rm -rf ./build'),'deny');
+ assert.equal(decide('setsid '.repeat(40)+'ls'),'pass');
+ const t=Date.now();assert.equal(decide('setsid '.repeat(8000)+'rm -rf ./build'),'deny');assert.ok(Date.now()-t<1000,`${Date.now()-t} ms`);
+});
+
+test('a quoted message behind a launcher read whole is read as code (USAGE)',()=>{
+ assert.equal(decide('mise exec -- git commit -m "drop rm -rf old"'),'pass');
+ assert.equal(decide('mise exec -- git commit -m "rm -rf /"'),'deny');
+});
