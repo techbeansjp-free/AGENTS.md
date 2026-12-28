@@ -23,7 +23,7 @@ const LAUNCHED=[
  'micromamba run','poetry run','pipenv run','dotenvx run','pipx run','bundle exec','asdf exec','op run --',
  'doppler run --','aws-vault exec p','setsid','stdbuf','caffeinate','unbuffer','unshare','proxychains','proxychains4',
  'torsocks','tsocks','ltrace','valgrind','xvfb-run','dbus-run-session','setpriv','catchsegv','entr','chpst','ionice',
- 'prlimit','numactl','strace','uvx','chrt 10','taskset 0x1','sg g','yarn exec','mise exec -- uv run','nice mise exec --',
+ 'prlimit','numactl','strace','uvx','chrt 10','taskset 0x1','sg g','mise exec -- uv run','nice mise exec --',
  'mise exec -- env',
 ];
 // Deletions with each decision when written alone (deny: a root, a variable not assigned; ask: outside the working
@@ -72,15 +72,20 @@ test('criterion 1 and 2: shell code in the value of a launcher\'s option is read
  // behind a launcher not read whole, which option takes code is not known: a quoted value that holds a recursive deletion
  // is refused too (the safe side)
  for(const c of ['uv run --frozen git commit -m "drop rm -rf old"','chroot /x git commit -m "rm -rf x"'])assert.equal(decide(c),'deny',c);
- // a value that is not a literal word is not read whole: a deletion in it is refused even in the working areas
- assert.equal(decide("mise exec -c 'rm -rf ./build' -- ls"),'deny');
+ // a quoted value is one word as the shell gives it: read whole, its code runs where mise runs (the shell's directory)
+ assert.equal(decide("mise exec -c 'rm -rf ./build' -- ls"),'pass');
+ assert.equal(decide("mise exec --cd /opt/x -c 'rm -rf ./build' -- ls"),'ask');
+ // a value that may split into more words is not read whole: a deletion among the words is refused
+ assert.equal(decide("mise exec -c $C rm -rf ./build -- ls"),'deny');
  assert.equal(decide("mise exec -c 'echo hi'"),'pass');
 });
 
 test('criterion 1: each word that a launcher read whole starts is read as shell code too (yarn exec runs its words in a shell)',()=>{
  for(const c of ["yarn exec 'rm -rf ~'",'yarn exec "rm -rf /"',"yarn --cwd /r/repo exec 'rm -rf .git'","mise exec -- 'rm -rf /'","uv run 'rm -rf ~'",
-  "setsid 'rm -rf /'",'mise exec -- git commit -m "rm -rf /"',"yarn exec 'cd /tmp && rm -rf ~'"])assert.equal(decide(c),'deny',c);
- for(const c of ["yarn exec 'rm -rf ./build'",'mise exec -- git commit -m "drop rm -rf old"','uv run git commit -m "rm build"'])assert.equal(decide(c),'pass',c);
+  "setsid 'rm -rf /'",'mise exec -- git commit -m "rm -rf /"',"yarn exec 'cd /tmp && rm -rf ~'",
+  // yarn exec does not surely run where the shell is (cwdUnknown): a relative deletion in its code is refused
+  "yarn exec 'rm -rf ./build'"])assert.equal(decide(c),'deny',c);
+ for(const c of ["mise exec -- 'rm -rf ./build'","yarn exec 'rm -rf /r/repo/build'",'mise exec -- git commit -m "drop rm -rf old"','uv run git commit -m "rm build"'])assert.equal(decide(c),'pass',c);
  assert.equal(decide("yarn exec 'rm -rf /opt/x'"),'ask');
 });
 
@@ -103,19 +108,98 @@ test('criterion 1: the inherited $TMPDIR and $HOME are used behind a launcher re
  assert.equal(at('uv run --unknown rm -rf "$TMPDIR/x"'),'deny');
 });
 
-// The launchers whose command runs under another root, on another host or in a directory its words do not give
-// (LAUNCHERS: elsewhere): its paths are not the shell's, so a deletion behind one is refused (criterion 2).
-const ELSEWHERE=['chroot /x','sudo chroot /','nsenter','nsenter -t 1','ssh h','systemd-run','sudo systemd-run --working-directory=/','pkexec','firejail',
- 'pdm run','rye run','hatch run','devbox run','pixi run','pixi exec','direnv exec .','pnpm exec','pnpm dlx','pnpm x','yarn dlx','yarn x','bun exec','bun x'];
-test('criterion 2: a deletion behind a launcher that runs it elsewhere or whose directory is not documented (chroot, ssh, pkexec, pnpm exec …) is refused',()=>{
+// The launchers whose command runs under another root, on another host or as another user in its home (LAUNCHERS: place
+// 'root'): its paths are not the shell's, so a deletion behind one is refused even with an absolute path (criterion 2).
+const ROOT=['chroot /x','sudo chroot /','nsenter','nsenter -t 1','ssh h','systemd-run','sudo systemd-run --working-directory=/','pkexec','firejail'];
+test('criterion 2: a deletion behind a launcher that runs it under another root, host or user (chroot, ssh, pkexec, firejail …) is refused',()=>{
  // pkexec runs in the target user's home: pkexec rm -rf .ssh deletes /root/.ssh
  assert.equal(decide('pkexec rm -rf .ssh'),'deny');
  // ssh joins its words as shell code: a quoted deletion is read too
  assert.equal(decide("ssh h 'rm -rf ./build'"),'deny');assert.equal(decide('pkexec rm -rf ../../etc','/tmp/w/a'),'deny');
- for(const l of ELSEWHERE){
-  for(const del of [...ALONE.deny,...ALONE.ask,'rm -rf ./build','rm -rf usr','find dist -name "*.map" -delete'])assert.equal(decide(`${l} ${del}`),'deny',`${l} ${del}`);
+ for(const l of ROOT){
+  for(const del of [...ALONE.deny,...ALONE.ask,'rm -rf ./build','rm -rf usr','find dist -name "*.map" -delete','rm -rf /r/repo/build','rm -rf /tmp/asc-x'])assert.equal(decide(`${l} ${del}`),'deny',`${l} ${del}`);
   for(const c of ['ls','git status','echo hi'])assert.equal(decide(`${l} ${c}`),'pass',`${l} ${c}`);
  }
+});
+
+// The launchers that run the command on this host and root, in a directory that is not surely the shell's (LAUNCHERS:
+// place 'cwd': their documentation does not say, or says the project or workspace root; npm exec, npx and the like are
+// among them). Their command is read as written alone; only a target whose place depends on the directory (a relative
+// path of a recursive deletion) is refused. The same holds for a launcher whose directory option has a value that is not
+// known (mise exec --cd "$D").
+const CWD=['pnpm exec','pnpm dlx','pnpm x','yarn exec','yarn dlx','yarn x','yarn workspaces foreach exec','bun exec','bun x','pixi run','pixi exec',
+ 'hatch run','pdm run','rye run','devbox run','direnv exec .','npm exec','npm exec --','npm x','npm exec -ws --','npm --prefix d exec','npm exec -w a --',
+ 'npx','npx --yes','bunx','pnpx','mise exec --cd "$D" --','uv run --directory "$D"'];
+const RELATIVE=['rm -rf coverage','rm -rf ./build','rm -rf build/../dist','find dist -name "*.map" -delete','rm -rf .git'];
+test('criterion 2: behind a launcher whose directory is not known (pnpm exec, npx, mise exec --cd "$D" …), absolute targets are judged as written and only a relative recursive deletion is refused',()=>{
+ const wrong=[];
+ const want=(c,d)=>{const got=decide(c);if(got!==d)wrong.push(`${c} -> ${got} (want ${d})`);};
+ for(const l of CWD){
+  for(const del of RELATIVE)want(`${l} ${del}`,'deny');
+  for(const del of ['rm -rf /r/repo/coverage','rm -rf /r/repo/build /r/repo/dist','rm -rf /tmp/asc-x'])want(`${l} ${del}`,'pass');
+  for(const del of ALONE.ask)want(`${l} ${del}`,'ask');
+  for(const del of ['rm -rf /','rm -rf ~','rm -rf "$DIR"','rm -rf /tmp/*','find / -delete'])want(`${l} ${del}`,'deny');
+ }
+ assert.deepEqual(wrong,[]);
+ // an unquoted value of the directory option may split into more words: not read whole (refused with a deletion)
+ assert.equal(decide('mise exec --cd $D -- rm -rf /r/repo/x'),'deny');
+});
+
+test('criterion 4: a command that is not a deletion, or a deletion that is not recursive, behind such a launcher is judged as without it',()=>{
+ const wrong=[];
+ for(const l of CWD)for(const c of ['find . -name x','find . -print','grep -r rm src','pytest -k "rm -rf"','vitest run -t find','xargs echo','rm a.txt','rm -f x.log',
+  'ls','git status','node scripts/x.mjs --rm -r','git commit -m "drop rm -rf old"']){
+  const d=decide(c),got=decide(`${l} ${c}`);
+  if(got!==d)wrong.push(`${l} ${c} -> ${got} (alone: ${d})`);
+ }
+ assert.deepEqual(wrong,[]);
+ assert.equal(decide('pnpm exec find . -name x'),'pass');
+});
+
+// Takes the direct form that a refusal names (`…`) out of its reason.
+const advised=r=>[...r.matchAll(/`([^`]+)`/g)].map(m=>m[1]);
+test('criterion 2: the refusal behind such a launcher names the direct form and the absolute form, and each of them passes at once (round trip)',()=>{
+ for(const [c,direct] of [['pnpm exec rm -rf coverage','rm -rf coverage'],['npx rm -rf ./build','rm -rf ./build'],['pixi run rm -rf "out dir"','rm -rf "out dir"'],
+  ['yarn workspaces foreach exec rm -rf dist','rm -rf dist'],["pnpm exec sh -c 'rm -rf coverage'","sh -c 'rm -rf coverage'"],['devbox run rm -rf .venv && ls','rm -rf .venv']]){
+  const d=deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command:c}},options);
+  assert.equal(d?.decision,'deny',c);
+  assert.match(d.reason,/起動役 \S+(?: \S+)? は命令を動かすdirを確かめられない/,c);
+  assert.ok(advised(d.reason).includes(direct),`${c}: ${d.reason}`);
+  assert.equal(decide(direct),'pass',direct);
+ }
+ // the absolute form behind the same launcher passes
+ for(const c of ['pnpm exec rm -rf /r/repo/coverage','npx rm -rf /r/repo/build',"pnpm exec sh -c 'rm -rf /r/repo/coverage'"])assert.equal(decide(c),'pass',c);
+ // after a cd that is not static the form without the launcher is refused too, so it is not named
+ const c=deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command:'cd "$X" && pnpm exec rm -rf y'}},options);
+ assert.equal(c?.decision,'deny');assert.ok(!advised(c.reason).includes('rm -rf y'),c.reason);
+ // a cd to a static directory in the code that such a launcher runs gives the place again
+ assert.equal(decide("pnpm exec sh -c 'cd /r/repo && rm -rf x'"),'pass');
+ // mise exec --cd "$D": the direct form would run elsewhere, so only the absolute form is named
+ const m=deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command:'mise exec --cd "$D" -- rm -rf out'}},options);
+ assert.equal(m?.decision,'deny');assert.match(m.reason,/起動役 mise exec のdirの指定が静的に決まらない/);assert.deepEqual(advised(m.reason).filter(x=>/^rm /.test(x)),[]);
+});
+
+test('criterion 2: with an option that moves or multiplies the command (-r, --filter, -C, --cwd, --manifest-path, -w), a relative deletion is refused, and the refusal does not say to drop the option',()=>{
+ for(const c of ['pnpm -r exec rm -rf dist','pnpm --filter a exec rm -rf dist','pnpm -C pkg exec rm -rf dist','yarn --cwd pkg exec rm -rf dist',
+  'pixi run --manifest-path m/pixi.toml rm -rf dist','npm exec -w a -- rm -rf dist','npm --prefix d exec rm -rf dist','yarn workspaces foreach -A exec rm -rf dist',
+  'bun --cwd pkg x rm -rf dist','pnpm -r exec find . -name "*.map" -delete']){
+  const d=deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command:c}},options);
+  assert.equal(d?.decision,'deny',c);
+  assert.doesNotMatch(d.reason,/optionを付けずに/,c);
+  assert.match(d.reason,/^ASCの削除の拒否：起動役/,c);
+ }
+});
+
+test('criterion 2: shell code given behind such a launcher stays refused (npm exec runs its first word as code, -c, --call)',()=>{
+ for(const c of ["devbox run 'rm -rf $X'","pnpm exec 'rm -rf coverage'","npm exec 'rm -rf ~'","npx 'rm -rf ~'","npx -c 'rm -rf ~'","npm exec -c 'rm -rf ~'",
+  "npm exec --call='rm -rf ~'","npm exec --call 'rm -rf coverage'","npm x -- rm -rf ~",'npx rm -rf ~','bunx rm -rf ~','pnpx rm -rf /','npm exec -- rm -rf ~',
+  "pixi run bash -c 'rm -rf dist'","find . -exec pnpm exec rm -rf {} +","sh -c 'pnpm exec rm -rf x'","find . -exec mise exec --cd /x -- rm -rf {} +"])assert.equal(decide(c),'deny',c);
+ for(const c of ["npx -c 'rm -rf /r/repo/x'","npm exec -c 'echo hi'"])assert.equal(decide(c),'pass',c);
+});
+
+test('the external-change guard reads npm exec, npx, bunx and pnpx as before (they are cwd launchers for the delete guard only)',()=>{
+ for(const c of ['npm exec -- terraform apply','npm --prefix d exec terraform apply','npx --yes terraform apply','bunx terraform apply','npm "$c"','npm exec $X'])assert.equal(external(c),'ask',c);
+ for(const c of ['npm run "$c"','npm install https://github.com/a/b','npm exec "$c"','npx "$c"','npx $X','npm test'])assert.equal(external(c),'pass',c);
 });
 
 test('criterion 1: the substitutions of a command behind a launcher that moves its directory run in the shell\'s directory',()=>{
@@ -128,13 +212,13 @@ test('criterion 1: the substitutions of a command behind a launcher that moves i
 
 test('criterion 4: ordinary deletions in the working areas behind a launcher still pass',()=>{
  for(const c of ['mise exec -- rm -rf ./build','mise exec node@24 -- rm -rf dist node_modules','uv run rm -rf .pytest_cache','setsid rm -rf /tmp/asc-run',
-  'yarn exec rm -rf ./build','mise exec -- find . -name "*.pyc" -delete','uv run rm -f "$X"','mise exec -- node scripts/x.mjs --rm -r'])assert.equal(decide(c),'pass',c);
+  'mise exec -- find . -name "*.pyc" -delete','uv run rm -f "$X"','mise exec -- node scripts/x.mjs --rm -r'])assert.equal(decide(c),'pass',c);
 });
 
 // 本番の変更・取り消せない削除の確認が残ることの試験
 test('the confirmation before a change of production and before an irreversible deletion stays (also behind a launcher)',()=>{
  for(const c of ['terraform apply','kubectl delete deployment web','gh release create v1','npm publish','aws s3 rm s3://b/k --recursive',
   'mise exec -- terraform apply','uv run kubectl apply -f k.yaml','setsid gh release delete v1'])assert.equal(external(c),'ask',c);
- for(const c of ['rm -rf /opt/homebrew/var/x','mise exec -- rm -rf /opt/x','uv run rm -rf ~/other/build'])assert.equal(decide(c),'ask',c);
- for(const c of ['rm -rf /','mise exec -- rm -rf /','uv run rm -rf ~','setsid rm -rf /','pnpm exec rm -rf ~'])assert.equal(decide(c),'deny',c);
+ for(const c of ['rm -rf /opt/homebrew/var/x','mise exec -- rm -rf /opt/x','uv run rm -rf ~/other/build','pnpm exec rm -rf /opt/x','npx rm -rf /opt/x'])assert.equal(decide(c),'ask',c);
+ for(const c of ['rm -rf /','mise exec -- rm -rf /','uv run rm -rf ~','setsid rm -rf /','pnpm exec rm -rf ~','npx rm -rf ~','chroot /x rm -rf /r/repo/build'])assert.equal(decide(c),'deny',c);
 });
