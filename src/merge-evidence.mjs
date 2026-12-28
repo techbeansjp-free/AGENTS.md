@@ -34,7 +34,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {mergeCalls,queueCalls,VALUE_OPTION} from './merge-guard.mjs';
 import {validBranchName,gitPathFile} from './source-limits.mjs';
 import {readReviewEvidenceFile} from './review-evidence.mjs';
-import {guided,howOf} from './write-guidance.mjs';
+import {guided,howOf,REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
 import {shellArg} from './guidance-section.mjs';
 
 export const EVIDENCE_SCHEMA='asc-merge-evidence/v1';
@@ -383,7 +383,7 @@ function failureNote(sha,found,common,pr=null){
  // The command is offered only when it judges this HEAD (its --head, not another SHA among its words) and this PR.
  const o=outcomeOf(last.outcome),target=o.rerun?rerunTarget(o.rerun.argv):null;
  const again=target&&target.head===head&&(pr===null||target.pr===pr)?rerunCommand(o.rerun,common):null,run=again?`\`${again}\``:'同じ引数のmerge-check';
- if(o.unmet.length)return `。最後のmerge-check（${last.recordedAt}）では、満たされていない条件がある（${o.unmet.join('、')}${o.undetermined.length?`。確かめられない項目：${o.undetermined.join('、')}`:''}）。その出力の各項目の手順で直してから、${run}で判定し直す`;
+ if(o.unmet.length)return `。最後のmerge-check（${last.recordedAt}）では、満たされていない条件がある（${o.unmet.join('、')}${o.undetermined.length?`。確かめられない項目：${o.undetermined.join('、')}`:''}）。その出力の各項目の手順で直してから、${run}で判定し直す${o.unmet.some(n=>REVIEW_ITEMS.includes(n))?`。${REVIEW_EXIT}`:''}`;
  if(o.undetermined.length)return `。最後のmerge-check（${last.recordedAt}）は、ASCが確かめられない項目（${o.undetermined.join('、')}）だけで不合格になり、PRは保留にしてある（満たされていない条件は見つかっていない）。${run}で判定し直す。人の承認では合格にならない。判定し直しても確かめられないときは、利用者だけが、Hostの設定の\`ASC_MERGE_EVIDENCE=0\`で合格の記録の照合だけを外せる（HEADの拘束と\`--admin\`の確認は残る）`;
  return o.error?`。最後のmerge-check（${last.recordedAt}）は実行時の誤りで終わった（記録された誤りの文：「${o.error}」）。${run}で判定し直す`:'';
 }

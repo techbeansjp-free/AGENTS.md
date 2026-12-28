@@ -12,6 +12,7 @@ import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
+import {REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
 import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_LINE,markedLines,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
@@ -1253,7 +1254,8 @@ function verdictOf(items,passed){
  for(const f of failing)f.entry.kind=f.kind;
  const names=kind=>failing.filter(f=>f.kind===kind).map(f=>f.entry.name);
  const unmet=names(UNMET),undetermined=names(UNDETERMINED);
- return {blocking:{unmet,undetermined},...(!unmet.length&&undetermined.length?{hold:{items:undetermined,
+ // The owner's way out of a review item unmet (REVIEW_EXIT, as the hook gives it): not a way for the Agent.
+ return {blocking:{unmet,undetermined,...unmet.some(n=>REVIEW_ITEMS.includes(n))?{ownerExit:REVIEW_EXIT}:{}},...(!unmet.length&&undetermined.length?{hold:{items:undetermined,
   reason:`ASC could not determine ${undetermined.join(', ')} (each item's detail says what it read), and found no condition unmet: the PR is held, not failed. Run the same merge-check again (hold.rerun, when the CLI ran it); a person's approval does not make it pass. The person may turn off only the merge hook's check of a passed merge-check (ASC_MERGE_EVIDENCE=0 in the Host settings); the HEAD binding (--match-head-commit) and the --admin confirmation stay`}}:{})};
 }
 
