@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {deleteDecision} from '../src/delete-guard.mjs';
-import {externalChangeDecision,launcherNamed} from '../src/external-change-guard.mjs';
+import {externalChangeDecision,launcherNamed,launchedCommand} from '../src/external-change-guard.mjs';
 import {commitRecordDecision} from '../src/edit-context.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {setup} from './helpers/review-run-fixtures.mjs';
@@ -237,6 +237,7 @@ test('the confirmation before a change of production and before an irreversible 
 // whose launchers are out of this change's scope, still reads them as on main: not as launchers.
 test('the package runners added to LAUNCHERS for the delete guard do not change the commit guard',async t=>{
  for(const n of ['npm','npx','bunx','pnpx'])assert.equal(launcherNamed(n),false,n);
+ for(const c of ['npm exec -- git commit','npx git commit','bunx git commit','pnpx git commit'])assert.equal(launchedCommand(c.split(' ')),null,c);
  for(const n of ['mise','uv','setsid','pnpm','chroot'])assert.equal(launcherNamed(n),true,n);
  const f=setup(t,{testCommand:true});
  recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});

@@ -1797,7 +1797,7 @@ const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf']);
 // For the commit guard: the package runners (runner:true, read by the delete guard only) are not its launchers.
 export const launcherNamed=n=>!!launcher(n);
 export function launchedCommand(cw){
- const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);
+ const n=cw.length?base(cw[0]):'',spec=launcher(n);
  if(!spec)return null;
  const ls=launchStarts(cw);
  if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
