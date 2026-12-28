@@ -197,7 +197,9 @@ function rerunProblem(r,common=null){
  if(!r||typeof r!=='object'||typeof r.cwd!=='string'||!path.isAbsolute(r.cwd)||!Array.isArray(r.argv)||r.argv.length<4||r.argv.length>200||!r.argv.every(a=>typeof a==='string'&&a.length<=4096))return 'not a command';
  const [,cli,sub]=r.argv,own=real(OWN_CLI);
  if(!own||real(cli)!==own||sub!=='merge-check')return 'not a merge-check run of this ASC CLI';
- if(common&&commonGitDir(r.cwd)!==common)return 'the directory is not a checkout of this repository';
+ // A directory that cannot be read (a .git that is a link or too large) is not this repository's: it never throws,
+ // so a record cannot turn the refusal into the hook's failed check (an ask).
+ if(common){let at=null;try{at=commonGitDir(r.cwd);}catch{/* unreadable: not this repository */}if(at!==common)return 'the directory is not a checkout of this repository';}
  return null;
 }
 /** The command of a failure record that runs its merge-check again, as one line for the session's shell: from the
@@ -353,6 +355,9 @@ function target(cw,command,env){
 }
 /** What the latest failure record of a HEAD says of its check: the conditions not met, or the items ASC could not determine
  * (the PR is held), and the command that runs the check again. '' when no record names the HEAD with an outcome. */
+// The note only adds to a refusal: whatever a failure record holds, reading it never throws out of the hook (a throw is
+// the hook's failed check, an ask, where this is a deny).
+const noteOf=(sha,found,common)=>{try{return failureNote(sha,found,common);}catch{return '';}};
 function failureNote(sha,found,common){
  const last=(found??[]).filter(({m})=>outcomeOf(m.outcome)&&m.heads.includes(String(sha).toLowerCase())).sort((a,b)=>(time(b.m.recordedAt)||0)-(time(a.m.recordedAt)||0))[0]?.m;
  if(!last)return '';
@@ -406,7 +411,7 @@ export function mergeEvidenceDecision(input,options={}){
    :bound.length?`HEAD ${c.sha}のmerge-checkの合格は期限（${bound.map(({e})=>expiryOf(e)).join('、')}）を過ぎている`
    :same.length?c.other(same)
    :`HEAD ${c.sha}${c.name}について、合格したmerge-checkの記録が無い（未実行・不合格・引数の誤り、またはその後の失敗で失効した）`;
-  return guided('deny','merge.evidence',REASON(detail+failureNote(c.sha,failed,dir?path.dirname(dir):null)));
+  return guided('deny','merge.evidence',REASON(detail+noteOf(c.sha,failed,dir?path.dirname(dir):null)));
  }
  return null;
 }

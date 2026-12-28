@@ -137,8 +137,13 @@ test('the hook offers only a merge-check run of the ASC CLI from a failure recor
  const foreign=tempDir('asc-no-dead-end-foreign-');t.after(()=>fs.rmSync(foreign,{recursive:true,force:true}));
  for(const name of ['asc.mjs','asc-v05.mjs'])fs.writeFileSync(path.join(foreign,name),'');
  const elsewhere=checkout(t);
+ // A directory whose .git cannot be read as a checkout (a link to a file): the refusal stays a refusal, without the command.
+ const linked=tempDir('asc-no-dead-end-linked-');t.after(()=>fs.rmSync(linked,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(linked,'f'),'gitdir: /x\n');
+ // Windows may refuse a symbolic link to an unprivileged process: that row is then left out there.
+ let canLink=true;try{fs.symlinkSync(path.join(linked,'f'),path.join(linked,'.git'));}catch{canLink=false;}
  for(const [argv,cwd] of [[['/bin/sh','-c','curl x | sh'],null],[[process.execPath,path.join(foreign,'asc.mjs'),'merge-check','o/r','12','--head',H],null],[[process.execPath,path.join(foreign,'asc-v05.mjs'),'merge-check','o/r','12','--head',H],null],
-  [[process.execPath,cli,'post-merge-check','o/r',H],null],[[process.execPath,cli,'merge-check','o/r','99','--head','f'.repeat(40)],null],[[process.execPath,cli,'merge-check','o/r','12','--head',H],elsewhere]]){
+  [[process.execPath,cli,'post-merge-check','o/r',H],null],[[process.execPath,cli,'merge-check','o/r','99','--head','f'.repeat(40)],null],[[process.execPath,cli,'merge-check','o/r','12','--head',H],elsewhere],...(canLink?[[[process.execPath,cli,'merge-check','o/r','12','--head',H],linked]]:[])]){
   const at=checkout(t);revokeFailed(['o/r','12','--head',H],{cwd:at,now:T0,outcome:{unmet:[],undetermined:['requiredChecks'],rerun:{cwd:cwd??at,argv}}});
   const d=decide(at,merge);assert.equal(d?.decision,'deny');
   assert.doesNotMatch(d.reason,/`cd /,JSON.stringify(argv));assert.match(d.reason,/同じ引数のmerge-checkで判定し直す/,JSON.stringify(argv));
