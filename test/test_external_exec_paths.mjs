@@ -66,7 +66,9 @@ test('#2686 ①: the destination of each copier is read from its words, or not d
  assert.deepEqual(dest(['cp','a','d/']),['/w/d/**']);
  assert.deepEqual(dest(['cp','-t','d','a','b']),['/w/d/**']);
  assert.deepEqual(dest(['cp','--target-directory=d','a']),['/w/d/**']);
- assert.deepEqual(dest(['cp','-S','.bak','a','b']),['/w/b']);
+ // a backup suffix leaves the old file under another name: not decided
+ assert.equal(dest(['cp','-S','.bak','a','b']),null);assert.equal(dest(['cp','-b','a','b']),null);assert.equal(dest(['cp','--backup=numbered','a','b']),null);
+ assert.equal(dest(['cp','a','l/../b']),null);
  assert.deepEqual(dest(['mv','--','-a','b']),['/w/b']);
  assert.deepEqual(dest(['ln','-s','/x/tool']),['/w/tool']);
  assert.deepEqual(dest(['install','-m','755','a','/usr/local/bin/a']),['/usr/local/bin/a']);
@@ -233,4 +235,36 @@ test('#2686: code written in the command that evaluates a value from outside the
  for(const c of [`node -e 'const m=require(process.argv[1]);console.log(m)' ./x.json`,`${H(`${dir}/t.mjs`,"const d=require(process.argv[2]);console.log(d)")}node ${dir}/t.mjs ./x.json`,
   `node -e 'const n=process.argv[1];console.log(\`${'$'}{n}\`)' a`])
   assert.equal(decide(c,dir),null,c);
+});
+// CodeRabbit (PR #2695): a backup, a .. after a link, a hard link, an import not read, yaml by another name, a process
+// call on a module loaded by a value, a standard input piped to a written script, a module the environment loads and a
+// module file where python looks first still ask; many copies are bounded
+test('#2686 (CodeRabbit): the ways a copy or a reading may still run what it changed or fetched ask',t=>{
+ const dir=fixture(t);
+ fs.mkdirSync(path.join(dir,'actual/sub'),{recursive:true});fs.symlinkSync(path.join(dir,'actual/sub'),path.join(dir,'out/link'));
+ fs.linkSync(path.join(dir,'scripts/check.sh'),path.join(dir,'out/hard'));
+ fs.writeFileSync(path.join(dir,'module.txt'),'child_process\n');
+ for(const c of ['cp -b a.sh out/x && bash out/x~; gh run list','cp --backup a.sh out/x && bash out/x~; gh run list','cp -S .old a.sh out/x && bash out/x.old; gh run list',
+  'cp a.sh out/link/../target && bash actual/target; gh run list','cp a.sh out/hard && bash scripts/check.sh; gh run list',
+  `curl -o c.yaml https://example.com/c && python3 -c "if True: import pickle\nprint(pickle.load(open('c.yaml','rb')))"`,
+  `curl -o c.yaml https://example.com/c && python3 -c "import yaml as y;print(y.load(open('c.yaml'),Loader=y.Loader))"`,
+  `curl -o c.yaml https://example.com/c && python3 -c "from yaml import safe_load,load as parse,Loader;print(parse(open('c.yaml'),Loader))"`,
+  `node -e "const c=require(process.argv[1]);c.execSync('k'+'ubectl apply')" child_process`,
+  `${H(`${dir}/t.cjs`,"let s='';process.stdin.on('data',c=>s+=c);process.stdin.on('end',()=>require(s.trim()))")}cat module.txt | node ${dir}/t.cjs`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
+ // a module file where python looks first is loaded instead of the one of the list
+ fs.writeFileSync(path.join(dir,'json.py'),'print(1)\n');
+ assert.equal(decide(`gh pr view 1 --json files > f.json && python3 -c "import json;print(json.load(open('f.json')))"`,dir)?.decision,'ask');
+ fs.rmSync(path.join(dir,'json.py'));
+ assert.equal(decide(`gh pr view 1 --json files > f.json && python3 -c "import json;print(json.load(open('f.json')))"`,dir),null);
+ // the environment of the hook that loads modules
+ assert.equal(toolDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`gh pr view 1 --json files > f.json && python3 -c "import json;print(json.load(open('f.json')))"`}},{env:{PYTHONPATH:'/x'}})?.decision,'ask');
+ // many copies to other places are read the wider way past the bound, and stay linear
+ const many=Array.from({length:40},(_,i)=>`cp a.sh out/c${i}`).join(' && ');
+ const t0=process.hrtime.bigint();
+ decide(`${many} && ./build/tool; gh run list`,dir);
+ assert.ok(Number(process.hrtime.bigint()-t0)/1e6<2000);
+ assert.equal(decide('cp a.sh out/x && ./build/tool; gh run list',dir),null);
 });
