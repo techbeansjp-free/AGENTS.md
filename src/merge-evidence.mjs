@@ -29,6 +29,7 @@
  *   before #2437 does not read the failure records: it refuses the passes this writes (OLD_HOOK_EXPIRY below). */
 import fs from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {createHash,randomBytes} from 'node:crypto';
 import {mergeCalls,queueCalls,VALUE_OPTION} from './merge-guard.mjs';
 import {validBranchName,gitPathFile} from './source-limits.mjs';
@@ -182,23 +183,28 @@ function outcomeOf(o){
  const rerun=rerunProblem(o.rerun)?null:{cwd:o.rerun.cwd,argv:o.rerun.argv};
  const unmet=list(o.unmet),undetermined=list(o.undetermined);
  // The error is shown as data: its first line, without the marks that would make it read as a command.
- const error=o.error?String(o.error).split('\n')[0].replace(/[`$\\]/g,'').slice(0,200):null;
+ const error=o.error?String(o.error).split('\n')[0].replace(/[`$\\「」『』]/g,'').slice(0,200):null;
  return {unmet,undetermined,...(error?{error}:{}),...(rerun?{rerun}:{})};
 }
-/** Why a recorded command is not a merge-check run of the ASC CLI (the hook shows only such a command), or null. The
- * records are files any process can write, so the hook offers a command only of the shape the CLI writes: node and the
- * CLI by absolute paths, merge-check, and the argument words of a merge-check. */
-const CLI_FILE=/[\\/](?:asc-v05|asc)\.mjs$/;
-function rerunProblem(r){
+/** Why a recorded command is not a merge-check run of this ASC CLI (the hook shows only such a command), or null. The
+ * records are files any process can write, so nothing that runs code is taken from them: the CLI must be this package's
+ * own bin/asc-v05.mjs (the file the CLI records, resolved from this module), the subcommand merge-check, and the program
+ * is never the recorded one (rerunCommand puts in the node that runs this module). The directory, when the hook names
+ * the shared Git directory (common), must be a checkout of that same repository. */
+const OWN_CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+const real=file=>{try{return fs.realpathSync(file);}catch{return null;}};
+function rerunProblem(r,common=null){
  if(!r||typeof r!=='object'||typeof r.cwd!=='string'||!path.isAbsolute(r.cwd)||!Array.isArray(r.argv)||r.argv.length<4||r.argv.length>200||!r.argv.every(a=>typeof a==='string'&&a.length<=4096))return 'not a command';
- const [node,cli,sub]=r.argv;
- if(!path.isAbsolute(node)||!/^node(?:\.exe)?$|^node\d*(?:\.exe)?$/i.test(path.basename(node))||!path.isAbsolute(cli)||!CLI_FILE.test(cli)||sub!=='merge-check')return 'not a merge-check run of the ASC CLI';
+ const [,cli,sub]=r.argv,own=real(OWN_CLI);
+ if(!own||real(cli)!==own||sub!=='merge-check')return 'not a merge-check run of this ASC CLI';
+ if(common&&commonGitDir(r.cwd)!==common)return 'the directory is not a checkout of this repository';
  return null;
 }
-/** The command of a failure record that runs its merge-check again, as one line for the session's shell. */
-export function rerunCommand(rerun){
- if(rerunProblem(rerun))return null;
- return `cd ${shellArg(rerun.cwd)} && ${rerun.argv.map(a=>shellArg(a)).join(' ')}`;
+/** The command of a failure record that runs its merge-check again, as one line for the session's shell: from the
+ * directory it ran in, by the node that runs this module, with this CLI and the recorded arguments. */
+export function rerunCommand(rerun,common=null){
+ if(rerunProblem(rerun,common))return null;
+ return `cd ${shellArg(rerun.cwd)} && ${[process.execPath,OWN_CLI,...rerun.argv.slice(2)].map(a=>shellArg(a)).join(' ')}`;
 }
 /** Records a failed (or erroring) merge-check of the PRs and HEADs among its raw arguments, then removes the passes it
  * stops. read: the failed result's read (src/merge-check.mjs), or null when the content is unknown. Returns the removed
@@ -347,10 +353,10 @@ function target(cw,command,env){
 }
 /** What the latest failure record of a HEAD says of its check: the conditions not met, or the items ASC could not determine
  * (the PR is held), and the command that runs the check again. '' when no record names the HEAD with an outcome. */
-function failureNote(sha,found){
+function failureNote(sha,found,common){
  const last=(found??[]).filter(({m})=>outcomeOf(m.outcome)&&m.heads.includes(String(sha).toLowerCase())).sort((a,b)=>(time(b.m.recordedAt)||0)-(time(a.m.recordedAt)||0))[0]?.m;
  if(!last)return '';
- const o=outcomeOf(last.outcome),again=o.rerun?.argv.some(a=>a.toLowerCase()===String(sha).toLowerCase())?rerunCommand(o.rerun):null,run=again?`\`${again}\``:'同じ引数のmerge-check';
+ const o=outcomeOf(last.outcome),again=o.rerun?.argv.some(a=>a.toLowerCase()===String(sha).toLowerCase())?rerunCommand(o.rerun,common):null,run=again?`\`${again}\``:'同じ引数のmerge-check';
  if(o.unmet.length)return `。最後のmerge-check（${last.recordedAt}）では、満たされていない条件がある（${o.unmet.join('、')}${o.undetermined.length?`。確かめられない項目：${o.undetermined.join('、')}`:''}）。その出力の各項目の手順で直してから、${run}で判定し直す`;
  if(o.undetermined.length)return `。最後のmerge-check（${last.recordedAt}）は、ASCが確かめられない項目（${o.undetermined.join('、')}）だけで不合格になり、PRは保留にしてある（満たされていない条件は見つかっていない）。${run}で判定し直す。人の承認では合格にならない。判定し直しても確かめられないときは、利用者だけが、Hostの設定の\`ASC_MERGE_EVIDENCE=0\`で合格の記録の照合だけを外せる（HEADの拘束と\`--admin\`の確認は残る）`;
  return o.error?`。最後のmerge-check（${last.recordedAt}）は実行時の誤りで終わった（記録された誤りの文：「${o.error}」）。${run}で判定し直す`:'';
@@ -400,7 +406,7 @@ export function mergeEvidenceDecision(input,options={}){
    :bound.length?`HEAD ${c.sha}のmerge-checkの合格は期限（${bound.map(({e})=>expiryOf(e)).join('、')}）を過ぎている`
    :same.length?c.other(same)
    :`HEAD ${c.sha}${c.name}について、合格したmerge-checkの記録が無い（未実行・不合格・引数の誤り、またはその後の失敗で失効した）`;
-  return guided('deny','merge.evidence',REASON(detail+failureNote(c.sha,failed)));
+  return guided('deny','merge.evidence',REASON(detail+failureNote(c.sha,failed,dir?path.dirname(dir):null)));
  }
  return null;
 }
