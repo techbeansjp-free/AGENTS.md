@@ -9,7 +9,8 @@
  * (null: the callers refuse the call as before) when:
  * - the path is empty or `-` (stdin), or holds a character the shell or gh may change or that names no one file as
  *   written (`$`, a backquote, `~`, a glob or brace character, a backslash, a newline or a NUL);
- * - it is relative and the hook's cwd is not known, or the command holds a word that may move the directory the
+ * - it is relative and the hook's cwd is not known (without the cwd, any relative word of another command is taken as
+ *   one that may name the file's directory), or the command holds a word that may move the directory the
  *   commands run in (cd, pushd, popd, env -C, sudo, a --chdir or --directory option, and other -C options, on the safe
  *   side): a later word is then not resolved where it runs;
  * - the same Bash command may write, move, link or copy over the file before gh runs (mayWrite): a word of any other
@@ -85,15 +86,15 @@ function mayWrite(command,dir,file,p){
  const targets=new Set();
  for(const f of [file,realFile])for(let d=f;;d=path.dirname(d)){targets.add(d);if(path.dirname(d)===d)break;}
  const name=path.basename(file);
- const field=w=>w.endsWith(`query=@${p}`);
- const resolved=new Map();
+  const resolved=new Map();
  const hits=v=>{
   // The parts of a word that may be paths: the whole word and what follows =, : , or @ (--output=dir, host:dir, k=@f).
   for(const c of new Set([v,...v.split(/[=:,@]/)])){
    if(c==='')continue;
    if(c.split('/').includes(name))return true;
    const glob=/[*?[]/.test(c);
-   if(dir===null&&!path.isAbsolute(c)){if(/^[./]+$/.test(c)||glob)return true;continue;}
+   // Without the cwd a relative word may name any directory, one of the file's among them.
+   if(dir===null&&!path.isAbsolute(c))return true;
    const at=path.resolve(dir??'/',c);
    if(glob){const re=globRe(at);if([...targets].some(t=>re.test(t)))return true;continue;}
    if(!resolved.has(at))resolved.set(at,real(at));
@@ -115,11 +116,12 @@ function mayWrite(command,dir,file,p){
    // which writes no file (its words, as --jq ., are not paths it writes).
    const ghFrom=rds.length&&rds.every(r=>r.cw.length&&base(r.cw[0])==='gh')?Math.max(...rds.map(r=>words.length-r.cw.length)):words.length;
    const api=ghFrom<words.length&&rds.every(r=>r.cw.includes('api'));
+   // Every other word (wrappers, any other command, gh other than gh api: gh release download -D "$OUT") is read as a
+   // path it may write.
    for(let k=0;k<cmd.words.length;k++){
     const t=cmd.words[k];
-    if(k>=ghFrom&&(api||field(t.v)))continue;
-    if(k<ghFrom&&unsure(t))return true;
-    if(!t.expand&&hits(t.v))return true;
+    if(k>=ghFrom&&api)continue;
+    if(unsure(t)||hits(t.v))return true;
    }
    for(const r of cmd.redirs){
     if(!r.target)continue;

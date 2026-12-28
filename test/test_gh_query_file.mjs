@@ -141,6 +141,9 @@ test('a query file the hook cannot read as gh will is refused as before',t=>{
   `cp -r /tmp/gen/q "$DEST" && gh api graphql -F query=@${f}`,`cp -r /tmp/gen/q $(pwd) && gh api graphql -F query=@${f}`,
   `cp -r /tmp/gen/q ~ && gh api graphql -F query=@${f}`,`cd ${root} && gh api graphql -F query=@${f}`,
   `sh -c "cp -r /tmp/gen/q ." && gh api graphql -F query=@${f}`,`gh run download 1 -D . && gh api graphql -F query=@${f}`,
+  // gh other than gh api writes files through its words, which the shell may change (re-check 1 M1).
+  `gh release download v1 -D ~/q --clobber && gh api graphql -F query=@${f}`,`gh run download 1 -D "$OUT" && gh api graphql -F query=@${f}`,
+  `gh release download v1 -D ${path.join(root,'{q,x}')} && gh api graphql -F query=@${f}`,
   // Variables, substitutions, globs, braces, ~, stdin, --input.
   'gh api graphql -F query=@$Q','gh api graphql -F "query=@$Q"','gh api graphql -F query=@$(echo q/field.graphql)',
   'gh api graphql -F query=@q/fie*.graphql','gh api graphql -F query=@q/{field,merge}.graphql','gh api graphql -F query=@~/q.graphql',
@@ -163,6 +166,9 @@ test('a query file the hook cannot read as gh will is refused as before',t=>{
  // With no cwd a relative path is not read; an absolute one is.
  assert.deepEqual(queueCalls('gh api graphql -F query=@q/field.graphql'),[{problem:'unreadable'}]);
  assert.deepEqual(queueCalls(`gh api graphql -F query=@${f}`),[]);
+ // Without the cwd, a relative word of another command may name the file's directory (re-check 1 M1).
+ assert.deepEqual(queueCalls(`cp -r /tmp/gen/q q && gh api graphql -F query=@${file(root,'enqueue')} -f id=${ID} -f h=${H}`),[{problem:'unreadable'}]);
+ assert.deepEqual(writeCalls(`cp -r /tmp/gen/q q && gh api graphql -F query=@${file(root,'merge')}`),[{row:'unread',what:'gh api graphql'}]);
  // -f sends @<path> as written: not read as a file, refused on the safe side as before.
  assert.deepEqual(kindsOf(decide(root,`gh api graphql -f query=@${f}`)),['ghapi.unread']);
  if(process.getuid?.()!==0){
