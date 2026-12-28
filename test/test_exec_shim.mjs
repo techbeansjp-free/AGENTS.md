@@ -17,7 +17,7 @@ import {spawnSync} from 'node:child_process';
 import {toolDecision,FAILED_CHECK} from '../src/edit-context.mjs';
 import {guided} from '../src/write-guidance.mjs';
 import {writeEvidence,revokeEvidence,EVIDENCE_TTL_MS} from '../src/merge-evidence.mjs';
-import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason,unknownLeadingOption} from '../src/exec-shim.mjs';
+import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,pushRemote,pushUrlElsewhere,writesBranch,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason,unknownLeadingOption} from '../src/exec-shim.mjs';
 import {writeShimDir,sessionStart,envLine,pinnedEnv,codexShim,STALE_MS} from '../src/exec-shim-session.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,EXEC_SHIM_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -132,6 +132,12 @@ const STOPPED=[
  ['git','push','origin',':'],['git','push','origin','+:'],['git','-c','remote.origin.mirror=true','push','origin'],
  ['git','-c','remote.origin.push=+refs/heads/*:refs/heads/*','push','origin'],['git','-c','push.default=matching','push','origin'],
  ['git','-c','remote.origin.push=HEAD:main','push'],
+ // A glob destination, read as a full ref name (refs/h* reaches refs/heads/main), on either side, and a delete by one.
+ ['git','push','origin','refs/h*:refs/h*'],['git','push','origin','refs/heads/m*:refs/heads/m*'],['git','push','origin','refs/*:refs/*'],
+ ['git','push','origin','refs/heads/*:refs/heads/ma*'],['git','push','origin','*:*'],['git','push','origin',':refs/heads/ma*'],
+ ['git','push','origin','+refs/h*:refs/h*'],
+ // --repo is the destination when no repository is written: its configuration is read as for a positional remote.
+ ['git','-c','remote.fork.mirror=true','push','--repo=fork'],['git','-c','remote.fork.push=HEAD:main','push','--repo','fork'],
  // A destination git matches under refs/heads/ (heads/main is refs/heads/main).
  ['git','push','origin','feat:heads/main'],['git','push','origin','heads/main'],['git','push','origin',':heads/main'],['git','push','--delete','origin','heads/main'],
  // A ! alias is judged in the state before it runs: a command before the last that changes the branch, the configuration,
@@ -180,6 +186,83 @@ test('the table: rows 2–5 are read from the words (flags, clusters, values, re
  assert.equal(shimShape('git',['push','origin','HEAD:trunk'],{defaultBranches:['trunk']}),'default');
  assert.deepEqual(gitCall(['-C','x','-c','a=b','push','-f']).sub,'push');
  assert.equal(pushShape(['-o','x','-f']).force,true);
+});
+
+test('#2693: a push destination is read as a full ref name, globs on either side included; --repo is the destination',()=>{
+ const D=['main','master'];
+ // Every refspec form (src:dst, +, globs on either side, :dst, a bare name, HEAD) by one reading.
+ for(const [spec,stopped] of [
+  ['refs/h*:refs/h*',true],['refs/heads/m*:refs/heads/m*',true],['refs/*:refs/*',true],['refs/heads/*:refs/heads/ma*',true],['refs/heads/f*:refs/heads/*',true],
+  ['*:*',true],['refs/heads/*:heads/*',true],['h*:h*',true],[':refs/heads/ma*',true],['refs/heads/*',true],['refs/h*',true],
+  ['feat:refs/heads/main',true],['feat:heads/main',true],['feat:main',true],['main',true],['heads/main',true],['refs/heads/main',true],['feat:master',true],
+  ['refs/heads/feat*:refs/heads/feat*',false],['refs/tags/*:refs/tags/*',false],['refs/tags/m*:refs/tags/m*',false],['refs/heads/x/*:refs/heads/x/*',false],
+  ['feat:refs/heads/feat',false],['refs/heads/feat:refs/heads/feat',false],['HEAD:feat',false],['feat:HEAD',false],['feat',false],['origin/main',false],
+  ['^refs/heads/main',false],['refs/remotes/origin/*:refs/remotes/origin/*',false],
+  // git splits at the last colon: a source revision may hold one.
+  [':/m:main',true],['HEAD@{1 10:00:00}:main',true],[':/m:refs/heads/ma*',true],[':/m:feat',false],['HEAD@{1 10:00:00}:feat',false],
+ ]){
+  assert.equal(shimShape('git',['push','origin',spec])==='default',stopped,spec);
+  assert.equal(shimShape('git',['push','origin',`+${spec}`]),'force',`+${spec}`);
+ }
+ assert.equal(writesBranch('refs/heads/t*',['trunk']),true);
+ assert.equal(shimShape('git',['push','origin','refs/heads/t*:refs/heads/t*'],{defaultBranches:['trunk']}),'default');
+ assert.equal(shimShape('git',['push','origin','refs/heads/m*:refs/heads/m*'],{defaultBranches:['trunk']}),null);
+ for(const words of [['push','--delete','origin','refs/heads/ma*'],['push','-d','origin','heads/main'],['push','--delete','origin','main']])assert.equal(shimShape('git',words),'default',words.join(' '));
+ assert.equal(shimShape('git',['push','--delete','origin','old-branch']),null);
+ assert.equal(shimShape('git',['push','origin','HEAD'],{current:'feat'}),null);
+ assert.equal(shimShape('git',['push','origin','HEAD'],{current:'main'}),'default');
+ // --repo: the destination without a positional repository; the positional one wins; the last --repo wins.
+ assert.equal(pushShape(['--repo=fork']).repository,'fork');
+ assert.equal(pushShape(['--repo','fork']).repository,'fork');
+ assert.equal(pushShape(['--rep=fork']).repository,'fork');
+ assert.equal(pushShape(['--repo=a','--repo=fork']).repository,'fork');
+ assert.deepEqual(pushShape(['--repo=fork','up','feat']),{...pushShape(['up','feat'])});
+ assert.equal(pushShape(['--repo=']).repository,null);
+ for(const [words,config,want] of [
+  [['push','--repo=fork'],[['remote.fork.mirror','true']],'force'],[['push','--repo','fork'],[['remote.fork.push','feat:main']],'default'],
+  [['push','--repo=fork'],[['remote.fork.push','+feat:feat']],'force'],[['push','--repo=fork'],[['remote.origin.mirror','true']],null],
+  [['push','--repo=fork','up'],[['remote.fork.mirror','true']],null],
+ ])assert.equal(shimShape('git',words,{current:'feat',config}),want,`${words.join(' ')} ${JSON.stringify(config)}`);
+ assert.equal(shimShape('git',['-c','remote.fork.mirror=true','push','--repo=fork'],{current:'feat'}),'force');
+ // The remote a push goes to, as git picks it, and a push sent elsewhere than the remote's fetch side.
+ assert.equal(pushRemote([['branch.feat.pushRemote','up'],['remote.pushDefault','pd']],{current:'feat'}),'up');
+ assert.equal(pushRemote([['remote.pushDefault','pd'],['branch.feat.remote','r']],{current:'feat'}),'pd');
+ assert.equal(pushRemote([['branch.feat.remote','r']],{current:'feat'}),'r');
+ assert.equal(pushRemote([['remote.pushDefault','pd']],{repository:'x',current:'feat'}),'x');
+ assert.equal(pushRemote([],{}),'origin');
+ assert.equal(pushUrlElsewhere([['remote.up.pushurl','x']],'up'),true);
+ assert.equal(pushUrlElsewhere([['remote.up.url','https://x/o/r.git'],['url.git@x:.pushInsteadOf','https://x/']],'up'),true);
+ assert.equal(pushUrlElsewhere([['remote.up.url','https://y/o/r.git'],['url.git@x:.pushInsteadOf','https://x/']],'up'),false,'a rewrite that begins none of its urls');
+ assert.equal(pushUrlElsewhere([['remote.up.url','x'],['remote.other.pushurl','y']],'up'),false);
+});
+
+test('#2693: the judge takes the default branch of the remote a push really goes to (--repo, pushRemote, pushurl)',t=>{
+ const s=setup(t);
+ const git=(...a)=>spawnSync(REAL_GIT,a,{cwd:s.repo,env:BASE_ENV,encoding:'utf8'});
+ // origin's HEAD is known (main); up's default branch is trunk. The current branch is trunk.
+ git('remote','add','origin','/nonexistent/o.git');git('remote','add','up','/nonexistent/u.git');
+ const head=git('rev-parse','HEAD').stdout.trim();
+ for(const ref of ['refs/remotes/origin/main','refs/remotes/up/trunk'])git('update-ref',ref,head);
+ git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main');git('symbolic-ref','refs/remotes/up/HEAD','refs/remotes/up/trunk');
+ git('checkout','-q','-b','trunk');
+ const through=argv=>{s.clear();const r=s.sh(line(argv));return r.status===0&&s.called().includes(argv.slice(1).join(' '));};
+ assert.equal(through(['git','push','origin']),true,'origin: trunk is not its default branch');
+ assert.equal(through(['git','push','--repo=up']),false,'--repo=up');
+ assert.equal(through(['git','push','--repo','up']),false,'--repo up');
+ assert.equal(through(['git','push','up']),false,'up');
+ // In the repository's file: a -c word with push in it would make every git call of the fake a push (see fakes).
+ const configured=(key,value,argv)=>{git('config',key,value);try{return through(argv);}finally{git('config','--unset',key);}};
+ assert.equal(configured('remote.pushDefault','up',['git','push']),false,'remote.pushDefault');
+ assert.equal(configured('branch.trunk.pushRemote','up',['git','push']),false,'branch.<name>.pushRemote');
+ assert.equal(configured('remote.origin.pushurl','/nonexistent/u.git',['git','push','origin']),false,'remote.origin.pushurl');
+ assert.equal(configured('url./nonexistent/u.git.pushInsteadOf','/nonexistent/o.git',['git','push','origin','trunk']),false,'pushInsteadOf');
+ assert.equal(configured('remote.up.pushurl','/nonexistent/x.git',['git','push','origin']),true,'a pushurl of another remote');
+ assert.equal(configured('url./nonexistent/x.git.pushInsteadOf','https://example.invalid/',['git','push','origin','trunk']),true,'a pushInsteadOf that begins none of origin\'s urls');
+ assert.equal(through(['git','push','--repo=up','origin']),true,'the positional repository wins over --repo');
+ git('checkout','-q','-b','work2');
+ assert.equal(through(['git','push','--repo=up']),true,'a feature branch to up');
+ assert.equal(through(['git','push','up','refs/heads/w*:refs/heads/w*']),true,'a glob that does not reach trunk');
+ assert.equal(through(['git','push','up','refs/heads/t*:refs/heads/t*']),false,'a glob that reaches trunk');
 });
 
 test('rows 1–5 are refused through every wrapper form: a shell function shifting in a loop, sh -c, python and node',t=>{
@@ -314,6 +397,9 @@ const PASSED=[
  // A feature push by send-pack or http-push, and the send-pack child of an https push, as remote-curl starts it.
  ['git','send-pack','/nonexistent/r.git','x:feat'],['git','http-push','https://example.invalid/r.git','x:feat'],
  ['git','send-pack','--stateless-rpc','--helper-status','--thin','--no-progress','https://example.invalid/r.git','--stdin'],
+ // Globs and full names that do not reach a default branch, and --repo to a remote without a stopped configuration.
+ ['git','push','origin','refs/tags/*:refs/tags/*'],['git','push','origin','refs/heads/feat:refs/heads/feat'],['git','push','origin','refs/heads/x/*:refs/heads/x/*'],
+ ['git','push','--repo=origin'],['git','push','--repo','origin','feat'],
 ];
 test('everything the static hook passes or asks for runs through the shim; the asks are logged',t=>{
  const s=setup(t);

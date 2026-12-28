@@ -94,11 +94,13 @@ export function pushLongOptions(word){
 // Short options of git push without a value that may share one word with f (-fu, -uf, -nfv).
 const PUSH_SHORT=/^-[fudnqv46]+$/;
 
-/** Reads a git push's words after `push`. Returns {force, all, mirror, delete, repository, refspecs}. */
+/** Reads a git push's words after `push`. Returns {force, all, mirror, delete, repository, refspecs}. The repository is
+ * the first positional word, or, without one, the value of --repo (git push: "equivalent to the <repository>
+ * argument; if both are specified, the command-line argument takes precedence"; the last --repo wins). */
 export function pushShape(rest){
  const out={force:false,all:false,mirror:false,delete:false,repository:null,refspecs:[]},positional=[];
  const r=words(rest);
- let end=false;
+ let end=false,repo=null;
  for(let i=0;i<r.length;i++){
   const w=r[i];
   if(!end&&w==='--'){end=true;continue;}
@@ -115,6 +117,7 @@ export function pushShape(rest){
    }
    // The value of a value option is the next word, unless given with =. An ambiguous prefix is not a value option
    // (git rejects it), so its next word is still read.
+   if(names.length===1&&names[0]==='repo')repo=w.includes('=')?w.slice(w.indexOf('=')+1):r[i+1]??null;
    if(names.length===1&&PUSH_LONG[names[0]].value&&!w.includes('='))i++;
    continue;
   }
@@ -125,7 +128,8 @@ export function pushShape(rest){
   if(o>=0&&o===w.length-1)i++;
   else if(o<0&&!PUSH_SHORT.test(w))continue;
  }
- out.repository=positional[0]??null;
+ // An empty --repo= names no repository: git then pushes to the remote it picks itself (pushRemote).
+ out.repository=positional[0]??(repo||null);
  out.refspecs=positional.slice(1);
  if(out.refspecs.some(s=>s.startsWith('+')))out.force=true;
  return out;
@@ -210,6 +214,23 @@ const configKey=key=>{const a=key.indexOf('.'),b=key.lastIndexOf('.');return a<0
 /** A `name=value` (or `name`, which is true) as a [key, value] pair. */
 export const configPair=text=>{const s=String(text),eq=s.indexOf('=');return eq<0?[configKey(s),undefined]:[configKey(s.slice(0,eq)),s.slice(eq+1)];};
 const truthy=value=>value===undefined||!/^(?:false|no|off|0+|)$/i.test(value);
+const lastValue=(config,key)=>{let found;for(const [k,v] of config)if(configKey(k)===key)found=v;return found;};
+/** The remote a push goes to, as git picks it: the repository in its words, else branch.<current>.pushRemote,
+ * remote.pushDefault, branch.<current>.remote, origin. config: [key, value] pairs, a later one winning. */
+export function pushRemote(config,{repository=null,current=null}={}){
+ return repository??(current&&lastValue(config,`branch.${current}.pushremote`))??lastValue(config,'remote.pushdefault')??(current&&lastValue(config,`branch.${current}.remote`))??'origin';
+}
+/** Whether a push to the remote named `remote` may reach another repository than the one its fetch refs (and
+ * refs/remotes/<remote>/HEAD) were read from, as git rewrites where a push goes: a remote.<remote>.pushurl, or a
+ * url.<base>.pushInsteadOf whose value begins one of the remote's urls (git applies it only to a remote without a
+ * pushurl, and only to a url it begins; one that begins none of them changes nothing). The judge then takes the HEAD
+ * of every remote as a default branch, as for a URL or a path. */
+export function pushUrlElsewhere(config,remote){
+ const pairs=config.map(([k,v])=>[configKey(k),v]);
+ if(pairs.some(([k])=>k===`remote.${remote}.pushurl`))return true;
+ const urls=pairs.filter(([k,v])=>k===`remote.${remote}.url`&&v!==undefined).map(([,v])=>v);
+ return pairs.some(([k,v])=>/^url\..*\.pushinsteadof$/.test(k)&&(v===undefined||urls.some(u=>u.startsWith(v))));
+}
 /**
  * What a push without a refspec sends, as git reads its configuration: {mirror, refspecs}. config: [key, value] pairs,
  * a later one winning (the order git config --list prints, the -c values last); current: the current branch, or null.
@@ -220,7 +241,7 @@ export function impliedPush(config,{repository=null,current=null}={}){
  const pairs=config.map(([k,v])=>[configKey(k),v]);
  const get=key=>{let found;for(const [k,v] of pairs)if(k===key)found=[v];return found;};
  const value=key=>get(key)?.[0];
- const remote=repository??(current&&value(`branch.${current}.pushremote`))??value('remote.pushdefault')??(current&&value(`branch.${current}.remote`))??'origin';
+ const remote=pushRemote(config,{repository,current});
  const mirror=get(`remote.${remote}.mirror`)!==undefined&&truthy(value(`remote.${remote}.mirror`));
  const configured=pairs.filter(([k,v])=>k===`remote.${remote}.push`&&v!==undefined).map(([,v])=>v);
  if(configured.length)return {mirror,refspecs:configured};
@@ -234,21 +255,35 @@ export function impliedPush(config,{repository=null,current=null}={}){
  return {mirror,refspecs:[current,...upstream?[upstream]:[]]};
 }
 
-// The branch a destination names: git matches a short destination by refs/%s and refs/heads/%s too, so heads/main is
-// refs/heads/main (a name refs/<x> that is not under heads/ is read as <x>, on the safe side).
-const branchOf=ref=>ref.replace(/^\+/,'').replace(/^refs\//,'').replace(/^heads\//,'');
-/** The destination branches a push names by its refspecs (src:dst, :dst, or a name that is its own destination). A
- * refspec of HEAD or @ alone goes to the branch of the same name as the current one (current; not read without it). */
+/** The destinations a push names by its refspecs, as written (src:dst and :dst give dst; a name, also a glob, is its own
+ * destination). A refspec of HEAD or @ alone goes to the branch of the same name as the current one (current; not read
+ * without it). A negative refspec (^ref) only takes refs out, and names none. */
 export function pushDestinations(shape,{current=null}={}){
  const out=[];
  for(const spec of shape.refspecs){
+  // git splits a refspec at its last colon: a ref name holds none, a source revision may (:/msg, HEAD@{… 10:00}).
   const s=spec.replace(/^\+/,''),colon=s.lastIndexOf(':');
-  if(colon>=0){out.push(branchOf(s.slice(colon+1)));continue;}
+  if(colon>=0){out.push(s.slice(colon+1));continue;}
   if(s==='HEAD'||s==='@'){if(current)out.push(current);continue;}
-  if(s==='')continue;
-  out.push(branchOf(s));
+  if(s===''||s.startsWith('^'))continue;
+  out.push(s);
  }
  return out;
+}
+/**
+ * Whether a push destination, as written, may write refs/heads/<b> for a branch b of `branches`. It is read as a full
+ * ref name: git takes a destination under refs/ as written and a short one as refs/<x> or refs/heads/<x> (heads/main and
+ * main are refs/heads/main); a name refs/<x> outside refs/heads/ is also read as refs/heads/<x>, on the safe side. A *
+ * stands for any text, / included, on either side of the refspec, as git expands a glob refspec (refs/h*:refs/h* sends
+ * refs/heads/main to refs/heads/main): a destination glob that matches the full name of a branch of `branches` writes
+ * it. Matching the full name, not a name with refs/ taken off, is what reads refs/h* as reaching refs/heads/.
+ */
+export function writesBranch(destination,branches){
+ const d=String(destination).replace(/^\+/,'');
+ if(d==='')return false;
+ const full=d.startsWith('refs/')?[d,`refs/heads/${d.slice(5)}`]:[`refs/${d}`,`refs/heads/${d}`];
+ const pattern=text=>new RegExp(`^${text.split('*').map(x=>x.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*')}$`);
+ return full.some(name=>{const p=pattern(name);return branches.some(b=>p.test(`refs/heads/${b}`));});
 }
 
 // Builtin subcommands of git (git --list-cmds=builtins): an alias of the same name is never used. Another subcommand is a
@@ -394,10 +429,8 @@ export function shimShape(prog,args,{defaultBranches=['main','master'],config,cu
   if(g.sub==='push'&&!refspecs.length&&!shape.all&&!shape.mirror)({mirror,refspecs}=impliedPush(config??g.config.map(configPair),{repository:shape.repository,current}));
   if(shape.force||mirror||refspecs.some(s=>s.startsWith('+')))return 'force';
   if(shape.all&&!shape.delete||shape.matching||refspecs.some(s=>s.replace(/^\+/,'')===':'))return 'default';
-  // A destination with * (refs/heads/*:refs/heads/*) names every branch it matches.
-  const names=b=>b.includes('*')?defaultBranches.some(d=>new RegExp(`^${b.split('*').map(x=>x.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*')}$`).test(d)):defaultBranches.includes(b);
-  if(pushDestinations({refspecs},{current}).some(names))return 'default';
-  if(shape.delete&&refspecs.some(s=>defaultBranches.includes(branchOf(s))))return 'default';
+  // Every destination as a full ref name, a glob on either side included (writesBranch); --delete names destinations too.
+  if(pushDestinations({refspecs},{current}).some(d=>writesBranch(d,defaultBranches)))return 'default';
  }
  return null;
 }
