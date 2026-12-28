@@ -19,13 +19,12 @@ const external=command=>externalChangeDecision({tool_name:'Bash',cwd:REPO,tool_i
 // One plain form of every launcher in LAUNCHERS (the words before the command it starts) but those that run it elsewhere
 // (ELSEWHERE).
 const LAUNCHED=[
- 'mise exec --','mise exec node@24 --','mise x --','rtx exec --','uv run','uv run --','conda run','mamba run','micromamba run','poetry run',
- 'pipenv run','pdm run','rye run','hatch run','devbox run','dotenvx run','pipx run','pixi run','pixi exec','bundle exec','asdf exec',
- 'pnpm exec','pnpm dlx','pnpm x','yarn exec','yarn dlx','bun exec','bun x','op run --','doppler run --','direnv exec .','aws-vault exec p',
- 'setsid','stdbuf','caffeinate','unbuffer','pkexec','unshare','proxychains','proxychains4','torsocks','tsocks','ltrace','valgrind','xvfb-run',
- 'dbus-run-session','setpriv','catchsegv','entr','chpst','ionice','prlimit','numactl','firejail','strace','uvx',
- 'chrt 10','taskset 0x1','sg g',
- 'mise exec -- uv run','nice mise exec --','mise exec -- env',
+ 'mise exec --','mise exec node@24 --','mise x --','rtx exec --','uv run','uv run --','conda run','mamba run',
+ 'micromamba run','poetry run','pipenv run','dotenvx run','pipx run','bundle exec','asdf exec','op run --',
+ 'doppler run --','aws-vault exec p','setsid','stdbuf','caffeinate','unbuffer','unshare','proxychains','proxychains4',
+ 'torsocks','tsocks','ltrace','valgrind','xvfb-run','dbus-run-session','setpriv','catchsegv','entr','chpst','ionice',
+ 'prlimit','numactl','strace','uvx','chrt 10','taskset 0x1','sg g','mise exec -- uv run','nice mise exec --',
+ 'mise exec -- env',
 ];
 // Deletions with each decision when written alone (deny: a root, a variable not assigned; ask: outside the working
 // areas; pass: inside them, not recursive).
@@ -63,7 +62,8 @@ test('criterion 2: a launcher whose words are not read whole, with a deletion am
   assert.match(d.reason,/^ASCの削除の拒否：起動役/,c);
  }
  // without a deletion among its words such a launcher is not the delete guard's to judge
- for(const c of ['uv run --unknown pytest','mise exec node script.js','setsid -w sleep 1','uv run --frozen bash test.sh'])assert.equal(decide(c),'pass',c);
+ for(const c of ['uv run --unknown pytest','mise exec node script.js','setsid -w sleep 1','uv run --frozen bash test.sh','uv run --frozen git commit -m "drop rm -rf old"','chroot /x git commit -m "rm -rf x"'])assert.equal(decide(c),'pass',c);
+ assert.equal(decide("uv run --frozen bash -c 'rm -rf ./build'"),'deny');
 });
 
 test('criterion 2: a launcher that moves the command to a directory reads relative targets there',()=>{
@@ -87,10 +87,15 @@ test('criterion 1: the inherited $TMPDIR and $HOME are used behind a launcher re
 
 // The launchers whose command runs under another root, on another host or in a directory its words do not give
 // (LAUNCHERS: elsewhere): its paths are not the shell's, so a deletion behind one is refused (criterion 2).
-const ELSEWHERE=['chroot /x','sudo chroot /','nsenter','nsenter -t 1','ssh h','systemd-run','sudo systemd-run --working-directory=/'];
-test('criterion 2: a deletion behind a launcher that runs it elsewhere (chroot, nsenter, ssh, systemd-run) is refused',()=>{
+const ELSEWHERE=['chroot /x','sudo chroot /','nsenter','nsenter -t 1','ssh h','systemd-run','sudo systemd-run --working-directory=/','pkexec','firejail',
+ 'pdm run','rye run','hatch run','devbox run','pixi run','pixi exec','direnv exec .','pnpm exec','pnpm dlx','pnpm x','yarn exec','yarn dlx','bun exec','bun x'];
+test('criterion 2: a deletion behind a launcher that runs it elsewhere or whose directory is not documented (chroot, ssh, pkexec, pnpm exec …) is refused',()=>{
+ // pkexec runs in the target user's home: pkexec rm -rf .ssh deletes /root/.ssh
+ assert.equal(decide('pkexec rm -rf .ssh'),'deny');
+ // ssh joins its words as shell code: a quoted deletion is read too
+ assert.equal(decide("ssh h 'rm -rf ./build'"),'deny');assert.equal(decide('pkexec rm -rf ../../etc','/tmp/w/a'),'deny');
  for(const l of ELSEWHERE){
-  for(const del of [...ALONE.deny,...ALONE.ask,'rm -rf ./build','rm -rf usr','find dist -name "*.map" -delete',"'rm -rf ./build'"])assert.equal(decide(`${l} ${del}`),'deny',`${l} ${del}`);
+  for(const del of [...ALONE.deny,...ALONE.ask,'rm -rf ./build','rm -rf usr','find dist -name "*.map" -delete'])assert.equal(decide(`${l} ${del}`),'deny',`${l} ${del}`);
   for(const c of ['ls','git status','echo hi'])assert.equal(decide(`${l} ${c}`),'pass',`${l} ${c}`);
  }
 });
@@ -105,7 +110,7 @@ test('criterion 1: the substitutions of a command behind a launcher that moves i
 
 test('criterion 4: ordinary deletions in the working areas behind a launcher still pass',()=>{
  for(const c of ['mise exec -- rm -rf ./build','mise exec node@24 -- rm -rf dist node_modules','uv run rm -rf .pytest_cache','setsid rm -rf /tmp/asc-run',
-  'pnpm exec rm -rf coverage','mise exec -- find . -name "*.pyc" -delete','uv run rm -f "$X"','mise exec -- node scripts/x.mjs --rm -r'])assert.equal(decide(c),'pass',c);
+  'yarn --version','mise exec -- find . -name "*.pyc" -delete','uv run rm -f "$X"','mise exec -- node scripts/x.mjs --rm -r'])assert.equal(decide(c),'pass',c);
 });
 
 // 本番の変更・取り消せない削除の確認が残ることの試験

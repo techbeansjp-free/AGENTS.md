@@ -381,7 +381,7 @@ function commandWords(words,links,seen={}){
    const l=launch(words.slice(k));
    if(!l)return words.slice(k);
    seen.program=true;
-   if(!l.k){seen.unread=words.slice(k);return words.slice(k);}
+   if(!l.k){seen.unread=words.slice(k);seen.unreadJoin=l.join;return words.slice(k);}
    if(l.code){(seen.code??=[]).push(l.code);return words.slice(k);}
    (seen.dirs??=[]).push(...l.dirs);
    k+=l.k;continue;
@@ -400,12 +400,17 @@ function launch(words){
  const cw=words.map(w=>w.v),ls=launchStarts(cw);
  if(!ls)return null;
  const k=ls.cut||ls.starts.length!==1||launchesElsewhere(cw)?0:ls.starts[0];
- if(k<1||!ls.plain(cw[k-1]==='--'?k-1:k))return {k:0};
+ if(k<1||!ls.plain(cw[k-1]==='--'?k-1:k))return {k:0,join:ls.join===true};
  return ls.join?{k,code:cw.slice(k).join(' ')}:{k,dirs:launchDirs(cw,k)};
 }
-// Whether the words of a launcher not read whole name a deletion after it: a word naming rm, find or xargs, or its words
-// read as code (ssh h 'rm -rf x', sh -c 'rm -rf x') delete (the command it starts is not known, so each of them may be it).
-const launchDeletes=ws=>ws.some((w,i)=>i>0&&/^(?:rm|find|xargs)$/.test(name(w)))||codeDeletes(ws.slice(1).map(w=>w.v).join(' '),1,false);
+// Whether the words of a launcher not read whole (seen.unread) name a deletion after it (the command it starts is not
+// known, so each of them may be it): a word naming rm, find or xargs; the code that a shell or eval among them runs
+// (sh -c 'rm -rf x'); and the words of a launcher that joins them as code (ssh h 'rm -rf x'). A quoted value of another
+// program (git commit -m "drop rm -rf old") is not code.
+function launchDeletes(seen){
+ const ws=seen.unread,code=i=>codeDeletes(ws.slice(i).map(w=>w.v).join(' '),1,false);
+ return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs)$/.test(name(w))||(SHELL.test(name(w))||name(w)==='eval')&&code(i)))||seen.unreadJoin===true&&code(1);
+}
 const UNREAD_LAUNCH=ws=>`起動役 ${ws[0].v} の語を読み切れない（知らないoption・静的に読めない語・命令の始まりが1つに決まらない・別のroot・host・dirで動かす）ため、後ろの削除の命令を読めない（起動役を外すか、optionを付けずに書く）`;
 // The index of the last word that the find primary at j takes as its operands (its -exec command to the terminator, the
 // value of a test), or j for a primary without them. Without a terminator find fails, so nothing is skipped.
@@ -432,7 +437,7 @@ function deletion(cw,data=false){
  if(n==='find'){
   // The command of -exec after its wrappers (-exec sudo rm …).
   const seen={},execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1),null,seen)]:[]).filter(c=>c.length);
-  if(seen.unread&&launchDeletes(seen.unread))return {hidden:UNREAD_LAUNCH(seen.unread)};
+  if(seen.unread&&launchDeletes(seen))return {hidden:UNREAD_LAUNCH(seen.unread)};
   if(seen.code?.some(c=>codeDeletes(c,1,data)))return {hidden:'find -execの起動役がshellに渡す対象はcommandの文字から分からない'};
   if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
   // #2186 (review H1): a find run by -exec (find . -exec find / -delete \;; the words after -exec are not this find's
@@ -584,7 +589,7 @@ function codeDeletes(code,depth,data){
  return commands(lex(code)).some(cmd=>{
   if(cmd.scope)return false;
   const seen={},cw=commandWords(cmd.words,null,seen);
-  if(seen.unread&&launchDeletes(seen.unread))return true;
+  if(seen.unread&&launchDeletes(seen))return true;
   // printsOnly (src/bash-writes.mjs): a bare echo or printf as the first word (a wrapper's option may take a value that
   // looks like one: time -o echo rm -rf x)
   const k=(depth===1||data)&&printsOnly(cmd.words)?1:cmd.words.length;
@@ -697,7 +702,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
   const seen={},cw=commandWords(cmd.words,links,seen);
-  if(seen.unread&&launchDeletes(seen.unread))return deny(UNREAD_LAUNCH(seen.unread),'rewrite');
+  if(seen.unread&&launchDeletes(seen))return deny(UNREAD_LAUNCH(seen.unread),'rewrite');
   // The directory of this command: a launcher's option moves it (mise exec --cd d, uv run --directory d); one not known
   // ('$') or more than one is not known.
   const d=seen.dirs??[],at=!d.length?base:d.length>1||d[0]==='$'||base===null&&!P.isAbsolute(d[0])?null:absolute(d[0],base);

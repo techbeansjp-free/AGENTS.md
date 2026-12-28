@@ -1583,14 +1583,27 @@ const UV_VALUE=/^(?:-[pw]|--(?:python|with|with-requirements|with-editable|proje
 // its operands before -- are tools (node@24), and the command is after -- (tools: only the word after -- starts it where
 // every word before the -- is read whole; otherwise each operand is still read as one: launchStarts)
 const MISE={sub:/^(?:exec|x)$/,tools:true,dir:/^(?:-C|--cd)$/,dirGlued:/^(?:--cd=|-C)(.+)$/s,value:/^(?:-[CEjc]|--(?:cd|env|jobs|command|allow-env|allow-net|allow-read|allow-write|allow-unix|secrets))$/};
+// elsewhere (#2690, checked against each launcher's documentation, 2026-12-28): the launchers whose documentation says
+// that they run the command where the shell is (the process wrappers: setsid(1), stdbuf(1), caffeinate(8), unbuffer(1),
+// unshare(1) without --wd/--root, proxychains, torsocks, tsocks, ltrace(1), valgrind(1), strace(1), xvfb-run(1),
+// dbus-run-session(1), setpriv(1), catchsegv, entr(1), chpst(8) without -/, ionice(1), prlimit(1), numactl(8), chrt(1),
+// taskset(1), sg(1); the runners whose own directory option is the only move: uv run --directory, conda run --cwd,
+// poetry run -C, mise exec --cd; and op run, doppler run, uvx, pipenv run, dotenvx run, pipx run, bundle exec, asdf exec,
+// aws-vault exec, which load an environment only) are read in the shell's directory. elsewhere: chroot(8) and nsenter(1)
+// (another root or mount namespace), ssh(1) (another host), systemd-run(1) (a unit, in / by default), pkexec(1) (polkit
+// changes into the target user's home); and those whose documentation does not say where the command runs (pnpm exec:
+// "in scope of a project"; pixi run: tasks run "from the Pixi workspace root"; hatch run, pdm run, rye run, devbox run,
+// direnv exec DIR, bun exec, firejail; yarn exec keeps the directory, but yarn dlx is not stated): not known, so the
+// delete guard does not read their paths.
 const LAUNCHERS=new Map([
- ...'setsid stdbuf caffeinate unbuffer pkexec unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
+ ...'setsid stdbuf caffeinate unbuffer unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
+ ['pkexec',{elsewhere:true}],
  ['ionice',{value:/^(?:-[cnpPu]|--(?:class|classdata|pid|pgid|uid))$/}],
  ['systemd-run',{elsewhere:true,value:/^(?:-[upEHM]|--(?:unit|property|description|slice|uid|gid|nice|working-directory|setenv|host|machine|service-type|on-active|on-boot|on-startup|on-unit-active|on-unit-inactive|on-calendar|timer-property|path-property|socket-property))$/}],
  ['prlimit',{value:/^(?:-[po]|--(?:pid|output))$/}],
  ['numactl',{value:/^(?:-[NmCpiP]|--(?:cpunodebind|membind|physcpubind|preferred|interleave|preferred-many))$/}],
  // firejail takes the values of its options after = only (--profile=x), so an option alone takes no value
- ['firejail',{value:/^-(?!)/}],
+ ['firejail',{elsewhere:true,value:/^-(?!)/}],
  ['op',{sub:/^run$/,value:/^(?:--(?:env-file|environment|account|config|session|encoding|format|cache))$/}],
  ['doppler',{sub:/^run$/,value:/^(?:-[pc]|--(?:project|config|token|scope|configuration|api-host|fallback|mount|mount-format|mount-template|name-transformer|command))$/}],
  ['strace',{value:/^(?:-[abeEIoOpPsSuUX]|--(?:attach|output|trace|signal|string-limit|user|env|absolute-timestamps|summary-sort))$/}],
@@ -1601,10 +1614,10 @@ const LAUNCHERS=new Map([
  ['uv',{sub:/^run$/,value:UV_VALUE,dir:/^--directory$/,dirGlued:/^--directory=(.+)$/s}],
  ...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
  ['poetry',{sub:/^run$/,dir:/^(?:-C|--directory)$/,dirGlued:/^(?:--directory=|-C)(.+)$/s}],
- ...'pipenv pdm rye hatch devbox dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
- ['pixi',{sub:/^(?:run|exec)$/,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',MISE],['rtx',MISE],['asdf',{sub:/^exec$/}],
- ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],['pnpm',{sub:/^(?:exec|dlx|x)$/,dir:/^(?:-C|--dir)$/,dirGlued:/^(?:--dir=|-C)(.+)$/s}],
- ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
+ ...'pipenv dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),...'pdm rye hatch devbox'.split(' ').map(n=>[n,{sub:/^run$/,elsewhere:true}]),
+ ['pixi',{sub:/^(?:run|exec)$/,elsewhere:true,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',MISE],['rtx',MISE],['asdf',{sub:/^exec$/}],
+ ['direnv',{sub:/^exec$/,skip:1,elsewhere:true}],['aws-vault',{sub:/^exec$/,skip:1}],['pnpm',{sub:/^(?:exec|dlx|x)$/,elsewhere:true,dir:/^(?:-C|--dir)$/,dirGlued:/^(?:--dir=|-C)(.+)$/s}],
+ ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,elsewhere:true,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
 ]);
 // Whether the launcher cw[0] runs its command elsewhere (LAUNCHERS: elsewhere): the delete guard does not read its paths.
 export const launchesElsewhere=cw=>LAUNCHERS.get(base(cw[0]??''))?.elsewhere===true;
