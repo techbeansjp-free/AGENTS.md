@@ -2636,44 +2636,81 @@ function runsCode(n,t){
  return kind==='ruby'&&/%x[({[|<]/.test(t)&&/#\{/.test(t)||kind==='osascript'&&/\bdo\s+shell\s+script\s+(?!"[^"\\]*"\s*(?:$|\n))/.test(t);
 }
 // #2640 (step 2; decided in Issue #2640, comment 8132613238): the words of gh and git that choose the operation, filled
-// at run time. They are gh's command and subcommand (pr merge) and git's subcommand, each with the options before them
+// at run time. They are gh's command and subcommand (pr merge; the third level of GH_THIRD) and git's subcommand, each with the options before them
 // (gh -R x, git -c k=v). They are filled by the input of xargs, find -exec, fd -x or parallel, or by a command
 // substitution ($(…), `…`). The input fills a replacement string; when the words written stop before the operation
 // (xargs gh, xargs gh pr, xargs git), it is appended there. The operation (a merge, a force push, a push to the default
 // branch, another write) is then not known until it runs: the user cannot know it either, so it is refused, not asked
 // (externalChangeDecision: class 'operation'). The program itself filled this way is not read (filler.name: refused
 // as before). Left as before: a variable ($X: filledOperation asks), the values of the options before the operation
-// (gh -R "$(…)", git -C "$(pwd)") and the words after it (gh pr view "$(…)", git push origin "$(git branch …)",
-// xargs gh pr view: data). gh api, whose endpoint is the second word, is read by its own table (#2663). Shared by the
+// (gh -R "$(…)", --repo="$(…)", git -C "$(pwd)", --git-dir=%: one word each) and the words after it (gh pr view "$(…)",
+// git push origin "$(git branch …)", xargs gh pr view: data); but a value that a substitution outside quotes fills splits
+// into words (gh -R $(echo o/r pr merge 1)), the operation among them: refused (review M2). gh api, whose endpoint is the second word, is read by its own table (#2663). Shared by the
 // merge guard (src/merge-guard.mjs: mergeCalls), which refuses such a gh call as a merge not read.
 // v: a reading {cw, tok, reps, xa, par}; text: the command its tokens are in. Returns the reason, or null.
 const GH_GROUPS=new Set('pr issue repo release run workflow gist label secret variable cache codespace project ruleset auth config extension ext gpg-key ssh-key alias attestation org search agent-task copilot preview'.split(' '));
+// the commands of gh with a third level (gh repo deploy-key delete, gh codespace ports forward)
+const GH_THIRD=new Set(['repo deploy-key','repo autolink','repo gitignore','repo license','codespace ports']);
+// the root options that take a value, as a separate word (-R x, git -C x) or joined (--repo=x, -Rx, --git-dir=x, -Cx)
 const GH_ROOT_VALUE=/^(?:-R|--repo|--hostname)$/,GIT_ROOT_VALUE=/^(?:-[Cc]|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env))$/;
+const GH_ROOT_JOINED=/^(?:-R(?=.)|--(?:repo|hostname)=)/,GIT_ROOT_JOINED=/^(?:-[Cc](?=.)|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)=)/;
 // a command substitution in the text of a word ($((…)) is arithmetic: a number, never an operation)
 const SUBSTITUTION=/(?<!\\)\$\((?!\()|(?<!\\)`/;
+// review M2: whether the text of a word holds a command substitution outside double quotes: its value is split into words
+// (gh -R $(echo o/r pr merge 1) runs gh -R o/r pr merge 1), so it may give the operation after an option's value too
+function unquotedSubstitution(raw){
+ let q=null;
+ for(let i=0;i<raw.length;i++){
+  const c=raw[i];
+  if(q==="'"){if(c==="'")q=null;continue;}
+  if(c==='\\'){i++;continue;}
+  if(q===null&&c==="'"){q=c;continue;}
+  if(c==='"'){q=q==='"'?null:'"';continue;}
+  if(q===null&&(c==='`'||c==='$'&&raw[i+1]==='('&&raw[i+2]!=='('))return true;
+ }
+ return false;
+}
 export const OPERATION_CHOSEN=Object.freeze({gh:UNKNOWN_CODE('gh のcommand・subcommand・その前のoptionの語が、xargs・find・parallelの入力かコマンド置換で実行時に決まる'),
  git:UNKNOWN_CODE('git のsubcommand・その前のoptionの語が、xargs・find・parallelの入力かコマンド置換で実行時に決まる')});
 export function operationChosen(v,text){
  const {cw}=v,n=cw.length?base(cw[0]):'';
  if(n!=='gh'&&n!=='git')return null;
  const reps=v.reps??[];
- const chosen=i=>{
-  if(v.par&&cw[i].includes('{')||reps.some(x=>x&&cw[i].includes(x)))return true;
-  const t=v.tok(i);
-  return t?.expand===true&&Number.isInteger(t.start)&&SUBSTITUTION.test(text.slice(t.start,t.adjacent));
+ const raw=i=>{const t=v.tok(i);return t?.expand===true&&Number.isInteger(t.start)?text.slice(t.start,t.adjacent):'';};
+ // from: where the word's value starts (a joined option value: --repo=%, --git-dir="$(…)" are values, not operations)
+ const chosen=(i,from=0)=>{
+  const w=cw[i].slice(from);
+  if(v.par&&w.includes('{')||reps.some(x=>x&&w.includes(x)))return true;
+  return SUBSTITUTION.test(raw(i));
  };
+ // review M2: an option's value (separate or joined) that a substitution outside quotes fills may split into the operation
+ const splits=i=>i<cw.length&&unquotedSubstitution(raw(i));
  // xargs appends its input without a replacement string, parallel and fd -x, -X without one of their own ({…})
  const append=v.par||v.fd?!cw.some(x=>x.includes('{')):v.xa===true&&!reps.length&&!cw.some(x=>x.includes('{}'));
  if(n==='git'){
   let k=1;
-  for(;k<cw.length&&cw[k].startsWith('-');k++){if(chosen(k))return OPERATION_CHOSEN.git;if(GIT_ROOT_VALUE.test(cw[k]))k++;}
+  for(;k<cw.length&&cw[k].startsWith('-');k++){
+   const j=GIT_ROOT_JOINED.exec(cw[k]);
+   if(j){if(chosen(k,j[0].length)&&splits(k))return OPERATION_CHOSEN.git;continue;}
+   if(chosen(k))return OPERATION_CHOSEN.git;
+   if(GIT_ROOT_VALUE.test(cw[k])){k++;if(splits(k))return OPERATION_CHOSEN.git;}
+  }
   return k>=cw.length?append?OPERATION_CHOSEN.git:null:chosen(k)?OPERATION_CHOSEN.git:null;
  }
- for(let i=1,seen=0;i<cw.length;i++){
+ for(let i=1,seen=0,need=2,group='';i<cw.length;i++){
+  if(cw[i].startsWith('-')){
+   const j=GH_ROOT_JOINED.exec(cw[i]);
+   if(j){if(chosen(i,j[0].length)&&splits(i))return OPERATION_CHOSEN.gh;continue;}
+   if(chosen(i))return OPERATION_CHOSEN.gh;
+   if(GH_ROOT_VALUE.test(cw[i])){i++;if(splits(i))return OPERATION_CHOSEN.gh;}
+   continue;
+  }
   if(chosen(i))return OPERATION_CHOSEN.gh;
-  if(cw[i].startsWith('-')){if(GH_ROOT_VALUE.test(cw[i]))i++;continue;}
   // a command without subcommands (gh browse, gh status, an alias) and gh api end the words of the operation
-  if(++seen===2||cw[i]==='api'||!GH_GROUPS.has(cw[i]))return null;
+  if(++seen===1&&(cw[i]==='api'||!GH_GROUPS.has(cw[i])))return null;
+  if(seen===1)group=cw[i];
+  if(seen===2&&GH_THIRD.has(`${group} ${cw[i]}`))need=3;
+  if(seen===need)return null;
  }
  return append?OPERATION_CHOSEN.gh:null;
 }

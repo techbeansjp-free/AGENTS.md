@@ -90,6 +90,10 @@ export const OPERATION_ROWS=[
  {command:'fd x -X gh',base:'pass',head:'deny',merge:'pass'},
  {command:'fd x -x git',base:'pass',head:'deny',merge:'pass'},
  {command:`env -S 'gh "$(echo pr)" merge 1'`,base:'pass',head:'deny',merge:'pass'},
+ {command:'gh repo deploy-key "$(echo delete)" 1',base:'pass',head:'deny',merge:'deny'},
+ // an option's value that a substitution outside quotes fills: it splits into words, the operation among them
+ {command:'gh -R $(echo o/r pr merge 1)',base:'pass',head:'deny',merge:'deny'},
+ {command:'git -C $(echo . push --force origin main) status',base:'pass',head:'deny',merge:'pass'},
  // git: the same forms (a force push, a push to the default branch)
  {command:'echo push | xargs -I{} git {} --force origin main',base:'ask',head:'deny',merge:'pass'},
  {command:'echo push | xargs git',base:'ask',head:'deny',merge:'pass'},
@@ -108,6 +112,9 @@ export const OPERATION_ROWS=[
  {command:'git push -u origin "$(git branch --show-current)"',base:'pass',head:'pass',merge:'pass'},
  {command:'gh -R "$(echo o/r)" pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'git -C "$(pwd)" status',base:'pass',head:'pass',merge:'pass'},
+ {command:'git --git-dir="$(git rev-parse --git-common-dir)" log',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh --repo="$(echo o/r)" pr view 1',base:'pass',head:'pass',merge:'pass'},
+ {command:'find . -name .git -exec git --git-dir={} --work-tree={}/.. status \\;',base:'pass',head:'pass',merge:'pass'},
  {command:'gh browse "$(git rev-parse HEAD)"',base:'pass',head:'pass',merge:'pass'},
  {command:'X=pr; gh $X merge 1',base:'ask',head:'ask',merge:'pass'},
  {command:'echo 1 | xargs gh api',base:'ask',head:'ask',merge:'pass'},

@@ -2788,7 +2788,11 @@ test('#2565: cd ~, cd $PWD, cd to the top of the checkout and a source that stay
 test('#2640 step 2: an operation of gh or git that the input or a substitution chooses is refused with the way to write it',()=>{
  for(const c of ['echo pr | xargs -I{} gh {} merge 1','gh "$(echo pr)" merge 1','echo push | xargs -I{} git {} --force origin main','ls | xargs git',
   'cat f | xargs gh','find . -exec gh {} \\;','echo pr | parallel gh {} merge 1','fd x -x git {} push','git -c a=b "$(echo push)" origin main',
-  'xargs -I% git --git-dir=% push < f','xargs -I% gh --repo=% pr merge 1 < f','sh -c \'gh "$(echo pr)" merge 1\'']){
+  'sh -c \'gh "$(echo pr)" merge 1\'',
+  // review M2: an option's value that a substitution outside quotes fills splits into words, the operation among them
+  'gh -R $(echo o/r pr merge 1)','gh --repo=$(echo o/r pr merge) 1','git -C $(echo . push --force origin main) status','git --git-dir=$(echo x push) --force',
+  // review Q1: the third level of gh (gh repo deploy-key delete, gh codespace ports forward)
+  'gh repo deploy-key "$(echo delete)" 1','gh -R o/r repo autolink "$(x)"','gh codespace ports "$(x)"']){
   const d=decide(c);
   assert.equal(d?.decision,'deny',c);
   assert.deepEqual(d.kinds,['external.operation'],c);
@@ -2798,7 +2802,10 @@ test('#2640 step 2: an operation of gh or git that the input or a substitution c
  // as before: data positions, option values before the operation, arithmetic, a variable (asks), gh api's endpoint
  for(const [c,want] of [['gh pr view "$(git branch --show-current)"',null],['git -C "$(pwd)" status',null],['gh -R "$(echo o/r)" pr view 1',null],
   ['git push -u origin "$(git branch --show-current)"',null],['echo a | xargs -I{} git log {}',null],['gh browse "$(git rev-parse HEAD)"',null],
-  ['git log \\$(x)',null],['X=pr; gh $X merge 1','ask'],['echo 1 | xargs gh pr view','ask'],['echo 1 | xargs gh api','ask']])
+  ['git log \\$(x)',null],['gh repo deploy-key list',null],
+  // review M1: an option's value joined with = (or a replacement string, one word) is data, as the same value as its own word
+  ['git --git-dir="$(git rev-parse --git-common-dir)" log',null],['find . -name .git -exec git --git-dir={} --work-tree={}/.. status \\;',null],
+  ['gh --repo="$(echo o/r)" pr view 1',null],['xargs -I% gh --repo=% pr view 1 < f',null],['xargs -I% git --git-dir=% log < f',null],['xargs -I% git -C % pull < f',null],['X=pr; gh $X merge 1','ask'],['echo 1 | xargs gh pr view','ask'],['echo 1 | xargs gh api','ask']])
   assert.equal(decide(c)?.decision??null,want,c);
  // off with the guard's switch (the merge guard keeps refusing the gh forms that may merge: test_merge_guard.mjs)
  assert.equal(decide('echo push | xargs git',CWD,{ASC_EXTERNAL_CHANGE_ASK:'0'}),null);
