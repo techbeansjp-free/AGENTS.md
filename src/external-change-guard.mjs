@@ -6,6 +6,8 @@
  * that shows no sign of the outside is refused (permissionDecision 'deny') with how the Agent writes it so that it can be
  * read (externalDeny): asking would not make it safe, as the user cannot read it either; a sign of the outside asks. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
+ * #2678: a project exempts single operations it judged safe (a check-only gh workflow run, git worktree remove --force under
+ * its worktree directory) in .agent-skill-chain/external-change.json at its merge target: the hook gives options.exempt.
  * #2347: this lexical check is an early confirmation aid. Effective execution and network restrictions belong to the
  * Host sandbox, permission controls and the environment in which they are enforced.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
@@ -4376,7 +4378,11 @@ export function externalChangeDecision(input,options={}){
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];
  if(to==='allow')return null;
  if(to==='deny')return externalDeny(op,cls,command,bound);
- return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。`);
+ // #2678: an operation of the list that the project exempts at its merge target (options.exempt: the hook's reader,
+ // src/external-change-allow-read.mjs; given only for a Bash command written directly) is not asked
+ const ex=cls==='listed'&&input.tool_name==='Bash'&&typeof options.exempt==='function'?options.exempt(command,cwd,op,{env,platform:options.platform}):null;
+ if(ex?.exempt)return null;
+ return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。${ex?.why?`確認から外す設定は使わなかった：${ex.why}。`:''}`,ex?.why?{agentHint:`ASCの外部変更の確認から外す設定は使わなかった：${ex.why}。`}:{});
 }
 
 // #2640: the replay (scripts/guard-replay.mjs) asks why a command passes: for each command after content from outside was
