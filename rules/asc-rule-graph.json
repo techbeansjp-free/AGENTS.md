@@ -309,7 +309,7 @@
     "over-cut"
    ],
    "role": "input",
-   "about": "the coarse syntactic form of a Bash command (#2548: code not read is decided by the sign variable; runtime-code is interpreter code written in the command that evaluates or runs a value it does not hold as a literal)",
+   "about": "the coarse syntactic form of a Bash command (#2548: code not read is decided by the sign variable; runtime-code is interpreter code written in the command that evaluates or runs a value it does not hold as a literal, except where the only forms are a module loaded by a value or a plain name indexed and none of these is found: an argument that a variable, a substitution or the input fills, a standard input not written in the command, a read of the environment; a value read from a local file is not one of them: #2686)",
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision"
    ]
