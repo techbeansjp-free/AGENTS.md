@@ -80,7 +80,9 @@ test('#2326 (the accident the cwd check prevented): after --pre-commit, a git ad
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -m 'fix: GIT_DIRを拒否' && ${rr}`),null);
  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/GIT_msg && ${rr}`),null);
  // A keyword before a bound git is read as written.
- assert.equal(decide(`${rr} --pre-commit && if true; then git -C ${WT} add -A; git -C ${WT} commit -F /tmp/m; fi`),null);
+ assert.equal(decide(`${rr} --pre-commit && if true; then git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m; fi`),null);
+ // ...but a `;` between the stage and the commit runs the commit when the stage failed (the index staged before).
+ assert.equal(decide(`${rr} --pre-commit && if true; then git -C ${WT} add -A; git -C ${WT} commit -F /tmp/m; fi`)?.decision,'deny');
  // A relative worktree and a relative -C name the same directory when written the same.
  assert.equal(decide("node /pkg/bin/asc-v05.mjs review-run .worktrees/x --pre-commit && git -C .worktrees/x add -A && git -C .worktrees/x commit -F /tmp/m.txt"),null);
 });
