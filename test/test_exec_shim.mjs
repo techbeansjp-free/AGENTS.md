@@ -662,7 +662,7 @@ test('an unknown option before the subcommand of a call that may be stopped is r
   assert.equal(shape('git',[...before,...force]),'optionUnread',before.join(' '));
  assert.equal(shape('git',['--shallow-file','/tmp/s','push','origin','topic']),'optionUnread','a push that is not forced: which word is the subcommand cannot be told');
  assert.equal(shape('git',['--version']),null);assert.equal(shape('gh',['--version']),null,'only options: no subcommand is hidden');
- // Decision A: any option before the subcommand that the table does not hold refuses, whatever follows it.
+ // Decision A: every option before the subcommand that the table does not hold refuses, whatever follows it.
  assert.equal(shape('git',['--unknown-flag','status']),'optionUnread');
  // An alias or an external git-<name> after the option (git runs it after taking the option's value): the word is none of
  // git's own commands, so it may be a push (review M1). The option's value is such a word too, so the value form refuses.
