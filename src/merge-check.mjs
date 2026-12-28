@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {settles,questionOpenAt,chainFindingList} from './question-decisions.mjs';
-import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
+import {riskGate,deployReasons,isWorkflowFile,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
@@ -713,6 +713,25 @@ function lightConfig(gh,repo,ref){
  return c?parseLightConfig(decode(c)):null;
 }
 
+/**
+ * The paths the push of the PR's merge changes, as risk-check's mergePushPaths reads them locally: both sides of a rename.
+ * None (a path filter then counts as matching) when that cannot be confirmed: no file, 1,000 commits or more (GitHub then
+ * runs the workflow whatever the paths), or a path that may land elsewhere because the base tip no longer has a changed
+ * file, or the directory of an added one (Git's rename detection can carry the change there). Read only for a change the
+ * gate takes light otherwise, so a large change costs no tree reads.
+ */
+function mergePushPaths(gh,repo,base,cmp){
+ const paths=cmp.files.flatMap(f=>[f.filename,...(f.previous_filename?[f.previous_filename]:[])]);
+ if(!paths.length||!Number.isInteger(cmp.total_commits)||cmp.total_commits>=1000)return [];
+ const tip=gh(['api',`repos/${repo}/commits/${encodeURIComponent(base)}`]).commit?.tree?.sha??null;
+ const has=(p,dir)=>{const m=treeMode(gh,repo,tip,p).mode;return dir?m==='040000':Boolean(m)&&m!=='040000';};
+ const lands=(p,added)=>added?(p.lastIndexOf('/')<0||has(p.slice(0,p.lastIndexOf('/')),true)):has(p,false);
+ for(const f of cmp.files){
+  if(!lands(f.filename,f.status==='added'||f.status==='renamed'||f.status==='copied'))return [];
+  if(f.previous_filename&&!lands(f.previous_filename,false))return [];
+ }
+ return paths;
+}
 /** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
 function checkLight(gh,repo,head,base){
  const ref=`?ref=${encodeURIComponent(base)}`;
@@ -748,12 +767,13 @@ function checkLight(gh,repo,head,base){
  const dir=contents(gh,`repos/${repo}/contents/.github/workflows${ref}`);
  if(Array.isArray(dir)){
   const entries=[];
-  for(const e of dir.filter(e=>e.type==='file')){
+  for(const e of dir.filter(e=>e.type==='file'&&isWorkflowFile(e.path))){ // the workflows GitHub runs, as risk-check lists them
    const w=contents(gh,`repos/${repo}/contents/${e.path}${ref}`);
    // Empty content (a file over 1MB, or gone) cannot be read: treated as a deploy (fail closed).
    if(!w||typeof w.content!=='string'||!w.content)reasons.push(`${e.path}: unreadable at the base (treated as deploy on merge)`);else entries.push({name:e.path,text:decode(w)});
   }
-  for(const w of deployWorkflows(entries))reasons.push(`${w}: runs on push and deploys or releases (deploy on merge)`);
+  // The same judgement as risk-check (mergePushPaths there): the PR's base branch and the paths the merge's push changes.
+  reasons.push(...deployReasons(entries,{branches:[String(base).replace(/^refs\/heads\//,'')],paths:gate.reasons.length?[]:mergePushPaths(gh,repo,base,cmp)}));
  }
  const list=files.map(f=>`${f.path} (+${f.additions}/-${f.deletions})`),extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path),fileStats:files.map(f=>({path:f.path,status:f.status,additions:f.additions,deletions:f.deletions}))};
  return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) (${gate.stats.nonTestFiles} non-test) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
