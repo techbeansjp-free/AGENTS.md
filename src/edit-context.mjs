@@ -742,10 +742,13 @@ const OPENS=new Set(['if','while','until','for','case','{']),CLOSES=new Set(['fi
 // #2698: `staged` (the index in cmds of the chain's first git add or commit, or -1): from it to the commit, only && joins
 // (and a pipe that feeds the commit its message, `feeds(i)`): a `;`, `||`, `&`, newline or other pipe there runs the
 // commit when the stage failed, so it records the index staged before, not the tested tree.
+// A `!` on the check or a stage inverts its status: the && after it runs the commit when the check or stage failed.
+const inverted=words=>{for(const w of words){if(w.v==='!')return true;if(!SHELL_KEYWORDS.has(w.v))return false;}return false;};
 function chainOperatorProblem(cmds,pipefail,staged=-1,feeds=()=>false){
  let depth=0,joined=false;
  for(const [i,{words,op}] of cmds.entries()){
   if(i>0){const first=words[0]?.v;if(OPENS.has(first))depth++;else if(CLOSES.has(first))depth=Math.max(0,depth-1);}
+  if(inverted(words))return `\`${words.filter(w=>!SHELL_KEYWORDS.has(w.v)).slice(0,3).map(w=>w.v).join(' ')}\`の前の\`!\`が終了値を反転している（確認かstageが失敗したときにcommitが進む）`;
   if(op==='&&'){joined=true;continue;}
   if(op==='(')continue;
   if(staged>=0&&i>=staged){
@@ -961,12 +964,13 @@ function hiddenCommit(own){
 // #2698: a `git add -A` counts as staged for a later commit only while `&&` joins every command from it to the commit
 // (`(` only groups). Joined by `;`, `||`, `&`, a newline or a pipe, the commit runs whether or not the stage succeeded (an
 // index.lock left makes it fail), so it may record the index staged before or the `git add -A` tree: both are judged.
+// A `!` before a command inverts its status: the && after it runs when the command failed (`! git add -A && git commit`).
 function commitTargets(command,cwd){
- const out=[],all=new Map();let dir=cwd,chain=false,edited=false,op=null;
+ const out=[],all=new Map();let dir=cwd,chain=false,edited=false,op=null,negated=false;
  for(const {words,writes,op:next} of simpleCommandsWithOps(command)){
-  const waits=op===null||op==='&&'||op==='(';op=next;
-  if(!waits)for(const at of all.keys())all.set(at,'maybe');
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
+  const waits=(op===null||op==='&&'||op==='(')&&!negated;op=next;negated=inverted(words);
+  if(!waits)for(const at of all.keys())all.set(at,'maybe');
   let own=words.slice(k);
   if(preCommitCheck(own)){chain=true;continue;}
   // review M1 (re-check 2): before a commit only a `cd` and exactly `git add -A` keep what the hook read; any other

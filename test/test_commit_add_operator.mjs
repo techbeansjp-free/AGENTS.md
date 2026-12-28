@@ -47,8 +47,12 @@ test('a separate Bash: git add -A joined to the commit by anything but && is jud
  // && through a cd, and a newline that continues the && (`&&⏎git …`), still wait for the stage
  assert.equal(decide(`${add} && cd ${f.repo} && git commit -m x`,f.root)?.decision==='deny',false);
  assert.equal(decide(`${add} &&\ngit -C ${f.repo} commit -m x`,f.root)?.decision==='deny',false);
- // a stage that the commit waits for, then a join that does not: the commit after it is not covered by the stage
- assert.equal(decide(`${add} && true; git -C ${f.repo} commit -m x`,f.root)?.decision,'deny');
+ // a stage that the commit waits for, then a join that does not (a cd keeps the tree as read): not covered by the stage
+ assert.equal(commitRecordDecision(call(`${add} && cd ${f.repo}; git -C ${f.repo} commit -m x`,f.root),{commitRules:RULES})?.reason?.match(/記録する内容が違う/)?.[0],'記録する内容が違う');
+ // a `!` inverts the stage's status: the commit after its && runs when the stage failed
+ for(const l of LAUNCHERS)for(const c of [`! ${add} && ${l}git -C ${f.repo} commit -m x`,`if ! ${add}; then ${l}git -C ${f.repo} commit -m x; fi`])assert.equal(decide(c,f.root)?.decision,'deny',c);
+ // grouping keeps the wait: ( git add -A ) && git commit
+ assert.equal(decide(`( ${add} ) && git -C ${f.repo} commit -m x`,f.root)?.decision==='deny',false);
 });
 
 test('a separate Bash: when the stage may or may not run first, both trees must be the passed one',async t=>{
@@ -85,6 +89,12 @@ test('the chain: git add -A and git commit joined by anything but && are refused
  assert.equal(chain(`${rr} --pre-commit && { ${add}; ${commit}; } && ${rr}`)?.decision,'deny');
  // a pipe from the stage into the commit
  assert.equal(chain(`${rr} --pre-commit && ${add} | ${commit} && ${rr}`)?.decision,'deny');
+ // a `!` that inverts the stage's or the check's status
+ for(const c of [`${rr} --pre-commit && ! ${add} && ${commit} && ${rr}`,`! ${rr} --pre-commit && ${add} && ${commit} && ${rr}`,`${rr} --pre-commit && if ! ${add}; then ${commit}; fi`]){
+  const d=chain(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/`!`/,c);
+  assert(d.reason.includes(`review-run ${WT} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F`),d.reason);
+ }
+ assert.equal(chain(`${rr} --pre-commit && ( ${add} ) && ${commit} && ${rr}`),null,'grouping keeps the wait');
 });
 
 test('the chain through the hook in a real worktree: the loose join is refused, && passes',async t=>{
