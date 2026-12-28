@@ -34,11 +34,11 @@ import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
-import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode} from './external-change-guard.mjs';
 import {externalExemption} from './external-change-allow-read.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
-import {ghWriteDecision,mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
+import {shellOf,ghWriteDecision,mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -849,6 +849,9 @@ export function commitChainDecision(input,options={}){
   }
   const g=gitCall(own);
   if(g.sub!=='add'&&g.sub!=='commit')continue;
+  // #2693: a commit whose recorded tree is not read (-p, --interactive, -i, -o, a pathspec, an option not listed) may
+  // record another tree than the one the check tested.
+  if(g.sub==='commit'){const f=readCommitForm(g.rest,command);if(f.form==='unknown')return chainDeny(wt,`\`git commit\`が、記録する内容を読めない形（${String(f.option).slice(0,40)}）で書かれている（-p・--interactive・-i・-o・pathspec・知らないoptionや省略形は、testした作業treeと違う内容を記録し得る）`,'その形を使わずに');}
   committing=true;
   if(!linked){linked=true;stagedAt=index;}
   // A `||` before the check may skip it (`x || review-run … --pre-commit && git add -A && git commit`): the commit runs
@@ -881,9 +884,11 @@ export function commitChainDecision(input,options={}){
 /** #2603 (commitRecordDecision): a `git commit` in a worktree made by worktree-create (its origin record) whose tree
  * the last `review-run --pre-commit` did not pass is refused, with the chain to run: the check failed, passed on another
  * tree, or was not run. Refused, never asked (an ask would add a prompt to every such commit).
- * - The tree is the one the commit records (commitForm): the index for `git commit` and `--amend`, the index with the
- *   tracked changes for `-a`, the `git add -A` tree after a `git add -A` of the same worktree in the call; a pathspec,
- *   -i or -o passes only when nothing differs from HEAD.
+ * - The tree is the one the commit records (readCommitForm): the index for `git commit` and `--amend`, the index with the
+ *   tracked changes for `-a`, the `git add -A` tree after a `git add -A` of the same worktree in the call (with or
+ *   without -a); a form whose tree is not read (readCommitForm: -p, --interactive, a pathspec, -i, -o, an option not
+ *   listed) passes only when the index and the whole working tree are both HEAD's, and is refused with the forms to
+ *   write instead.
  * - Not judged: a commit after a `review-run … --pre-commit` in the same call (commitChainDecision reads that chain's
  *   operators); a Host other than Claude Code (Codex does not use the chain); a directory outside such a worktree (no
  *   origin record: the lookup reads files only, no git); a tree that is HEAD's (a message-only amend, nothing to commit).
@@ -892,6 +897,8 @@ export function commitChainDecision(input,options={}){
  *   the shell's directory is in such a worktree, and not judged elsewhere.
  * - A tree that cannot be read in time is refused too (it cannot be shown to be the tested one). */
 const RECORD_REASONS={failed:'直前のcommit前の確認（review-run --pre-commit）が失敗した（pipeで流すと、確認の失敗でもpipeの終了値は0になる）',changed:'commit前の確認（review-run --pre-commit）が合格した内容と、このcommitが記録する内容が違う（合格の後に変えた、合格の前にstageした、またはpathを指定したcommit）',missing:'今の作業treeに対して、commit前の確認（review-run --pre-commit）が走っていない',unreadable:'作業treeの内容を時間内に読めないので、commit前の確認（review-run --pre-commit）が合格した内容か確かめられない',place:'このgit commitがどのworktreeでcommitするかを読めない（変数・wrapper・gitのpath・別のshell・eval・変数への`cd`）',edited:'同じBashでcommitの前に別の命令を実行している（hookは命令の前の作業treeしか読めず、その命令が変えた内容は確認に合格したか分からない。commit messageのfileは前のBashで書く）'};
+// #2693: a commit whose recorded tree is not read (readCommitForm): the word, and the forms to write instead.
+const formReason=option=>`このcommitが記録する内容を読めない（${String(option??'').slice(0,40)}。-p・--interactiveは作業treeから選んだ変更を、-i・-o・pathspec・--pathspec-from-fileは指定したpathを記録する。知らないoptionと、一つに決まらない省略形も読まない）。変更をstageしてから、-m・-F・-a等だけで書いたcommitにする`;
 // The Git directory of `dir` from the files alone (a .git directory, or a worktree's `gitdir:` file), walking up.
 function gitDirOf(dir){
  for(let d=dir;;){
@@ -908,43 +915,77 @@ function ascWorktreeOf(dir){
  try{const found=gitDirOf(dir);if(!found)return null;const origin=JSON.parse(fs.readFileSync(path.join(found.gitDir,STATE_DIR,ORIGIN_FILE),'utf8'));return origin?.schema===ORIGIN_SCHEMA?{...found,origin}:null;}
  catch{return null;}
 }
-// The tree a `git commit` with these words (after the subcommand) records: 'index', 'tracked' (-a), or 'unknown'
-// (a pathspec, -i, -o, --pathspec-from-file).
+// #2693: the tree a `git commit` with these words (after the subcommand) records, read with git's grammar of options
+// (parse-options, as `git commit -h` lists them): {form, option}. form: 'index' (the index as it is: `git commit`,
+// `--amend`), 'tracked' (the index with the tracked changes: -a), or 'unknown' (option: the word it cannot tell from).
+// Only the options known to leave the recorded tree as it is are read (a closed list: the message, author, date, sign,
+// hook, status and amend options); every other option is 'unknown', also one git takes: -p, --patch, --interactive
+// (they pick changes of the working tree), -i, -o, --pathspec-from-file, a pathspec, and an option not listed, an
+// ambiguous prefix or one written with a value it takes none of.
+// - A bundle of one-letter options (-am x, -vsa) is read letter by letter: a letter that takes a value (-m, -F, -c, -C,
+//   -t) takes the rest of the word, else the next word; -u and -S take an optional value, the rest of the word only
+//   (-uall is -u with `all`, -Sabc a key `abc`: neither is -a).
+// - A long option is read by the one its unique prefix names (--mess is --message); its value is after `=` or, for one
+//   that takes a value, the next word; --untracked-files and --gpg-sign take theirs after `=` only.
+// - A word the shell may split or glob into more words, or an option's name from an expansion, is 'unknown' (it may
+//   become an option or a pathspec); a quoted value from an expansion (-m "$(cat …)", -F "$S/msg") is read as one
+//   value, an unquoted one or a glob there is not.
+const COMMIT_FLAGS=new Set(['q','v','s','e','n','z','h']);
 const COMMIT_VALUED_SHORT=new Set(['m','F','C','c','t']);
-const COMMIT_VALUED=new Set(['--message','--file','--reuse-message','--reedit-message','--fixup','--squash','--author','--date','--template','--cleanup','--trailer']);
-// The long options of git commit (git commit -h), each with its --no- form where git has one. Git takes a unique prefix
-// of one (--mess is --message), so a long option is read by the one it names; an ambiguous or unknown one is not read.
+const COMMIT_OPTIONAL_SHORT=new Set(['u','S']);
+// The long options that keep the tree, by the value they take (none, the next word or `=`, `=` only).
+const COMMIT_KEEP_PLAIN=new Set(['--quiet','--verbose','--reset-author','--signoff','--edit','--status','--no-verify','--verify','--dry-run','--short','--branch','--ahead-behind','--porcelain','--long','--null','--amend','--no-post-rewrite','--post-rewrite','--allow-empty','--allow-empty-message',
+ ...'quiet verbose reset-author signoff edit status dry-run short branch ahead-behind porcelain long null amend gpg-sign untracked-files message file author date reedit-message reuse-message fixup squash template cleanup'.split(' ').map(n=>`--no-${n}`)]);
+const COMMIT_KEEP_VALUED=new Set(['--message','--file','--author','--date','--reedit-message','--reuse-message','--fixup','--squash','--trailer','--template','--cleanup']);
+const COMMIT_KEEP_OPTIONAL=new Set(['--gpg-sign','--untracked-files']);
+// Every long option of git commit (git commit -h), with its --no- form where git has one, so that a prefix is read as
+// git reads it: a unique prefix names its option; an ambiguous or unknown one is not read.
 const COMMIT_LONG=(()=>{
  const negatable='ahead-behind all amend author branch cleanup date dry-run edit file fixup gpg-sign include interactive long message null only patch pathspec-file-nul pathspec-from-file porcelain quiet reedit-message reset-author reuse-message short signoff squash status template untracked-files verbose'.split(' ');
  return [...negatable.flatMap(n=>[`--${n}`,`--no-${n}`]),...'allow-empty allow-empty-message no-post-rewrite post-rewrite no-verify verify trailer'.split(' ').map(n=>`--${n}`)];
 })();
 const commitLong=a=>{const name=a.split('=')[0];if(COMMIT_LONG.includes(name))return name;const m=COMMIT_LONG.filter(n=>n.startsWith(name));return m.length===1?m[0]:null;};
-function commitForm(rest){
+// A word the shell may turn into more words, also as an option's value (-F $S/msg): an expansion outside double
+// quotes, "$@" and "${a[@]}", an unquoted brace list ({a,b}, {1..3}) and a glob that may name several files. Read
+// from the word as written in the command (src) with the merge guard's reading of words (shellOf: quotes, $'…', escapes),
+// not with one of this guard (review N3); a word without its text counts as all of them. In an ordinary call such a
+// variable is assigned in the same call, which refuses the commit already (edited).
+const splits=(w,src)=>{const s=shellOf(w,src);return s.split||s.brace||s.globs||(w.exps??[]).some(x=>x.split||x.many);};
+// The word after an option that takes a value: not read when it is missing (git refuses the call: review L1) or may
+// become more words.
+const valueUnread=(rest,i,src)=>i>=rest.length||splits(rest[i],src);
+function readCommitForm(rest,src){
  let form='index';
+ const unknown=option=>({form:'unknown',option});
  for(let i=0;i<rest.length;i++){
-  const a=rest[i].v;
-  if(a==='--')return rest.length>i+1?'unknown':form;
+  const w=rest[i],a=w.v;
+  if(splits(w,src))return unknown(a);
+  if(a==='--')return rest.length>i+1?unknown(rest[i+1].v):{form,option:null};
   if(a.startsWith('--')){
-   // the last of --all and --no-all counts; a unique prefix names its option (--mess -a: -a is the message)
+   const eq=a.indexOf('='),name=eq<0?a:a.slice(0,eq);
+   // the name is literal (an expansion only in the value after =)
+   if(!/^--[a-z][a-z-]*$/.test(name)||w.expand&&(eq<0||a.indexOf('$')<eq))return unknown(a);
    const o=commitLong(a);
-   if(!o||o==='--include'||o==='--only'||o==='--pathspec-from-file')return 'unknown';
-   if(o==='--all'){form='tracked';continue;}
-   if(o==='--no-all'){form='index';continue;}
-   if(COMMIT_VALUED.has(o)&&!a.includes('='))i++;
-   continue;
+   if(o==='--all'||o==='--no-all'){if(eq>=0)return unknown(a);form=o==='--all'?'tracked':'index';continue;}
+   if(COMMIT_KEEP_PLAIN.has(o)){if(eq>=0)return unknown(a);continue;}
+   if(COMMIT_KEEP_OPTIONAL.has(o))continue;
+   if(COMMIT_KEEP_VALUED.has(o)){if(eq<0&&valueUnread(rest,++i,src))return unknown(rest[i]?.v??a);continue;}
+   return unknown(a);
   }
   if(a.startsWith('-')&&a.length>1){
    for(let k=1;k<a.length;k++){
     const c=a[k];
-    if(c==='a')form='tracked';
-    else if(c==='i'||c==='o')return 'unknown';
-    else if(COMMIT_VALUED_SHORT.has(c)){if(k===a.length-1)i++;break;}
+    if(c==='a'){form='tracked';continue;}
+    if(COMMIT_FLAGS.has(c))continue;
+    if(COMMIT_OPTIONAL_SHORT.has(c))break;
+    if(COMMIT_VALUED_SHORT.has(c)){if(k===a.length-1&&valueUnread(rest,++i,src))return unknown(rest[i]?.v??a);break;}
+    return unknown(a);
    }
    continue;
   }
-  return 'unknown';
+  return unknown(a);
  }
- return form;
+ return {form,option:null};
 }
 const ASSIGNMENT=/^[A-Za-z_][A-Za-z0-9_]*=/;
 // A git commit this hook cannot place: a command name that expands ($G commit), a path to git (/usr/bin/git commit), a
@@ -962,8 +1003,28 @@ function hiddenCommit(own){
  if(SHELLS.has(name)&&own.some(w=>/^-[a-z]*c/.test(w.v)))return true;
  if(isGit(own[0]))return own.some(w=>w.v==='commit');
  // a word that expands may be git too (uv run --directory /x $G commit), and a shell -c or eval it runs may hold the commit
- if(WRAPPERS.has(name)||launcherNamed(name))return own.some(w=>w.expand||isGit(w))&&own.some(w=>w.v==='commit')||own.slice(1).some((w,i)=>w.v==='eval'||SHELLS.has(path.basename(w.v))&&own.slice(i+2).some(x=>/^-[a-z]*c/.test(x.v)));
- return false;
+ if((WRAPPERS.has(name)||launcherNamed(name))&&(own.some(w=>w.expand||isGit(w))&&own.some(w=>w.v==='commit')||own.slice(1).some((w,i)=>w.v==='eval'||SHELLS.has(path.basename(w.v))&&own.slice(i+2).some(x=>/^-[a-z]*c/.test(x.v)))))return true;
+ return startsCommit(own);
+}
+// #2693: a git commit that another program starts from its arguments (flock f git commit, script f git commit, nice
+// flock f git commit) or runs as shell code (flock f -c 'git commit', script -c, su -c, watch, a shell -c or eval behind
+// them), found with the external-change guard's readings of wrappers and launchers (commandReadings, launchReadings:
+// the readings the merge guard takes too) and its reading of the programs that run a string (runnerCode), not with a
+// list of this guard. They over-read, so they only refuse (the place of such a commit is not read); a commit it reads
+// whole is judged as written (launched). Code that names commit, or that holds an expansion or a command substitution
+// (flock f -c "$C": its code is not read), is refused unread (review N1), as sh -c "$C" is.
+const namesCommit=code=>code===null||/\bcommit\b|[$`]/.test(code);
+function startsCommit(own){
+ const words=own.map(w=>w.v),rds=commandReadings(words);
+ // review N2: readings too many to read are not read for what they start (the call names commit: the prefilter)
+ if(rds.cut||!launchReadings(rds))return true;
+ return rds.some(({cw})=>{
+  if(!cw.length)return false;
+  const n=path.basename(cw[0]);
+  if(cw.length<words.length&&n==='git'&&cw.includes('commit'))return true;
+  if(runnerCode(cw).some(namesCommit))return true;
+  return (n==='eval'||SHELLS.has(n)&&cw.some(w=>/^-[a-z]*c/.test(w)))&&cw.slice(1).some(namesCommit);
+ });
 }
 // The top-level `git commit` calls of `command`: {dir (null: the place cannot be read), form, fallback (the directory
 // the shell is in, for a place that cannot be read)}. Commits after a `review-run … --pre-commit` are the chain's.
@@ -1005,10 +1066,11 @@ function commitTargets(command,cwd){
   if(g.sub==='add'&&at&&g.rest.length===1&&(g.rest[0].v==='-A'||g.rest[0].v==='--all')){all.set(at,'staged');continue;}
   if(g.sub!=='commit'){edited=true;continue;}
   if(chain)continue;
-  const form=commitForm(g.rest);
+  const {form,option}=readCommitForm(g.rest,command);
   // A launcher's commit is not matched by the Host's rules (they match the command's start): its git words as written
   // (with -C, as the Host matches a plain `git -C <wt> commit`) are judged here.
-  const target={dir:at,form,fallback:dir??cwd,edited,launched:own!==plain?own.map(w=>w.v).join(' '):null},staged=at&&form==='index'?all.get(at):undefined;
+  // #2693: after a `git add -A` the index is the whole tree, so -a (its tracked changes are staged already) records it too.
+  const target={dir:at,form,option,fallback:dir??cwd,edited,launched:own!==plain?own.map(w=>w.v).join(' '):null},staged=at&&(form==='index'||form==='tracked')?all.get(at):undefined;
   if(staged==='staged')target.form='all';
   out.push(target);
   if(staged==='maybe')out.push({...target,form:'all'});
@@ -1035,7 +1097,8 @@ export function commitRecordDecision(input,options={}){
    if(state==='passed'||state==='unchanged'){const d=ruled();if(d)return d;continue;}
   }
   const issue=Number.isSafeInteger(wt.origin.issue)&&wt.origin.issue>0?` --issue ${wt.origin.issue}`:'';
-  return guided('deny','commit.record',`ASC：このcommitは止めた。${RECORD_REASONS[state]??RECORD_REASONS.missing}。確認に合格した内容だけをcommitするように、${howOf('commit.record')}（確認の出力をpipeで流すなら先頭に\`set -o pipefail; \`を付ける。${NO_CD_IN_CHAIN}。baseのlight-path.jsonにtestCommandが無ければ、2つのreview-runに--test-command '<testの命令>'を足す）: ${commitChain(ascCli(options.packageRoot),wt.top,{platform:options.platform,args:issue})}`);
+  const why=state==='changed'&&target.form==='unknown'&&target.dir?formReason(target.option):RECORD_REASONS[state]??RECORD_REASONS.missing;
+  return guided('deny','commit.record',`ASC：このcommitは止めた。${why}。確認に合格した内容だけをcommitするように、${howOf('commit.record')}（確認の出力をpipeで流すなら先頭に\`set -o pipefail; \`を付ける。${NO_CD_IN_CHAIN}。baseのlight-path.jsonにtestCommandが無ければ、2つのreview-runに--test-command '<testの命令>'を足す）: ${commitChain(ascCli(options.packageRoot),wt.top,{platform:options.platform,args:issue})}`);
  }
  return asked;
 }

@@ -234,7 +234,8 @@ test('the confirmation before a change of production and before an irreversible 
 });
 
 // The package runners (npm, npx, bunx, pnpx) are in LAUNCHERS for the delete guard only (runner:true). The commit guard,
-// whose launchers are out of this change's scope, still reads them as on main: not as launchers.
+// whose launchers are out of this change's scope, still reads them as on main: not as launchers of the table (launcher(n)
+// without runners), only with its own grammar of the package runners.
 test('the package runners added to LAUNCHERS for the delete guard do not change the commit guard',async t=>{
  for(const n of ['npm','npx','bunx','pnpx'])assert.equal(launcherNamed(n),false,n);
  for(const c of ['npm exec -- git commit','npx git commit','bunx git commit','pnpx git commit'])assert.equal(launchedCommand(c.split(' ')),null,c);
@@ -244,9 +245,11 @@ test('the package runners added to LAUNCHERS for the delete guard do not change 
  fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  const inside=path.join(f.repo,'lib'),call=command=>({session_id:'s',cwd:inside,tool_name:'Bash',tool_input:{command}});
- const at=c=>commitRecordDecision(call(c))?.decision??null;
- const plain=at('othertool exec -- git commit -am x');
- for(const c of ['npm exec -- git commit -am x','bunx git commit -am x','pnpx git commit -am x'])assert.equal(at(c),plain,c);
+ // what main's commit guard decides for them, with its own grammar of the package runners (runnerCode): npm exec -- git
+ // commit is read as the git commit (passes after a pass), npx, bunx and pnpx as a commit whose place is not read
+ const d=c=>commitRecordDecision(call(c));
+ assert.equal(d('npm exec -- git commit -am x'),null);
+ for(const c of ['npx git commit -am x','bunx git commit -am x','pnpx git commit -am x']){assert.equal(d(c)?.decision,'deny',c);assert.match(d(c).reason,/どのworktreeでcommitするかを読めない/,c);}
 });
 
 // CodeRabbit: each find -exec action is read to its terminator, with its own record of launchers.
