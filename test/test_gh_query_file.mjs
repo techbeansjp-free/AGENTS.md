@@ -67,12 +67,15 @@ test('a query file without enqueuePullRequest or a mutation of the table is read
   // Relative to the hook's cwd when nothing in the command moves the directory.
   'gh api graphql -F query=@q/field.graphql -f item=PVTI_1','gh api graphql -F query=@./q/read.graphql',
   `sh -c 'gh api graphql -F query=@${f} -f item=PVTI_1'`,
+  // gh's own words may expand, and those of gh api are not paths it writes; another command naming other paths.
+  `gh api graphql -F query=@${f} -f item="$ITEM" --jq .`,`for id in PVTI_1 PVTI_2; do gh api graphql -F query=@${f} -f item="$id"; done`,
+  `gh api graphql -F query=@${f} -f item=PVTI_1 > /tmp/2671-out.json 2>/dev/null`,
   // #2640 report 2: the xargs fills the value of a field other than the query.
   REPORT2(f),
   `printf 'PVTI_1\\n' | xargs -I ITEM gh api graphql -F query=@${f} -f item=ITEM`,
   `printf 'PVTI_1\\n' | xargs -0 -r -P 2 -I{} gh api graphql -F query=@${f} --raw-field item={}`,
-  `printf 'PVTI_1\\n' | xargs --replace gh api graphql -F query=@${f} -f item={}`,
-  `printf 'PVTI_1\\n' | xargs -i gh api graphql -F query=@${f} --field item={}`,
+  `printf 'PVTI_1\\n' | xargs --replace={} gh api graphql -F query=@${f} -f item={}`,
+  `printf 'PVTI_1\\n' | xargs -i{} gh api graphql -F query=@${f} --field item={}`,
  ]){
   assert.deepEqual(queueCalls(command,0,{cwd:root}),[],command);
   assert.deepEqual(writeCalls(command,0,{cwd:root}),[],command);
@@ -129,6 +132,15 @@ test('a query file the hook cannot read as gh will is refused as before',t=>{
   `ln -sf /tmp/x ${f} && gh api graphql -F query=@${f}`,`echo x | tee ${f} && gh api graphql -F query=@${f}`,
   `cp -r /tmp/src/. ${path.join(root,'q')} && gh api graphql -F query=@${f}`,`gh api graphql -F query=@${f}; printf x > ${f}`,
   'cp other.graphql q/field.graphql && gh api graphql -F query=@q/field.graphql',
+  // A copy into the file's directory or one above it, in any spelling (review M1).
+  'cp -r /tmp/gen/q . && gh api graphql -F query=@q/field.graphql',`cp -r /tmp/gen/. q && gh api graphql -F query=@${f}`,
+  'rsync -a /tmp/gen/ ./ && gh api graphql -F query=@q/field.graphql',`cp -r /tmp/gen/q ${root} && gh api graphql -F query=@${f}`,
+  `cp -r /tmp/gen/. ./q/ && gh api graphql -F query=@${f}`,`tar -x -C ${path.dirname(root)} -f /tmp/a.tar && gh api graphql -F query=@${f}`,
+  `cp /tmp/gen/x ${path.join(root,'q','fie*')} && gh api graphql -F query=@${f}`,`cp /tmp/gen/x ${path.join(root,'?')} && gh api graphql -F query=@${f}`,
+  // Another command's word the shell may change, code not read, a directory not known, gh that writes a file.
+  `cp -r /tmp/gen/q "$DEST" && gh api graphql -F query=@${f}`,`cp -r /tmp/gen/q $(pwd) && gh api graphql -F query=@${f}`,
+  `cp -r /tmp/gen/q ~ && gh api graphql -F query=@${f}`,`cd ${root} && gh api graphql -F query=@${f}`,
+  `sh -c "cp -r /tmp/gen/q ." && gh api graphql -F query=@${f}`,`gh run download 1 -D . && gh api graphql -F query=@${f}`,
   // Variables, substitutions, globs, braces, ~, stdin, --input.
   'gh api graphql -F query=@$Q','gh api graphql -F "query=@$Q"','gh api graphql -F query=@$(echo q/field.graphql)',
   'gh api graphql -F query=@q/fie*.graphql','gh api graphql -F query=@q/{field,merge}.graphql','gh api graphql -F query=@~/q.graphql',
@@ -172,7 +184,7 @@ test('the reader and the xargs reading',t=>{
   assert.equal(xargsReplacement(lead),null,lead.join(' '));
  // The exec-time shim reads the file with the reader the judge passes, and refuses without one, as before.
  const f=file(root,'field'),merge=file(root,'merge');
- const reader=args=>queryFileReader(args.join(' '),root);
+ const reader=args=>queryFileReader(['gh',...args].join(' '),root);
  const args=['api','graphql','-F',`query=@${f}`,'-f','item=PVTI_1'];
  assert.equal(shimShape('gh',args,{query:reader(args)}),null);
  assert.equal(shimShape('gh',args),'ghapi.unread');

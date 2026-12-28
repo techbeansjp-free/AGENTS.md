@@ -9,30 +9,37 @@
  * (null: the callers refuse the call as before) when:
  * - the path is empty or `-` (stdin), or holds a character the shell or gh may change or that names no one file as
  *   written (`$`, a backquote, `~`, a glob or brace character, a backslash, a newline or a NUL);
- * - it is relative and the directory the command runs in is not known: no cwd, or a word in the command that may move
- *   it (cd, pushd, popd, env -C, sudo, a --chdir or --directory option, and other -C options, on the safe side);
- * - the same Bash command names the file elsewhere (its last part, or its directory as written, outside the field
- *   `query=@<path>` itself): it may write, move or link it before gh runs (`cat > q.graphql`, `cp`, `mv`, `ln`, `tee`,
- *   a copy into its directory);
+ * - it is relative and the hook's cwd is not known, or the command holds a word that may move the directory the
+ *   commands run in (cd, pushd, popd, env -C, sudo, a --chdir or --directory option, and other -C options, on the safe
+ *   side): a later word is then not resolved where it runs;
+ * - the same Bash command may write, move, link or copy over the file before gh runs (mayWrite): a word of any other
+ *   command, a redirection target or a nested shell's code, read as a path from the cwd (with symlinks resolved), that
+ *   is the file or one of its directories up to the root (`cp -r src/. .`, `rsync -a gen/ ./`, `mv x q/`), whose path
+ *   holds the file's name (`cat > /tmp/x/q.graphql`, `ln -s y q.graphql`), or a glob that may name one of them; a
+ *   word of another command the shell may still change (a variable, a substitution, a brace list, `~`); code that is
+ *   not read (nested deeper than the merge guard reads, a lexing error);
  * - it is not a regular file when opened (missing, a directory, a symlink, a FIFO or a device; opened without following
  *   a link and without blocking), cannot be read, or is larger than QUERY_FILE_MAX bytes.
- * Not read (a limit, as for the rest of the merge guard): a program that writes the file without naming it in the
- * command (a script, a build), and a change made by another process between the hook and gh.
+ * The words of gh itself may expand (`-f item="$ID"`), and those of gh api are not read as paths: gh api writes no file. Not read (a limit, as the merge
+ * guard does not read a script's code either): a program that writes into a directory it does not name (a script, a
+ * build, `tar -x` or `unzip` into the directory it runs in), and a change made by another process between the hook and
+ * gh.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import {lex} from './bash-writes.mjs';
+import {commands,commandReadings,innerCode,INNER_DEPTH} from './external-change-guard.mjs';
 
 export const QUERY_FILE_MAX=1<<20;
 const UNSURE_PATH=/[\0\n$`~*?[\]{}\\]/;
-// Words that may move the directory the command runs in (a relative path is then not read).
+// Words that may move the directory the commands run in.
 const MOVES=/(?:^|[^\w.-])(?:cd|pushd|popd|chdir|sudo|doas|su)(?![\w.-])|(?:^|\s)-[A-Za-z]*C|--chdir|--directory/;
-// A character that may be part of a file name next to the one looked for (so a.q.graphql is not q.graphql).
-const NAME_CHAR='[\\w.+%~-]';
-const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const base=v=>v.split('/').at(-1);
 
 /** A reader of query files for one Bash command (its whole text) run in cwd: path => the text gh will send, or null. */
 export function queryFileReader(command,cwd){
  const text=typeof command==='string'?command:'';
+ const dir=typeof cwd==='string'&&path.isAbsolute(cwd)?cwd:null;
  const moves=MOVES.test(text);
  const known=new Map();
  return p=>{
@@ -40,22 +47,92 @@ export function queryFileReader(command,cwd){
   return known.get(p);
  };
  function readQuery(p){
-  if(typeof p!=='string'||p===''||p==='-'||UNSURE_PATH.test(p))return null;
-  if(!path.isAbsolute(p)&&(moves||typeof cwd!=='string'||!path.isAbsolute(cwd)))return null;
-  if(named(text,p))return null;
-  return regularText(path.resolve(typeof cwd==='string'?cwd:'/',p));
+  if(typeof p!=='string'||p===''||p==='-'||UNSURE_PATH.test(p)||moves)return null;
+  if(!path.isAbsolute(p)&&dir===null)return null;
+  const file=path.resolve(dir??'/',p);
+  if(mayWrite(text,dir,file,p))return null;
+  return regularText(file);
  }
 }
 
-// Whether the command names the file p outside its query field(s): its last part, or its directory as written.
-function named(command,p){
- const rest=command.split(`query=@${p}`).join(' ');
- const slash=p.lastIndexOf('/');
- const last=p.slice(slash+1),dir=slash>0?p.slice(0,slash):'';
- if(last===''||last==='.'||last==='..')return true;
- if(new RegExp(`(?<!${NAME_CHAR})${escape(last)}(?!${NAME_CHAR})`).test(rest))return true;
- // The directory, alone or with a slash after it (cp -r src/. dir/, mv other dir), not a file under it (dir/other.json).
- return dir!==''&&dir!=='.'&&new RegExp(`(?<!${NAME_CHAR}|/)${escape(dir)}/?(?!${NAME_CHAR}|/)`).test(rest);
+// The real path of p: the longest part of it that exists, with symlinks resolved, and the rest as written.
+function real(p){
+ let head=p;const rest=[];
+ for(;;){
+  try{return path.join(fs.realpathSync(head),...rest);}catch{/* not there: go up */}
+  const up=path.dirname(head);
+  if(up===head)return p;
+  rest.unshift(path.basename(head));head=up;
+ }
+}
+// A glob of one path (*, ? and […] within one part) as a regular expression.
+function globRe(g){
+ let re='';
+ for(let i=0;i<g.length;i++){
+  const c=g[i];
+  if(c==='*')re+='[^/]*';
+  else if(c==='?')re+='[^/]';
+  else if(c==='['){const j=g.indexOf(']',i+2);if(j<0){re+='\\[';continue;}re+=`[${g.slice(i+1,j).replace(/^!/,'^').replace(/\\/g,'\\\\')}]`;i=j;}
+  else re+=c.replace(/[.+^${}()|\\]/g,'\\$&');
+ }
+ return new RegExp(`^${re}/?$`);
+}
+
+/* Whether the command may write, move, link or copy over the file (see the header). p: the path as the query field
+ * names it; file: resolved from dir (the hook's cwd, or null). */
+function mayWrite(command,dir,file,p){
+ const realFile=real(file);
+ const targets=new Set();
+ for(const f of [file,realFile])for(let d=f;;d=path.dirname(d)){targets.add(d);if(path.dirname(d)===d)break;}
+ const name=path.basename(file);
+ const field=w=>w.endsWith(`query=@${p}`);
+ const resolved=new Map();
+ const hits=v=>{
+  // The parts of a word that may be paths: the whole word and what follows =, : , or @ (--output=dir, host:dir, k=@f).
+  for(const c of new Set([v,...v.split(/[=:,@]/)])){
+   if(c==='')continue;
+   if(c.split('/').includes(name))return true;
+   const glob=/[*?[]/.test(c);
+   if(dir===null&&!path.isAbsolute(c)){if(/^[./]+$/.test(c)||glob)return true;continue;}
+   const at=path.resolve(dir??'/',c);
+   if(glob){const re=globRe(at);if([...targets].some(t=>re.test(t)))return true;continue;}
+   if(!resolved.has(at))resolved.set(at,real(at));
+   if(targets.has(at)||targets.has(resolved.get(at)))return true;
+  }
+  return false;
+ };
+ // A word of a command other than gh: the shell may still change it (an expansion, a brace list, ~).
+ const unsure=t=>t.expand||/^~/.test(t.v)||/\{[^}]*(?:,|\.\.)[^}]*\}/.test(t.v);
+ const visit=(code,level)=>{
+  let toks;
+  try{toks=lex(code);}catch{return true;}
+  for(const cmd of commands(toks)){
+   if(cmd.scope)continue;
+   const words=cmd.words.map(w=>w.v);
+   const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+   if(rds.cut)return true;
+   // The words that are gh's in every reading (after its wrappers and their options), and whether that gh is gh api,
+   // which writes no file (its words, as --jq ., are not paths it writes).
+   const ghFrom=rds.length&&rds.every(r=>r.cw.length&&base(r.cw[0])==='gh')?Math.max(...rds.map(r=>words.length-r.cw.length)):words.length;
+   const api=ghFrom<words.length&&rds.every(r=>r.cw.includes('api'));
+   for(let k=0;k<cmd.words.length;k++){
+    const t=cmd.words[k];
+    if(k>=ghFrom&&(api||field(t.v)))continue;
+    if(k<ghFrom&&unsure(t))return true;
+    if(!t.expand&&hits(t.v))return true;
+   }
+   for(const r of cmd.redirs){
+    if(!r.target)continue;
+    if(unsure(r.target)||hits(r.target.v))return true;
+   }
+   for(const inner of new Set(rds.flatMap(({cw})=>innerCode(cmd,cw)))){
+    if(level>=INNER_DEPTH)return true;
+    if(visit(inner,level+1))return true;
+   }
+  }
+  return false;
+ };
+ return visit(command,0);
 }
 
 // The text of a regular file of at most QUERY_FILE_MAX bytes, or null.

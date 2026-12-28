@@ -173,7 +173,8 @@ export function queryFromFiles(fields,query){
 }
 
 /* #2671: the replacement string of an xargs that runs gh in replace mode (-I R, -IR, and GNU's -i, -iR, --replace,
- * --replace=R; the last one given), when every option of that xargs is read: with it xargs appends no input, and each
+ * --replace=R; the last one given; the hook's readings of the wrapper also take the next word as the value of a bare -i
+ * or --replace, so those two pass only where every reading finds gh), when every option of that xargs is read: with it xargs appends no input, and each
  * word that holds the string becomes one word with the input line in it (GNU and BSD xargs). null when the words
  * before gh hold another xargs, a word between that xargs and gh that is no option, or an option that is not one of
  * these: the flags -0, -r, -t, -x, -p, -o (and their long names) and the options that take a value -d, -a, -E, -P, -s,

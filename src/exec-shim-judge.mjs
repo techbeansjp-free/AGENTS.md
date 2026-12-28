@@ -13,7 +13,6 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushShape,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
-import {queryFileReader} from './gh-query-file.mjs';
 
 const FAILED=70;
 const [dir,prog,...args]=process.argv.slice(2);
@@ -210,8 +209,7 @@ function ghContext(words){
  if(!words.includes('api')&&!words.includes('repo'))return {};
  const names=new Set(['main','master']);
  for(const name of (realGit([],['for-each-ref','--format=%(symref:lstrip=3)','refs/remotes/*/HEAD'])??'').split('\n'))if(name)names.add(name);
- // #2671: a query file (-F query=@<path>) is read here, as gh will read it next, from the directory gh runs in.
- return {defaultBranches:[...names],query:queryFileReader(words.join(' '),process.cwd())};
+ return {defaultBranches:[...names]};
 }
 
 function log(entry){
@@ -229,6 +227,9 @@ async function main(){
  const words=resolved.words;
  if(resolved.refuse)return refuse(resolved.refuse);
  const context=prog==='git'?gitContext(words):ghContext(words);
+ // #2671: a query file (-F query=@<path>) is read here, as gh will read it next, from the directory gh runs in (the
+ // reader is loaded only for such a call).
+ if(prog==='gh'&&words.some(w=>w.includes('query=@')))context.query=(await import('./gh-query-file.mjs')).queryFileReader(['gh',...words].join(' '),process.cwd());
  // A shell alias: its git and gh commands by the table, then its text as the Bash command it is.
  const shell=resolved.shell;
  if(shell!==undefined){
