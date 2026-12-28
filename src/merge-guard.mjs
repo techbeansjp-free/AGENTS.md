@@ -29,7 +29,7 @@
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted} from './bash-writes.mjs';
-import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds} from './external-change-guard.mjs';
+import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds,operationChosen} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,7 +54,8 @@ const after=(first,then)=>s=>{const m=first.exec(s);if(!m)return false;then.last
 // quote or a backslash may join one (g'h', me\rge, "gh", $'gh', a line continuation), so such a text is lexed (mayHold, the
 // same test as src/external-change-guard.mjs).
 const GH_MERGE=after(/\bgh\b/,/\bmerge\b/g);
-const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)};
+// #2640 (step 2): gh with xargs or a substitution may be gh pr merge without the words in the text (cat f | xargs gh)
+const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)||/\bgh\b/.test(s)&&/\bxargs\b|\$\(|`/.test(s)};
 const GH=/\bgh\b/,MERGE=/\bmerge\b/;
 const OFF=/^(?:0|off|false|no)$/i;
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
@@ -86,7 +87,7 @@ function mergeFlags(cw){
  return pos[0]==='pr'&&pos[1]==='merge'?flags:null;
 }
 
-// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null (mergeCalls adds 'deep': code not read that may merge, #2330). A remote read anywhere in the same Bash input
+// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null (mergeCalls adds 'deep': code not read that may merge, #2330; 'chosen': gh whose subcommand is filled at run time, #2640). A remote read anywhere in the same Bash input
 // rules out variables, including values passed via loops, stdin, a file or a nested shell.
 export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
  if(!flags)return null;
@@ -198,16 +199,19 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
      if(!deep&&GH_MERGE(unquoted(inner))){deep=true;merges.push({deep:true});}
     }
    }
-   for(const {cw} of rds){
-    const flags=mergeFlags(cw);
-    if(flags)merges.push({cw,tokens:cmd.words.slice(words.length-cw.length),code,flags});
+   for(const {cw,reps} of rds){
+    const flags=mergeFlags(cw),tokens=cmd.words.slice(words.length-cw.length);
+    if(flags)merges.push({cw,tokens,code,flags});
+    // #2640 (step 2): gh whose command or subcommand the input of xargs or a substitution fills may be gh pr merge
+    // (operationChosen, shared with the external-change guard): refused as a merge whose words are not read
+    else if(cw.length&&base(cw[0])==='gh'&&operationChosen({cw,tok:k=>tokens[k],reps,xa:words.slice(0,words.length-cw.length).some(w=>w==='xargs'||w.endsWith('/xargs'))},code))merges.push({chosen:true});
     else if(readsRemote(cw))live=true;
    }
   }
  }
  visit(command,depth);
- return merges.map(({cut,deep,cw,tokens,code,flags})=>{
-  const c=cut?{admin:false,head:'live'}:deep?{admin:false,head:'deep'}:mergeCall(cw,tokens,live,code,flags);
+ return merges.map(({cut,deep,chosen,cw,tokens,code,flags})=>{
+  const c=cut?{admin:false,head:'live'}:deep?{admin:false,head:'deep'}:chosen?{admin:false,head:'chosen'}:mergeCall(cw,tokens,live,code,flags);
   return c&&detail&&cw?{...c,cw,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
  }).filter(Boolean);
 }
@@ -378,6 +382,8 @@ const DENY_REASON={
 };
 // #2330: a merge in code below the depth read; the variable note does not apply to it.
 const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。${howOf('merge.deep')}${SECTION_NOTE}。`;
+// #2640 (step 2): gh whose command or subcommand is filled at run time; the variable note does not apply to it.
+const CHOSEN_REASON=`ASCのmergeの期待HEAD拘束：\`gh\`のcommand・subcommandの語が、xargsの入力かコマンド置換で実行時に決まり、\`gh pr merge\`になり得る。期待HEADの拘束とmerge-checkの記録を確かめられないため、実行しない。${howOf('merge.chosen')}${SECTION_NOTE}。`;
 // #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
 const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。`;
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
@@ -390,7 +396,7 @@ export function mergeDecision(input,options={}){
  if(enabled(input,options)){
   const calls=mergeCalls(input.tool_input.command);
   const unbound=calls.find(c=>c.head!=='ok');
-  if(unbound)return unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
+  if(unbound)return unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
   if(calls.some(c=>c.admin))ask=guided('ask','merge.admin',ADMIN_REASON);
  }
  // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.

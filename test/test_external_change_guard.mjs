@@ -30,7 +30,8 @@ const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
 const SIGNED=/:\/\/|\b(?:curl|wget|ssh|scp|rsync|terraform|kubectl|aws|gcloud|helm|wrangler)\b|\bgh\b[\s\S]*\b(?:release|workflow)\b|\b(?:npm|npx|pnpm|yarn)\b[\s\S]*\bpublish\b|\bdocker\b[\s\S]*\bpush\b|\bgit\b[\s\S]*\b(?:reset|worktree)\b/;
 // ASKS: the examples that ask without such a word: a listed program whose words a variable or the input fills, a sign
 // written with escapes, and a fetch by a service's program or a copier (gh, rclone, sftp, rcp, svn: recordWrites).
-const ASKS=new Set(['git "$sub" remove --force wt','npm --prefix "$a" --registry "$b" --tag "$c" --otp "$d" $verb','ls | xargs git',"echo 'ls\\nterraform apply' | sh","echo 'gh\\0040release\\0040create\\0040v1' | bash",
+// #2640 (step 2): ls | xargs git is refused (the input gives git's subcommand: operationChosen), as unread is
+const ASKS=new Set(['git "$sub" remove --force wt','npm --prefix "$a" --registry "$b" --tag "$c" --otp "$d" $verb',"echo 'ls\\nterraform apply' | sh","echo 'gh\\0040release\\0040create\\0040v1' | bash",
  "echo -e 'ls\\nterraform apply' | sh","printf 'ls\\nterraform \\141pply\\n' | sh","printf '\\164erraform apply' > s.sh && bash s.sh"]);
 const FETCHES=/\b(?:clone|rclone|sftp|rcp|pscp|svn|gsutil)\b|\bgh\s+(?:api|pr\s+checkout|release\s+download)\b/;
 // #2548 (review H3; owner 2026-12-26: うっかりを防ぐ): interpreter code written in the Bash command that evaluates or runs a
@@ -1191,7 +1192,8 @@ test('#2311: a command or code that xargs, find or parallel fill with their inpu
 test('#2311: many replacement options, placeholders and runs of find and parallel are decided in linear time',t=>{
  const {wt}=checkouts(t);
  const R='git reset --hard';
- for(const [make,want] of [[n=>`xargs ${'-I % '.repeat(n/3)}sh -c '%; ${R}' < f`,'ask'],[n=>`xargs ${'-I a xargs '.repeat(n/4)}git status < f; ${R}`,null],
+ // #2640 (step 2): -I a fills the a of status (git st<input>tus: the subcommand is chosen by the input), so it is refused
+ for(const [make,want] of [[n=>`xargs ${'-I % '.repeat(n/3)}sh -c '%; ${R}' < f`,'ask'],[n=>`xargs ${'-I a xargs '.repeat(n/4)}git status < f; ${R}`,'deny'],
   [n=>`xargs -I % sh -c '${'echo %; '.repeat(n/3)}${R}' < f`,'ask'],[n=>`xargs -I % echo ${'% '.repeat(n)}; ${R}`,null],
   [n=>`find . ${'-exec echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`find . ${'-exec '.repeat(n)}\\;; ${R}`,null],
   [n=>`fd . ${'-x echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`xargs -I % git ${'-c a=b '.repeat(n/3)}reset --hard % < f`,null],
@@ -1284,9 +1286,10 @@ test('code or a command that comes from outside the Bash command asks, for each 
   unread(c,UNKNOWN);
  }
  // a listed program whose operation a variable or the input of xargs may name
- for(const c of ['terraform $verb','terraform "$verb"','echo apply | xargs terraform','cat v | xargs gh release','git $sub','npm $cmd','kubectl "$v" -f k.yaml',
-  'ls | xargs git'])
+ for(const c of ['terraform $verb','terraform "$verb"','echo apply | xargs terraform','git $sub','npm $cmd','kubectl "$v" -f k.yaml'])
   assert.equal(decide(c)?.decision,'ask',c);
+ // #2640 (step 2): the input of xargs that gives gh's or git's operation (gh release <input>, git <input>) is refused
+ for(const c of ['cat v | xargs gh release','ls | xargs git'])assert.equal(decide(c)?.decision,'deny',c);
  // literal code of these is read: a listed operation in it is named
  for(const [c,want] of [["env -S 'terraform apply'",/terraform apply/],["watch 'terraform apply'",/terraform apply/],["fish -c 'gh release create v1'",/gh release/],
   ["su -c 'terraform apply'",/terraform apply/],["flock f terraform apply",/terraform apply/],["trap 'terraform apply' EXIT",/terraform apply/]]){
@@ -2032,7 +2035,7 @@ test('a word before the command and a module option at the end are decided witho
 // whose code is not read, when it shows no sign of the list or of code from outside, then it passes; with a sign (a listed
 // program, a program of other uses with a word of its listed operation, a fetch, a URL), then it asks.
 test('#2548: code that is not read asks only with a sign of the list or of code from outside',()=>{
- assert.deepEqual(EXTERNAL_DECISION,{'fed-read':'allow','unread-script':'deny',listed:'ask','runtime-code':'ask','unread-file':'deny','unread-outside':'ask','unread-signed':'ask',unread:'deny','cut-signed':'ask',cut:'deny'});
+ assert.deepEqual(EXTERNAL_DECISION,{operation:'deny','fed-read':'allow','unread-script':'deny',listed:'ask','runtime-code':'ask','unread-file':'deny','unread-outside':'ask','unread-signed':'ask',unread:'deny','cut-signed':'ask',cut:'deny'});
  const UNKNOWN=/実行内容が静的に決まらない/;
  // unread: the examples from the users' reports, and the same forms
  for(const c of ['sed -i "s/$A/b/" f.txt','node -e "$(cat x.js)"','bash -c "$CMD"',"printf '%s\\n' \"$c\" > s.py && python3 s.py",
@@ -2776,4 +2779,27 @@ test('#2565: cd ~, cd $PWD, cd to the top of the checkout and a source that stay
  assert.equal(decide('cd ~/x && bash ok.sh',repo,{})?.decision,'deny');
  assert.equal(decide('cd "$(git rev-parse --show-toplevel)" && bash ok.sh',home,env)?.decision,'deny');
  assert.equal(decide('cd "$(git rev-parse --show-toplevel)" && bash ok.sh',repo,{...env,GIT_DIR:other})?.decision,'deny');
+});
+
+// #2640 (step 2; Issue #2640, comment 8132613238): given a word of gh or git that chooses the operation (the command, the
+// subcommand, an option before them) filled by the input of xargs, find, fd or parallel or by a command substitution, when
+// the guard decides, then it refuses it (not asks: the user cannot know the operation either) with the way to write the
+// operation directly. A variable keeps the ask; the words after the operation and the values of options before it are data.
+test('#2640 step 2: an operation of gh or git that the input or a substitution chooses is refused with the way to write it',()=>{
+ for(const c of ['echo pr | xargs -I{} gh {} merge 1','gh "$(echo pr)" merge 1','echo push | xargs -I{} git {} --force origin main','ls | xargs git',
+  'cat f | xargs gh','find . -exec gh {} \\;','echo pr | parallel gh {} merge 1','fd x -x git {} push','git -c a=b "$(echo push)" origin main',
+  'xargs -I% git --git-dir=% push < f','xargs -I% gh --repo=% pr merge 1 < f','sh -c \'gh "$(echo pr)" merge 1\'']){
+  const d=decide(c);
+  assert.equal(d?.decision,'deny',c);
+  assert.deepEqual(d.kinds,['external.operation'],c);
+  assert.match(d.reason,/実行時に決まる/,c);
+  assert.ok(d.reason.includes(howOf('external.operation')),c);
+ }
+ // as before: data positions, option values before the operation, arithmetic, a variable (asks), gh api's endpoint
+ for(const [c,want] of [['gh pr view "$(git branch --show-current)"',null],['git -C "$(pwd)" status',null],['gh -R "$(echo o/r)" pr view 1',null],
+  ['git push -u origin "$(git branch --show-current)"',null],['echo a | xargs -I{} git log {}',null],['gh browse "$(git rev-parse HEAD)"',null],
+  ['git log \\$(x)',null],['X=pr; gh $X merge 1','ask'],['echo 1 | xargs gh pr view','ask'],['echo 1 | xargs gh api','ask']])
+  assert.equal(decide(c)?.decision??null,want,c);
+ // off with the guard's switch (the merge guard keeps refusing the gh forms that may merge: test_merge_guard.mjs)
+ assert.equal(decide('echo push | xargs git',CWD,{ASC_EXTERNAL_CHANGE_ASK:'0'}),null);
 });

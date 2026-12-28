@@ -15,6 +15,7 @@ import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.m
 import {ascArgs} from '../src/bash-writes.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
+import {OPERATION_ROWS} from '../scripts/guard-matrix.mjs';
 
 const editContext=deliveredNotice(rawEditContext,{object:true});
 const preToolUse=deliveredNotice(rawPreToolUse);
@@ -116,6 +117,25 @@ test('a bound merge passes; --admin asks; other gh commands and quoted text give
  assert.equal(two?.decision,'ask');assert.match(two.reason,/--admin/);assert.match(two.reason,/release/);
  // A missing HEAD is refused before the --admin question: the corrected command is asked if it keeps --admin.
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
+});
+
+// #2640 (step 2): given gh whose command or subcommand the input of xargs or a command substitution fills (it may be
+// gh pr merge), when the merge guard decides, then it refuses it with the way to write the subcommand directly; the same
+// words read by both guards (operationChosen). git and gh calls whose operation is written are not merges here.
+test('#2640 step 2: gh whose subcommand xargs or a substitution fills is refused as a merge not read; ASC_MERGE_GUARD=0 drops it',()=>{
+ const wrong=[];
+ for(const r of OPERATION_ROWS){const got=decide(r.command)?.decision??'pass';if(got!==r.merge)wrong.push(`${got}, expected ${r.merge}: ${r.command}`);}
+ assert.deepEqual(wrong,[]);
+ const d=decide('echo pr | xargs -I{} gh {} merge 1');
+ assert.match(d.reason,/実行時に決まり、`gh pr merge`になり得る/);assert.match(d.reason,/subcommandは字句で直接書く/);
+ assert.deepEqual(mergeCalls('cat f | xargs gh'),[{admin:false,head:'chosen'}]);
+ assert.deepEqual(mergeCalls('git "$(echo push)" --force origin main'),[]);
+ assert.equal(decide('gh "$(echo pr)" merge 1',{ASC_MERGE_GUARD:'0'}),null);
+ // both guards: the first refusal (the merge guard) is the decision; without the merge guard the external-change guard refuses
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{}})?.decision,'deny');
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0'}})?.decision,'deny');
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_EXTERNAL_CHANGE_ASK:'0'}})?.decision,'deny');
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0',ASC_EXTERNAL_CHANGE_ASK:'0'}}),null);
 });
 
 test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions ask',()=>{

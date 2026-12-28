@@ -1193,7 +1193,7 @@ function itemRuns(cw){
    if(!FD_RUNS.has(cw[i]))continue;
    let j=i+1;
    while(j<cw.length&&cw[j]!==';')j++;
-   out.push({from:i+1,to:j,known:!moved,reps:['{']});
+   out.push({from:i+1,to:j,known:!moved,reps:['{'],fd:true});
    i=j;
   }
  }else if(n==='parallel'||n==='sem'||n==='env_parallel'){
@@ -1238,9 +1238,10 @@ const sure=(b,s)=>(b.sure=s,s);
 // runs is not in the command. A script file read from disk is local code and is read for signs only (runText).
 const evaluates=(b,s)=>(b.evaluates=s,sure(b,s));
 // The words that may start such code (the gate before lexing; a word with $ or ` may name the command). sudo, doas, su
-// and script may run a shell that reads its standard input.
+// and script may run a shell that reads its standard input. fd and fdfind append the paths they find to the command
+// of -x, -X (#2640 step 2: fd x -X gh).
 // Code below the depth bound is tested for the words only (a $ there is common and asks only where it names a command).
-const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHELL_NAMES)}|${alt(INTERP_NAMES)}|${[...STRING_RUNNERS,...APPLETS].join('|')}|xargs|parallel|sem|env_parallel|sudo|doas)\\b|(?:^|[\\s;&|(!{])\\.\\s`);
+const RUNS_WORDS=new RegExp(`\\b(?:eval|source|(?:ba|z|da|k)?sh|${alt(OTHER_SHELL_NAMES)}|${alt(INTERP_NAMES)}|${[...STRING_RUNNERS,...APPLETS].join('|')}|xargs|parallel|sem|env_parallel|fd|fdfind|sudo|doas)\\b|(?:^|[\\s;&|(!{])\\.\\s`);
 // A pipe, an input redirection, a glob or a brace may give a command a standard input or a name that is not written in
 // the Bash command (unknownCode reads them), so a command with one is read too; so is a coprocess or a named pipe (their
 // input is written from outside the command), a path to a stream (a script or a file of settings read from it) and a git
@@ -2633,6 +2634,48 @@ function runsCode(n,t){
   x=y;
  }
  return kind==='ruby'&&/%x[({[|<]/.test(t)&&/#\{/.test(t)||kind==='osascript'&&/\bdo\s+shell\s+script\s+(?!"[^"\\]*"\s*(?:$|\n))/.test(t);
+}
+// #2640 (step 2; decided in Issue #2640, comment 8132613238): the words of gh and git that choose the operation, filled
+// at run time. They are gh's command and subcommand (pr merge) and git's subcommand, each with the options before them
+// (gh -R x, git -c k=v). They are filled by the input of xargs, find -exec, fd -x or parallel, or by a command
+// substitution ($(…), `…`). The input fills a replacement string; when the words written stop before the operation
+// (xargs gh, xargs gh pr, xargs git), it is appended there. The operation (a merge, a force push, a push to the default
+// branch, another write) is then not known until it runs: the user cannot know it either, so it is refused, not asked
+// (externalChangeDecision: class 'operation'). The program itself filled this way is not read (filler.name: refused
+// as before). Left as before: a variable ($X: filledOperation asks), the values of the options before the operation
+// (gh -R "$(…)", git -C "$(pwd)") and the words after it (gh pr view "$(…)", git push origin "$(git branch …)",
+// xargs gh pr view: data). gh api, whose endpoint is the second word, is read by its own table (#2663). Shared by the
+// merge guard (src/merge-guard.mjs: mergeCalls), which refuses such a gh call as a merge not read.
+// v: a reading {cw, tok, reps, xa, par}; text: the command its tokens are in. Returns the reason, or null.
+const GH_GROUPS=new Set('pr issue repo release run workflow gist label secret variable cache codespace project ruleset auth config extension ext gpg-key ssh-key alias attestation org search agent-task copilot preview'.split(' '));
+const GH_ROOT_VALUE=/^(?:-R|--repo|--hostname)$/,GIT_ROOT_VALUE=/^(?:-[Cc]|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env))$/;
+// a command substitution in the text of a word ($((…)) is arithmetic: a number, never an operation)
+const SUBSTITUTION=/(?<!\\)\$\((?!\()|(?<!\\)`/;
+export const OPERATION_CHOSEN=Object.freeze({gh:UNKNOWN_CODE('gh のcommand・subcommand・その前のoptionの語が、xargs・find・parallelの入力かコマンド置換で実行時に決まる'),
+ git:UNKNOWN_CODE('git のsubcommand・その前のoptionの語が、xargs・find・parallelの入力かコマンド置換で実行時に決まる')});
+export function operationChosen(v,text){
+ const {cw}=v,n=cw.length?base(cw[0]):'';
+ if(n!=='gh'&&n!=='git')return null;
+ const reps=v.reps??[];
+ const chosen=i=>{
+  if(v.par&&cw[i].includes('{')||reps.some(x=>x&&cw[i].includes(x)))return true;
+  const t=v.tok(i);
+  return t?.expand===true&&Number.isInteger(t.start)&&SUBSTITUTION.test(text.slice(t.start,t.adjacent));
+ };
+ // xargs appends its input without a replacement string, parallel and fd -x, -X without one of their own ({…})
+ const append=v.par||v.fd?!cw.some(x=>x.includes('{')):v.xa===true&&!reps.length&&!cw.some(x=>x.includes('{}'));
+ if(n==='git'){
+  let k=1;
+  for(;k<cw.length&&cw[k].startsWith('-');k++){if(chosen(k))return OPERATION_CHOSEN.git;if(GIT_ROOT_VALUE.test(cw[k]))k++;}
+  return k>=cw.length?append?OPERATION_CHOSEN.git:null:chosen(k)?OPERATION_CHOSEN.git:null;
+ }
+ for(let i=1,seen=0;i<cw.length;i++){
+  if(chosen(i))return OPERATION_CHOSEN.gh;
+  if(cw[i].startsWith('-')){if(GH_ROOT_VALUE.test(cw[i]))i++;continue;}
+  // a command without subcommands (gh browse, gh status, an alias) and gh api end the words of the operation
+  if(++seen===2||cw[i]==='api'||!GH_GROUPS.has(cw[i]))return null;
+ }
+ return append?OPERATION_CHOSEN.gh:null;
 }
 // M4: a listed program whose word that a variable or the input of xargs, find or parallel fills may name a listed
 // operation: each such word (and the input that xargs or parallel appends) is tried as each word of OPERATION_WORDS (a
@@ -4100,7 +4143,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
      for(const c of [...rs.calls,...execCalls(cw,0,r),...rs.runs.flatMap(s=>execCalls(s,0,r))])put(c,dir===null||fedBy(reps,[c],[])?LOST:dir);
      const pre=v.pre+it.from+seg.length-cw.length,from=v.pre+it.from,lead=seg.slice(0,seg.length-cw.length);
      for(const c of extraCode(cw,lead,cmd))put(c,LOST);
-     items.push({cw,n,at,runAt:it.known?placeAt(reps,rd.dirs,v.runAt):null,pre,tok:i=>cmd.words[pre+i],reps,item:true,xa:it.code===true||v.xa,par:it.code===true||v.par,lead,leadTok:i=>cmd.words[from+i]});
+     items.push({cw,n,at,runAt:it.known?placeAt(reps,rd.dirs,v.runAt):null,pre,tok:i=>cmd.words[pre+i],reps,item:true,fd:it.fd===true,xa:it.code===true||v.xa,par:it.code===true||v.par,lead,leadTok:i=>cmd.words[from+i]});
     }
    }
   }
@@ -4210,7 +4253,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    }
   }
   // M4: a word of a listed program that a variable or the input fills may name a listed operation
-  for(const v of [...views,...items]){const u=filledOperation(v,command);if(u)return u;}
+  // #2640 (step 2): first, a word of gh or git that chooses the operation, filled at run time (refused)
+ for(const v of [...views,...items]){const u=operationChosen(v,command)??filledOperation(v,command);if(u)return u;}
   // Re-check N1: the directory after this command. A known form keeps it known only where it surely runs in the shell;
   // after a move in a branch of && it is known for the commands joined by && to it, not after the list.
   let mv=off<words.length?shellMove(cmd,words.slice(off),off,views,evals,run,bound,bound.cdpath,command,depth):undefined;
@@ -4272,8 +4316,11 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
 // #2560 (owner 2026-12-26: 拒否して案内する): unread-file, unread and cut are refused with guidance to the Agent (deny), not
 // asked and not passed: the user cannot read them either, and the Agent can write them so that they are read.
 // fed-read: code that is the text of files given to a shell or an interpreter (cat f | sh), each read whole, with no sign.
-export const EXTERNAL_DECISION=Object.freeze({'fed-read':'allow','unread-script':'deny',listed:'ask','runtime-code':'ask','unread-file':'deny','unread-outside':'ask','unread-signed':'ask',unread:'deny','cut-signed':'ask',cut:'deny'});
+// operation (#2640 step 2): a word of gh or git that chooses the operation, filled by the input of xargs and the like or by
+// a command substitution (operationChosen): refused with the way to write the operation directly.
+export const EXTERNAL_DECISION=Object.freeze({operation:'deny','fed-read':'allow','unread-script':'deny',listed:'ask','runtime-code':'ask','unread-file':'deny','unread-outside':'ask','unread-signed':'ask',unread:'deny','cut-signed':'ask',cut:'deny'});
 function decisionClass(op,command,bound,cwd){
+ if(op===OPERATION_CHOSEN.gh||op===OPERATION_CHOSEN.git)return 'operation';
  const cut=op===CUT;
  // #2560: a script file run that cannot be read whole (too large, no permission, not a regular file, its place not known)
  // or that the command may first unpack or check out: its code is not read; a sign elsewhere, also in the files it names
@@ -4375,6 +4422,7 @@ export function externalChangeDecision(input,options={}){
  if(!op)return null;
  const cls=decisionClass(op,command,bound,cwd),to=EXTERNAL_DECISION[cls];
  if(to==='allow')return null;
+ if(cls==='operation')return guided('deny','external.operation',`ASCの外部変更の確認：${op} ため、実行しない。gh・gitが行う操作（merge・force push・既定のbranchへのpush・その他の書込み）が実行の時まで決まらず、利用者に確かめても何が起きるか分からないので、確認は求めない。通る書き方：${howOf('external.operation')}。書き直した命令も、同じhookが判定する。`);
  if(to==='deny')return externalDeny(op,cls,command,bound);
  return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。`);
 }

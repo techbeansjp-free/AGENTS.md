@@ -66,6 +66,52 @@ export const CONTROLS=[
  'gh project item-add 8 --owner O --url https://github.com/O/r/issues/95 --format json --jq .id',
  'gh api graphql --silent -F query=@/tmp/x/board-set.graphql -f item=PVTI_x -f start=2026-12-28 -f status=a',
 ];
+// #2640 (step 2): the words of gh and git that choose the operation (the command, the subcommand and the options before
+// them), filled by the input of xargs, find or parallel or by a command substitution. Each row: {command, base, head,
+// merge}: the decision of the external-change guard on main before step 2 (base) and now (head), and of the merge guard
+// now (merge; pass: the merge guard does not read it, the external-change guard refuses it). The rows of data positions
+// (after the operation, or the value of an option before it) and of a variable stay as before.
+export const OPERATION_ROWS=[
+ // gh: a replacement string (-I, -J), a command substitution, the input appended where the operation is
+ {command:'echo pr | xargs -I{} gh {} merge 1',base:'pass',head:'deny',merge:'deny'},
+ {command:'echo pr | xargs -I % gh % merge 1',base:'pass',head:'deny',merge:'deny'},
+ {command:'echo pr | xargs -J% gh % merge 1',base:'pass',head:'deny',merge:'deny'},
+ {command:'echo merge | xargs -I{} gh pr {} 1',base:'pass',head:'deny',merge:'deny'},
+ {command:'gh "$(echo pr)" merge 1',base:'pass',head:'deny',merge:'deny'},
+ {command:'gh `echo pr` merge 1',base:'ask',head:'deny',merge:'deny'},
+ {command:'gh pr "$(echo merge)" 1',base:'pass',head:'deny',merge:'deny'},
+ {command:'gh -R o/r "$(echo pr)" merge 1',base:'pass',head:'deny',merge:'deny'},
+ {command:'cat f | xargs gh',base:'ask',head:'deny',merge:'deny'},
+ {command:'echo 1 | xargs gh pr',base:'ask',head:'deny',merge:'deny'},
+ {command:'cat f | xargs -I{} gh {}',base:'pass',head:'deny',merge:'deny'},
+ {command:'bash -c "echo pr | xargs -I{} gh {} merge 1"',base:'pass',head:'deny',merge:'deny'},
+ {command:'echo pr | parallel gh {} merge 1',base:'pass',head:'deny',merge:'pass'},
+ {command:'find . -name x -exec gh {} \\;',base:'pass',head:'deny',merge:'pass'},
+ {command:'fd x -X gh',base:'pass',head:'deny',merge:'pass'},
+ {command:'fd x -x git',base:'pass',head:'deny',merge:'pass'},
+ {command:`env -S 'gh "$(echo pr)" merge 1'`,base:'pass',head:'deny',merge:'pass'},
+ // git: the same forms (a force push, a push to the default branch)
+ {command:'echo push | xargs -I{} git {} --force origin main',base:'ask',head:'deny',merge:'pass'},
+ {command:'echo push | xargs git',base:'ask',head:'deny',merge:'pass'},
+ {command:'git "$(echo push)" --force origin main',base:'ask',head:'deny',merge:'pass'},
+ {command:'find . -name x -exec git {} --force \\;',base:'ask',head:'deny',merge:'pass'},
+ // as before: data positions, the values of the options before the operation, a variable, gh api (its own table)
+ {command:'echo x | xargs -I{} cat {}',base:'pass',head:'pass',merge:'pass'},
+ {command:'echo 1 | xargs gh pr view',base:'ask',head:'ask',merge:'pass'},
+ {command:'echo 1 | xargs gh pr merge',base:'ask',head:'ask',merge:'deny'},
+ {command:'echo a | xargs -I{} gh pr view {}',base:'pass',head:'pass',merge:'pass'},
+ {command:'echo f | xargs -I{} git add {}',base:'pass',head:'pass',merge:'pass'},
+ {command:'fd x -x git add',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh pr view "$(git branch --show-current)"',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh pr create --body "$(cat f)"',base:'pass',head:'pass',merge:'pass'},
+ {command:'git commit -m "$(cat f)"',base:'pass',head:'pass',merge:'pass'},
+ {command:'git push -u origin "$(git branch --show-current)"',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh -R "$(echo o/r)" pr view 1',base:'pass',head:'pass',merge:'pass'},
+ {command:'git -C "$(pwd)" status',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh browse "$(git rev-parse HEAD)"',base:'pass',head:'pass',merge:'pass'},
+ {command:'X=pr; gh $X merge 1',base:'ask',head:'ask',merge:'pass'},
+ {command:'echo 1 | xargs gh api',base:'ask',head:'ask',merge:'pass'},
+];
 /** Every row of the matrix: {writer, path, slot, key, command}. */
 export function rows(){
  const out=[];
