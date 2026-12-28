@@ -51,6 +51,9 @@ test('a separate Bash: git add -A joined to the commit by anything but && is jud
  assert.equal(commitRecordDecision(call(`${add} && cd ${f.repo}; git -C ${f.repo} commit -m x`,f.root),{commitRules:RULES})?.reason?.match(/記録する内容が違う/)?.[0],'記録する内容が違う');
  // a `!` inverts the stage's status: the commit after its && runs when the stage failed
  for(const l of LAUNCHERS)for(const c of [`! ${add} && ${l}git -C ${f.repo} commit -m x`,`if ! ${add}; then ${l}git -C ${f.repo} commit -m x; fi`])assert.equal(decide(c,f.root)?.decision,'deny',c);
+ // a `!` before a group (`! ( git add -A )`) inverts the group's status too: any top-level `!` before the commit
+ // leaves the stage unknown, so the index is judged as well
+ for(const c of [`! ( ${add} ) && git -C ${f.repo} commit -m x`,`! { ${add}; } && git -C ${f.repo} commit -m x`,`${add} && ! ( true ) && git -C ${f.repo} commit -m x`])assert.equal(decide(c,f.root)?.decision,'deny',c);
  // grouping keeps the wait: ( git add -A ) && git commit
  assert.equal(decide(`( ${add} ) && git -C ${f.repo} commit -m x`,f.root)?.decision==='deny',false);
 });
@@ -66,9 +69,11 @@ test('a separate Bash: when the stage may or may not run first, both trees must 
  assert.equal(decide(commit,f.root),null,'the index alone: the passed tree');
  assert.equal(decide(`${add} && ${commit}`,f.root)?.decision,'deny','&&: the git add -A tree');
  for(const op of LOOSE)assert.equal(decide(`${add}${op}${commit}`,f.root)?.decision,'deny',JSON.stringify(op));
+ assert.equal(decide(`! ( ${add} ) && ${commit}`,f.root)?.decision,'deny','a `!` before the commit: the git add -A tree too');
  // both trees passed: the loose join passes too
  git(f.repo,'add','-A');assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  for(const op of ['; ',' || ','\n'])assert.equal(decide(`${add}${op}${commit}`,f.root),null,JSON.stringify(op));
+ assert.equal(decide(`! ( ${add} ) && ${commit}`,f.root),null,'a `!` before the commit: both trees passed');
 });
 
 test('the chain: git add -A and git commit joined by anything but && are refused with the chain to write; && passes',()=>{
@@ -90,7 +95,7 @@ test('the chain: git add -A and git commit joined by anything but && are refused
  // a pipe from the stage into the commit
  assert.equal(chain(`${rr} --pre-commit && ${add} | ${commit} && ${rr}`)?.decision,'deny');
  // a `!` that inverts the stage's or the check's status
- for(const c of [`${rr} --pre-commit && ! ${add} && ${commit} && ${rr}`,`! ${rr} --pre-commit && ${add} && ${commit} && ${rr}`,`${rr} --pre-commit && if ! ${add}; then ${commit}; fi`]){
+ for(const c of [`${rr} --pre-commit && ! ${add} && ${commit} && ${rr}`,`! ${rr} --pre-commit && ${add} && ${commit} && ${rr}`,`${rr} --pre-commit && if ! ${add}; then ${commit}; fi`,`! ( ${rr} --pre-commit ) && ${add} && ${commit} && ${rr}`,`${rr} --pre-commit && ! ( ${add} ) && ${commit} && ${rr}`]){
   const d=chain(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/`!`/,c);
   assert(d.reason.includes(`review-run ${WT} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F`),d.reason);
  }
