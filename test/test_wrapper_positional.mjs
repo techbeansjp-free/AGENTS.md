@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {toolDecision} from '../src/edit-context.mjs';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
+import {assertLinear} from './helpers/linear-time.mjs';
 
 const setupDir=t=>{
  const dir=tempDir('asc-wrapper-positional-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -242,4 +243,13 @@ test('the readings of a forwarding command are bounded before they are made: a l
  const wide=[],w0=Date.now();
  externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash wide.sh ${'c'.repeat(200*1024)}`}},{env:{},positional:wide});
  assert.equal(wide.length,0);assert(Date.now()-w0<20000,`${Date.now()-w0} ms`);
+});
+
+// #2640 (step 2, re-check 009 L1 and 010 L2): given a "$@" wrapper whose code nests ${…} past the levels read (the body
+// below them is a chain of nested codes), when the guards read the call with its literal words (the readers of "$@":
+// positionalCommands, literalShift, forwardedReadings), then the time is linear in the depth and nothing throws.
+test('#2640 step 2: a "$@" wrapper with ${…} nested deep is read in linear time',t=>{
+ const dir=setupDir(t);
+ const make=n=>{const name=`deep${n}.sh`;fs.writeFileSync(path.join(dir,name),'#!/bin/bash\ngh pr view "$@" '+'${a:-'.repeat(n/5)+'x'+'}'.repeat(n/5)+'\n',{mode:0o755});return `bash ${name} 1`;};
+ assertLinear(c=>{decide(c,dir);},make,'"$@" wrapper with ${a:- nested',4000);
 });

@@ -1049,10 +1049,15 @@ export function toolDecision(input,options={}){
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{if(malformedInput(input))return FAILED_CHECK;}catch{return FAILED_CHECK;}
  const asks=[],positional=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
+ let refused=null;
  for(const decide of DECISIONS){
   try{
    // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
    const d=decide(input,decide===externalChangeDecision?{...options,positional}:options);
+   // #2640 (step 2): where the external-change guard refuses a wrapper whose "$@" makes commands, those commands are
+   // judged first, so a refusal of one of them is given as the command written directly gives it (bash w.sh merge 1 with
+   // gh `true` pr "$@": the merge guard's merge.chosen, as for gh `true` pr merge 1); else the guard's own refusal
+   if(d?.decision==='deny'&&decide===externalChangeDecision&&positional.length){refused=d;break;}
    if(d?.decision==='deny')return d;
    if(d)asks.push(d);
   }catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);}
@@ -1066,6 +1071,7 @@ export function toolDecision(input,options={}){
   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`,d.unreadDeny?{unreadDeny:d.unreadDeny}:{});
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }
+ if(refused)return refused;
  return asks.length<2?asks[0]??null:guided('ask',asks.flatMap(kindsOf),asks.map(d=>d.reason).join('\n'));
 }
 /**
