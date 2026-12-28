@@ -51,8 +51,9 @@ test('#2640 step 2: a gh or git operation that the input or a substitution choos
  const wrong=[];
  for(const r of OPERATION_ROWS){const got=d(r.command);if(got!==r.head)wrong.push(`${got}, expected ${r.head}: ${r.command}`);}
  assert.deepEqual(wrong,[]);
- // every form the decision names is a row that moves to deny; the rows of data positions do not move
- assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head).every(r=>r.head==='deny'));
+ // every form the decision names is a row that moves to deny (a variable there: to ask, PR #2679 comment 8135628623); the
+ // rows of data positions do not move
+ assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head).every(r=>r.head==='deny'||r.head==='ask'&&/\$X\b/.test(r.command)));
  assert.ok(OPERATION_ROWS.filter(r=>r.base===r.head).length>=10);
 });
 

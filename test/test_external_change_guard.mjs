@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {lex,expansionsOf} from '../src/bash-writes.mjs';
 import {checkExternal,externalChangeDecision,replayTrace,sessionNamingDecision,EXTERNAL_DECISION,DENY_KINDS,denyKinds} from '../src/external-change-guard.mjs';
 import {howOf} from '../src/write-guidance.mjs';
 import {DECISIONS,editContext,preToolUse,repeatedDeny,REPEATED_DENY} from '../src/edit-context.mjs';
@@ -2811,4 +2812,74 @@ test('#2640 step 2: an operation of gh or git that the input or a substitution c
   assert.equal(decide(c)?.decision??null,want,c);
  // off with the guard's switch (the merge guard keeps refusing the gh forms that may merge: test_merge_guard.mjs)
  assert.equal(decide('echo push | xargs git',CWD,{ASC_EXTERNAL_CHANGE_ASK:'0'}),null);
+});
+
+// #2640 (step 2; PR #2679 comment 8135628623, review N2): given the text of a word, when the lexer records its expansions,
+// then the split reading and the substitution reading come from that one record and agree: a command substitution that
+// splits splits the word, and a word whose only expansions are command substitutions splits exactly when one of them does.
+// Each pair is the same word unquoted and quoted (the quoted one does not split). The unquoted ${…} with a substitution in
+// its body is the form the hand-written scans missed (M2, N1, N2); the "can split" column was checked once with bash.
+const EXPANSION_ROWS=[
+ // [word, split, substitution, command]
+ ['$(echo a b)',true,true,true],['"$(echo a b)"',false,false,true],
+ ['`echo a b`',true,true,true],['"`echo a b`"',false,false,true],
+ ['${X:-$(echo a b)}',true,true,true],['"${X:-$(echo a b)}"',false,false,true],
+ ['${X:-${Y:-$(echo a b)}}',true,true,true],['"${X:-${Y:-$(echo a b)}}"',false,false,true],
+ ['${X:-"$(echo a b)"}',true,false,true],['${X:-\'$(echo a b)\'}',true,false,false],['"${X:-\'$(echo a b)\'}"',false,false,true],
+ ['-R$(echo a b)',true,true,true],['-R"$(echo a b)"',false,false,true],
+ ["$'\\''$(echo a b)",true,true,true],["$'\\''\"$(echo a b)\"",false,false,true],
+ ['"$(: \'"\')"$(echo a b)',true,true,true],['"$(: \'"\')""$(echo a b)"',false,false,true],
+ ['$((echo a b) )',true,true,true],['"$((echo a b) )"',false,false,true],
+ ['$((1+2))',true,false,false],['"$((1+2))"',false,false,false],['$(( $(echo 1) + 1 ))',true,false,true],
+ ['$X',true,false,false],['"$X"',false,false,false],
+];
+test('#2640 step 2: the split and substitution readings of a word come from the lexer\'s one record and agree',()=>{
+ for(const [w,split,substitution,command] of EXPANSION_ROWS){
+  const t=lex(`gh -R ${w} pr view 1`).filter(x=>x.t==='w')[2],e=expansionsOf(t);
+  assert.deepEqual({split:e.split,substitution:e.substitution,command:e.command},{split,substitution,command},w);
+  if(e.substitution)assert.ok(e.split,w);
+  if(t.exps.every(x=>x.kind==='cmd'))assert.equal(e.split,e.substitution,w);
+  // the guards read the same record: a value that a substitution splits is refused, the quoted one is data
+  const d=decide(`gh -R ${w} pr view 1`)?.decision??null;
+  assert.equal(d==='deny',substitution,`${w}: ${d}`);
+ }
+ // a token lexed otherwise has no record: read as expanding anything
+ assert.equal(expansionsOf(lex('<(echo a)')[0]),null);
+ assert.equal(expansionsOf(lex('plain')[0]),undefined);
+ // the code of the substitutions (subs) comes from the same reading: in the body of ${…}, after $'…' and a quoted part
+ assert.deepEqual(lex("${X:-$'\\''$(echo a)}")[0].subs,['echo a']);
+ assert.deepEqual(lex('${X:-"\'"$(echo a)}')[0].subs,['echo a']);
+ assert.deepEqual(lex('$((echo a) )')[0].subs,['(echo a) ']);
+ // a $'…' in ${…} and $(…) ends where the shell ends it: the words after it are words (gh pr merge is read)
+ assert.deepEqual(lex("gh -R ${X:-$'\\''} pr merge 1").map(x=>x.v).slice(3),['pr','merge','1']);
+ assert.deepEqual(lex("echo $(echo $'\\'') x").map(x=>x.v).slice(2),['x']);
+ // tail: a $'…' that another shell may read otherwise hides its /; a / after an expansion, quoted or not, is a path
+ assert.equal(expansionsOf(lex("$'/bin/\\zsh'")[0]).tail,true);
+ for(const [w,tail] of [['"/x/"$C',true],['$C"/x"',false],["$C'/x'",false],['$(go env GOPATH)/bin/tool',false],['"$(go env GOPATH)/bin"/tool',false],['${C:-/bin/sh}',true]])
+  assert.equal(expansionsOf(lex(w)[0]).tail,tail,w);
+});
+
+// #2640 (step 2; PR #2679 comment 8135628623): given gh or git with a command substitution in the body of an unquoted ${…}
+// in an option's value (review N2), when the guard decides, then it refuses it; given a variable before the operation or
+// in its place (gh "$X" pr merge 1: X='-Ro/r' gives gh another repository), then it asks where a reading of it may
+// write (the merge guard refuses the gh forms that may merge: test_merge_guard.mjs), and the words after it are read as
+// after an option.
+test('#2640 step 2: a substitution in an unquoted ${…} of an option value is refused; a variable before the operation asks',()=>{
+ for(const c of ['gh -R ${X:-$(echo o/r pr merge 1)}','git -C ${D:-$(echo . push --force origin main)} status','gh --repo=${X:-$(echo o/r pr merge)} 1',
+  'gh -R ${X:-${Y:-$(echo o/r pr merge 1)}}','gh $((echo pr) ) merge 1',
+  // after a variable the words are read as if it were an option: a substitution that fills the operation there is refused
+  'gh "$X" "$(echo pr)" merge 1','git "$X" "$(echo push)" --force']){
+  const d=decide(c);
+  assert.equal(d?.decision,'deny',c);
+  assert.deepEqual(d.kinds,['external.operation'],c);
+ }
+ for(const c of ['gh "$X" pr merge 1','gh pr "$X" 1','gh $X pr merge 1','gh ${X} pr merge 1','gh --$X pr merge 1','gh "$X" "$Y" 1','gh "$X" release create v1','git "$X" push --force origin main','git $X push']){
+  const d=decide(c);
+  assert.equal(d?.decision,'ask',c);
+  assert.match(d.reason,/変数で決まり/,c);
+ }
+ for(const c of ['gh -R "${X:-$(echo o/r)}" pr view 1','gh -R ${X:-"$(echo o/r)"} pr view 1','gh -R "$REPO" pr view 1','gh "--repo=$R" pr view 1','gh pr view "$X"','git -C "$D" status',
+  // a quoted variable no reading of which writes: each word that may stand there, an option, an option with a value
+  'gh "$S" view 12','gh -H "$H" api repos/o/r/issues','gh "$X" pr view "$(git branch --show-current)"'])
+  assert.equal(decide(c)?.decision??null,null,c);
 });

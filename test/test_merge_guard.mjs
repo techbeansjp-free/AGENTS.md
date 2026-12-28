@@ -127,7 +127,7 @@ test('#2640 step 2: gh whose subcommand xargs or a substitution fills is refused
  for(const r of OPERATION_ROWS){const got=decide(r.command)?.decision??'pass';if(got!==r.merge)wrong.push(`${got}, expected ${r.merge}: ${r.command}`);}
  assert.deepEqual(wrong,[]);
  const d=decide('echo pr | xargs -I{} gh {} merge 1');
- assert.match(d.reason,/実行時に決まり、`gh pr merge`になり得る/);assert.match(d.reason,/subcommandは字句で直接書く/);
+ assert.match(d.reason,/実行時に決まり、`gh pr merge`になり得る/);assert.match(d.reason,/subcommandとその前のoptionは字句で直接書く/);
  assert.deepEqual(mergeCalls('cat f | xargs gh'),[{admin:false,head:'chosen'}]);
  assert.deepEqual(mergeCalls('git "$(echo push)" --force origin main'),[]);
  assert.equal(decide('gh "$(echo pr)" merge 1',{ASC_MERGE_GUARD:'0'}),null);
@@ -136,6 +136,25 @@ test('#2640 step 2: gh whose subcommand xargs or a substitution fills is refused
  assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0'}})?.decision,'deny');
  assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_EXTERNAL_CHANGE_ASK:'0'}})?.decision,'deny');
  assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0',ASC_EXTERNAL_CHANGE_ASK:'0'}}),null);
+});
+
+// #2640 (step 2; PR #2679 comment 8135628623): given gh run by find -exec, fd -x, parallel or env -S, or gh with a variable
+// before its operation or in its place, when the merge guard decides with the external-change guard off
+// (ASC_EXTERNAL_CHANGE_ASK=0), then it still reads the merge and refuses one that is not bound or not read: the merge guard
+// does not depend on the setting of the other guard.
+test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and env -S, and a variable before the operation, by itself',()=>{
+ const off={ASC_EXTERNAL_CHANGE_ASK:'0'};
+ for(const c of ['find . -name x -exec gh pr merge 1 \\;','echo 1 | parallel gh pr merge {}',"parallel 'gh pr merge {}' ::: 1",'fd x -x gh pr merge',"env -S 'gh pr merge 1'",
+  'find . -name x -exec sh -c "gh pr merge 1" \\;','echo pr | parallel gh {} merge 1','fd x -X gh','find . -exec gh {} \\;','gh "$X" pr merge 1','gh pr "$X" 1','gh $X pr merge 1','gh "$X" merge 1','gh "$X" "$Y" 1']){
+  assert.equal(decide(c,off)?.decision,'deny',c);
+  assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
+ }
+ assert.match(decide('gh "$X" pr merge 1').reason,/変数で実行時に決まり/);
+ // a literal merge there is bound as one written directly: read as gh pr merge (its HEAD and evidence)
+ assert.deepEqual(mergeCalls('find . -name x -exec gh pr merge 1 \\;'),[{admin:false,head:'missing'}]);
+ for(const c of ['find . -name x -exec gh pr view {} \\;','fd x -x git push','gh -R "$REPO" pr view 1','git "$X" push --force origin main',
+  // a quoted variable that no reading makes gh pr merge (S=pr gives gh pr view; an option or its value: no merge)
+  'gh "$S" view 12','gh "$S" sync','gh -H "$H" api repos/o/r/issues'])assert.equal(decide(c,off),null,c);
 });
 
 test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions ask',()=>{

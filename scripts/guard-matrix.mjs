@@ -67,10 +67,11 @@ export const CONTROLS=[
  'gh api graphql --silent -F query=@/tmp/x/board-set.graphql -f item=PVTI_x -f start=2026-12-28 -f status=a',
 ];
 // #2640 (step 2): the words of gh and git that choose the operation (the command, the subcommand and the options before
-// them), filled by the input of xargs, find or parallel or by a command substitution. Each row: {command, base, head,
+// them), filled by the input of xargs, find or parallel or by a command substitution (refused), or by a variable (the
+// external-change guard asks, the merge guard refuses: PR #2679 comment 8135628623). Each row: {command, base, head,
 // merge}: the decision of the external-change guard on main before step 2 (base) and now (head), and of the merge guard
-// now (merge; pass: the merge guard does not read it, the external-change guard refuses it). The rows of data positions
-// (after the operation, or the value of an option before it) and of a variable stay as before.
+// now (merge; it reads gh only: git rows pass it). The rows of data positions (after the operation, or the value of an
+// option before it) stay as before.
 export const OPERATION_ROWS=[
  // gh: a replacement string (-I, -J), a command substitution, the input appended where the operation is
  {command:'echo pr | xargs -I{} gh {} merge 1',base:'pass',head:'deny',merge:'deny'},
@@ -85,15 +86,36 @@ export const OPERATION_ROWS=[
  {command:'echo 1 | xargs gh pr',base:'ask',head:'deny',merge:'deny'},
  {command:'cat f | xargs -I{} gh {}',base:'pass',head:'deny',merge:'deny'},
  {command:'bash -c "echo pr | xargs -I{} gh {} merge 1"',base:'pass',head:'deny',merge:'deny'},
- {command:'echo pr | parallel gh {} merge 1',base:'pass',head:'deny',merge:'pass'},
- {command:'find . -name x -exec gh {} \\;',base:'pass',head:'deny',merge:'pass'},
- {command:'fd x -X gh',base:'pass',head:'deny',merge:'pass'},
+ {command:'echo pr | parallel gh {} merge 1',base:'pass',head:'deny',merge:'deny'},
+ {command:'find . -name x -exec gh {} \\;',base:'pass',head:'deny',merge:'deny'},
+ {command:'fd x -X gh',base:'pass',head:'deny',merge:'deny'},
  {command:'fd x -x git',base:'pass',head:'deny',merge:'pass'},
- {command:`env -S 'gh "$(echo pr)" merge 1'`,base:'pass',head:'deny',merge:'pass'},
+ {command:`env -S 'gh "$(echo pr)" merge 1'`,base:'pass',head:'deny',merge:'deny'},
+ {command:'gh $((echo pr) ) merge 1',base:'ask',head:'deny',merge:'deny'},
  {command:'gh repo deploy-key "$(echo delete)" 1',base:'pass',head:'deny',merge:'deny'},
  // an option's value that a substitution outside quotes fills: it splits into words, the operation among them
  {command:'gh -R $(echo o/r pr merge 1)',base:'pass',head:'deny',merge:'deny'},
  {command:'git -C $(echo . push --force origin main) status',base:'pass',head:'deny',merge:'pass'},
+ // the same in the body of an unquoted ${…} (review N2), and after a $'…' (N1): read from the lexer's record
+ {command:'gh -R ${X:-$(echo o/r pr merge 1)}',base:'pass',head:'deny',merge:'deny'},
+ {command:'git -C ${D:-$(echo . push --force origin main)} status',base:'pass',head:'deny',merge:'pass'},
+ {command:'gh --repo=${X:-$(echo o/r pr merge)} 1',base:'ask',head:'deny',merge:'deny'},
+ {command:"gh -R $'\\''$(echo o/r pr merge 1)",base:'pass',head:'deny',merge:'deny'},
+ // a variable before the operation or in its place (X='-Ro/r' gives gh another repository): not read
+ {command:'gh "$X" pr merge 1',base:'pass',head:'ask',merge:'deny'},
+ {command:'gh pr "$X" 1',base:'pass',head:'ask',merge:'deny'},
+ {command:'gh $X pr merge 1',base:'ask',head:'ask',merge:'deny'},
+ {command:'git "$X" push --force origin main',base:'ask',head:'ask',merge:'pass'},
+ // the merge guard reads the commands that find -exec, fd -x, parallel and env -S run (also with ASC_EXTERNAL_CHANGE_ASK=0)
+ {command:'find . -name x -exec gh pr merge 1 \\;',base:'pass',head:'pass',merge:'deny'},
+ {command:'find . -name x -exec sh -c "gh pr merge 1" \\;',base:'pass',head:'pass',merge:'deny'},
+ {command:'echo 1 | parallel gh pr merge {}',base:'pass',head:'pass',merge:'deny'},
+ {command:"parallel 'gh pr merge {}' ::: 1",base:'ask',head:'ask',merge:'deny'},
+ {command:'fd x -x gh pr merge',base:'pass',head:'pass',merge:'deny'},
+ {command:"env -S 'gh pr merge 1'",base:'pass',head:'pass',merge:'deny'},
+ {command:'find . -name x -exec gh pr view {} \\;',base:'pass',head:'pass',merge:'pass'},
+ // a $'…' in ${…} ends where the shell ends it: the merge after it is read (it passed on main)
+ {command:"gh -R ${X:-$'\\''} pr merge 1",base:'pass',head:'pass',merge:'deny'},
  // git: the same forms (a force push, a push to the default branch)
  {command:'echo push | xargs -I{} git {} --force origin main',base:'ask',head:'deny',merge:'pass'},
  {command:'echo push | xargs git',base:'ask',head:'deny',merge:'pass'},
@@ -114,9 +136,14 @@ export const OPERATION_ROWS=[
  {command:'git -C "$(pwd)" status',base:'pass',head:'pass',merge:'pass'},
  {command:'git --git-dir="$(git rev-parse --git-common-dir)" log',base:'pass',head:'pass',merge:'pass'},
  {command:'gh --repo="$(echo o/r)" pr view 1',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh -R "${X:-$(echo o/r)}" pr view 1',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh -R ${X:-"$(echo o/r)"} pr view 1',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh -R $REPO pr view 1',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh -R "$REPO" pr view 1',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh "--repo=$R" pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'find . -name .git -exec git --git-dir={} --work-tree={}/.. status \\;',base:'pass',head:'pass',merge:'pass'},
  {command:'gh browse "$(git rev-parse HEAD)"',base:'pass',head:'pass',merge:'pass'},
- {command:'X=pr; gh $X merge 1',base:'ask',head:'ask',merge:'pass'},
+ {command:'X=pr; gh $X merge 1',base:'ask',head:'ask',merge:'deny'},
  {command:'echo 1 | xargs gh api',base:'ask',head:'ask',merge:'pass'},
 ];
 /** Every row of the matrix: {writer, path, slot, key, command}. */
