@@ -408,7 +408,7 @@ export function mergeEvidenceDecision(input,options={}){
    other:same=>`HEAD ${c.sha}のmerge-checkの合格は別のrepository・PR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）のものである`});
  }
  // #2536: the node id is in the read content, which the pass's digest binds (bindingProblem).
- for(const q of queueCalls(command))if(q.sha)targets.push({sha:q.sha,of:e=>e.content?.prNodeId===q.id,name:`（PRのnode id ${q.id}）`,
+ for(const q of queueCalls(command,0,{cwd:input.cwd}))if(q.sha)targets.push({sha:q.sha,of:e=>e.content?.prNodeId===q.id,name:`（PRのnode id ${q.id}）`,
   other:same=>`HEAD ${q.sha}のmerge-checkの合格は、\`enqueuePullRequest\`の\`pullRequestId\`（${q.id}）のPRのものと確かめられない（別のPR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）の合格か、PRのnode idを記録しない版のmerge-checkが書いた合格）`});
  if(!targets.length)return null;
  const dir=options.evidenceDir??dirOf(typeof input.cwd==='string'?input.cwd:process.cwd());

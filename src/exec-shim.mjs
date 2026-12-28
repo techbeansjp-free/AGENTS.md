@@ -363,15 +363,17 @@ const failedReason=name=>`ASCのshim（起動時の確認）：判定に失敗�
 /**
  * The row 2–5 shape of a call, or null. `defaultBranches`: the names a push must not name as its destination; `config`:
  * the git configuration as [key, value] pairs (the judge passes what git config --list gives; without it, the -c values
- * of the call); `current`: the current branch (for HEAD and a push without a refspec).
+ * of the call); `current`: the current branch (for HEAD and a push without a refspec); `query`: a reader of the query
+ * files of gh api (#2671; the judge passes src/gh-query-file.mjs queryFileReader).
  */
-export function shimShape(prog,args,{defaultBranches=['main','master'],config,current=null}={}){
+export function shimShape(prog,args,{defaultBranches=['main','master'],config,current=null,query}={}){
  if(prog==='gh'){
   const g=ghCall(args);
   if(g.cmd==='pr'&&g.sub==='merge'&&g.words.some(w=>w==='--admin'||w.startsWith('--admin=')))return 'admin';
   if(g.cmd==='repo'&&g.sub==='delete')return 'repoDelete';
   // gh api and gh repo sync --force: the hook's table, on the argv as gh gets it (no shell descriptor).
-  const write=ghWriteShape(['gh',...g.words],{defaultBranches});
+  // #2671: query: the judge's reader of query files (src/gh-query-file.mjs), without which -F query=@<path> is not read.
+  const write=ghWriteShape(['gh',...g.words],{defaultBranches,query});
   if(write&&write.row!=='merge')return WRITE_KINDS[write.row];
   // #2675: an option before the subcommand that the table does not hold (unknownLeadingOption), after the rows above.
   return unknownLeadingOption('gh',g.words)?'optionUnread':null;
@@ -415,8 +417,8 @@ export function mayBeStopped(prog,args){
  * The shim's verdict on one call. decision: what the guards (toolDecision) answered for the call written as one Bash
  * command, or null. Returns {action:'refuse'|'log'|'pass', row, reason}.
  */
-export function shimVerdict({prog,args,decision,defaultBranches,config,current}){
- const shape=shimShape(prog,args,{defaultBranches,config,current});
+export function shimVerdict({prog,args,decision,defaultBranches,config,current,query}){
+ const shape=shimShape(prog,args,{defaultBranches,config,current,query});
  if(shape)return {action:'refuse',row:shape,reason:shape==='optionUnread'?optionUnreadReason(prog,unknownLeadingOption(prog,args)):ROW_REASONS[shape]};
  if(decision!==null&&decision!==undefined&&(typeof decision!=='object'||decision.decision!=='ask')){
   // A deny, and any answer the guards do not give (a malformed decision): refused (fail-closed).
