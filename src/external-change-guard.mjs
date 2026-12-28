@@ -7,6 +7,8 @@
  * and not asked: no case it guarded was found, and it was the largest cause of rewrites); a sign of the outside asks. The
  * commands it reads are still given to the merge, delete and gh api guards, which decide them as before. Read-only verbs (plan, describe, list, get, --dry-run) pass. The default list is
  * small; the owner adds operations by the Host's permissions.ask and turns this list off with ASC_EXTERNAL_CHANGE_ASK=0.
+ * #2678: a project exempts single operations it judged safe (a check-only gh workflow run, git worktree remove --force under
+ * its worktree directory) in .agent-skill-chain/external-change.json at its merge target: the hook gives options.exempt.
  * #2347: this lexical check is an early confirmation aid. Effective execution and network restrictions belong to the
  * Host sandbox, permission controls and the environment in which they are enforced.
  * It reads the command text lexically (src/bash-writes.mjs; sh -c, eval, a shell's here-document, $(…) and wrappers
@@ -3233,7 +3235,8 @@ function writtenRuns(bound,ctx){
    if(r.touched)unsure(bound,TOUCHED_COPY);
    // #2681: a script whose code when it runs is not read (it may be unpacked, copied over, not readable, or its place not
    // known) may run the words after it: they are given to the other guards (handTails)
-   const tailsAt=()=>handTails(bound,r.tails,typeof r.dir==='string'?r.dir:undefined);
+   // (refused past the bounds only where its code is not read: a script read is not stopped by them, as before)
+   const tailsAt=(over=true)=>handTails(bound,r.tails,typeof r.dir==='string'?r.dir:undefined,over);
    if(r.touchedAll||r.touched)tailsAt();
    let t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
    // #2609 (C): a wrapper whose "$@" an earlier call expanded is read again for each later call (bash w.sh a; bash w.sh
@@ -3266,12 +3269,12 @@ function writtenRuns(bound,ctx){
      if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;}
      if(u.commands.length)(bound.positional??=[]).push(...u.commands.map(command=>({command,...typeof r.dir==='string'?{cwd:r.dir}:{}})));
      // #2681: no command was made from them ("$@" alone after a cd): the script may still run its arguments
-     else if(shown===null&&ARG_USE.test(t))tailsAt();
+     else if(shown===null&&ARG_USE.test(t))tailsAt(false);
     }else{
      const before=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositionalCommand(t,r.args):null;
      if(before!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=before;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
      // #2681: a script read whose arguments are used where this reading does not give them exactly may run them
-     else if(run.kind!=='interp'&&ARG_USE.test(t))tailsAt();
+     else if(run.kind!=='interp'&&ARG_USE.test(t))tailsAt(false);
     }
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
@@ -3328,9 +3331,10 @@ function argTails(v,from,text){
  }
  return out;
 }
-function handTails(bound,tails,cwd){
+// over: code that is not read is refused when words past the bounds are not judged (a script or shell code read is not)
+function handTails(bound,tails,cwd,over=true){
  for(const command of tails??[])(bound.positional??=[]).push({command,unread:true,...cwd?{cwd}:{}});
- if(tails?.over)(bound.positional??=[]).push({command:tails.at(-1)??'',unread:true,over:true,...cwd?{cwd}:{}});
+ if(over&&tails?.over)(bound.positional??=[]).push({command:tails.at(-1)??'',unread:true,over:true,...cwd?{cwd}:{}});
 }
 // #2609 (C): the text of a wrapper script with each "$@" (or "${@}") that is the script's own arguments replaced by the
 // literal words of its call; null when there is none, or when the script may change or hide its arguments, so that
@@ -4205,7 +4209,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(bound.tailArgs)for(const r of bound.runs.slice(from))if(r.argAt!==undefined)r.tails=argTails(v,r.argAt+1,command);
    // #2681: shell code written in the command that runs its own arguments (bash -c '"$@"' _ rm -rf /, sh -c '$0 "$@"' gh
    // pr merge 1) gives the words after it to the other guards too
-   if(!u&&bound.tailArgs&&(SHELL.test(v.n??'')||OTHER_SHELL.test(v.n??''))){const src=shellSource(v.cw);if(src.code>0&&v.cw.length>src.code+1&&ARG_USE0.test(v.cw[src.code]))handTails(bound,argTails(v,src.code+1,command),typeof v.at==='string'?v.at:undefined);}
+   if(!u&&bound.tailArgs&&(SHELL.test(v.n??'')||OTHER_SHELL.test(v.n??''))){const src=shellSource(v.cw);if(src.code>0&&v.cw.length>src.code+1&&ARG_USE0.test(v.cw[src.code]))handTails(bound,argTails(v,src.code+1,command),typeof v.at==='string'?v.at:undefined,false);}
    if(!u)continue;
    if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});
    else{unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}
@@ -4430,7 +4434,11 @@ export function externalChangeDecision(input,options={}){
  // #2681: the class, for a caller that tells a command passed as not read from one passed as read (the tests)
  if(options.classOut&&typeof options.classOut==='object')Object.assign(options.classOut,{cls,op});
  if(to==='allow')return null;
- return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。`);
+ // #2678: an operation of the list that the project exempts at its merge target (options.exempt: the hook's reader,
+ // src/external-change-allow-read.mjs; given only for a Bash command written directly) is not asked
+ const ex=cls==='listed'&&input.tool_name==='Bash'&&typeof options.exempt==='function'?options.exempt(command,cwd,op,{env,platform:options.platform}):null;
+ if(ex?.exempt)return null;
+ return guided('ask','external.ask',`ASCの外部変更の確認：${op} は、外部（クラウド・cluster・基盤の状態・公開registry・GitHub等）か別の作業場所を変え、取り消せないことがある。実行してよいか利用者が確かめる（確かめられない実行では行わない。${howOf('external.ask')}）。${ex?.why?`確認から外す設定は使わなかった：${ex.why}。`:''}`,ex?.why?{agentHint:`ASCの外部変更の確認から外す設定は使わなかった：${ex.why}。`}:{});
 }
 
 // #2640: the replay (scripts/guard-replay.mjs) asks why a command passes: for each command after content from outside was

@@ -161,32 +161,93 @@ function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain){
   :item('requiredChecks','pass',`local-check succeeded on ${head} with the command the review chain recorded (${base} ${rules.baseSha} declares no testCommand)`,{source:'local-check-review-chain',evidence:localCheck});
 }
 
+/**
+ * The commit statuses of one commit, read for required checks. A rule without an app takes the latest status of its name from
+ * the combined status, as before. A rule that names an app (integration_id) takes only a status that app issued: the combined
+ * status names no issuer (creator is null there), so the list of statuses is read, and each creator is bound to the app by its
+ * bot account. Only a GitHub App acts as a Bot whose login is <app slug>[bot] (a user or an organization cannot take that
+ * suffix), so the slug is read from the login and apps/<slug> gives the app id to compare. A status by a user, an organization
+ * or another app is not that check; a status whose issuer cannot be bound to an app is unverified, not passed.
+ * Nothing more than the combined status is read unless a rule with an app has a status of its name.
+ */
+const APP_SLUG=/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?$/;
+function commitStatuses(gh,repo,sha){
+ let combined,listed;const apps=new Map();
+ const all=()=>combined??=pages(gh,`repos/${repo}/commits/${sha}/status`,d=>d.statuses,d=>d.total_count);
+ const list=()=>listed??=pages(gh,`repos/${repo}/commits/${sha}/statuses`,d=>d);
+ const appId=slug=>{
+  if(!apps.has(slug)){let found;try{const id=gh(['api',`apps/${slug}`])?.id;found=Number.isSafeInteger(id)&&id>0?{id}:{error:'its answer has no app id'};}catch(error){found={error:error.message};}apps.set(slug,found);}
+  return apps.get(slug);
+ };
+ // app: the status was issued by the app the rule names; other: by someone else; unverified: by no issuer that can be bound.
+ const issuer=(creator,integrationId)=>{
+  const login=typeof creator?.login==='string'?creator.login:null;
+  // A rule whose app id is not an app's (branch protection may answer -1, "any source"): no issuer can be bound to it.
+  if(!(Number.isSafeInteger(integrationId)&&integrationId>0))return {kind:'unverified',login,reason:`the rule names the app id ${JSON.stringify(integrationId)}, which is not the id of an app, so no issuer can be bound to it`,
+   next:'name the app of the required check by its app id in the ruleset or branch protection (gh api apps/<slug> --jq .id gives it), then run merge-check again'};
+  if(!login)return {kind:'unverified',login:null,reason:'GitHub names no creator for it'};
+  if(creator.type!=='Bot')return {kind:'other',login,reason:`${login} is a ${typeof creator.type==='string'?creator.type:'account of unknown type'}, not an app`};
+  const slug=/^(.+)\[bot\]$/.exec(login)?.[1];
+  if(!slug||!APP_SLUG.test(slug))return {kind:'unverified',login,reason:`the bot account ${login} does not name an app slug (<slug>[bot])`};
+  const app=appId(slug);
+  if(app.error)return {kind:'unverified',login,slug,reason:`the app ${slug} could not be read (${app.error})`};
+  return app.id===integrationId?{kind:'app',login}:{kind:'other',login,reason:`${login} is the app ${app.id}, not ${integrationId}`};
+ };
+ return req=>{
+  const named=all().filter(s=>s?.context===req.context);
+  if(req.integrationId===null)return {status:named[0],ignored:[],unverified:[]};
+  if(!named.length)return {status:undefined,ignored:[],unverified:[]};
+  // A list that cannot be read names no issuer, and the combined status shows only the latest status of the name by anyone
+  // (another issuer's success can hide the app's failure): the state of the app's status is unknown, so it does not pass.
+  let rows;try{rows=list().filter(s=>s?.context===req.context);}
+  catch(error){return {status:undefined,ignored:[],unverified:[{login:null,state:null,reason:`the list of statuses with their creators could not be read (${error.message}), so neither the issuer nor the state of the app's status is known`}]};}
+  if(rows.some(s=>!Number.isSafeInteger(s.id)))throw Error(`a commit status of ${req.context} has no integer id, so its latest status is unknown`);
+  const byIssuer=new Map();
+  for(const s of rows){const who=issuer(s.creator,req.integrationId),key=`${who.kind}\0${who.login}`;if(!byIssuer.has(key)||byIssuer.get(key).status.id<s.id)byIssuer.set(key,{...who,status:s});}
+  const groups=[...byIssuer.values()],own=groups.filter(g=>g.kind==='app').sort((a,b)=>b.status.id-a.status.id)[0];
+  const note=g=>({login:g.login,state:g.status.state,reason:g.reason,...(g.next?{next:g.next}:g.slug?{next:`gh api apps/${g.slug} --jq .id`}:{})});
+  return {status:own?.status,ignored:groups.filter(g=>g.kind==='other').map(note),unverified:own?[]:groups.filter(g=>g.kind==='unverified').map(note)};
+ };
+}
+
 function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null){
  const required=rules.contexts;
  if(!required.length)return checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain);
  const runs=pages(gh,`repos/${repo}/commits/${head}/check-runs`,d=>d.check_runs,d=>d.total_count);
- const statuses=pages(gh,`repos/${repo}/commits/${head}/status`,d=>d.statuses,d=>d.total_count);
+ const statusOf=commitStatuses(gh,repo,head);
  const results=required.map(req=>{
   const candidates=runs.filter(r=>r.name===req.context&&(r.head_sha===undefined||r.head_sha===head)&&(req.integrationId===null||r.app?.id===req.integrationId));
   // #2281: ids that are not integers cannot be ordered, so the latest run would be a guess.
   if(candidates.some(r=>!Number.isSafeInteger(r.id)))throw Error(`a check run of ${req.context} has no integer id, so its latest run is unknown`);
   candidates.sort((a,b)=>b.id-a.id);
   const run=candidates[0];
-  const status=req.integrationId===null?statuses.find(s=>s.context===req.context):undefined;
-  // A check run and a commit status of the same name must both succeed.
+  const {status,ignored,unverified}=statusOf(req);
+  const issuers={...(ignored.length?{ignored}:{}),...(unverified.length?{unverified}:{})};
+  const why=!unverified.length?ignored.length?` (a commit status of this name is not from the app ${req.integrationId} the rule names: ${ignored.map(u=>u.reason).join('; ')})`:''
+   :` (a commit status of this name, issued by ${unverified.map(u=>`${u.login??'an unnamed creator'}: ${u.reason}`).join('; ')}, cannot be bound to the app ${req.integrationId} the rule names, so it is not taken as passed)`;
+  // Every check run and commit status of the name from the rule's issuer must succeed. A status whose issuer cannot be bound to
+  // the app may be the app's: it never passes the check, and one that is not success keeps it from passing even beside the app's
+  // own success. A status that is known to be from someone else (a user, an organization, another app) is not the check.
+  const doubt=unverified.filter(u=>u.state!=='success');
   const found=[
+   ...(doubt.length?[{state:'unverified',conclusion:doubt[0].state??null,runId:null,url:null}]:[]),
    ...(run?[{state:run.status!=='completed'?'pending':run.conclusion==='success'?'pass':run.conclusion==='cancelled'?'cancelled':'fail',conclusion:run.conclusion??run.status,runId:runIdOf(run.details_url),url:run.details_url??null}]:[]),
    ...(status?[{state:status.state==='success'?'pass':status.state==='pending'?'pending':'fail',conclusion:status.state,runId:null,url:status.target_url??null}]:[])
   ];
-  if(!found.length)return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null};
-  const rank=['fail','cancelled','pending','pass'],worst=found.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state))[0];
-  return {context:req.context,source:req.source,...worst};
+  if(!found.length&&unverified.length)return {context:req.context,source:req.source,state:'unverified',conclusion:unverified[0].state??null,runId:null,url:null,...issuers,why};
+  if(!found.length)return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null,...issuers,...(why?{why}:{})};
+  const rank=['fail','unverified','cancelled','pending','pass'],worst=found.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state))[0];
+  return {context:req.context,source:req.source,...worst,...issuers,...(worst.state==='unverified'?{why}:{})};
  });
  const notPassing=results.filter(r=>r.state!=='pass');
- const status=!notPassing.length?'pass':notPassing.some(r=>['fail','cancelled','missing'].includes(r.state))?'fail':'pending';
+ const status=!notPassing.length?'pass':notPassing.some(r=>['fail','cancelled','missing','unverified'].includes(r.state))?'fail':'pending';
  const reruns=[...new Set(results.filter(r=>r.state==='cancelled'&&r.runId).map(r=>r.runId))].map(id=>`gh run rerun ${id} --failed --repo ${repo}`);
- const detail=status==='pass'?`${results.length} required checks succeeded on ${head}`:notPassing.map(r=>`${r.context}: ${r.state}`).join('; ');
- return item('requiredChecks',status,detail,{checks:results,...(reruns.length?{next:reruns}:{})});
+ const lookups=[...new Set(results.flatMap(r=>r.state==='unverified'?r.unverified.map(u=>u.next).filter(Boolean):[]))];
+ const verify=results.some(r=>r.state==='unverified')?[...lookups.map(c=>!c.startsWith('gh api apps/')?c:`${c} (it must print the app id the rule names; a private app is read only with a token that can see it)`),
+  'run merge-check again after the issuer can be read: until then the check is not passed and the merge is not checked']:[];
+ const next=[...reruns,...verify];
+ const detail=status==='pass'?`${results.length} required checks succeeded on ${head}`:notPassing.map(r=>`${r.context}: ${r.state}${r.why??''}`).join('; ');
+ return item('requiredChecks',status,detail,{checks:results,...(next.length?{next}:{})});
 }
 
 function compare(gh,repo,from,to){
@@ -976,18 +1037,28 @@ function mergeCommitChecks(gh,repo,oid,base){
    .filter(r=>suite(r?.check_suite_id)&&typeof r.event==='string'&&r.event).map(r=>[r.check_suite_id,r.event]));
   const event=run=>suite(run.check_suite?.id)?eventOf.get(run.check_suite.id)??null:null;
   const stateOf=run=>!run?'missing':run.status!=='completed'?'pending':run.conclusion;
-  // A required check is matched as checkRequired matches it: by name, and by its app when the rule names one.
+  // A required check run is matched as checkRequired matches it: by name, and by its app when the rule names one.
   const matches=(run,req)=>run?.name===req.context&&(req.integrationId===null||run.app?.id===req.integrationId);
   const latest=(req,pick)=>typeof req?.context!=='string'||!req.context?undefined:runs.filter(r=>matches(r,req)&&pick(event(r))).sort((a,b)=>b.id-a.id)[0];
   const results=required.map(req=>({context:req.context,state:stateOf(latest(req,e=>e==='merge_group'))}));
   const postMerge=required.flatMap(req=>{const run=latest(req,e=>e==='push');return run?[{context:req.context,state:stateOf(run)}]:[];});
   const unattributed=required.flatMap(req=>{const run=latest(req,e=>e!=='merge_group'&&e!=='push');return run?[{context:req.context,state:stateOf(run),event:event(run)}]:[];});
+  // A required check reported as a commit status has no check suite, so it is bound to no event: it is listed apart, taken as
+  // checkRequired takes it (by name, and by its issuing app when the rule names one), and not counted.
+  // Read apart: statuses that cannot be read leave the check runs listed, and say so.
+  let statuses=[],statusError=null;
+  try{const statusOf=commitStatuses(gh,repo,oid);
+   statuses=required.flatMap(req=>{if(typeof req?.context!=='string'||!req.context)return [];const {status,unverified}=statusOf(req);
+    return status?[{context:req.context,state:status.state}]:unverified.length?[{context:req.context,state:'unverified'}]:[];});
+  }catch(error){statusError=error.message;}
   const ok=results.filter(r=>r.state==='success').length,failed=results.filter(r=>r.state!=='success');
   const list=rows=>rows.map(r=>`${r.context} ${r.state}${'event' in r?` (${r.event??'no workflow run'})`:''}`).join(', ');
   return item('mergeCommitChecks','info',`${ok} of ${results.length} required checks succeeded in the merge queue (merge_group runs) on the merge commit ${oid}`
    +(failed.length?`; not successful in the queue: ${list(failed)}`:'')
    +(postMerge.length?`; after the merge, push runs on the same commit (post-merge verification, not queue checks): ${list(postMerge)}`:'')
-   +(unattributed.length?`; runs bound to neither event (not counted): ${list(unattributed)}`:''),{checks:results,postMerge,unattributed});
+   +(unattributed.length?`; runs bound to neither event (not counted): ${list(unattributed)}`:'')
+   +(statuses.length?`; commit statuses, bound to no event (not counted): ${list(statuses)}`:'')
+   +(statusError?`; the commit statuses were not read (${statusError})`:''),{checks:results,postMerge,unattributed,...(statuses.length?{statuses}:{}),...(statusError?{statusesUnreadable:statusError}:{})});
  }catch(error){return item('mergeCommitChecks','info',`unreadable: ${error.message}; the checks on the merge commit were not read`);}
 }
 

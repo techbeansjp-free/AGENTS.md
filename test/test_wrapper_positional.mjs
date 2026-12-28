@@ -229,13 +229,19 @@ test('the readings of a forwarding command are bounded before they are made: a l
  // #2681: only the words of the call, as code not read may run them (no reading of the script is made)
  assert.ok(many.every(x=>x.unread),JSON.stringify(many));
  assert.doesNotMatch(decide('bash many.sh pr merge 1',dir)?.reason??'',/上限/);
- // under 64 readings but past the bound of their characters (two readings of about 600 KiB): none is made. #2681: the
- // script uses its arguments (shift) where the readings do not give them, so its words would be judged as commands it
- // may run, and past that bound too (TAIL_CHARS) they are not: it is refused (a word not judged may start a merge)
+ // under 64 readings but past the bound of their characters (two readings of about 600 KiB): none is made, and it passes
+ // as before. #2681: its words, past the bounds of those judged as commands it may run, are not refused either: its code
+ // is read (only code not read is refused past them)
  const big=['a'.repeat(150*1024),'b'.repeat(150*1024)].join(' '),large=[];
  assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${big}`}},{env:{},positional:large}),null);
- assert.deepEqual(large.map(x=>!!x.over),[true]);
- assert.equal(decide(`bash es.sh x ${big}`,dir)?.reason?.includes('渡す語が多すぎて'),true);
+ assert.equal(large.length,0);
+ assert.equal(decide(`bash es.sh x ${big}`,dir),null);
+ // review 2681-002 M4: a script read that runs a linter on each of many long paths passes; the same words given to a
+ // script not read are refused past the bounds
+ put('lint.sh','#!/bin/bash\nwhile [ $# -gt 0 ]; do eslint "$1"; shift; done\n');
+ const paths=Array.from({length:80},(_,i)=>`src/${'d'.repeat(90)}/f${i}.mjs`).join(' ');
+ assert.equal(decide(`bash lint.sh ${paths}`,dir),null);
+ assert.equal(decide(`cd "$D" && bash lint.sh ${paths}`,dir)?.decision,'deny');
  // review 007 N1: lines that only read $1 do not use up the bound of a "$@" replaced exactly: gh "$@" after 31 of them is
  // still judged as gh pr merge 1, and cargo "$@" after them still passes
  const echoes=Array.from({length:31},()=>'echo "arg: $1"').join('\n');
@@ -252,6 +258,5 @@ test('the readings of a forwarding command are bounded before they are made: a l
  put('wide.sh',`#!/bin/bash\n${Array.from({length:2000},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
  const wide=[],w0=Date.now();
  externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash wide.sh ${'c'.repeat(200*1024)}`}},{env:{},positional:wide});
- // #2681: the one word past the bound of the words given to the commands it may run (TAIL_CHARS) marks it refused
- assert.deepEqual(wide.map(x=>!!x.over),[true]);assert(Date.now()-w0<20000,`${Date.now()-w0} ms`);
+ assert.equal(wide.length,0);assert(Date.now()-w0<20000,`${Date.now()-w0} ms`);
 });
