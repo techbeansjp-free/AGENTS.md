@@ -305,11 +305,10 @@
     "inline-code-hint-word",
     "opaque-data-expansion",
     "opaque-code",
-    "runtime-code",
     "over-cut"
    ],
    "role": "input",
-   "about": "the coarse syntactic form of a Bash command (#2548: code not read is decided by the sign variable; runtime-code is interpreter code written in the command that evaluates or runs a value it does not hold as a literal)",
+   "about": "the coarse syntactic form of a Bash command (#2548: code not read is decided by the sign variable; #2686: interpreter code written in the command that evaluates or runs a value it does not hold as a literal is code not read, opaque-code)",
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision"
    ]
@@ -4128,31 +4127,6 @@
    ]
   },
   {
-   "id": "ext.runtime-code",
-   "from": "ext.input",
-   "to": "ext.ask",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "form",
-     "eq",
-     "runtime-code"
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/external-change-guard.mjs#externalChangeDecision"
-   ],
-   "refs": [
-    "code:src/external-change-guard.mjs#externalChangeDecision",
-    "test:test/test_external_change_guard.mjs##2548 (A1): a script file that the command runs is read for a listed operation",
-    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
-   ]
-  },
-  {
    "id": "ext.over-cut",
    "from": "ext.input",
    "to": "ext.ask",
@@ -4434,24 +4408,6 @@
   },
   {
    "node": "ext.input",
-   "id": "ext.f.runtime-code",
-   "when": [
-    [
-     "form",
-     "eq",
-     "runtime-code"
-    ],
-    [
-     "effect",
-     "in",
-     [
-      "unknown"
-     ]
-    ]
-   ]
-  },
-  {
-   "node": "ext.input",
    "id": "ext.f.over-cut",
    "when": [
     [
@@ -4573,27 +4529,12 @@
        "effect",
        "eq",
        "unknown"
-      ],
-      [
-       "form",
-       "eq",
-       "runtime-code"
-      ]
-     ],
-     "to": "ext.ask"
-    },
-    {
-     "when": [
-      [
-       "effect",
-       "eq",
-       "unknown"
       ]
      ],
      "to": "ext.allow"
     }
    ],
-   "about": "the hook asks exactly for the operations of the external list; code that is not read asks only with a sign of the list or of code from outside, interpreter code written in the command that evaluates or runs a value not held as a literal asks by its shape (owner, #2548 issuecomment-8085235649: うっかりを防ぐ), and code that is not read with no sign passes (owner 2026-12-28, #2681 item 5: 読み切れない拒否を外して進めて; it was refused by #2560); the words given to it are judged by the merge, delete and gh api guards",
+   "about": "the hook asks exactly for the operations of the external list; code that is not read asks only with a sign of the list or of code from outside, and code that is not read with no sign passes (owner 2026-12-28, #2681 item 5: 読み切れない拒否を外して進めて; it was refused by #2560), interpreter code written in the command that evaluates or runs a value not held as a literal included (#2686, #2681 item 6; it asked by its shape before: #2548 issuecomment-8085235649); the words given to it are judged by the merge, delete and gh api guards",
    "refs": [
     "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
    ]
@@ -4935,12 +4876,12 @@
   {
    "node": "ext.input",
    "assign": {
-    "form": "runtime-code",
+    "form": "opaque-code",
     "effect": "unknown",
     "sign": "none"
    },
    "command": "python3 -c \"import sys;exec(sys.argv[1])\" \"$c\"",
-   "expect": "ext.ask"
+   "expect": "ext.allow"
   },
   {
    "node": "ext.input",
