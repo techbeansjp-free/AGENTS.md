@@ -3021,27 +3021,43 @@ function readsAsData(v,bound,text){
  // module there by any file of its name (b.py, b.pyc, b.cpython-…so, a directory b)
  const home=src.code>0?v.at:src.file!==undefined?scriptHome(typeof v.at==='string'&&!P.isAbsolute(src.file)?P.resolve(v.at,src.file):src.file):null;
  const shadowed=t=>kind==='python'&&(typeof home!=='string'||!P.isAbsolute(home)||moduleFileIn(home,pyImports(t).map(m=>m.split('.')[0])));
- // reviews 2686-007 N4, 008 N4 and N5: a command after the fetch whose writes are not followed (sort -o, uniq a b,
- // base64 -o, xxd -r, any program not known) may write what was fetched where python looks first for a module (json.py,
- // re.py that json imports) or over the script run: then neither node nor python is read as data (writesFollowed)
- if(bound.untrackedWrite)return false;
+ // reviews 2686-007 N4, 008 N4, N5 and 009 N6 (the decision on alternatives 3 and 1, PR #2695): a command anywhere in the
+ // Bash command whose writes are not followed (sort -o, base64 -o, any program not known; a fetch by curl, wget, ssh … whose
+ // output names the input, the server or a config may decide; a copy that may leave a link: ln, mv, cp -s …) may put
+ // content from outside where python looks first for a module (json.py, re.py that json imports), over the script run or
+ // behind a link: then neither node nor python is read as data (writesFollowed). Outside content then comes in only by
+ // gh written by a redirection to a path.
+ if(bound.unfollowed)return false;
+ // review 2686-009 N6: a script or a file read that is a link or has another name (a hard link) at the time of the decision
+ if(src.file!==undefined&&!plainFile(src.file,v.at))return false;
  // the words after the code or the script (process.argv, sys.argv from argBase) for the paths that the code reads by them
  const from=src.code>0?src.code+1:src.at+1,gctx={args:cw.slice(from),lit:j=>lit(from+j),argBase:kind==='node'&&!(src.code>0)?2:1,cwd:v.at};
  return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&(kind==='node'||!LOADS_PATH.test(t)&&dataModulesOnly(kind,t))&&dataGrammar(kind,t,gctx)&&!shadowed(t)&&!runsCode(n,t,true)&&readsOnly(t,bound.outsideKeys);});
 }
-// reviews 2686-007 N4, 008 N4 and N5: the programs whose writes to files are all followed (by the redirections, recordWrites
-// and recordTouches: tee, curl, cp …; gh and git as any file) or that write none; any other (base64, xxd, iconv, zstd, a
-// program not known, one run by its path) may write a file not followed. sort writes one only by -o, uniq by a second
-// operand, sed by -i, sed and awk by a script file not read.
-const FOLLOWED=/^(?:tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd|gh|git|mkdir|rm|rmdir|touch|chmod|echo|printf|cat|tac|ls|grep|egrep|fgrep|rg|head|tail|wc|jq|cut|tr|nl|paste|column|fold|comm|diff|cmp|test|\[|true|false|:|cd|pwd|sleep|date|basename|dirname|realpath|readlink|stat|which|type|command|printenv|id|whoami|uname|hostname|md5|md5sum|shasum|sha1sum|sha256sum|seq|sort|uniq|g?sed|[gmn]?awk|node|nodejs|python3?|for|select|case|done|fi|esac|do|then|else|elif|if|while|until|export|set|local|read|shift|return|exit|unset)$/;
+// reviews 2686-007 N4, 008 N4, N5 and 009 N6: the programs whose writes to files are all followed (by the redirections,
+// recordWrites and recordTouches: tee, a plain cp, install; gh and git count each write as one to any file) or that write
+// none; any other (base64, xxd, iconv, zstd, curl, wget, a copy that may leave a link, a program not known, one run by its
+// path) may write a file not followed. sort writes one only by -o, uniq by a second operand, sed by -i, sed and awk by a
+// script file not read.
+const FOLLOWED=/^(?:tee|cp|install|dd|gh|git|mkdir|rm|rmdir|touch|chmod|echo|printf|cat|tac|ls|grep|egrep|fgrep|rg|head|tail|wc|jq|cut|tr|nl|paste|column|fold|comm|diff|cmp|test|\[|true|false|:|cd|pwd|sleep|date|basename|dirname|realpath|readlink|stat|which|type|command|printenv|id|whoami|uname|hostname|md5|md5sum|shasum|sha1sum|sha256sum|seq|sort|uniq|g?sed|[gmn]?awk|node|nodejs|python3?|for|select|case|done|fi|esac|do|then|else|elif|if|while|until|export|set|local|read|shift|return|exit|unset)$/;
 function writesFollowed(cw){
  const n=base(cw[0]);
- if(!FOLLOWED.test(n)||cw[0].includes('/'))return false;
+ if(!FOLLOWED.test(n)||cw[0].includes('/')||linkCapable(n,cw))return false;
  if(n==='sort')return !cw.slice(1).some(w=>/^-[^-]*o|^--output/.test(w));
  if(n==='uniq')return cw.slice(1).filter(w=>!w.startsWith('-')).length<=1;
  if(/^g?sed$/.test(n)&&cw.slice(1).some(w=>/^-[^-]*i|^--in-place/.test(w)))return false;
  if(/^(?:g?sed|[gmn]?awk)$/.test(n))return !scriptWords(n,cw).some(x=>x.file);
  return true;
+}
+// review 2686-006 M1: a copy that may leave a link (any copier but install and a cp with no option that links, copies a
+// tree or keeps a link)
+const linkCapable=(n,cw)=>COPIERS.test(n)&&n!=='install'&&!(n==='cp'&&!cw.slice(1).some(w=>/^-[^-]*[lsRraPdH]|^--(?:link|symbolic-link|recursive|archive|no-dereference|preserve)/.test(w)));
+// review 2686-009 N6: whether the file p (from the directory at) is, at the time of the decision, not there or a regular
+// file with one name (not a link, not a hard link that another name writes through)
+function plainFile(p,at){
+ const f=P.isAbsolute(p)?p:typeof at==='string'&&P.isAbsolute(at)?P.resolve(at,p):null;
+ if(f===null)return false;
+ try{const st=fs.lstatSync(f);return st.isFile()&&st.nlink===1;}catch(e){return e?.code==='ENOENT';}
 }
 // The options of node and python before the code that load no file and no module
 const DATA_OPTIONS={node:/^(?:-[pe]|--(?:eval|print)|--no-warnings|--no-deprecation|--enable-source-maps|--trace-warnings|--input-type=(?:module|commonjs)|--)$/,
@@ -3198,7 +3214,7 @@ const no=()=>{throw new Refused();};
 // A path that data is read from: a written string (no escape, not under /dev/ or /proc/) or a literal word of the command
 function pathOk(tok,ctx,argIndex){
  const p=tok!==undefined?tok:argIndex!==undefined?(ctx.args&&argIndex>=0&&argIndex<ctx.args.length&&ctx.lit?.(argIndex)?ctx.args[argIndex]:null):null;
- if(typeof p!=='string'||!p||/\\|\$|`/.test(p)||/^\/(?:dev|proc)(?:\/|$)/.test(p))return null;
+ if(typeof p!=='string'||!p||/\\|\$|`/.test(p)||/^\/(?:dev|proc)(?:\/|$)/.test(p)||!plainFile(p,ctx.cwd))return null;
  return p;
 }
 // node's require(p) reads data only for an existing regular file (not a link) named by ./, ../ or / that ends in .json
@@ -3832,7 +3848,7 @@ function recordTouches(vs,bound){
     if(bound.copyAll)bound.touchedAll=true;
    }
    if(dests){
-    if(n!=='install'&&!(n==='cp'&&!cw.slice(1).some(w=>/^-[^-]*[lsRraPdH]|^--(?:link|symbolic-link|recursive|archive|no-dereference|preserve)/.test(w))))bound.linkMaybe=true;
+    if(linkCapable(n,cw))bound.linkMaybe=true;
     (bound.touchDests??=[]).push(...dests);
     if(dests.some(d=>d.all))bound.copyAll=true;
     for(const w of cw.slice(1))for(const k of w.split('/').filter(Boolean))(bound.copyWords??=new Set()).add(k);
@@ -3846,8 +3862,9 @@ function recordTouches(vs,bound){
 }
 function recordWrites(cmd,vs,bound,text,piped){
  for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
- // reviews 2686-007 N4, 008 N4 and N5: a write not followed after a fetch (writesFollowed)
- if(bound.fetched)for(const v of vs)if(v.cw.length&&!writesFollowed(v.cw))bound.untrackedWrite=true;
+ // reviews 2686-007 N4, 008 N4, N5 and 009 N6: a write not followed anywhere in the Bash command, before the fetch too (a
+ // link made before it is written through by it: writesFollowed)
+ for(const v of vs)if(v.cw.length&&!writesFollowed(v.cw))bound.unfollowed=true;
  // #2640 (reviews 012 L1, 013 M1, 020 M1): when an exec without a command has any redirection that is not a pure input
  // (checkExternal sets outMoved for every descriptor, since a later >&2 copies stdout into a moved stderr), a fetch may
  // write to a file without -o. A frame redirection does not set it (the same as main)
