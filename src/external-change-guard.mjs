@@ -3021,20 +3021,28 @@ function readsAsData(v,bound,text){
  // module there by any file of its name (b.py, b.pyc, b.cpython-…so, a directory b)
  const home=src.code>0?v.at:src.file!==undefined?scriptHome(typeof v.at==='string'&&!P.isAbsolute(src.file)?P.resolve(v.at,src.file):src.file):null;
  const shadowed=t=>kind==='python'&&(typeof home!=='string'||!P.isAbsolute(home)||moduleFileIn(home,pyImports(t).map(m=>m.split('.')[0])));
- // review 2686-007 N4: python loads a module from where it runs (or where its script is) before its own library, and a
- // command whose writes are not followed (sort -o, uniq, base64 -o, xxd -r …) may write one there, also one that the
- // modules imported import themselves (re for json): a Bash command that names a module file of python anywhere (other
- // than the script run) or holds a word filled when it runs is not read as data by python
- if(kind==='python'){
-  const whole=String(bound.top??text??''),rest=(src.code>0?whole.split(cw[src.code]).join(''):whole).split(src.file??'\0').join('');
-  if(/[$`]/.test(rest)||PY_MODULE_FILE.test(rest))return false;
- }
+ // reviews 2686-007 N4, 008 N4 and N5: a command after the fetch whose writes are not followed (sort -o, uniq a b,
+ // base64 -o, xxd -r, any program not known) may write what was fetched where python looks first for a module (json.py,
+ // re.py that json imports) or over the script run: then neither node nor python is read as data (writesFollowed)
+ if(bound.untrackedWrite)return false;
  // the words after the code or the script (process.argv, sys.argv from argBase) for the paths that the code reads by them
  const from=src.code>0?src.code+1:src.at+1,gctx={args:cw.slice(from),lit:j=>lit(from+j),argBase:kind==='node'&&!(src.code>0)?2:1,cwd:v.at};
  return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&(kind==='node'||!LOADS_PATH.test(t)&&dataModulesOnly(kind,t))&&dataGrammar(kind,t,gctx)&&!shadowed(t)&&!runsCode(n,t,true)&&readsOnly(t,bound.outsideKeys);});
 }
-// A name of a file that python may load as a module (b.py, b.pyc, b.cpython-…so, b.pth, a package's __init__)
-const PY_MODULE_FILE=/\.(?:py[cdiow]?|so|pth)(?![\w-])|__init__|__main__/i;
+// reviews 2686-007 N4, 008 N4 and N5: the programs whose writes to files are all followed (by the redirections, recordWrites
+// and recordTouches: tee, curl, cp …; gh and git as any file) or that write none; any other (base64, xxd, iconv, zstd, a
+// program not known, one run by its path) may write a file not followed. sort writes one only by -o, uniq by a second
+// operand, sed by -i, sed and awk by a script file not read.
+const FOLLOWED=/^(?:tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd|gh|git|mkdir|rm|rmdir|touch|chmod|echo|printf|cat|tac|ls|grep|egrep|fgrep|rg|head|tail|wc|jq|cut|tr|nl|paste|column|fold|comm|diff|cmp|test|\[|true|false|:|cd|pwd|sleep|date|basename|dirname|realpath|readlink|stat|which|type|command|printenv|id|whoami|uname|hostname|md5|md5sum|shasum|sha1sum|sha256sum|seq|sort|uniq|g?sed|[gmn]?awk|node|nodejs|python3?|for|select|case|done|fi|esac|do|then|else|elif|if|while|until|export|set|local|read|shift|return|exit|unset)$/;
+function writesFollowed(cw){
+ const n=base(cw[0]);
+ if(!FOLLOWED.test(n)||cw[0].includes('/'))return false;
+ if(n==='sort')return !cw.slice(1).some(w=>/^-[^-]*o|^--output/.test(w));
+ if(n==='uniq')return cw.slice(1).filter(w=>!w.startsWith('-')).length<=1;
+ if(/^g?sed$/.test(n)&&cw.slice(1).some(w=>/^-[^-]*i|^--in-place/.test(w)))return false;
+ if(/^(?:g?sed|[gmn]?awk)$/.test(n))return !scriptWords(n,cw).some(x=>x.file);
+ return true;
+}
 // The options of node and python before the code that load no file and no module
 const DATA_OPTIONS={node:/^(?:-[pe]|--(?:eval|print)|--no-warnings|--no-deprecation|--enable-source-maps|--trace-warnings|--input-type=(?:module|commonjs)|--)$/,
  python:/^(?:-[IEsSBuqOR]+|--)$/};
@@ -3558,7 +3566,9 @@ function writtenUse(cmd,v,bound,text){
   // review 018 N1: after a redirection (>out for, do 2>&1 for) it is a command name; a redirection whose place is
   // not known keeps it one (fail-closed)
   cmd.redirs.every(r=>Number.isInteger(r.target?.start)&&r.target.start>w0.start);
- if(bound.outside&&!reserved&&!afterWriteData(cw,bound)&&!readsAsData(v,bound,text))return WRITTEN_USE;
+ // reviews 2686-007 N4, 008 N4 and N5: a write not followed after code read as data (in a loop, it may run again after it)
+ if(bound.outside&&bound.dataRead&&!writesFollowed(cw))return WRITTEN_USE;
+ if(bound.outside&&!reserved&&!afterWriteData(cw,bound)){if(!readsAsData(v,bound,text))return WRITTEN_USE;bound.dataRead=true;}
  if(bound.outside)tracing?.push({consumer:n,why:reserved?'shell-word':'data-program'});
  const names=bound.unknownNames??new Set();
  // #2538: the files written with a known text (a here-document, a literal echo or printf) that a later word or option
@@ -3836,6 +3846,8 @@ function recordTouches(vs,bound){
 }
 function recordWrites(cmd,vs,bound,text,piped){
  for(const v of vs)if(v.cw.length&&fetches(base(v.cw[0]),v.cw))bound.fetched=true;
+ // reviews 2686-007 N4, 008 N4 and N5: a write not followed after a fetch (writesFollowed)
+ if(bound.fetched)for(const v of vs)if(v.cw.length&&!writesFollowed(v.cw))bound.untrackedWrite=true;
  // #2640 (reviews 012 L1, 013 M1, 020 M1): when an exec without a command has any redirection that is not a pure input
  // (checkExternal sets outMoved for every descriptor, since a later >&2 copies stdout into a moved stderr), a fetch may
  // write to a file without -o. A frame redirection does not set it (the same as main)

