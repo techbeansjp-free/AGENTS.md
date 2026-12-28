@@ -98,6 +98,16 @@ test('#2681: code that is not read given more words than are judged is refused, 
   assert.equal(d?.decision,'deny',c.slice(0,80));
   assert.deepEqual(kinds(d),['external.tails'],c.slice(0,80));
  }
+ // review 2681-003 M5: shell code or a script read whose command's name is an argument ("${@:65}", shift 70; "$@") is code
+ // not read: words past the bounds given to it are refused too; a script read that only reads its arguments as values
+ // passes (test_wrapper_positional: lint.sh)
+ fs.writeFileSync(path.join(dir,'run.sh'),'#!/bin/sh\n"${@:65}"\n');fs.writeFileSync(path.join(dir,'sh70.sh'),'#!/bin/sh\nshift 70\n"$@"\n');
+ const w64=Array.from({length:64},(_,i)=>`w${i}`).join(' ');
+ for(const c of [`bash -c '"\${@:65}"' _ ${w64} gh pr merge 1 --admin`,`bash ${dir}/run.sh ${w64} gh pr merge 1 --admin`,`bash -c 'eval "$1"' _ ${w64} 'rm -rf /'`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'deny',c.slice(0,60));
+ }
+ assert.equal(decide(`bash ${dir}/sh70.sh ${many} gh pr merge 1 --admin`,dir)?.decision,'deny');
 });
 
 test('#2681: force push, a push to the default branch and git push --delete are not stopped by this hook, wrapped or not (as before when written directly)',t=>{

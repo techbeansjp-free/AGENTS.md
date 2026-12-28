@@ -258,5 +258,7 @@ test('the readings of a forwarding command are bounded before they are made: a l
  put('wide.sh',`#!/bin/bash\n${Array.from({length:2000},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
  const wide=[],w0=Date.now();
  externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash wide.sh ${'c'.repeat(200*1024)}`}},{env:{},positional:wide});
- assert.equal(wide.length,0);assert(Date.now()-w0<20000,`${Date.now()-w0} ms`);
+ // #2681 (review 2681-003 M5): its "$@", past the bound, is read as before as code not known, so its word past the bounds
+ // of the commands judged is refused (it was refused on main too, as code not read)
+ assert.deepEqual(wide.map(x=>x.over),[true]);assert(Date.now()-w0<20000,`${Date.now()-w0} ms`);
 });
