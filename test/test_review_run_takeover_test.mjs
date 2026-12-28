@@ -143,3 +143,41 @@ test('given the re-check limit and a takeover verified before the commit, when t
  assert.equal(r.exitCode,0,r.stdout);assert.match(r.stdout,/新しい初回のレビューを自分で起動した/);
  assert.equal(f.testRuns(),tests+1,'the test before the commit is the verification');
 });
+
+// (independent review 003 M1) The same replacement through --pre-commit: the replacement runs before the commit (the
+// stopped command does not), the call after the commit with the same --test-command takes that result, and its request
+// says the replacement.
+test('given the re-check limit and a recorded command the guard now stops, when --restart --pre-commit --test-command X is followed by the commit and the same call, then X runs once, before the commit, and the Reviewer reads the replacement',async t=>{
+ const f=await capped(t),replacement=printer(f,'replacement');
+ fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b)||NaN;\n');f.review(CLEAN);
+ const guard={toolDecision:stopping(f.given)},tests=f.testRuns(),launches=f.launches().length;
+ const pre=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--restart','--pre-commit','--test-command',replacement.command],{...f.deps,...guard,cwd:f.repo});
+ assert.equal(pre.exitCode,0,pre.stdout);assert.equal(replacement.runs(),1);assert.equal(f.testRuns(),tests,'the stopped command did not run');
+ git(f.repo,'commit','-qam','fix 3');
+ const r=await f.run(['--request-file',f.requestFile,'--restart','--test-command',replacement.command],guard);
+ assert.equal(r.exitCode,0,r.stdout);assert.equal(f.launches().length,launches+1,r.stdout);
+ assert.equal(replacement.runs(),1,'the test before the commit is the verification');assert.equal(f.testRuns(),tests);
+ const input=f.launches().at(-1).input;
+ assert(input.includes(`旧: \`${f.given}\``)&&input.includes(`新: \`${replacement.command}\``),input);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(reviewRuns(stateOf(f)).at(-1).dir,'binding.json'),'utf8')).test,replacement.command);
+});
+
+// (independent review 003 Q1) A failed re-check replaced the chain's first command (no count line), and the guard now
+// stops the replacement: the new first review says both replacements, so the Reviewer compares the last command with the
+// first one.
+test('given a failed re-check that replaced a command with no count line, when the guard stops its replacement and --restart gives another, then the request says both replacements in order',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+ const quiet=printer(f,'quiet',['done']),last=printer(f,'last');
+ assert.equal((await f.run(['--request-file',f.requestFile,'--test-command',quiet.command])).exitCode,0);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ f.review('## ASC findings\n- r0-Q1: unresolved\n- M1 the reach is not handled\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
+ const failed=await f.run(['--in-scope-question','r0-Q1','--test-command',f.given]);
+ assert.equal(failed.exitCode,2,failed.stdout);assert.match(failed.stdout,/検証の命令を差し替えた/);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0;\n','fix 2');f.review(CLEAN);
+ const r=await f.run(['--restart','--request-file',f.requestFile,'--test-command',last.command],{toolDecision:stopping(f.given)});
+ assert.equal(r.exitCode,0,r.stdout);assert.equal(last.runs(),1);
+ const input=f.launches().at(-1).input,first=input.indexOf(`旧: \`${quiet.command}\`、新: \`${f.given}\``),second=input.indexOf(`旧: \`${f.given}\`、新: \`${last.command}\``);
+ assert(first>=0&&second>first,input);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(reviewRuns(stateOf(f)).at(-1).dir,'binding.json'),'utf8')).test,last.command);
+});

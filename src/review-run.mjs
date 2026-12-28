@@ -2336,11 +2336,18 @@ export async function runReviewRun(args,deps={}){
  // to the Reviewer in the request of the re-check (the verification's lines), as is the command adopted for the chain.
  // A new first review that goes on with the command a failed re-check replaced says the replacement too (that re-check's
  // review is void, so no Reviewer has judged it yet).
- const replaced=recheck&&!headDeclares()&&!hasTestCommand(baseConfig())&&verification?.source==='given'?recheckTestCommand(bound,o.testCommand).replaced
-  :!recheck&&byChain&&verification?.source==='given'?replacement??chainOfRetry?.replaced??null:null;
- if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(recheck?`ASC review-run: ${replaced.why==='guard'?'この鎖が記録した検証の命令は今のASCのguardが止める':'この鎖の初回の検証は件数の行が無い（no-evidence）'}ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`
-  :replaced===replacement?`ASC review-run: 引き継ぐ鎖が記録した検証の命令は今のASCのguardが止めるので、この初回の検証の命令を--test-commandの命令に差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた。この鎖は新しい命令で検証する。`
-  :`ASC review-run: 引き継ぐ失敗した再確認は、件数の行が無い（no-evidence）初回の検証の命令を差し替えていた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。その再確認のレビューは無効なので、差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた。この鎖は新しい命令で検証する。`);}
+ const replaced=recheck&&!headDeclares()&&!hasTestCommand(baseConfig())&&verification?.source==='given'?recheckTestCommand(bound,o.testCommand).replaced:null;
+ if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(`ASC review-run: ${replaced.why==='guard'?'この鎖が記録した検証の命令は今のASCのguardが止める':'この鎖の初回の検証は件数の行が無い（no-evidence）'}ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`);}
+ // A new first review that takes over a chain says every replacement no Reviewer has judged yet, in order: the one a failed
+ // re-check made (its review is void) and the one made here for a command the guard stops (independent review Q1: the
+ // second does not hide the first, so the Reviewer can compare the last command with the first).
+ const takeoverReplaced=!recheck&&byChain&&verification?.source==='given'?[chainOfRetry?.replaced,replacement].filter(Boolean):[];
+ if(takeoverReplaced.length){
+  verification={...verification,request:[...takeoverReplaced.map(replacedTestLine),...verification.request]};
+  for(const item of takeoverReplaced)stdout.push(item===replacement
+   ?`ASC review-run: 引き継ぐ鎖が記録した検証の命令は今のASCのguardが止めるので、この初回の検証の命令を--test-commandの命令に差し替えた（旧: ${oneLine(item.from,200)}、新: ${oneLine(item.to,200)}）。差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた。この鎖は新しい命令で検証する。`
+   :`ASC review-run: 引き継ぐ失敗した再確認は、${item.why==='guard'?'guardが止める':'件数の行が無い（no-evidence）'}初回の検証の命令を差し替えていた（旧: ${oneLine(item.from,200)}、新: ${oneLine(item.to,200)}）。その再確認のレビューは無効なので、差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた。この鎖は新しい命令で検証する。`);
+ }
  const runDir=newRunDir(stateDir,history),outputDir=path.join(runDir,'review');
  if(!recheck)fs.writeFileSync(path.join(runDir,BINDING_FILE),JSON.stringify({schema:BINDING_SCHEMA,issue:issueNumber??null,base,requestSha256,requestFile:o.requestFile!==undefined?digest(original):null,
   session:o.requestFile===undefined&&identified?.ok?{start:identified.startDigest}:null,at:seenAt,
