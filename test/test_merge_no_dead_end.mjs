@@ -18,6 +18,7 @@ import {toolDecision,preToolUse} from '../src/edit-context.mjs';
 import {WRITE_GUIDANCE} from '../src/write-guidance.mjs';
 import {writeEvidence,revokeFailed,rerunCommand,EVIDENCE_DIR} from '../src/merge-evidence.mjs';
 import {mergeCheck,kindOf} from '../src/merge-check.mjs';
+import {mergeDecision} from '../src/merge-guard.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {world,runner,SHA} from './helpers/merge-world.mjs';
@@ -51,6 +52,14 @@ const ROWS=[
  {kind:'merge.head',why:'a short SHA',refused:'gh pr merge 12 --merge --match-head-commit 0123abc',follow:merge,pass:true},
  {kind:'merge.head',why:'a variable beside a remote read',refused:`H=$(gh pr view 12 --json headRefOid -q .headRefOid) && gh pr merge 12 --match-head-commit "\${H:?}"`,follow:merge,pass:true},
  {kind:'merge.deep',why:'nesting past the depth read',refused:`sh -c "sh -c \\"sh -c 'sh -c \\\\\\"gh pr merge 12\\\\\\"'\\""`,follow:merge,pass:true},
+ // gh's operation words chosen at run time (xargs's input, an unquoted variable); the guidance: write them directly
+ {kind:'merge.chosen',why:'an operation from xargs',refused:'cat f | xargs gh',follow:merge,pass:true},
+ {kind:'merge.chosen',why:'an operation from an unquoted variable',refused:'gh $S 12',follow:merge,pass:true},
+ // a ${…} whose end bash and zsh/dash read differently; the guidance: no quote in it, the merge written directly. The
+ // delete guard refuses this form first in the whole hook (delete.rewrite), with the same way on (whole: its reason);
+ // the merge guard's own refusal is read alone (guard).
+ {kind:'merge.dialect',why:'a quote in a quoted ${…}',refused:`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,guard:mergeDecision,
+  whole:/`'`・`\$'`をそこに置かない/,follow:merge,pass:true},
  {kind:'merge.admin',decision:'ask',why:'--admin',setup:root=>pass(root),refused:`gh pr merge 12 --admin --match-head-commit ${H}`,follow:merge,pass:true},
  {kind:'merge.queue.unreadable',why:'a query from a file',refused:'gh api graphql --input q.json',follow:enqueue,pass:true},
  {kind:'merge.queue.unbound',why:'enqueue without expectedHeadOid',refused:`gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:"${ID}"}){clientMutationId}}'`,follow:enqueue,pass:true},
@@ -72,7 +81,8 @@ test('every kind of refusal at a merge has a row, and following its guidance pas
  for(const row of ROWS){
   const root=checkout(t);
   row.setup?.(root);
-  const refused=decide(root,row.refused);
+  const refused=row.guard?row.guard({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:row.refused}},{env:{}}):decide(root,row.refused);
+  if(row.whole){const d=decide(root,row.refused);assert.equal(d?.decision,'deny',row.why);assert.match(d.reason,row.whole,row.why);}
   assert.equal(refused?.decision,row.decision??'deny',`${row.why}: ${row.refused}`);
   assert(refused.kinds.includes(row.kind),`${row.why}: ${refused.kinds}`);
   if(row.rerun){
