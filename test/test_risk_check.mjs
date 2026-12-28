@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {verdictLine,riskGate,riskCheck,docsOnlyLight,mergeTargetBranches,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
+import {verdictLine,riskGate,riskCheck,docsOnlyLight,mergeTargetBranches,mergePushPaths,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
@@ -232,6 +232,33 @@ for(const c of WORKFLOW_CASES){
   if(c.paths.every(p=>p.endsWith('.md')))assert.equal(docsOnlyLight(r.dir,'main','HEAD'),c.expect==='light');
  }));
 }
+
+test('riskCheck: path filters are not trusted when the merge may change other paths (the base moved the files, or 1,000 commits or more)',()=>{
+ const deploy=`on:\n  push:\n    branches: [main]\n    paths-ignore: ['docs/**']\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n`;
+ // The base moved docs/ to src/ after the branch started: the change to docs/a.md lands in src/a.md.
+ withRepo(r=>{enable()(r);r.put('.github/workflows/w.yml',deploy);r.put('docs/a.md','a\n');},r=>{
+  r.put('docs/a.md','a\nb\n');r.commit('c');
+  r.git('checkout','-q','main');r.git('mv','docs','src');r.commit('move');r.git('checkout','-q','feat');
+ },r=>{
+  assert.deepEqual(mergePushPaths(r.dir,'main'),[]);
+  assert(has(riskCheck(r.dir,'main'),/w\.yml: can run on a merge into main/));
+ });
+ // An added document in a directory the base still has: the paths are taken.
+ withRepo(r=>{enable()(r);r.put('.github/workflows/w.yml',deploy);r.put('docs/a.md','a\n');},r=>{r.put('docs/new.md','n\n');r.commit('c');},r=>{
+  assert.deepEqual(mergePushPaths(r.dir,'main'),['docs/new.md']);assert.equal(riskCheck(r.dir,'main').path,'light');
+ });
+ // 1,000 commits on the branch (GitHub runs the workflow whatever the paths).
+ withRepo(r=>{enable()(r);r.put('.github/workflows/w.yml',deploy);r.put('docs/a.md','a\n');},r=>{
+  r.put('docs/a.md','a\nb\n');r.commit('c');
+  const tip=r.git('rev-parse','HEAD').trim();let stream=`reset refs/heads/feat\nfrom ${tip}\n`;
+  for(let i=0;i<1000;i++)stream+=`commit refs/heads/feat\ncommitter t <t@t> ${1700000000+i} +0000\ndata 1\nx\n`;
+  const p=spawnSync('git',['fast-import','--quiet'],{cwd:r.dir,input:stream,encoding:'utf8'});assert.equal(p.status,0,p.stderr);
+  r.git('reset','-q','--hard','feat');
+ },r=>{
+  assert.deepEqual(mergePushPaths(r.dir,'main'),[]);
+  assert(has(riskCheck(r.dir,'main'),/w\.yml: can run on a merge into main/));
+ });
+});
 
 test('riskCheck: a directory or a link in .github/workflows is not a workflow (GitHub runs only the files directly in it)',()=>withRepo(r=>{
  enable()(r);r.put('.github/workflows/old/deploy.yml','on: push\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n');r.put('docs/a.md','a\n');

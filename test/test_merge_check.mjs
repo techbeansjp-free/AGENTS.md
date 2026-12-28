@@ -818,7 +818,7 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
  assert.equal(exec.status,1);
 });
 
-const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},files:w.prFiles};w.lightConfig=config;w.commitInfo[HEAD]={commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};return w;};
+const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},total_commits:1,files:w.prFiles};w.lightConfig=config;w.commitInfo[HEAD]={commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};w.commitInfo.main={commit:{tree:{sha:'TBx'}}};return w;};
 const light=(w,options={})=>mergeCheck({...base,reviewed:null,light:true,...options},{runner:runner(w),sleep:()=>{}});
 
 test('--light passes for a small plain document when the base enables it, and reads only GET routes',()=>{
@@ -908,6 +908,14 @@ for(const c of WORKFLOW_CASES){
   if(c.expect==='normal')assert.match(item.detail,new RegExp(`${file.replace('.','\\.')}: can run on a merge into main .*deploy on merge`));
  });
 }
+test('--light: path filters are not trusted when the merge may change other paths (1,000 commits, or the base tip lost the file)',()=>{
+ const deploy=`on:\n  push:\n    branches: [main]\n    paths-ignore: ['docs/**']\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n`;
+ const ok=lightWorld([['docs/a.md']]);ok.workflows={'w.yml':deploy};assert.equal(status(light(ok),'lightPath'),'pass');
+ const many=lightWorld([['docs/a.md']]);many.workflows={'w.yml':deploy};many.compare[`main...${HEAD}`].total_commits=1000;
+ assert.match(light(many).items.find(i=>i.name==='lightPath').detail,/w\.yml: can run on a merge into main/);
+ const moved=lightWorld([['docs/a.md']]);moved.workflows={'w.yml':deploy};moved.commitInfo.main={commit:{tree:{sha:'TBx'+Buffer.from('src').toString('hex')}}};
+ assert.match(light(moved).items.find(i=>i.name==='lightPath').detail,/w\.yml: can run on a merge into main/);
+});
 test('--light: the old path of a renamed file counts for a path filter, as in the push of the merge',()=>{
  const w=lightWorld([['docs/new.md','+x','renamed']]);w.prFiles[0].previous_filename='src/old.md';
  w.workflows={'w.yml':'on:\n  push:\n    paths: [\'src/**\']\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n'};

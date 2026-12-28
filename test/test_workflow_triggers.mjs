@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workflowOn,mayRunOnMerge,deployWorkflows,globRegExp,FAIL} from '../src/workflow-triggers.mjs';
+import {workflowOn,mayRunOnMerge,deployWorkflows,globMatcher,FAIL} from '../src/workflow-triggers.mjs';
 import {IDLE_FORMS} from './helpers/workflow-forms.mjs';
 
 const DOCS={branches:['develop'],paths:['docs/README.md']};
@@ -89,17 +89,17 @@ test('the reader takes the usual forms of `on:`, as GitHub reads them',()=>{
 });
 
 test('branch and path patterns follow GitHub: `*` stops at /, `**` does not, a later `!` excludes and a later plain pattern includes again',()=>{
- const m=(p,s)=>globRegExp(p).test(s);
+ const m=(p,s)=>globMatcher(p).test(s);
  assert(m('*.md','README.md'));assert(!m('*.md','docs/README.md'));assert(m('**.md','docs/a/README.md'));
  assert(m('docs/**','docs/a/b.md'));assert(m('**/migrate-*.sql','migrate-1.sql'));assert(m('**/migrate-*.sql','db/x/migrate-1.sql'));
  assert(m('release/*','release/1'));assert(!m('release/*','release/1/2'));assert(m('a.b','a.b'));assert(!m('a.b','axb'));
- for(const p of ['a?','a+','[ab]','a\\*','{a,b}','a!b',''])assert.equal(globRegExp(p),FAIL,p);
+ for(const p of ['a?','a+','[ab]','a\\*','{a,b}','a!b',''])assert.equal(globMatcher(p),FAIL,p);
  const ctx=b=>({branches:[b],paths:['docs/a.md']});
  const on='on:\n  push:\n    branches:\n      - "release/**"\n      - "!release/**-alpha"\n      - "release/x-alpha"\n';
  assert.equal(mayRunOnMerge(on,ctx('release/1')),true);
  assert.equal(mayRunOnMerge(on,ctx('release/1-alpha')),false);
  assert.equal(mayRunOnMerge(on,ctx('release/x-alpha')),true);
- const paths='on:\n  push:\n    paths:\n      - "src/**"\n      - "!src/**.md"\n';
+ const paths='on:\n  push:\n    branches: [main]\n    paths:\n      - "src/**"\n      - "!src/**.md"\n';
  assert.equal(mayRunOnMerge(paths,{branches:['main'],paths:['src/a.md']}),false);
  assert.equal(mayRunOnMerge(paths,{branches:['main'],paths:['src/a.md','src/a.mjs']}),true);
  assert.equal(mayRunOnMerge('on:\n  push:\n    branches-ignore: [main]',{branches:['main'],paths:['x']}),false);
@@ -114,4 +114,24 @@ test('a workflow that runs on the merge and calls a local reusable workflow that
  assert.deepEqual(deployWorkflows([caller,{...callee,text:'on: workflow_call\njobs:\n  d:\n    steps:\n      - run: npm test\n'}],{branches:['main'],paths:['docs/a.md']}),[]);
  // A cycle of calls ends.
  assert.deepEqual(deployWorkflows([{...caller,text:caller.text.replace('shared','ci')}],{branches:['main'],paths:['x']}),[]);
+});
+
+test('a push with no branch filter also runs for tag pushes, where GitHub reads no path filter, so it may run',()=>{
+ const body='\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n';
+ assert(deploy(`on:\n  push:\n    paths-ignore: ['docs/**']${body}`));
+ assert(!deploy(`on:\n  push:\n    branches: [develop]\n    paths-ignore: ['docs/**']${body}`),'a branch filter keeps tags out');
+});
+
+test('the glob is matched without backtracking: many ** parts and a deep path stay fast, and ** takes a newline too',()=>{
+ const p='**/'.repeat(12)+'never.md',name='a/'.repeat(200)+'a.md',start=Date.now();
+ assert.equal(globMatcher(p).test(name),false);assert(Date.now()-start<1000,'linear time');
+ assert.equal(globMatcher('**').test('docs/a\nb.md'),true);assert.equal(globMatcher('docs/**').test('docs/a\nb.md'),true);
+ assert.equal(globMatcher('**/x.md').test('a\n/x.md'),true);assert.equal(globMatcher('*.md').test('a\nb.md'),true);
+ assert(deploy(`on:\n  push:\n    branches: [develop]\n    paths: ['**']\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n`,{branches:['develop'],paths:['docs/a\nb.md']}));
+});
+
+test('a local reusable workflow is followed from a quoted `uses` key and from a flow mapping',()=>{
+ const callee={name:'.github/workflows/shared.yml',text:'on: workflow_call\njobs:\n  d:\n    steps:\n      - run: npm publish\n'};
+ for(const job of ['  d:\n    "uses": ./.github/workflows/shared.yml\n','  d: {uses: ./.github/workflows/shared.yml}\n','  d: {uses: ./.github/workflows/shared.yml, with: {a: 1}}\n',"  d:\n    'uses': './.github/workflows/shared.yml'\n"])
+  assert.deepEqual(deployWorkflows([{name:'.github/workflows/ci.yml',text:`on:\n  push:\n    branches: [main]\njobs:\n${job}`},callee],{branches:['main'],paths:['docs/a.md']}),['.github/workflows/ci.yml'],job);
 });

@@ -1045,12 +1045,14 @@ function conventionPlan({worktree,base,tree}){
  * before the project's test (a docs-only change it takes light needs no test; a reason such as a workflow that deploys
  * on the merge may be the one thing in the way). After the commit, risk-check itself gives all of them; before it, the
  * tree is not committed, so the reasons come from the same judgement here. Empty for any other change, whose message
- * stays as it was.
+ * stays as it was. A re-check (`recheck`) names the reasons only: it is never light, so its test stays required.
  */
-function docsOnlyNoTestHint(worktree,base,ref,committed){
+function docsOnlyNoTestHint(worktree,base,ref,committed,recheck=false){
  const v=docsOnlyVerdict(worktree,base,ref);
  if(!v.docsOnly||v.light)return '';
  const shown=v.reasons.slice(0,3).map(r=>oneLine(r,200)).join('; '),more=v.reasons.length>3?` ほか${v.reasons.length-3}件`:'';
+ // A re-check is never taken light: the reasons are shown for what they are, and the test is still needed.
+ if(recheck)return `文書だけの変更で、risk-checkの判定はlight pathにならない（理由: ${shown}${more}）。再確認はlight pathでも検証が要るので、`;
  const all=committed?`全部の理由とJSONは node ${shellArg(ascCli())} risk-check ${shellArg(worktree)} --base ${shellArg(base)} で確かめる。`:'理由はcommitの後に node '+shellArg(ascCli())+` risk-check ${shellArg(worktree)} --base ${shellArg(base)} でも確かめられる。`;
  return `文書だけの変更だが、risk-checkの判定でlight pathにならない（理由: ${shown}${more}）。testを流す前に、まずこの理由を確かめる（light pathならtestも独立レビューも要らない）。${all}理由を取り除けない場合に限り、`;
 }
@@ -1063,7 +1065,7 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
   // #2442 (CodeRabbit on 686238ae5): a chain with no binding and no declaration has no test of its own: the commit
   // waits for --test-command (or --no-test), as the re-check after it does.
   // A --no-test there is taken only where the project has no test, as for a first review (independent review 006 M1).
-  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,tree,false)}--no-testを外し、--test-command '<testの命令>'を付ける。`};}
+  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,tree,false,true)}--no-testを外し、--test-command '<testの命令>'を付ける。`};}
   if(!plan&&!bound&&o.noTest===undefined)return {stop:`ASC review-run: この鎖には検証の命令の記録が無く（初回をreview-runが始めていない）、HEADにもbaseにもtestの宣言が無い。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'（検証が無いprojectなら--no-test '<理由>'）を付けて同じ命令を実行する。`};
   if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`};}
   return {plan};

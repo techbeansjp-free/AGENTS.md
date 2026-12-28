@@ -185,19 +185,33 @@ function events(on){
 const list=v=>typeof v==='string'&&v?[v]:Array.isArray(v)&&v.length&&v.every(s=>typeof s==='string'&&s)?v:FAIL;
 
 /**
- * A GitHub filter pattern as a RegExp, or FAIL for characters whose meaning this reader does not take. `*` matches any
- * characters but `/`, `**` any characters, and `**`/ also no directory at all (`**`/a.md matches a.md at the root).
+ * A GitHub filter pattern as a matcher ({test(name)}), or FAIL for characters whose meaning this reader does not take.
+ * `*` matches any characters but `/`, `**` any characters (a newline too), and `**`/ also no directory at all (`**`/a.md
+ * matches a.md at the root). Matched by one pass over the name per pattern part (no backtracking): a pattern of many
+ * `**` parts stays linear in the name for each part.
  */
-export function globRegExp(pattern){
+export function globMatcher(pattern){
  if(typeof pattern!=='string'||!pattern||/[?+[\]\\{}!]/.test(pattern))return FAIL;
- let re='';
+ const parts=[];
  for(let i=0;i<pattern.length;){
-  if(pattern.startsWith('**/',i)){re+='(?:.*/)?';i+=3;}
-  else if(pattern.startsWith('**',i)){re+='.*';i+=2;}
-  else if(pattern[i]==='*'){re+='[^/]*';i++;}
-  else{re+=pattern[i].replace(/[.^$|()]/g,'\\$&');i++;}
+  if(pattern.startsWith('**/',i)){parts.push('**/');i+=3;}
+  else if(pattern.startsWith('**',i)){parts.push('**');i+=2;}
+  else if(pattern[i]==='*'){parts.push('*');i++;}
+  else{parts.push({c:pattern[i]});i++;}
  }
- return new RegExp(`^${re}$`);
+ const test=name=>{
+  const n=name.length;let dp=new Array(n+1).fill(false);dp[0]=true;
+  for(const part of parts){
+   const next=new Array(n+1).fill(false);
+   if(typeof part==='object'){for(let k=0;k<n;k++)if(dp[k]&&name[k]===part.c)next[k+1]=true;}
+   else if(part==='*'){for(let k=0;k<=n;k++)next[k]=dp[k]||(k>0&&next[k-1]&&name[k-1]!=='/');}
+   else if(part==='**'){for(let k=0;k<=n;k++)next[k]=dp[k]||(k>0&&next[k-1]);}
+   else{let seen=false;for(let k=0;k<=n;k++){next[k]=dp[k]||(seen&&name[k-1]==='/');seen=seen||dp[k];}}
+   dp=next;
+  }
+  return dp[n];
+ };
+ return {test};
 }
 
 /**
@@ -208,7 +222,7 @@ const trimSlashes=s=>{let e=s.length;while(e>0&&s[e-1]==='/')e--;return s.slice(
 function included(patterns,name){
  let hit=false,positive=false;
  for(const p of patterns){
-  const neg=p.startsWith('!'),body=neg?p.slice(1):p,re=globRegExp(body);
+  const neg=p.startsWith('!'),body=neg?p.slice(1):p,re=globMatcher(body);
   if(re===FAIL)return FAIL;
   if(!neg)positive=true;
   if(re.test(name))hit=!neg;
@@ -221,7 +235,7 @@ function included(patterns,name){
 /** Whether an ignore list matches `name`; FAIL for a pattern it cannot read (`!` included: its effect is not read here). */
 function ignored(patterns,name){
  let hit=false;
- for(const p of patterns){const re=globRegExp(p);if(re===FAIL)return FAIL;if(re.test(name))hit=true;}
+ for(const p of patterns){const re=globMatcher(p);if(re===FAIL)return FAIL;if(re.test(name))hit=true;}
  return hit;
 }
 
@@ -232,6 +246,9 @@ function pushMayRun(cfg,{branches,paths}){
  if(!(cfg instanceof Map)||![...cfg.keys()].every(k=>PUSH_KEYS.has(k)))return true;
  // A tag filter: the workflow can also run for tags a merge-triggered job pushes (with a token that triggers workflows).
  if(cfg.has('tags')||cfg.has('tags-ignore'))return true;
+ // No branch filter: GitHub runs it for tag pushes as well, and does not apply path filters to them, so the same chain
+ // (a tag a merge-triggered job pushes) can start it whatever paths the merge changes.
+ if(!cfg.has('branches')&&!cfg.has('branches-ignore'))return true;
  if(cfg.has('branches')&&cfg.has('branches-ignore'))return true;
  if(cfg.has('paths')&&cfg.has('paths-ignore'))return true;
  const known=xs=>Array.isArray(xs)&&xs.length>0&&xs.every(x=>typeof x==='string'&&x);
@@ -285,7 +302,9 @@ export function mayRunOnMerge(text,{branches,paths}={}){
  return false;
 }
 
-const LOCAL_CALL=/\buses:\s*["']?\.\/(\.github\/workflows\/[^\s"'@#]+)/g;
+// `uses:` in a block or a flow mapping, its key plain or quoted; the callee name ends at a space, a quote, `@`, `#`, or
+// a flow indicator.
+const LOCAL_CALL=/["']?\buses["']?\s*:\s*["']?\.\/(\.github\/workflows\/[^\s"'@#,}\]]+)/g;
 /** Whether a workflow's text, or a local reusable workflow it calls (and so on), looks like deploy or release. */
 function deploys(entry,byName,seen=new Set()){
  if(seen.has(entry.name))return false;

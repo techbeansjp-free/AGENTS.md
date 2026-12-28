@@ -56,3 +56,13 @@ test('a refused --no-test for a change with code stays as it was (no risk-check 
   assert.equal(plan(r).stop,'ASC review-run: --no-testを受け付けない。このprojectにはtestがある（Makefileのtestのtarget）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command \'<testの命令>\'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。');
  }finally{r.done();}
 });
+
+test('a re-check refused --no-test names the reasons but does not offer the light path (a re-check is never light)',()=>{
+ const r=repo({'deploy.yml':deployOnMain});
+ try{
+  r.put('docs/README.md','a\nb\n');
+  const stop=testPlan({worktree:r.dir,base:'main',o:{noTest:'文書だけ'},recheck:true,bound:null,tree:worktreeTree(r.dir)}).stop;
+  assert.match(stop,/検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。文書だけの変更で、risk-checkの判定はlight pathにならない（理由: \.github\/workflows\/deploy\.yml: can run on a merge into main.*）。再確認はlight pathでも検証が要るので、--no-testを外し/);
+  assert.doesNotMatch(stop,/testも独立レビューも要らない/);
+ }finally{r.done();}
+});

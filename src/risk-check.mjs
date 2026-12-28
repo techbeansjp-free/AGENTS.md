@@ -298,6 +298,29 @@ export function mergeTargetBranches(wt,base){
  if(upstream&&!out.includes(upstream))out.push(upstream);
  return out;
 }
+/**
+ * The paths the push of this merge changes, as a workflow's path filters read them: both sides of a rename from
+ * merge-base(base, HEAD) to `ref`. None (a path filter then counts as matching) when that cannot be confirmed: the diff
+ * cannot be read; the change has more than 1,000 commits (GitHub then runs the workflow whatever the paths); or a path may
+ * land elsewhere in the merge (the base moved or removed a changed file, or the directory of an added one, so Git's rename
+ * detection can carry the change to a path the diff does not name).
+ */
+export function mergePushPaths(wt,base,ref='HEAD'){
+ try{
+  const mb=mergeBaseOf(wt,base);
+  const paths=mustIsolated(wt,['diff','--no-ext-diff','--no-renames','--name-only','-z',mb,ref]).split('\0').filter(Boolean);
+  if(!paths.length||paths.length>MAX_READ_FILES)return [];
+  // HEAD's commits, and one more for the commit of a tree that is not committed yet.
+  if(Number(mustIsolated(wt,['rev-list','--count',`${mb}..HEAD`]).trim())>=1000)return [];
+  const literal=ps=>ps.map(p=>`:(literal)${p}`);
+  const files=rev=>new Set(mustIsolated(wt,['ls-tree','-r','--name-only','-z',rev,'--',...literal(paths)]).split('\0').filter(Boolean));
+  const atBase=files(base),atMergeBase=files(mb);
+  const dirs=[...new Set(paths.filter(p=>!atMergeBase.has(p)).map(p=>p.slice(0,Math.max(0,p.lastIndexOf('/')))).filter(Boolean))];
+  const dirsAtBase=dirs.length?new Set(mustIsolated(wt,['ls-tree','-d','--name-only','-z',base,'--',...literal(dirs)]).split('\0').filter(Boolean)):new Set();
+  const lands=p=>atMergeBase.has(p)?atBase.has(p):(p.lastIndexOf('/')<0||dirsAtBase.has(p.slice(0,p.lastIndexOf('/'))));
+  return paths.every(lands)?paths:[];
+ }catch{return [];}
+}
 /** Reasons for the base's workflows that can run on this merge (into `base`, changing merge-base(base, HEAD)..`ref`) and
  * deploy; a workflow that cannot be read counts as a deploy (fail closed). */
 function localDeployWorkflows(wt,base,ref='HEAD'){
@@ -310,9 +333,7 @@ function localDeployWorkflows(wt,base,ref='HEAD'){
  // merge-check reads them from the contents API (type file).
  const names=l.out.split('\0').filter(Boolean).map(rec=>/^(\d+) (\w+) [0-9a-f]+\t(.*)$/s.exec(rec)).filter(m=>m&&m[2]==='blob'&&m[1]!=='120000'&&isWorkflowFile(m[3])).map(m=>m[3]);
  for(const name of names){const t=git(cwd,['show',`${base}:${name}`]);if(t.ok)entries.push({name,text:t.out});else bad.push(`${name}: unreadable at the base (treated as deploy on merge)`);}
- // The paths the merge's push changes: both sides of a rename. Unreadable: none (a path filter then counts as matching).
- let paths;try{paths=mustIsolated(cwd,['diff','--no-ext-diff','--no-renames','--name-only','-z',mergeBaseOf(cwd,base),ref]).split('\0').filter(Boolean);}catch{paths=[];}
- return [...bad,...deployReasons(entries,{branches:mergeTargetBranches(cwd,base),paths})];
+ return [...bad,...deployReasons(entries,{branches:mergeTargetBranches(cwd,base),paths:mergePushPaths(cwd,base,ref)})];
 }
 
 /** #2413: whether the change from merge-base(base, HEAD) to `ref` (a commit, or the tree review-run --pre-commit tests)
