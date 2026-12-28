@@ -714,3 +714,31 @@ test('#2675 decision A: the rule, shimShape, the launcher fast path and the judg
   }else assert.equal(r.status,0,`${label}\n${r.stderr}`);
  }
 });
+
+// #2675 (new initial review M1): when the judge cannot start or fails, the launcher's asc_risky and the judge's
+// mayBeStopped read an option before the subcommand that the tables do not hold as a possible stopped operation.
+test('#2675 a failed judgement refuses an option before the subcommand that the tables do not hold (asc_risky, mayBeStopped)',t=>{
+ const risky=name=>{const text=launcherText({name,dir:'/nonexistent',node:'/nonexistent/node',judge:'/nonexistent/judge.mjs'});const i=text.indexOf('asc_risky() {');return text.slice(i,text.indexOf('\n}\n',i)+2);};
+ const stopped=[['gh','-t','pr','myalias'],['gh','-t','pr','view','1'],['gh','pr','-t','x','view','1'],['gh','--title=x','pr','view','1'],
+  ['git','--shallow-file','status','pf','origin','topic'],['git','--unknown','status'],['git','-C','.','--unknown','status']];
+ const unchanged=[['gh','-R','o/r','pr','view','1'],['gh','--repo=o/r','pr','view','1'],['gh','-Ro/r','issue','comment','1','--body','x'],
+  ['gh','issue','comment','1','--body','x'],['gh','pr','view','1','-t','x'],['git','-C','.','status'],['git','--no-pager','log'],['git','--git-dir=.git','status']];
+ for(const [argv,expected] of [...stopped.map(a=>[a,true]),...unchanged.map(a=>[a,false])]){
+  const [prog,...args]=argv,label=argv.join(' ');
+  assert.equal(spawnSync('sh',['-c',`${risky(prog)}\nasc_risky "$@"`,'sh',...args],{encoding:'utf8'}).status,expected?0:1,`asc_risky: ${label}`);
+  assert.equal(mayBeStopped(prog,args),expected,`mayBeStopped: ${label}`);
+ }
+ // The whole launcher with no Node: such a form is refused, the others run as before.
+ const s=setup(t,{node:'/nonexistent/node'});
+ for(const argv of stopped){
+  s.clear();
+  const r=s.sh(line(argv));
+  assert.notEqual(r.status,0,`no node: ${argv.join(' ')}`);
+  assert.match(r.stderr,/判定に失敗した/,argv.join(' '));
+  assert.equal(s.called(),'',`no node: ${argv.join(' ')}`);
+ }
+ for(const argv of [['gh','-R','o/r','issue','comment','1','--body','x'],['gh','issue','comment','1','--body','x'],['gh','--version'],['git','--version'],['git','-C','.','status']]){
+  const r=s.sh(line(argv));
+  assert.equal(r.status,0,`no node: ${argv.join(' ')}\n${r.stderr}`);
+ }
+});

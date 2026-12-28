@@ -47,8 +47,13 @@ const words=list=>list.map(String);
 
 // --- git ---
 // The global options of git (git --help) that take a value as the next word, and those without one.
+// The launcher's failed-judgement test (asc_risky) is written from the same lists (GIT_FLAG_CASE).
 const GIT_VALUE=new Set(['-C','-c','--git-dir','--work-tree','--namespace','--config-env','--super-prefix','--exec-path','--list-cmds','--attr-source']);
-const GIT_FLAG=/^(?:-p|--paginate|-P|--no-pager|--bare|--no-replace-objects|--no-lazy-fetch|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks|--no-advice|--(?:git-dir|work-tree|namespace|config-env|super-prefix|exec-path|list-cmds|attr-source)=.*)$/;
+const GIT_FLAG_WORDS=['-p','--paginate','-P','--no-pager','--bare','--no-replace-objects','--no-lazy-fetch','--literal-pathspecs','--glob-pathspecs','--noglob-pathspecs','--icase-pathspecs','--no-optional-locks','--no-advice'];
+// The value options also written with their value in the word (--git-dir=<path>).
+const GIT_JOINED=['git-dir','work-tree','namespace','config-env','super-prefix','exec-path','list-cmds','attr-source'];
+const GIT_FLAG=new RegExp(`^(?:${GIT_FLAG_WORDS.join('|')}|--(?:${GIT_JOINED.join('|')})=.*)$`);
+const GIT_FLAG_CASE=[...GIT_FLAG_WORDS,...GIT_JOINED.map(k=>`--${k}=*`)].join('|');
 
 /** The words of a git call split into its global options, the subcommand and the words after it. `config`: the
  * `-c name=value` pairs, `dirs`: the -C values in order. A word before the subcommand that git does not know as a global
@@ -395,11 +400,13 @@ export function shimShape(prog,args,{defaultBranches=['main','master'],config,cu
  return null;
 }
 
-/** Whether a call may be one of rows 1–5, read loosely (a superset): a failed judgement of such a call refuses it. The
- * launcher holds the same test in shell (launcherText) for the case where the judge cannot even start. */
+/** Whether a call may be one of rows 1–5, read loosely (a superset): a failed judgement of such a call refuses it. An
+ * option before the subcommand that the tables do not hold (gitCall, ghCall) makes it one (unknownLeadingOption). The
+ * launcher holds the same test in shell (asc_risky in launcherText, written from the same tables) for the case where
+ * the judge cannot even start; a test holds the two to the same answer. */
 export function mayBeStopped(prog,args){
  const a=words(args);
- if(prog==='gh')return a.some(GH_STOP_WORD)||!GH_COMMANDS.has(ghCall(a).cmd??'help');
+ if(prog==='gh'){const g=ghCall(a);return a.some(GH_STOP_WORD)||!GH_COMMANDS.has(g.cmd??'help')||g.option!==undefined;}
  if(prog==='git'){const g=gitCall(a);return a.some(REMOTE_WRITE_WORD)||g.sub!==null&&!GIT_BUILTIN.has(g.sub)||g.option!==undefined;}
  return true;
 }
@@ -490,8 +497,10 @@ export function launcherText({name,dir,node,judge,timeout=JUDGE_TIMEOUT_SECONDS}
  for w do case $w in *push*|send-pack|receive-pack|remote-?*|svn|p4) return 0;; esac; done
  while [ $# -gt 0 ]; do
   case $1 in
-   -C|-c|--git-dir|--work-tree|--namespace|--config-env|--super-prefix|--exec-path|--list-cmds|--attr-source) shift; [ $# -gt 0 ] && shift;;
-   -*) shift;;
+   ${[...GIT_VALUE].join('|')}) shift; [ $# -gt 0 ] && shift;;
+   ${GIT_FLAG_CASE}) shift;;
+   # An option the tables do not hold (gitCall's option): it may take the next word, so the subcommand is not known.
+   -*) return 0;;
    *) break;;
   esac
  done
@@ -500,12 +509,20 @@ export function launcherText({name,dir,node,judge,timeout=JUDGE_TIMEOUT_SECONDS}
  return 0
 }`:`asc_risky() {
  for w do case $w in merge|delete|api|sync|--admin) return 0;; esac; done
- asc_skip=
+ asc_skip=; asc_cmd=
  for w do
   if [ -n "$asc_skip" ]; then asc_skip=; continue; fi
-  case $w in -R|--repo|--hostname) asc_skip=1; continue;; -*) continue;; esac
-  case " ${[...GH_COMMANDS].join(' ')} " in *" $w "*) return 1;; esac
-  return 0
+  # Before the command, an option the table does not hold (ghCall's option) may take the next word: the command is
+  # not known.
+  case $w in ${[...GH_VALUE].join('|')}) asc_skip=1; continue;; -R?*|--repo=*|--hostname=*) continue;; -*) return 0;; esac
+  if [ -z "$asc_cmd" ]; then
+   case " ${[...GH_COMMANDS].join(' ')} " in *" $w "*) ;; *) return 0;; esac
+   asc_cmd=$w
+   # The flags after a command without subcommands are its own (GH_LEAF).
+   case " ${[...GH_LEAF].join(' ')} " in *" $w "*) return 1;; esac
+   continue
+  fi
+  return 1
  done
  return 1
 }`;
