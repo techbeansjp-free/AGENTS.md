@@ -1593,8 +1593,9 @@ const MISE={sub:/^(?:exec|x)$/,tools:true,dir:/^(?:-C|--cd)$/,dirGlued:/^(?:--cd
 // (another root or mount namespace), ssh(1) (another host), systemd-run(1) (a unit, in / by default), pkexec(1) (polkit
 // changes into the target user's home); and those whose documentation does not say where the command runs (pnpm exec:
 // "in scope of a project"; pixi run: tasks run "from the Pixi workspace root"; hatch run, pdm run, rye run, devbox run,
-// direnv exec DIR, bun exec, firejail; yarn exec keeps the directory, but yarn dlx is not stated): not known, so the
-// delete guard does not read their paths.
+// direnv exec DIR, bun exec, firejail; yarn dlx and yarn x, while yarn exec "executes a shell command from the current
+// directory"): not known, so the delete guard does not read their paths. elsewhere is true, or the subcommands that do
+// (a RegExp tested against the launcher's subcommand: yarn).
 const LAUNCHERS=new Map([
  ...'setsid stdbuf caffeinate unbuffer unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
  ['pkexec',{elsewhere:true}],
@@ -1617,10 +1618,16 @@ const LAUNCHERS=new Map([
  ...'pipenv dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),...'pdm rye hatch devbox'.split(' ').map(n=>[n,{sub:/^run$/,elsewhere:true}]),
  ['pixi',{sub:/^(?:run|exec)$/,elsewhere:true,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',MISE],['rtx',MISE],['asdf',{sub:/^exec$/}],
  ['direnv',{sub:/^exec$/,skip:1,elsewhere:true}],['aws-vault',{sub:/^exec$/,skip:1}],['pnpm',{sub:/^(?:exec|dlx|x)$/,elsewhere:true,dir:/^(?:-C|--dir)$/,dirGlued:/^(?:--dir=|-C)(.+)$/s}],
- ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,elsewhere:true,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
+ ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,elsewhere:n==='yarn'?/^(?:dlx|x)$/:true,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
 ]);
-// Whether the launcher cw[0] runs its command elsewhere (LAUNCHERS: elsewhere): the delete guard does not read its paths.
-export const launchesElsewhere=cw=>LAUNCHERS.get(base(cw[0]??''))?.elsewhere===true;
+// Whether the launcher cw[0] runs its command elsewhere (LAUNCHERS: elsewhere; a RegExp: its subcommand, the first word
+// that the table's sub names): the delete guard does not read its paths.
+export function launchesElsewhere(cw){
+ const spec=LAUNCHERS.get(base(cw[0]??'')),e=spec?.elsewhere;
+ if(!(e instanceof RegExp))return e===true;
+ const sub=spec.sub?cw.slice(1).find(w=>spec.sub.test(w)):undefined;
+ return sub===undefined||e.test(sub);
+}
 const SUB_DEPTH=3;
 // N2: the command that a program not in WRAPPERS starts from its arguments (launchAt) is added to rds (the readings of
 // commandReadings) as another reading, with its own wrappers and the directory that the launcher's option moves it to

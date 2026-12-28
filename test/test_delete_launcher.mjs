@@ -23,7 +23,7 @@ const LAUNCHED=[
  'micromamba run','poetry run','pipenv run','dotenvx run','pipx run','bundle exec','asdf exec','op run --',
  'doppler run --','aws-vault exec p','setsid','stdbuf','caffeinate','unbuffer','unshare','proxychains','proxychains4',
  'torsocks','tsocks','ltrace','valgrind','xvfb-run','dbus-run-session','setpriv','catchsegv','entr','chpst','ionice',
- 'prlimit','numactl','strace','uvx','chrt 10','taskset 0x1','sg g','mise exec -- uv run','nice mise exec --',
+ 'prlimit','numactl','strace','uvx','chrt 10','taskset 0x1','sg g','yarn exec','mise exec -- uv run','nice mise exec --',
  'mise exec -- env',
 ];
 // Deletions with each decision when written alone (deny: a root, a variable not assigned; ask: outside the working
@@ -88,7 +88,7 @@ test('criterion 1: the inherited $TMPDIR and $HOME are used behind a launcher re
 // The launchers whose command runs under another root, on another host or in a directory its words do not give
 // (LAUNCHERS: elsewhere): its paths are not the shell's, so a deletion behind one is refused (criterion 2).
 const ELSEWHERE=['chroot /x','sudo chroot /','nsenter','nsenter -t 1','ssh h','systemd-run','sudo systemd-run --working-directory=/','pkexec','firejail',
- 'pdm run','rye run','hatch run','devbox run','pixi run','pixi exec','direnv exec .','pnpm exec','pnpm dlx','pnpm x','yarn exec','yarn dlx','bun exec','bun x'];
+ 'pdm run','rye run','hatch run','devbox run','pixi run','pixi exec','direnv exec .','pnpm exec','pnpm dlx','pnpm x','yarn dlx','yarn x','bun exec','bun x'];
 test('criterion 2: a deletion behind a launcher that runs it elsewhere or whose directory is not documented (chroot, ssh, pkexec, pnpm exec …) is refused',()=>{
  // pkexec runs in the target user's home: pkexec rm -rf .ssh deletes /root/.ssh
  assert.equal(decide('pkexec rm -rf .ssh'),'deny');
@@ -110,7 +110,7 @@ test('criterion 1: the substitutions of a command behind a launcher that moves i
 
 test('criterion 4: ordinary deletions in the working areas behind a launcher still pass',()=>{
  for(const c of ['mise exec -- rm -rf ./build','mise exec node@24 -- rm -rf dist node_modules','uv run rm -rf .pytest_cache','setsid rm -rf /tmp/asc-run',
-  'yarn --version','mise exec -- find . -name "*.pyc" -delete','uv run rm -f "$X"','mise exec -- node scripts/x.mjs --rm -r'])assert.equal(decide(c),'pass',c);
+  'yarn exec rm -rf ./build','mise exec -- find . -name "*.pyc" -delete','uv run rm -f "$X"','mise exec -- node scripts/x.mjs --rm -r'])assert.equal(decide(c),'pass',c);
 });
 
 // 本番の変更・取り消せない削除の確認が残ることの試験
