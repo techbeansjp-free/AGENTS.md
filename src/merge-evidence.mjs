@@ -179,13 +179,25 @@ const ITEM_NAME=/^[A-Za-z]{1,40}$/;
 function outcomeOf(o){
  if(!o||typeof o!=='object')return null;
  const list=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&ITEM_NAME.test(n)).slice(0,40):[];
- const rerun=o.rerun&&typeof o.rerun.cwd==='string'&&path.isAbsolute(o.rerun.cwd)&&Array.isArray(o.rerun.argv)&&o.rerun.argv.length&&o.rerun.argv.every(a=>typeof a==='string')&&JSON.stringify(o.rerun).length<16*1024?{cwd:o.rerun.cwd,argv:o.rerun.argv}:null;
+ const rerun=rerunProblem(o.rerun)?null:{cwd:o.rerun.cwd,argv:o.rerun.argv};
  const unmet=list(o.unmet),undetermined=list(o.undetermined);
- return {unmet,undetermined,...(o.error?{error:String(o.error).slice(0,500)}:{}),...(rerun?{rerun}:{})};
+ // The error is shown as data: its first line, without the marks that would make it read as a command.
+ const error=o.error?String(o.error).split('\n')[0].replace(/[`$\\]/g,'').slice(0,200):null;
+ return {unmet,undetermined,...(error?{error}:{}),...(rerun?{rerun}:{})};
+}
+/** Why a recorded command is not a merge-check run of the ASC CLI (the hook shows only such a command), or null. The
+ * records are files any process can write, so the hook offers a command only of the shape the CLI writes: node and the
+ * CLI by absolute paths, merge-check, and the argument words of a merge-check. */
+const CLI_FILE=/[\\/](?:asc-v05|asc)\.mjs$/;
+function rerunProblem(r){
+ if(!r||typeof r!=='object'||typeof r.cwd!=='string'||!path.isAbsolute(r.cwd)||!Array.isArray(r.argv)||r.argv.length<4||r.argv.length>200||!r.argv.every(a=>typeof a==='string'&&a.length<=4096))return 'not a command';
+ const [node,cli,sub]=r.argv;
+ if(!path.isAbsolute(node)||!/^node(?:\.exe)?$|^node\d*(?:\.exe)?$/i.test(path.basename(node))||!path.isAbsolute(cli)||!CLI_FILE.test(cli)||sub!=='merge-check')return 'not a merge-check run of the ASC CLI';
+ return null;
 }
 /** The command of a failure record that runs its merge-check again, as one line for the session's shell. */
 export function rerunCommand(rerun){
- if(!rerun)return null;
+ if(rerunProblem(rerun))return null;
  return `cd ${shellArg(rerun.cwd)} && ${rerun.argv.map(a=>shellArg(a)).join(' ')}`;
 }
 /** Records a failed (or erroring) merge-check of the PRs and HEADs among its raw arguments, then removes the passes it
@@ -338,10 +350,10 @@ function target(cw,command,env){
 function failureNote(sha,found){
  const last=(found??[]).filter(({m})=>outcomeOf(m.outcome)&&m.heads.includes(String(sha).toLowerCase())).sort((a,b)=>(time(b.m.recordedAt)||0)-(time(a.m.recordedAt)||0))[0]?.m;
  if(!last)return '';
- const o=outcomeOf(last.outcome),again=rerunCommand(o.rerun),run=again?`\`${again}\``:'同じ引数のmerge-check';
+ const o=outcomeOf(last.outcome),again=o.rerun?.argv.some(a=>a.toLowerCase()===String(sha).toLowerCase())?rerunCommand(o.rerun):null,run=again?`\`${again}\``:'同じ引数のmerge-check';
  if(o.unmet.length)return `。最後のmerge-check（${last.recordedAt}）では、満たされていない条件がある（${o.unmet.join('、')}${o.undetermined.length?`。確かめられない項目：${o.undetermined.join('、')}`:''}）。その出力の各項目の手順で直してから、${run}で判定し直す`;
  if(o.undetermined.length)return `。最後のmerge-check（${last.recordedAt}）は、ASCが確かめられない項目（${o.undetermined.join('、')}）だけで不合格になり、PRは保留にしてある（満たされていない条件は見つかっていない）。${run}で判定し直す。人の承認では合格にならない。判定し直しても確かめられないときは、利用者だけが、Hostの設定の\`ASC_MERGE_EVIDENCE=0\`で合格の記録の照合だけを外せる（HEADの拘束と\`--admin\`の確認は残る）`;
- return o.error?`。最後のmerge-check（${last.recordedAt}）は実行時の誤りで終わった（${o.error}）。${run}で判定し直す`:'';
+ return o.error?`。最後のmerge-check（${last.recordedAt}）は実行時の誤りで終わった（記録された誤りの文：「${o.error}」）。${run}で判定し直す`:'';
 }
 const ADVICE=`${howOf('merge.evidence')}、${EVIDENCE_TTL_MS/60000}分以内に同じHEADの完全なSHAを\`--match-head-commit\`に直接書いてmergeする。exit 0以外ならmergeしない（skills/asc/references/merge-grant.mdの「許可されたmergeの直前」）。mergeの許可が無ければmergeしない。`;
 const REASON=detail=>`ASCのmergeの合格証拠：${detail}。${ADVICE}`;

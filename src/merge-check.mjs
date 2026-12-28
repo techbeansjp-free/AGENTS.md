@@ -291,10 +291,12 @@ export function kindOf(entry){
  * taken (UNSTABLE is mergeable with a failing check that is not required; BLOCKED may be anything). It confirms only when:
  * the PR HEAD is the HEAD checked and the rollup is of it; at least one context is required and every required context
  * completed with SUCCESS (NEUTRAL and SKIPPED are not taken); every check the base rules name (and --require-check) has a
- * context of its name that succeeded, from the app the rule names when it is a check run; a commit status of a rule that
- * names an app (whose issuer the rollup does not name) counts only with mergeStateStatus CLEAN, UNSTABLE or HAS_HOOKS
- * (GitHub's gate, which binds the source, says the required checks are met); and mergeStateStatus is one of those, or
- * BLOCKED on a base that requires a merge queue (decided by the mergeState item). Returns {confirmed, kind, why, required}.
+ * context of its name that is required (or named by --require-check) and, for a rule that names an app, is that app's
+ * check run (a commit status, whose issuer the rollup does not name, never meets such a rule here), and every context of
+ * the name succeeded, whatever isRequired says of it (a check run of another app aside); and mergeStateStatus is CLEAN,
+ * UNSTABLE or HAS_HOOKS, or BLOCKED on a base that requires a merge queue (decided by the mergeState item).
+ * mergeStateStatus only ever refuses here: it may answer for the reader (one allowed to bypass the rules), so nothing is
+ * passed on its word. Returns {confirmed, kind, why, required}.
  */
 const ROLLUP_OK=n=>n?.__typename==='CheckRun'?n.status==='COMPLETED'&&n.conclusion==='SUCCESS':n?.__typename==='StatusContext'&&n.state==='SUCCESS';
 const ROLLUP_WAIT=n=>n?.__typename==='CheckRun'?n.status!=='COMPLETED':n?.__typename==='StatusContext'&&['PENDING','EXPECTED'].includes(n.state);
@@ -314,11 +316,16 @@ function githubRequired(gh,repo,pr,head,rules,prData,queue){
  if(!required.length)return result(false,UNDETERMINED,'GitHub lists no required check for this PR at this HEAD, while the base rules name some');
  const why=[];
  for(const rule of rules.contexts){
-  const named=nodes.filter(n=>rollupName(n)===rule.context&&(rule.source==='--require-check'||n.isRequired===true));
+  // Every context of the name, whatever GitHub's isRequired says of it: a check run of another app is not the rule's, and
+  // a commit status may be anyone's (the rollup names no issuer), so one that did not succeed keeps it from passing, as
+  // in ASC's own reading. isRequired (or --require-check) only says that the rule's check is there.
+  const named=nodes.filter(n=>rollupName(n)===rule.context);
   const own=rule.integrationId===null?named:named.filter(n=>n.__typename!=='CheckRun'||n.checkSuite?.app?.databaseId===rule.integrationId);
-  if(!own.length){why.push(`${rule.context}: GitHub lists no ${rule.source==='--require-check'?'':'required '}context of this name${rule.integrationId!==null?` from the app ${rule.integrationId}`:''} at this HEAD`);continue;}
+  const counted=own.filter(n=>(rule.source==='--require-check'||n.isRequired===true)&&(rule.integrationId===null||n.__typename==='CheckRun'));
   if(!own.every(ROLLUP_OK)){why.push(`${rule.context}: not every context of this name succeeded`);continue;}
-  if(rule.integrationId!==null&&!own.some(n=>n.__typename==='CheckRun')&&!gate)why.push(`${rule.context}: a commit status whose issuer GitHub's rollup does not name, and mergeStateStatus ${ms} does not say the required checks are met`);
+  // A rule that names an app is met only by that app's check run: a commit status alone cannot be bound to the app here,
+  // and mergeStateStatus is not taken for it (it may answer for the reader, who may be allowed to bypass the rule).
+  if(!counted.length)why.push(`${rule.context}: GitHub lists no ${rule.source==='--require-check'?'':'required '}${rule.integrationId!==null?`check run of this name from the app ${rule.integrationId}`:'context of this name'} at this HEAD`);
  }
  if(!gate&&!(queue===true&&ms==='BLOCKED'))why.push(`mergeStateStatus ${ms} does not say the PR can merge`);
  return why.length?result(false,UNDETERMINED,why.join('; ')):result(true,null,`GitHub reads every required check of PR ${pr} at ${head} as succeeded (${required.length} required, isRequired), with mergeStateStatus ${ms}`);
