@@ -29,7 +29,7 @@
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
-import {commands,commandReadings,launchReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,itemReadings,isXargs,envSplitCode} from './external-change-guard.mjs';
+import {commands,commandReadings,launchReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,itemReadings,isXargs,envSplitCode,runnerCode} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -169,7 +169,10 @@ function literalHead(cw,tokens){
  *   many readings, or a launcher whose starts are too many to read.
  * - reads: per reading, its gh tokens, the words before it (lead), whether an xargs is among them (xa), and the commands
  *   that find -exec, fd -x and parallel run (items, itemReadings; #2640 step 2); itemsCut: such commands past the bound.
- * - nested: the code inside the command (sh -c, eval, substitutions, env -S, parallel's code, redirection targets). */
+ * - nested: the code inside the command (sh -c, eval, substitutions, env -S, parallel's code, redirection targets, and
+ *   the code that a program running a string runs: runnerCode below).
+ * - runnerUnread (#2709): such a program runs code that is not read from the text (below); the caller refuses it where
+ *   the command may hold the call, as readings that are cut. */
 function callReadings(cmd){
  const words=cmd.words.map(w=>w.v);
  const rds=commandReadings(words[0]==='do'?words.slice(1):words);
@@ -178,10 +181,31 @@ function callReadings(cmd){
   const pre=words.length-rd.cw.length,lead=words.slice(0,pre);
   return {rd,tokens:cmd.words.slice(pre),lead,xa:isXargs(lead),items:itemReadings(rd.cw,rd.reps)};
  });
- const nested=new Set(reads.flatMap(({rd,lead,items})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),
-  ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead)])]]));
+ const runner={unread:false};
+ const nested=new Set(reads.flatMap(({rd,lead,items})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner),
+  ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner)])]]));
  for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
- return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut)};
+ return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread};
+}
+/* #2709: the code that a program running a string runs (flock -c, script -c, su -c, runuser -c, watch, trap), read with
+ * the external-change guard's reading of them (runnerCode, the one the commit guard takes too), so that gh pr merge, gh
+ * api and the merge queue in it are read as sh -c code is. Where it starts a shell on its input ([null]: su u, script),
+ * the here-documents and here-strings of the command are that code, as sh reads them (shellCode of src/bash-writes.mjs);
+ * an input not written in the command (a pipe, a file) is not read. Code whose command is named at run time (flock f -c
+ * "$C", su -c "X=1 $C": its first word, after assignments, expands) is not read either. Both set runner.unread. */
+const ASSIGNMENT=/^[A-Za-z_]\w*=/;
+function runnerCodes(cmd,cw,runner){
+ const out=[];
+ for(const code of runnerCode(cw)){
+  if(code===null){
+   const input=cmd.redirs.flatMap(r=>r.heredoc!==undefined?[r.heredoc]:r.op==='<<<'&&r.target?[r.target.v]:[]);
+   if(input.length)out.push(...input);else runner.unread=true;
+   continue;
+  }
+  out.push(code);
+  if(commands(lex(code)).some(c=>!c.scope&&c.words.find(w=>!ASSIGNMENT.test(w.v))?.expand))runner.unread=true;
+ }
+ return out;
 }
 /** Every `gh pr merge` in a Bash command, in order (also inside sh -c, eval and substitutions, to INNER_DEPTH levels; below
  * it, code that may hold one is one call {head:'deep'}, #2330).
@@ -223,8 +247,8 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   if(!dialect&&dialectIn(toks)){dialect=true;merges.push({dialect:true});}
   for(const cmd of commands(toks)){
    if(cmd.scope)continue;
-   const {words,rds,reads,nested,itemsCut}=callReadings(cmd);
-   if(rds.cut&&mayMerge())merges.push({cut:true});
+   const {words,rds,reads,nested,itemsCut,runnerUnread}=callReadings(cmd);
+   if((rds.cut||runnerUnread)&&mayMerge())merges.push({cut:true});
    // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
    // the Bash command may merge, or where a gh among their words may take its operation from the input (parallel … gh <
    // tasks)
@@ -399,8 +423,8 @@ function ghVisit(command,depth,judge,clue,first){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
-   const {rds,reads,nested,itemsCut}=callReadings(cmd);
-   if((rds.cut||itemsCut)&&mayHold())out.push(DEEP);
+   const {rds,reads,nested,itemsCut,runnerUnread}=callReadings(cmd);
+   if((rds.cut||itemsCut||runnerUnread)&&mayHold())out.push(DEEP);
    // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
    // holds), then the code inside it.
    // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
