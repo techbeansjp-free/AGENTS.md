@@ -3006,7 +3006,7 @@ function readsAsData(v,bound,text){
  // -c, the script's for a file): a file or a directory there under the name of a module imported is loaded instead
  const home=src.code>0?v.at:src.file!==undefined?P.dirname(typeof v.at==='string'&&!P.isAbsolute(src.file)?P.resolve(v.at,src.file):src.file):null;
  const shadowed=t=>kind==='python'&&(typeof home!=='string'||!P.isAbsolute(home)||pyImports(t).some(m=>{const b=m.split('.')[0];return fs.existsSync(P.join(home,`${b}.py`))||fs.existsSync(P.join(home,b));}));
- return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&!LOADS_PATH.test(t)&&dataModulesOnly(kind,t)&&!shadowed(t)&&!runsCode(n,t,true)&&readsOnly(t,bound.outsideKeys);});
+ return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&!LOADS_PATH.test(t)&&dataModulesOnly(kind,t)&&namesKnown(kind,t)&&!shadowed(t)&&!runsCode(n,t,true)&&readsOnly(t,bound.outsideKeys);});
 }
 // The modules that only read, parse or name data (a reader that may run what it reads, as pickle or yaml.load, is not one;
 // of yaml only the safe calls)
@@ -3040,6 +3040,182 @@ function dataModulesOnly(kind,t){
   if(read!==(t.match(/\b(?:require|import)\b/g)??[]).length)return false;
  }
  return names.every(x=>DATA_MODULES[kind].test(x));
+}
+// review 2686-004 H1: code reaches code to run without the name of an API (module._compile, [].constructor.constructor,
+// module.constructor._load, a key read from the data in a subscript), so a list of the names that run code is never
+// complete. The code read as data names only what is known (namesKnown): each free name is a keyword, a global of the
+// list (JS_FREE, PY_FREE) or a name the code binds (never one of JS_DANGER, PY_DANGER); each method called is one of the
+// list (the methods of the built-in values, of the modules of DATA_MODULES and of the standard streams); the members of a
+// global or a module that holds a way to code are listed (process, Object, os, sys …); a name that reaches the internals
+// of an object (REFLECT: constructor, prototype, a name that starts with _ …) is not written, as a word or as a quoted
+// key; node's subscript (a property) has one written constant as its key (python's d[k] reads a dict); the result of a
+// call or a subscript is not called (but node's (()=>{…})()); node's require takes a written name; python opens a file
+// only to read it (a module written there is loaded by an import, even one of the standard library). A member read
+// (d.files) is not listed: data has any key.
+const REFLECT=/^(?:_\w+|constructor|prototype|caller|callee|arguments|mainModule|binding|dlopen|getBuiltinModule|call|apply|bind|getPrototypeOf|setPrototypeOf|getOwnPropertyDescriptors?|defineProperty|defineProperties)$/;
+const JS_DANGER=/^(?:module|exports|globalThis|global|Function|eval|Reflect|Proxy|WebAssembly|this|self|window|Deno|Bun|Symbol|structuredClone|setTimeout|setInterval|setImmediate|queueMicrotask)$/;
+const PY_DANGER=/^(?:eval|exec|compile|getattr|setattr|delattr|globals|locals|vars|breakpoint|input|type|object|super|memoryview|classmethod|staticmethod|property|dir|help)$/;
+const protoNames=(...os)=>os.flatMap(o=>Object.getOwnPropertyNames(o)).filter(x=>typeof x==='string'&&!REFLECT.test(x));
+const JS_FREE=new Set(('const let var function return if else for of in while do break continue new typeof instanceof void delete true false '+
+ 'null undefined try catch finally throw switch case default async await import from as NaN Infinity JSON console Object Array String '+
+ 'Number Boolean Math Date Map Set RegExp Error TypeError RangeError SyntaxError parseInt parseFloat isNaN isFinite encodeURIComponent '+
+ 'decodeURIComponent encodeURI decodeURI URL URLSearchParams Promise Buffer process require __dirname __filename').split(' '));
+const JS_LIST=/^(?:return|of|in|typeof|void|delete|await|case|yield|else|do|throw)$/;
+// the globals whose members are listed (the others of JS_FREE hold no way to code but REFLECT's)
+const JS_MEMBERS={process:/^(?:stdout|stderr|stdin|argv|exit|exitCode|cwd|platform|env|version|versions|on|once)$/,
+ Object:/^(?:keys|values|entries|fromEntries|assign|freeze|isFrozen|hasOwn|is)$/,Buffer:/^(?:from|concat|isBuffer|byteLength|alloc)$/};
+const JS_NEW=/^(?:Map|Set|Date|RegExp|URL|URLSearchParams|Error|TypeError|RangeError|Array|Promise)$/;
+const JS_METHODS=new Set([...protoNames(String.prototype,Array.prototype,Number.prototype,Map.prototype,Set.prototype,Date.prototype,
+ RegExp.prototype,Promise.prototype,JSON,Math,Number,Array,Promise),...Object.keys(P).filter(x=>!REFLECT.test(x)),
+ ...('keys values entries fromEntries assign freeze isFrozen hasOwn is log error warn info table dir debug readFileSync readFile '+
+ 'readdirSync readdir existsSync statSync lstatSync stat lstat realpathSync createReadStream write end on once setEncoding resume '+
+ 'isFile isDirectory isSymbolicLink inspect format from concat isBuffer byteLength alloc createHash update digest randomUUID '+
+ 'createInterface close homedir tmpdir hostname fileURLToPath pathToFileURL cwd exit').split(' ')]);
+const PY_FREE=new Set(('import from as for in if else elif while def return lambda and or not is with try except finally raise pass break '+
+ 'continue yield None True False del assert global nonlocal print len open sorted list dict str int float sum min max range enumerate '+
+ 'zip map filter set tuple bool any all isinstance repr round abs reversed frozenset next iter chr ord hex format divmod pow slice '+
+ 'Exception ValueError KeyError TypeError IndexError StopIteration OSError FileNotFoundError _').split(' '));
+// the modules whose members are listed (the others of DATA_MODULES hold no way to code but REFLECT's)
+const PY_MEMBERS={os:/^(?:path|getcwd|listdir|sep|linesep|environ|getenv|walk|scandir|name|stat)$/,
+ sys:/^(?:argv|stdin|stdout|stderr|exit|version|version_info|platform|maxsize)$/,operator:/^itemgetter$/,functools:/^(?:reduce|cmp_to_key)$/};
+const PY_METHODS=new Set(('join split rsplit strip lstrip rstrip lower upper replace startswith endswith find rfind index count format '+
+ 'splitlines encode decode title capitalize casefold isdigit isalpha isalnum isspace zfill ljust rjust center partition rpartition '+
+ 'append extend insert pop remove sort reverse copy clear get items keys values setdefault update add discard union intersection '+
+ 'difference issubset read readline readlines close write flush load loads dump dumps safe_load safe_load_all safe_dump reader '+
+ 'DictReader writer DictWriter writerow writerows writeheader match search findall finditer sub subn fullmatch group groups groupdict '+
+ 'span start end exists isfile isdir basename dirname splitext abspath getsize relpath normpath expanduser getcwd listdir getenv walk '+
+ 'scandir stat exit Counter defaultdict OrderedDict most_common now today fromisoformat isoformat strftime fromtimestamp timestamp '+
+ 'date datetime timedelta total_seconds mean median stdev floor ceil sqrt log fabs dedent fill wrap indent shorten Path read_text '+
+ 'read_bytes iterdir glob rglob is_file is_dir resolve relative_to with_suffix fnmatch b64decode b64encode urlsafe_b64decode '+
+ 'urlsafe_b64encode sha256 sha1 md5 hexdigest digest quote unquote urlparse urlencode parse_qs parse_qsl urljoin chain groupby '+
+ 'islice product permutations combinations accumulate reduce cmp_to_key itemgetter unified_diff ndiff pprint pformat time sleep '+
+ 'ArgumentParser add_argument parse_args StringIO getvalue').split(' '));
+// python's string prefixes are dropped; the parts of an f-string between braces are code (a conversion !r and a format
+// spec after a : outside brackets are not)
+function pyTokens(t){
+ const raw=codeTokens(t,'python');
+ if(!raw)return null;
+ const out=[];
+ for(let x=0;x<raw.length;x++){
+  const a=raw[x],b=raw[x+1];
+  if(a.k==='w'&&/^[rRbBuUfF]{1,2}$/.test(a.v)&&b?.k==='str'&&b.s===a.s+a.v.length){
+   if(/f/i.test(a.v)){
+    out.push({k:'p',v:'(',s:-1});
+    for(const m of b.body.replace(/\{\{|\}\}/g,'').matchAll(/\{([^{}]*)\}/g)){
+     let seg=m[1].replace(/![rsa]\s*$/,''),d=0;
+     for(let i=0;i<seg.length;i++){if('([{'.includes(seg[i]))d++;else if(')]}'.includes(seg[i]))d--;else if(seg[i]===':'&&!d){seg=seg.slice(0,i).replace(/![rsa]\s*$/,'');break;}}
+     const s=codeTokens(seg,'python');
+     if(!s||/[{}]/.test(b.body.replace(/\{\{|\}\}/g,'').replace(/\{[^{}]*\}/g,'')))return null;
+     out.push(...s.filter(c=>c.k!=='nl').map(c=>({...c,s:-1})),{k:'p',v:',',s:-1});
+    }
+    out.push({k:'p',v:')',s:-1});
+   }else out.push(b);
+   x++;continue;
+  }
+  out.push(a);
+ }
+ return out;
+}
+function namesKnown(kind,t){
+ const js=kind==='node',all=js?codeTokens(t,kind):pyTokens(t);
+ if(!all)return false;
+ const toks=all.filter(a=>a.k!=='nl');
+ const at=y=>toks[y]??{},p=(y,v)=>at(y).k==='p'&&at(y).v===v;
+ const bound=new Set(),mods=new Map(),opens=[];
+ // python's imports, read by their lines (import a.b, c as d; from m import x, y as z; from m import (x,\n y))
+ if(!js)for(let x=0;x<all.length;x++){
+  if(!(all[x].k==='w'&&all[x].v==='import'&&all[x-1]?.v!=='.'))continue;
+  let f=x-1;
+  while(f>=0&&(all[f].k==='w'&&all[f].v!=='from'||all[f].v==='.'))f--;
+  const from=f>=0&&all[f].v==='from'&&f<x-1?all.slice(f+1,x).map(c=>c.v).join(''):null;
+  for(let y=x+1,d=0;y<all.length;y++){
+   const b=all[y];
+   if(b.v==='(')d++;else if(b.v===')')d--;
+   if(b.k==='nl'&&!d||b.v===';'||b.k==='w'&&/^(?:import|from)$/.test(b.v))break;
+   if(b.k!=='w'||all[y-1]?.v==='.'||b.v==='as'||all[y-1]?.v==='as')continue;
+   if(from!==null){if(PY_MEMBERS[from]&&!PY_MEMBERS[from].test(b.v))return false;bound.add(b.v);}
+   else{bound.add(b.v);mods.set(b.v,b.v);}
+  }
+ }
+ // the names the code binds: an assignment or a keyword argument (x=, x+=, x:=; not x==), the names after const, let,
+ // var, function and def, of for … in, as, lambda and catch, node's imports, and the parameters of a function or an arrow
+ const params=y=>{for(let d=0;y<toks.length;y++){const a=at(y);if(a.k==='p'&&'([{'.includes(a.v))d++;else if(a.k==='p'&&')]}'.includes(a.v)){if(!d--)return;}
+  else if(a.k==='w'&&/^[,([{.*]$/.test(at(y-1).v??''))bound.add(a.v);}};
+ for(let x=0;x<toks.length;x++){
+  const a=at(x);
+  if(js&&p(x,'=')&&p(x+1,'>')&&p(x-1,')')){let d=0,y=x-1;for(;y>=0;y--){if(p(y,')'))d++;else if(p(y,'(')&&!--d)break;}if(y>=0)params(y+1);}
+  if(a.k!=='w'||p(x-1,'.')&&!p(x-2,'.'))continue;
+  if(p(x+1,'=')&&!p(x+2,'=')||/^[-+*/%|&^]$/.test(at(x+1).v??'')&&p(x+2,'=')||!js&&p(x+1,':')&&p(x+2,'='))bound.add(a.v);
+  if(js&&/^(?:const|let|var)$/.test(a.v))for(let y=x+1,d=0;y<toks.length;y++){const b=at(y);if(b.k==='p'&&'([{'.includes(b.v))d++;else if(b.k==='p'&&')]}'.includes(b.v))d--;
+   if(!d&&(b.v==='='||b.v===';'||b.v==='of'||b.v==='in'))break;if(b.k==='w')bound.add(b.v);}
+  if(/^(?:function|def)$/.test(a.v)){if(at(x+1).k==='w')bound.add(at(x+1).v);const o=toks.findIndex((b,y)=>y>x&&b.v==='(');if(o>0)params(o+1);}
+  if(a.v==='catch'&&p(x+1,'('))params(x+2);
+  if(!js&&a.v==='for')for(let y=x+1;y<toks.length&&at(y).v!=='in';y++)if(at(y).k==='w')bound.add(at(y).v);
+  if(!js&&a.v==='lambda')for(let y=x+1;y<toks.length&&!p(y,':');y++)if(at(y).k==='w'&&!p(y-1,'='))bound.add(at(y).v);
+  if(a.v==='as'&&at(x+1).k==='w'){bound.add(at(x+1).v);if(!js&&at(x-1).k==='w'&&mods.has(at(x-1).v))mods.set(at(x+1).v,mods.get(at(x-1).v));}
+  if(js&&a.v==='import'&&!p(x+1,'('))for(let y=x+1;y<toks.length&&at(y).v!=='from'&&at(y).k!=='str';y++)if(at(y).k==='w')bound.add(at(y).v);
+ }
+ const stack=[];
+ for(let x=0;x<toks.length;x++){
+  const a=at(x),prev=at(x-1);
+  if(a.k==='str'){
+   if(a.q==='`'||(js?REFLECT.test(a.body):/__/.test(a.body)))return false;
+   continue;
+  }
+  if(a.k==='p'){
+   if(a.v==='('){
+    // the result of a call or a subscript called (node's (function(){…})() and ((…)=>…)() are a function written there)
+    if(p(x-1,']')||prev.k==='str')return false;
+    if(p(x-1,')')){
+     let d=0,y=x-1;for(;y>=0;y--){if(p(y,')'))d++;else if(p(y,'(')&&!--d)break;}
+     const g=toks.slice(y+1,x-1);
+     if(!(js&&(at(y+1).v==='function'||at(y+1).v==='async'||g.some((c,i)=>c.v==='='&&g[i+1]?.v==='>'))))return false;
+    }
+   }
+   if(a.v==='['){
+    const sub=js?(prev.k==='w'&&!JS_LIST.test(prev.v)||prev.k==='str'||p(x-1,')')||p(x-1,']')||p(x-1,'.')||stack.at(-1)==='{'&&(p(x-1,'{')||p(x-1,','))):p(x-1,'.');
+    if(sub&&!(js&&(at(x+1).k==='num'||at(x+1).k==='str')&&p(x+2,']')))return false;
+   }
+   if('([{'.includes(a.v))stack.push(a.v);else if(')]}'.includes(a.v))stack.pop();
+   continue;
+  }
+  if(a.k!=='w')continue;
+  const v=a.v;
+  if(v!=='_'&&REFLECT.test(v)||/@/.test(v))return false;
+  if(p(x-1,'.')&&!p(x-2,'.')){
+   // a member: of a global or a module that holds a way to code, one of its list; a method called is one of the list
+   const ri=p(x-2,'?')?x-3:x-2,r=at(ri),recv=r.k==='w'&&!p(ri-1,'.')?r.v:undefined;
+   const of=recv===undefined?undefined:js?(bound.has(recv)?undefined:recv):mods.get(recv);
+   const list=js?JS_MEMBERS[of]:PY_MEMBERS[of];
+   if(list&&!list.test(v))return false;
+   if(p(x+1,'(')&&!(js?JS_METHODS:PY_METHODS).has(v))return false;
+   continue;
+  }
+  if(js&&p(x+1,':')&&(p(x-1,'{')||p(x-1,','))&&stack.at(-1)==='{')continue;
+  if((js?JS_DANGER:PY_DANGER).test(v))return false;
+  if(js&&v==='new'&&!(at(x+1).k==='w'&&JS_NEW.test(at(x+1).v)))return false;
+  if(js&&v==='require'&&!(p(x+1,'(')&&at(x+2).k==='str'&&p(x+3,')')))return false;
+  if(js&&JS_MEMBERS[v]&&!bound.has(v)&&!p(x+1,'.')&&!(p(x+1,'?')&&p(x+2,'.')))return false;
+  if(!js&&v==='open'&&!bound.has(v)){if(!p(x+1,'('))return false;opens.push(x+1);}
+  if((js?JS_FREE:PY_FREE).has(v)||bound.has(v))continue;
+  return false;
+ }
+ // python opens a file only to read it: a mode, if any, is a written constant of r, b and t
+ const readMode=g=>g.length===1&&g[0].k==='str'&&/^[rbt]*$/.test(g[0].body);
+ for(const o of opens){
+  const args=[[]];
+  for(let y=o+1,d=0;y<toks.length;y++){
+   const b=at(y);
+   if(b.k==='p'&&'([{'.includes(b.v))d++;else if(b.k==='p'&&')]}'.includes(b.v)&&!d--)break;
+   if(!d&&p(y,',')){args.push([]);continue;}
+   args.at(-1).push(b);
+  }
+  for(const [i,g] of args.entries()){
+   const kw=g[0]?.k==='w'&&g[1]?.v==='='&&g[2]?.v!=='=';
+   if(kw?g[0].v==='mode'&&!readMode(g.slice(2)):i===1&&!readMode(g))return false;
+  }
+ }
+ return true;
 }
 const QUOTED_PATH=/(["'])[^"'\\\n$`]*\/[^"'\\\n$`]*\1/g;
 const LOADS_NAME=/\b(?:runpy|importlib|run_path|run_module|exec_module|load_source|SourceFileLoader|vm|Worker)\b/;
