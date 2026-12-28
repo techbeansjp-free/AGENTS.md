@@ -304,14 +304,17 @@ export function mayRunOnMerge(text,{branches,paths}={}){
 
 // `uses:` in a block or a flow mapping, its key plain or quoted; the callee name ends at a space, a quote, `@`, `#`, or
 // a flow indicator.
+const UNRESOLVED_CALL=/["']?\buses["']?\s*:\s*(?:[>|*&!]|"[^"\n]*\\|'[^'\n]*'')/;
 const LOCAL_CALL=/["']?\buses["']?\s*:\s*["']?\.\/(\.github\/workflows\/[^\s"'@#,}\]]+)/g;
 /** Whether a workflow's text, or a local reusable workflow it calls (and so on), looks like deploy or release. */
 function deploys(entry,byName,seen=new Set()){
  if(seen.has(entry.name))return false;
  seen.add(entry.name);
  if(DEPLOY.test(entry.text))return true;
- // A `uses:` whose value is a block scalar (`>`, `|`) names a callee this reader does not follow: it may deploy.
- if(/["']?\buses["']?[ \t]*:[ \t]*[>|]/.test(entry.text))return true;
+ // A `uses:` value this reader cannot take as a literal path names a callee it does not follow, so it may deploy: a
+ // block scalar (`>`, `|`), an alias (`*`), an anchor (`&`), a tag (`!`), a double-quoted value with an escape, or a
+ // single-quoted value with an escaped quote.
+ if(UNRESOLVED_CALL.test(entry.text))return true;
  for(const m of entry.text.matchAll(LOCAL_CALL)){const callee=byName.get(m[1]);if(callee&&deploys(callee,byName,seen))return true;}
  return false;
 }

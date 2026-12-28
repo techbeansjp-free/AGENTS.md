@@ -133,6 +133,14 @@ test('the glob is matched without backtracking: many ** parts and a deep path st
 test('a local reusable workflow is followed from a quoted `uses` key and from a flow mapping',()=>{
  // A block scalar value is not followed: it may name a callee that deploys.
  assert.deepEqual(deployWorkflows([{name:'.github/workflows/ci.yml',text:'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    uses: >-\n      ./.github/workflows/shared.yml\n'}],{branches:['main'],paths:['docs/a.md']}),['.github/workflows/ci.yml']);
+ // Nor is any other value that is not a literal path: an alias, an anchor, a tag, a double-quoted escape, or a
+ // single-quoted escaped quote. Each names a callee (here an idle one) the reader cannot resolve, so it may deploy.
+ const idle={name:'.github/workflows/shared.yml',text:'on: workflow_call\njobs:\n  d:\n    steps:\n      - run: echo ok\n'};
+ for(const uses of ['>-\n      ./.github/workflows/shared.yml','|\n      ./.github/workflows/shared.yml','*callee','&callee ./.github/workflows/shared.yml','!!str ./.github/workflows/shared.yml','"./.github/workflows/shar\\u0065d.yml"',"'./.github/workflows/it''s.yml'"])
+  assert.deepEqual(deployWorkflows([{name:'.github/workflows/ci.yml',text:`on:\n  push:\n    branches: [main]\njobs:\n  d:\n    uses: ${uses}\n`},idle],{branches:['main'],paths:['docs/a.md']}),['.github/workflows/ci.yml'],uses);
+ assert.deepEqual(deployWorkflows([{name:'.github/workflows/ci.yml',text:'on:\n  push:\n    branches: [main]\njobs:\n  d: {uses: *callee}\n'},idle],{branches:['main'],paths:['docs/a.md']}),['.github/workflows/ci.yml'],'flow alias');
+ // A literal path to an idle callee stays idle.
+ assert.deepEqual(deployWorkflows([{name:'.github/workflows/ci.yml',text:'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    uses: "./.github/workflows/shared.yml"\n'},idle],{branches:['main'],paths:['docs/a.md']}),[]);
  const callee={name:'.github/workflows/shared.yml',text:'on: workflow_call\njobs:\n  d:\n    steps:\n      - run: npm publish\n'};
  for(const job of ['  d:\n    "uses": ./.github/workflows/shared.yml\n','  d: {uses: ./.github/workflows/shared.yml}\n','  d: {uses: ./.github/workflows/shared.yml, with: {a: 1}}\n',"  d:\n    'uses': './.github/workflows/shared.yml'\n"])
   assert.deepEqual(deployWorkflows([{name:'.github/workflows/ci.yml',text:`on:\n  push:\n    branches: [main]\njobs:\n${job}`},callee],{branches:['main'],paths:['docs/a.md']}),['.github/workflows/ci.yml'],job);

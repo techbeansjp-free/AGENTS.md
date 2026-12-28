@@ -2259,7 +2259,7 @@ export async function runReviewRun(args,deps={}){
   // #2622: the command added to the recorded one ran there too: both and their results go to the Reviewer
   if(pre.xAdded){const more=testPassed(pre.xAdded,`commitの前に作業treeで実行（commitしたHEAD ${r.head}と同じ内容）`);verification={...verification,request:[addedTestLine({stored:storedTest,added:pre.added}),...verification.request,...more.request],...addedUnrun(more)};}
  }else if(!recheck){
-  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:chainTest&&!declared?'chain':null,noLight:forcedFull?'forced':undefined});
+  verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:chainTest&&!declared?'chain':null,noLight:forcedFull||initialRetry?'forced':undefined});
   if(!verification.ok){stdout.push(verification.message);return stopped();}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&hasTestCommand(baseConfig())){

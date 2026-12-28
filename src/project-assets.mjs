@@ -90,8 +90,10 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The opt-in exec-time shim for gh and git (src/exec-shim.mjs, src/exec-shim-judge.mjs, src/exec-shim-session.mjs): 385
 // (same reserve).
 // The table of the gh calls that write GitHub's refs or repository through the API, src/gh-api-write.mjs: 386 (same reserve).
-// The reader of a workflow's `on:` that risk-check and merge-check --light share, src/workflow-triggers.mjs: 387 (same reserve).
-const maxAssets=387;
+// The operations a project exempts from the external-change ask (src/external-change-allow.mjs and its reader
+// src/external-change-allow-read.mjs): 388 (same reserve).
+// The reader of a workflow's `on:` that risk-check and merge-check --light share, src/workflow-triggers.mjs: 389 (same reserve).
+const maxAssets=389;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
