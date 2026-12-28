@@ -17,7 +17,7 @@ import {recordOrigin} from '../src/review-run.mjs';
 process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-commit-launcher-config-');
 const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
 const call=(command,cwd)=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
-const LAUNCHED=['mise exec --','mise exec node@24 --','mise x --','mise x node@24 --','uv run','uv run --','mise exec -- uv run'];
+const LAUNCHED=['mise exec --','mise exec node@24 --','mise x --','mise x node@24 --'];
 function ascRepo(t){
  const f=setup(t,{testCommand:true});
  recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
@@ -31,8 +31,7 @@ test('launchedCommand reads the command a launcher starts with the grammar of LA
  const at=s=>launchedCommand(s.split(' '));
  assert.equal(at('mise exec -- git commit -am x'),3);
  assert.equal(at('mise exec node@24 -- git commit'),4);
- assert.equal(at('uv run git commit'),2);
- for(const s of ['git commit','mise exec node@24 git commit','mise exec --unknown -- git commit','uv run --unknown git commit','mise exec -C d -- git commit','mise -C d exec -- git commit','uv run --directory d git commit','pnpm -C d exec git commit','pnpm dlx git commit','uvx git commit','uv tool run git commit','uv run --python 3.12 git commit','uv run --env-file ./e git commit','op run --env-file ./e -- git commit','doppler run -- git commit','ssh h git commit','chroot d git commit','systemd-run git commit','setsid -f git commit','pixi run git commit','pdm run git commit','pipenv run git commit','poetry run git commit'])assert.equal(at(s),null,s);
+ for(const s of ['git commit','uv run git commit','uv run -- git commit','mise exec node@24 git commit','mise exec --unknown -- git commit','uv run --unknown git commit','mise exec -C d -- git commit','mise -C d exec -- git commit','uv run --directory d git commit','pnpm -C d exec git commit','pnpm dlx git commit','uvx git commit','uv tool run git commit','uv run --python 3.12 git commit','uv run --env-file ./e git commit','op run --env-file ./e -- git commit','doppler run -- git commit','ssh h git commit','chroot d git commit','systemd-run git commit','setsid -f git commit','pixi run git commit','pdm run git commit','pipenv run git commit','poetry run git commit'])assert.equal(at(s),null,s);
 });
 
 test('a separate git commit behind a launcher is judged as git commit: passes after a pass, the same refusal after a failure',async t=>{
@@ -61,7 +60,7 @@ test('a launcher not read whole, a git that names another place, and a variable,
   'uv run --env-file ./e git commit -am x','uv run --env-file=./e git commit -am x','op run --env-file ./e -- git commit -am x','dotenvx run -- git commit -am x','uv run --python 3.12 git commit -am x',
   'uv tool run git commit -am x','uvx git commit -am x','pixi exec git commit -am x',
   // a launcher that looks the name up as a task or script of the project first, or runs its words as shell code
-  'pixi run git commit -am x','poetry run git commit -am x','bundle exec git commit -am x','setsid git commit -am x','rtx exec -- git commit -am x','pdm run git commit -am x','pipenv run git commit -am x','hatch run git commit -am x','devbox run git commit -am x','rye run git commit -am x','bun exec git commit -am x','entr git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
+  'uv run git commit -am x','uv run -- git commit -am x','mise exec -- uv run git commit -am x','pixi run git commit -am x','poetry run git commit -am x','bundle exec git commit -am x','setsid git commit -am x','rtx exec -- git commit -am x','pdm run git commit -am x','pipenv run git commit -am x','hatch run git commit -am x','devbox run git commit -am x','rye run git commit -am x','bun exec git commit -am x','entr git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
   // an environment variable that does what a refused option does, or loads another config
   'UV_ENV_FILE=./e uv run git commit -am x','UV_WORKING_DIRECTORY=/elsewhere uv run git commit -am x','MISE_ENV=x mise exec -- git commit -am x',
   // the launcher moves the command
@@ -69,36 +68,43 @@ test('a launcher not read whole, a git that names another place, and a variable,
   // a launcher named by a path, one that runs elsewhere
   '/opt/bin/uv run git commit -am x','systemd-run git commit -am x','chroot / git commit -am x',
   // a variable, eval or another shell
-  '$L exec -- git commit -am x','mise exec -- $G commit -am x',"mise exec -- sh -c 'git commit -am x'",'mise exec -- eval "git commit -am x"',"uv run bash -c 'git commit -am x'",
+  '$L exec -- git commit -am x','mise exec -- $G commit -am x','uv run --directory /x $G commit -am x','mise exec -- custom-wrapper git commit -am x',"mise exec -- sh -c 'git commit -am x'",'mise exec -- eval "git commit -am x"',"uv run bash -c 'git commit -am x'",
  ];
  for(const c of refused){const d=commitRecordDecision(call(c,inside));assert.equal(d?.decision,'deny',c);assert.match(d.reason,/どのworktreeでcommitするかを読めない/,c);}
  // git after the launcher with -C elsewhere, --git-dir or GIT_DIR is judged as for git alone (not the tested worktree)
  for(const g of ['git --git-dir=/x/.git commit -am x','GIT_DIR=/x/.git git commit -am x']){
   const plain=commitRecordDecision(call(g,inside));assert.equal(plain?.decision,'deny',g);
   // (a launcher starts a program, so an assignment after it is given to env)
-  for(const l of ['uv run','mise exec --'])assert.equal(kind(commitRecordDecision(call(`${l} ${g.startsWith('GIT_')?'env ':''}${g}`,inside))),kind(plain),`${l} ${g}`);
+  for(const l of ['mise exec --'])assert.equal(kind(commitRecordDecision(call(`${l} ${g.startsWith('GIT_')?'env ':''}${g}`,inside))),kind(plain),`${l} ${g}`);
   assert.equal(commitRecordDecision(call(`mise exec -- git -C /elsewhere/x commit -am x`,f.root))?.decision??null,commitRecordDecision(call('git -C /elsewhere/x commit -am x',f.root))?.decision??null);
  }
  assert.equal(commitRecordDecision(call('mise exec -E GIT_DIR=/x/.git -- git commit -am x',inside))?.decision,'deny');
 });
 
-test('the chain: review-run --pre-commit && a launcher with git -C <wt> add/commit is read as the chain',()=>{
+test('the chain: a launcher before git commit is read only where nothing but the check and git came before it',()=>{
  const WT='/r/repo/.worktrees/20261228_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`;
  const decide=c=>commitChainDecision(call(c,'/r/repo'),{commitRules:RULES});
- for(const l of LAUNCHED)assert.equal(decide(`${rr} --pre-commit && ${l} git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m && ${rr}`),null,l);
- for(const l of LAUNCHED)assert.equal(kind(decide(`${rr} --pre-commit && ${l} git add -A && ${l} git commit -F /tmp/m`)),kind(decide(`${rr} --pre-commit && git add -A && git commit -F /tmp/m`)),l);
+ for(const l of LAUNCHED){
+  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m && ${rr}`),null,l);
+  assert.equal(decide(`${rr} --pre-commit && ${l} git -C ${WT} commit -am x && ${rr}`),null,l);
+  assert.equal(kind(decide(`${rr} --pre-commit && git add -A && ${l} git commit -F /tmp/m`)),kind(decide(`${rr} --pre-commit && git add -A && git commit -F /tmp/m`)),l);
+ }
  for(const c of [
-  `uv run --unknown git -C ${WT} commit -F /tmp/m`,`mise exec -C /x -- git -C ${WT} commit -F /tmp/m`,`mise exec -- git -C /elsewhere commit -F /tmp/m`,
+  // a stage behind a launcher may fail to start while the commit after it runs: only the commit is read
+  `mise exec -- git -C ${WT} add -A && mise exec -- git -C ${WT} commit -F /tmp/m`,
+  `uv run git -C ${WT} commit -F /tmp/m`,`uv run --unknown git -C ${WT} commit -F /tmp/m`,`mise exec -C /x -- git -C ${WT} commit -F /tmp/m`,`mise exec -- git -C /elsewhere commit -F /tmp/m`,
   `mise exec -- git -C ${WT} --git-dir=/x/.git commit -F /tmp/m`,`mise exec -- sh -c 'git -C ${WT} commit -F /tmp/m'`,`$L exec -- git -C ${WT} commit -F /tmp/m`,
-  `mise exec -E GIT_DIR=/x -- git -C ${WT} commit -F /tmp/m`,`UV_ENV_FILE=/tmp/e uv run git -C ${WT} commit -F /tmp/m`,
+  `mise exec -E GIT_DIR=/x -- git -C ${WT} commit -F /tmp/m`,`MISE_ENV=x mise exec -- git -C ${WT} commit -F /tmp/m`,`mise exec -- custom-wrapper git -C ${WT} commit -F /tmp/m`,
  ])assert.equal(decide(`${rr} --pre-commit && ${c}`)?.decision,'deny',c);
- // a variable exported before the chain is inherited by the launcher
- for(const pre of ['export UV_ENV_FILE=/tmp/e; ','MISE_ENV=x; export MISE_ENV; ','declare -x UV_WORKING_DIRECTORY=/x; ','source /tmp/e; ','set -a; . /tmp/e; ','eval "$E"; ','builtin export UV_ENV_FILE=/tmp/e; ','command export MISE_ENV=x; ','A=1 export UV_ENV_FILE=/tmp/e; ','builtin source /tmp/e; ','command . /tmp/e; ','./setup.sh; '])for(const l of ['uv run','mise exec --'])assert.equal(decide(`${pre}${rr} --pre-commit && ${l} git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m`)?.decision,'deny',`${pre}${l}`);
- // fail-closed: after any other command (an edit too) the launcher is not read; the chain without one still passes
+ // any command other than the check and git before the launcher (cd, true, :, set, an edit, export, source…)
  const edit=`cat > ${WT}/a.mjs <<'E'\nx\nE\n`;
- assert.equal(decide(`${edit}${rr} --pre-commit && mise exec -- git -C ${WT} add -A && mise exec -- git -C ${WT} commit -F /tmp/m`)?.decision,'deny');
- assert.equal(decide(`${edit}${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`),null);
- assert.equal(decide(`set -o pipefail; ${rr} --pre-commit && mise exec -- git -C ${WT} add -A && mise exec -- git -C ${WT} commit -F /tmp/m && ${rr}`),null,'set without -a keeps the environment');
+ for(const pre of ['export MISE_ENV=x; ','MISE_ENV=x; export MISE_ENV; ','source /tmp/e; ','set -a; . /tmp/e; ','eval "$E"; ','builtin export MISE_ENV=x; ','command export MISE_ENV=x; ','A=1 export MISE_ENV=x; ','command . /tmp/e; ','./setup.sh; ','set -Ca; : ${MISE_ENV:=x}; ','set -o pipefail; ','true; ',': ; ',`cd ${WT}; `,edit])
+  assert.equal(decide(`${pre}${rr} --pre-commit && git -C ${WT} add -A && mise exec -- git -C ${WT} commit -F /tmp/m`)?.decision,'deny',pre);
+ assert.equal(decide(`${edit}${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`),null,'the chain without a launcher still passes after an edit');
+ // a message fed by a pipe: a command before the launcher too, so it is refused; without the launcher it passes
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && cat /tmp/m | git -C ${WT} commit -F -`),null);
+ const piped=decide(`${rr} --pre-commit && git -C ${WT} add -A && cat /tmp/m | mise exec -- git -C ${WT} commit -F -`);
+ assert.equal(piped?.decision,'deny');assert.doesNotMatch(piped.reason,/commitの間に別の命令/,'refused for the launcher, not as a command between');
 });
 
 test('a change to production and an irreversible delete behind a launcher still ask or are refused, also after a commit that passes',async t=>{
@@ -106,11 +112,18 @@ test('a change to production and an irreversible delete behind a launcher still 
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  const commit='mise exec -- git commit -am x';
  assert.equal(toolDecision(call(commit,inside)),null,'the commit alone passes');
- for(const c of ['mise exec -- terraform apply','uv run kubectl apply -f prod.yaml','mise exec node@24 -- npm publish','uv run gh release create v1']){
+ for(const c of ['mise exec -- terraform apply','mise x -- kubectl apply -f prod.yaml','mise exec node@24 -- npm publish','mise exec -- gh release create v1']){
   for(const command of [c,`${commit} && ${c}`]){const d=toolDecision(call(command,inside));assert.equal(d?.decision,'ask',command);}
  }
  // an irreversible delete in the same call as a commit behind a launcher is refused as without the commit
  for(const c of ['rm -rf "$DIR"','rm -rf ~','rm -rf /']){
   for(const command of [c,`${commit} && ${c}`,`${commit}; ${c}`])assert.equal(toolDecision(call(command,inside))?.decision,'deny',command);
  }
+});
+
+test('a separate Bash: a stage behind a launcher is not read as git add -A, so the commit after it is judged on what was staged before',async t=>{
+ const f=ascRepo(t),inside=path.join(f.repo,'lib');
+ assert.equal((await f.run(['--pre-commit'])).exitCode,0);
+ for(const sep of ['; ',' && '])assert.equal(commitRecordDecision(call(`mise exec -- git -C ${f.repo} add -A${sep}git -C ${f.repo} commit -m x`,inside))?.decision,'deny',sep);
+ assert.equal(commitRecordDecision(call(`git -C ${f.repo} add -A && mise exec -- git -C ${f.repo} commit -m x`,inside)),null);
 });

@@ -1728,14 +1728,15 @@ function launchDirs(cw,k){
 // mise exec -- git commit is read as git commit), read from the same grammar, or null. Only the plain form of the
 // launchers in AS_WRITTEN is read: the launcher's name, its subcommand there, the tools of mise exec before --, and an
 // optional -- before the command. AS_WRITTEN is kept to the launchers whose run of the program named on PATH, in the
-// shell's directory, is needed and known; any other is not read (one that looks the name up as a task or script of
+// shell's directory, is needed and known; any other is not read (uv run, which may lock and sync the project and
+// write uv.lock before it runs the command; one that looks the name up as a task or script of
 // the project first: pixi run, pdm run, pipenv run, poetry run; runs a package of that name: uvx, pnpm dlx, pixi exec;
 // runs its words as shell code: ssh, bun exec; runs elsewhere or with an environment it loads: chroot, systemd-run,
 // op run), nor is any option of the launcher (it may load an environment from a file: uv run --env-file; move the
 // command: mise exec --cd; or take the next word), nor another word (uv tool run). What the project's own settings
-// files put on PATH or in the environment (mise.toml [env] and _.path, a script of pyproject.toml in .venv/bin) is not
+// files put on PATH or in the environment (mise.toml [env] and _.path) is not
 // read, as for a git without a launcher under direnv.
-const AS_WRITTEN=new Set(['mise exec','mise x','uv run']);
+const AS_WRITTEN=new Set(['mise exec','mise x']);
 export const launcherNamed=n=>LAUNCHERS.has(n);
 export function launchedCommand(cw){
  const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);

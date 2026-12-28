@@ -680,25 +680,25 @@ const GIT_ENV=/\bGIT_[A-Z_]+/;
 // Whether a simple command that is not git (keywords skipped) names a Git environment variable.
 const namesGitEnv=words=>{let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;const own=words.slice(k);return own.length>0&&!ascArgs(commandWords(own).map(w=>w.v))&&(own[0].v!=='git'||own[0].expand)&&own.some(w=>GIT_ENV.test(w.v));};
 const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
-// The words of the command that launchers run (mise exec -- git commit, uv run git commit), read with the external-change
-// guard's grammar of launchers (launchedCommand), so a commit behind one is judged as the same commit written alone; the
-// words as written where a launcher is not read whole (a word with an expansion or a Git variable before the command,
-// a launcher named by a path, or one launchedCommand does not read), which are judged as they are now.
-// A launcher reads its environment too (UV_ENV_FILE and UV_WORKING_DIRECTORY do what its options --env-file and
-// --directory do, MISE_ENV loads another mise.toml), so it is not read with an assignment before it, nor after any
-// command of the call that is not known to leave the shell's exported variables as they are (keepsEnv: the check, git,
-// a launcher read here, cd, true, :, set without -a; any other command, an edit included, may export one: export,
-// builtin export, A=1 export, source, eval…).
-const keepsEnv=own=>own.length>0&&!own[0].expand&&(Boolean(preCommitCheck(own))||own[0].v==='git'||['true',':',...MOVES].includes(own[0].v)||
- own[0].v==='set'&&!own.slice(1).some(w=>w.expand||/^-[a-z]*a/.test(w.v)||w.v==='allexport')||launched(own)!==own);
+// The words of the `git commit` that a launcher runs (mise exec -- git commit), read with the external-change guard's
+// grammar of launchers (launchedCommand), so the commit is judged as the same commit written alone. Anything else is
+// left as written and judged as it is now: a launcher not read whole (a word with an expansion or a Git variable
+// before the command, a launcher named by a path, one launchedCommand does not read), and a launcher whose command is
+// not a literal `git commit` (mise exec -- custom-wrapper git commit, mise exec -- git add -A: a stage behind a
+// launcher may fail to start while the commit after it still runs, so only the commit is read).
 function launched(own){
- for(let d=0;d<3&&own.length;d++){
-  const k=launchedCommand(own.map(w=>w.v));
-  if(k===null||own[0].v.includes('/')||own.slice(0,k).some(w=>w.expand||GIT_ENV.test(w.v)))return own;
-  own=own.slice(k);
+ let run=own;
+ for(let d=0;d<3&&run.length;d++){
+  const k=launchedCommand(run.map(w=>w.v));
+  if(k===null||run[0].v.includes('/')||run.slice(0,k).some(w=>w.expand||GIT_ENV.test(w.v)))break;
+  run=run.slice(k);
  }
- return own;
+ return run!==own&&run[0]?.v==='git'&&!run[0].expand&&gitCall(run).sub==='commit'?run:own;
 }
+// In a chain, a launcher is read only where nothing but the check and git came before it in the call (the owner's
+// decision): any other command (cd, true, :, set, an edit, export, source…) may change the environment the launcher
+// reads (MISE_ENV loads another mise.toml).
+const checkOrGit=own=>own.length>0&&!own[0].expand&&(Boolean(preCommitCheck(own))||own[0].v==='git'||launched(own)!==own);
 // The simple commands of the top level, in order: {words (lexed, redirection targets left out), op (the operator after
 // it: &&, |, ;, a newline…, or null at the end)}.
 // writes: an output redirection to a file (`>f`, `>>f`, `&>f`, `>&f`; not a duplication such as `2>&1` or `>&-`, nor a
@@ -800,7 +800,7 @@ export function commitChainDecision(input,options={}){
   // (export GIT_DIR=…; review-run …) is inherited by its git too; a chain that stages or commits after it is refused.
   {const ws=words.filter(w=>!SHELL_KEYWORDS.has(w.v));if(MOVES.has(ws[0]?.v)||MOVES.has(commandWords(ws)[0]?.v))moved=true;}
   const leaves=exported;
-  {const ws=words.filter(w=>!SHELL_KEYWORDS.has(w.v));if(writes||ws.length&&!keepsEnv(ws))exported=true;}
+  {const ws=words.filter(w=>!SHELL_KEYWORDS.has(w.v));if(writes||!checkOrGit(ws))exported=true;}
   if(wt===null){if(check)wt=check;else if(namesGitEnv(words))envBefore=true;continue;}
   // #2326 (review M1, re-check): fail-closed, not a list of wrappers. A Git environment variable named by a command
   // that is not git after --pre-commit (GIT_DIR=… git, export GIT_DIR) is refused; a git behind a keyword is read as written; any other command
@@ -816,7 +816,7 @@ export function commitChainDecision(input,options={}){
   const isChainGit=ws=>ws[0]?.v==='git'&&!ws[0].expand&&['add','commit'].includes(gitCall(ws).sub);
   const chainGit=isChainGit(own);
   // What feeds the commit's message (`cat m | git -C <wt> commit -F -`) is the Host's matter (owner decision on #2335).
-  const next=cmds[index+1]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[],feeds=(cmds[index].op==='|'||cmds[index].op==='|&')&&isChainGit(next);
+  const next=launched(cmds[index+1]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[]),feeds=(cmds[index].op==='|'||cmds[index].op==='|&')&&isChainGit(next);
   // review N2 (new first review): a write to a file (not a device) anywhere from the check to the commit, the chain's
   // git included, and a pipeline command after the check other than one that only reads (tail, head, grep, cat) or a
   // tee to files outside the worktree.
@@ -928,7 +928,8 @@ function hiddenCommit(own){
  if(own[0].expand||name==='eval')return true;
  if(SHELLS.has(name)&&own.some(w=>/^-[a-z]*c/.test(w.v)))return true;
  if(isGit(own[0]))return own.some(w=>w.v==='commit');
- if(WRAPPERS.has(name)||launcherNamed(name))return own.some(isGit)&&own.some(w=>w.v==='commit');
+ // a word that expands may be git too (uv run --directory /x $G commit), and a shell -c or eval it runs may hold the commit
+ if(WRAPPERS.has(name)||launcherNamed(name))return own.some(w=>w.expand||isGit(w))&&own.some(w=>w.v==='commit')||own.slice(1).some((w,i)=>w.v==='eval'||SHELLS.has(path.basename(w.v))&&own.slice(i+2).some(x=>/^-[a-z]*c/.test(x.v)));
  return false;
 }
 // The top-level `git commit` calls of `command`: {dir (null: the place cannot be read), form, fallback (the directory
