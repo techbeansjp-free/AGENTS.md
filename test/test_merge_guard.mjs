@@ -165,7 +165,14 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   // new initial review M2: a "…" in a quoted ${…} is one word
   'gh -R "${R:-"$(echo o/r)"}" pr view 1',"gh -R \"${X:-'}'}\" pr view 1"])assert.equal(decide(c,off),null,c);
  // the two readings ending the word elsewhere is its own reason (merge.dialect), N3's form and N4's
- for(const c of [`echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'"'}"; gh pr merge 1 # }"`])assert.deepEqual(decide(c,off)?.kinds,['merge.dialect'],c);
+ // new initial review 007 M1: also a gh that may be gh pr merge without the word merge (xargs gh, gh $S, gh pr "$M")
+ for(const c of [`echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'"'}"; gh pr merge 1 # }"`,`echo "\${X:-'}"; cat f | xargs gh; echo "'}"`,
+  `echo "\${X:-'}"; gh $S 1; echo "'}"`,`echo "\${X:-'}"; gh pr "$M" 1; echo "'}"`]){
+  assert.deepEqual(decide(c,off)?.kinds,['merge.dialect'],c);
+  assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
+ }
+ // a word whose end differs, with no gh in the text: not the merge guard's (the delete and external-change guards read it)
+ assert.equal(decide(`echo "\${X:-'}"; ls; echo "'}"`,off),null);
 });
 
 test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions ask',()=>{
