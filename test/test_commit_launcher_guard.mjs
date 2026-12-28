@@ -62,6 +62,8 @@ test('a launcher not read whole, a git that names another place, and a variable,
   'uv tool run git commit -am x','uvx git commit -am x','pixi exec git commit -am x',
   // a launcher that looks the name up as a task or script of the project first, or runs its words as shell code
   'pixi run git commit -am x','poetry run git commit -am x','bundle exec git commit -am x','setsid git commit -am x','rtx exec -- git commit -am x','pdm run git commit -am x','pipenv run git commit -am x','hatch run git commit -am x','devbox run git commit -am x','rye run git commit -am x','bun exec git commit -am x','entr git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
+  // an environment variable that does what a refused option does, or loads another config
+  'UV_ENV_FILE=./e uv run git commit -am x','UV_WORKING_DIRECTORY=/elsewhere uv run git commit -am x','MISE_ENV=x mise exec -- git commit -am x',
   // the launcher moves the command
   'mise exec -C /elsewhere -- git commit -am x','uv run --directory /elsewhere git commit -am x','poetry -C /elsewhere run git commit -am x',
   // a launcher named by a path, one that runs elsewhere
@@ -88,8 +90,11 @@ test('the chain: review-run --pre-commit && a launcher with git -C <wt> add/comm
  for(const c of [
   `uv run --unknown git -C ${WT} commit -F /tmp/m`,`mise exec -C /x -- git -C ${WT} commit -F /tmp/m`,`mise exec -- git -C /elsewhere commit -F /tmp/m`,
   `mise exec -- git -C ${WT} --git-dir=/x/.git commit -F /tmp/m`,`mise exec -- sh -c 'git -C ${WT} commit -F /tmp/m'`,`$L exec -- git -C ${WT} commit -F /tmp/m`,
-  `mise exec -E GIT_DIR=/x -- git -C ${WT} commit -F /tmp/m`,
+  `mise exec -E GIT_DIR=/x -- git -C ${WT} commit -F /tmp/m`,`UV_ENV_FILE=/tmp/e uv run git -C ${WT} commit -F /tmp/m`,
  ])assert.equal(decide(`${rr} --pre-commit && ${c}`)?.decision,'deny',c);
+ // a variable exported before the chain is inherited by the launcher
+ for(const pre of ['export UV_ENV_FILE=/tmp/e; ','MISE_ENV=x; export MISE_ENV; ','declare -x UV_WORKING_DIRECTORY=/x; ','source /tmp/e; ','set -a; . /tmp/e; ','eval "$E"; '])for(const l of ['uv run','mise exec --'])assert.equal(decide(`${pre}${rr} --pre-commit && ${l} git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m`)?.decision,'deny',`${pre}${l}`);
+ assert.equal(decide(`cat > ${WT}/a.mjs <<'E'\nx\nE\n${rr} --pre-commit && mise exec -- git -C ${WT} add -A && mise exec -- git -C ${WT} commit -F /tmp/m`),null,'an edit before the chain is not an export');
 });
 
 test('a change to production and an irreversible delete behind a launcher still ask or are refused, also after a commit that passes',async t=>{

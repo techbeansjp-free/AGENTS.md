@@ -684,6 +684,12 @@ const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
 // guard's grammar of launchers (launchedCommand), so a commit behind one is judged as the same commit written alone; the
 // words as written where a launcher is not read whole (a word with an expansion or a Git variable before the command,
 // a launcher named by a path, or one launchedCommand does not read), which are judged as they are now.
+// A launcher reads its environment too (UV_ENV_FILE and UV_WORKING_DIRECTORY do what its options --env-file and
+// --directory do, MISE_ENV loads another mise.toml), so it is not read after a command of the call that may export a
+// variable (export, declare, typeset, readonly, source, ., eval, set -a, an assignment alone) or with an assignment
+// before it (exportsVariable, and the callers).
+const EXPORTERS=new Set(['export','declare','typeset','readonly','local','source','.','eval']);
+const exportsVariable=own=>EXPORTERS.has(own[0]?.v)||own[0]?.v==='set'&&own.slice(1).some(w=>/^-[a-z]*a/.test(w.v)||w.v==='allexport')||own.length>0&&own.every(w=>ASSIGNMENT.test(w.v));
 function launched(own){
  for(let d=0;d<3&&own.length;d++){
   const k=launchedCommand(own.map(w=>w.v));
@@ -783,7 +789,7 @@ export function commitChainDecision(input,options={}){
  const command=String(input.tool_input?.command??'');
  if(!/\breview-run\b/.test(command)||!command.includes('--pre-commit'))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
- let wt=null,committing=false,envBefore=false,moved=false,pipefail=false,preAt=-1,linked=false,between=null,piped=false,committed=false;const ran=[];
+ let wt=null,committing=false,envBefore=false,exported=false,moved=false,pipefail=false,preAt=-1,linked=false,between=null,piped=false,committed=false;const ran=[];
  const cmds=simpleCommandsWithOps(command);
  for(const [index,{words,writes}] of cmds.entries()){
   const check=wt===null?preCommitCheck(words.filter(w=>!SHELL_KEYWORDS.has(w.v))):null;
@@ -792,13 +798,14 @@ export function commitChainDecision(input,options={}){
   // #2326 (review M1, initial 4): a Git environment variable set by a command that is not git before the chain
   // (export GIT_DIR=…; review-run …) is inherited by its git too; a chain that stages or commits after it is refused.
   {const ws=words.filter(w=>!SHELL_KEYWORDS.has(w.v));if(MOVES.has(ws[0]?.v)||MOVES.has(commandWords(ws)[0]?.v))moved=true;}
+  if(exportsVariable(words.filter(w=>!SHELL_KEYWORDS.has(w.v))))exported=true;
   if(wt===null){if(check)wt=check;else if(namesGitEnv(words))envBefore=true;continue;}
   // #2326 (review M1, re-check): fail-closed, not a list of wrappers. A Git environment variable named by a command
   // that is not git after --pre-commit (GIT_DIR=… git, export GIT_DIR) is refused; a git behind a keyword is read as written; any other command
   // whose name expands, or with a word that runs git (a wrapper with its values, `nice -n 5 git`, `xargs git`, a path
   // `/usr/bin/git`, code for `sh -c 'git …'`), cannot be bound here and is refused.
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
-  const own=launched(words.slice(k));
+  const own=exported?words.slice(k):launched(words.slice(k));
   // #2603 (review N2): the check tested the tree as it was; a command between it and the commit (a formatter, a
   // fix-up, an output redirection) may change what is committed. Only the check's own pipeline (`| tee f`), `set`,
   // `true`/`:` and the chain's git add and commit come between.
@@ -938,8 +945,8 @@ function commitTargets(command,cwd){
   if(own[0].v==='set')continue;
   if(MOVES.has(own[0].v)){dir=own[0].v==='cd'&&own.length===2&&!own[1].expand&&dir?path.resolve(dir,own[1].v):null;continue;}
   // An assignment before git (HUSKY=0 git commit) keeps the place, unless it names Git's own (GIT_DIR=…).
-  let gitEnvSet=false;while(own.length>1&&ASSIGNMENT.test(own[0].v)){if(/^GIT_/.test(own[0].v))gitEnvSet=true;own=own.slice(1);}
-  own=launched(own);
+  let gitEnvSet=false,assigned=false;while(own.length>1&&ASSIGNMENT.test(own[0].v)){if(/^GIT_/.test(own[0].v))gitEnvSet=true;assigned=true;own=own.slice(1);}
+  if(!assigned)own=launched(own);
   if(own[0].v!=='git'||own[0].expand){
    if(hiddenCommit(own))out.push({dir:null,form:'unknown',fallback:dir??cwd});
    else edited=true;
