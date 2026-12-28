@@ -2941,3 +2941,14 @@ test('#2640 step 2: a chosen operation word refuses before a listed operation as
  for(const c of ['gh -R "$REPO" pr view 1','find . -exec xargs -I % gh pr view % \\;','find . -name x -exec xargs git add \\;','setsid gh pr view 1'])
   assert.equal(decide(c),null,c);
 });
+
+// re-check 013 M1: given a listed operation and nested parallel codes after it (terraform apply; parallel parallel … gh pr
+// view 1), when the guard looks for a chosen operation in the later commands (chosenOperationIn), then each code at a level
+// is read once: four times the words take well under the time of reading each code again for each parent.
+test('#2640 step 2: the later commands after a listed operation are read once each for a chosen operation',()=>{
+ const make=n=>'terraform apply; '+'parallel '.repeat(n)+'gh pr view 1';
+ const once=n=>{const t=process.cpuUsage();assert.equal(decide(make(n))?.decision,'ask');const u=process.cpuUsage(t);return (u.user+u.system)/1000;};
+ once(16);
+ const a=Math.min(once(16),once(16)),b=Math.min(once(64),once(64));
+ assert.ok(b<40*(a+5),`${a} ms, ${b} ms`);
+});

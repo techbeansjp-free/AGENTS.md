@@ -2682,8 +2682,12 @@ const isChosen=u=>u===OPERATION_CHOSEN.gh||u===OPERATION_CHOSEN.git;
 // run time, which is refused: the user would confirm a command whose refused part the reason does not name. The commands
 // of the Bash command (and those that wrappers, launchers, find, fd and parallel run, and the code nested in them to
 // INNER_DEPTH levels) are read for such a word with the same readings as the merge guard (mergeCalls); the reason of the
-// first one, or null.
-export function chosenOperationIn(code,level=0){
+// first one, or null. Each code at a level is read once (seen, shared by the recursion: the codes that nested parallel
+// run overlap, as in mergeCalls; re-check 013 M1).
+export function chosenOperationIn(code,level=0,seen=new Set()){
+ const key=`${level}\0${code}`;
+ if(seen.has(key))return null;
+ seen.add(key);
  let toks;
  try{toks=lex(code);}catch{return null;}
  // a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands after it are not known, and the
@@ -2710,7 +2714,7 @@ export function chosenOperationIn(code,level=0){
     for(const c of innerCode(cmd,x.cw))nested.add(c);
    }
   }
-  if(level<INNER_DEPTH)for(const c of nested){const v=chosenOperationIn(c,level+1);if(v)return v;}
+  if(level<INNER_DEPTH)for(const c of nested){const v=chosenOperationIn(c,level+1,seen);if(v)return v;}
  }
  return null;
 }
