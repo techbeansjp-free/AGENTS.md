@@ -3224,7 +3224,8 @@ function writtenRuns(bound,ctx){
    if(!w)continue;
    any=true;
    if(w.unknown){unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
-   if(r.kind!=='interp'&&[...w.texts].some(t=>ARG_USE.test(t)))handTails(bound,r.tails,dir,'unsure');
+   // (whether its text uses them is read once per file: a file run many times is not read again, linear time)
+   if(r.kind!=='interp'&&(w.argUse??=[...w.texts].some(t=>ARG_USE.test(t))))handTails(bound,r.tails,dir,'unsure');
    if(read.has(id))continue;
    read.add(id);
    for(const t of w.texts){const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',true);if(d)return d;}
