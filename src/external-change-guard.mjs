@@ -2916,7 +2916,16 @@ const nullSink=(bound,raw)=>{
  const p=P.normalize(raw);
  return /^\/dev\/null$/.test(p)||streamDevice(p)&&bound.streamsMoved!==true||bound.nulDevice===true&&/^nul$/i.test(raw);
 };
-const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw))wrote(bound,pathKey(raw),texts,raw);};
+const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw)){linkWrite(bound);wrote(bound,pathKey(raw),texts,raw);}};
+// review 2686-006 M1: a copy that may leave a link (ln, mv, ditto, cp -l, -s, -R, -a …: bound.linkMaybe) is decided by its
+// destinations only while nothing else writes: a later write (a redirection, tee, curl -o, dd, sed -i, an editor) may go
+// through the link to another file, so the copies are read the wider way from then on (copyLost, with their words)
+function linkWrite(bound){
+ if(!bound.linkMaybe||bound.copyLost)return;
+ bound.copyLost=true;
+ for(const k of bound.copyWords??[])(bound.touched??=new Set()).add(k);
+ if(bound.copyAll)bound.touchedAll=true;
+}
 // H2: after a command writes content from outside (above: a download, a clone, a redirection of a fetch's output, an
 // unpacked archive; its name known or not), a later command in the Bash command asks unless it is a data program, which
 // does not run what it reads: a program may load a written file by an option (awk -f, node -r, make -f) or by a default
@@ -3158,7 +3167,6 @@ function joinOps(toks,ops){
  }
  return out;
 }
-const FAIL=Symbol('fail');
 class Refused extends Error{}
 /**
  * Whether the code t of an interpreter of the kind ('node', 'python') is all made of the shapes that read data (above).
@@ -3789,6 +3797,7 @@ function recordTouches(vs,bound){
   else if(TOUCHERS.test(n)){
    // sed, perl and ruby change files only in place (-i); only the copiers copy into a directory
    if(EDITORS.test(n)&&!cw.slice(1).some(w=>/^-[A-Za-z]*i|^--in-place/.test(w)))continue;
+   if(!COPIERS.test(n))linkWrite(bound);
    // #2686 (①): a copier whose destinations its literal words give changes only them (copyDestinations; a run elsewhere is
    // not changed by it: runTouch); its words are kept for a run whose path is not decided (a bare name, no directory)
    // review 2686-001 M1: a copy, move or link may leave a link at its destination (ln -s, cp -R of a link, mv of a link):
@@ -3803,6 +3812,7 @@ function recordTouches(vs,bound){
     if(bound.copyAll)bound.touchedAll=true;
    }
    if(dests){
+    if(n!=='install'&&!(n==='cp'&&!cw.slice(1).some(w=>/^-[^-]*[lsRraPdH]|^--(?:link|symbolic-link|recursive|archive|no-dereference|preserve)/.test(w))))bound.linkMaybe=true;
     (bound.touchDests??=[]).push(...dests);
     if(dests.some(d=>d.all))bound.copyAll=true;
     for(const w of cw.slice(1))for(const k of w.split('/').filter(Boolean))(bound.copyWords??=new Set()).add(k);
@@ -3835,7 +3845,7 @@ function recordWrites(cmd,vs,bound,text,piped){
   const n=base(cw[0]);
   // the files that a sed or awk script writes (what they write is read from their input: not known)
   if(/^(?:g?sed|[gmn]?awk)$/.test(n)&&!bound.fns?.has(cw[0])){
-   for(const x of scriptWords(n,cw))if(!x.file)for(const w of scriptWrites(n,x.value))wrote(bound,pathKey(w));
+   for(const x of scriptWords(n,cw))if(!x.file)for(const w of scriptWrites(n,x.value)){linkWrite(bound);wrote(bound,pathKey(w));}
    continue;
   }
   if(!WRITERS.test(n))continue;

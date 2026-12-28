@@ -367,3 +367,19 @@ test('#2686 (CodeRabbit 2): options, module files, launchers, a second run and a
  const d=decide('cp a.sh out/ && ./build/tool; gh run list',dir);
  assert.equal(d?.decision,'ask');assert.ok(kinds(d).includes('external.ask'),kinds(d).join());
 });
+// review 2686-006 M1: a copy that may leave a link, then a write that is not a copy (a redirection, tee, sed -i), may write
+// the file run through the link: the copies are read the wider way from then on
+test('#2686: a write after a copy that may leave a link still asks for the file run',t=>{
+ const dir=fixture(t);
+ fs.writeFileSync(path.join(dir,'lib.sh'),'echo lib\n');
+ for(const c of [`ln -s ../scripts/check.sh out/s && echo 'terraform apply' > out/s && bash scripts/check.sh`,
+  `cp -l scripts/check.sh out/h && echo 'terraform apply' >> out/h && bash scripts/check.sh`,
+  `ln scripts/check.sh out/h && echo 'terraform apply' | tee out/h && bash scripts/check.sh`,
+  `cp -s ${dir}/scripts/check.sh out/h && sed -i 's/check/x/' out/h && bash scripts/check.sh; gh run list`,
+  `cp -l lib.sh out/h && echo 'terraform apply' >> out/h && source ./lib.sh`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
+ // without a later write, or after a plain copy, the run elsewhere still passes
+ for(const c of ['ln -sf ../a.sh out/a && ./build/tool; gh run list','cp a.sh out/x && echo x > out/y && ./build/tool; gh run list'])assert.equal(decide(c,dir),null,c);
+});
