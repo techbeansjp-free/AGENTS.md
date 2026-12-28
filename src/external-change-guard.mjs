@@ -3426,7 +3426,12 @@ const POSITIONAL_MARK='__ascpositional';
 // separators (;, &, |, &&, ||, a newline, ( and )); the code of a substitution in a word ($(…), `…`, <(…)) is read the same
 // way. Each command with a mark gets its marks (chosen) and its text (made: its words and redirections as written, the
 // control words before its name left out). false: a quote, substitution or parenthesis in s does not close.
-function positionalCommands(s,chosen,made){
+// #2640 (step 2, re-check 009 L1): the levels of nested code (the subs of a word, lexed again) that positionalCommands,
+// literalShift and forwardedReadings read; below them the code is not read (each answers as for code it cannot read), so
+// their time stays linear in the text (a ${…} nested past EXPANSION_LEVELS is a chain of such codes).
+const SUB_LEVELS=16;
+function positionalCommands(s,chosen,made,level=0){
+ if(level>SUB_LEVELS)return false;
  const tokens=lex(s);let cur=[],depth=0;
  const raw=w=>w.start!==undefined?s.slice(w.start,w.adjacent):w.v;
  const isMark=w=>w?.t==='w'&&new RegExp(`^${POSITIONAL_MARK}\\d+_$`).test(raw(w));
@@ -3453,7 +3458,7 @@ function positionalCommands(s,chosen,made){
   if(t.t==='w'&&t.open)return false;
   if(t.t==='op'){if(t.v==='(')depth++;else if(t.v===')'&&--depth<0)return false;end();continue;}
   cur.push(t);
-  if(t.t==='w')for(const code of t.subs??[])if(positionalCommands(code,chosen,made)===false)return false;
+  if(t.t==='w')for(const code of t.subs??[])if(positionalCommands(code,chosen,made,level+1)===false)return false;
  }
  end();
  return depth===0;
@@ -3493,10 +3498,12 @@ function literalShift(t,n){
  if(/(?:^|[\s;&|(){}])function(?=[\s])|[\w.:-]\s*\(\s*\)/m.test(t))return null;
  const found=[];let depth=0,loop=0,prev=null,cur=[];
  const OPEN=new Set(['if','while','until','for','case','select','{']),CLOSE=new Set(['fi','done','esac','}']),LOOP=new Set(['while','until','for','select']);
- const nested=s=>{
+ let deep=false;
+ const nested=(s,level=1)=>{
+  if(level>SUB_LEVELS){deep=true;return;}
   let c=[];
   const end=()=>{const ws=c.filter((w,j)=>w.t==='w'&&c[j-1]?.t!=='redir').map(w=>w.v);c=[];const k=ws.indexOf('shift');if(k>=0&&ws.slice(0,k).every(w=>POSITIONAL_KEYWORDS.has(w)))found.push({words:ws.slice(k+1),sure:false});};
-  for(const x of lex(s)){if(x.t==='op'){end();continue;}c.push(x);if(x.t==='w')for(const code of x.subs??[])nested(code);}
+  for(const x of lex(s)){if(x.t==='op'){end();continue;}c.push(x);if(x.t==='w')for(const code of x.subs??[])nested(code,level+1);}
   end();
  };
  const end=next=>{
@@ -3516,6 +3523,7 @@ function literalShift(t,n){
   if(x.t==='w')for(const code of x.subs??[])nested(code);
  }
  end(null);
+ if(deep)return null;
  if(found.length===0)return {drop:0,sure:true};
  if(found.length>1||found[0].loop)return null;
  const [{words,sure}]=found,drop=words.length===0?1:words.length===1&&/^\d+$/.test(words[0])?Number(words[0]):NaN;
@@ -3538,8 +3546,9 @@ function forwardedReadings(t,args,made=[]){
  const before=args.map(shellWord),after=before.slice(shift.drop),found=[],vars=new Map();
  // review 006 r0-Q1: the call's words are joined once (not once for each forwarding command)
  const beforeWords=before.join(' '),afterWords=after.join(' ');
- let shifted=false;
- const read=s=>{
+ let shifted=false,deep=false;
+ const read=(s,level=0)=>{
+  if(level>SUB_LEVELS){deep=true;return;}
   let cur=[];
   const raw=w=>w.start!==undefined?s.slice(w.start,w.adjacent):w.v;
   const end=()=>{
@@ -3567,11 +3576,12 @@ function forwardedReadings(t,args,made=[]){
   for(const x of lex(s)){
    if(x.t==='op'){end();continue;}
    cur.push(x);
-   if(x.t==='w')for(const code of x.subs??[])read(code);
+   if(x.t==='w')for(const code of x.subs??[])read(code,level+1);
   }
   end();
  };
  read(t);
+ if(deep)return {commands:[],over:true};
  // counted before they are made: at most two for each command, and the characters of each
  let count=made.length,chars=made.reduce((n,c)=>n+c.length,0);
  for(const {own,lit,words} of found){

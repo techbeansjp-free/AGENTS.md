@@ -1210,7 +1210,9 @@ test('#2311: many replacement options, placeholders and runs of find and paralle
 test('#2640 step 2: nested ${…}, $((…)) and "…" and a wide ${…} body are read in linear time without throwing',()=>{
  for(const [make,label] of [[n=>'echo '+'${a:-'.repeat(n/5)+'x'+'}'.repeat(n/5),'${a:- nested'],[n=>'echo '+'$(( '.repeat(n/4)+'1'+' ))'.repeat(n/4),'$(( nested'],
   [n=>'echo '+'"${a:-'.repeat(n/6)+'x'+'"}'.repeat(n/6),'"${a:- nested'],[n=>'echo ${a:-'+'$x'.repeat(n/2)+'}','wide ${a:-'],
-  [n=>'echo '+'$( "'.repeat(n/4)+'x'+'" )'.repeat(n/4),'$( " nested']])
+  [n=>'echo '+'$( "'.repeat(n/4)+'x'+'" )'.repeat(n/4),'$( " nested'],
+  // re-check 009 L1: the readers of "$@" in code run with arguments lex each nested code again, to SUB_LEVELS levels
+  [n=>"bash -c 'gh pr view \"$@\" "+'${a:-'.repeat(n/5)+'x'+'}'.repeat(n/5)+"' _ 1",'"$@" with ${a:- nested']])
   assertLinear(c=>{lex(c);decide(c);},make,label);
  // below the levels read, a body is read as code: a merge nested there is still found by the guards reading that code
  const deep='gh -R '+'${a:-'.repeat(20)+'$(echo o/r pr merge 1)'+'}'.repeat(20)+' pr view 1';
