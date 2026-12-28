@@ -1571,8 +1571,10 @@ const launches=w=>{const b=base(w);return SHELL.test(b)||OTHER_SHELL.test(b)||IN
  ITEM_RUNNERS.has(b)||b==='eval'||b==='source'||b==='xargs'||WRAPPERS.has(b)&&!KEYWORDS.has(b)&&b!=='-';};
 // H2: the programs known to start a command from their arguments, as a table of where it starts: sub, the subcommand
 // that starts it (uv run, mise exec; also after other subcommand words: uv tool run); skip, the operands before it (ssh
-// host, chroot dir, chrt priority, taskset mask); join, the words are joined and run as shell code (ssh, sg); value, its
-// options that take a value (N4: strace -p "$pid" is not a command), known: every other option takes none. Any word after
+// host, chroot dir, chrt priority, taskset mask); join, the words are joined and run as shell code (ssh, sg); place, where
+// the command runs when it is not surely the shell's directory (below); value, its options that take a value (N4: strace
+// -p "$pid" is not a command), known: every other option takes none, flag: options known to take none (the others may take
+// the next word); code: its options whose value it runs as shell code (npm exec -c, --call). Any word after
 // their options may start it (an option not known may take the next word or not; a -- also ends the options), so each is
 // read as the command.
 const UV_VALUE=/^(?:-[pw]|--(?:python|with|with-requirements|with-editable|project|directory|package|extra|group|env-file|index|index-url|extra-index-url|find-links|from|cache-dir|config-file|exclude-newer|python-preference))$/;
@@ -1581,29 +1583,80 @@ const UV_VALUE=/^(?:-[pw]|--(?:python|with|with-requirements|with-editable|proje
 // its operands before -- are tools (node@24), and the command is after -- (tools: only the word after -- starts it where
 // every word before the -- is read whole; otherwise each operand is still read as one: launchStarts)
 const MISE={sub:/^(?:exec|x)$/,tools:true,dir:/^(?:-C|--cd)$/,dirGlued:/^(?:--cd=|-C)(.+)$/s,value:/^(?:-[CEjc]|--(?:cd|env|jobs|command|allow-env|allow-net|allow-read|allow-write|allow-unix|secrets))$/};
+// place (#2690, checked against each launcher's documentation, 2026-12-28): the launchers whose documentation says
+// that they run the command where the shell is (the process wrappers: setsid(1), stdbuf(1), caffeinate(8), unbuffer(1),
+// unshare(1) without --wd/--root, proxychains, torsocks, tsocks, ltrace(1), valgrind(1), strace(1), xvfb-run(1),
+// dbus-run-session(1), setpriv(1), catchsegv, entr(1), chpst(8) without -/, ionice(1), prlimit(1), numactl(8), chrt(1),
+// taskset(1), sg(1); the runners whose own directory option is the only move: uv run --directory, conda run --cwd,
+// poetry run -C, mise exec --cd; and op run, doppler run, uvx, pipenv run, dotenvx run, pipx run, bundle exec, asdf exec,
+// aws-vault exec, which load an environment only) are read in the shell's directory. place 'root': the command runs under
+// another root, on another host or as another user, where an absolute path is not the same file either: chroot(8) and
+// nsenter(1) (another root or mount namespace), ssh(1) (another host), systemd-run(1) (a unit, in / by default), pkexec(1)
+// (polkit changes into the target user's home), firejail (a sandbox of its own filesystem view); the delete guard does not
+// read a deletion behind them. place 'cwd': on this host and root, in a directory that is not surely the shell's: the
+// documentation does not say, or names the project or workspace root, and differs between versions (pnpm exec: "in scope
+// of a project"; pixi run: tasks run "from the Pixi workspace root"; hatch run, pdm run, rye run, devbox run, direnv exec
+// DIR, bun exec and bun x; yarn exec, dlx and x: Berry and classic differ, and yarn workspaces foreach exec runs in each
+// workspace; npm exec and npx: --prefix and -w/--workspaces move them), so the delete guard reads an absolute target as
+// written and refuses a relative one (the same rule for each of them, not a table of directories per version). runner:
+// npm, npx, bunx and pnpx, which the external-change guard reads with its own grammar of the package runners (RUNS_AS,
+// execCommand), so it does not read them here (launcher(n), launchStarts(cw, reps, {runners})).
+// npm exec and npx: the options that take a value (npm's definitions: -w/--workspace, -C/--prefix, --registry, --otp, --tag,
+// -p/--package, -c/--call) and a few that take none (-ws, --workspaces, -y/--yes, --include-workspace-root, -s/-q); any
+// other option may take the next word (npm reads abbreviations and --no-<name>), so it is not read whole.
+const NPM_LAUNCH={place:'cwd',runner:true,value:/^(?:-[wCpc]|--(?:workspace|prefix|registry|otp|tag|package|call))$/,
+ flag:/^(?:-ws|-[ysq]|--(?:workspaces|yes|include-workspace-root|silent|quiet))$/,code:/^(?:-c|--call)$/};
 const LAUNCHERS=new Map([
- ...'setsid stdbuf caffeinate unbuffer pkexec unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
+ ...'setsid stdbuf caffeinate unbuffer unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
+ ['pkexec',{place:'root'}],
  ['ionice',{value:/^(?:-[cnpPu]|--(?:class|classdata|pid|pgid|uid))$/}],
- ['systemd-run',{value:/^(?:-[upEHM]|--(?:unit|property|description|slice|uid|gid|nice|working-directory|setenv|host|machine|service-type|on-active|on-boot|on-startup|on-unit-active|on-unit-inactive|on-calendar|timer-property|path-property|socket-property))$/}],
+ ['systemd-run',{place:'root',value:/^(?:-[upEHM]|--(?:unit|property|description|slice|uid|gid|nice|working-directory|setenv|host|machine|service-type|on-active|on-boot|on-startup|on-unit-active|on-unit-inactive|on-calendar|timer-property|path-property|socket-property))$/}],
  ['prlimit',{value:/^(?:-[po]|--(?:pid|output))$/}],
  ['numactl',{value:/^(?:-[NmCpiP]|--(?:cpunodebind|membind|physcpubind|preferred|interleave|preferred-many))$/}],
  // firejail takes the values of its options after = only (--profile=x), so an option alone takes no value
- ['firejail',{value:/^-(?!)/}],
+ ['firejail',{place:'root',value:/^-(?!)/}],
  ['op',{sub:/^run$/,value:/^(?:--(?:env-file|environment|account|config|session|encoding|format|cache))$/}],
  ['doppler',{sub:/^run$/,value:/^(?:-[pc]|--(?:project|config|token|scope|configuration|api-host|fallback|mount|mount-format|mount-template|name-transformer|command))$/}],
  ['strace',{value:/^(?:-[abeEIoOpPsSuUX]|--(?:attach|output|trace|signal|string-limit|user|env|absolute-timestamps|summary-sort))$/}],
- ['nsenter',{value:/^(?:-[tSG]|--(?:target|setuid|setgid))$/}],['uvx',{value:UV_VALUE}],
- ...'chrt taskset chroot'.split(' ').map(n=>[n,{skip:1}]),['sg',{skip:1,join:true}],
+ ['nsenter',{place:'root',value:/^(?:-[tSG]|--(?:target|setuid|setgid))$/}],['uvx',{value:UV_VALUE}],
+ ...'chrt taskset'.split(' ').map(n=>[n,{skip:1}]),['chroot',{skip:1,place:'root'}],['sg',{skip:1,join:true}],
  // ssh: its options that take a value (OpenSSH ssh(1)); every other option takes none
- ['ssh',{skip:1,join:true,value:/^-[BbcDEeFIiJLlmOoPpQRSWw]$/,known:true}],
+ ['ssh',{skip:1,join:true,place:'root',value:/^-[BbcDEeFIiJLlmOoPpQRSWw]$/,known:true}],
  ['uv',{sub:/^run$/,value:UV_VALUE,dir:/^--directory$/,dirGlued:/^--directory=(.+)$/s}],
  ...'conda mamba micromamba'.split(' ').map(n=>[n,{sub:/^run$/,value:/^(?:-[np]|--(?:name|prefix|cwd))$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
  ['poetry',{sub:/^run$/,dir:/^(?:-C|--directory)$/,dirGlued:/^(?:--directory=|-C)(.+)$/s}],
- ...'pipenv pdm rye hatch devbox dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),
- ['pixi',{sub:/^(?:run|exec)$/,value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',MISE],['rtx',MISE],['asdf',{sub:/^exec$/}],
- ['direnv',{sub:/^exec$/,skip:1}],['aws-vault',{sub:/^exec$/,skip:1}],['pnpm',{sub:/^(?:exec|dlx|x)$/,dir:/^(?:-C|--dir)$/,dirGlued:/^(?:--dir=|-C)(.+)$/s}],
- ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
+ ...'pipenv dotenvx pipx'.split(' ').map(n=>[n,{sub:/^run$/}]),...'pdm rye hatch devbox'.split(' ').map(n=>[n,{sub:/^run$/,place:'cwd'}]),
+ ['pixi',{sub:/^(?:run|exec)$/,place:'cwd',value:/^(?:-e|--(?:environment|manifest-path))$/}],['bundle',{sub:/^exec$/}],['mise',MISE],['rtx',MISE],['asdf',{sub:/^exec$/}],
+ ['direnv',{sub:/^exec$/,skip:1,place:'cwd'}],['aws-vault',{sub:/^exec$/,skip:1}],['pnpm',{sub:/^(?:exec|dlx|x)$/,place:'cwd',dir:/^(?:-C|--dir)$/,dirGlued:/^(?:--dir=|-C)(.+)$/s}],
+ ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,place:'cwd',dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
+ ['npm',{...NPM_LAUNCH,sub:/^(?:exec|exe|x)$/}],['npx',NPM_LAUNCH],['bunx',{place:'cwd',runner:true,value:/^(?:-p|--package)$/}],
+ ['pnpx',{place:'cwd',runner:true,value:/^--package$/}],
 ]);
+// The entry of LAUNCHERS for the program n, for this guard (runners: also npm, npx, bunx and pnpx, which it reads with its
+// own grammar of the package runners).
+const launcher=(n,runners=false)=>{const spec=LAUNCHERS.get(n);return spec&&(runners||!spec.runner)?spec:undefined;};
+// Where the launcher cw[0] (LAUNCHERS, runners included) runs its command, for the delete guard: {place: 'root', 'cwd' or
+// null (the shell's directory, or its directory option), label: its name and subcommand as a refusal names it (pnpm
+// exec)}; null for a program that is not a launcher.
+export function launchPlace(cw){
+ const n=base(cw[0]??''),spec=launcher(n,true);
+ if(!spec)return null;
+ const sub=spec.sub?cw.slice(1).find(w=>spec.sub.test(w)):undefined;
+ return {place:spec.place??null,label:sub===undefined?n:`${n} ${sub}`};
+}
+// The values of the options before cw[k] that the launcher cw[0] runs as shell code: those that codeOptions reads as shell
+// code (mise exec -c, doppler run --command) and the launcher's own code options (npm exec -c, --call).
+export function launchCodes(cw,k){
+ const n=base(cw[0]??''),spec=launcher(n,true),head=cw.slice(0,k),out=codeOptions(n,head).filter(o=>o.shell).map(o=>o.v);
+ if(spec?.code)for(let i=1;i<head.length;i++){
+  const v=head[i],e=v.indexOf('=');
+  if(v==='--')break;
+  if(spec.code.test(v)&&i+1<head.length)out.push(head[++i]);
+  else if(e>0&&spec.code.test(v.slice(0,e)))out.push(v.slice(e+1));
+  else if(spec.value?.test(v))i++;
+ }
+ return [...new Set(out)];
+}
 const SUB_DEPTH=3;
 // N2: the command that a program not in WRAPPERS starts from its arguments (launchAt) is added to rds (the readings of
 // commandReadings) as another reading, with its own wrappers and the directory that the launcher's option moves it to
@@ -1624,10 +1677,13 @@ export function launchReadings(rds){
  }
  return true;
 }
-// The indexes in cw where a launcher (LAUNCHERS) may start its command: {starts, join} (cut: too many; null: cw is not
-// a launcher, or its subcommand is not one that starts a command).
-// reps: the replacement strings that an xargs before it fills with its input (commandReadings)
-function launchStarts(cw,reps=[]){
+// The indexes in cw where a launcher (LAUNCHERS) may start its command: {starts, join, plain} (cut: too many; null: cw is
+// not a launcher, or its subcommand is not one that starts a command; plain(to): the words cw[1..to) are read whole). The
+// delete guard (src/delete-guard.mjs) reads a launcher with this grammar and launchDirs, not with a list of its own.
+// reps: the replacement strings that an xargs before it fills with its input (commandReadings). runners: the package
+// runners too (launcher); one: whether the word cw[j] is surely one word as the shell gives it (the delete guard reads
+// the lexed word: a quoted "$D" or 'rm -rf x'), so that it is read whole as the value of an option ("$D" of mise exec --cd).
+export function launchStarts(cw,reps=[],{runners=false,one=()=>false}={}){
  // #2669: whether the words cw[1..to) are read whole: each one a literal (as the shell gives it as written: no expansion,
  // glob, brace or ~ that could become an option such as -c, or more words) and an operand, a known option with a literal
  // value, or --name=value of a known one (an option not known, or a bundle of letters, may take the next word)
@@ -1637,12 +1693,13 @@ function launchStarts(cw,reps=[]){
   for(let j=1;j<to;j++){
    const w=cw[j];
    if(!literal(w))return false;
-   if(spec.value?.test(w)){if(!literal(cw[++j])||j>=to)return false;continue;}
-   if(w.startsWith('-')&&!(spec.known||w.includes('=')&&spec.value?.test(w.slice(0,w.indexOf('=')))))return false;
+   // a directory option (spec.dir: pnpm -C d, yarn --cwd d) takes a value too; the directory is read by launchDirs
+   if(spec.value?.test(w)||spec.dir?.test(w)){if(!(literal(cw[++j])||one(j))||j>=to)return false;continue;}
+   if(w.startsWith('-')&&!(spec.known||spec.flag?.test(w)||spec.dirGlued?.test(w)||w.includes('=')&&spec.value?.test(w.slice(0,w.indexOf('=')))))return false;
   }
   return true;
  };
- const spec=cw.length?LAUNCHERS.get(base(cw[0])):undefined;
+ const spec=cw.length?launcher(base(cw[0]),runners):undefined;
  if(!spec)return null;
  // the operands after the word at k: its leading positionals, and the word after the first --
  // last: k is the word after which the command comes (not a search of the subcommand: uv tool run, mise -C d exec)
@@ -1663,7 +1720,7 @@ function launchStarts(cw,reps=[]){
     // next word when it is the last letter
     const lt=/^-([A-Za-z]{2,})$/.exec(w)?.[1],vj=lt?[...lt].findIndex(c=>spec.value.test(`-${c}`)):-1;
     if(vj>=0){if(vj===lt.length-1)i++;amb=false;continue;}
-    if(w.length>1&&w.startsWith('-')){amb=!spec.known&&!w.includes('=');continue;}
+    if(w.length>1&&w.startsWith('-')){amb=!spec.known&&!spec.flag?.test(w)&&!w.includes('=');continue;}
     out.push(i);
     if(!amb&&!spec.tools)break;
     amb=false;
@@ -1703,8 +1760,8 @@ const CUT_STARTS=Object.freeze([-1]);
 // as taking no value (a launcher without such a table: every letter): if one did take the C, the command would run in
 // the shell's own folder, where the hook reads it anyway
 const LETTERS=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'];
-function launchDirs(cw,k){
- const spec=LAUNCHERS.get(base(cw[0])),out=[];
+export function launchDirs(cw,k){
+ const spec=launcher(base(cw[0])),out=[];
  if(!spec?.dir)return out;
  const dirLetters=LETTERS.filter(c=>spec.dir.test(`-${c}`));
  for(let i=1;i<k;i++){
@@ -1738,9 +1795,10 @@ function launchDirs(cw,k){
 // read, as for a git without a launcher under direnv.
 // setsid and stdbuf only start the program in a new session or with other buffers, in the same directory and environment
 const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf']);
-export const launcherNamed=n=>LAUNCHERS.has(n);
+// For the commit guard: the package runners (runner:true, read by the delete guard only) are not its launchers.
+export const launcherNamed=n=>!!launcher(n);
 export function launchedCommand(cw){
- const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);
+ const n=cw.length?base(cw[0]):'',spec=launcher(n);
  if(!spec)return null;
  const ls=launchStarts(cw);
  if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
@@ -1770,7 +1828,7 @@ const OPERANDS_SAFE=new Set(('kill pkill killall open xdg-open code cursor subl 
  'id whoami uname ping dig nslookup host sqlite3 psql mysql redis-cli openssl ssh-keygen gpg say printenv getconf defaults plutil tree bat '+
  'patch systemctl journalctl lsblk mount umount stat hostname sw_vers pgrep tput clear shellcheck shfmt black ruff mypy '+
  'isort flake8 pylint rubocop gofmt golangci-lint clang-format tflint hadolint actionlint yamllint markdownlint').split(' '));
-const operandsData=(n,cw)=>!cw[0].includes('/')&&(DATA_CONSUMERS.has(n)||WRITERS.test(n)||NAMES_ONLY.has(n)||CODE_OPTION_SAFE.has(n)||OPERANDS_SAFE.has(n)||LAUNCHERS.has(n)||
+const operandsData=(n,cw)=>!cw[0].includes('/')&&(DATA_CONSUMERS.has(n)||WRITERS.test(n)||NAMES_ONLY.has(n)||CODE_OPTION_SAFE.has(n)||OPERANDS_SAFE.has(n)||!!launcher(n)||
  ITEM_RUNNERS.has(n)||launches(cw[0])||/^(?:g?sed|[gmn]?awk|git)$/.test(n));
 // M2, H2: the values of options that a program runs as code or as a command, [{i, v, shell}] (i: the word that holds the
 // value; shell: it is a shell command, read as one when written). The long options named as a command, a program, a
@@ -1811,8 +1869,8 @@ const SSH_LIKE=new Set(['ssh','scp','sftp']),SSH_CODE=/^(?:Proxy|Local|KnownHost
 const GENERIC_CODE=/^(?:-[ce]|--(?:eval|command|exec|execute))$/;
 // The programs whose -c or -e takes no code (a flag, a file of settings, a count): compilers, build and test tools.
 const CODE_OPTION_SAFE=new Set('cc gcc g++ c++ clang clang++ tar make curl wget du df ps lsof unzip zip prettier eslint pytest jest vitest mocha tsc'.split(' '));
-function codeOptions(n,cw){
- const out=[],generic=!(DATA_CONSUMERS.has(n)||CODE_OPTION_SAFE.has(n)||NAMES_ONLY.has(n)||LAUNCHERS.has(n)||ITEM_RUNNERS.has(n));
+export function codeOptions(n,cw){
+ const out=[],generic=!(DATA_CONSUMERS.has(n)||CODE_OPTION_SAFE.has(n)||NAMES_ONLY.has(n)||!!launcher(n)||ITEM_RUNNERS.has(n));
  for(let i=1;i<cw.length;i++){
   const v=cw[i];
   if(v==='--')break;
