@@ -197,9 +197,10 @@ function commitStatuses(gh,repo,sha){
   const named=all().filter(s=>s?.context===req.context);
   if(req.integrationId===null)return {status:named[0],ignored:[],unverified:[]};
   if(!named.length)return {status:undefined,ignored:[],unverified:[]};
-  // A list that cannot be read names no issuer: unverified, so a check run of the app still decides as before.
+  // A list that cannot be read names no issuer, and the combined status shows only the latest status of the name by anyone
+  // (another issuer's success can hide the app's failure): the state of the app's status is unknown, so it does not pass.
   let rows;try{rows=list().filter(s=>s?.context===req.context);}
-  catch(error){return {status:undefined,ignored:[],unverified:[{login:null,state:named[0].state,reason:`the list of statuses with their creators could not be read (${error.message})`}]};}
+  catch(error){return {status:undefined,ignored:[],unverified:[{login:null,state:null,reason:`the list of statuses with their creators could not be read (${error.message}), so neither the issuer nor the state of the app's status is known`}]};}
   if(rows.some(s=>!Number.isSafeInteger(s.id)))throw Error(`a commit status of ${req.context} has no integer id, so its latest status is unknown`);
   const byIssuer=new Map();
   for(const s of rows){const who=issuer(s.creator,req.integrationId),key=`${who.kind}\0${who.login}`;if(!byIssuer.has(key)||byIssuer.get(key).status.id<s.id)byIssuer.set(key,{...who,status:s});}

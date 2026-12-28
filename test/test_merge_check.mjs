@@ -892,9 +892,12 @@ test('a required check that names an app and reports a check run is judged as be
  assert.equal(checkOf(rabbit([],{runs:[{...runs[0],conclusion:'failure'}]})).status,'fail');
  // The list of statuses that cannot be read names no issuer: the app's run decides as before; without a run it is unverified, not passed.
  const unread=rabbit([{state:'success',creator:RABBIT}],{runs});unread.fail=args=>/\/statuses(\?|$)/.test(args[1]);
- // The combined status says success here, so the unbound status is a success and the run decides.
- assert.equal(checkOf(unread).status,'pass');
- const unreadFailing=rabbit([{state:'failure',creator:RABBIT}],{runs});unreadFailing.fail=unread.fail;assert.equal(checkOf(unreadFailing).status,'fail');
+ // The combined status shows only the latest status of the name by anyone: a user's later success can hide the app's failure.
+ // Without the list neither is known, so the app's success run does not pass it either; the step is to run the check again.
+ const hiding=rabbit([{state:'failure',creator:RABBIT},{state:'success',creator:{login:'someone',id:2,type:'User'}}],{runs});hiding.fail=unread.fail;
+ assert.equal(hiding.statuses[0].state,'success');const h=checkOf(hiding);assert.equal(h.status,'fail');assert.equal(h.checks[0].state,'unverified');assert.match(h.next.at(-1),/run merge-check again/);
+ assert.equal(checkOf(unread).status,'fail');
+ hiding.fail=undefined;assert.equal(checkOf(hiding).status,'fail','with the list read, the app\'s failure is found');
  const alone=rabbit([{state:'success',creator:RABBIT}]);alone.fail=unread.fail;const al=checkOf(alone);
  assert.equal(al.status,'fail');assert.equal(al.checks[0].state,'unverified');assert.match(al.detail,/the list of statuses with their creators could not be read \(.*HTTP 502.*\)/);assert.match(al.next.at(-1),/run merge-check again/);
 
