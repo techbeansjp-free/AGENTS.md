@@ -18,16 +18,39 @@ const PLAIN_RUN=/[^ \t\n&|;<>()\\'"$`*?[\]]+/y;
 // quoted (#2640 step 2: $'\'' does not end at its \').
 // posix (#2640 step 2, re-check N4): the end as zsh, dash and bash in POSIX mode find it, where a ' and a $' in a ${…} in
 // double-quoted text are characters (bash pairs them). lex compares both ends (dialect).
-function skipBalanced(s,i,open,close,posix=false){
- let depth=0;
+function skipBalanced(s,i,open,close,posix=false){return scanEnd(s,i,{k:'bal',open,close,depth:0},posix);}
+// #2640 (step 2, new initial review 008 M1): the ends of skipBalanced, skipDouble and braceEnd, found in one pass with an
+// explicit stack of the open constructs (bal: a balanced pair; dq: double-quoted text; brace: the body of a ${…} that is
+// in double-quoted text, or that braceEnd was given): its time is linear in the text and it does not recurse, however
+// deep "${a:-"${a:-…}"}" or $( "$( … )" ) nest (they recursed into each other before).
+function scanEnd(s,i,first,posix){
+ const stack=[first];
+ const close=()=>{stack.pop();return stack.length===0;};
  for(;i<s.length;i++){
-  const c=s[i];
+  const c=s[i],f=stack.at(-1);
   if(c==='\\'){i++;continue;}
-  if(c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
-  if(c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
-  if(c==='"'){i=skipDouble(s,i+1,posix);continue;}
-  if(c===open)depth++;
-  else if(c===close&&--depth===0)return i;
+  if(f.k==='dq'){
+   if(c==='"'){if(close())return i;continue;}
+   if(c==='$'&&s[i+1]==='('){stack.push({k:'bal',open:'(',close:')',depth:1});i++;continue;}
+   if(c==='$'&&s[i+1]==='{'){stack.push({k:'brace',depth:1});i++;continue;}
+   if(c==='`')i=backquote(s,i+1).end;
+   continue;
+  }
+  if(f.k==='bal'){
+   if(c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
+   if(c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
+   if(c==='"'){stack.push({k:'dq'});continue;}
+   if(c===f.open)f.depth++;
+   else if(c===f.close&&--f.depth===0&&close())return i;
+   continue;
+  }
+  if(!posix&&c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
+  if(!posix&&c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
+  if(c==='"'){stack.push({k:'dq'});continue;}
+  if(c==='$'&&s[i+1]==='('){stack.push({k:'bal',open:'(',close:')',depth:1});i++;continue;}
+  if(c==='`'){i=backquote(s,i+1).end;continue;}
+  if(c==='{')f.depth++;
+  else if(c==='}'&&--f.depth===0&&close())return i;
  }
  return s.length;
 }
@@ -42,16 +65,7 @@ function backquote(s,i){
 }
 // The end of double-quoted text from i. A ${…} in it is skipped whole: a "…" in its body is quoted again (bash:
 // "${R:-"$(echo o/r)"}" is one word), it does not end the text (#2640 step 2).
-function skipDouble(s,i,posix=false){
- for(;i<s.length;i++){
-  if(s[i]==='\\'){i++;continue;}
-  if(s[i]==='"')return i;
-  if(s[i]==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')',posix);continue;}
-  if(s[i]==='$'&&s[i+1]==='{'){i=braceEnd(s,i+1,posix);continue;}
-  if(s[i]==='`')i=backquote(s,i+1).end;
- }
- return s.length;
-}
+function skipDouble(s,i,posix=false){return scanEnd(s,i,{k:'dq'},posix);}
 // The code of the command substitutions $(…) and `…` that run in raw text: double-quoted text (an escaped \$ or \` is
 // data) or, with quotes, unquoted text such as ${…}, $((…)) and [[…]] (a single-quoted part is data). Read by
 // expansionsIn, the one reading of the expansions in a text.
@@ -66,21 +80,7 @@ const arithmetic=(s,i,e)=>s[i+2]==='('&&skipBalanced(s,i+2,'(',')')===e-1;
 // the " after its }, review N3 of #2640 step 2). With posix (only reached in double-quoted text) a ' and a $' are
 // characters, as zsh, dash and bash in POSIX mode read them (review N4). Where the ' is a character for the expansion
 // ("${X:-'$(echo a)'}" runs the substitution), expansionsIn reads the body again.
-function braceEnd(s,i,posix=false){
- let depth=0;
- for(;i<s.length;i++){
-  const c=s[i];
-  if(c==='\\'){i++;continue;}
-  if(!posix&&c==='$'&&s[i+1]==="'"){i=ansiC(s,i+2).end-1;continue;}
-  if(!posix&&c==="'"){const j=s.indexOf("'",i+1);if(j<0)return s.length;i=j;continue;}
-  if(c==='"'){i=skipDouble(s,i+1,posix);continue;}
-  if(c==='$'&&s[i+1]==='('){i=skipBalanced(s,i+1,'(',')',posix);continue;}
-  if(c==='`'){i=backquote(s,i+1).end;continue;}
-  if(c==='{')depth++;
-  else if(c==='}'&&--depth===0)return i;
- }
- return s.length;
-}
+function braceEnd(s,i,posix=false){return scanEnd(s,i,{k:'brace',depth:0},posix);}
 /**
  * #2640 (step 2, review N2): the expansions that the shell makes in the text raw, in order: the one reading of them, from
  * which lex records each word's (exps) and the guards read it (expansionsOf). Each is {kind ('var': a parameter $x, ${…};
@@ -95,18 +95,27 @@ function braceEnd(s,i,posix=false){
  */
 // the body of a ${…} that gives a word per item (${@}, ${@:2}, ${a[@]}, ${a[@]:1}, ${!p@}, ${!a[@]})
 const MANY=/^(?:@|!?[A-Za-z_]\w*\[@\]|![A-Za-z_]\w*@)(?![\w[])/;
-export function expansionsIn(raw,{quoted=false,split=!quoted,off=0,outer=null}={}){
+// #2640 (step 2, new initial review 008 M1): the levels of ${…}, $((…)) and "…" read into; below them a body is not read
+// and is recorded as a command substitution of its text, split (the guards read it as code, and refuse a word of an
+// operation filled by it): the time stays linear (each level reads the text once) and the recursion bounded.
+const EXPANSION_LEVELS=16;
+export function expansionsIn(raw,{quoted=false,split=!quoted,off=0,outer=null,level=0}={}){
  const exps=[];let slash=-1;
  const add=(kind,i,code)=>{const x={kind,split,at:outer??off+i};if(code!==undefined)x.code=code;exps.push(x);};
- const body=(text,i,more)=>exps.push(...expansionsIn(text,{quoted,split,outer:outer??off+i,...more}).exps);
+ const body=(text,i,more)=>{
+  if(level>=EXPANSION_LEVELS){exps.push({kind:'cmd',split:true,at:outer??off+i,code:text});return;}
+  for(const x of expansionsIn(text,{quoted,split,outer:outer??off+i,level:level+1,...more}).exps)exps.push(x);
+ };
  for(let i=0;i<raw.length;i++){
   const c=raw[i];
   if(c==='\\'){i++;if(raw[i]==='/')slash=off+i;continue;}
   if(c==='/'){slash=off+i;continue;}
   if(!quoted&&c==="'"){const j=raw.indexOf("'",i+1),e=j<0?raw.length:j,k=raw.lastIndexOf('/',e);if(k>i)slash=off+k;i=e;continue;}
   if(!quoted&&c==='"'){
-   const e=skipDouble(raw,i+1),r=expansionsIn(raw.slice(i+1,e),{quoted:true,split:false,off:off+i+1,outer});
-   exps.push(...r.exps);if(r.slash>=0)slash=r.slash;i=e;continue;
+   const e=skipDouble(raw,i+1);
+   if(level>=EXPANSION_LEVELS){exps.push({kind:'cmd',split:true,at:outer??off+i,code:raw.slice(i+1,e)});i=e;continue;}
+   const r=expansionsIn(raw.slice(i+1,e),{quoted:true,split:false,off:off+i+1,outer,level:level+1});
+   for(const x of r.exps)exps.push(x);if(r.slash>=0)slash=r.slash;i=e;continue;
   }
   if(c==='`'){const b=backquote(raw,i+1);add('cmd',i,b.code);i=b.end;continue;}
   if(c!=='$')continue;

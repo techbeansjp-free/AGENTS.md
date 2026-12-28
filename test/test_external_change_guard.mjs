@@ -1204,6 +1204,20 @@ test('#2311: many replacement options, placeholders and runs of find and paralle
  }
 });
 
+// #2640 (step 2, new initial review 008 M1): given ${…}, $((…)) and "…" nested n deep, or a ${…} body holding n
+// expansions, when lex and the guards read them, then the time is linear in n and nothing throws (the ends are found in
+// one pass without recursion; the expansions are read to EXPANSION_LEVELS levels, below which a body is read as code).
+test('#2640 step 2: nested ${…}, $((…)) and "…" and a wide ${…} body are read in linear time without throwing',()=>{
+ for(const [make,label] of [[n=>'echo '+'${a:-'.repeat(n/5)+'x'+'}'.repeat(n/5),'${a:- nested'],[n=>'echo '+'$(( '.repeat(n/4)+'1'+' ))'.repeat(n/4),'$(( nested'],
+  [n=>'echo '+'"${a:-'.repeat(n/6)+'x'+'"}'.repeat(n/6),'"${a:- nested'],[n=>'echo ${a:-'+'$x'.repeat(n/2)+'}','wide ${a:-'],
+  [n=>'echo '+'$( "'.repeat(n/4)+'x'+'" )'.repeat(n/4),'$( " nested']])
+  assertLinear(c=>{lex(c);decide(c);},make,label);
+ // below the levels read, a body is read as code: a merge nested there is still found by the guards reading that code
+ const deep='gh -R '+'${a:-'.repeat(20)+'$(echo o/r pr merge 1)'+'}'.repeat(20)+' pr view 1';
+ assert.equal(decide(deep)?.decision,'deny');
+ assert.ok(lex(deep)[2].subs.length>0);
+});
+
 // A shell, eval, source or an interpreter whose code is not written in the Bash command (a pipe or another stream, a
 // variable, a command or process substitution, the input of xargs or parallel; a command named by one of these) may run a
 // listed operation, so it asks. The code written in the command is read as before (a listed operation in it is named),
