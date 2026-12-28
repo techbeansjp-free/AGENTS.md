@@ -345,6 +345,8 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const kind=parsed.afterMerge?'afterMerge':'merge';process.stderr.write(actionRules(kind));
     // The failure record names the failing items by kind and the command that runs this check again (from the same
     // directory, by the same node and CLI), which the merge hook shows when it refuses the HEAD.
+    // The after-merge form writes no pass, so its failure names no way to a merge.
+    const outcomeOf=o=>parsed.afterMerge?null:o;
     const rerun={cwd:process.cwd(),argv:[process.execPath,fileURLToPath(import.meta.url),'merge-check',...args]};
     let result,reviewStatus,reviewSnapshots;
     // #2389: a record the check depends on that changed while it was read (another worktree's review publishing) repeats
@@ -362,14 +364,14 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // review M1) or read the same content; a pass whose read began after this read ended, of other content, stays. The
     // hook judges by that record, so such a pass written later is not used either (#2314). An error knows no content:
     // its record stops every pass read before it. src/merge-evidence.mjs.
-    catch(error){revokeFailed(args,{outcome:{error:error.message,rerun}});throw error;}
-    if(!result.passed){if(result.hold)result.hold.rerun=rerunCommand(rerun);revokeFailed(args,{read:result.read,outcome:{...result.blocking,rerun}});}
+    catch(error){revokeFailed(args,{outcome:outcomeOf({error:error.message,rerun})});throw error;}
+    if(!result.passed){if(result.hold)result.hold.rerun=rerunCommand(rerun);revokeFailed(args,{read:result.read,outcome:outcomeOf({...result.blocking,rerun})});}
     // #2314: the evidence the merge hook compares with `gh pr merge` (a pass before a merge only).
     try{
       if(!parsed.afterMerge){const e=writeEvidence(result,{reviewStatus});result.mergeEvidence=e;if(result.passed&&parsed.baseReviews?.length&&!e.reviewSettlement)throw Error(`required review settlement could not be saved and verified (${e.reason??'unavailable'})`);if(result.passed&&!e.written)process.stderr.write(`merge-checkは合格したが、mergeの直前にhookが照合する合格の記録を書けなかった（${e.reason}）。hookのあるHostでは、mergeは拒否される。\n`);}
       if(result.passed&&reviewStatus){const settled=settleVerifiedReview(result,reviewStatus,reviewSnapshots);if(parsed.baseReviews?.length&&!settled)throw Error('required review settlement could not be persisted and verified');}
       verifyRetainedSplitSnapshots(reviewSnapshots);
-    }catch(error){revokeFailed(args,{outcome:{error:error.message,rerun}});revokeReviewSettlement(result);throw error;}
+    }catch(error){revokeFailed(args,{outcome:outcomeOf({error:error.message,rerun})});revokeReviewSettlement(result);throw error;}
     result.rules=rulesNote(kind);console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
     const result=riskCheck(args[0],args[2]);let saved=null;

@@ -144,13 +144,16 @@ function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightIt
   // to the PR HEAD and base. A light change that is not docs only is code that nothing verified: the ways are a testCommand
   // on the base, a GitHub check, or the normal path, which gives the review chain this item reads.
   if(lightItem){
+   // A light judgement that could not be read (a read of GitHub that failed) is not one that judged the change: the same
+   // check run again decides it.
+   if(kindOf(lightItem)===UNDETERMINED)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}; the light judgement could not be read (lightPath: ${lightItem.detail}), so whether this change is docs only is not known: run the same merge-check again`,{kind:UNDETERMINED});
    if(lightItem.status!=='pass'||lightItem.stats?.docsOnly!==true)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}; ${lightItem.status==='pass'?'the light path judged this change, and it is not docs only':'the light path did not pass'}, so nothing verified it: declare testCommand on ${base} and run ${at} (pass --local-check <evidence>), or review it on the normal path (merge-check --review-status <status.json>... instead of --light)${github()}`);
    if(!known)throw Error('cannot confirm the base SHA and absence of required GitHub checks');
    if(prData.headRefOid!==head||prData.baseRefName!==base)return item('requiredChecks','fail','the light judgement is checked at the current PR HEAD and base only');
    return item('requiredChecks','pass',`no required check on ${base} and no testCommand on ${rules.baseSha}: --light judged ${head} a docs-only change, which runs no code`,{source:'light-docs-only'});
   }
   if(!chain)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}; pass the review chain with --review-status <status.json>... (review-run's): its recorded test is then run by ${at} --review-status <the same status.json...> (pass --local-check <evidence>), or a chain without a test (--no-test) is checked here${github()}`);
-  if(!chain.passed)return item('requiredChecks','fail',`${none} and ${base} declares no testCommand; the review chain did not pass (reviewEvidence, reviewedHead), so its verification does not count`);
+  if(!chain.passed)return item('requiredChecks','fail',`${none} and ${base} declares no testCommand; the review chain did not pass (reviewEvidence, reviewedHead), so its verification does not count${chain.undetermined?' (its evidence could not be read: run the same merge-check again)':''}`,chain.undetermined?{kind:UNDETERMINED}:{});
   const verified=chainVerification(chain.entries);
   if(verified.problem)return item('requiredChecks','fail',`${none} and ${base} declares no testCommand; ${verified.problem}${github()}`);
   if(verified.test)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand; the review chain verified with ${JSON.stringify(verified.test)}: run ${at} --review-status <the same status.json...> and pass --local-check <evidence>${github()}`);
@@ -301,7 +304,7 @@ export function kindOf(entry){
 const ROLLUP_OK=n=>n?.__typename==='CheckRun'?n.status==='COMPLETED'&&n.conclusion==='SUCCESS':n?.__typename==='StatusContext'&&n.state==='SUCCESS';
 const ROLLUP_WAIT=n=>n?.__typename==='CheckRun'?n.status!=='COMPLETED':n?.__typename==='StatusContext'&&['PENDING','EXPECTED'].includes(n.state);
 const rollupName=n=>n?.__typename==='CheckRun'?n.name:n?.context;
-function githubRequired(gh,repo,pr,head,rules,prData,queue){
+function githubRequired(gh,repo,pr,head,rules,prData,queue,ascChecks=null){
  const [owner,name]=repo.split('/');
  const fields='__typename ... on CheckRun{name,status,conclusion,isRequired(pullRequestNumber:'+pr+'),checkSuite{app{databaseId}}} ... on StatusContext{context,state,isRequired(pullRequestNumber:'+pr+')}';
  let rolled=null;
@@ -323,6 +326,9 @@ function githubRequired(gh,repo,pr,head,rules,prData,queue){
   const own=rule.integrationId===null?named:named.filter(n=>n.__typename!=='CheckRun'||n.checkSuite?.app?.databaseId===rule.integrationId);
   const counted=own.filter(n=>(rule.source==='--require-check'||n.isRequired===true)&&(rule.integrationId===null||n.__typename==='CheckRun'));
   if(!own.every(ROLLUP_OK)){why.push(`${rule.context}: not every context of this name succeeded`);continue;}
+  // ASC found a commit status of the name whose issuer it cannot bind to the rule's app: the rollup names no issuer either
+  // and shows only the latest status of a name, so whether the app's own status succeeded stays unknown.
+  if(rule.integrationId!==null&&(ascChecks??[]).some(c=>c.context===rule.context&&c.state==='unverified')){why.push(`${rule.context}: a commit status of this name whose issuer neither ASC nor GitHub's rollup binds to the app ${rule.integrationId}`);continue;}
   // A rule that names an app is met only by that app's check run: a commit status alone cannot be bound to the app here,
   // and mergeStateStatus is not taken for it (it may answer for the reader, who may be allowed to bypass the rule).
   if(!counted.length)why.push(`${rule.context}: GitHub lists no ${rule.source==='--require-check'?'':'required '}${rule.integrationId!==null?`check run of this name from the app ${rule.integrationId}`:'context of this name'} at this HEAD`);
@@ -336,7 +342,7 @@ function githubRequired(gh,repo,pr,head,rules,prData,queue){
 function requiredChecksItem(gh,repo,pr,head,rules,prData,queue,read){
  let own;try{own=read();}catch(error){own=item('requiredChecks','unreadable',error.message);}
  if(kindOf(own)!==UNDETERMINED||!rules.contexts.length)return own;
- let github;try{github=githubRequired(gh,repo,pr,head,rules,prData,queue);}catch(error){return {...own,kind:UNDETERMINED,github:{confirmed:false,why:`GitHub's judgement could not be read either (${error.message})`}};}
+ let github;try{github=githubRequired(gh,repo,pr,head,rules,prData,queue,own.checks??null);}catch(error){return {...own,kind:UNDETERMINED,github:{confirmed:false,why:`GitHub's judgement could not be read either (${error.message})`}};}
  if(github.confirmed)return item('requiredChecks','pass',`ASC could not determine the required checks (${own.detail}); ${github.why}`,{source:'github-required',checks:own.checks??null,asc:{status:own.status,detail:own.detail},github});
  return {...own,kind:github.kind,detail:`${own.detail}; GitHub's judgement does not confirm it: ${github.why}`,github};
 }
@@ -1049,12 +1055,12 @@ const listBinding=list=>Array.isArray(list)?{count:list.length,sha256:sha256(lis
 function readContent(repo,pr,head,prData,items){
  const found=name=>items.find(entry=>entry.name===name),checks=found('requiredChecks'),review=found('reviewEvidence');
  const sameHead=typeof prData.headRefOid==='string'&&prData.headRefOid.toLowerCase()===String(head).toLowerCase();
- const checkList=!sameHead?null:checks?.source==='light-docs-only'?{lightDocsOnly:true}:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:checks?.source==='no-test-chain'?{noTestChain:checks.chain}:null);
+ const checkList=!sameHead?null:checks?.source==='github-required'?{githubRequired:true}:checks?.source==='light-docs-only'?{lightDocsOnly:true}:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:checks?.source==='no-test-chain'?{noTestChain:checks.chain}:null);
  // #2536: the PR's node id, which the enqueuePullRequest of a merge queue names instead of the number (src/merge-evidence.mjs).
  return {repo,pr,prNodeId:typeof prData.id==='string'?prData.id:null,head:prData.headRefOid??null,base:prData.baseRefName??null,baseSha:prData.baseRefOid??null,state:prData.state??null,isDraft:prData.isDraft??null,
   mergeStateStatus:prData.mergeStateStatus??null,bodySha256:typeof prData.body==='string'?sha256(prData.body):null,comments:prData.comments?.totalCount??null,
   threads:listBinding((prData.threads??[]).map(thread=>[thread.id??null,thread.isResolved===true])),
-  checks:checkList===null?null:Array.isArray(checkList)?checks?.source==='github-required'?{asc:listBinding(checkList),github:listBinding(checks.github.required)}:listBinding(checkList):checkList.lightDocsOnly?{lightDocsOnly:true}:checkList.noTestChain?{noTestChain:listBinding(checkList.noTestChain)}:{localCheckSha256:sha256(checkList.localCheck??null)},
+  checks:checkList===null?null:Array.isArray(checkList)?listBinding(checkList):checkList.githubRequired?{asc:listBinding(checks.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??null),github:listBinding(checks.github.required)}:checkList.lightDocsOnly?{lightDocsOnly:true}:checkList.noTestChain?{noTestChain:listBinding(checkList.noTestChain)}:{localCheckSha256:sha256(checkList.localCheck??null)},
   reviewStatus:listBinding(review?.statusSha256),reviewed:review?.reviewed??null};
 }
 
@@ -1355,7 +1361,8 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
    const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
-   else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
+   // The evidence could not be read (a read of GitHub that failed): the reviewed HEAD is not known, which is not a fault of the PR.
+   else items.push(evidence&&kindOf(evidence)===UNDETERMINED?item('reviewedHead','fail',`no reviewed HEAD: the review evidence could not be read (${evidence.detail}); run the same merge-check again`,{kind:UNDETERMINED}):item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
    // #2428: settled carried ids are read too, for a decision the decision owner already recorded for them.
    if(questions.length||settled.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,head,prData,questions,paths,chainEnd,settled);
@@ -1375,7 +1382,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    const noted=r=>rules.planLimited?{...r,detail:`${r.detail}; ${PLAN_NOTE}`,planLimited:true}:r;
    // The review chain counts for requiredChecks (a base with no required check and no testCommand) only when it passed.
    const passedItem=name=>items.find(entry=>entry.name===name)?.status==='pass';
-   const chain=reviewStatus?{entries:reviewStatus,passed:passedItem('reviewEvidence')&&passedItem('reviewedHead'),local:reviewLocal(reviewStatus)??localWorktree,testEvidence}:null;
+   const chain=reviewStatus?{entries:reviewStatus,passed:passedItem('reviewEvidence')&&passedItem('reviewedHead'),undetermined:['reviewEvidence','reviewedHead'].some(name=>{const entry=items.find(e=>e.name===name);return entry&&kindOf(entry)===UNDETERMINED;}),local:reviewLocal(reviewStatus)??localWorktree,testEvidence}:null;
    const lightItem=light?items.find(entry=>entry.name==='lightPath')??null:null;
    items.push(noted(requiredChecksItem(gh,repo,pr,head,rules,prData,queue,()=>checkRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem))));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).

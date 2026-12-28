@@ -19,6 +19,7 @@ import {WRITE_GUIDANCE} from '../src/write-guidance.mjs';
 import {writeEvidence,revokeFailed,rerunCommand,EVIDENCE_DIR} from '../src/merge-evidence.mjs';
 import {mergeCheck,kindOf} from '../src/merge-check.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {shellArg} from '../src/guidance-section.mjs';
 import {world,runner,SHA} from './helpers/merge-world.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567',ID='PR_kwDOAbc123';
@@ -156,6 +157,34 @@ test('the hook offers only a merge-check run of the ASC CLI from a failure recor
  assert.match(d.reason,/記録された誤りの文：「boom rm -rf \/ \(x\)。次に sh -c を実行してから」/);assert.doesNotMatch(d.reason,/second line/);
 });
 
+test('a failure record stays within what its readers read: the command gives way first, and the passes stay usable',t=>{
+ const root=checkout(t),big='x'.repeat(2000);
+ const argv=[process.execPath,cli,'merge-check','o/r','12','--head',H,'--base','main','--light',...Array.from({length:36},()=>['--require-check',big]).flat()];
+ revokeFailed(['o/r','12','--head',H],{cwd:root,now:T0,outcome:{unmet:['threads'],undetermined:[],rerun:{cwd:root,argv}}});
+ const dir=path.join(root,'.git',EVIDENCE_DIR,'failures'),files=fs.readdirSync(dir).filter(f=>f.endsWith('.json'));
+ assert.equal(files.length,1);const bytes=fs.statSync(path.join(dir,files[0])).size;assert(bytes<=64*1024,`${bytes} bytes`);
+ const m=JSON.parse(fs.readFileSync(path.join(dir,files[0]),'utf8'));assert.deepEqual(m.outcome.unmet,['threads']);assert.equal(m.outcome.rerun,undefined);
+ // The hook still reads the records: a later pass of another PR is used.
+ const other={schema:'asc-merge-check/v1',mode:'before-merge',repo:'o/r',pr:13,head:'f'.repeat(40),base:'main',baseSha:'c'.repeat(40),passed:true};
+ assert.equal(writeEvidence({...other,read:{startedAt:iso(T0+500),finishedAt:iso(T0+600),content:{repo:'o/r',pr:13,head:other.head,base:'main',baseSha:other.baseSha}}},{cwd:root,now:T0+700}).written,true);
+ assert.equal(decide(root,`gh pr merge 13 --merge --match-head-commit ${'f'.repeat(40)}`,{},T0+800),null);
+});
+
+test('the command of a failure record is offered only for the PR, HEAD and form of the refused merge',t=>{
+ const other='b'.repeat(40);
+ const at=(argv,targets=['o/r','12','--head',H])=>{const root=checkout(t);revokeFailed(targets,{cwd:root,now:T0,outcome:{unmet:[],undetermined:['requiredChecks'],rerun:{cwd:root,argv:[process.execPath,cli,'merge-check',...argv]}}});return decide(root,merge).reason;};
+ // --head is another SHA; H is only the reviewed one.
+ assert.doesNotMatch(at(['o/r','12','--head',other,'--base','main','--reviewed',H],['o/r','12','--head',other,'--reviewed',H]),/`cd /);
+ // Another PR with the same HEAD: the record is not this PR's.
+ assert.doesNotMatch(at(['o/r','13','--head',H,'--base','main','--light'],['o/r','13','--head',H]),/保留|`cd /);
+ // The after-merge form writes no pass.
+ assert.doesNotMatch(at(['o/r','12','--head',H,'--base','main','--after-merge']),/`cd /);
+ // The control: the same PR and HEAD, before the merge.
+ assert.match(at(['o/r','12','--head',H,'--base','main','--light']),/`cd [^`]+ merge-check o\/r 12 --head/);
+ // Quoted for the session's POSIX shell on every platform: $ and ` stay literal.
+ assert.equal(rerunCommand({cwd:'/a b$c',argv:[process.execPath,cli,'merge-check','o/r','12','--head',H,'--require-check','x`y']}),`cd '/a b$c' && ${shellArg(process.execPath,'posix')} ${shellArg(cli,'posix')} merge-check o/r 12 --head ${H} --require-check 'x\`y'`);
+});
+
 test('the failure record keeps the kinds and the command that judges again, and the command is one line for the shell',t=>{
  const root=checkout(t);
  const removed=revokeFailed(['o/r','12','--head',H],{cwd:root,now:T0,outcome:{unmet:['threads','bad name!'],undetermined:['requiredChecks'],rerun:rerunOf(root)}});
@@ -232,9 +261,17 @@ test('merge-check: a context of the required name that failed keeps GitHub from 
  w.rollup.push({__typename:'StatusContext',context:'linux',state:'FAILURE',isRequired:false});
  const r=check(w),entry=itemOf(r,'requiredChecks');
  assert.notEqual(entry.status,'pass',JSON.stringify(entry));assert.equal(r.passed,false);assert.match(entry.github.why,/not every context of this name succeeded/);
- // Without the failed status, the same reading is confirmed (the row's control).
- const ok=world();ok.statuses=[{context:'linux',state:'success'}];ok.statusList=[{id:5,context:'linux',state:'failure',creator:{login:'x[bot]',type:'Bot'}}];
- assert.equal(itemOf(check(ok),'requiredChecks').source,'github-required');
+ // A commit status of the name whose issuer ASC cannot bind (unverified) is not taken on GitHub's word either: the rollup
+ // names no issuer and shows the latest status of a name only, so the app's own status may have failed.
+ const unbound=world();unbound.runs=[];unbound.statuses=[{context:'linux',state:'success'}];unbound.statusList=[{id:5,context:'linux',state:'failure',creator:{login:'x[bot]',type:'Bot'}}];
+ const held=itemOf(check(unbound),'requiredChecks');assert.notEqual(held.status,'pass');assert.match(held.github.why,/neither ASC nor GitHub's rollup binds/);
+ // Without it (ASC finds no run of the app, GitHub lists the app's run as succeeded), the same rollup is confirmed.
+ const ok=world();ok.runs=[];
+ const confirmed=check(ok),entry2=itemOf(confirmed,'requiredChecks');assert.equal(entry2.source,'github-required');
+ // What GitHub read is bound to the pass even when ASC read no list of its own (the check runs could not be read).
+ const unread=world();unread.down=args=>/check-runs/.test(args[1]??'');
+ const r2=check(unread);assert.equal(itemOf(r2,'requiredChecks').source,'github-required');assert.equal(r2.read.content.checks.github.count,1);assert.equal(r2.read.content.checks.asc,null);
+ assert.equal(confirmed.read.content.checks.github.count,1);
 });
 
 test('merge-check: a read that fails for a moment is tried again within a bound',()=>{
