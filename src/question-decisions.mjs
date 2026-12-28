@@ -101,9 +101,11 @@ export function chainFindingList(items=[],records=[],{chain=records}={}){
   // is refused there as on the first path.
   // #2675: the mark is read again from the review that raised the finding when the chain has it, so a record written
   // without the mark (a mark dropped by a re-check before the carry) is marked as merge-check reads it.
+  // Without that review (a carried review the chain does not hold), the record's own mark is all there is: false is a mark
+  // read as "no" (reviewRecord writes it); no field (a record written before it was) is unknown, so it is marked.
   const raisedBy=chain.find(review=>review?.statusSha256===match[1]);
   const marks=!raisedBy?null:raisedBy.status?.review?.kind==='remediation'?chainOverPermission(match[1],chain)??new Set([match[2]]):overPermissionIds(raisedBy)??new Set([match[2]]);
-  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{}),...(overPermissionMarked(record.overPermission)||marks?.has(match[2])?{overPermission:true}:{})});
+  add({id:record.id,finding:match[2],statusSha256:match[1],raisedAt:record.raisedAt??null,given:true,file:entry.file??null,dir:null,...(questionSource?{questionSource}:{}),...(overPermissionMarked(record.overPermission)||marks?.has(match[2])||!marks&&record.overPermission!==false?{overPermission:true}:{})});
  }
  return {findings,unread,malformed};
 }

@@ -69,3 +69,23 @@ test('given a first review whose inventory cannot be read, when one of its findi
  const plain=chainFindingList([],[first(READABLE),later(id)]).findings.find(f=>f.id===id);
  assert.equal(plain.overPermission,undefined,'readable and unmarked: as before');
 });
+
+// (independent review M1) A finding given later as decided whose raising review is not in the chain (a carried review
+// merge-check does not hold): its record's own mark is all there is. false is a mark read as "no"; no field (a record
+// written before the field was always written) is unknown, so it is marked.
+test('given a finding given as decided whose raising review is not at hand, when its record has no mark field, then it is marked; false settles as before',()=>{
+ const id=findingFullId('f'.repeat(64),'M1');
+ const later=extra=>({statusSha256:'c'.repeat(64),status:{review:{kind:'remediation',round:2,verdict:{high:0,medium:0},decidedFindings:[{id,question:null,issue:9,decision:'対象外',raisedAt:'2026-12-01T00:00:00Z',...extra}]}},result:'## ASC findings\nASC-REVIEW high=0 medium=0 low=0 question=0'});
+ const unknown=chainFindingList([],[later({})]).findings.find(f=>f.id===id);
+ assert.equal(unknown?.given,true);assert.equal(unknown.overPermission,true);
+ for(const decision of ['対象外 #9','保留 #9'])assert.deepEqual(settled(unknown,decision),[],decision);
+ const read=chainFindingList([],[later({overPermission:false})]).findings.find(f=>f.id===id);
+ assert.equal(read.overPermission,undefined);assert.deepEqual(settled(read,'対象外 #9'),[read.id]);
+ assert.equal(chainFindingList([],[later({overPermission:true})]).findings.find(f=>f.id===id).overPermission,true);
+});
+
+test('the decided findings a request records carry the mark as true or false, so a later reader can tell "no" from "not read"',async()=>{
+ const {reviewRecord}=await import('../src/review-evidence.mjs');
+ const record=marked=>reviewRecord({previous:[],base:'main',round:0,worktree:{tracked:0,untracked:0},decidedFindings:new Map([['x',{id:'x',question:null,issue:9,decision:'保留',raisedAt:null,...(marked===undefined?{}:{overPermission:marked})}]])}).decidedFindings[0].overPermission;
+ assert.equal(record(true),true);assert.equal(record(undefined),false);assert.equal(record(false),false);
+});
