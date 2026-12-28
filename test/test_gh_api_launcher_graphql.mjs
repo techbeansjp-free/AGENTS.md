@@ -92,6 +92,17 @@ test('item 1: a launcher whose readings are too many is refused where it may hol
  assert.deepEqual(queueCalls(`mise exec ${Array.from({length:20},(_,k)=>`-q${k} t${k}`).join(' ')} ${ENQUEUE}`),[{problem:'deep'}]);
 });
 
+test('item 1: nested parallel is read once per code and level, within the bounds (CodeRabbit on PR #2705)',()=>{
+ for(const n of [8,64,200]){
+  const started=Date.now();
+  const rows=writeCalls(`${'parallel '.repeat(n)}gh api -X DELETE repos/o/r`).map(w=>w.row);
+  const queued=queueCalls(`${'parallel '.repeat(n)}${gql(`mutation{enqueuePullRequest(input:{pullRequestId:"${ID}"}){clientMutationId}}`)}`);
+  assert.ok(Date.now()-started<2000,`${n}: ${Date.now()-started} ms`);
+  assert.ok(rows.length>0&&rows.every(r=>['unread','repoDelete'].includes(r)),`${n}: ${[...new Set(rows)]}`);
+  assert.ok(queued.length>0&&queued.every(q=>q.problem),`${n}: ${JSON.stringify(queued.slice(0,3))}`);
+ }
+});
+
 test('item 1: ordinary commands behind a launcher are not refused (reads, views, a feature branch)',t=>{
  const root=repo(t);
  for(const command of [
@@ -210,6 +221,15 @@ test('item 3: a refusal on a review item names the owner\'s way out; other refus
   revokeFailed(['o/r','12','--head',H],{cwd:root,now:T0,outcome:{unmet,undetermined:[]}});
   const d=decide(root,merge);
   assert.equal(d?.decision,'deny');assert.doesNotMatch(d.reason,EXIT,unmet.join());
+ }
+ // A refusal that cannot tell the failure is this PR's (an enqueue names a node id; a merge without a number, the current
+ // branch) does not name the way out: another PR with the same HEAD may have failed on its own findings (CodeRabbit on
+ // PR #2705)
+ for(const command of [`gh pr merge --merge --match-head-commit ${H}`,ENQUEUE]){
+  const root=repo(t);
+  revokeFailed(['o/r','12','--head',H],{cwd:root,now:T0,outcome:{unmet:['openFindings'],undetermined:[]}});
+  const d=decide(root,command);
+  assert.equal(d?.decision,'deny',command);assert.doesNotMatch(d.reason,EXIT,command);
  }
  // The HEAD binding and the gh api merge route keep their own reasons.
  const root=repo(t);

@@ -388,7 +388,13 @@ function ghVisit(command,depth,judge,clue,first){
   }
   return cut;
  };
+ // A code at a level is read once, as in mergeCalls (CodeRabbit on PR #2705: the codes that nested parallel runs overlap,
+ // parallel parallel … gh api, and were read again at each level); what a visit gives does not change on a second visit
+ const seen=new Set(),judged=new Set();
  function visit(code,level){
+  const key=`${level}\0${code}`;
+  if(seen.has(key))return;
+  seen.add(key);
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
@@ -397,9 +403,17 @@ function ghVisit(command,depth,judge,clue,first){
    if((rds.cut||itemsCut)&&mayHold())out.push(DEEP);
    // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
    // holds), then the code inside it.
+   // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
+   // judged once for the same words at the same place with the same words before it.
+   const once=(cw,tokens,lead)=>{
+    const key=`${level}\0${code}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
+    if(judged.has(key))return;
+    judged.add(key);
+    const q=judge(cw,tokens,code,lead);if(q)out.push(q);
+   };
    for(const {rd,tokens,lead,items} of reads){
-    const q=judge(rd.cw,tokens,code,lead);if(q)out.push(q);
-    if(!items.cut)for(const x of items){const r=judge(x.cw,tokens.slice(x.at),code,[...lead,...x.lead]);if(r)out.push(r);}
+    once(rd.cw,tokens,lead);
+    if(!items.cut)for(const x of items)once(x.cw,tokens.slice(x.at),[...lead,...x.lead]);
    }
    for(const inner of nested){
     if(level<INNER_DEPTH)visit(inner,level+1);
