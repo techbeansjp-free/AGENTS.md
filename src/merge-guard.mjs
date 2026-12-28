@@ -194,7 +194,8 @@ function callReadings(cmd){
  * an input not written in the command (a pipe, a file) is not read. Code whose command is named at run time is not read
  * either: in any command of the code (also a here-document's), the word that starts a reading (after assignments,
  * wrappers and launchers: flock f -c "$C", su -c 'nice $C', su u <<< "$C") expands, or the readings are too many.
- * Both set runner.unread. */
+ * Both set runner.unread, as does an option of the program that the table of the external-change guard does not take
+ * exactly (script --c, flock /tmp/l --command=…: runnerCode marks it unread). */
 function namedAtRun(code){
  for(const c of commands(lex(code))){
   if(c.scope)continue;
@@ -205,8 +206,9 @@ function namedAtRun(code){
  return false;
 }
 function runnerCodes(cmd,cw,runner){
- const out=[];
- for(const code of runnerCode(cw)){
+ const out=[],codes=runnerCode(cw);
+ if(codes.unread){runner.unread=true;return out;}
+ for(const code of codes){
   if(code===null){
    const input=cmd.redirs.flatMap(r=>r.heredoc!==undefined?[r.heredoc]:r.op==='<<<'&&r.target?[r.target.v]:[]);
    if(!input.length)runner.unread=true;

@@ -35,7 +35,7 @@ const UNBOUND=`gh api graphql -f query=${sq(`mutation{enqueuePullRequest(input:{
 // The programs that run a string as code, each with the ways of giving it (its options as util-linux, procps and bash
 // read them), and the same programs behind a launcher or a wrapper.
 const RUNNERS=[
- c=>`flock /tmp/l -c ${sq(c)}`,c=>`flock -w 5 /tmp/l -c ${sq(c)}`,c=>`flock /tmp/l --command=${sq(c)}`,c=>`flock /tmp/l --command ${sq(c)}`,
+ c=>`flock /tmp/l -c ${sq(c)}`,c=>`flock -w 5 /tmp/l -c ${sq(c)}`,c=>`flock /tmp/l --command ${sq(c)}`,
  c=>`flock -x 9 -c ${sq(c)}`,
  c=>`script -q -c ${sq(c)} /dev/null`,c=>`script -qc ${sq(c)} /dev/null`,c=>`script --command ${sq(c)} /dev/null`,
  // review M2: util-linux -t and --timing take no next word (-tfile, --timing=file)
@@ -48,6 +48,10 @@ const RUNNERS=[
  c=>`runuser -upostgres ${c}`,c=>`runuser -ujack ${c}`,c=>`runuser -uwww ${c}`,c=>`runuser -u u -gdocker ${c}`,c=>`runuser -lgadmins u -c ${sq(c)}`,
  c=>`su -gstaff -c ${sq(c)}`,c=>`su -s/bin/sh -c ${sq(c)}`,c=>`su -lc ${sq(c)} u`,c=>`su -c${sq(c)}`,
  c=>`flock -w5 /tmp/l -c ${sq(c)}`,c=>`flock -nw 5 /tmp/l -c ${sq(c)}`,c=>`flock -E3 /tmp/l -c ${sq(c)}`,c=>`flock --wait 5 /tmp/l -c ${sq(c)}`,
+ // re-check 2 N2: a long option by a prefix that names one option only (getopt_long)
+ c=>`script --c ${sq(c)} /dev/null`,c=>`script --comm=${sq(c)} /dev/null`,c=>`script --tim -c ${sq(c)} /dev/null`,c=>`flock --w 5 /tmp/l -c ${sq(c)}`,
+ c=>`flock --nb /tmp/l -c ${sq(c)}`,c=>`su --c ${sq(c)} u`,c=>`su --sh /bin/sh --comm ${sq(c)}`,c=>`runuser --us u ${c}`,c=>`watch --int 2 ${sq(c)}`,
+ c=>`watch -d=permanent ${sq(c)}`,
  c=>`script -Iinc.log -c ${sq(c)} /dev/null`,c=>`script -qB ioc.log -c ${sq(c)} /dev/null`,c=>`script -tt.log -c ${sq(c)} /dev/null`,
  c=>`watch ${sq(c)}`,c=>`watch -n 1 ${sq(c)}`,c=>`watch -n1 -t ${sq(c)}`,c=>`watch -- ${sq(c)}`,
  c=>`trap ${sq(c)} EXIT`,
@@ -110,6 +114,11 @@ test('code that is not read from the command text is refused where the command m
   'C="gh pr merge 12"; runuser -u u -c "X=1 $C"',
   // review M1: the command named at run time behind a wrapper or a launcher, and in a here-document or here-string
   "C='gh pr merge 12'; flock /tmp/l -c 'nice $C'","C='gh pr merge 12'; su -c 'sudo $C'","C='gh pr merge 12'; su -c 'setsid $C'",
+  // re-check 2 N2: an option that the table does not take exactly (unknown, a prefix of several, a value where none is
+  // taken, a value missing, flock's -c after the file not written whole)
+  "flock /tmp/l --command='gh pr merge 12'","flock /tmp/l --comm 'gh pr merge 12'","flock /tmp/l -nc 'gh pr merge 12'","su --s /bin/sh -c 'gh pr merge 12'",
+  "script --log x.log -c 'gh pr merge 12' /dev/null","watch -Z 'gh pr merge 12'","su --login=x -c 'gh pr merge 12'","runuser -u u -Z gh pr merge 12",
+  "flock -Z /tmp/l -c 'gh pr merge 12'",
   'C="gh pr merge 12"; su u <<EOF\n$C\nEOF',"C=\"gh pr merge 12\"; su u <<'EOF'\n$C\nEOF",'C="gh pr merge 12"; su u <<< "$C"','C="gh pr merge 12"; script -q <<EOF\nnice $C\nEOF'];
  for(const c of refused){
   assert.deepEqual(mergeCalls(c).map(x=>x.head),['live'],c);
@@ -134,7 +143,9 @@ test('ordinary commands in such a program pass (no new asks or denials)',t=>{
   // review Q1: runuser -u user command is read as that command
   'runuser -u u gh pr view 12','runuser -u u -- npm test',
   // review M2: BSD script -t time file command
-  'script -t 0 out.log gh pr view 1'];
+  'script -t 0 out.log gh pr view 1',
+  // re-check 2 N2: options not read exactly, without gh and merge in the text
+  "su --s /bin/sh -c 'npm test'","watch -Z 'gh pr list'","flock /tmp/l --comm 'npm test'"];
  for(const c of pass){
   assert.deepEqual(mergeCalls(c).filter(x=>x.head!=='ok'),[],`${c}: mergeCalls`);
   assert.deepEqual(writeCalls(c),[],`${c}: writeCalls`);
