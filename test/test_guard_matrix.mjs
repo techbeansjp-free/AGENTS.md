@@ -11,12 +11,13 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import util from 'node:util';
-import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_CLOSED,FALSE_ASKS,CONTROLS} from '../scripts/guard-matrix.mjs';
+import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_CLOSED,FALSE_ASKS,CONTROLS,OPERATION_ROWS} from '../scripts/guard-matrix.mjs';
 import {allowed,redactTrace} from '../scripts/guard-redact.mjs';
 import {compare,decide,mergeRows,metrics,reasonFragments,reasonKey,redact,stubFs,stubReaches,localImports,withFs,installForwarders,loadGuard,ENV} from '../scripts/guard-replay.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {scanScript,regexProblems} from '../src/design-warnings.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {lex,dialectIn} from '../src/bash-writes.mjs';
 
 const ROOT=path.dirname(path.dirname(new URL(import.meta.url).pathname));
 // as the replay loads it: the forwarders are installed before the guard is loaded (a function it copied out of node:fs
@@ -42,6 +43,19 @@ test('every row whose content reaches a slot asks (not deny); the rows that pass
   if(got!==want)wrong.push(`${r.key}: ${got}, expected ${want}: ${r.command}`);
  }
  assert.deepEqual(wrong,[]);
+});
+
+// #2640 (step 2): given a word of gh or git that chooses the operation, filled by the input of xargs, find or parallel or
+// by a command substitution, when the guard decides, then it refuses (it asked or passed on main); the data positions, the
+// values of the options before the operation and a variable decide as on main (OPERATION_ROWS: base and head).
+test('#2640 step 2: a gh or git operation that the input or a substitution chooses is refused; data positions as before',()=>{
+ const wrong=[];
+ for(const r of OPERATION_ROWS){const got=d(r.command);if(got!==r.head)wrong.push(`${got}, expected ${r.head}: ${r.command}`);}
+ assert.deepEqual(wrong,[]);
+ // every form the decision names is a row that moves to deny (a variable there: to ask, PR #2679 comment 8135628623); the
+ // rows of data positions do not move
+ assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head).every(r=>r.head==='deny'||r.head==='ask'&&(/"?\$(?:X\b|@|\{a\[@\]\})/.test(r.command)||dialectIn(lex(r.command)))));
+ assert.ok(OPERATION_ROWS.filter(r=>r.base===r.head).length>=10);
 });
 
 // #2640 (step 3): the reported false positives pass (they asked on main), and the trace says why: no content from outside

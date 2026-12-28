@@ -55,6 +55,8 @@ function examples(dir,ctx){
   'session.deep':()=>t(nest('claude -p x')),
   'merge.head':()=>t('gh pr merge 1 --merge'),
   'merge.deep':()=>mergeDecision(bash(nest('gh pr merge 12 --merge'),dir),{env:{}}),
+  'merge.chosen':()=>mergeDecision(bash('echo pr | xargs -I{} gh {} merge 12',dir),{env:{}}),
+  'merge.dialect':()=>mergeDecision(bash(`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,dir),{env:{}}),
   'merge.admin':()=>mergeDecision(bash(`gh pr merge 1 --merge --admin --match-head-commit ${SHA}`,dir),{env:{}}),
   'merge.queue.unreadable':()=>t('gh api graphql --input q.json'),
   'merge.queue.unbound':()=>t("gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:\"P\"}){clientMutationId}}'"),
@@ -82,6 +84,7 @@ function examples(dir,ctx){
   'review.wait':()=>reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x'}},{env:ENV}),
   'review.prepare':()=>reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x',run_in_background:false}},{env:ENV}),
   'external.ask':()=>t('npm publish'),
+  'external.operation':()=>t('echo push | xargs -I{} git {} --force origin main'),
   // #2681: a wrapper whose "$@" runs a wrapper, past the depth that is read (the deny that stays for wrappers)
   'external.deep':()=>{const w=path.join(dir,'w.sh');fs.writeFileSync(w,'"$@"\n');return t(Array(4).fill(`bash ${w}`).join(' ')+' ls');},
   // #2681: code that is not read given more words than are judged as the commands it may run
