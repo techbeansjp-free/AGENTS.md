@@ -3006,7 +3006,7 @@ const DATA_MODULES={python:/^(?:json|sys|os|csv|pathlib|re|collections|itertools
 function dataModulesOnly(kind,t){
  const names=[];
  if(kind==='python'){
-  for(const m of t.matchAll(/(?:^|[;\n])\s*import\s+([^;\n]+)/g))for(const x of m[1].split(','))names.push(x.trim().split(/\s+as\s+/)[0].replace(/^os\.path$/,'os'));
+  for(const m of t.matchAll(/(?:^|[;\n])\s*import\s+([^;\n]+)/g))for(const x of m[1].split(','))names.push(x.trim().split(/\s/)[0].replace(/^os\.path$/,'os'));
   for(const m of t.matchAll(/(?:^|[;\n])\s*from\s+([\w.]+)\s+import\b/g))names.push(m[1]==='os.path'?'os':m[1]);
   if(/\byaml\.(?!(?:safe_load|safe_load_all|safe_dump|dump|YAMLError)\b)\w+/.test(t)||/\bfrom\s+yaml\s+import\b(?![^;\n]*\bsafe_load\b)/.test(t))return false;
  }else{
