@@ -2994,11 +2994,29 @@ function readsAsData(v,bound,text){
  // review 2686-002 H1: code that starts a process or loads code (spawn('sh') fed by a read stream, runpy, a require or an
  // import of a path) may run what it reads: not read as data. The names are looked for outside the quoted paths (a
  // directory named exec-x is not a call); a require or an import is looked for in the whole text.
- return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&!LOADS_PATH.test(t)&&readsOnly(t,bound.outsideKeys);});
+ // review 2686-003 N3: a reader that runs what it reads (pickle.load, yaml.load with its Loader, numpy.load with pickles,
+ // a library of node) is not named by a list: only the modules known to read data without running it (DATA_MODULES) may be
+ // loaded, and code that runs or evaluates a value (runsCode) is not read as data
+ return texts.length>0&&texts.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&!LOADS_PATH.test(t)&&dataModulesOnly(kind,t)&&!runsCode(n,t,true)&&readsOnly(t,bound.outsideKeys);});
+}
+// The modules that only read, parse or name data (a reader that may run what it reads, as pickle or yaml.load, is not one;
+// of yaml only the safe calls)
+const DATA_MODULES={python:/^(?:json|sys|os|csv|pathlib|re|collections|itertools|functools|math|statistics|datetime|time|textwrap|string|tomllib|tomli|yaml|glob|fnmatch|operator|typing|dataclasses|pprint|difflib|hashlib|base64|io|shlex|argparse|urllib\.parse)$/,
+ node:/^(?:node:)?(?:fs|fs\/promises|path|os|readline|util|url|crypto|assert|string_decoder)$/};
+function dataModulesOnly(kind,t){
+ const names=[];
+ if(kind==='python'){
+  for(const m of t.matchAll(/(?:^|[;\n])\s*import\s+([^;\n]+)/g))for(const x of m[1].split(','))names.push(x.trim().split(/\s+as\s+/)[0].replace(/^os\.path$/,'os'));
+  for(const m of t.matchAll(/(?:^|[;\n])\s*from\s+([\w.]+)\s+import\b/g))names.push(m[1]==='os.path'?'os':m[1]);
+  if(/\byaml\.(?!(?:safe_load|safe_load_all|safe_dump|dump|YAMLError)\b)\w+/.test(t)||/\bfrom\s+yaml\s+import\b(?![^;\n]*\bsafe_load\b)/.test(t))return false;
+ }else{
+  for(const m of t.matchAll(/\brequire\s*\(\s*["']([^"']*)["']\s*\)|\bimport\s*\(\s*["']([^"']*)["']|\bimport\s+[^;"'()]*?\bfrom\s*["']([^"']*)["']|\bimport\s*["']([^"']*)["']/g))names.push(m[1]??m[2]??m[3]??m[4]);
+ }
+ return names.every(x=>DATA_MODULES[kind].test(x));
 }
 const QUOTED_PATH=/(["'])[^"'\\\n$`]*\/[^"'\\\n$`]*\1/g;
 const LOADS_NAME=/\b(?:runpy|importlib|run_path|run_module|exec_module|load_source|SourceFileLoader|vm|Worker)\b/;
-const LOADS_PATH=/\b(?:require|import)\s*\(\s*(?!["'][\w@][\w@/-]*["'])|\bimport\s+[^;\n]*?\bfrom\s*["'][./]|\bimport\s*["'][./]/;
+const LOADS_PATH=/\b(?:require|import)\s*\(\s*(?!["'][\w@][\w@/:-]*["'])|\bimport\s+[^;\n]*?\bfrom\s*["'][./]|\bimport\s*["'][./]/;
 const READ_CALL=/(?:\b(?:readFileSync|readFile|createReadStream|open)\s*\(\s*)$/;
 // Whether every place where the text t names one of the files keys is a quoted path (a directory before the name, nothing
 // after it, no expansion) that is the first argument of a reading call.
