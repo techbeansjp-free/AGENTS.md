@@ -3217,6 +3217,19 @@ test('reviewed base suffix never substitutes a text review for binary or gitlink
  }
 });
 
+// #2675 (4): GitHub names the PR's head repository in its own letter case; the same repository named in another case
+// is the same repository for the reviewed base coverage, and another repository is still refused.
+test('#2675: reviewed base coverage takes the head repository named in another letter case as the same repository',t=>{
+ const f=reviewedBaseFixture(t),same=/reviewed base coverage requires the same PR repository/;
+ for(const name of [REPO.toUpperCase(),REPO.replace(/^./,c=>c.toUpperCase())]){
+  f.w.pr.headRepository={nameWithOwner:name};
+  const result=f.run(f.baseReviews);
+  assert.doesNotMatch(String(result.items.find(item=>item.name==='reviewEvidence')?.detail),same,name);
+  assert.equal(result.passed,true,`${name}: ${JSON.stringify(result.items.filter(item=>item.status!=='pass'))}`);
+ }
+ f.w.pr.headRepository={nameWithOwner:'o/other'};
+ assert.equal(f.run(f.baseReviews).passed,false,'another repository');
+});
 test('reviewed base coverage preserves old debt and accepts the two adjacent formal review shapes',t=>{
  for(const recheck of [false,true]){
   // #2432: a first-parent base advance is proved from Git history, so the proof is no longer required for this shape.

@@ -1,7 +1,9 @@
-// #2675: four gaps of the guards, each refused now.
+// #2675: gaps in what the guards read.
 // 3. The over-permission mark of a finding is read fail closed: a mark that is not a boolean ("true" as a string) is not
 //    read as "no mark", and a mark given in an earlier review of the chain stays on the same finding when a re-check
 //    leaves it unresolved without writing the mark again. Neither 対象外 nor 保留 settles such a finding.
+// 4. A repository name GitHub gives is compared with the one named without case (test_merge_check.mjs has the
+//    merge-check side).
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {findingFullId,overPermissionIds} from '../src/review-evidence.mjs';
@@ -75,4 +77,22 @@ test('#2675-3: the carry stops at the review it re-checks; a re-check whose chai
  // The same re-check without the chain it continues: which mark it carries cannot be told, so its finding is marked.
  assert.equal(chainFindingList([deltaRecheck],[deltaRecheck]).findings[0].overPermission,true);
  assert.equal(chainFindingList([recheck()],[]).findings[0].overPermission,true);
+});
+
+// 4. A repository named in another letter case is the same GitHub repository: the closer of an Issue named O/R settles
+//    a 対象外 of o/r as o/r does, and another repository is still refused.
+test('#2675-4: the merged pull request that closed the Issue is matched to the repository without case',()=>{
+ const closedBy=nameWithOwner=>args=>{
+  const route=args[1];
+  if(route==='repos/o/r/issues/7')return {number:7,comments:1,pull_request:{url:'x'}};
+  if(route==='repos/o/r/issues/13')return {number:13,state:'closed',state_reason:'completed'};
+  if(route==='graphql')return {data:{repository:{issue:{state:'CLOSED',stateReason:'COMPLETED',timelineItems:{nodes:[{createdAt:'2026-12-20T00:00:00Z',stateReason:'COMPLETED',closer:{__typename:'PullRequest',number:5,merged:true,repository:{nameWithOwner}}}]}}}}};
+  if(route.startsWith('repos/o/r/issues/7/comments?'))return [decide(findingFullId(INITIAL,'M2'),'対象外 #13')];
+  throw Error(`gh api ${route} failed: HTTP 404`);
+ };
+ const finding={id:findingFullId(INITIAL,'M2'),raisedAt:'2026-12-02T00:00:00Z'};
+ const read=name=>{const r=questionDecisions(closedBy(name),'o/r',7,{},new Map(),new Map([[finding.id,finding]]));return [[...settledFindings(r.findings).keys()],r.ignored.map(e=>e.why).join('\n')];};
+ assert.deepEqual(read('o/r')[0],[finding.id],'control');
+ for(const name of ['O/R','o/R','O/r'])assert.deepEqual(read(name)[0],[finding.id],name);
+ for(const name of ['o/other','other/r','o/r2'])assert.match(read(name)[1],/not by a merged pull request of this repository/,name);
 });

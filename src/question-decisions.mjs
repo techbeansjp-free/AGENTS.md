@@ -138,6 +138,8 @@ function answeredQuestion(byId,fullId,finding){
  return byId.get(carried)?.source===source?carried:null;
 }
 
+/** #2675: two owner/name spellings of one GitHub repository (GitHub compares them without case); false for a non-string. */
+export const sameRepositoryName=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
 export function defaultGhRunner(args,spawn=spawnSync,env=undefined){
  const p=spawn('gh',args,{encoding:'utf8',timeout:60000,maxBuffer:64*1024*1024,...(env?{env}:{})});
  return {status:p.status,stdout:p.stdout??'',stderr:p.stderr??'',error:p.error};
@@ -275,7 +277,7 @@ function closedByMergedPr(gh,repo,number){
  if(issue?.state!=='CLOSED'||issue.stateReason!=='COMPLETED')return {why:`closed as ${String(issue?.stateReason??'unknown').toLowerCase().slice(0,20)}`};
  if(!event)return {why:'no closed event of it names its closer'};
  if(event.stateReason!=='COMPLETED')return {why:`its last closed event is ${String(event.stateReason??'unknown').toLowerCase().slice(0,20)}`};
- if(closer?.__typename!=='PullRequest'||closer.merged!==true||closer.repository?.nameWithOwner!==repo||!Number.isSafeInteger(closer.number))return {why:'closed as completed, but not by a merged pull request of this repository'};
+ if(closer?.__typename!=='PullRequest'||closer.merged!==true||!sameRepositoryName(closer.repository?.nameWithOwner,repo)||!Number.isSafeInteger(closer.number))return {why:'closed as completed, but not by a merged pull request of this repository'};
  const at=reviewTimestamp(event.createdAt);
  if(!Number.isFinite(at))return {why:'its closed event could not be dated'};
  return {pr:closer.number,at};

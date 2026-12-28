@@ -649,3 +649,31 @@ test('the ASC flow runs through the shim without a stop: worktree, pre-commit, c
  // Only the early commit (before the check) was refused: nothing of the flow itself.
  assert.equal(refused.length,1);assert.match(refused[0],/"commit","-m","add b"/);
 });
+
+// #2675 (2): an option before the subcommand that the shim does not know may take the next word as its value, so what
+// the subcommand is cannot be told. When the words may make a stopped operation, the call is refused; option tables are
+// not extended. Known options and a call without such words read as before.
+test('an unknown option before the subcommand of a call that may be stopped is refused, not read past',()=>{
+ const shape=(prog,args)=>shimShape(prog,args,{defaultBranches:['main'],config:[],current:'topic'});
+ const force=['push','--force','origin','topic'];
+ assert.equal(shape('git',force),'force','control');
+ assert.equal(shape('git',['-C','/tmp/d',...force]),'force','a known global option');
+ for(const before of [['--shallow-file','/tmp/s'],['--shallow-file=/tmp/s'],['-x'],['--unknown-flag']])
+  assert.equal(shape('git',[...before,...force]),'optionUnread',before.join(' '));
+ assert.equal(shape('git',['--shallow-file','/tmp/s','push','origin','topic']),'optionUnread','a push that is not forced: which word is the subcommand cannot be told');
+ assert.equal(shape('git',['--version']),null);assert.equal(shape('git',['--unknown-flag','status']),null);
+ const admin=['merge','1','--admin'];
+ assert.equal(shape('gh',['pr',...admin]),'admin','control');
+ assert.equal(shape('gh',['-R','o/r','pr',...admin]),'admin','a known option');
+ for(const args of [['pr','-t','x',...admin],['-t','x','pr',...admin],['pr','--title','x','merge','1'],['--unknown','x','repo','delete','o/r'],['pr','-t','x','api','repos/o/r/git/refs/heads/main','-X','DELETE']])
+  assert.equal(shape('gh',args),'optionUnread',args.join(' '));
+ assert.equal(shape('gh',['--repo=o/r','pr',...admin]),'admin','a value given with = takes no next word');
+ assert.equal(shape('gh',['pr','-t','x','view','1']),null,'no word of a stopped operation');
+ assert.equal(shape('gh',['api','-X','PATCH','repos/o/r/git/refs/heads/main','-F','sha=abc','-F','force=true']),'ghapi.force','the flags of gh api are its own, read by its table');
+ assert.notEqual(shape('gh',['-H','x','api','repos/o/r/git/refs/heads/main','-X','DELETE']),null,'an unknown option before gh api: its table or optionUnread');
+ assert.equal(shape('gh',['-H','x','api','repos/o/r/pulls/1/merge','-X','PUT']),'optionUnread','the table gives no row of its own');
+ assert.equal(shape('gh',['pr','merge','1','-t','x','--admin']),'admin','an option after the subcommand');
+ const v=shimVerdict({prog:'gh',args:['pr','-t','x',...admin],decision:null,defaultBranches:['main'],config:[],current:'topic'});
+ assert.deepEqual([v.action,v.row,v.reason],['refuse','optionUnread',ROW_REASONS.optionUnread]);
+ assert.equal(shimVerdict({prog:'git',args:['--shallow-file','/tmp/s',...force],decision:null,defaultBranches:['main'],config:[],current:'topic'}).action,'refuse');
+});
