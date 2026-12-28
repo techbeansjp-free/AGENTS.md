@@ -11,6 +11,7 @@ import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
 import {localCheck as runLocalCheck} from '../src/local-check.mjs';
 import {prReviewBranches,recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain,sameReviewRepository} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
+import {WORKFLOW_CASES} from './helpers/workflow-forms.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
  const read=JSON.parse(`${r.stderr}${r.stdout}`.trim().split('\n').at(-1)).rules.read;assert.equal(read,UNFILTERED);assert.match(read,/merge-checkを絞らずに実行し直して全部読む/);};
@@ -895,6 +896,23 @@ for(const c of CASES){
   assert.equal(status(r,'lightPath'),c.expect==='light'?'pass':'fail',r.items.find(i=>i.name==='lightPath')?.detail);
  });
 }
+
+// The same workflow table as risk-check (test_risk_check): the base's workflows read against the PR's base branch and files.
+for(const c of WORKFLOW_CASES){
+ const file=c.file??'w.yml';
+ test(`--light: ${c.name} is ${c.expect} (the same decision as risk-check)`,()=>{
+  const w=lightWorld(c.paths.map(p=>[p]));w.workflows={[file]:c.workflow};
+  const r=light(w),item=r.items.find(i=>i.name==='lightPath');
+  // A change with code is normal for itself too; the workflow must still be named.
+  assert.equal(status(r,'lightPath'),c.expect==='light'?'pass':'fail',item?.detail);
+  if(c.expect==='normal')assert.match(item.detail,new RegExp(`${file.replace('.','\\.')}: can run on a merge into main .*deploy on merge`));
+ });
+}
+test('--light: the old path of a renamed file counts for a path filter, as in the push of the merge',()=>{
+ const w=lightWorld([['docs/new.md','+x','renamed']]);w.prFiles[0].previous_filename='src/old.md';
+ w.workflows={'w.yml':'on:\n  push:\n    paths: [\'src/**\']\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n'};
+ assert.match(light(w).items.find(i=>i.name==='lightPath').detail,/w\.yml: can run on a merge into main/);
+});
 
 const lightDetail=w=>{const r=light(w);assert.equal(status(r,'lightPath'),'fail');return r.items.find(i=>i.name==='lightPath').detail;};
 test('--light fails for a symlink or a submodule by Git tree mode (also a symlink to a repo file) and for a mode change',()=>{

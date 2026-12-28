@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {settles,questionOpenAt,chainFindingList} from './question-decisions.mjs';
-import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
+import {riskGate,deployReasons,isWorkflowFile,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
@@ -687,12 +687,13 @@ function checkLight(gh,repo,head,base){
  const dir=contents(gh,`repos/${repo}/contents/.github/workflows${ref}`);
  if(Array.isArray(dir)){
   const entries=[];
-  for(const e of dir.filter(e=>e.type==='file')){
+  for(const e of dir.filter(e=>e.type==='file'&&isWorkflowFile(e.path))){ // the workflows GitHub runs, as risk-check lists them
    const w=contents(gh,`repos/${repo}/contents/${e.path}${ref}`);
    // Empty content (a file over 1MB, or gone) cannot be read: treated as a deploy (fail closed).
    if(!w||typeof w.content!=='string'||!w.content)reasons.push(`${e.path}: unreadable at the base (treated as deploy on merge)`);else entries.push({name:e.path,text:decode(w)});
   }
-  for(const w of deployWorkflows(entries))reasons.push(`${w}: runs on push and deploys or releases (deploy on merge)`);
+  // The same judgement as risk-check: the PR's base branch and the paths the merge changes (both sides of a rename).
+  reasons.push(...deployReasons(entries,{branches:[String(base).replace(/^refs\/heads\//,'')],paths:cmp.files.flatMap(f=>[f.filename,...(f.previous_filename?[f.previous_filename]:[])])}));
  }
  const list=files.map(f=>`${f.path} (+${f.additions}/-${f.deletions})`),extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path),fileStats:files.map(f=>({path:f.path,status:f.status,additions:f.additions,deletions:f.deletions}))};
  return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) (${gate.stats.nonTestFiles} non-test) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);

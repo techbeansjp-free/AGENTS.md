@@ -18,7 +18,8 @@
     "src/provider-failure.mjs",
     "src/review-result.mjs",
     "src/wait-loop.mjs",
-    "src/write-guidance.mjs"
+    "src/write-guidance.mjs",
+    "src/workflow-triggers.mjs"
    ]
   },
   "vendor": {
@@ -289,6 +290,7 @@
     "src/probe.mjs",
     "src/question-decisions.mjs",
     "src/risk-check.mjs",
+    "src/workflow-triggers.mjs",
     "src/session-request.mjs",
     "src/test-process-group.mjs",
     "src/test-slots.mjs"

@@ -31,7 +31,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {groupSpawnSync} from './test-process-group.mjs';
 import {testSlotLease,slotNote} from './test-slots.mjs';
-import {riskCheck as defaultRiskCheck,docsOnlyLight,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout} from './risk-check.mjs';
+import {riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
 import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,reviewEndedAt,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD} from './review-evidence.mjs';
@@ -800,7 +800,7 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  if(!declared&&o.testCommand===undefined){
   if(o.noTest!==undefined){
    const evidence=testEvidence(worktree,head,{base});
-   if(evidence)return {ok:false,message:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};
+   if(evidence)return {ok:false,message:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,head,true)}--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};
   }
   if(o.noTest!==undefined)return {ok:true,unrun:true,request:[`検証は未実行（親の理由: ${oneLine(o.noTest,300)}）。Reviewerは検証の結果を未確認として扱う。`],shown:'ASC review-run: 検証は未実行（--no-test）。'};
   return {ok:false,message:`ASC review-run: projectの必須の検証を命令の中で実行する（review.md：HEADで必須の検証を通してからレビューする）。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。Reviewerを起動していない。`};
@@ -1040,6 +1040,20 @@ function conventionPlan({worktree,base,tree}){
  if(!hasTestCommand({testCommand:c.testConventionCommand}))return {stop:`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestConventionCommandが、空でない文字列の配列（argv）でない。${fix}`};
  return {argv:c.testConventionCommand};
 }
+/**
+ * The first step a refused --no-test names for a docs-only change risk-check does not take light: the reasons it gives,
+ * before the project's test (a docs-only change it takes light needs no test; a reason such as a workflow that deploys
+ * on the merge may be the one thing in the way). After the commit, risk-check itself gives all of them; before it, the
+ * tree is not committed, so the reasons come from the same judgement here. Empty for any other change, whose message
+ * stays as it was.
+ */
+function docsOnlyNoTestHint(worktree,base,ref,committed){
+ const v=docsOnlyVerdict(worktree,base,ref);
+ if(!v.docsOnly||v.light)return '';
+ const shown=v.reasons.slice(0,3).map(r=>oneLine(r,200)).join('; '),more=v.reasons.length>3?` ほか${v.reasons.length-3}件`:'';
+ const all=committed?`全部の理由とJSONは node ${shellArg(ascCli())} risk-check ${shellArg(worktree)} --base ${shellArg(base)} で確かめる。`:'理由はcommitの後に node '+shellArg(ascCli())+` risk-check ${shellArg(worktree)} --base ${shellArg(base)} でも確かめられる。`;
+ return `文書だけの変更だが、risk-checkの判定でlight pathにならない（理由: ${shown}${more}）。testを流す前に、まずこの理由を確かめる（light pathならtestも独立レビューも要らない）。${all}理由を取り除けない場合に限り、`;
+}
 function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  const declaredAt=ref=>{const c=localConfig(worktree,ref);return hasTestCommand(c)?c.testCommand:null;};
  if(recheck){
@@ -1049,7 +1063,7 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
   // #2442 (CodeRabbit on 686238ae5): a chain with no binding and no declaration has no test of its own: the commit
   // waits for --test-command (or --no-test), as the re-check after it does.
   // A --no-test there is taken only where the project has no test, as for a first review (independent review 006 M1).
-  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける。`};}
+  if(!plan&&!bound&&o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いた再確認は作らない。commitしていない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,tree,false)}--no-testを外し、--test-command '<testの命令>'を付ける。`};}
   if(!plan&&!bound&&o.noTest===undefined)return {stop:`ASC review-run: この鎖には検証の命令の記録が無く（初回をreview-runが始めていない）、HEADにもbaseにもtestの宣言が無い。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'（検証が無いprojectなら--no-test '<理由>'）を付けて同じ命令を実行する。`};
   if(!plan&&bound?.verification==='unrun'){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: この鎖は検証なしで始まったが、今の変更にはtestがある（${evidence}）。検証せずにcommit・再確認しない。commitしていない。Reviewerを起動していない。--test-command '<testの命令>'を付けて同じ命令を実行する。`};}
   return {plan};
@@ -1062,7 +1076,7 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  const atBase=declaredAt(base);
  if(atBase)return {plan:{declared:atBase}};
  if(o.testCommand!==undefined)return {plan:{command:o.testCommand}};
- if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
+ if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,tree,false)}--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
  return {stop:`ASC review-run: projectの必須の検証をcommitの前に実行する。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。commitしていない。Reviewerを起動していない。`};
 }
 /**

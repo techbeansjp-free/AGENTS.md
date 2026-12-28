@@ -55,6 +55,7 @@
   "src/local-check.mjs",
   "src/merge-check.mjs",
   "src/risk-check.mjs",
+  "src/workflow-triggers.mjs",
   "src/method-check.mjs",
   "src/merge-guard.mjs",
   "src/gh-api-write.mjs",

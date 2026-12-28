@@ -1,11 +1,12 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {verdictLine,riskGate,riskCheck,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
+import {verdictLine,riskGate,riskCheck,docsOnlyLight,mergeTargetBranches,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {ascCli,shellArg,skillFile} from '../src/guidance-section.mjs';
+import {IDLE_FORMS,WORKFLOW_CASES} from './helpers/workflow-forms.mjs';
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 // #2179 (design C): riskGate is given the whole text of a changed file at both sides (for the authorization rules); here the changed lines stand for it.
 const file=(p,o={})=>{const f={path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o};return {oldText:(f.removedLines??[]).join('\n'),newText:f.addedLines.join('\n'),...f};};
@@ -217,6 +218,51 @@ test('riskCheck: invalid config, uncommitted changes and rename are normal; a te
 
 test('riskCheck: a deploy workflow at the base is normal',()=>withRepo(r=>{enable()(r);r.put('.github/workflows/d.yml','on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n');},r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
  assert(has(riskCheck(r.dir,'main'),/d\.yml.*deploy on merge/));
+}));
+
+// A workflow is read by its `on:` against the merge target and the changed paths: one that the merge does not start is
+// no reason, one that it can start and that deploys stays normal (the same table as merge-check --light).
+for(const c of WORKFLOW_CASES){
+ const file=c.file??'w.yml';
+ test(`riskCheck: ${c.name} is ${c.expect} (the same decision as merge-check --light)`,()=>withRepo(r=>{enable()(r);r.put(`.github/workflows/${file}`,c.workflow);for(const p of c.paths)r.put(p,'x\n');},r=>{for(const p of c.paths)r.put(p,'x\ny\n');r.commit('c');},r=>{
+  const o=riskCheck(r.dir,'main');
+  assert.equal(o.path,c.expect,o.reasons.join(';'));
+  if(c.expect==='normal')assert(has(o,new RegExp(`${file.replace('.','\\.')}: can run on a merge into main .*deploy on merge`)),o.reasons.join(';'));
+  // The --pre-commit gate (the tree to commit) gives the same decision for a docs-only change.
+  if(c.paths.every(p=>p.endsWith('.md')))assert.equal(docsOnlyLight(r.dir,'main','HEAD'),c.expect==='light');
+ }));
+}
+
+test('riskCheck: a directory or a link in .github/workflows is not a workflow (GitHub runs only the files directly in it)',()=>withRepo(r=>{
+ enable()(r);r.put('.github/workflows/old/deploy.yml','on: push\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n');r.put('docs/a.md','a\n');
+ fs.symlinkSync('old/deploy.yml',path.join(r.dir,'.github/workflows/link.yml'));
+},r=>{r.put('docs/a.md','a\nb\n');r.commit('c');},r=>{
+ const o=riskCheck(r.dir,'main');assert.equal(o.path,'light',o.reasons.join(';'));
+}));
+
+test('riskCheck: a local base branch also counts the branch of its upstream, so a filter on either name is matched',()=>withRepo(r=>{
+ enable()(r);r.put('.github/workflows/w.yml','on:\n  push:\n    branches: [production]\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n');r.put('docs/a.md','a\n');
+},r=>{
+ r.git('remote','add','origin',r.dir);r.git('update-ref','refs/remotes/origin/production','main');r.git('branch','--set-upstream-to=origin/production','main');
+ r.put('docs/a.md','a\nb\n');r.commit('c');
+},r=>{
+ assert.deepEqual(mergeTargetBranches(r.dir,'main'),['main','production']);
+ assert(has(riskCheck(r.dir,'main'),/w\.yml: can run on a merge into main or production/));
+}));
+
+test('riskCheck: the reported workflows at a remote-tracking base (origin/develop) give no reason for a docs-only change',()=>withRepo(r=>{
+ enable()(r);for(const [n,t] of Object.entries(IDLE_FORMS))r.put(`.github/workflows/${n}`,t);r.put('docs/README.md','x\n');
+},r=>{
+ r.git('remote','add','origin',r.dir);r.git('update-ref','refs/remotes/origin/develop','main');
+ r.put('docs/README.md','x\ny\n');r.commit('c');
+},r=>{
+ assert.deepEqual(mergeTargetBranches(r.dir,'origin/develop'),['develop']);
+ assert.deepEqual(mergeTargetBranches(r.dir,'main'),['main']);
+ assert.deepEqual(mergeTargetBranches(r.dir,r.git('rev-parse','main').trim()),[],'a commit names no branch');
+ const o=riskCheck(r.dir,'origin/develop');assert.equal(o.path,'light',o.reasons.join(';'));
+ // Into main the release draft runs (branches: [main]) and is a reason; a base that names no branch counts the filter as matching.
+ const m=riskCheck(r.dir,'main');assert.equal(m.path,'normal');assert(has(m,/release-drafter\.yml: can run on a merge into main /));assert(!has(m,/(deploy|sync|pr-check)\.yml/));
+ assert(has(riskCheck(r.dir,r.git('rev-parse','main').trim()),/release-drafter\.yml: can run on a merge into the base \(no branch name/));
 }));
 
 test('riskCheck: mode change, symlink, deletion and binary are normal',()=>{

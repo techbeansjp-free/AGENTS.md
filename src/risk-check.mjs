@@ -8,6 +8,9 @@ import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,diffBlocksByPath,withStdinFile} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
+import {deployWorkflows,deployReasons,isWorkflowFile} from './workflow-triggers.mjs';
+
+export {deployWorkflows,deployReasons,isWorkflowFile};
 
 /**
  * Light path gate (#2116). A small low-risk change may skip independent review only when this deterministic,
@@ -38,7 +41,6 @@ export function hasTestCommand(cfg){
  const argv=cfg?.testCommand;
  return Array.isArray(argv)&&argv.length>0&&argv.every(s=>typeof s==='string'&&s.length>0);
 }
-const DEPLOY=/\b(deploy\w*|release\w*|publish\w*|gh-pages|actions-gh-pages|pages-deploy|rsync|s3 sync|wrangler|vercel|netlify|flyctl|semantic-release|helm upgrade|kubectl apply|terraform apply|docker push|twine upload|cargo publish|gem push|npm publish|gh release)\b/i;
 const posInt=(v,d)=>Number.isInteger(v)&&v>0?v:d;
 /** #2179 (design C, replaces #2323): a document the light path takes without reading its words. An executed document
  * (.mdx: JSX and imports) is code here, though DOCS (authz-line) still counts it as a document elsewhere. */
@@ -121,13 +123,6 @@ export function riskGate(files,config){
  // #2179 (design C): a light change is docs only (every file passed lightKind), so no testCommand is needed or run for it.
  const docsOnly=files.length>0&&!anyProtected&&files.every(f=>PLAIN_DOCS.test(f.path));
  return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly}};
-}
-
-/** Workflows (as {name,text}) that run on push and look like deploy or release: such a merge ships the change. */
-const MERGE_TRIGGER=/^\s*["']?(?:push|workflow_run|release)["']?\s*:|\bon["']?\s*:\s*\{[\s\S]*?\b(?:push|workflow_run|release)\b|\bon["']?\s*:\s*(?:push|workflow_run|release)\b|\bon["']?\s*:\s*\[[^\]]*\b(?:push|workflow_run|release)\b|^\s*-\s*(?:push|workflow_run|release)\s*$/m;
-export function deployWorkflows(entries){
- // Merge-triggered: push, workflow_run, release, or a pull_request(_target) that reacts to `closed` (over-inclusive on purpose).
- return entries.filter(({text})=>(MERGE_TRIGGER.test(text)||(/\bpull_request(?:_target)?\b/.test(text)&&/\bclosed\b/.test(text)))&&DEPLOY.test(text)).map(e=>e.name);
 }
 
 // The repository is the one of cwd, read without inherited Git variables: no GIT_* (GIT_DIR=... from a hook or a shell,
@@ -269,20 +264,55 @@ export function testTimeout(config){
 /** #2179 (x2179h): whether risk-check would take the change from merge-base(base, HEAD) to `ref` (the tree review-run
  * --pre-commit tests before the Host commits it) for a light docs-only change, the one path on which it runs no test and no review. */
 export function docsOnlyLight(worktree,base,ref){
+ const v=docsOnlyVerdict(worktree,base,ref);
+ return v.docsOnly&&v.light;
+}
+/** Whether the change from merge-base(base, HEAD) to `ref` is docs only, and if so whether risk-check takes it light and
+ * the reasons it does not (the gate's and the deploy-on-merge workflows'). An unreadable change is not docs only. */
+export function docsOnlyVerdict(worktree,base,ref){
  try{
   const gate=riskGate(localFiles(worktree,base,ref),localConfig(worktree,base));
-  return gate.path==='light'&&gate.stats.docsOnly&&!localDeployWorkflows(worktree,base).length;
- }catch{return false;}
+  if(!gate.stats.docsOnly)return {docsOnly:false};
+  const reasons=[...gate.reasons,...localDeployWorkflows(worktree,base,ref)];
+  return {docsOnly:true,light:reasons.length===0,reasons};
+ }catch{return {docsOnly:false};}
 }
-/** Reasons for the base's workflows that deploy on merge; a workflow that cannot be read counts as a deploy (fail closed). */
-function localDeployWorkflows(wt,base){
+/**
+ * The names a merge into `base` gives its target branch, as a workflow's branch filters read them: the branch of a local
+ * branch or of a remote-tracking ref (`origin/develop`: develop). None for a commit or a tag (a branch filter then
+ * counts as matching).
+ */
+export function mergeTargetBranches(wt,base){
+ const remotes=git(wt,['remote']),names=remotes.ok?remotes.out.split('\n').filter(Boolean):[];
+ const remoteBranch=ref=>{
+  const rest=ref.slice('refs/remotes/'.length),remote=names.filter(r=>rest.startsWith(`${r}/`)).sort((x,y)=>y.length-x.length)[0];
+  return remote?rest.slice(remote.length+1):null;
+ };
+ const full=git(wt,['rev-parse','--symbolic-full-name',base]);
+ const ref=full.ok?full.out.trim():'';
+ if(ref.startsWith('refs/remotes/')){const b=remoteBranch(ref);return b?[b]:[];}
+ if(!ref.startsWith('refs/heads/'))return [];
+ // A local branch, and the branch of its upstream when that has another name (the merge goes to the remote's branch).
+ const out=[ref.slice('refs/heads/'.length)],up=git(wt,['rev-parse','--symbolic-full-name',`${base}@{upstream}`]);
+ const upstream=up.ok&&up.out.trim().startsWith('refs/remotes/')?remoteBranch(up.out.trim()):null;
+ if(upstream&&!out.includes(upstream))out.push(upstream);
+ return out;
+}
+/** Reasons for the base's workflows that can run on this merge (into `base`, changing merge-base(base, HEAD)..`ref`) and
+ * deploy; a workflow that cannot be read counts as a deploy (fail closed). */
+function localDeployWorkflows(wt,base,ref='HEAD'){
  const top=git(wt,['rev-parse','--show-toplevel']);
  if(!top.ok)return ['.github/workflows: repository top is unreadable (treated as deploy on merge)'];
- const cwd=top.out.trim(),l=git(cwd,['ls-tree','--full-name','--name-only',base,'--','.github/workflows/']);
+ const cwd=top.out.trim(),l=git(cwd,['ls-tree','--full-name','-z',base,'--','.github/workflows/']);
  if(!l.ok)return ['.github/workflows: unreadable at the base (treated as deploy on merge)'];
  const entries=[],bad=[];
- for(const name of l.out.split('\n').filter(Boolean)){const t=git(cwd,['show',`${base}:${name}`]);if(t.ok)entries.push({name,text:t.out});else bad.push(`${name}: unreadable at the base (treated as deploy on merge)`);}
- return [...bad,...deployWorkflows(entries).map(w=>`${w}: runs on push and deploys or releases (deploy on merge)`)];
+ // The workflows GitHub runs: .yml and .yaml files (blobs, not links or directories) directly in the directory, as
+ // merge-check reads them from the contents API (type file).
+ const names=l.out.split('\0').filter(Boolean).map(rec=>/^(\d+) (\w+) [0-9a-f]+\t(.*)$/s.exec(rec)).filter(m=>m&&m[2]==='blob'&&m[1]!=='120000'&&isWorkflowFile(m[3])).map(m=>m[3]);
+ for(const name of names){const t=git(cwd,['show',`${base}:${name}`]);if(t.ok)entries.push({name,text:t.out});else bad.push(`${name}: unreadable at the base (treated as deploy on merge)`);}
+ // The paths the merge's push changes: both sides of a rename. Unreadable: none (a path filter then counts as matching).
+ let paths=[];try{paths=mustIsolated(cwd,['diff','--no-ext-diff','--no-renames','--name-only','-z',mergeBaseOf(cwd,base),ref]).split('\0').filter(Boolean);}catch{paths=[];}
+ return [...bad,...deployReasons(entries,{branches:mergeTargetBranches(cwd,base),paths})];
 }
 
 /** #2413: whether the change from merge-base(base, HEAD) to `ref` (a commit, or the tree review-run --pre-commit tests)
