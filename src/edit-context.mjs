@@ -1068,7 +1068,9 @@ export function toolDecision(input,options={}){
   // more words than are judged: one not judged may start a merge or a deletion (the refusing side)
   if(x.over)return guided('deny','external.tails',`ASCの外部変更の確認：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令をすべては読まない。`);
   if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);
-  const d=toolDecision({...input,...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1});
+  // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
+  // delete and merge guards judge Bash only)
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1});
   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }

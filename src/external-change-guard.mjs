@@ -3214,14 +3214,18 @@ function writtenRuns(bound,ctx){
  let late=null;
  for(let k=0;k<bound.runs.length;k++){
   const r=bound.runs[k];
-  if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);continue;}
+  // #2681 (CodeRabbit): a script whose path is not known (bash "$S"), or written here from text not known, is code not
+  // read: the words after it are given to the other guards; one written here that uses its arguments, as a script read
+  const dir=typeof r.dir==='string'?r.dir:undefined;
+  if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
   let any=false;
   for(const key of [r.key,'*']){
    const w=m?.get(key),id=`${r.kind} ${r.n} ${key}`;
    if(!w)continue;
    any=true;
+   if(w.unknown){unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
+   if(r.kind!=='interp'&&[...w.texts].some(t=>ARG_USE.test(t)))handTails(bound,r.tails,dir,'unsure');
    if(read.has(id))continue;
-   if(w.unknown){unsure(bound,WRITTEN);continue;}
    read.add(id);
    for(const t of w.texts){const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',true);if(d)return d;}
   }
@@ -3239,6 +3243,12 @@ function writtenRuns(bound,ctx){
    const tailsAt=(mode=true)=>handTails(bound,r.tails,typeof r.dir==='string'?r.dir:undefined,mode);
    if(r.touchedAll||r.touched)tailsAt();
    let t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
+   // #2681 (CodeRabbit): a later call of a script read already (scriptFile gives null) gives its own words as the first
+   // call did: a script not read (bash big.sh echo ok; bash big.sh rm -rf /), one read that uses its arguments
+   const seen=r.resolved?`${r.kind}:${r.resolved}`:null;
+   if(t===null&&seen){if(bound.unreadScripts?.has(seen))tailsAt();else if(bound.argScripts?.has(seen))tailsAt('unsure');}
+   if(seen&&(t===UNREADABLE||t===LOST_PLACE))(bound.unreadScripts??=new Set()).add(seen);
+   if(seen&&typeof t==='string'&&r.kind!=='interp'&&ARG_USE.test(t))(bound.argScripts??=new Set()).add(seen);
    // #2609 (C): a wrapper whose "$@" an earlier call expanded is read again for each later call (bash w.sh a; bash w.sh
    // b; bash w.sh "$X"): what it runs is that call's words, and a call not expanded keeps "$@" not known
    if(t===null&&r.resolved&&bound.expandedScripts?.has(r.resolved))t=bound.rawScripts.get(r.resolved);
@@ -3319,14 +3329,14 @@ function argTails(v,from,text){
  const start=Math.max(from,1);
  if(start>=cw.length)return out;
  const words=cw.slice(start).map((x,j)=>raw(start+j)),len=new Array(words.length+1).fill(0);
- for(let j=words.length-1;j>=0;j--)len[j]=len[j+1]+words[j].length+(j<words.length-1?1:0);
+ for(let j=words.length-1;j>=0;j--)len[j]=len[j+1]+Buffer.byteLength(words[j],'utf8')+(j<words.length-1?1:0);
  for(let k=start;k<cw.length;k++){
   const t=v.tok?.(k),j=k-start;
   if(t?.expand!==false||cw[k].startsWith('-')||!cw[k])continue;
   if(out.length>=TAIL_STARTS||len[j]>left){out.over=true;break;}
   left-=len[j];out.push(words.slice(j).join(' '));
   // one word that holds a command (eval "$1", sh -c "$1" with 'rm -rf /') is also a command of its own
-  if(/\s/.test(cw[k])){if(out.length>=TAIL_STARTS||cw[k].length>left){out.over=true;break;}left-=cw[k].length;out.push(cw[k]);}
+  if(/\s/.test(cw[k])){const n=Buffer.byteLength(cw[k],'utf8');if(out.length>=TAIL_STARTS||n>left){out.over=true;break;}left-=n;out.push(cw[k]);}
  }
  return out;
 }
@@ -4214,7 +4224,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(bound.tailArgs)for(const r of bound.runs.slice(from))if(r.argAt!==undefined)r.tails=argTails(v,r.argAt+1,command);
    // #2681: shell code written in the command that runs its own arguments (bash -c '"$@"' _ rm -rf /, sh -c '$0 "$@"' gh
    // pr merge 1) gives the words after it to the other guards too
-   if(!u&&bound.tailArgs&&(SHELL.test(v.n??'')||OTHER_SHELL.test(v.n??''))){const src=shellSource(v.cw);if(src.code>0&&v.cw.length>src.code+1&&ARG_USE0.test(v.cw[src.code]))handTails(bound,argTails(v,src.code+1,command),typeof v.at==='string'?v.at:undefined,'over');}
+   if(!u&&bound.tailArgs&&(SHELL.test(v.n??'')||OTHER_SHELL.test(v.n??''))){const src=shellSource(v.cw);if(src.code>0&&v.cw.length>src.code+1&&ARG_USE0.test(v.cw[src.code]))handTails(bound,argTails(v,src.code+1,command),typeof v.at==='string'?v.at:undefined,'unsure');}
    if(!u)continue;
    if(fed.length&&FED_CODE.test(u))(bound.covered??=[]).push({u,runs:fed});
    else{unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}

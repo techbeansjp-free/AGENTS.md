@@ -2429,7 +2429,7 @@ test('#2681: a command not read passes each time in a session, and nothing is ke
  const dir=tempDir('asc-external-deny-state-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const input=(command,more={})=>({tool_name:'Bash',session_id:'sess-2681',cwd:dir,tool_input:{command},...more});
  const out=i=>{const o=preToolUse(i,{stateDir:dir,decision:{env:{}}});return o?JSON.parse(o).hookSpecificOutput:null;};
- for(let i=0;i<2;i++)assert.notEqual(out(input('bash -c "$CMD"'))?.permissionDecision,'deny');
+ for(let i=0;i<2;i++)assert.equal(out(input('bash -c "$CMD"'))?.permissionDecision,undefined);
  assert.deepEqual(fs.readdirSync(dir).filter(f=>f.endsWith('.external-deny')),[]);
  for(let i=0;i<2;i++)assert.equal(out(input('terraform apply')).permissionDecision,'ask');
 });

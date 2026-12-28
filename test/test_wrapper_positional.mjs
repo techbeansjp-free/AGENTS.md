@@ -227,6 +227,7 @@ test('the readings of a forwarding command are bounded before they are made: a l
  const many=[];
  externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash many.sh a b'}},{env:{},positional:many});
  // #2681: only the words of the call, as code not read may run them (no reading of the script is made)
+ assert.ok(many.length>0,'no word is given');
  assert.ok(many.every(x=>x.unread),JSON.stringify(many));
  assert.doesNotMatch(decide('bash many.sh pr merge 1',dir)?.reason??'',/上限/);
  // under 64 readings but past the bound of their characters (two readings of about 600 KiB): none is made, and it passes

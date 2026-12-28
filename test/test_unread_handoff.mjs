@@ -119,6 +119,19 @@ test('#2681: code that is not read given more words than are judged is refused, 
  // and a script read that only prints or forwards its words exactly is judged by them alone, as before
  fs.writeFileSync(path.join(dir,'log.sh'),'#!/bin/sh\necho "$@"\n');
  assert.equal(decide(`bash ${dir}/log.sh rm -rf /tmp/x`,dir),null);
+ // CodeRabbit (#2681): a script path from a quoted variable, a script written here from text not known, a later call of
+ // a script not read, and a Monitor call: the words are judged as written directly
+ const mon=c=>toolDecision({tool_name:'Monitor',cwd:dir,tool_input:{command:c}},{env:{}});
+ for(const [d,c,kind] of [[decide('bash "$S" gh pr merge 1 --admin',dir),'"$S"',/^merge\./],[decide('echo "$CODE" > w9.sh; bash w9.sh rm -rf /',dir),'written','delete.root'],
+  [decide(`bash ${big} echo ok; bash ${big} rm -rf /`,dir),'again','delete.root'],[decide(`bash ${dir}/mix.sh x echo ok; bash ${dir}/mix.sh x rm -rf /`,dir),'again read','delete.root'],
+  [mon('bash -c "$X" _ rm -rf /'),'Monitor','delete.root']]){
+  assert.equal(d?.decision,'deny',c);
+  assert.ok(kinds(d).some(k=>typeof kind==='string'?k===kind:kind.test(k)),`${c}: ${kinds(d)}`);
+ }
+ // shell code written in the command that only prints its arguments is read, and passes as before
+ for(const c of [`bash -c 'printf "%s\\n" "$@"' _ 'gh pr merge 1'`,`bash -c 'echo "$@"' _ rm -rf /`])assert.equal(decide(c,dir),null,c);
+ // the bound of the words given is counted in UTF-8 bytes
+ assert.deepEqual(kinds(decide(`bash -c "$X" _ ${'あ'.repeat(50000)}`,dir)),['external.tails']);
 });
 
 test('#2681: force push, a push to the default branch and git push --delete are not stopped by this hook, wrapped or not (as before when written directly)',t=>{
