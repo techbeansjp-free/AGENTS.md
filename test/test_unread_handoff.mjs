@@ -1,0 +1,89 @@
+// #2681 (item 5, owner 2026-12-28: 読み切れない拒否を外して進めて): a command that only cannot be read passes the external-change
+// guard, and the protections stay, by the real toolDecision of the hook:
+// - the confirmations before a change in production and an irreversible deletion (terraform, aws, gh repo delete, gh
+//   release delete, the listed operations, delete.ask) still ask;
+// - the refusals of a merge, a deletion and a gh api write still come with their own kind, written directly, after code
+//   that is not read, and as words given to code that is not read (an unreadable or touched script, a script whose place
+//   is not known, code or a command name from a variable): code not read may run its arguments, so they are judged as a
+//   command written directly (the coordinator's decision B under the owner's approval).
+// force push, a push to the default branch and git push --delete are not stopped by this hook (they pass written
+// directly too): the opt-in exec shim, GitHub's rules and the Host's deny settings stop them.
+import {tempDir} from './helpers/temp-dir.mjs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {toolDecision} from '../src/edit-context.mjs';
+import {kindsOf} from '../src/write-guidance.mjs';
+
+const fixture=t=>{
+ const dir=tempDir('asc-unread-handoff-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
+ put('w.sh','#!/bin/sh\n"$@"\n');put('ok.sh','echo ok\n');
+ // larger than a shell script that is read (256KiB): its code is not read
+ put('big.sh',`#!/bin/sh\n${'# pad\n'.repeat(60000)}"$@"\n`);
+ // reads its arguments in a way the "$@" reading does not give exactly
+ put('sh2.sh','#!/bin/sh\nshift\nshift\n"$@"\n');
+ fs.mkdirSync(path.join(dir,'x'));
+ return dir;
+};
+const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{}});
+const kinds=d=>[...kindsOf(d)];
+
+test('#2681: the confirmations before a change in production and an irreversible deletion still ask',t=>{
+ const dir=fixture(t);
+ for(const c of ['terraform apply','aws ecs update-service --cluster c --service s --force-new-deployment','aws s3 rm s3://b/k','gh repo delete o/r --yes',
+  'gh release delete v1 --yes','npm publish','kubectl apply -f k.yaml','gh workflow run ci.yml','helm upgrade --install r c',
+  // the same after code that is not read, and given to it
+  'bash -c "$X"; terraform apply','eval "$C" && aws s3 rm s3://b/k','bash -c "$X" _ gh release delete v1 --yes',`bash ${dir}/big.sh terraform apply`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
+ const d=decide(`find -L ${dir}/x -delete`,dir);
+ assert.equal(d?.decision,'ask');assert.ok(kinds(d).includes('delete.ask'),kinds(d).join());
+});
+
+test('#2681: the merge, deletion and gh api denies keep their own kinds, written directly and after code that is not read',t=>{
+ const dir=fixture(t);
+ const cases=[['gh pr merge 1 --merge','merge.head'],['rm -rf /','delete.root'],['gh api -X DELETE repos/o/r','ghapi.repo'],
+  ['gh api -X DELETE repos/o/r/git/refs/heads/main','ghapi.default'],['gh api -X PATCH repos/o/r/git/refs/heads/feature-x -F sha=abc -F force=true','ghapi.force']];
+ for(const [direct,kind] of cases)for(const c of [direct,`bash -c "$X"; ${direct}`,`eval "$C" && ${direct}`,`echo $(echo $(echo $(echo $(echo ok)))); ${direct}`,
+  `cd "$D" && bash ok.sh; ${direct}`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'deny',c);assert.ok(kinds(d).some(k=>k===kind),`${c}: ${kinds(d)}`);
+ }
+});
+
+test('#2681: words given to code that is not read are judged as the command written directly, by its own kind',t=>{
+ const dir=fixture(t),big=path.join(dir,'big.sh');
+ const merge=/^merge\./,del=/^delete\./,api=/^ghapi\./;
+ for(const [c,kind] of [
+  [`bash ${big} gh pr merge 1 --admin`,merge],[`cd "$D" && bash w.sh gh pr merge 1 --admin`,merge],[`cp ${dir}/w.sh ${dir}/w2.sh && bash ${dir}/w2.sh gh pr merge 1 --admin`,merge],
+  ['bash $S gh pr merge 1 --admin',merge],['sh -c "$X" sh gh pr merge 1 --admin',merge],['$RUN gh pr merge "$N" --admin',merge],
+  [`bash ${big} rm -rf /`,del],['$RUN rm -rf /','delete.root'],['bash -c "$X" _ rm -rf /',del],[`tar xf a.tar && bash ok.sh rm -rf /`,del],
+  [`bash ${dir}/sh2.sh a b rm -rf /`,del],[`bash ${big} gh api -X DELETE repos/o/r`,api],['"$(which env)" gh api -X DELETE repos/o/r',api],
+  // shell code written in the command that runs its own arguments ($@, $0, $1)
+  ["bash -c '\"$@\"' _ rm -rf /",'delete.root'],["sh -c '$0 \"$@\"' gh pr merge 1",merge],["bash -c 'eval \"$1\"' _ 'rm -rf /'",'delete.root']]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'deny',c);
+  assert.ok(kinds(d).some(k=>typeof kind==='string'?k===kind:kind.test(k)),`${c}: ${kinds(d)}`);
+  assert.match(d.reason,/読み切れないcodeに渡す語が実行し得る命令/,c);
+ }
+});
+
+test('#2681: code that is not read passes when it is given nothing a guard stops, and the words written to a script that is read as before',t=>{
+ const dir=fixture(t),big=path.join(dir,'big.sh');
+ for(const c of ['bash -c "$X"','eval "$C"','echo $(echo $(echo $(echo $(echo ok))))','for c in $(cat list); do $c; done','ls | xargs gosu app','python3 $S/run.py --x y',
+  `bash ${big} --verbose`,`bash ${big} cargo test`,'$RUN npm test','cd "$D" && bash w.sh ls','sed -i "s/$A/b/" f.txt',"bash -c 'echo hi' _ rm -rf /"])
+  assert.equal(decide(c,dir),null,c);
+ // a script read whose "$@" is read exactly keeps the wrapper's own reason (not that of code not read)
+ const d=decide(`bash ${dir}/w.sh gh pr merge 1 --admin`,dir);
+ assert.equal(d?.decision,'deny');assert.match(d.reason,/wrapperのscriptが"\$@"で実行する命令/);
+});
+
+test('#2681: force push, a push to the default branch and git push --delete are not stopped by this hook, wrapped or not (as before when written directly)',t=>{
+ const dir=fixture(t);
+ for(const c of ['git push --force origin main','git push origin main','git push --delete origin topic',
+  'bash -c "$X"; git push --force origin main','bash -c "$X" _ git push --delete origin topic'])
+  assert.equal(decide(c,dir),null,c);
+});

@@ -1217,16 +1217,6 @@
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision"
    ]
-  },
-  {
-   "id": "ext.deny",
-   "type": "outcome",
-   "domain": "external-change",
-   "terminal": true,
-   "label": "refuse with guidance to the Agent (no question)",
-   "refs": [
-    "code:src/external-change-guard.mjs#externalChangeDecision"
-   ]
   }
  ],
  "edges": [
@@ -3819,7 +3809,8 @@
    "when": [],
    "set": {},
    "bound": null
-  },  {
+  },
+  {
    "id": "carries.rf.comment-finding-decision",
    "from": "rf.comment-finding-decision",
    "to": "q.disposition-record",
@@ -4068,7 +4059,7 @@
   {
    "id": "ext.unread.no-sign",
    "from": "ext.input",
-   "to": "ext.deny",
+   "to": "ext.allow",
    "type": "row",
    "priority": 0,
    "table": null,
@@ -4094,7 +4085,7 @@
    ],
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision",
-    "test:test/test_external_change_guard.mjs##2560: a command that cannot be read and shows no sign is refused with guidance",
+    "test:test/test_external_change_guard.mjs##2681: a command that cannot be read and shows no sign passes, and a sign still asks",
     "test:test/test_external_change_guard.mjs##2548: code that is not read asks only with a sign of the list or of code from outside",
     "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
    ]
@@ -4599,10 +4590,10 @@
        "unknown"
       ]
      ],
-     "to": "ext.deny"
+     "to": "ext.allow"
     }
    ],
-   "about": "the hook asks exactly for the operations of the external list; code that is not read asks only with a sign of the list or of code from outside, interpreter code written in the command that evaluates or runs a value not held as a literal asks by its shape (owner, #2548 issuecomment-8085235649: うっかりを防ぐ), and code that is not read with no sign is refused with guidance to the Agent (owner, #2560: 拒否して案内する)",
+   "about": "the hook asks exactly for the operations of the external list; code that is not read asks only with a sign of the list or of code from outside, interpreter code written in the command that evaluates or runs a value not held as a literal asks by its shape (owner, #2548 issuecomment-8085235649: うっかりを防ぐ), and code that is not read with no sign passes (owner 2026-12-28, #2681 item 5: 読み切れない拒否を外して進めて; it was refused by #2560); the words given to it are judged by the merge, delete and gh api guards",
    "refs": [
     "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
    ]
@@ -4846,7 +4837,7 @@
     "sign": "none"
    },
    "command": "sed -i \"s/$A/b/\" f.txt",
-   "expect": "ext.deny"
+   "expect": "ext.allow"
   },
   {
    "node": "ext.input",
@@ -4866,7 +4857,7 @@
     "sign": "none"
    },
    "command": "bash -c \"$CMD\"",
-   "expect": "ext.deny"
+   "expect": "ext.allow"
   },
   {
    "node": "ext.input",
@@ -4912,7 +4903,7 @@
    "files": {
     "build.sh": "echo ok\n"
    },
-   "expect": "ext.deny"
+   "expect": "ext.allow"
   },
   {
    "node": "ext.input",
@@ -5089,44 +5080,8 @@
    "code": "code:src/external-change-guard.mjs#externalChangeDecision"
   },
   {
-   "kind": "external.unread.written",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.touched",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.value",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.stdin",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.input",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.cut",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.split",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.file",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.loop",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.other",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+   "kind": "external.deep",
+   "code": "code:src/edit-context.mjs#toolDecision"
   },
   {
    "kind": "memory.bash",

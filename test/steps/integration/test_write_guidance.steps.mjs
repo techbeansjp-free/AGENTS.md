@@ -17,11 +17,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {WRITE_GUIDANCE,GUIDANCE_GROUPS,howOf,guided,kindsOf,askGuidance,writeGuidanceIndex,UNREAD_PREFIX,unreadWay} from '../../../src/write-guidance.mjs';
+import {WRITE_GUIDANCE,GUIDANCE_GROUPS,howOf,guided,kindsOf,askGuidance,writeGuidanceIndex} from '../../../src/write-guidance.mjs';
 import {toolDecision,preToolUse,commitRuleDecision,commitChainDecision,commitRecordDecision,reviewWaitDecision,FAILED_CHECK,OVERSIZED_CHECK} from '../../../src/edit-context.mjs';
 import {recordOrigin} from '../../../src/review-run.mjs';
 import {setup} from '../../helpers/review-run-fixtures.mjs';
-import {DENY_KINDS} from '../../../src/external-change-guard.mjs';
 import {mergeDecision,ruleGate} from '../../../src/merge-guard.mjs';
 import {resumeContext} from '../../../src/resume-context.mjs';
 import {RESUME_HOOK_COMMAND,WRITE_GUIDANCE_INDEX_FILE} from '../../../src/project-assets.mjs';
@@ -83,18 +82,8 @@ function examples(dir,ctx){
   'review.wait':()=>reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x'}},{env:ENV}),
   'review.prepare':()=>reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x',run_in_background:false}},{env:ENV}),
   'external.ask':()=>t('npm publish'),
-  [`${UNREAD_PREFIX}written`]:()=>t(`printf '%s\\n' "$c" > s.py && python3 s.py`),
-  [`${UNREAD_PREFIX}touched`]:()=>t('cp ok.sh run.sh && bash run.sh'),
-  [`${UNREAD_PREFIX}value`]:()=>t('bash -c "$CMD"'),
-  [`${UNREAD_PREFIX}stdin`]:()=>t('cat x | npx prettier --stdin-filepath f'),
-  [`${UNREAD_PREFIX}input`]:()=>t('ls | xargs gosu app'),
-  [`${UNREAD_PREFIX}cut`]:()=>t('echo $(echo $(echo $(echo $(echo ok))))'),
-  [`${UNREAD_PREFIX}split`]:()=>t('python3 $S/run.py'),
-  [`${UNREAD_PREFIX}file`]:()=>t('cd "$D" && cat ok.sh | sh'),
-  [`${UNREAD_PREFIX}loop`]:()=>t('for c in $(cat list); do $c; done'),
-  // denyKinds gives 'other' only for a reason it names no way for: no command of today reaches it, so its way is held
-  // by the guard's table (DENY_WAYS is built from the same text) and by guided() here.
-  [`${UNREAD_PREFIX}other`]:()=>guided('deny',`${UNREAD_PREFIX}other`,'ASCの外部変更の確認：このcommandは中身を読み切れないため実行しない。'),
+  // #2681: a wrapper whose "$@" runs a wrapper, past the depth that is read (the deny that stays for wrappers)
+  'external.deep':()=>{const w=path.join(dir,'w.sh');fs.writeFileSync(w,'"$@"\n');return t(Array(4).fill(`bash ${w}`).join(' ')+' ls');},
   'memory.bash':()=>{
    // a Claude Code transcript under <home>/.claude/projects/<project>/ and that project's memory
    const project=path.join(dir,'.claude','projects','-p'),memory=path.join(project,'memory');fs.mkdirSync(memory,{recursive:true});
@@ -116,7 +105,6 @@ Then(...nodeTest('#2594: every kind has an example whose decision carries the ki
   assert.ok(kindsOf(d).includes(kind),`${kind}: ${JSON.stringify(kindsOf(d))}`);
   assert.equal(d.reason.split(howOf(kind)).length-1,1,`${kind}: the reason holds the way exactly once (the code quotes the source, it does not copy it)`);
  }
- assert.deepEqual(DENY_KINDS.map(k=>unreadWay(k)),DENY_KINDS.map(k=>WRITE_GUIDANCE[UNREAD_PREFIX+k].how));
 },{mayskip:false}));
 
 Then(...nodeTest('#2594: guided keeps the decision as before and adds a way the reason does not hold',undefined,()=>{
@@ -197,9 +185,8 @@ Then(...nodeTest('#2594: rule-graph-check fails when a kind, a decision, a way o
  assert.deepEqual(await fresh({...graph,writeGuidance:graph.writeGuidance.filter(w=>w.kind!=='delete.root')},src),['missing:delete.root']);
  // a kind of the graph that the module does not have
  assert.deepEqual(await fresh({...graph,writeGuidance:[...graph.writeGuidance,{kind:'x.y',code:'code:src/delete-guard.mjs#deleteDecision'}]},src),['orphan:x.y']);
- // a new decision of the hook, a new external way, a new asking class
+ // a new decision of the hook, a new asking class
  assert.deepEqual(await fresh(graph,{...src,decisions:[...src.decisions,'newDecision']}),['decider:newDecision']);
- assert.deepEqual(await fresh(graph,{...src,denyKinds:[...src.denyKinds,'newWay']}),['unread:newWay']);
  assert.deepEqual(await fresh(graph,{...src,externalDecision:{...src.externalDecision,'new-class':'ask'}}),['class:new-class']);
  // a deny written without guided(), in code (a comment only describes the form)
  assert.deepEqual(await fresh(graph,{...src,files:{...src.files,'src/x.mjs':"// {decision:'deny'}\nreturn {decision:'deny',reason:'r'};\nreturn {permissionDecision:'ask'};\n"}}),['literal:src/x.mjs:2','literal:src/x.mjs:3']);

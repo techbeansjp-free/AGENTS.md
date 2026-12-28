@@ -53,9 +53,16 @@ test('a "$@" wrapper stays not known where its words are not literals, or the wr
  for(const c of ['bash w.sh "$X"','bash w.sh cargo $(echo test)','bash w.sh `echo cargo` test','bash w.sh cargo *.rs',"echo 'pr merge 1' | xargs bash w.sh gh",
   'ls | xargs -I X bash w.sh X',`cd "$D" && bash ${dir}/w.sh rm -rf build`,`bash ${dir}/w.sh cargo test && cd "$D" && bash ${dir}/w.sh rm -rf build`,
   `bash ${dir}/w.sh cargo test; cd "$D" && bash ${dir}/w.sh gh pr merge 1`,`bash ${dir}/w.sh cargo test; bash ${dir}/w.sh "$X"`,`bash w.sh cargo test; cd - && bash ${dir}/w.sh ls`,`cd "$D" && bash ${dir}/w.sh cargo test`,`cd - && bash ${dir}/w.sh cargo test`,'find . -exec bash w.sh {} \\;','bash fn.sh','bash sq.sh','bash cd.sh ls','bash shift.sh x rm -rf /','bash set.sh ls','bash one.sh cargo test','source w.sh cargo test','bash v.sh pr merge 1'])
-  assert.equal(decide(c,dir)?.decision,'deny',c);
- // The external-change guard alone (a caller that does not judge the words) reads "$@" as before: not known.
- assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash w.sh cargo test'}},{env:{}})?.decision,'deny');
+  // #2681: a command not read passes (#2560 refused it); what its words may run is judged as written directly: a merge
+  // or a deletion among them is refused by its own guard
+  if(/gh pr merge 1|rm -rf \/|^bash sq\.sh$/.test(c)){const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.ok(d.kinds.some(k=>/^(?:merge|delete)\./.test(k)),`${c}: ${d.kinds}`);}
+  else assert.equal(decide(c,dir),null,c);
+ // The external-change guard alone (a caller that does not judge the words) reads "$@" as before: not known (it passes as
+ // code not read, and gives no command to judge)
+ const positional=[];
+ assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash w.sh cargo test'}},{env:{}}),null);
+ assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash w.sh cargo test'}},{env:{},positional}),null);
+ assert.deepEqual(positional.map(x=>x.command),['cargo test']);
 });
 
 test('expandPositional replaces a "$@" that is the command or the words of a command written in literals, outside quotes, in a wrapper that keeps its arguments',async()=>{
@@ -190,11 +197,12 @@ test('a wrapper is judged as before, except where the command its reading makes 
   ['while getopts v o; do V=1; done\nshift $((OPTIND-1))\ncargo "$@"','-v test',null],['while getopts v o; do V=1; done\nshift $((OPTIND-1))\ncargo build','-v',null],
   [lines(40,'echo "$1"'),'v1',null],[lines(40,'echo "deploying $1"'),'v1',null],
   // past the bound of the readings: read as before (the "$@" that is the command is still its words)
-  [lines(80,'"$@"'),'cargo test',null],[lines(80,'t# "$@"'),'a b','deny'],
+  [lines(80,'"$@"'),'cargo test',null],[lines(80,'t# "$@"'),'a b',null],
   ['shift; cargo "$@"','x test',null],['cargo "$@"','test',null],['gh "$@"','pr view 1',null],
  ];
  same.forEach(([body,args,want],k)=>{
   put(`t${k}.sh`,`#!/bin/bash\n${body}\n`);
+  // #2681: a wrapper not read passes (#2560 refused it), and the words it may run are judged as written directly
   assert.equal(decide(`bash t${k}.sh ${args}`,dir)?.decision??null,want,body.slice(0,60));
  });
  const stricter=[['gh "$@"','pr merge 1','gh pr merge 1'],['cd "$(dirname "$0")"; GH_TOKEN="$(cat ~/.gh_token)" gh pr "$@"','merge 1','GH_TOKEN="$(cat ~/.gh_token)" gh pr merge 1']];
@@ -218,7 +226,8 @@ test('the readings of a forwarding command are bounded before they are made: a l
  put('many.sh',`#!/bin/bash\n${Array.from({length:80},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
  const many=[];
  externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash many.sh a b'}},{env:{},positional:many});
- assert.equal(many.length,0);
+ // #2681: only the words of the call, as code not read may run them (no reading of the script is made)
+ assert.ok(many.every(x=>x.unread),JSON.stringify(many));
  assert.doesNotMatch(decide('bash many.sh pr merge 1',dir)?.reason??'',/上限/);
  // under 64 readings but past the bound of their characters (two readings of about 600 KiB): none is made, and it passes
  // as before
