@@ -364,7 +364,10 @@ test('#2686: node and python with a loop or a function in the Bash command still
   `for i in 1 2; do tee json.py < t.txt; ${G}; ${Q}; done`,`while true; do cp t.txt json.py; ${G}; ${Q}; done`,
   `until false; do cp t.txt json.py; ${G}; ${Q}; done`,`if true; then for i in 1 2; do cp t.txt json.py; ${G}; ${Q}; done; fi`,
   `${H('t.js',"console.log(require('fs').readFileSync('t.txt','utf8'))")}for i in 1 2; do cp t.txt t.js; ${G}; node t.js; done`,
-  `for i in 1 2; do cp t.txt json.py; ${G}; done; ${Q}`,`f(){ cp t.txt json.py; ${G}; ${Q}; }; f; f`]){
+  `for i in 1 2; do cp t.txt json.py; ${G}; done; ${Q}`,`f(){ cp t.txt json.py; ${G}; ${Q}; }; f; f`,
+  // review 2686-011: a loop after coproc, and after time
+  `coproc { for i in 1 2; do cp t.txt json.py; ${G}; ${Q}; done; }`,`coproc for i in 1 2; do cp t.txt json.py; ${G}; ${Q}; done`,
+  `coproc C { while true; do cp t.txt json.py; ${G}; ${Q}; done; }`,`time for i in 1 2; do cp t.txt json.py; ${G}; ${Q}; done`]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
  }

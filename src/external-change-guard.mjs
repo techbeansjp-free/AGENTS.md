@@ -5022,7 +5022,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   const words=cmd.words.map(word);
   if(words[0]==='for'||words[0]==='while'||words[0]==='until')loop++;
   const inLoop=loop>0;
-  // review 2686-010 N7: a loop runs its commands again, the writes before the fetch after it too (readsAsData)
+  // review 2686-010 N7: a loop runs its commands again, the writes before the fetch after it too (readsAsData): marked where
+  // its frame is opened (after coproc too), and here for a prefix that opens no frame (time for …)
   for(const w of words){if(/^(?:for|while|until|select)$/.test(w)){bound.looped=true;break;}if(!/^(?:do|then|else|elif|if|time|!|\{|\}|done|fi|esac)$/.test(w))break;}
   if(words[0]==='done'&&loop>0)loop--;
   coIn=null;
@@ -5039,6 +5040,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    }
    if(Object.hasOwn(OPENERS,v)){
     push({kind:v,saved:S,run,moved:false,ci,in:co??frameIn(closing.get(`${ci}:${off}`),off===0&&PIPE(cmd.start))});S=fresh(run);co=null;
+    if(/^(?:for|while|until|select)$/.test(v))bound.looped=true;
     // the words of for, select and case are not commands
     if(v==='for'||v==='select'||v==='case'){off=words.length;break;}
     continue;
