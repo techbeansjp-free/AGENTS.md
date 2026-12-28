@@ -77,6 +77,13 @@ test('criterion 1 and 2: shell code in the value of a launcher\'s option is read
  assert.equal(decide("mise exec -c 'echo hi'"),'pass');
 });
 
+test('criterion 1: each word that a launcher read whole starts is read as shell code too (yarn exec runs its words in a shell)',()=>{
+ for(const c of ["yarn exec 'rm -rf ~'",'yarn exec "rm -rf /"',"yarn --cwd /r/repo exec 'rm -rf .git'","mise exec -- 'rm -rf /'","uv run 'rm -rf ~'",
+  "setsid 'rm -rf /'",'mise exec -- git commit -m "rm -rf /"',"yarn exec 'cd /tmp && rm -rf ~'"])assert.equal(decide(c),'deny',c);
+ for(const c of ["yarn exec 'rm -rf ./build'",'mise exec -- git commit -m "drop rm -rf old"','uv run git commit -m "rm build"'])assert.equal(decide(c),'pass',c);
+ assert.equal(decide("yarn exec 'rm -rf /opt/x'"),'ask');
+});
+
 test('criterion 2: a launcher that moves the command to a directory reads relative targets there',()=>{
  assert.equal(decide('mise exec --cd /tmp/w -- rm -rf out'),'pass');
  assert.equal(decide('uv run --directory /opt/x rm -rf out'),'ask');

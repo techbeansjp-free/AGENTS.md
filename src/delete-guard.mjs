@@ -387,7 +387,12 @@ function commandWords(words,links,seen={}){
    (seen.code??=[]).push(...l.opts);
    if(l.code){seen.code.push(l.code);return words.slice(k);}
    (seen.dirs??=[]).push(...l.dirs);
-   k+=l.k;continue;
+   k+=l.k;
+   // Each word that the launcher starts is read as shell code too (yarn exec 'rm -rf ~' runs its word in a shell; which
+   // launcher does so is not known for all of them): a word of several words that may hold a deletion is judged as code
+   // in the launcher's directory (a quoted message that holds rm -rf / behind a launcher is refused)
+   seen.code.push(...words.slice(k).map(x=>x.v).filter(v=>/\s/.test(v)&&mayHold(HINT,v)));
+   continue;
   }
   if(!(w.v==='builtin'||KEYWORDS.has(w.v)&&w.adjacent-w.start===w.v.length))seen.program=true;
   const arg=OPTION_ARG[v];k++;
