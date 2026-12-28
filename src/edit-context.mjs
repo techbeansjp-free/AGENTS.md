@@ -34,7 +34,7 @@ import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
-import {externalChangeDecision,sessionNamingDecision,switchedOn} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed} from './external-change-guard.mjs';
 import {externalExemption} from './external-change-allow-read.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
@@ -680,6 +680,25 @@ const GIT_ENV=/\bGIT_[A-Z_]+/;
 // Whether a simple command that is not git (keywords skipped) names a Git environment variable.
 const namesGitEnv=words=>{let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;const own=words.slice(k);return own.length>0&&!ascArgs(commandWords(own).map(w=>w.v))&&(own[0].v!=='git'||own[0].expand)&&own.some(w=>GIT_ENV.test(w.v));};
 const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
+// The words of the `git commit` that a launcher runs (mise exec -- git commit), read with the external-change guard's
+// grammar of launchers (launchedCommand), so the commit is judged as the same commit written alone. Anything else is
+// left as written and judged as it is now: a launcher not read whole (a word with an expansion or a Git variable
+// before the command, a launcher named by a path, one launchedCommand does not read), and a launcher whose command is
+// not a literal `git commit` (mise exec -- custom-wrapper git commit, mise exec -- git add -A: a stage behind a
+// launcher may fail to start while the commit after it still runs, so only the commit is read).
+function launched(own){
+ let run=own;
+ for(let d=0;d<3&&run.length;d++){
+  const k=launchedCommand(run.map(w=>w.v));
+  if(k===null||run[0].v.includes('/')||run.slice(0,k).some(w=>w.expand||GIT_ENV.test(w.v)))break;
+  run=run.slice(k);
+ }
+ return run!==own&&run[0]?.v==='git'&&!run[0].expand&&gitCall(run).sub==='commit'?run:own;
+}
+// In a chain, a launcher is read only where nothing but the check and git came before it in the call (the owner's
+// decision); every other command (cd, true, :, set, an edit, export, source…) may change the environment the launcher
+// reads (MISE_ENV loads another mise.toml).
+const checkOrGit=own=>own.length>0&&!own[0].expand&&(Boolean(preCommitCheck(own))||own[0].v==='git'||launched(own)!==own);
 // The simple commands of the top level, in order: {words (lexed, redirection targets left out), op (the operator after
 // it: &&, |, ;, a newline…, or null at the end)}.
 // writes: an output redirection to a file (`>f`, `>>f`, `&>f`, `>&f`; not a duplication such as `2>&1` or `>&-`, nor a
@@ -771,7 +790,7 @@ export function commitChainDecision(input,options={}){
  const command=String(input.tool_input?.command??'');
  if(!/\breview-run\b/.test(command)||!command.includes('--pre-commit'))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
- let wt=null,committing=false,envBefore=false,moved=false,pipefail=false,preAt=-1,linked=false,between=null,piped=false,committed=false;const ran=[];
+ let wt=null,committing=false,envBefore=false,exported=false,moved=false,pipefail=false,preAt=-1,linked=false,between=null,piped=false,committed=false;const ran=[];
  const cmds=simpleCommandsWithOps(command);
  for(const [index,{words,writes}] of cmds.entries()){
   const check=wt===null?preCommitCheck(words.filter(w=>!SHELL_KEYWORDS.has(w.v))):null;
@@ -780,13 +799,15 @@ export function commitChainDecision(input,options={}){
   // #2326 (review M1, initial 4): a Git environment variable set by a command that is not git before the chain
   // (export GIT_DIR=…; review-run …) is inherited by its git too; a chain that stages or commits after it is refused.
   {const ws=words.filter(w=>!SHELL_KEYWORDS.has(w.v));if(MOVES.has(ws[0]?.v)||MOVES.has(commandWords(ws)[0]?.v))moved=true;}
+  const leaves=exported;
+  {const ws=words.filter(w=>!SHELL_KEYWORDS.has(w.v));if(writes||!checkOrGit(ws))exported=true;}
   if(wt===null){if(check)wt=check;else if(namesGitEnv(words))envBefore=true;continue;}
   // #2326 (review M1, re-check): fail-closed, not a list of wrappers. A Git environment variable named by a command
   // that is not git after --pre-commit (GIT_DIR=… git, export GIT_DIR) is refused; a git behind a keyword is read as written; any other command
   // whose name expands, or with a word that runs git (a wrapper with its values, `nice -n 5 git`, `xargs git`, a path
   // `/usr/bin/git`, code for `sh -c 'git …'`), cannot be bound here and is refused.
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
-  const own=words.slice(k);
+  const own=leaves?words.slice(k):launched(words.slice(k));
   // #2603 (review N2): the check tested the tree as it was; a command between it and the commit (a formatter, a
   // fix-up, an output redirection) may change what is committed. Only the check's own pipeline (`| tee f`), `set`,
   // `true`/`:` and the chain's git add and commit come between.
@@ -795,7 +816,7 @@ export function commitChainDecision(input,options={}){
   const isChainGit=ws=>ws[0]?.v==='git'&&!ws[0].expand&&['add','commit'].includes(gitCall(ws).sub);
   const chainGit=isChainGit(own);
   // What feeds the commit's message (`cat m | git -C <wt> commit -F -`) is the Host's matter (owner decision on #2335).
-  const next=cmds[index+1]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[],feeds=(cmds[index].op==='|'||cmds[index].op==='|&')&&isChainGit(next);
+  const next=launched(cmds[index+1]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[]),feeds=(cmds[index].op==='|'||cmds[index].op==='|&')&&isChainGit(next);
   // review N2 (new first review): a write to a file (not a device) anywhere from the check to the commit, the chain's
   // git included, and a pipeline command after the check other than one that only reads (tail, head, grep, cat) or a
   // tee to files outside the worktree.
@@ -871,14 +892,27 @@ function ascWorktreeOf(dir){
 // (a pathspec, -i, -o, --pathspec-from-file).
 const COMMIT_VALUED_SHORT=new Set(['m','F','C','c','t']);
 const COMMIT_VALUED=new Set(['--message','--file','--reuse-message','--reedit-message','--fixup','--squash','--author','--date','--template','--cleanup','--trailer']);
+// The long options of git commit (git commit -h), each with its --no- form where git has one. Git takes a unique prefix
+// of one (--mess is --message), so a long option is read by the one it names; an ambiguous or unknown one is not read.
+const COMMIT_LONG=(()=>{
+ const negatable='ahead-behind all amend author branch cleanup date dry-run edit file fixup gpg-sign include interactive long message null only patch pathspec-file-nul pathspec-from-file porcelain quiet reedit-message reset-author reuse-message short signoff squash status template untracked-files verbose'.split(' ');
+ return [...negatable.flatMap(n=>[`--${n}`,`--no-${n}`]),...'allow-empty allow-empty-message no-post-rewrite post-rewrite no-verify verify trailer'.split(' ').map(n=>`--${n}`)];
+})();
+const commitLong=a=>{const name=a.split('=')[0];if(COMMIT_LONG.includes(name))return name;const m=COMMIT_LONG.filter(n=>n.startsWith(name));return m.length===1?m[0]:null;};
 function commitForm(rest){
  let form='index';
  for(let i=0;i<rest.length;i++){
   const a=rest[i].v;
   if(a==='--')return rest.length>i+1?'unknown':form;
-  if(a==='--all'){form='tracked';continue;}
-  if(a==='--include'||a==='--only'||a.startsWith('--pathspec-from-file'))return 'unknown';
-  if(a.startsWith('--')){if(COMMIT_VALUED.has(a))i++;continue;}
+  if(a.startsWith('--')){
+   // the last of --all and --no-all counts; a unique prefix names its option (--mess -a: -a is the message)
+   const o=commitLong(a);
+   if(!o||o==='--include'||o==='--only'||o==='--pathspec-from-file')return 'unknown';
+   if(o==='--all'){form='tracked';continue;}
+   if(o==='--no-all'){form='index';continue;}
+   if(COMMIT_VALUED.has(o)&&!a.includes('='))i++;
+   continue;
+  }
   if(a.startsWith('-')&&a.length>1){
    for(let k=1;k<a.length;k++){
     const c=a[k];
@@ -896,7 +930,8 @@ const ASSIGNMENT=/^[A-Za-z_][A-Za-z0-9_]*=/;
 // A git commit this hook cannot place: a command name that expands ($G commit), a path to git (/usr/bin/git commit), a
 // wrapper before git (command, env, nice, sudo, xargs…), and any eval or shell -c code (in a call whose text names
 // commit: its code is not read for what it runs). Words that are only data (echo 'git commit', a PR body) are not.
-const WRAPPERS=new Set(['command','builtin','exec','env','nice','nohup','time','sudo','doas','xargs','noglob','timeout','caffeinate','chronic','stdbuf','ionice','taskset','mise','npx']);
+// A launcher (mise, uv, stdbuf…) is one too where launched does not read it whole.
+const WRAPPERS=new Set(['command','builtin','exec','env','nice','nohup','time','sudo','doas','xargs','noglob','timeout','chronic','npx']);
 const SHELLS=new Set(['sh','bash','zsh','dash','ksh']);
 const isGit=w=>!w.expand&&(w.v==='git'||/\/git$/.test(w.v));
 // review M6: code that comes from an expansion (eval, a shell's -c, a command name that expands) is refused as a whole
@@ -906,7 +941,8 @@ function hiddenCommit(own){
  if(own[0].expand||name==='eval')return true;
  if(SHELLS.has(name)&&own.some(w=>/^-[a-z]*c/.test(w.v)))return true;
  if(isGit(own[0]))return own.some(w=>w.v==='commit');
- if(WRAPPERS.has(name))return own.some(isGit)&&own.some(w=>w.v==='commit');
+ // a word that expands may be git too (uv run --directory /x $G commit), and a shell -c or eval it runs may hold the commit
+ if(WRAPPERS.has(name)||launcherNamed(name))return own.some(w=>w.expand||isGit(w))&&own.some(w=>w.v==='commit')||own.slice(1).some((w,i)=>w.v==='eval'||SHELLS.has(path.basename(w.v))&&own.slice(i+2).some(x=>/^-[a-z]*c/.test(x.v)));
  return false;
 }
 // The top-level `git commit` calls of `command`: {dir (null: the place cannot be read), form, fallback (the directory
@@ -925,7 +961,8 @@ function commitTargets(command,cwd){
   if(own[0].v==='set')continue;
   if(MOVES.has(own[0].v)){dir=own[0].v==='cd'&&own.length===2&&!own[1].expand&&dir?path.resolve(dir,own[1].v):null;continue;}
   // An assignment before git (HUSKY=0 git commit) keeps the place, unless it names Git's own (GIT_DIR=…).
-  let gitEnvSet=false;while(own.length>1&&ASSIGNMENT.test(own[0].v)){if(/^GIT_/.test(own[0].v))gitEnvSet=true;own=own.slice(1);}
+  let gitEnvSet=false,assigned=false;while(own.length>1&&ASSIGNMENT.test(own[0].v)){if(/^GIT_/.test(own[0].v))gitEnvSet=true;assigned=true;own=own.slice(1);}
+  const plain=own;if(!assigned)own=launched(own);
   if(own[0].v!=='git'||own[0].expand){
    if(hiddenCommit(own))out.push({dir:null,form:'unknown',fallback:dir??cwd});
    else edited=true;
@@ -938,7 +975,9 @@ function commitTargets(command,cwd){
   if(g.sub!=='commit'){edited=true;continue;}
   if(chain)continue;
   const form=commitForm(g.rest);
-  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd,edited});
+  // A launcher's commit is not matched by the Host's rules (they match the command's start): its git words as written
+  // (with -C, as the Host matches a plain `git -C <wt> commit`) are judged here.
+  out.push({dir:at,form:at&&all.has(at)&&form==='index'?'all':form,fallback:dir??cwd,edited,launched:own!==plain?own.map(w=>w.v).join(' '):null});
  }
  return out;
 }
@@ -948,21 +987,23 @@ export function commitRecordDecision(input,options={}){
  if(!/\bcommit\b/.test(command))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
  // review M4 (re-check): one deadline for every commit of the call; the same worktree and form is judged once.
- const clock=options.clock??Date.now,deadline=clock()+(options.budget??7000),judged=new Set();
+ const clock=options.clock??Date.now,deadline=clock()+(options.budget??7000),judged=new Set();let asked=null;
  for(const target of commitTargets(command,cwd)){
   const wt=ascWorktreeOf(target.dir??target.fallback);
-  if(!wt)continue;
+  // A commit behind a launcher that the record lets through still gets the deny or ask of a Host rule for git commit.
+  const ruled=()=>{const d=target.launched&&cwd?commitRuleDecision(cwd,wt?.top??target.dir??target.fallback,{...options.commitRules,commands:[target.launched],exact:true,at:'launcherの後ろの`git commit`',guard:'ASC'}):null;if(d?.decision==='deny')return d;asked??=d;return null;};
+  if(!wt){const d=ruled();if(d)return d;continue;}
   let state=target.dir?target.edited?'edited':null:'place';
   if(!state){
-   const key=`${wt.top}\0${target.form}`;if(judged.has(key))continue;judged.add(key);
+   const key=`${wt.top}\0${target.form}`;if(judged.has(key)){const d=ruled();if(d)return d;continue;}judged.add(key);
    try{state=(options.preCommitState??preCommitState)({worktree:wt.top,stateDir:path.join(wt.gitDir,STATE_DIR),index:path.join(wt.gitDir,'index'),form:target.form,budget:deadline-clock(),clock});}
    catch{state='unreadable';}
-   if(state==='passed'||state==='unchanged')continue;
+   if(state==='passed'||state==='unchanged'){const d=ruled();if(d)return d;continue;}
   }
   const issue=Number.isSafeInteger(wt.origin.issue)&&wt.origin.issue>0?` --issue ${wt.origin.issue}`:'';
   return guided('deny','commit.record',`ASC：このcommitは止めた。${RECORD_REASONS[state]??RECORD_REASONS.missing}。確認に合格した内容だけをcommitするように、${howOf('commit.record')}（確認の出力をpipeで流すなら先頭に\`set -o pipefail; \`を付ける。${NO_CD_IN_CHAIN}。baseのlight-path.jsonにtestCommandが無ければ、2つのreview-runに--test-command '<testの命令>'を足す）: ${commitChain(ascCli(options.packageRoot),wt.top,{platform:options.platform,args:issue})}`);
  }
- return null;
+ return asked;
 }
 /** #2326: the Claude Code settings files whose permission rules judge a Bash call: the user's, the session start
  * directory's, the worktree's and its main checkout's (shared and local), CLAUDE_PROJECT_DIR's and the managed one. */
@@ -990,9 +1031,11 @@ export function bashRuleMatches(rule,commands){
  const rx=new RegExp(`^${re}$`,'s');
  return commands.some(c=>rx.test(c));
 }
-/** #2326: the deny or ask a settings rule gives a bare git add or commit, applied to the chain's git -C form; null if none. */
+/** #2326: the deny or ask a settings rule gives a bare git add or commit, applied to the chain's git -C form (and to a
+ * commit behind a launcher, options.at); null if none. */
 export function commitRuleDecision(cwd,worktree,options={}){
- const commands=['git add','git add -A','git commit','git commit -F x','git commit -m x',...(options.commands??[])];
+ // A launcher's commit is matched as the plain commit the Host matches: its own text only (options.exact).
+ const commands=[...(options.exact?[]:['git add','git add -A','git commit','git commit -F x','git commit -m x']),...(options.commands??[])];
  let ask=null;
  for(const file of options.files??commitSettingsFiles(cwd,worktree,options)){
   let json;
@@ -1004,7 +1047,7 @@ export function commitRuleDecision(cwd,worktree,options={}){
    if(!Array.isArray(list)){ask??=`Hostの設定（${file}）のpermissions.${kind}が配列でない`;continue;}
    const hit=list.find(rule=>bashRuleMatches(rule,commands));
    if(!hit)continue;
-   const reason=`ASCの鎖：Hostの設定（${file}）の${kind}の規則「${hit}」は\`git add\`・\`git commit\`に当たるが、Claude Codeは命令の先頭で照合するので、鎖の\`git -C <worktree> commit\`には効かない。その規則のとおりに扱う`;
+   const reason=`${options.guard??'ASCの鎖'}：Hostの設定（${file}）の${kind}の規則「${hit}」は\`git add\`・\`git commit\`に当たるが、Claude Codeは命令の先頭で照合するので、${options.at??'鎖の`git -C <worktree> commit`'}には効かない。その規則のとおりに扱う`;
    if(kind==='deny')return guided('deny','commit.rule',`${reason}（commitしない）。`);
    ask??=reason;
   }

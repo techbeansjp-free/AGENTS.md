@@ -1690,7 +1690,7 @@ function launchStarts(cw,reps=[]){
   if(next.size>ITEM_STARTS)return {starts:[],join:false,cut:true};
   at=[...next];
  }
- return {starts:at,join:spec.join===true};
+ return {starts:at,join:spec.join===true,plain};
 }
 // The indexes in cw where the command that it starts begins: a launcher's starts (not for join: that is code), else the
 // first word that names such a program. CUT_STARTS: too many to read.
@@ -1723,6 +1723,33 @@ function launchDirs(cw,k){
   if(spec.value?.test(w))i++;
  }
  return out.map(d=>UNKNOWN_DIR.test(d)?'$':d);
+}
+// The start of the command that a launcher (LAUNCHERS) runs as it is written, where the shell is (for the commit guard:
+// mise exec -- git commit is read as git commit), read from the same grammar, or null. Only the plain form of the
+// launchers in AS_WRITTEN is read: the launcher's name, its subcommand there, the tools of mise exec before --, and an
+// optional -- before the command. AS_WRITTEN is kept to the launchers whose run of the program named on PATH, in the
+// shell's directory, is needed and known; any other is not read (uv run, which may lock and sync the project and
+// write uv.lock before it runs the command; one that looks the name up as a task or script of
+// the project first: pixi run, pdm run, pipenv run, poetry run; runs a package of that name: uvx, pnpm dlx, pixi exec;
+// runs its words as shell code: ssh, bun exec; runs elsewhere or with an environment it loads: chroot, systemd-run,
+// op run), nor is any option of the launcher (it may load an environment from a file: uv run --env-file; move the
+// command: mise exec --cd; or take the next word), nor another word (uv tool run). What the project's own settings
+// files put on PATH or in the environment (mise.toml [env] and _.path) is not
+// read, as for a git without a launcher under direnv.
+// setsid and stdbuf only start the program in a new session or with other buffers, in the same directory and environment
+const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf']);
+export const launcherNamed=n=>LAUNCHERS.has(n);
+export function launchedCommand(cw){
+ const n=cw.length?base(cw[0]):'',spec=LAUNCHERS.get(n);
+ if(!spec)return null;
+ const ls=launchStarts(cw);
+ if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
+ const k=Math.min(...ls.starts),dashed=cw[k-1]==='--',before=cw.slice(1,dashed?k-1:k);
+ if(k<1||!ls.plain(dashed?k-1:k)||spec.tools&&!dashed||launchDirs(cw,k).length)return null;
+ if(before.some(w=>w.startsWith('-')))return null;
+ const [sub,...rest]=spec.sub?before:[undefined,...before];
+ if(!AS_WRITTEN.has(spec.sub?`${n} ${sub}`:n))return null;
+ return rest.length&&!spec.tools?null:k;
 }
 function launchAt(cw,reps=[]){
  if(!cw.length)return [];
