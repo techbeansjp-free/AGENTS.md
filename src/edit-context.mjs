@@ -743,7 +743,7 @@ const OPENS=new Set(['if','while','until','for','case','{']),CLOSES=new Set(['fi
 // (and a pipe that feeds the commit its message, `feeds(i)`): a `;`, `||`, `&`, newline or other pipe there runs the
 // commit when the stage failed, so it records the index staged before, not the tested tree.
 // A `!` inverts a status: the && after it runs the commit when the check or stage failed. Which command it inverts is not
-// read (a `! ( … )` group is split into its own entry), so any top-level `!` up to the commit is refused (fail closed).
+// read (a `! ( … )` group is split into its own entry), so every `!` up to the commit is refused, at any depth (fail closed).
 // On the commit itself (`&& ! git commit … && review-run`), the review after it runs only when the commit failed.
 const inverted=words=>{for(const w of words){if(w.v==='!')return true;if(!SHELL_KEYWORDS.has(w.v))return false;}return false;};
 function chainOperatorProblem(cmds,pipefail,staged=-1,feeds=()=>false){
@@ -852,7 +852,8 @@ export function commitChainDecision(input,options={}){
   committing=true;
   if(!linked){linked=true;stagedAt=index;}
   // A `||` before the check may skip it (`x || review-run … --pre-commit && git add -A && git commit`): the commit runs
-  // without the check. Which part it skips is not read, so every top-level `||` before the check is refused.
+  // without the check. Which part it skips is not read, so every `||` before the check is refused, at any depth
+  // (`( x || y ); review-run … --pre-commit` too: it fails closed).
   if(cmds.slice(0,preAt).some(c=>c.op==='||'))return chainDeny(wt,'`review-run --pre-commit`より前に`||`がある（その前の命令が成功すると確認が飛ばされ、確認していない内容がcommitされ得る）',null);
   if(cmds.slice(0,index+1).some(c=>inverted(c.words)))return chainDeny(wt,'commitまでに`!`があり、終了値を反転している（確認かstageが失敗したときにcommitが進み得る。commitに付けば、commitが成功したときに後のレビューが動かない）',null);
   {const problem=chainOperatorProblem(cmds.slice(preAt,index),pipefail,stagedAt===index?-1:stagedAt-preAt,i=>feedsAt(preAt+i));if(problem)return chainDeny(wt,problem,null);}
@@ -970,9 +971,9 @@ function hiddenCommit(own){
 // (`(` only groups). Joined by `;`, `||`, `&`, a newline or a pipe, the commit runs whether or not the stage succeeded (an
 // index.lock left makes it fail), so it may record the index staged before or the `git add -A` tree: both are judged.
 // A `!` before a command inverts its status: the && after it runs when the command failed (`! git add -A && git commit`,
-// `! ( git add -A ) && git commit`). Which command it inverts is not read: after any top-level `!`, the stage is unknown.
+// `! ( git add -A ) && git commit`). Which command it inverts is not read: after every `!` (at any depth), the stage is unknown.
 // A `||` makes what follows it conditional: `cd /tmp || git add -A && git commit` and `x || ( y && git add -A ) && git
-// commit` run the commit with the stage skipped. Which part it skips is not read either: after any top-level `||`, the
+// commit` run the commit with the stage skipped. Which part it skips is not read either: after every `||` (at any depth), the
 // stage is unknown as well.
 function commitTargets(command,cwd){
  const out=[],all=new Map();let dir=cwd,chain=false,edited=false,op=null,unsure=false;
