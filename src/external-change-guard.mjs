@@ -3269,7 +3269,7 @@ export function destinationHit(dests,run,fs){
  const real=fs?realOf(run,fs):P.normalize(run),runs=[P.normalize(run)];
  if(real===null)return 'one';
  // CodeRabbit (PR #2695): a file with another hard link may be written through it (its real path differs): taken as changed
- if(fs)try{if(fs.statSync(real).nlink>1)return 'one';}catch{/* not there yet */}
+ if(fs)try{const st=fs.statSync(real);if(st.isFile?.()&&st.nlink>1)return 'one';}catch{/* not there yet */}
  runs.push(real);
  let hit=null;
  for(const d of dests){
