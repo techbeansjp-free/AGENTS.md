@@ -221,15 +221,18 @@ export function pushRemote(config,{repository=null,current=null}={}){
  return repository??(current&&lastValue(config,`branch.${current}.pushremote`))??lastValue(config,'remote.pushdefault')??(current&&lastValue(config,`branch.${current}.remote`))??'origin';
 }
 /** Whether a push to the remote named `remote` may reach another repository than the one its fetch refs (and
- * refs/remotes/<remote>/HEAD) were read from, as git rewrites where a push goes: a remote.<remote>.pushurl, or a
- * url.<base>.pushInsteadOf whose value begins one of the remote's urls (git applies it only to a remote without a
- * pushurl, and only to a url it begins; one that begins none of them changes nothing). The judge then takes the HEAD
- * of every remote as a default branch, as for a URL or a path. */
+ * refs/remotes/<remote>/HEAD) were read from. Only a remote with exactly one url, no remote.<remote>.pushurl and no
+ * url.<base>.pushInsteadOf whose value begins that url pushes where it fetches from: a pushurl replaces the url, a second
+ * url is pushed to as well (its HEAD is not the one recorded, which comes from the first), a pushInsteadOf rewrites the
+ * url it begins (git applies it only without a pushurl; one that begins no url changes nothing), and a name without a
+ * url is not a configured remote (git reads it as a path). The judge then takes the HEAD of every remote as a default
+ * branch, as for a URL or a path. */
 export function pushUrlElsewhere(config,remote){
  const pairs=config.map(([k,v])=>[configKey(k),v]);
  if(pairs.some(([k])=>k===`remote.${remote}.pushurl`))return true;
- const urls=pairs.filter(([k,v])=>k===`remote.${remote}.url`&&v!==undefined).map(([,v])=>v);
- return pairs.some(([k,v])=>/^url\..*\.pushinsteadof$/.test(k)&&(v===undefined||urls.some(u=>u.startsWith(v))));
+ const urls=pairs.filter(([k])=>k===`remote.${remote}.url`).map(([,v])=>v);
+ if(urls.length!==1||urls[0]===undefined)return true;
+ return pairs.some(([k,v])=>/^url\..*\.pushinsteadof$/.test(k)&&(v===undefined||urls[0].startsWith(v)));
 }
 /**
  * What a push without a refspec sends, as git reads its configuration: {mirror, refspecs}. config: [key, value] pairs,
@@ -276,13 +279,15 @@ export function pushDestinations(shape,{current=null}={}){
  * main are refs/heads/main); a name refs/<x> outside refs/heads/ is also read as refs/heads/<x>, on the safe side. A *
  * stands for any text, / included, on either side of the refspec, as git expands a glob refspec (refs/h*:refs/h* sends
  * refs/heads/main to refs/heads/main): a destination glob that matches the full name of a branch of `branches` writes
- * it. Matching the full name, not a name with refs/ taken off, is what reads refs/h* as reaching refs/heads/.
+ * it. Matching the full name, not a name with refs/ taken off, is what reads refs/h* as reaching refs/heads/. Compared
+ * without case, on the safe side, as src/gh-api-write.mjs compares a ref (a host on a file system without case may take
+ * Main for main).
  */
 export function writesBranch(destination,branches){
  const d=String(destination).replace(/^\+/,'');
  if(d==='')return false;
  const full=d.startsWith('refs/')?[d,`refs/heads/${d.slice(5)}`]:[`refs/${d}`,`refs/heads/${d}`];
- const pattern=text=>new RegExp(`^${text.split('*').map(x=>x.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*')}$`);
+ const pattern=text=>new RegExp(`^${text.split('*').map(x=>x.replace(/[.+?^${}()|[\]\\]/g,'\\$&')).join('.*')}$`,'i');
  return full.some(name=>{const p=pattern(name);return branches.some(b=>p.test(`refs/heads/${b}`));});
 }
 

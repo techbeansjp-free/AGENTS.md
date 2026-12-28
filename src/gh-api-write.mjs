@@ -284,7 +284,9 @@ function inputValues(raw,bareArgs,key,vars){
  }
  return values.length?{values}:{absent:true};
 }
-// The branch a ref names: git and GitHub read heads/main and refs/heads/main as the branch main (the shim's branchOf).
+// The branch a ref names: git and GitHub read heads/main and refs/heads/main as the branch main. The GitHub API takes
+// no glob, so the name is enough here (the shim reads a push's destinations, globs included, as full ref names:
+// writesBranch in src/exec-shim.mjs).
 const branchOf=ref=>ref.replace(/^\+/,'').replace(/^refs\//,'').replace(/^heads\//,'');
 // gh fills {owner}, {repo} and {branch} in the endpoint and in -F values from the repository of the directory: {branch}
 // is the current branch, which may be a default one.

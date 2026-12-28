@@ -234,6 +234,10 @@ test('#2693: a push destination is read as a full ref name, globs on either side
  assert.equal(pushUrlElsewhere([['remote.up.url','https://x/o/r.git'],['url.git@x:.pushInsteadOf','https://x/']],'up'),true);
  assert.equal(pushUrlElsewhere([['remote.up.url','https://y/o/r.git'],['url.git@x:.pushInsteadOf','https://x/']],'up'),false,'a rewrite that begins none of its urls');
  assert.equal(pushUrlElsewhere([['remote.up.url','x'],['remote.other.pushurl','y']],'up'),false);
+ assert.equal(pushUrlElsewhere([['remote.up.url','x'],['remote.up.url','y']],'up'),true,'a second url is pushed to as well');
+ assert.equal(pushUrlElsewhere([],'up'),true,'a name without a url is read as a path');
+ // Without case, on the safe side (as gh-api-write compares a ref).
+ for(const spec of ['feat:Main','feat:refs/heads/MAIN','refs/heads/M*:refs/heads/M*'])assert.equal(shimShape('git',['push','origin',spec]),'default',spec);
 });
 
 test('#2693: the judge takes the default branch of the remote a push really goes to (--repo, pushRemote, pushurl)',t=>{
@@ -257,6 +261,11 @@ test('#2693: the judge takes the default branch of the remote a push really goes
  assert.equal(configured('remote.origin.pushurl','/nonexistent/u.git',['git','push','origin']),false,'remote.origin.pushurl');
  assert.equal(configured('url./nonexistent/u.git.pushInsteadOf','/nonexistent/o.git',['git','push','origin','trunk']),false,'pushInsteadOf');
  assert.equal(configured('remote.up.pushurl','/nonexistent/x.git',['git','push','origin']),true,'a pushurl of another remote');
+ git('remote','set-url','--add','origin','/nonexistent/u.git');
+ assert.equal(through(['git','push','origin','trunk']),false,'a second url of origin');
+ git('remote','set-url','--delete','origin','/nonexistent/u.git');
+ assert.equal(through(['git','push','origin','trunk']),true,'origin with one url again');
+ assert.equal(through(['git','push','--repo=nope']),false,'--repo naming no configured remote (a path to git)');
  assert.equal(configured('url./nonexistent/x.git.pushInsteadOf','https://example.invalid/',['git','push','origin','trunk']),true,'a pushInsteadOf that begins none of origin\'s urls');
  assert.equal(through(['git','push','--repo=up','origin']),true,'the positional repository wins over --repo');
  git('checkout','-q','-b','work2');
