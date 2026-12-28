@@ -119,7 +119,9 @@ test('criterion 1: other spellings of the same writes are refused too',t=>{
   // The value of an option of gh repo sync that may split into words (B='x --force').
   ['gh repo sync --branch $B','ghapi.unread'],
   // A word the shell may change may be repo or sync (S=repo, C=sync, C='sync --force').
-  ['gh $S sync --force','ghapi.unread'],
+  // #2640 (step 2, PR #2679 comment 8135628623): an unquoted $S may also be pr merge (S='pr merge'): the merge guard refuses
+  // it first (without it, ghapi.unread: below)
+  ['gh $S sync --force','merge.chosen'],
   ['gh "$S" sync --force','ghapi.unread'],
   ['gh repo "$C" --force','ghapi.unread'],
   ['gh repo $C','ghapi.unread'],
@@ -213,7 +215,7 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh api "repos/$R/issues/1/comments" -F body=@msg.md','ghapi.unread','新しく止まる'],
   // A subcommand the shell may change, with a method after it (gh "$S" -X DELETE …, S=api).
   ['gh "$S" -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
-  ['gh $S -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
+  ['gh $S -X DELETE repos/o/r','merge.chosen','新しく止まる'],
   ['gh "$S" --method=PATCH repos/o/r/git/refs/heads/main','ghapi.unread','新しく止まる'],
   // An unquoted endpoint may split into words that bring a method (URL='repos/o/r -X DELETE').
   ['gh api $URL','ghapi.unread','新しく止まる'],
@@ -349,9 +351,15 @@ test('the decision on PR #2666 (comment 8132463303): no for-loop exception; a se
   'gh api -H $H repos/o/r/issues','gh api --header $H repos/o/r/issues','gh api --header=$H repos/o/r/issues','gh api -H$H repos/o/r/issues',
   'gh api repos/o/r/issues -f body=$MSG','gh api repos/o/r/issues --jq $Q','gh api repos/o/r/issues -q $Q','gh api repos/o/r/issues -X $M',
   'gh api repos/o/r/issues --hostname $GH_HOST','gh api repos/o/r/issues --cache $T','gh api repos/o/r/issues -p $P','gh api repos/o/r/issues -t $T',
-  'gh api repos/o/r/issues --input $F','gh -H $H api repos/o/r/issues','gh --hostname $GH_HOST api repos/o/r/issues','gh api -H "$@" repos/o/r/issues',
+  'gh api repos/o/r/issues --input $F','gh --hostname $GH_HOST api repos/o/r/issues','gh api -H "$@" repos/o/r/issues',
   'gh api -H $H','gh api -H {x,-XDELETE} repos/o/r','gh api -H ?XDELETE repos/o/r','gh api -X DELETE -H repos/o/*','gh api repos/o/r -[X]DELETE',
  ])unread(command);
+ // #2640 (step 2): an unquoted variable before gh's command may be pr merge too: the merge guard refuses it first; without
+ // the merge guard this table refuses the same calls
+ for(const command of ['gh -H $H api repos/o/r/issues','gh $S sync --force','gh $S -X DELETE repos/o/r']){
+  assert.ok(kindsOf(decide(root,command)).includes('merge.chosen'),command);
+  assert.ok(kindsOf(decide(root,command,{env:{ASC_MERGE_GUARD:'0'}})).includes('ghapi.unread'),command);
+ }
  for(const command of [
   'gh api -H "$H" repos/o/r/issues','gh api --header="$H" repos/o/r/issues','gh api repos/o/r/issues --jq .[].title','gh api repos/o/r/issues -q .[0].name',
   'gh api repos/o/r/issues --jq=.[0].title','gh api "repos/o/r/issues/$N/comments" -f body="$MSG"','gh -R o/r api repos/o/r/issues','gh -H "$H" api repos/o/r/issues',

@@ -11,7 +11,7 @@
  * machine.
  *
  * The corpus stays outside the repository (it holds real commands): a JSON Lines file of {command, cwd?, count?} or a
- * JSON array of {command, cwd?, tool?}; --synthetic replays the matrix of scripts/guard-matrix.mjs instead. The report
+ * JSON array of {command, cwd?, tool?}; --synthetic replays the matrix of scripts/guard-matrix.mjs (and its OPERATION_ROWS) instead. The report
  * holds counts and, for the rows that newly pass or newly stop, the command with its identifiers redacted (redact()).
  * A regression is a row that newly stops (pass to ask, deny or error: the hook asks when the guard throws) or newly
  * denies. With the stub no script file has content, so a decision that reads one (bash ./run.sh holding curl … | sh)
@@ -27,7 +27,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {syncBuiltinESMExports} from 'node:module';
 import {parse} from '@babel/parser';
-import {rows as matrixRows} from './guard-matrix.mjs';
+import {rows as matrixRows,OPERATION_ROWS} from './guard-matrix.mjs';
 import {redact,redactTrace} from './guard-redact.mjs';
 import {scanScript} from '../src/design-warnings.mjs';
 
@@ -334,7 +334,7 @@ async function main(argv){
  if(!o.base||!o.head||(!o.corpus.length&&!o.synthetic)){process.stderr.write('guard-replay: --base, --head and --corpus or --synthetic are needed\n');return 2;}
  let rows,base,head,skipped=0;
  try{
-  rows=o.synthetic?matrixRows().map(r=>({command:r.command,cwd:'/r/repo',count:1,tool:'Bash'})):[];
+  rows=o.synthetic?[...matrixRows(),...OPERATION_ROWS].map(r=>({command:r.command,cwd:'/r/repo',count:1,tool:'Bash'})):[];
   for(const f of o.corpus){const c=readCorpus(f);rows.push(...c);skipped+=c.skipped;}
   rows=mergeRows(rows);
   [base,head]=await Promise.all([loadGuard(o.base,{realFs:o.realFs}),loadGuard(o.head,{realFs:o.realFs})]);

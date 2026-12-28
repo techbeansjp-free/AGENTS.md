@@ -28,8 +28,8 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted} from './bash-writes.mjs';
-import {commands,commandReadings,innerCode,INNER_DEPTH,switchedOff,holds} from './external-change-guard.mjs';
+import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
+import {commands,commandReadings,launchReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,itemReadings,isXargs,envSplitCode} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,7 +57,9 @@ const after=(first,then)=>s=>{const m=first.exec(s);if(!m)return false;then.last
 // quote or a backslash may join one (g'h', me\rge, "gh", $'gh', a line continuation), so such a text is lexed (mayHold, the
 // same test as src/external-change-guard.mjs).
 const GH_MERGE=after(/\bgh\b/,/\bmerge\b/g);
-const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)};
+// #2640 (step 2): gh with xargs, find, fd, parallel, env or an expansion may be gh pr merge without the words in the text
+// (cat f | xargs gh, gh pr $SUB 1, fd x -X gh)
+const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)||/\bgh\b/.test(s)&&/[$`]|\b(?:xargs|find|fd|fdfind|parallel|sem|env_parallel|env)\b/.test(s)};
 const GH=/\bgh\b/,MERGE=/\bmerge\b/;
 const OFF=/^(?:0|off|false|no)$/i;
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
@@ -89,7 +91,7 @@ function mergeFlags(cw){
  return pos[0]==='pr'&&pos[1]==='merge'?flags:null;
 }
 
-// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null (mergeCalls adds 'deep': code not read that may merge, #2330). A remote read anywhere in the same Bash input
+// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null (mergeCalls adds 'deep': code not read that may merge, #2330; 'chosen': gh whose subcommand is filled at run time, #2640). A remote read anywhere in the same Bash input
 // rules out variables, including values passed via loops, stdin, a file or a nested shell.
 export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
  if(!flags)return null;
@@ -182,17 +184,44 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  // gh pr merge gave null, also skipping the evidence check). If its text with quotes and backslashes removed (unquoted,
  // src/bash-writes.mjs, as the delete guard: #2186) holds gh … merge, the command is refused once (a shallower rewrite
  // always exists); deep code without it passes. A name made at run time is not read here, as at any depth.
- let deep=false;
+ let deep=false,dialect=false;
+ // CodeRabbit (PR #2679): a code at a level is read once (the codes that parallel runs overlap: parallel parallel … gh);
+ // what a visit records (deep, dialect, live, the calls) does not change on a second visit
+ const seen=new Set();
  function visit(code,level){
-  for(const cmd of commands(lex(code))){
+  const key=`${level}\0${code}`;
+  if(seen.has(key))return;
+  seen.add(key);
+  const toks=lex(code);
+  // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands
+  // after it are not known. Refused once, whenever the entry check (HINT) matched: nothing is searched for after a word not
+  // read (007 M1 and re-check 1 N5: a gh found by the bash reading misses xargs gh, g\h and "g"h; the coordinator's
+  // decision on PR #2679)
+  if(!dialect&&dialectIn(toks)){dialect=true;merges.push({dialect:true});}
+  for(const cmd of commands(toks)){
    if(cmd.scope)continue;
    const words=cmd.words.map(w=>w.v);
    // #2186 (review M1): each reading of the wrappers' options (env -iC /w gh pr merge 12: an option not known may take
    // the next word or not); too many readings are refused as code not read.
    const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+   // CodeRabbit (PR #2679): the command that a launcher runs (setsid gh pr merge 1, stdbuf -o0 gh …, mise exec -- gh …),
+   // read as the external-change guard reads it (launchReadings); too many readings are cut
+   if(!rds.cut&&!launchReadings(rds))rds.cut=true;
    if(rds.cut&&mayMerge())merges.push({cut:true});
-   // Inspect the boundary for remaining code, including redirection targets (read H < <(gh ...)).
-   const nested=new Set(rds.flatMap(({cw})=>innerCode(cmd,cw)));
+   // #2640 (step 2, PR #2679 comment 8135628623): the commands that find -exec, fd -x and parallel run, read here too (not
+   // only by the external-change guard, which ASC_EXTERNAL_CHANGE_ASK=0 turns off): [{rd, tokens, xa, items}]
+   const reads=rds.map(rd=>{
+    const pre=words.length-rd.cw.length,lead=words.slice(0,pre);
+    return {rd,tokens:cmd.words.slice(pre),lead,xa:isXargs(lead),items:itemReadings(rd.cw,rd.reps)};
+   });
+   // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
+   // the Bash command may merge, or where a gh among their words may take its operation from the input (parallel … gh <
+   // tasks)
+   if(reads.some(r=>r.items.cut)&&(mayMerge()||words.some(w=>base(w)==='gh')))merges.push({cut:true});
+   // Inspect the boundary for remaining code, including redirection targets (read H < <(gh ...)), and the code that env -S
+   // and parallel run (#2640 step 2)
+   const nested=new Set(reads.flatMap(({rd,lead,items})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),
+    ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead)])]]));
    for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
    for(const inner of nested){
     if(level<INNER_DEPTH)visit(inner,level+1);
@@ -201,16 +230,25 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
      if(!deep&&GH_MERGE(unquoted(inner))){deep=true;merges.push({deep:true});}
     }
    }
-   for(const {cw} of rds){
+   const read=(cw,tokens,reading)=>{
     const flags=mergeFlags(cw);
-    if(flags)merges.push({cw,tokens:cmd.words.slice(words.length-cw.length),code,flags});
+    if(flags)merges.push({cw,tokens,code,flags});
+    // #2640 (step 2): gh whose command, subcommand or an option before them the input of xargs, find or parallel, a
+    // substitution or a variable fills may be gh pr merge (operationChosen, shared with the external-change guard):
+    // refused as a merge whose words are not read
+    else if(cw.length&&base(cw[0])==='gh'&&ghMayMerge({cw,tok:k=>tokens[k],...reading}))merges.push({chosen:true});
     else if(readsRemote(cw))live=true;
+   };
+   for(const {rd,tokens,xa,items} of reads){
+    read(rd.cw,tokens,{reps:rd.reps,xa});
+    // an xargs before the item's command appends its input there (find . -exec xargs gh \;: itemReadings xa, xaReps)
+    if(!items.cut)for(const x of items)read(x.cw,tokens.slice(x.at),{reps:x.reps,par:x.par,fd:x.fd,xa:xa||x.xa===true,xaReps:x.xa?x.xaReps:undefined});
    }
   }
  }
  visit(command,depth);
- return merges.map(({cut,deep,cw,tokens,code,flags})=>{
-  const c=cut?{admin:false,head:'live'}:deep?{admin:false,head:'deep'}:mergeCall(cw,tokens,live,code,flags);
+ return merges.map(({cut,deep,chosen,dialect,cw,tokens,code,flags})=>{
+  const c=cut?{admin:false,head:'live'}:deep?{admin:false,head:'deep'}:chosen?{admin:false,head:'chosen'}:dialect?{admin:false,head:'dialect'}:mergeCall(cw,tokens,live,code,flags);
   return c&&detail&&cw?{...c,cw,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
  }).filter(Boolean);
 }
@@ -390,6 +428,10 @@ const DENY_REASON={
 };
 // #2330: a merge in code below the depth read; the variable note does not apply to it.
 const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。${howOf('merge.deep')}${SECTION_NOTE}。`;
+// #2640 (step 2): gh whose command or subcommand is filled at run time; the variable note does not apply to it.
+const CHOSEN_REASON=`ASCのmergeの期待HEAD拘束：\`gh\`のcommand・subcommand・その前のoptionの語が、xargs・find・parallelの入力、コマンド置換か変数で実行時に決まり、\`gh pr merge\`になり得る。期待HEADの拘束とmerge-checkの記録を確かめられないため、実行しない。${howOf('merge.chosen')}${SECTION_NOTE}。`;
+// #2640 (step 2, re-check N4): a word whose end differs between shells; the variable note does not apply to it.
+const DIALECT_REASON=`ASCのmergeの期待HEAD拘束：二重引用符の中の\`\${…}\`にある\`'\`・\`$'\`で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない。\`gh pr merge\`を含み得るので、期待HEADの拘束とmerge-checkの記録を確かめられず、実行しない。${howOf('merge.dialect')}${SECTION_NOTE}。`;
 // #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
 const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。`;
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
@@ -402,7 +444,7 @@ export function mergeDecision(input,options={}){
  if(enabled(input,options)){
   const calls=mergeCalls(input.tool_input.command);
   const unbound=calls.find(c=>c.head!=='ok');
-  if(unbound)return unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
+  if(unbound)return unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):unbound.head==='dialect'?guided('deny','merge.dialect',DIALECT_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
   if(calls.some(c=>c.admin))ask=guided('ask','merge.admin',ADMIN_REASON);
  }
  // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.

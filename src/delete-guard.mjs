@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
 
 const P=path.posix;
@@ -527,6 +527,7 @@ const INNER_DEPTH=3;
 // The $ of $'…' and $"…" goes with the quotes (r$'m' is rm once read; review of the probe: it passed at 4 levels).
 // (unquoted: src/bash-writes.mjs, shared with the merge guard, #2330.)
 const unread=(codes,re)=>codes.some(c=>re.test(unquoted(c)));
+const DIALECT='削除を含み得るcodeで、二重引用符の中の`${…}`にある`\'`・`$\'`のため、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない（`\'`・`$\'`をそこに置かない）';
 const DEEP='削除を含み得るcodeが、入れ子（sh -c・eval・$(…)・`…`等）の読む深さ（3段）を超えて読み切れない（入れ子を浅くする）';
 const rmRecursive=s=>{
  // RM_RECURSIVE (/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/) in time linear in s (carried from PR #2304, 1): that form
@@ -649,7 +650,11 @@ function recordCopy(cw,base,ctx,links){
 export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
  if(typeof command!=='string'||!mayHold(HINT,command)&&!(depth&&LINKS.test(command)))return null;
  let ask=null,base=ctx.cwd,deep=false;const scopes=[];
- const list=commands(lex(command),links);
+ const toks=lex(command);
+ // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash hides the commands
+ // after it from one of the readings: code that may delete is refused
+ if(dialectIn(toks))return deny(DIALECT,'rewrite');
+ const list=commands(toks,links);
  for(const cmd of list){
   if(cmd.scope==='('){scopes.push(base);continue;}
   if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
