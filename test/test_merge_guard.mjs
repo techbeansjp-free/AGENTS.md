@@ -166,7 +166,7 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   'gh -R "${R:-"$(echo o/r)"}" pr view 1',"gh -R \"${X:-'}'}\" pr view 1"])assert.equal(decide(c,off),null,c);
  // the two readings ending the word elsewhere is its own reason (merge.dialect), N3's form and N4's
  // new initial review 007 M1: also a gh that may be gh pr merge without the word merge (xargs gh, gh $S, gh pr "$M");
- // re-check 1 N5: any such word once the entry check matched (coordinator's decision on PR #2679)
+ // re-check 1 N5: every such word, once the entry check matched (coordinator's decision on PR #2679)
  for(const c of [`echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'"'}"; gh pr merge 1 # }"`,`echo "\${X:-'}"; cat f | xargs gh; echo "'}"`,
   `echo "\${X:-'}"; gh $S 1; echo "'}"`,`echo "\${X:-'}"; gh pr "$M" 1; echo "'}"`,
   // re-check 1 N5: a gh that only the other reading makes (g\h, "g"h); and with no gh at all: nothing after it is read
