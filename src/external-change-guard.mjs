@@ -2803,7 +2803,28 @@ function readsAsData(v,bound,text){
  // a script file only when written in the Bash command with a known text (one from disk may not be read: its code then
  // is not known)
  if(src.module||moduleNames(n,cw).length||!(src.code>0&&lit(src.code)||src.file!==undefined&&src.at<cw.length&&lit(src.at)&&bound.known?.has(pathKey(src.file))))return false;
- return cw.slice(1,src.code??src.at).every((w,j)=>lit(j+1));
+ if(!cw.slice(1,src.code??src.at).every((w,j)=>lit(j+1)))return false;
+ // review 2686-001 H1: the code names a file from outside only as the path that a reading call opens (readFileSync('f.json'),
+ // open('f.json')); any other place (require('./t.txt'), runpy.run_path, subprocess.run(['sh','a.json']), a path built
+ // there) may load or run it as code
+ const texts=src.code>0?[cw[src.code]]:[...bound.written?.get(pathKey(src.file))?.texts??[]];
+ return texts.length>0&&texts.every(t=>readsOnly(t,bound.outsideKeys));
+}
+const READ_CALL=/(?:\b(?:readFileSync|readFile|createReadStream|open)\s*\(\s*)$/;
+// Whether every place where the text t names one of the files keys is a quoted path (a directory before the name, nothing
+// after it, no expansion) that is the first argument of a reading call.
+function readsOnly(t,keys){
+ for(const k of keys){
+  for(let i=t.indexOf(k);i>=0;i=t.indexOf(k,i+1)){
+   // another name that ends with it (xf.json) is another file
+   if(i>0&&!/[\s"'`/(=,]/.test(t[i-1]))continue;
+   const q=t[i+k.length];
+   if(q!=='"'&&q!=="'")return false;
+   const start=t.lastIndexOf(q,i-1),pre=start<0?'':t.slice(start+1,i);
+   if(start<0||pre&&!pre.endsWith('/')||/[\s"'`$\\{]/.test(pre)||!READ_CALL.test(t.slice(0,start)))return false;
+  }
+ }
+ return true;
 }
 function writtenUse(cmd,v,bound,text){
  const {cw}=v;
@@ -2935,6 +2956,9 @@ const LONG_VALUES={cp:/^--(?:suffix|target-directory|sparse|no-preserve)$/,mv:/^
 // install's short options that BSD and GNU read differently (-D: a directory or none; -B, -f, -h, -T take a value on BSD)
 const SHORT_UNSURE={install:/[BDfhTM]/};
 const RECURSIVE=/^-(?:[A-Za-z]*[rRa])|^--(?:recursive|archive)$/;
+// review 2686-001 M2: the long options known exactly by their whole name (GNU getopt also takes an abbreviation, --target
+// for --target-directory): any other is not decided
+const LONG_KNOWN=/^--(?:recursive|archive|force|interactive|no-clobber|verbose|parents|link|symbolic-link|dereference|no-dereference|one-file-system|remove-destination|strip-trailing-slashes|no-target-directory|attributes-only|copy-contents|debug|update|backup|preserve|reflink|relative|logical|physical|compare|preserve-timestamps|preserve-context|strip|directory|context|suffix|target-directory|sparse|no-preserve|group|mode|owner|strip-program|arch|bom|rsrc|norsrc|extattr|noextattr|qtn|noqtn|acl|noacl|keepParent|sequesterRsrc|hfsCompression|nohfsCompression|preserveHFSCompression|nopreserveHFSCompression|nocache)$/;
 
 /**
  * The destinations of a copy, move or link command (cw: its words; lit(i): whether word i is literal, with no expansion,
@@ -2953,6 +2977,7 @@ export function copyDestinations(cw,lit,at){
   if(ended||!w.startsWith('-')||w==='-'){ops.push(w);continue;}
   if(w.startsWith('--')){
    const [k,...v]=w.split('=');
+   if(!LONG_KNOWN.test(k))return null;
    if(k==='--target-directory'){if(v.length){target=v.join('=');continue;}if(i+1>=cw.length||!lit(i+1))return null;target=cw[++i];continue;}
    if(!v.length&&longValues.test(k)){i++;continue;}
    if(RECURSIVE.test(k))dirs=true;
@@ -3044,7 +3069,16 @@ function recordTouches(vs,bound){
    if(EDITORS.test(n)&&!cw.slice(1).some(w=>/^-[A-Za-z]*i|^--in-place/.test(w)))continue;
    // #2686 (①): a copier whose destinations its literal words give changes only them (copyDestinations; a run elsewhere is
    // not changed by it: runTouch); its words are kept for a run whose path is not decided (a bare name, no directory)
-   const dests=COPIERS.test(n)?copyDestinations(cw,i=>{const t=v.tok?.(i);return t!==undefined&&t.expand===false&&!t.globs?.length;},v.at):null;
+   // review 2686-001 M1: a copy, move or link may leave a link at its destination (ln -s, cp -R of a link, mv of a link):
+   // a later destination at or under an earlier one (or over it) may be written through it, so it is not decided; and once
+   // one copy is not decided, every later one is read the wider way (copyLost), with the words of those decided before
+   let dests=COPIERS.test(n)&&!bound.copyLost?copyDestinations(cw,i=>{const t=v.tok?.(i);return t!==undefined&&t.expand===false&&!t.globs?.length;},v.at):null;
+   if(dests&&dests.some(d=>(bound.touchDests??[]).some(e=>destinationHit([e],d.path)||destinationHit([d],e.path))))dests=null;
+   if(!dests&&COPIERS.test(n)&&!bound.copyLost){
+    bound.copyLost=true;
+    for(const k of bound.copyWords??[])(bound.touched??=new Set()).add(k);
+    if(bound.copyAll)bound.touchedAll=true;
+   }
    if(dests){
     (bound.touchDests??=[]).push(...dests);
     if(dests.some(d=>d.all))bound.copyAll=true;
