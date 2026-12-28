@@ -229,7 +229,8 @@ test('item 3: a refusal on a review item names the owner\'s way out; other refus
   const root=repo(t);
   revokeFailed(['o/r','12','--head',H],{cwd:root,now:T0,outcome:{unmet:['openFindings'],undetermined:[]}});
   const d=decide(root,command);
-  assert.equal(d?.decision,'deny',command);assert.doesNotMatch(d.reason,EXIT,command);
+  // the note of the failure record is still given (so the exit is left out by the PR condition, not by a missing note)
+  assert.equal(d?.decision,'deny',command);assert.match(d.reason,/満たされていない条件がある（openFindings）/,command);assert.doesNotMatch(d.reason,EXIT,command);
  }
  // The HEAD binding and the gh api merge route keep their own reasons.
  const root=repo(t);
