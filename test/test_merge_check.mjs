@@ -639,6 +639,11 @@ test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD,
  assert.deepEqual(st.statuses,[{context:'CodeRabbit',state:'success'}]);assert.match(st.detail,/^2 of 3 .*; commit statuses, bound to no event \(not counted\): CodeRabbit success$/);
  byStatus.statusList[0].creator={login:'someone',id:2,type:'User'};assert.equal(after(byStatus).items.find(i=>i.name==='mergeCommitChecks').statuses,undefined);
  byStatus.statusList[0].creator=RABBIT;byStatus.apps={};assert.deepEqual(after(byStatus).items.find(i=>i.name==='mergeCommitChecks').statuses,[{context:'CodeRabbit',state:'unverified'}]);
+ // Statuses that cannot be read leave the check runs listed and say so; the item stays information.
+ byStatus.apps={coderabbitai:347564};byStatus.fail=args=>/\/statuses(\?|$)/.test(args[1]);
+ const sf=after(byStatus).items.find(i=>i.name==='mergeCommitChecks');
+ assert.equal(sf.status,'info');assert.deepEqual(sf.checks.slice(0,2),[{context:'linux',state:'success'},{context:'mac',state:'success'}]);
+ assert.match(sf.detail,/^2 of 3 .*; the commit statuses were not read \(.*HTTP 502.*\)$/);assert.match(sf.statusesUnreadable,/HTTP 502/);
 });
 
 // #2173: after merge, list whether the Issues a keyword or a link binds actually closed, and the body's other open Issues.
@@ -852,6 +857,10 @@ test('a commit status whose issuer cannot be bound to the app fails with the rea
  for(const creator of [null,{login:'weird',id:4,type:'Bot'},{login:'a b[bot]',id:5,type:'Bot'}]){
   const c=checkOf(rabbit([{state:'success',creator}]));assert.equal(c.status,'fail',JSON.stringify(creator));assert.equal(c.checks[0].state,'unverified');assert(c.next.length>=1);
  }
+ // A rule whose app id is not an app's (branch protection may answer -1, any source): no status is bound to it, and the step says so.
+ const any=rabbit([{state:'success',creator:RABBIT}]);any.rules[1].parameters.required_status_checks[0].integration_id=-1;
+ const a=checkOf(any);assert.equal(a.status,'fail');assert.equal(a.checks[0].state,'unverified');
+ assert.match(a.detail,/the rule names the app id -1, which is not the id of an app/);assert.match(a.next[0],/^name the app of the required check by its app id/);
  // Once the app's own status is found, an issuer that cannot be bound is not that app (it has another login), so it changes nothing.
  assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT},{state:'failure',creator:null}])).status,'pass');
 });
