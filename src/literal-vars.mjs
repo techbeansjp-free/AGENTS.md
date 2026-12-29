@@ -14,7 +14,11 @@
  * Nothing is fixed unless the whole text is of a grammar that sets no other variable: every command that runs is a
  * program, an assignment, the literal for loop, export of fixed names, or echo, cd, pwd, true, false or : (no other
  * builtin, not command, builtin or time before one); every $ is a plain reference, a command substitution or a special
- * parameter; no ( is attached to a word; no (( … )), $[ … ], ANSI-C quote, IFS or {fd}> (see FIXED_BUILTINS).
+ * parameter (outside single quotes, read with the nesting of $( … ): shellParts); no ( is attached to a word; no
+ * (( … )), $[ … ], ANSI-C quote, IFS or {fd}> (see FIXED_BUILTINS). The builtins and the names the shells set or tie
+ * (PARAMETERS: never fixed) are the shells' own lists. The single resolver of literal assignments (#2730 reuses it):
+ * literalVariants(code).variantsOf(i) gives the command at position i of commands(lex(code)) with the values.
+ * A caller keeps judging the command as written where a value would remove a call (src/merge-guard.mjs, mergeCalls).
  * A reference is replaced only in a word whose expansions are all such references (no command substitution, backquote,
  * ANSI-C quote, other parameter form), with no glob, brace or tilde outside quotes, and, outside double quotes, only by a
  * value without white space or a glob, brace or tilde character (the shell would split it or name files), never by an
