@@ -73,6 +73,8 @@ test('#2720: a value the text does not fix, or an unquoted value that may split 
   'M=GET; X=abc; : "${X:M=1}"; gh api -X $M repos/o/r/pulls/1',
   'M=GET; printf \'%n\' M; gh api -X $M repos/o/r/pulls/1',
   'M=GET; : "/"(e:"M=DELETE":); gh api -X $M repos/o/r/pulls/1',
+ ])assert.equal(write(c)?.decision,'deny',c);
+ for(const c of [
   // an assignment in a pipe, in ( ) or in a loop body, a prefix assignment, unset, eval, IFS= and a for list given
   // by a variable leave the value unfixed for gh api too (the same forms the shared resolver tests via gh pr merge)
   'echo x | P=12; gh api repos/o/r/pulls/$P/reviews',
@@ -83,7 +85,12 @@ test('#2720: a value the text does not fix, or an unquoted value that may split 
   'P=12; eval "P=1/merge"; gh api repos/o/r/pulls/$P/reviews',
   'IFS=/; P=12; gh api repos/o/r/pulls/$P/reviews',
   'IDS="12 13"; for id in $IDS; do gh api repos/o/r/pulls/$id/reviews; done',
- ])assert.equal(write(c)?.decision,'deny',c);
+ ]){
+  // refused because the call stays unread, not for another reason (review 002 L1)
+  const d=write(c);
+  assert.equal(d?.decision,'deny',c);
+  assert.deepEqual([...d.kinds],['ghapi.unread'],c);
+ }
  for(const c of [
   'for t in $(cat ids); do gh api graphql -f query="{node(id:\\"$t\\"){id}}"; done',
   'T=$(gh api graphql -f query=\'{viewer{login}}\' -q .data); gh api graphql -f query="{node(id:\\"$T\\"){id}}"',
