@@ -4071,6 +4071,154 @@ function linkInside(d,fs){
 
 // The names of files that are data to an interpreter: it does not load them as code by a name or a path it searches.
 const DATA_NAME=/^[^/]+\.(?:json|jsonl|ndjson|txt|md|markdown|log|out|err|csv|tsv|ya?ml|xml|html?|diff|patch|png|jpe?g|gif|svg|pdf|ttf|otf|woff2?)$/i;
+/** The files that a program reads by their default names, without a word naming them, and whose text can make it run
+ * commands or load code (a build, package, test, task, hook or deploy tool and its configuration): program -> names (a
+ * string, or a RegExp for a family of names: Taskfile.dist.yml, compose.override.yaml, tsconfig.base.json). A name is
+ * matched by the last part of the path and without case (a case-insensitive file system, macOS or Windows, opens
+ * CMakeLists.txt for cmakelists.txt). #2674 (the coordinator's decision on PR #2749: a name and its program as a pair):
+ * where a fetch in a frame writes such a file, a later command asks only where it is a program that reads that name
+ * (cmake after CMakeLists.txt, tsc after tsconfig.json; behind a launcher or a runner read by its words, npx tsc, docker
+ * compose); any other command (date, jq, a tool not known, /usr/bin/true) passes as on main. Not read: a program that
+ * runs the tool for itself (npm test running tsc, ./build.sh running make), and a name not in the table. */
+export const DEFAULT_READ_FILES=Object.freeze({
+ make:['Makefile','makefile','GNUmakefile'],cmake:['CMakeLists.txt',/^CMake(?:User)?Presets\.json$/i],ant:['build.xml'],mvn:['pom.xml','extensions.xml'],
+ gmake:['Makefile','makefile','GNUmakefile'],npm:['package.json','package-lock.json','npm-shrinkwrap.json'],pnpm:['package.json','pnpm-workspace.yaml'],
+ yarn:['package.json','.yarnrc.yml'],bun:['package.json'],
+ lerna:['lerna.json'],nx:['nx.json','project.json'],turbo:['turbo.json'],rush:['rush.json'],
+ tsc:[/^[jt]sconfig(?:\.[^/]+)?\.json$/i],deno:[/^deno\.jsonc?$/i],composer:['composer.json'],
+ pytest:['conftest.py','pyproject.toml'],pip:['pyproject.toml'],conda:[/^environment\.ya?ml$/i],direnv:['.envrc'],cargo:['Cargo.toml'],
+ dart:['pubspec.yaml'],docker:[/^(?:docker-)?compose(?:\.override)?\.ya?ml$/i],task:[/^taskfile(?:\.dist)?\.ya?ml$/i],
+ 'pre-commit':[/^\.pre-commit-(?:config|hooks)\.ya?ml$/i],lefthook:[/^\.?lefthook(?:-local)?\.(?:ya?ml|json)$/i],husky:[/^\.huskyrc(?:\.json)?$/i],
+ 'lint-staged':[/^\.lintstagedrc(?:\.json|\.ya?ml)?$/i],'semantic-release':[/^\.releaserc(?:\.json|\.ya?ml)?$/i],
+ eslint:[/^\.eslintrc(?:\.json|\.ya?ml)?$/i],babel:[/^(?:\.babelrc(?:\.json)?|babel\.config\.json)$/i],prettier:[/^\.prettierrc(?:\.json|\.ya?ml)?$/i],
+ mocha:[/^\.mocharc\.(?:json|ya?ml)$/i],jest:['jest.config.json'],mkdocs:[/^mkdocs\.ya?ml$/i],goreleaser:[/^\.?goreleaser\.ya?ml$/i],
+ vercel:['vercel.json','now.json'],firebase:['firebase.json'],skaffold:[/^skaffold\.ya?ml$/i],devcontainer:[/^\.?devcontainer\.json$/i],
+ serverless:[/^serverless\.(?:ya?ml|json)$/i],gcloud:[/^(?:app|cloudbuild)\.ya?ml$/i],kubectl:[/^kustomization\.ya?ml$/i],
+});
+const nameIs=(n,k)=>typeof n==='string'?n.toLowerCase()===k.toLowerCase():n.test(k);
+// The other names of a program of the table: a wrapper script (mvnw), another binary of the same tool (docker-compose,
+// podman-compose, sls, vc, go-task; podman compose: readerPrograms), and a module run by python -m (pre_commit)
+export const DEFAULT_READ_ALIASES=Object.freeze({mvnw:'mvn',mvnd:'mvn','docker-compose':'docker','podman-compose':'docker',
+ sls:'serverless',vc:'vercel','go-task':'task',pre_commit:'pre-commit',pip3:'pip'});
+const RUNNER_OWN=new Set(['add','audit','bin','cache','ci','config','create','dedupe','dlx','exec','help','i','import','info','init','install','link',
+ 'list','ls','outdated','pack','prune','publish','rebuild','remove','rm','root','run','run-script','set','start','store','test','unlink','update','up',
+ 'upgrade','version','why','workspace','workspaces','x']);
+/** The programs of the table that the words cw (a command as read: behind a launcher already) may run: the program
+ * itself (also by a path or another name), the bin a runner runs by its shorthand (yarn eslint, pnpm jest, bun run tsc),
+ * and the module of python -m. */
+// Options of a runner (pnpm, yarn, bun) that always take the next word as their value (PR CodeRabbit: pnpm --dir jest mytool)
+const RUNNER_TAKES=/^(?:--filter|-F|--cwd|-C|--dir|--prefix)$/;
+// A package spec with a version (eslint@8, @scope/tool@1) names the package without it (a leading @ of a scope kept)
+const unversioned=w=>w.replace(/(?!^)@[^/@]*$/,'');
+// Whether the words lead (before the command) end in a launcher that takes a package spec: npx, bunx, pnpx, and dlx,
+// npm exec, bun x after their runner. Only there is eslint@8 the package eslint (PR CodeRabbit: not a binary of that name).
+const PACKAGE_LAUNCHER=/^(?:npx|bunx|pnpx)$/;
+// the subcommand of each runner that takes a package spec (npm: also its abbreviation exe, as execWord)
+const SPEC_SUB={npm:/^(?:exec|exe|x)$/,pnpm:/^dlx$/,yarn:/^dlx$/,bun:/^x$/};
+function specAfter(lead){
+ // the runner last named, and whether a launcher of a package spec came after it (its options and their values between)
+ let r=null,spec=false;
+ for(const x of lead){
+  if(typeof x!=='string')continue;
+  const b=base(x);
+  if(PACKAGE_LAUNCHER.test(b)){spec=true;r=null;}
+  else if(Object.hasOwn(SPEC_SUB,b)){r=b;spec=false;}
+  else if(r&&SPEC_SUB[r].test(x)){spec=true;r=null;}
+ }
+ return spec;
+}
+function readerPrograms(cw,lead=[]){
+ const out=new Set(),add=(w,spec)=>{if(typeof w!=='string'||!w)return;const n=base(spec?unversioned(w):w);out.add(DEFAULT_READ_ALIASES[n]??n);};
+ const n=base(cw[0]);
+ // docker and podman read a compose file only for their compose subcommand: the first word after the global options
+ // (and the values of those that take one; PR CodeRabbit: docker run alpine echo compose is not compose)
+ if(/^(?:docker|podman)$/.test(n)){
+  // an option not listed (podman --root /x) may take a value or not: both are read, as for a runner below
+  const seen=new Set(),todo=[1];
+  while(todo.length){
+   const p=todo.pop();
+   if(p>=cw.length||seen.has(p))continue;
+   seen.add(p);
+   const w=cw[p];
+   if(w.startsWith('-')){if(DOCKER_VALUE.test(w))todo.push(p+2);else{todo.push(p+1);if(!w.includes('='))todo.push(p+2);}continue;}
+   if(w==='compose')out.add('docker');
+  }
+  return out;
+ }
+ add(cw[0],specAfter(lead));
+ if(/^(?:pnpm|yarn|bun|npm)$/.test(n)){
+  // The words before the bin are options, their values and run (x for bun), in any mix; whether an option takes a value
+  // is not known for sure (pnpm -w is a flag, -C takes one). So every split is read: from an option without =, both the
+  // next word (a flag) and the one after it (a value); a word that is not an option is a candidate bin, and after run or
+  // x the words go on. Fail-closed, and only a program of the table matches, so no other command asks.
+  // after dlx (bun: x; npm: exec, x) the next word is a package spec (pnpm dlx eslint@8). npm runs a bin only there
+  // (npm test, npm run build run scripts: their words are not read)
+  const seen=new Set(),todo=[[1,false]];
+  while(todo.length){
+   const [p,spec]=todo.pop();
+   if(p>=cw.length||seen.has(p+':'+spec))continue;
+   seen.add(p+':'+spec);
+   const w=cw[p];
+   if(w.startsWith('-')){if(RUNNER_TAKES.test(w))todo.push([p+2,spec]);else{todo.push([p+1,spec]);if(!w.includes('='))todo.push([p+2,spec]);}continue;}
+   if(!spec&&SPEC_SUB[n].test(w))todo.push([p+1,true]);
+   else if(n==='npm'&&!spec)continue;
+   else if(!spec&&w==='run')todo.push([p+1,false]);
+   else if(spec||!RUNNER_OWN.has(w))add(w,spec);
+  }
+ }
+ // python: the options are read up to the one that picks what runs (-c code, -m module, a script); -m may be joined to
+ // flags before it (-Im) and to its module (-mpre_commit). -W and -X take a value (PR CodeRabbit).
+ if(/^python(?:\d+(?:\.\d+)?)?$/.test(n))py:for(let i=1;i<cw.length;i++){
+  const w=cw[i];
+  if(!w.startsWith('-')||w==='-'||w==='--')break;
+  if(w.startsWith('--')){if(w==='--check-hash-based-pycs')i++;continue;}
+  for(let j=1;j<w.length;j++){
+   const c=w[j];
+   if(c==='m'){const mod=j+1<w.length?w.slice(j+1):cw[i+1];if(mod)add(mod.split('.')[0]);break py;}
+   if(c==='c')break py;
+   if(c==='W'||c==='X'){if(j+1===w.length)i++;break;}
+  }
+ }
+ return out;
+}
+/** The body text of each definition of the function or alias name in text, or null where one is not found by its words
+ * (the caller then reads the whole text). A function body ends where its braces or parentheses close (quotes skipped). */
+function fnBodies(name,text){
+ const q=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),out=[];
+ const head=new RegExp('(?:^|[\\s;&|(){}])(?:function\\s+'+q+'(?:\\s*\\(\\s*\\))?|'+q+'\\s*\\(\\s*\\))\\s*([{(])','g');
+ for(const m of text.matchAll(head)){
+  const open=m[1],close=open==='{'?'}':')';let d=0,k=m.index+m[0].length-1,quote='';
+  for(;k<text.length;k++){
+   const c=text[k];
+   if(quote){if(c===quote)quote='';else if(c==='\\'&&quote==='"')k++;continue;}
+   if(c==='\\'){k++;continue;}
+   if(c==="'"||c==='"'){quote=c;continue;}
+   if(c===open)d++;else if(c===close&&--d===0)break;
+  }
+  if(d!==0)return null;
+  out.push(text.slice(m.index+m[0].length,k));
+ }
+ const alias=new RegExp('\\balias\\s+'+q+'=','g');
+ for(const m of text.matchAll(alias)){const t=lex(text.slice(m.index+m[0].length))[0];if(t?.t!=='w')return null;out.push(t.v);}
+ return out.length?out:null;
+}
+/** Whether calling the function or alias name (defined in text) may run a program of readers: a word of its body, quotes
+ * removed, names one (or another name of one), also through another function it calls. Fail-closed: where a body is not
+ * found, any word of the whole text counts (PR CodeRabbit: an uncalled function, es'lint'). */
+function fnRuns(name,text,readers,fns,seen=new Set()){
+ if(seen.has(name))return false;
+ seen.add(name);
+ const bodies=fnBodies(name,text);
+ // the words of each command of src (split at its operators), quotes removed
+ const commands=src=>{const out=[[]];for(const t of lex(src)){if(t.t==='w')out.at(-1).push(t.v);else if(t.t==='op')out.push([]);}return out;};
+ // a word after npx (and the like) in its command is a package spec: its version is dropped there only
+ const named=(w,i,ws)=>{const b=base(specAfter(ws.slice(0,i))?unversioned(w):w);return readers.has(DEFAULT_READ_ALIASES[b]??b);};
+ const any=(src,more)=>commands(src).some(ws=>ws.some((w,i)=>named(w,i,ws)||more(w)));
+ if(!bodies)return any(text,()=>false);
+ return bodies.some(b=>any(b,w=>fns.has(w)&&fnRuns(w,text,readers,fns,seen)));
+}
+/** The programs of DEFAULT_READ_FILES that read the file named k (the last part of a path) by its default name. */
+export const defaultReaders=k=>Object.keys(DEFAULT_READ_FILES).filter(p=>DEFAULT_READ_FILES[p].some(n=>nameIs(n,k)));
 /** Whether every name in keys (the last parts of the paths written, '*' for one not known) is a data file's. */
 export const dataNames=keys=>keys instanceof Set&&keys.size>0&&[...keys].every(k=>k!=='*'&&k!=='package.json'&&DATA_NAME.test(k));
 // #2686 (①): whether a script run by the literal path p, from the directory d, may be changed by a copy, a move, a link or
@@ -5625,6 +5773,17 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // to it are judged by the other guards (handTails)
   const used=new Set();
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u){used.add(v);unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}}
+  // #2674 (D, a name and its program as a pair): a program that reads by its default name a file a fetch in a frame wrote
+  // (also by another name, a runner's shorthand or python -m: readerPrograms). A function or an alias defined in the Bash
+  // command asks where the words of the body it calls name such a program (fnRuns).
+  if(bound.frameReaders)for(const v of [...views,...items]){
+   if(!v.cw.length)continue;
+   const text=bound.top??command;
+   const hit=bound.fns?.has(v.cw[0])?fnRuns(v.cw[0],text,bound.frameReaders,bound.fns)
+    :[...readerPrograms(v.cw,v.lead??[])].some(p=>bound.frameReaders.has(p));
+   // #2730: a reading that asks here is one not read (signMask)
+   if(hit){used.add(v);unsure(bound,WRITTEN_USE);}
+  }
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
   // #2730: the output of a fetch reaches other code only when it is captured: in code below the Bash command (a command
@@ -5648,12 +5807,16 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // #2674 (the coordinator's decision, PR comment): a fetch without its own output redirection in a frame whose output
   // goes to a file writes what it fetched there, as curl … > M does; a command after it (in the frame too: { curl -s U;
   // make; } > M) that may load the file asks as after that redirection (writtenUse). Where every such file is data by
-  // its name (a prompt.md, a log.txt: dataNames), the commands in the frame after the fetch ask only where they name one
+  // its name (a prompt.md, a log.txt: dataNames; a default-named file only for its own program: DEFAULT_READ_FILES), the commands in the frame after the fetch ask only where they name one
   // by a word or an option value, as for content not known that is not from a fetch (writtenName); after the frame, the
   // write of its closing redirection reaches the later commands as before
   const frameTo=frames.at(-1)?.outs??[];
   if(frameTo.length&&!cmd.redirs.some(outFile)&&[...views,...items].some(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw))){
-   if(dataNames(reachedNames(bound,frameTo))){const was=bound.fetched;bound.fetched=false;for(const t of frameTo)wroteAt(bound,t.v);bound.fetched=was;}
+   const keys=reachedNames(bound,frameTo);
+   if(dataNames(keys)){
+    const was=bound.fetched;bound.fetched=false;for(const t of frameTo)wroteAt(bound,t.v);bound.fetched=was;
+    for(const k of keys)for(const p of defaultReaders(k))(bound.frameReaders??=new Set()).add(p);
+   }
    else for(const t of frameTo)wroteAt(bound,t.v);
   }
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
