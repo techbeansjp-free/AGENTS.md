@@ -314,6 +314,8 @@ const NODE_ID=/^[A-Za-z0-9_=-]+$/;
 // \x65 or \145 for e, may spell a name, and the hook does not depend on reading them as bash does). globs: a glob that may name several files (not a class of one character, as in
 // --jq=.data[0], which names at most one). A word without its text keeps lex's expand and counts as all of them.
 export function shellOf(token,code){
+ // #2720: a word whose references src/literal-vars.mjs replaced by the values the text fixes is read as written text
+ if(token?.resolved===true)return {expand:false,split:false,brace:false,glob:false,globs:false,lead:false};
  const raw=typeof code==='string'&&Number.isInteger(token?.start)&&Number.isInteger(token?.adjacent)?code.slice(token.start,token.adjacent):null;
  if(raw===null)return {expand:!!token?.expand,split:true,brace:true,glob:true,globs:true,lead:true};
  // lead: the first character of the word, after quote removal, may come from an unquoted expansion, a glob, a tilde or
@@ -423,7 +425,10 @@ function ghVisit(command,depth,judge,clue,first,count){
   if(seen.has(key))return;
   seen.add(key);
   if(count)count.visits=(count.visits??0)+1;
-  for(const cmd of commands(lex(code))){
+  // #2720 (#2681 item 8): as in mergeCalls, a reference to a variable the text the hook was given fixes is read as its
+  // value (each value of a literal for list as a variant of the command), so a read with a fixed id is a read
+  const fixed=level===depth&&code===command?literalVariants(code):null;
+  for(const [variant,cmd] of commands(lex(code)).flatMap((c,i)=>(fixed?fixed.variantsOf(i):[c]).map((v,n)=>[n,v]))){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
@@ -432,9 +437,10 @@ function ghVisit(command,depth,judge,clue,first,count){
    // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
    // holds), then the code inside it.
    // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
-   // judged once for the same words at the same place with the same words before it.
+   // judged once for the same words at the same place with the same words before it (#2720: in each variant of the command
+   // with fixed values, src/literal-vars.mjs).
    const once=(cw,tokens,lead)=>{
-    const key=`${level}\0${code}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
+    const key=`${level}\0${code}\0${variant}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
     if(judged.has(key))return;
     judged.add(key);
     if(count)count.judged=(count.judged??0)+1;
@@ -478,7 +484,7 @@ export function ghWriteDecision(input,options={}){
 }
 const QUEUE_NOTE=`merge queueに入れる\`gh api graphql\`の\`enqueuePullRequest\`は、\`gh pr merge\`と同じく合格したmerge-checkの記録と照合する（${GRANT}の「合格の記録の照合」）`;
 const QUEUE_REASON={
- unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`、変数・command置換、引用しない変数（語が増え得る）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。${howOf('merge.queue.unreadable')}`,
+ unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`、値を命令の文字から決められない変数・command置換、引用しない変数（語が増え得る。同じBashの命令の前で字句の値を入れた変数は値として読む）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。${howOf('merge.queue.unreadable')}`,
  unbound:`ASCのmergeの照合：\`enqueuePullRequest\`を、merge-checkの\`mergeQueue\`項目の\`next\`が示す形（入力が\`pullRequestId\`（PRのnode id）と\`expectedHeadOid\`（確認済みの完全なSHA）だけで、1回だけ呼ぶ）で読めない。${QUEUE_NOTE}ため、${howOf('merge.queue.unbound')}`,
  deep:`ASCのmergeの照合：\`gh … api\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えるか読み方が多すぎて読み切れず、\`enqueuePullRequest\`を含むかを確かめられない。${QUEUE_NOTE}ため、${howOf('merge.queue.deep')}`,
 };
