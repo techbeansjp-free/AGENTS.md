@@ -4846,7 +4846,7 @@
     "effect": "unknown",
     "sign": "listed"
    },
-   "command": "sed -i \"s/$A/b/\" f.txt; terraform plan",
+   "command": "sed -i \"s/$A/b/\" f.txt; echo terraform plan",
    "expect": "ext.ask"
   },
   {
