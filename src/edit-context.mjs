@@ -1180,7 +1180,7 @@ const SCRIPT_DECISIONS=[deleteDecision,mergeDecision,mergeEvidenceDecision,ghWri
 // Bash command had without the script's code (the owner's decision: code that only cannot be read is not refused), so a
 // script that deletes its own "$D/slot$i" or runs gh "$@" with words not known is not newly stopped. A merge, a deletion
 // of a root, home or a place outside the worktree, and a gh api write read as such keep their decision.
-const UNREAD_KINDS=new Set(['delete.rewrite','merge.chosen','merge.deep','merge.dialect','merge.queue.unreadable','merge.queue.deep','ghapi.unread']);
+const UNREAD_KINDS=new Set(['delete.rewrite','merge.chosen','merge.deep','merge.dialect','merge.queue.unreadable','merge.queue.deep','ghapi.unread','shell.dialect']);
 export const FAILED_CHECK=guided('ask','check.failed','ASCの安全判定ができなかった。操作を確かめてから許可する');
 // #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
 // before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).
@@ -1243,7 +1243,7 @@ export function toolDecision(input,options={}){
   const at=`${x.written?'同じBash commandの中で書いて実行するfile':'実行するscript file'}（${x.path}）の中の命令`;
   for(const decide of SCRIPT_DECISIONS){
    let d;
-   try{d=decide({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},options);}
+   try{d=decide({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,script:{args:x.args}});}
    catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);continue;}
    if(!d||kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
    if(d.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);

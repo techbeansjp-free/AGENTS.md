@@ -12,6 +12,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {toolDecision} from '../src/edit-context.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
 
@@ -43,7 +44,7 @@ test('a merge, a recursive deletion and a gh api write in a script file run get 
 
 test('a deletion outside the worktree in a script file asks as written directly',t=>{
  const {dir,put}=fixture(t);
- for(const code of ['rm -rf /etc/asc-script-file-guards-x','rm -rf ~/asc-script-file-guards-x']){
+ for(const code of ['rm -rf /etc/zz-script-file-guards-x','rm -rf ~/zz-script-file-guards-x']){
   const direct=shape(decide(code,dir));
   assert.equal(direct?.decision,'ask',code);assert.ok(direct.kinds.includes('delete.ask'));
   for(const c of runs(put,code))assert.deepEqual(shape(decide(c,dir)),direct,`${c} (${code})`);
@@ -76,40 +77,80 @@ test('a script that cannot be read keeps the decision it had before (not passed 
  // an interpreter's script is not read here (python3, node: another reading)
  put('p.sh',`#!/usr/bin/env python3\nimport os\nos.system("echo ok")\n`);
  assert.equal(decide('./p.sh',dir),null);
+ // a text file without the mode to be executed is not run by its path (./notes.md fails): not read as code that runs;
+ // a shell given it (bash notes.md) runs it whatever its mode
+ fs.writeFileSync(path.join(dir,'notes.md'),'rm -rf /\n',{mode:0o644});
+ assert.equal(decide('./notes.md',dir),null);
+ assert.equal(decide('bash notes.md',dir)?.decision,'deny');
 });
 
 test('a script that only reads passes as before',t=>{
  const {dir,put}=fixture(t);
- for(const code of ['gh pr view 1','ls','gh api repos/o/r','git status && git log --oneline -3','rm -rf ./build','rm -rf /tmp/asc-script-file-guards-x'])
+ for(const code of ['gh pr view 1','ls','gh api repos/o/r','git status && git log --oneline -3','rm -rf ./build','rm -rf /tmp/zz-script-file-guards-x'])
   for(const c of runs(put,code))assert.equal(decide(c,dir),null,`${c} (${code})`);
 });
 
-test('本番の変更・取り消せない削除の確認が残る: production changes still ask and irreversible deletes are still refused, in a script too',t=>{
+test('本番の変更・取り消せない削除の確認が残る: production changes still ask and irreversible deletes are still refused',t=>{
  const {dir,put}=fixture(t);
  for(const code of ['terraform apply','aws s3 rm s3://b/k','gh repo delete o/r --yes','kubectl apply -f k.yaml']){
   for(const c of [code,'bash f.sh']){put('f.sh',`${code}\n`);const d=decide(c,dir);assert.equal(d?.decision,'ask',c);assert.ok(kindsOf(d).includes('external.ask'),`${c}: ${kindsOf(d)}`);}
  }
- for(const code of [DELETE,HOME_DELETE,"rm -rf /usr"])for(const c of [code,'bash f.sh']){put('f.sh',`${code}\n`);assert.equal(decide(c,dir)?.decision,'deny',`${c} (${code})`);}
+ for(const code of [DELETE,HOME_DELETE,'rm -rf /usr',MERGE,API])assert.equal(decide(code,dir)?.decision,'deny',code);
 });
 
+test('an irreversible deletion in a script file is refused as written directly',t=>{
+ const {dir,put}=fixture(t);
+ for(const code of [DELETE,HOME_DELETE,'rm -rf /usr']){put('f.sh',`${code}\n`);assert.equal(decide('bash f.sh',dir)?.decision,'deny',code);}
+});
+
+// the environment of the hook, which the script inherits
+const ENV=()=>({HOME:os.homedir()});
 test('code in a read script that is refused only for a value or form not read keeps the decision it had before',t=>{
  const {dir,put}=fixture(t);
  // written directly these are refused (delete.rewrite, merge.chosen, ghapi.unread: a value not read); in a script read they
  // are not newly stopped, as code that only cannot be read is not refused
- const cases=[['D=/tmp/asc-x; rm -rf $D/slot$i','delete.rewrite'],['cd "$(dirname "$0")"\nrm -rf dist','delete.rewrite'],
-  ['rm -rf "$1"','delete.rewrite'],['gh "$@"','merge.chosen'],['gh api "$@"','ghapi.unread']];
+ const cases=[['W=/tmp/zz-work; rm -rf "$W/part-$n"','delete.rewrite'],['cd "$(dirname "$0")"\nrm -rf dist','delete.rewrite'],
+  ['rm -rf "$1"','delete.rewrite'],['rm -rf "$1/build"','delete.rewrite'],['rm -rf "$HOME/.cache/zz-x"','delete.rewrite'],['cd "$X" && rm -rf .','delete.rewrite'],
+  ['gh "$@"','merge.chosen'],['gh api "$@"','ghapi.unread']];
  for(const [code,kind] of cases){
   assert.ok(kindsOf(decide(code,dir)).includes(kind),code);
   put('u.sh',`#!/bin/sh\n${code}\n`);
   // as before this change: no decision of the merge, delete and gh api guards (the external-change guard asks for gh "$@"
   // as before), and the deletions pass
-  for(const c of ['bash u.sh','./u.sh','bash u.sh "$X"']){
-   const d=decide(c,dir);
+  for(const c of ['bash u.sh','./u.sh','bash u.sh "$X"','bash u.sh build']){
+   const d=decide(c,dir,ENV());
    assert.ok(!d||d.decision==='ask'&&!kindsOf(d).some(k=>/^(?:merge|delete|ghapi)\./.test(k)),`${c} (${code}): ${d?.decision} ${kindsOf(d)}`);
    if(kind==='delete.rewrite')assert.equal(d,null,`${c} (${code})`);
   }
  }
- // a merge read as such in a script with a deletion target not read is still refused (each guard judges the script)
- put('u.sh','#!/bin/sh\nrm -rf "$1"\ngh pr merge 1\n');
- assert.ok(kindsOf(decide('bash u.sh x',dir)).includes('merge.head'));
+});
+
+test('a form not read in a script does not hide a merge, a deletion of a root or a gh api write read after it',t=>{
+ const {dir,put}=fixture(t);
+ for(const [code,kind] of [['rm -rf "$1"\nrm -rf /','delete.root'],['cd "$X" && rm -rf dist\nrm -rf ~','delete.root'],
+  ['gh $SUB 1\ngh pr merge 1 --admin','merge.head'],['gh "$@"\ngh pr merge 1','merge.head'],['gh api "$@"\ngh api -X DELETE repos/o/r','ghapi.repo'],
+  ['rm -rf "$1"\ngh pr merge 1','merge.head']]){
+  put('u.sh',`#!/bin/sh\n${code}\n`);
+  for(const c of ['bash u.sh','bash u.sh "$X"']){const d=decide(c,dir,ENV());assert.equal(d?.decision,'deny',`${c} (${code})`);assert.ok(kindsOf(d).includes(kind),`${c} (${code}): ${kindsOf(d)}`);}
+ }
+});
+
+test('a deletion in a script whose target reads as home or root is refused; one not resolved stays as before',t=>{
+ const {dir,put}=fixture(t);
+ put('h.sh','rm -rf "$HOME"\n');put('t.sh','rm -rf ~\n');put('a.sh','rm -rf "$1"\n');
+ for(const c of ['bash h.sh','bash t.sh','bash a.sh /',`bash a.sh ${os.homedir()}`]){const d=decide(c,dir,ENV());assert.equal(d?.decision,'deny',c);assert.ok(kindsOf(d).includes('delete.root'),`${c}: ${kindsOf(d)}`);}
+ for(const c of ['bash a.sh','bash a.sh "$X"','bash a.sh build','bash a.sh /tmp/zz-work/x'])assert.equal(decide(c,dir,ENV()),null,c);
+ // without HOME in the hook's environment, "$HOME" is a value not known: as before
+ assert.equal(decide('bash h.sh',dir,{}),null);
+});
+
+test('reading the scripts after one whose code asks judges what they are given as written directly',t=>{
+ const {dir,put}=fixture(t);
+ put('t.sh','terraform apply\n');put('w.sh','#!/bin/sh\n"$@"\n');put('big.sh',`#!/bin/sh\n${'# pad\n'.repeat(60000)}"$@"\n`);
+ const many=Array.from({length:70},(_,i)=>`a${i}`).join(' ');
+ // the same as each without t.sh before it
+ for(const [c,kind] of [['bash t.sh; bash w.sh rm -rf /','delete.root'],[`bash t.sh; bash big.sh ${many}`,'external.tails']]){
+  const d=decide(c,dir);assert.equal(d?.decision,'deny',c.slice(0,60));assert.ok(kindsOf(d).includes(kind),`${c.slice(0,60)}: ${kindsOf(d)}`);
+  const alone=decide(c.slice('bash t.sh; '.length),dir);assert.ok(kindsOf(alone).includes(kind));
+ }
 });

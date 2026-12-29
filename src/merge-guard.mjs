@@ -444,7 +444,9 @@ export function ghWriteDecision(input,options={}){
  const command=bash(input);
  if(command===null)return null;
  const off=OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
- const hit=writeCalls(command,0,{cwd:input.cwd}).find(w=>!(off&&w.row==='merge'));
+ const hits=writeCalls(command,0,{cwd:input.cwd}).filter(w=>!(off&&w.row==='merge'));
+ // a script file's code (options.script): a call that is not read does not hide a write read after it
+ const hit=(options.script?hits.find(w=>w.row!=='unread'):undefined)??hits[0];
  if(!hit)return null;
  const what=hit.what==='deep'?'入れ子（sh -c・eval・$(…)・`…`等）が深いか読み方が多すぎて読み切れない`gh`の呼出し':`\`${hit.what}\``;
  return guided('deny',WRITE_KIND[hit.row],`ASCのGitHubの書換えの確認：${what}は止めた。${WRITE_ROWS[hit.row]}ため。${howOf(WRITE_KIND[hit.row])}`);
@@ -475,18 +477,25 @@ const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch�
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with
  * --admin, else null. options.env: the environment (default process.env). */
+const UNREAD_HEADS=new Set(['deep','chosen','dialect']);
 export function mergeDecision(input,options={}){
  if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string'||OFF.test((options.env??process.env).ASC_MERGE_GUARD??''))return null;
- let ask=null;
+ let ask=null,unread=null;
  if(enabled(input,options)){
   const calls=mergeCalls(input.tool_input.command);
-  const unbound=calls.find(c=>c.head!=='ok');
-  if(unbound)return unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):unbound.head==='dialect'?guided('deny','merge.dialect',DIALECT_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
+  // a script file's code (options.script): a call whose words are not read does not hide a merge read after it (it is
+  // given only where nothing else is found; the caller drops it: code that only cannot be read is not refused)
+  const unbound=(options.script?calls.find(c=>c.head!=='ok'&&!UNREAD_HEADS.has(c.head)):undefined)??calls.find(c=>c.head!=='ok');
+  const refusal=unbound=>unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):unbound.head==='dialect'?guided('deny','merge.dialect',DIALECT_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
+  if(unbound&&!(options.script&&UNREAD_HEADS.has(unbound.head)))return refusal(unbound);
+  if(unbound)unread=refusal(unbound);
   if(calls.some(c=>c.admin))ask=guided('ask','merge.admin',ADMIN_REASON);
  }
  // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.
- const queued=queueCalls(input.tool_input.command,0,{cwd:input.cwd}).find(q=>q.problem);
- return queued?guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]):ask;
+ const queues=queueCalls(input.tool_input.command,0,{cwd:input.cwd}).filter(q=>q.problem);
+ const queued=(options.script?queues.find(q=>q.problem==='unbound'):undefined)??queues[0];
+ if(queued&&!(unread&&queued.problem!=='unbound'))return guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]);
+ return ask??unread;
 }
 
 /** The merge sections as additionalContext text for a Bash command holding `gh pr merge`, or ''. options.packageRoot:

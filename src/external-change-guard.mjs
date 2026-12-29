@@ -4485,7 +4485,9 @@ function writtenRuns(bound,ctx){
      if(before!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=before;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
     }
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
-    handScript(bound,run,t,r.dir,r.path);
+    // a file run by its path (./x) runs only where it may be executed: a text file without the mode (a document named as
+    // a word given to code not read: v05/USAGE.md) is not code that runs
+    if(r.kind!=='exec'||executable(r.resolved))handScript(bound,run,t,r.dir,r.path);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
     if(d){if(!bound.handScripts)return d;first??=d;}
    }
@@ -4499,9 +4501,10 @@ function writtenRuns(bound,ctx){
 // where it runs: moving a merge or a deletion into a script file does not let it through. A script not read (not there,
 // too large, its place or text not known) gives nothing: its decision stays as before. While they are given, a script
 // whose code asks here does not stop the reading of the scripts after it (bash t.sh; bash m.sh): the first answer is kept.
+const executable=p=>{try{fs.accessSync(p,fs.constants.X_OK);return true;}catch{return false;}};
 function handScript(bound,run,t,dir,path,written=false){
  if(!bound.handScripts||run.kind!=='shell'||!SHELL.test(run.n))return;
- (bound.scripts??=[]).push({command:t,path,...written?{written:true}:{},...typeof dir==='string'?{cwd:dir}:{}});
+ (bound.scripts??=[]).push({command:t,path,...written?{written:true}:{},...typeof dir==='string'?{cwd:dir}:{},...Array.isArray(run.args)?{args:run.args}:{}});
 }
 // #2609 (C): the words after a script that a shell runs (bash w.sh cargo test) or that is run by its path (./w.sh cargo
 // test), when each is a literal (no variable, substitution, glob, brace or tilde): what "$@" in the script is. undefined:
