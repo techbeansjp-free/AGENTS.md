@@ -116,6 +116,8 @@ export function pushShape(rest){
  const out={force:false,all:false,mirror:false,delete:false,dryRun:false,setUpstream:false,ambiguous:false,repository:null,
   refspecs:[]},positional=[];
  const r=words(rest);
+ // what each option has turned on: -f/--force, --force-with-lease (lease), --mirror, --all/--branches, --delete, --dry-run
+ const set={force:false,lease:false,mirror:false,all:false,delete:false,dry:false};
  let end=false,repo=null;
  for(let i=0;i<r.length;i++){
   const w=r[i];
@@ -123,24 +125,25 @@ export function pushShape(rest){
   if(end||!w.startsWith('-')||w==='-'){positional.push(w);continue;}
   if(w==='-o'){i++;continue;}
   if(w.startsWith('--')){
-   // --no-dry-run (or a unique prefix of it) turns the dry run off again: the last of them wins, as git reads it
+   // A negation (--no-force, --no-dry-run, a unique prefix of one) clears only its own option again: the last word
+   // wins, as git reads it (--force --no-force is a normal push; --no-force --force is a force push).
    if(w.startsWith('--no-')){
     const off=pushNegations(w);
     if(off.length>1)out.ambiguous=true;
-    else if(off[0]==='dry-run')out.dryRun=false;
-    else if(off[0]==='set-upstream')out.setUpstream=false;
+    else if(off.length===1&&!off[0].startsWith('no-')){
+     const stop=PUSH_LONG[off[0]].stop;
+     if(stop)set[stop==='force'&&off[0]==='force-with-lease'?'lease':stop]=false;
+     if(off[0]==='set-upstream')out.setUpstream=false;
+    }
     if(off.length!==1||!off[0].startsWith('no-'))continue;
    }
    const names=pushLongOptions(w);
    if(names.length>1)out.ambiguous=true;
    if(names.length===1&&names[0]==='set-upstream')out.setUpstream=true;
+   // an ambiguous word is read as each option it may be (git rejects it; the shim reads it on the safe side)
    for(const name of names){
     const stop=PUSH_LONG[name].stop;
-    if(stop==='force')out.force=true;
-    else if(stop==='mirror')out.mirror=out.force=true;
-    else if(stop==='all')out.all=true;
-    else if(stop==='delete')out.delete=true;
-    else if(stop==='dry')out.dryRun=true;
+    if(stop)set[stop==='force'&&name==='force-with-lease'?'lease':stop]=true;
    }
    // The value of a value option is the next word, unless given with =. An ambiguous prefix is not a value option
    // (git rejects it), so its next word is still read.
@@ -150,9 +153,9 @@ export function pushShape(rest){
   }
   // A cluster: the letters up to an o (whose value is the rest of the word, or the next word) are flags.
   const o=w.indexOf('o',1),flags=o<0?w:w.slice(0,o);
-  if(flags.includes('f'))out.force=true;
-  if(flags.includes('d'))out.delete=true;
-  if(flags.includes('n'))out.dryRun=true;
+  if(flags.includes('f'))set.force=true;
+  if(flags.includes('d'))set.delete=true;
+  if(flags.includes('n'))set.dry=true;
   if(flags.includes('u'))out.setUpstream=true;
   if(o>=0&&o===w.length-1)i++;
   else if(o<0&&!PUSH_SHORT.test(w))continue;
@@ -160,7 +163,8 @@ export function pushShape(rest){
  // An empty --repo= names no repository: git then pushes to the remote it picks itself (pushRemote).
  out.repository=positional[0]??(repo||null);
  out.refspecs=positional.slice(1);
- if(out.refspecs.some(s=>s.startsWith('+')))out.force=true;
+ out.mirror=set.mirror;out.all=set.all;out.delete=set.delete;out.dryRun=set.dry;
+ out.force=set.force||set.lease||set.mirror||out.refspecs.some(s=>s.startsWith('+'));
  return out;
 }
 
