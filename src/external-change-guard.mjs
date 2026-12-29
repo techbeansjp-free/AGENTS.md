@@ -4277,8 +4277,8 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined){if(PROC_SUB.test(cw[i]))fed(cw[i].slice(2,-1));else add(cw[i],'shell',i);}}
  else if(n==='eval'&&cw.length===2)fed(substituted(cw[1]));
  // (chmod by its path, /bin/chmod, is chmod too)
- else if(cw[0].includes('/')){if(n==='chmod')recordChmod(cw,v,bound,at,lit);add(cw[0],'exec',0);}
- else if(n==='chmod')recordChmod(cw,v,bound,at,lit);
+ else if(cw[0].includes('/')){if(n==='chmod')recordChmod(cw,v,bound,at);add(cw[0],'exec',0);}
+ else if(n==='chmod')recordChmod(cw,v,bound,at);
 }
 // A file run by its path (./x) runs only where it may be executed (runnable): one that has the mode now, or one that a
 // chmod read before it (in the Bash command or in a script read in it) names by the same resolved path with a mode that
@@ -4310,7 +4310,7 @@ const ADDS_X=m=>/^[0-7]{1,4}$/.test(m)?(parseInt(m,8)&0o111)!==0:m.split(',').so
 // the options of chmod read (others, as --reference=f, leave its mode not known: each operand is counted, on the safe side)
 const CHMOD_OPTIONS=/^(?:-[RcfvHLP]+|--(?:recursive|changes|silent|quiet|verbose|no-preserve-root|preserve-root))$/;
 const MODE_FORM=/^(?:[0-7]{1,4}|[ugoa]*(?:[-+=](?:[rwxXst]*|[ugo]))+(?:,[ugoa]*(?:[-+=](?:[rwxXst]*|[ugo]))+)*)$/;
-function recordChmod(cw,v,bound,at,lit){
+function recordChmod(cw,v,bound,at){
  let i=1,recursive=false,unknownOption=false,reference=false;
  for(;i<cw.length&&cw[i].startsWith('-')&&!/^-[rwxXst]+$/.test(cw[i]);i++){
   if(cw[i]==='--'){i++;break;}
