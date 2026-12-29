@@ -5849,7 +5849,7 @@ const GROUP_SUBS=new Map(Object.entries({
 const groupSub=(n,group,word)=>GROUP_SUBS.get(`${n} ${group}`)?.has(word??'')===true;
 // #2730 G: the read-only subcommands of each program of a remote service, as the program documents them: they print
 // the remote state on the standard output, write no file and change nothing there (serviceRead). reads: the subcommand
-// word after the program's options (positionals with its value options) and the words that may follow it (null: any
+// word after the program's options (positionals with its value options) and the words that may follow it (null: every
 // operand, as kubectl get pods; a RegExp: the operation of any other service). output: the values of the output option
 // that only choose a format. writes: the options that write a file, run a program or fetch more (any other value of the
 // output option counts too). pager: a pager named anywhere in the Bash command (AWS_PAGER=bash aws s3 ls) may run the
