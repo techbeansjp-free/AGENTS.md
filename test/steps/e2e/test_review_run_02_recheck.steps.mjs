@@ -730,7 +730,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  const strict=Number(process.versions.node.split('.')[0])>=24&&process.platform!=='win32';
  const running=strict?'stuck\\.test\\.mjs':'(?:stuck\\.test\\.mjs|（runnerが示さない。最後に終わった試験: (?:✔ quick|ok 1 - quick)[^）]*）)';
  const runner=`${JSON.stringify(process.execPath)} --test --test-concurrency=1 quick.test.mjs stuck.test.mjs`;
- let stopped,started=false,reached=false;
+ let stopped,started=false,reached=false,result=null;
  for(const [i,cut] of cuts.entries()){
   const marker=path.join(real,`stuck-started-${i}`),cutMarker=path.join(real,`stuck-cut-${i}`),log=path.join(real,`runner-${i}.log`);
   // The runner writes to a log stuck.test.mjs can read; the log is then passed on to review-run's own, which it reads.
@@ -739,7 +739,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
    const given=Array.isArray(args)?options:args,fd=fs.openSync(log,'w');
    const o={...given,stdio:['ignore',fd,fd],cwd:real,env:{...env,ASC_STUCK_MARKER:marker,ASC_STUCK_CUT:cutMarker,ASC_RUNNER_LOG:log},timeout:cut};
    let r;try{r=Array.isArray(args)?groupSpawnSync(command,args,o):groupSpawnSync(command,o);}finally{fs.closeSync(fd);}
-   started=fs.existsSync(marker);reached=fs.existsSync(cutMarker);fs.writeSync(given.stdio[1],fs.readFileSync(log));return r;
+   started=fs.existsSync(marker);reached=fs.existsSync(cutMarker);result=r;fs.writeSync(given.stdio[1],fs.readFileSync(log));return r;
   };
   // A compound command: the shell does not run the runner as itself, so only the group's SIGTERM reaches the runner.
   stopped=runVerification({worktree:g.repo,base:'main',head:git(g.repo,'rev-parse','HEAD'),o:{testCommand:`cd . && ${runner}`},run:short});
@@ -753,6 +753,9 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  // CodeRabbit on #2767: stuck.test.mjs stays until the runner ends; groupSpawnSync returns only once the group is empty
  // (or reports what is left), so its process is seen ended.
  assert.doesNotMatch(stopped.message??'',/打ち切りの後も試験のprocessが残っている/,stopped.message);
+ // CodeRabbit on #2767: that holds only for the helper's own result (its pid, the time-out it reports, nothing left), off
+ // Windows; there spawnSync runs the command directly and this is not shown.
+ if(process.platform!=='win32'){assert.ok(Number.isSafeInteger(result?.pid),JSON.stringify(result));assert.equal(result.error?.code,'ETIMEDOUT',JSON.stringify(result));assert.equal(result.groupLeft,undefined,JSON.stringify(result));}
  // Any other error is still a failed test.
  const failed=runVerification({worktree:f.repo,base:'main',head,o:{},run:()=>({status:1})});
  assert.match(failed.message,/が失敗した（exit 1）/,failed.message);
