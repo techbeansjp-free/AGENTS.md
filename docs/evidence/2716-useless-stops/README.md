@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2716 守る効果の無い停止（別セッションの名前・レビュー待ち・mergeの規則の関門・判定しない道具の確認）を外し、Stopを案内にする変更の棚卸し・replay（新たに止まる行0）・Claude Codeの実Host確認（systemMessageは通知で表示、続行なし）。Codexは未確認 -->
+<!-- evidence-summary: #2716 守る効果の無い停止（別セッションの名前・レビュー待ち・mergeの規則の関門・判定しない道具の確認）を外し、Stopを案内にする変更の棚卸し・replay（新たに止まる行0）・Claude Codeの実Host確認（systemMessageは通知で表示、続行なし）・Codexの隔離した実Host確認（systemMessageを受け入れ、続行なし。execでは本文を表示しない。ASC_STOP_BLOCK=1で続行） -->
 # #2716 守る効果の無い停止を外すことの証拠
 
 対象：fix/2716-drop-useless-stops（base origin/main e229ad3b5）。数はすべて集計だけ。corpus の命令の本文はここに入れない。
@@ -37,4 +37,22 @@
 | 既定 | `{"systemMessage":"…"}` | `system`/`informational` の事象 `Stop says: …`（level notice）を表示。`num_turns` 1 で、続きは起きない |
 | `ASC_STOP_BLOCK=1` | `{"decision":"block","reason":"…"}` | 「Stop hook feedback: …」を model に返して続行。`num_turns` 3 |
 
-Codex 0.177.3：未確認。project の `.codex/hooks.json` は untrusted の project 設定として読まれない（「Untrusted project-local configuration is disabled」）。動かすには `codex exec --trust` が要るが、これは利用者の Codex 設定に trust を永続して書き込むので、実行しなかった。Codex の Stop の経路（`src/codex-hook.mjs`）は子の stdout をそのまま渡し、この変更では触れていない。Codex で `systemMessage` が表示されるかは、trust 済みの環境で確かめる必要がある。
+Codex 0.177.3（調停者の決定により、使い捨ての `CODEX_HOME` で確かめた）：
+
+- 隔離の手順：
+  - `CODEX_HOME` は scratch の dir にした。写したのは認証の file と、config の model の 3 行だけ。これに `[features] hooks = true` と、clone の path の trust を足した。
+  - hook の trust は、その起動に限る `--dangerously-bypass-hook-trust` で外した。
+  - 利用者の `~/.codex` には書いていない。`config.toml`・`auth.json` の SHA-256 と、一覧の hash を前後で比べ、同じだった。終わった後、写した dir は消した。
+- 確かめた場所：HEAD 962826f85 を独立に clone した中。`project-assets --register-skill --apply` が作った `.codex/hooks.json` と `managed-runtime` を、clone の根に置いた（Codex は linked worktree の hook を読まないため）。
+- 条件：clone の linked worktree に、Codex の session id を記した `worktree-create` の origin と、レビューの無い commit を置いた。Stop は `ASC_HOOK_TRACE` で記録した。
+
+| 実行 | Stop の判定（trace） | Codex の動作 |
+|---|---|---|
+| origin の無い 1 turn 目 | none | 終わる |
+| 既定（レビューの無い commit あり） | inject（`systemMessage`） | `hook: Stop Completed`。turn は続かずに終わる |
+| `ASC_STOP_BLOCK=1`（新しい commit） | block | 止まった理由を model に返して続行した（model は `review-run` を実行した） |
+| 同じ条件の再度（同じ HEAD） | none | 1 回だけで、出し直さない |
+| 起票の語を含む答え（`ASC_REVIEW_STOP=0`） | none | 起票の経路の Node は動いた（約 1.5 秒）。案内が出なかったのは、委任の記録と `delegation-check` の AUTHORIZED（GitHub を読む）を、この隔離では置けなかったため。出力の形は review の経路と同じ |
+
+- 対照の hook：`{"systemMessage":"…"}` を出す hook は `hook: Stop Completed`（受け入れる）、JSON でない出力の hook は `hook: Stop Failed` になった。つまり Codex は `systemMessage` を拒否しない。
+- 表示：`codex exec` の出力（人が読む形・`--json`・rollout の記録）には、`systemMessage` の本文が出なかった。TUI での表示は、この確認の範囲外。

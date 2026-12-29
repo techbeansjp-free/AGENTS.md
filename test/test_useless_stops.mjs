@@ -19,6 +19,8 @@ import * as external from '../src/external-change-guard.mjs';
 import * as edit from '../src/edit-context.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
+import {mergeEvidenceDecision,EVIDENCE_TTL_MS} from '../src/merge-evidence.mjs';
+import {spawnSync} from 'node:child_process';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 const H='0123456789abcdef0123456789abcdef01234567';
@@ -107,4 +109,38 @@ test('a Stop with a reason ends with a message for the person, not a block; ASC_
  assert.equal(await run({},'stop1'),null,'once per session and condition');
  const blocked=await run({ASC_STOP_BLOCK:'1'},'stop2');
  assert.equal(blocked.decision,'block');assert.match(blocked.reason,/未レビューのcommit/);
+});
+
+// #2716 (CodeRabbit on src/merge-guard.mjs, accepted as a limit by the coordinator after Fable and astra): a merge-check
+// pass is bound to the repository, PR and HEAD, not to a session. Another session's pass is used as it is; what still
+// holds is the HEAD, the expiry and the grant and revocation that merge-check itself checks.
+test('another session reuses a merge-check pass: the first merge of session B runs (a stated limit), with the rule as context',t=>{
+ const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
+ const o=state(t);
+ // session A ran merge-check (the pass in EVIDENCE); session B has been shown no rule at all
+ for(const sid of ['session-a','session-b']){
+  const out=hook(preToolUse(bash(merge,sid),o));
+  assert.equal(out.permissionDecision,undefined,`${sid}: ${out.permissionDecisionReason}`);
+  assert.match(out.additionalContext??'',/許可されたmergeの実行/,sid);
+ }
+ assert.equal(mergeEvidenceDecision(bash(merge,'session-b'),{env:{},evidenceDir:EVIDENCE}),null);
+});
+
+test('an expired pass, or a pass of another HEAD, is still refused for every session',()=>{
+ const other='f'.repeat(40);
+ const late=mergeEvidenceDecision(bash(`gh pr merge 12 --merge --match-head-commit ${H}`,'session-b'),{env:{},evidenceDir:EVIDENCE,now:Date.now()+EVIDENCE_TTL_MS+60000});
+ assert.equal(late?.decision,'deny');assert.match(late.reason,/期限/);
+ const moved=mergeEvidenceDecision(bash(`gh pr merge 12 --merge --match-head-commit ${other}`,'session-b'),{env:{},evidenceDir:EVIDENCE});
+ assert.equal(moved?.decision,'deny');
+ assert.equal(toolDecision(bash(`gh pr merge 12 --merge --match-head-commit ${other}`,'session-b'),{env:{},evidenceDir:EVIDENCE})?.decision,'deny');
+});
+
+test('the grant and revocation requirements are unchanged: merge-check reads them, and its rule says each session checks its own grant',()=>{
+ const help=spawnSync(process.execPath,[path.join(root,'bin/asc-v05.mjs'),'merge-check','--help'],{encoding:'utf8'});
+ assert.equal(help.status,0);
+ assert.match(help.stdout,/--grant-at/);assert.match(help.stdout,/--revocation-repo/);assert.match(help.stdout,/asc-merge-grant-revoked/);
+ const rule=actionRules('merge');
+ assert.match(rule,/許可の段階と範囲/);assert.match(rule,/取消し/);assert.match(rule,/推定せず|推定しない/);
+ const usage=fs.readFileSync(path.join(root,'v05/USAGE.md'),'utf8');
+ assert.match(usage,/mergeするsessionは、それぞれ自分で許可/);
 });
