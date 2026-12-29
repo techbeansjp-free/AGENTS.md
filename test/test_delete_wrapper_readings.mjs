@@ -90,8 +90,11 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
  // shell; judged as that code run as that user (review 002 N2)
  for(const c of ['runuser -u root -- rm -rf /','runuser -u root rm -rf ~','runuser --user=root -- rm -rf /',"su - root -- -c 'rm -rf /'",
   "su root -- -c 'rm -rf ~'","runuser -l root -- -c 'rm -rf /'","runuser -u root -- sh -c 'rm -rf /'","runuser -u root -- bash -c 'rm -rf ~'",
-  "runuser -u root -- env sh -c 'rm -rf /'","runuser -u root sh -c 'rm -rf /'"])assert.equal(decide(c),'deny',c);
- for(const c of ['runuser -u root -- ls','runuser -u root -- rm -rf build',"runuser -u root -- sh -c 'make test'","runuser -u root -- echo 'rm -rf /'","su - root -- -c 'make test'",'su root','su -'])assert.equal(decide(c),'pass',c);
+  "runuser -u root -- env sh -c 'rm -rf /'","runuser -u root sh -c 'rm -rf /'",'runuser -u root -- rm -rf $HOME','runuser -u root rm -rf /*',
+  "watch -x sh -c 'rm -rf /'","watch --exec bash -c 'rm -rf ~'","watch -n 2 -x rm -rf ~"])assert.equal(decide(c),'deny',c);
+ // a variable target is judged as written alone (review 004 M1)
+ assert.equal(decide('runuser -u root -- rm -rf "$DIR"'),decide('rm -rf "$DIR"'));
+ for(const c of ['runuser -u root -- ls','watch -x make test','watch -n 5 -x ls -la','runuser -u root -- rm -rf build',"runuser -u root -- sh -c 'make test'","runuser -u root -- echo 'rm -rf /'","su - root -- -c 'make test'",'su root','su -'])assert.equal(decide(c),'pass',c);
  // trap runs its code later: it is judged where it is written and as written at the end of the command (the worse of
  // the two), with the values that trap's word expanded when it ran
  const RANK={pass:0,ask:1,deny:2},worse=(...cs)=>cs.map(c=>decide(c)).sort((x,y)=>RANK[y]-RANK[x])[0];

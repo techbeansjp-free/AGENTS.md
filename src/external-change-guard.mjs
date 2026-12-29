@@ -1860,8 +1860,9 @@ function launchAt(cw,reps=[]){
  if(!cw.length)return [];
  const n=base(cw[0]),ls=launchStarts(cw,reps);
  if(ls)return ls.cut?CUT_STARTS:ls.join?[]:ls.starts;
- // BSD script file command: the command after the file (L1: its arguments are read as its own); flock is a launcher
- if(n==='script'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
+ // BSD script file command, watch -x command: the command after the file or the options (L1: its arguments are read
+ // as its own); flock is a launcher
+ if(n==='script'||n==='watch'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
  if(launches(cw[0])||DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||n==='.')return [];
  for(let k=1;k<cw.length;k++)if(launches(cw[k]))return [k];
  return [];
@@ -2035,13 +2036,16 @@ function stringSource(n,cw){
   return i<cw.length&&cw[i]!=='-'?{code:[{i,v:cw[i]}]}:null;
  }
  if(n==='watch'){
-  let i=1;
+  let i=1,exec=false;
   for(;i<cw.length;i++){
    const v=cw[i];
    if(v==='--'){i++;break;}
    if(!v.startsWith('-')||v==='-')break;
+   if(/^-[A-Za-z]*x/.test(v)&&!v.startsWith('--')||v==='--exec')exec=true;
    if(/^-[A-Za-z]*[nq]$/.test(v)||/^--(?:interval|equexit)$/.test(v))i++;
   }
+  // watch -x (--exec) runs its words as a command and its arguments, not joined as shell code
+  if(exec)return i<cw.length?{code:cw.slice(i).map((v,k)=>({i:i+k,v})),argv:true}:null;
   return i<cw.length?{code:[{i,v:cw.slice(i).join(' ')}],argv:false,from:i}:null;
  }
  if(n==='su'||n==='runuser'){
@@ -2173,8 +2177,7 @@ function extraCode(cw,lead,cmd){
  if(ls?.join)for(const k of ls.starts)out.push(cw.slice(k).join(' '));
  return out;
 }
-// A word quoted for the shell (as it is when it is read again as code: env -S, the delete guard's runuser -u).
-export const sq=s=>/^[\w@%+=:,./-]+$/.test(s)?s:`'${s.replace(/'/g,`'\\''`)}'`;
+const sq=s=>/^[\w@%+=:,./-]+$/.test(s)?s:`'${s.replace(/'/g,`'\\''`)}'`;
 // What a pipe gives the command after it: {texts}, the text that the command before it prints when that is written in
 // the Bash command (printedTexts: cat with only a here-document or a here-string, a literal echo, printf with a literal
 // format and arguments), else {unknown}. echo itself may read a backslash in its words (zsh, the sh of macOS: \n, \0NNN), and the shell may

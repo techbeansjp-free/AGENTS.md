@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted,dialectIn,dialectHolds} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
-import {launchStarts,launchDirs,launchPlace,launchCodes,commandReadings,envSplitCode,runnerCode,runnerArgv,runsString,sq} from './external-change-guard.mjs';
+import {launchStarts,launchDirs,launchPlace,launchCodes,commandReadings,envSplitCode,runnerCode,runnerArgv,runsString} from './external-change-guard.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -403,8 +403,13 @@ function commandWords(words,links,seen={}){
     // one whose code is not in its words (it reads its input: su without -c) is kept as the command, as before. Its code
     // (flock -c, watch, su -c, trap) is read by runCode.
     if(!runsString(v))return words.slice(k);
-    const at=runnerArgv(words.slice(k).map(x=>x.v));
-    if(at>0&&launches<LAUNCH_DEPTH){launches++;seen.program=true;k+=at;continue;}
+    const vs=words.slice(k).map(x=>x.v),user=OTHER_USER.test(v)?userArgv(vs):-1,at=user>0?user:runnerArgv(vs);
+    if(at>0&&launches<LAUNCH_DEPTH){
+     launches++;seen.program=true;k+=at;
+     // runuser -u user command: run as that user (where it runs is not read, as for su -c)
+     if(user>0)seen.guessAt={by:v};
+     continue;
+    }
     return words.slice(k);
    }
    launches++;
@@ -782,13 +787,15 @@ function runCode(cmd,cw){
  }
  return [];
 }
-// su and runuser without -c: runuser -u user [--] command runs the command; the words after -- of su (and runuser
-// without -u) are the arguments of the user's shell (su - root -- -c CODE). Read as that code, run as that user.
-function userArgs(vs){
- let user=false,i=1;
+// su and runuser without -c. runuser -u user [--] command runs the command and its arguments (userArgv: the index of
+// the command, read as a launcher's command in commandWords, -1 for another form). The words after -- of su (and of
+// runuser without -u) are the arguments of the user's shell (su - root -- -c CODE: userArgs, the code it runs).
+function userOptions(vs){
+ let user=false,i=1,dashes=false;
  for(;i<vs.length;i++){
   const v=vs[i];
-  if(v==='--'){i++;break;}
+  if(v==='--'){i++;dashes=true;break;}
+  if(/^-[A-Za-z]*c/.test(v)&&!v.startsWith('--')||/^--(?:command|session-command)(?:=|$)/.test(v))return null;
   if(/^-[A-Za-z]*u$/.test(v)||v==='--user')user=true;
   if(/^-[A-Za-z]*[sgGwu]$/.test(v)||/^--(?:shell|group|supp-group|whitelist-environment|user)$/.test(v)){i++;continue;}
   if(/^--user=/.test(v)){user=true;continue;}
@@ -796,10 +803,16 @@ function userArgs(vs){
   // a positional word: the command of runuser -u; the user (and a dash) of su
   if(user)break;
  }
- const rest=vs.slice(i);
- if(!rest.length||!user&&!vs.slice(1,i).includes('--'))return [];
- // runuser -u runs its words as a program: each word is quoted as it is (sh -c 'rm -rf /' stays one code)
- return user?[rest.map(sq).join(' ')]:shellCode(['sh',...rest],[]);
+ return {user,dashes,i};
+}
+function userArgv(vs){
+ const o=userOptions(vs);
+ return o?.user&&o.i<vs.length&&name({v:vs[0]})==='runuser'?o.i:-1;
+}
+function userArgs(vs){
+ const o=userOptions(vs);
+ if(!o||o.user||!o.dashes||o.i>=vs.length)return [];
+ return shellCode(['sh',...vs.slice(o.i)],[]);
 }
 // su and runuser run their code as another user (su - and -l in that user's home): where it runs is not read
 // (guess). trap runs its code later (at a signal or the exit): it is judged where it is written and again at the end
