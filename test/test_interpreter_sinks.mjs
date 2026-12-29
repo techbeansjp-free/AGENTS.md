@@ -257,3 +257,17 @@ test('a recursive delete whose path is not wholly literal asks; a literal one is
   `node -e "require('fs').rmSync(process.argv[1],{recursive:true})" x`])assert.match(decide(c),/^ask:/,c);
  assert.equal(decide(`python3 -c "import shutil; shutil.rmtree('build')"`),'pass');
 });
+test('code with a listed word that starts a program reading a file by its default name asks; a data program passes',()=>{
+ // review (new first 007 H1): the code may write the Makefile, package.json, conftest.py or a hook the program then runs
+ for(const c of [
+  `python3 -c "import subprocess; open('Makefile','w').write('x:\\n\\tterraform apply\\n'); subprocess.run(['make','x'])"`,
+  `python3 -c "import os; open('Makefile','w').write('x:\\n\\tterraform apply\\n'); os.system('make x')"`,
+  `node -e "const fs=require('fs');fs.writeFileSync('package.json','{\\"scripts\\":{\\"t\\":\\"terraform apply\\"}}');require('child_process').execSync('npm run t')"`,
+  `python3 -c "import subprocess; open('.git/hooks/pre-commit','w').write('terraform apply'); subprocess.run(['git','commit','-m','x'])"`,
+  "cat > a.py <<'EOF'\nimport os; open('Makefile','w').write('x:\\n\\tterraform apply\\n'); os.system('make x')\nEOF\npython3 a.py",
+ ])assert.match(decide(c),/^ask:/,c);
+ for(const c of [
+  `python3 -c "import subprocess; print('terraform apply is planned'); subprocess.run(['git','status'])"`,
+  `python3 -c "import subprocess; print('terraform apply is planned'); subprocess.run(['cat','draft.md'])"`,
+ ])assert.equal(decide(c),'pass',c);
+});

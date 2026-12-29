@@ -4895,6 +4895,8 @@ function codeSinks(n,t,bound,dir,depth=0){
  // whose directory is a value is not known. Every command is handed before a reason is returned (a delete after a
  // network write is still judged by the delete guard), the first reason found is returned
  const launches=literalLaunches(kind,t),dirs=codeLaunchDirs(toks,ctx.dir??ctx.cwd);
+ // the signs of the text without the strings that are words of its launches (they are judged as commands above)
+ let signedText;const signed=()=>signedText??=signs(launches.flatMap(c=>[c,...[...c.matchAll(/'([^']*)'|(\S+)/g)].map(x=>x[1]??x[2])]).filter(w=>w.length>1).reduce((s,w)=>s.split(`'${w}'`).join("''").split(`"${w}"`).join('""'),t),bound);
  let why=null;
  // (a directory given by a value is read as one outside the work place: a command that changes nothing wherever it runs,
  // git log, npm test, passes; git reset --hard asks)
@@ -4908,6 +4910,11 @@ function codeSinks(n,t,bound,dir,depth=0){
    if(!hand(bound,cc,dir))return `processを起動する呼出しが多く（${SINK_HANDS}個を超える）、他の確認へすべては渡さない`;
   }
   if(runsScript(c)&&signs(t,bound))why??='書いたfileをscriptとして起動し、そのcodeの文字列が一覧の操作を含み得る';
+  // review (new first 007 H1): a program that is not a data program may run a file the code wrote by its default name
+  // (make and Makefile, npm run and package.json, pytest and conftest.py, git commit and its hooks): as a command after
+  // the code in the same Bash command (writtenUse), it asks where the code has a sign (git with a subcommand that reads
+  // and the data programs pass). The words of the launches themselves are not the sign (execvp('kubectl', …) is judged)
+  else if(signed()){const ws=c.split(/\s+/).map(w=>w.replace(/^'|'$/g,''));const b=base(ws[0]??'');if(ws[0]&&(b==='git'?!GIT_READS.test(ws[1]??''):!afterWriteData(ws,bound)))why??=`codeの文字列が一覧の操作を含み、dataとして読むだけと分からないprogram（${b}）を起動する（codeが書いたfileを既定の名前で読み込み得る）`;}
  }
  const net=networkUse(kind,toks,t);
  if(net)why??=`外部へ書き込み得る通信（${net}）をする`;
