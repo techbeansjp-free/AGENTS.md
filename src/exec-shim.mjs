@@ -77,98 +77,137 @@ export function gitCall(args){
  return {sub:i<a.length?a[i]:null,rest:a.slice(i+1),config,dirs,global:a.slice(0,i)};
 }
 
-// The long options of git push (git push -h): value, whether the next word is its value; stop, what it makes the push.
-// git takes any unique prefix of a long option (--force-w is --force-with-lease): a word is read as every option it is a
-// prefix of, so an ambiguous prefix (which git itself rejects) is read on the safe side.
-const PUSH_LONG={verbose:{},quiet:{},repo:{value:true},all:{stop:'all'},branches:{stop:'all'},mirror:{stop:'mirror'},
- delete:{stop:'delete'},tags:{},'dry-run':{stop:'dry'},porcelain:{},force:{stop:'force'},'force-with-lease':{stop:'force'},
- 'force-if-includes':{},'recurse-submodules':{value:true},thin:{},'receive-pack':{value:true},exec:{value:true},
- 'set-upstream':{},progress:{},prune:{},'no-verify':{},verify:{},'follow-tags':{},signed:{},atomic:{},
- 'push-option':{value:true},ipv4:{},ipv6:{}};
-/** The git push long options a word names: [] for a negation (--no-force) or a word that names none. */
-export function pushLongOptions(word){
- const name=word.slice(2).split('=')[0];
- if(Object.hasOwn(PUSH_LONG,name))return [name];
- if(name.startsWith('no-')||name==='')return [];
- return Object.keys(PUSH_LONG).filter(o=>o.startsWith(name));
-}
-/** The git push options a negation (--no-<prefix>) turns off: as git's parse-options reads it, an exact name first
- * (--no-verify, an option of its own; --no-force, the negation of --force), else the options whose name the prefix
- * starts, so more than one is an ambiguous word. */
-function pushNegations(word){
- const name=word.slice(2).split('=')[0];
- if(Object.hasOwn(PUSH_LONG,name))return [name];
- const neg=name.slice(3);
- if(neg==='')return [];
- if(Object.hasOwn(PUSH_LONG,neg))return [neg];
- return [...Object.keys(PUSH_LONG).filter(o=>!o.startsWith('no-')&&o.startsWith(neg)),
-  ...Object.keys(PUSH_LONG).filter(o=>o.startsWith('no-')&&o.startsWith(name))];
-}
-// Short options of git push without a value that may share one word with f (-fu, -uf, -nfv).
-const PUSH_SHORT=/^-[fudnqv46]+$/;
+// The options of git push, copied as one table from git v2.50.1 builtin/push.c (cmd_push, `struct option options[]`,
+// in its order; OPT__VERBOSITY and OPT_IPVERSION as parse-options.h v2.50.1 expands them). A push is read only by this
+// table and git's parse-options rules (parseOptions below): to follow another git version, copy its table again.
+// type: bit (OPT_BIT: sets its bits, --no- clears them), bool (OPT_BOOL, OPT_SET_INT: --no- sets 0), string (OPT_STRING,
+// OPT_STRING_LIST, OPT_CALLBACK with an argument: the value after = or the next word), optarg (PARSE_OPT_OPTARG: a
+// value only after =), flag (a callback without an argument). noneg: PARSE_OPT_NONEG. alias: OPT_ALIAS.
+// bits: TRANSPORT_PUSH_* by their names here (ALL, MIRROR, FORCE, DRY_RUN, ...). key: the variable a bool or a value sets.
+export const PUSH_OPTIONS_GIT_VERSION='v2.50.1';
+export const PUSH_OPTIONS=[
+ {long:'verbose',short:'v',type:'flag'},
+ {long:'quiet',short:'q',type:'flag'},
+ {long:'repo',type:'string',key:'repo'},
+ {long:'all',type:'bit',bits:['ALL']},
+ {long:'branches',alias:'all'},
+ {long:'mirror',type:'bit',bits:['MIRROR','FORCE']},
+ {long:'delete',short:'d',type:'bool',key:'delete'},
+ {long:'tags',type:'bool',key:'tags'},
+ {long:'dry-run',short:'n',type:'bit',bits:['DRY_RUN']},
+ {long:'porcelain',type:'bit',bits:['PORCELAIN']},
+ {long:'force',short:'f',type:'bit',bits:['FORCE']},
+ {long:'force-with-lease',type:'optarg',key:'lease'},
+ {long:'force-if-includes',type:'bit',bits:['FORCE_IF_INCLUDES']},
+ {long:'recurse-submodules',type:'string',key:'recurseSubmodules'},
+ {long:'thin',type:'bool',key:'thin'},
+ {long:'receive-pack',type:'string',key:'receivePack'},
+ {long:'exec',type:'string',key:'receivePack'},
+ {long:'set-upstream',short:'u',type:'bit',bits:['SET_UPSTREAM']},
+ {long:'progress',type:'bool',key:'progress'},
+ {long:'prune',type:'bit',bits:['PRUNE']},
+ {long:'no-verify',type:'bit',bits:['NO_HOOK']},
+ {long:'follow-tags',type:'bit',bits:['FOLLOW_TAGS']},
+ {long:'signed',type:'optarg',key:'signed'},
+ {long:'atomic',type:'bit',bits:['ATOMIC']},
+ {long:'push-option',short:'o',type:'string',key:'pushOption'},
+ {long:'ipv4',short:'4',type:'bool',key:'family',noneg:true},
+ {long:'ipv6',short:'6',type:'bool',key:'family',noneg:true},
+];
 
-/** Reads a git push's words after `push`. Returns {force, all, mirror, delete, dryRun, setUpstream, ambiguous, repository,
- * refspecs}. ambiguous: a long option word is the prefix of more than one option (git push then stops with "ambiguous
- * option" and pushes nothing). setUpstream: -u, --set-upstream or a unique prefix of it (--set, --se). The repository is
- * the first positional word, or, without one, the value of --repo (git push: "equivalent to the <repository>
- * argument; if both are specified, the command-line argument takes precedence"; the last --repo wins). */
-export function pushShape(rest){
- const out={force:false,all:false,mirror:false,delete:false,dryRun:false,setUpstream:false,ambiguous:false,repository:null,
-  refspecs:[]},positional=[];
- const r=words(rest);
- // what each option has turned on: -f/--force, --force-with-lease (lease), --mirror, --all/--branches, --delete, --dry-run
- const set={force:false,lease:false,mirror:false,all:false,delete:false,dry:false};
- let end=false,repo=null;
- for(let i=0;i<r.length;i++){
-  const w=r[i];
-  if(!end&&w==='--'){end=true;continue;}
+/**
+ * Reads the words of a git command after its subcommand by an option table (PUSH_OPTIONS) and git's parse-options
+ * rules (parse-options.c v2.50.1 parse_long_opt, parse_short_opt, get_value): a long option by its exact name first
+ * (--no-force is the negation of --force), else by its unique prefix (--set is --set-upstream; an alias counts as its
+ * option); --no-<name> clears what <name> sets (every bit of an OPT_BIT, so --no-mirror also clears FORCE),
+ * --no-no-<name> sets a negative option (--no-no-verify); a NONEG option has no --no- form; the last word wins. A
+ * one-letter bundle (-fu, -ox) is read letter by letter, a letter with a value taking the rest of the word or the next
+ * word. Options may come after the positional words; `--` ends them. Returns {bits:Set, values:{key:value}, positional,
+ * error}: error is the first word git stops at (an ambiguous prefix, an unknown option, a value given to an option that
+ * takes none, a missing value, --no- of a NONEG option, -h): git then exits 129 and does nothing, else null.
+ */
+export function parseOptions(table,args){
+ const a=words(args),bits=new Set(),values={},positional=[];
+ // get_value: what an option does, unset (--no-) or not, with its value (after =, or undefined)
+ const apply=(opt,unset,value,next)=>{
+  const o=aliasTarget(table,opt);
+  if(unset&&value!==undefined)return false;
+  if(unset&&o.noneg)return false;
+  if(o.type==='bit'){if(value!==undefined)return false;for(const b of o.bits)unset?bits.delete(b):bits.add(b);return true;}
+  if(o.type==='bool'||o.type==='flag'){if(value!==undefined)return false;if(o.key)values[o.key]=!unset;return true;}
+  if(o.type==='optarg'){values[o.key]=unset?false:(value??true);return true;}
+  if(o.type==='string'){
+   if(unset){values[o.key]=null;return true;}
+   if(value===undefined){value=next();if(value===undefined)return false;}
+   values[o.key]=value;return true;
+  }
+  return false;
+ };
+ let error=null,end=false;
+ for(let i=0;i<a.length&&error===null;i++){
+  const w=a[i],next=()=>i+1<a.length?a[++i]:undefined;
   if(end||!w.startsWith('-')||w==='-'){positional.push(w);continue;}
-  if(w==='-o'){i++;continue;}
+  if(w==='--'){end=true;continue;}
   if(w.startsWith('--')){
-   // A negation (--no-force, --no-dry-run, a unique prefix of one) clears only its own option again: the last word
-   // wins, as git reads it (--force --no-force is a normal push; --no-force --force is a force push).
-   if(w.startsWith('--no-')){
-    const off=pushNegations(w);
-    if(off.length>1)out.ambiguous=true;
-    else if(off.length===1&&!off[0].startsWith('no-')){
-     const stop=PUSH_LONG[off[0]].stop;
-     if(stop)set[stop==='force'&&off[0]==='force-with-lease'?'lease':stop]=false;
-     // git: --mirror is the bits MIRROR|FORCE, and a negation clears every bit its option sets: --no-mirror clears -f too
-     if(stop==='mirror')set.force=false;
-     if(off[0]==='set-upstream')out.setUpstream=false;
-    }
-    if(off.length!==1||!off[0].startsWith('no-'))continue;
-   }
-   const names=pushLongOptions(w);
-   if(names.length>1)out.ambiguous=true;
-   if(names.length===1&&names[0]==='set-upstream')out.setUpstream=true;
-   // an ambiguous word is read as each option it may be (git rejects it; the shim reads it on the safe side)
-   for(const name of names){
-    const stop=PUSH_LONG[name].stop;
-    if(stop)set[stop==='force'&&name==='force-with-lease'?'lease':stop]=true;
-    if(stop==='mirror')set.force=true;
-   }
-   // The value of a value option is the next word, unless given with =. An ambiguous prefix is not a value option
-   // (git rejects it), so its next word is still read.
-   if(names.length===1&&names[0]==='repo')repo=w.includes('=')?w.slice(w.indexOf('=')+1):r[i+1]??null;
-   if(names.length===1&&PUSH_LONG[names[0]].value&&!w.includes('='))i++;
+   const arg=w.slice(2),found=longOption(table,arg);
+   if(!found||!apply(found.opt,found.unset,found.value,next))error=w;
    continue;
   }
-  // A cluster: the letters up to an o (whose value is the rest of the word, or the next word) are flags.
-  const o=w.indexOf('o',1),flags=o<0?w:w.slice(0,o);
-  if(flags.includes('f'))set.force=true;
-  if(flags.includes('d'))set.delete=true;
-  if(flags.includes('n'))set.dry=true;
-  if(flags.includes('u'))out.setUpstream=true;
-  if(o>=0&&o===w.length-1)i++;
-  else if(o<0&&!PUSH_SHORT.test(w))continue;
+  if(w==='-h'){error=w;continue;}
+  for(let k=1;k<w.length;k++){
+   const opt=table.find(t=>t.short===w[k]);
+   if(!opt){error=w;break;}
+   if(opt.type==='string'){
+    const rest=w.slice(k+1);
+    if(!apply(opt,false,rest===''?undefined:rest,next))error=w;
+    break;
+   }
+   if(!apply(opt,false,undefined,next)){error=w;break;}
+  }
  }
- // An empty --repo= names no repository: git then pushes to the remote it picks itself (pushRemote).
- out.repository=positional[0]??(repo||null);
- out.refspecs=positional.slice(1);
- out.mirror=set.mirror;out.all=set.all;out.delete=set.delete;out.dryRun=set.dry;
- out.force=set.force||set.lease||set.mirror||out.refspecs.some(s=>s.startsWith('+'));
- return out;
+ return {bits,values,positional,error};
+}
+// parse_long_opt: the option a long word (without its --) names, {opt, unset, value}, or null where git stops.
+function longOption(table,arg){
+ const eq=arg.indexOf('='),name=eq<0?arg:arg.slice(0,eq),value=eq<0?undefined:arg.slice(eq+1);
+ let start=name,unset=false,noNo=false;
+ if(start.startsWith('no-')){start=start.slice(3);if(start.startsWith('no-')){start=start.slice(3);noNo=true;}else unset=true;}
+ let abbrev=null,ambiguous=false;
+ const sameOption=(x,y)=>x===y||x.alias===y.long||y.alias===x.long||(x.alias&&x.alias===y.alias);
+ const register=(opt,u)=>{if(abbrev&&!(abbrev.unset===u&&sameOption(abbrev.opt,opt)))ambiguous=true;abbrev={opt,unset:u};};
+ for(const opt of table){
+  let long=opt.long,optUnset=false;
+  if(long.startsWith('no-')){long=long.slice(3);optUnset=true;}
+  else if(noNo)continue;
+  const allow=!aliasTarget(table,opt).noneg;
+  if((unset!==optUnset)&&!allow)continue;
+  if(start===long)return {opt,unset:unset!==optUnset,value};
+  if(long.startsWith(start))register(opt,unset!==optUnset);
+  // "negated and abbreviated very much": --n, --no, --no- name the negation of every option that has one
+  if(allow&&'no-'.startsWith(name))register(opt,!optUnset);
+ }
+ if(ambiguous||!abbrev)return null;
+ return {...abbrev,value};
+}
+// OPT_ALIAS: the option an alias stands for.
+const aliasTarget=(table,o)=>o.alias?table.find(t=>t.long===o.alias):o;
+
+/** Reads a git push's words after `push` (PUSH_OPTIONS, parseOptions). Returns {force, all, mirror, delete, dryRun,
+ * setUpstream, invalid, repository, refspecs}. force: FORCE (-f, --force, --mirror), --force-with-lease, MIRROR (a
+ * mirror push may delete and rewrite every ref) or a +refspec. invalid: git stops at a word before it pushes (an
+ * ambiguous prefix such as --fo, an unknown option, ...): it pushes nothing. The repository is the first positional
+ * word, or, without one, the value of --repo (git push: "equivalent to the <repository> argument; if both are
+ * specified, the command-line argument takes precedence"; the last --repo wins). */
+export function pushShape(rest){
+ const {bits,values,positional,error}=parseOptions(PUSH_OPTIONS,rest);
+ const refspecs=positional.slice(1);
+ return {
+  force:bits.has('FORCE')||bits.has('MIRROR')||!!values.lease||refspecs.some(s=>s.startsWith('+')),
+  all:bits.has('ALL'),mirror:bits.has('MIRROR'),delete:!!values.delete,dryRun:bits.has('DRY_RUN'),setUpstream:bits.has('SET_UPSTREAM'),
+  invalid:error!==null,
+  // An empty --repo= names no repository: git then pushes to the remote it picks itself (pushRemote).
+  repository:positional[0]??(values.repo||null),refspecs,
+ };
 }
 
 // The long options of git send-pack (git send-pack -h). flag: what it turns on (--no-<name> turns it off again); value:
@@ -348,7 +387,7 @@ export function hookPushShape(args,context){
  // A dry run (--dry-run, -n) writes nothing, and git stops at an ambiguous option prefix (--fo: --force-if-includes or
  // --follow-tags) before it pushes: neither is asked (the shim, which reads no such exception, judges it).
  const shape=pushShape(g.rest);
- if(shape.dryRun||shape.ambiguous)return null;
+ if(shape.dryRun||shape.invalid)return null;
  const row=shimShape('git',a,context??{});
  return row==='force'||row==='default'?row:null;
 }
