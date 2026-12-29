@@ -628,8 +628,11 @@ function deletion(cw,data=false){
    const t=cw.slice(1).map(a=>a.v).join(' ');
    if(mayHold(HINT,t))return {hidden:PARALLEL_HIDDEN};
    if(!RUNS.test(t))return null;
-   const last=c.cmd?.at(-1)?.v??'';
-   const named=!c.unknown&&!c.empty&&c.cmd&&RUNS.test(name(c.cmd[0]))&&c.cmd.length>1&&!/^(?:run|run-script|exec|x|dlx|-.*)$/.test(last)&&c.cmd.every(a=>/^[\w@%+=:,.\/-]+$/.test(a.v));
+   // the script is named in the command itself (scriptRun reads a name there, not a bare install), and no item may
+   // become an option of the manager (parallel npm test ::: --prefix=sub: review 004 M1)
+   let run=null;try{run=!c.unknown&&!c.empty&&c.cmd?scriptRun(c.cmd,'/',''):null;}catch{run=null;}
+   const items=cw.slice(cw.findIndex((a,j)=>j>0&&PARALLEL_ITEMS.has(a.v))+1);
+   const named=run&&typeof run.main==='string'&&run.main!==''&&c.cmd.every(a=>/^[\w@%+=:,.\/-]+$/.test(a.v))&&!items.some(a=>a.v.startsWith('-'));
    return named?null:{hidden:PARALLEL_HIDDEN};
   }
   return deletion(c.words,data);
