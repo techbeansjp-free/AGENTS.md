@@ -494,8 +494,10 @@ export function mergeDecision(input,options={}){
  // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.
  const queues=queueCalls(input.tool_input.command,0,{cwd:input.cwd}).filter(q=>q.problem);
  const queued=(options.script?queues.find(q=>q.problem==='unbound'):undefined)??queues[0];
- if(queued&&!(unread&&queued.problem!=='unbound'))return guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]);
- return ask??unread;
+ const q=queued?guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]):null;
+ // a script file's code: a query not read (unreadable, deep) does not hide a merge read in it (--admin asks)
+ if(q&&!(options.script&&queued.problem!=='unbound'))return q;
+ return ask??unread??q;
 }
 
 /** The merge sections as additionalContext text for a Bash command holding `gh pr merge`, or ''. options.packageRoot:

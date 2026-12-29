@@ -202,8 +202,7 @@ function expand(w,vars,ctx){
   let j=i;while(j<text.length&&text[j]!=='$'&&text[j]!=='`')j++;
   add([text.slice(i,j)]);i=j;
  }
- // prefixes: the values of the text before the part not known (a script's code reads a target under them: scriptTarget)
- return unknown?{unknown,prefixes:values,...(fromHome?{home:fromHome}:{})}:{values:values.map(v=>tilde(v,ctx)),...(fromHome?{home:fromHome}:{})};
+ return unknown?{unknown}:{values:values.map(v=>tilde(v,ctx)),...(fromHome?{home:fromHome}:{})};
 }
 function matchParen(s,i){let d=0;for(;i<s.length;i++){if(s[i]==='(')d++;else if(s[i]===')'&&--d===0)return i;}return -1;}
 const tilde=(p,ctx)=>p==='~'?ctx.home:p.startsWith('~/')?ctx.home+p.slice(1):p;
@@ -1076,16 +1075,8 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
     const raw=absolute(v,at),abs=strip(P.normalize(raw));
     // From an inherited $HOME: home itself, an entry right under it or a path outside it stays refused as before (#2186);
     // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
-    if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home)){
-     // a script's code: $HOME itself, or a place outside it, is read as home (a root); a name right under it is not
-     // judged more than as a value not known (it stays as before)
-     if(!ctx.script)return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
-     if(abs===r.home||!under(abs,r.home))return deny(`script fileの中の削除の対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・その外を指す`,'root');
-     unreadIn(ctx,`対象 ${t.v} は、引き継いだ$HOME（${r.home}）の直下を指す`);continue;
-    }
-    // a script's code: a target from $HOME below it is not asked more than before (a value read only from the hook's
-    // environment), so a script deleting its cache under $HOME is not newly stopped
-    if(r.home&&ctx.script){unreadIn(ctx,`対象 ${t.v} は、引き継いだ$HOMEの下である`);continue;}
+    // (a script's code: the same, read as home: a refusal that is not only for a value not read)
+    if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,ctx.script?'root':'rewrite');
     // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
     const patterns=!P.isAbsolute(v)&&GLOB.test(at)?undefined:pathPatterns(t);
     const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t),patterns);
@@ -1117,8 +1108,9 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
 // A script file's code (ctx.script: toolDecision judges the code of a script file run as written directly): a form or a
 // value that is not read (a target from a variable not known, a launcher's words, a place not known, nesting too deep)
 // does not stop the reading, so a deletion read after it (rm -rf "$X"/a; rm -rf /) is still refused; it is kept as the
-// first one (ctx.script.unread) and given only where nothing else is found (the caller drops it: code that only cannot
-// be read is not refused). A target not known as a whole is refused as one whose place may be any (kind root).
+// first one (ctx.script.unread, delete.rewrite) and given only where nothing else is found (the caller drops it: code that
+// only cannot be read is not refused). A target read as home, root, a system directory or the root of a repository is
+// refused (delete.root), and one outside the working places asked, as written directly.
 function unreadIn(ctx,why){ctx.script.unread??=deny(why,'rewrite');}
 function deny(why,kind){
  const k=kind==='root'?'delete.root':'delete.rewrite';

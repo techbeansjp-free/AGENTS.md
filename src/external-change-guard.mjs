@@ -4486,8 +4486,9 @@ function writtenRuns(bound,ctx){
     }
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     // a file run by its path (./x) runs only where it may be executed: a text file without the mode (a document named as
-    // a word given to code not read: v05/USAGE.md) is not code that runs
-    if(r.kind!=='exec'||executable(r.resolved))handScript(bound,run,t,r.dir,r.path);
+    // a word given to code not read: v05/USAGE.md) is not code that runs, unless the Bash command may change the mode
+    // (chmod +x m.sh && ./m.sh)
+    if(r.kind!=='exec'||executable(r.resolved)||/\bchmod\b/.test(bound.top??''))handScript(bound,run,t,r.dir,r.path);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
     if(d){if(!bound.handScripts)return d;first??=d;}
    }

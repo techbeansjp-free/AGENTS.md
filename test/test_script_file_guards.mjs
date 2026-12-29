@@ -15,6 +15,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {toolDecision} from '../src/edit-context.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
+import {mergeDecision} from '../src/merge-guard.mjs';
 
 const MERGE='gh pr merge 1 --admin',DELETE='rm -rf /',HOME_DELETE='rm -rf ~',API='gh api -X DELETE repos/o/r',API_MERGE='gh api -X PUT repos/o/r/pulls/1/merge';
 const fixture=t=>{
@@ -110,7 +111,7 @@ test('code in a read script that is refused only for a value or form not read ke
  // written directly these are refused (delete.rewrite, merge.chosen, ghapi.unread: a value not read); in a script read they
  // are not newly stopped, as code that only cannot be read is not refused
  const cases=[['W=/tmp/zz-work; rm -rf "$W/part-$n"','delete.rewrite'],['cd "$(dirname "$0")"\nrm -rf dist','delete.rewrite'],
-  ['rm -rf "$1"','delete.rewrite'],['rm -rf "$1/build"','delete.rewrite'],['rm -rf "$HOME/.cache/zz-x"','delete.rewrite'],['cd "$X" && rm -rf .','delete.rewrite'],
+  ['rm -rf "$1"','delete.rewrite'],['rm -rf "$1/build"','delete.rewrite'],['cd "$X" && rm -rf .','delete.rewrite'],
   ['gh "$@"','merge.chosen'],['gh api "$@"','ghapi.unread']];
  for(const [code,kind] of cases){
   assert.ok(kindsOf(decide(code,dir)).includes(kind),code);
@@ -142,6 +143,34 @@ test('a deletion in a script whose target reads as home or root is refused; one 
  for(const c of ['bash a.sh','bash a.sh "$X"','bash a.sh build','bash a.sh /tmp/zz-work/x'])assert.equal(decide(c,dir,ENV()),null,c);
  // without HOME in the hook's environment, "$HOME" is a value not known: as before
  assert.equal(decide('bash h.sh',dir,{}),null);
+});
+
+test('a deletion target from $HOME in a script is judged as written directly with the hook\'s HOME',t=>{
+ const {dir,put}=fixture(t);
+ for(const [code,want,kind] of [['rm -rf "$HOME/.cache/zz-x"','ask','delete.ask'],['rm -rf "$HOME/zz-x"','deny','delete.root'],['rm -rf "$HOME"','deny','delete.root']]){
+  const direct=decide(code,dir,ENV());assert.equal(direct?.decision,want,code);
+  put('u.sh',`${code}\n`);
+  const d=decide('bash u.sh',dir,ENV());assert.equal(d?.decision,want,code);assert.ok(kindsOf(d).includes(kind),`${code}: ${kindsOf(d)}`);
+  // without HOME in the hook's environment: a value not known, as before
+  assert.equal(decide('bash u.sh',dir,{}),null,code);
+ }
+});
+
+test('a script file made executable in the same command and run by its path is read',t=>{
+ const {dir}=fixture(t);
+ for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
+  fs.writeFileSync(path.join(dir,'x.sh'),`${code}\n`,{mode:0o644});fs.chmodSync(path.join(dir,'x.sh'),0o644);
+  const d=decide('chmod +x x.sh && ./x.sh',dir);assert.equal(d?.decision,'deny',code);assert.ok(kindsOf(d).includes(kind),`${code}: ${kindsOf(d)}`);
+ }
+});
+
+test('in a script, a merge queue query not read does not hide a merge read after it',()=>{
+ const sha='a'.repeat(40);
+ const input={tool_name:'Bash',cwd:'/',tool_input:{command:`gh api graphql -f query="$Q"\ngh pr merge 1 --match-head-commit ${sha} --admin`}};
+ const d=mergeDecision(input,{env:{},script:{}});
+ assert.equal(d?.decision,'ask');assert.ok(kindsOf(d).includes('merge.admin'),kindsOf(d).join());
+ // written directly the query not read is refused, as before
+ assert.ok(kindsOf(mergeDecision(input,{env:{}})).includes('merge.queue.unreadable'));
 });
 
 test('reading the scripts after one whose code asks judges what they are given as written directly',t=>{
