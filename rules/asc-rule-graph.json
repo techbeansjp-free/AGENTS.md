@@ -5044,6 +5044,10 @@
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },
   {
+   "kind": "merge.queue.chosen",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
    "kind": "ghapi.merge",
    "code": "code:src/merge-guard.mjs#ghWriteDecision"
   },

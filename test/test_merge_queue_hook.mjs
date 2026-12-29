@@ -124,7 +124,10 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   const chosen=[`gh $A -f query='${MUTATION}' -f id=${ID} -f h=${H}`,'gh $X api graphql --input q.json',`gh $X api graphql -F query=@q.graphql -f id=${ID} -f h=${H}`,
    `gh -t $X graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,'gh $A --input q.json',
    // CodeRabbit (PR #2679): "$@" as a root option's value gives a word per item, the operation among them
-   `gh --hostname "$@" api graphql -f query='{viewer{login}}'`];
+   `gh --hostname "$@" api graphql -f query='{viewer{login}}'`,
+   // #2709 (the coordinator's decision on PR #2711): a glob in gh's command is a call not read, refused by the merge guard
+   // first (gh api graph* keeps its reason: the endpoint is a value)
+   'gh ap? graphql --input q.json',`gh ap[i] graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`];
   if(d.kinds?.includes('merge.chosen'))assert.ok(chosen.includes(command),command);
   else{assert.ok(!chosen.includes(command),command);assert.match(d.reason,/命令の文字から読めない/,command);}
  }

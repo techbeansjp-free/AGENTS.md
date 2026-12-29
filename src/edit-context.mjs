@@ -1202,6 +1202,12 @@ function malformedInput(input){
 }
 // #2609 (C): how deep the commands that wrappers' "$@" run (bash w.sh bash w.sh …) are judged; deeper ones are refused.
 const POSITIONAL_DEPTH=4;
+// The real git that the external-change guard reads a push's destination with (exec-shim.mjs gitContext, as the exec-time
+// judge reads it), in the directory the push starts in: {status, stdout}, or null when it could not run (no such
+// directory, no git, the time out).
+export function hookGit(dir,globals,args){
+ try{const r=spawnSync('git',[...globals,...args],{cwd:dir,encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});return r.error?null:{status:r.status,stdout:r.stdout,signal:r.signal};}catch{return null;}
+}
 export function toolDecision(input,options={}){
  // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused or asked here, whatever a decision says:
  // a wrong stop there leaves the user unable to implement at all.
@@ -1214,7 +1220,7 @@ export function toolDecision(input,options={}){
    // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
    // #2678: the project's exemptions apply only to the Bash command of the hook (options.exemptions), not to the
    // commands a wrapper's "$@" runs (depth > 0), the exec shim's calls or the commands ASC starts itself
-   const d=decide(input,decide===externalChangeDecision?{...options,positional,scripts,exempt:options.exemptions&&depth===0?options.exemptions:undefined,literal:LITERAL}:options);
+   const d=decide(input,decide===externalChangeDecision?{gitRun:hookGit,...options,positional,scripts,exempt:options.exemptions&&depth===0?options.exemptions:undefined,literal:LITERAL}:options);
    // #2640 (step 2): where the external-change guard refuses a wrapper whose "$@" makes commands, those commands are
    // judged first, so a refusal of one of them is given as the command written directly gives it (bash w.sh merge 1 with
    // gh `true` pr "$@": the merge guard's merge.chosen, as for gh `true` pr merge 1); else the guard's own refusal
@@ -1237,7 +1243,9 @@ export function toolDecision(input,options={}){
   if(depth+1>=POSITIONAL_DEPTH){const r=stop('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);if(r)return r;continue;}
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
-  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,...x.unread?{unreadTail:true}:{}});
+  // #2716: where the place of the command is not known (no x.cwd), the git of the call's cwd is not its git: a push
+  // there is judged by its words alone (no reader of git)
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,...(x.cwd?{}:{gitRun:null}),exemptions:undefined,positionalDepth:depth+1,...x.unread?{unreadTail:true}:{}});
   if(d?.decision==='deny'){const r=stop('deny',kindsOf(d),`${at}：${d.reason}`);if(r)return r;continue;}
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }
