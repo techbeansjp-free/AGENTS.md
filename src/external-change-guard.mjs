@@ -4049,13 +4049,20 @@ function readerPrograms(cw){
  if(/^(?:docker|podman)$/.test(n)){if(cw.includes('compose'))out.add('docker');return out;}
  add(cw[0]);
  if(/^(?:pnpm|yarn|bun)$/.test(n)){
-  // The options before the bin: whether one takes a value is not known for sure (pnpm -w is a flag, -C takes one), so
-  // the two words after each option without = are candidates (its value or the bin, then the bin after the value:
-  // pnpm -C . jest, bun --env-file .env tsc). Fail-closed, and only a program of the table matches, so no other command asks.
-  const skip=i=>{const c=[];while(i<cw.length&&cw[i].startsWith('-')){if(!cw[i].includes('='))c.push(i+1,i+2);i++;}return [i,c];};
-  let [i,c]=skip(1);
-  if(cw[i]==='run'||n==='bun'&&cw[i]==='x'){c.push(i+1);[i,c]=(([j,d])=>[j,[...c,...d]])(skip(i+1));}
-  for(const k of [i,...c])if(k<cw.length&&!RUNNER_OWN.has(cw[k]))add(cw[k]);
+  // The words before the bin are options, their values and run (x for bun), in any mix; whether an option takes a value
+  // is not known for sure (pnpm -w is a flag, -C takes one). So every split is read: from an option without =, both the
+  // next word (a flag) and the one after it (a value); a word that is not an option is a candidate bin, and after run or
+  // x the words go on. Fail-closed, and only a program of the table matches, so no other command asks.
+  const seen=new Set(),todo=[1];
+  while(todo.length){
+   const p=todo.pop();
+   if(p>=cw.length||seen.has(p))continue;
+   seen.add(p);
+   const w=cw[p];
+   if(w.startsWith('-')){todo.push(p+1);if(!w.includes('='))todo.push(p+2);continue;}
+   if(w==='run'||n==='bun'&&w==='x')todo.push(p+1);
+   else if(!RUNNER_OWN.has(w))add(w);
+  }
  }
  if(/^python(?:\d+(?:\.\d+)?)?$/.test(n)){const m=cw.findIndex(w=>w==='-m');if(m>0&&cw[m+1])add(cw[m+1].split('.')[0]);}
  return out;

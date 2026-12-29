@@ -570,7 +570,9 @@ test('#2674 (D): a fetch into a default-named file of a frame asks before its ow
   `{ curl -s ${U}; yarn --cwd . eslint .; } > .eslintrc.json`,`{ curl -s ${U}; pnpm -C . jest; } > jest.config.json`,`{ curl -s ${U}; pnpm --dir . jest; } > jest.config.json`,
   `{ curl -s ${U}; bun --cwd . tsc; } > tsconfig.json`,`{ curl -s ${U}; pnpm --some-option foo jest; } > jest.config.json`,
   // re-check 007 M1: an option not listed with a value, and a flag before an option with a value
-  `{ curl -s ${U}; pnpm --workspace-concurrency 1 jest; } > jest.config.json`,`{ curl -s ${U}; bun --env-file .env tsc; } > tsconfig.json`,`{ curl -s ${U}; pnpm -w -C . jest; } > jest.config.json`,`{ curl -s ${U}; yarn run --cwd . eslint; } > .eslintrc.json`]){
+  `{ curl -s ${U}; pnpm --workspace-concurrency 1 jest; } > jest.config.json`,`{ curl -s ${U}; bun --env-file .env tsc; } > tsconfig.json`,`{ curl -s ${U}; pnpm -w -C . jest; } > jest.config.json`,
+  // the new initial review (008) M1: options after an option's value, and run after one
+  `{ curl -s ${U}; pnpm -C . --silent jest; } > jest.config.json`,`{ curl -s ${U}; yarn --cwd . run eslint; } > .eslintrc.json`,`{ curl -s ${U}; pnpm --filter a --filter b jest; } > jest.config.json`,`{ curl -s ${U}; yarn run --cwd . eslint; } > .eslintrc.json`]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
  }
