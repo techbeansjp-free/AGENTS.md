@@ -479,8 +479,20 @@ function findActs(args){const out=[];for(let j=0;j<args.length;j++){const n=skip
 const TOOLS=new Set(['rimraf','del','del-cli']);
 const toolName=w=>name(w).replace(/^(@[^/@]+\/)?([^@]+)@[^/]*$/,'$1$2');
 const isTool=w=>TOOLS.has(toolName(w));
-// Whether the command word removes what it is given (rm or a deletion tool; shx is read by deletion).
-const removes=w=>name(w)==='rm'||isTool(w);
+// Whether the command removes what it is given: rm, a deletion tool, or shx rm (its words: cw).
+const removes=cw=>name(cw[0])==='rm'||isTool(cw[0])||name(cw[0])==='shx'&&cw.find((a,i)=>i>0&&!a.v.startsWith('-'))?.v==='rm';
+// The words of the command that xargs runs: after its own options (GNU and BSD xargs: -I, -i, -L, -l, -n, -P, -s, -E, -e,
+// -d, -a, -J, -R, -S and their long forms take a value), or [] where it runs none.
+function xargsCommand(args){
+ let j=0;
+ for(;j<args.length;j++){
+  const v=args[j].v;
+  if(v==='--'){j++;break;}
+  if(!v.startsWith('-')||v==='-')break;
+  if(/^-[ILlnPsEedaJRS]$/.test(v)||/^--(?:replace|max-lines|max-args|max-procs|max-chars|eof|delimiter|arg-file|process-slot-var)$/.test(v))j++;
+ }
+ return commandWords(args.slice(j),null,{});
+}
 // A target of a tool that reads it as a glob: its glob characters are active even when quoted (rimraf '/*' globs).
 const globbed=w=>w.expand?w:{...w,globs:[...w.v].flatMap((c,i)=>/[*?[]/.test(c)?[i]:[])};
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
@@ -527,7 +539,7 @@ function deletion(cw,data=false){
   // primaries) deletes from where the text does not show.
   if(execs.some(c=>name(c[0])==='find'&&deletion(c,data)))return {hidden:'find -execで動かすfindの削除の対象はcommandの文字から分からない'};
   // #2186 (CodeRabbit): -delete as the value of a test (find /tmp -name -delete -print) is a pattern, not the action.
-  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(c=>removes(c[0]));
+  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(removes);
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
@@ -552,13 +564,14 @@ function deletion(cw,data=false){
   const selective=!args.some(a=>['!','-not','-o','-or',','].includes(a.v))&&tests.some((a,i)=>a.v==='-empty'||/^-i?name$/.test(a.v)&&!ALL.test(tests[i+1]?.v??'*'));
   const names=tests.flatMap((a,i)=>/^-i?name$/.test(a.v)&&tests[i+1]?[[a.v,tests[i+1].v]]:[]);
   // Paths that -exec rm deletes besides the found ones ({}).
-  const extra=execs.filter(c=>removes(c[0])).flatMap(c=>{const r=[];for(const w of c.slice(1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
+  const extra=execs.filter(removes).flatMap(c=>{const r=[];for(const w of c.slice(name(c[0])==='shx'?c.findIndex((a,i)=>i>0&&a.v==='rm')+1:1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
   return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow,traverse};
  }
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');
   if(r>=0&&args.slice(r+1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
-  if(args.some(a=>isTool(a)||name(a)==='shx'&&deletion(args.slice(args.indexOf(a)),data)))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
+  const run=xargsCommand(args);
+  if(run.length&&(isTool(run[0])||name(run[0])==='shx'&&deletion(run,data)))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
   // #2186 (review H1): a find that xargs runs with its input as the starting points (echo / | xargs find -delete).
   if(args.some((a,i)=>name(a)==='find'&&deletion(args.slice(i),data)))return {hidden:'xargsで動かすfindの削除の対象はcommandの文字から分からない'};
   const sh=args.findIndex(a=>SHELL.test(name(a)));
@@ -773,70 +786,95 @@ function recordCopy(cw,base,ctx,links){
 }
 
 // A script of package.json that a package manager runs (npm run NAME, npm test, pnpm run NAME, pnpm NAME, yarn NAME,
-// yarn run NAME, bun run NAME, bun NAME): {name, dir, args} or null. The manager reads the package.json nearest to the
+// yarn run NAME, bun run NAME, bun NAME, and the lifecycle scripts of npm install, ci, pack, publish…): {main, names,
+// dir, args} or null. The manager reads the package.json nearest to the
 // directory it runs in (dir: the shell's, or its static directory option: npm --prefix, pnpm -C/--dir, yarn and bun
 // --cwd; '$' where that option's value is not static), and the words after the name are given to the script (npm run x
 // -- ~ runs "x's script ~"). A form that runs the script of a package not known from the words (a workspace selector:
 // npm -w/--workspace/--workspaces, pnpm -F/--filter/-r/--recursive/-w/--workspace-root, yarn workspace(s), bun
 // --filter), an option that is not known (it may take the next word), or a word that is not as written gives null: what
 // it runs is not read, and it is not refused for that alone (no package.json, no such script likewise).
+// The lifecycle scripts that a manager runs for its own commands (npm's documentation of scripts: install, ci and the
+// commands that install run the install and prepare scripts; rebuild the install scripts; pack and publish the pack and
+// publish scripts; install-test those of install and then test), read as the scripts it runs.
+const lifecycle=(install,rebuild,pack,publish,installTest)=>Object.fromEntries([
+ ...install.split(' ').filter(Boolean).map(c=>[c,['preinstall','install','postinstall','prepublish','preprepare','prepare','postprepare']]),...rebuild.split(' ').filter(Boolean).map(c=>[c,['preinstall','install','postinstall','prepare']]),
+ ...pack.split(' ').filter(Boolean).map(c=>[c,['prepack','prepare','postpack']]),...publish.split(' ').filter(Boolean).map(c=>[c,['prepublishOnly','prepack','prepare','postpack','prepublish','publish','postpublish']]),
+ ...installTest.split(' ').filter(Boolean).map(c=>[c,[...['preinstall','install','postinstall','prepublish','preprepare','prepare','postprepare'],'pretest','test','posttest']])]);
 const SCRIPT_PM={
  npm:{run:/^(?:run|run-script|rum|urn)$/,own:{test:'test',t:'test',tst:'test',start:'start',stop:'stop',restart:'restart'},
+  fallback:{restart:['prestop','stop','poststop','prestart','start','poststart']},
+  life:lifecycle('install i in ins inst insta instal isnt isntal isntall add ci clean-install ic install-clean isntall-clean','rebuild rb','pack','publish','install-test it install-ci-test cit'),
   dir:/^(?:-C|--prefix)$/,select:/^(?:-w|--workspace|-ws|--workspaces)(?:=|$)/,
   flag:/^(?:-s|-q|--silent|--quiet|--if-present|--ignore-scripts|--foreground-scripts|-d|-dd|-ddd|--loglevel=\w+)$/},
- pnpm:{run:/^(?:run|run-script)$/,own:{test:'test',t:'test',tst:'test',start:'start'},dir:/^(?:-C|--dir)$/,
+ pnpm:{run:/^(?:run|run-script)$/,own:{test:'test',t:'test',tst:'test',start:'start'},life:lifecycle('install i add','rebuild rb','pack','publish','install-test it'),dir:/^(?:-C|--dir)$/,
   select:/^(?:-F|--filter|-r|--recursive|-w|--workspace-root|--filter-prod)(?:=|$)/,
   flag:/^(?:-s|--silent|--if-present|--parallel|--stream|--sequential|--reporter=\w+|--shell-mode)$/,
   builtin:'add install i update up upgrade remove rm uninstall un link ln unlink import rebuild rb prune fetch install-test it patch patch-commit patch-remove audit list ls outdated why licenses exec dlx create init publish pack env setup store server root bin config c cache doctor deploy approve-builds self-update help recursive multi m catalog x'},
- yarn:{run:/^run$/,own:{test:'test',start:'start'},dir:/^--cwd$/,select:/^(?:workspace|workspaces)$/,flag:/^(?:-s|--silent)$/,
+ yarn:{run:/^run$/,own:{test:'test',start:'start'},bare:'install',life:lifecycle('install add','rebuild','pack','publish',''),dir:/^--cwd$/,select:/^(?:workspace|workspaces)$/,flag:/^(?:-s|--silent)$/,
   builtin:'add install remove up upgrade upgrade-interactive dlx exec workspace workspaces info why init pack publish npm config cache bin set plugin version link unlink node constraints dedupe explain rebuild patch patch-commit unplug search stage login logout list outdated global generate-lock-entry import licenses owner tag team check autoclean audit create policies help'},
- bun:{run:/^run$/,own:{},dir:/^--cwd$/,select:/^(?:-F|--filter|--workspaces)(?:=|$)/,flag:/^(?:--silent|--if-present|--bun|-b)$/,
+ bun:{run:/^run$/,own:{},life:lifecycle('install i add a','','pack','publish',''),dir:/^--cwd$/,select:/^(?:-F|--filter|--workspaces)(?:=|$)/,flag:/^(?:--silent|--if-present|--bun|-b)$/,
   builtin:'install i add a remove rm update upgrade link unlink pm x exec create init build test outdated publish patch patch-commit audit info why repl run c completions help'},
 };
 function scriptRun(cw,at,command){
- const pm=SCRIPT_PM[name(cw[0])];
+ const n=name(cw[0]),pm=SCRIPT_PM[n];
  if(!pm||cw[0].v.includes('/'))return null;
  let dir=at,i=1;
  const literal=w=>oneWord(w)&&!w.expand&&!w.v.startsWith('~');
- // the manager's options before the subcommand, and before the name after run (bun run --cwd d x)
+ // a directory option (its value, or not static: '$'); false for a word that is not one
+ const dirOption=(w,next)=>{
+  if(pm.dir.test(w.v)){const d=next();dir=d&&literal(d)?(dir===null&&!P.isAbsolute(d.v)?null:absolute(d.v,dir??'/')):'$';return true;}
+  const g=/^(--prefix|--dir|--cwd|-C)=?(.+)$/s.exec(w.v);
+  if(g&&(w.v.includes('=')||g[1]==='-C')&&pm.dir.test(g[1])){dir=dir===null&&!P.isAbsolute(g[2])?null:absolute(g[2],dir??'/');return true;}
+  return false;
+ };
+ // the manager's options before the subcommand, and before the name after run (bun run --cwd d x): true at a word
+ // that is not an option, 'end' at the end of the words, false for a form not read
  const options=()=>{
   for(;i<cw.length;i++){
    const w=cw[i];
    if(!literal(w)||pm.select.test(w.v))return false;
-   if(pm.dir.test(w.v)){const d=cw[++i];if(!d)return false;dir=literal(d)?(dir===null&&!P.isAbsolute(d.v)?null:absolute(d.v,dir??'/')):'$';continue;}
-   const g=/^(--prefix|--dir|--cwd)=(.+)$/s.exec(w.v);
-   if(g&&pm.dir.test(g[1])){dir=dir===null&&!P.isAbsolute(g[2])?null:absolute(g[2],dir??'/');continue;}
+   if(dirOption(w,()=>cw[++i]))continue;
    if(pm.flag.test(w.v))continue;
    if(w.v.startsWith('-'))return false;
    return true;
   }
-  return false;
+  return 'end';
  };
- if(!options())return null;
- const sub=cw[i];
- let script,from;
- if(pm.run.test(sub.v)){i++;if(!options())return null;script=cw[i];from=i+1;if(!literal(script))return null;script=script.v;}
- else if(Object.hasOwn(pm.own,sub.v)){script=pm.own[sub.v];from=i+1;}
- else if(pm.builtin&&!pm.builtin.split(' ').includes(sub.v)&&/^[\w:.@/-]+$/.test(sub.v)){script=sub.v;from=i+1;}
+ const o=options();
+ if(!o)return null;
+ // the scripts the manager runs: a script that is named, or the lifecycle scripts of its own command (npm install runs
+ // preinstall, install, postinstall and prepare; a bare yarn installs)
+ const sub=o===true?cw[i].v:pm.bare;
+ let names,main,from;
+ if(sub===undefined)return null;
+ if(o===true&&pm.run.test(sub)){i++;if(options()!==true||!literal(cw[i]))return null;main=cw[i].v;names=[`pre${main}`,main,`post${main}`];from=i+1;}
+ else if(Object.hasOwn(pm.life,sub)){names=pm.life[sub];main=null;from=i+1;}
+ else if(Object.hasOwn(pm.own,sub)){main=pm.own[sub];names=[...(pm.fallback?.[sub]??[]),`pre${main}`,main,`post${main}`];from=i+1;}
+ else if(pm.builtin&&!pm.builtin.split(' ').includes(sub)&&/^[\w:.@/-]+$/.test(sub)){main=sub;names=[`pre${main}`,main,`post${main}`];from=i+1;}
  else return null;
- if(dir===null||dir==='$')return null;
- // npm reads its own options after the name too, up to a -- (npm run x -w a runs the script of the workspace a)
+ // npm reads its own options after the name too, up to a -- (npm run x -w a runs the script of the workspace a; npm run
+ // x --prefix d runs the script of d)
  const rest=cw.slice(from),dash=rest.findIndex(w=>w.v==='--');
- if(name(cw[0])==='npm'&&(dash<0?rest:rest.slice(0,dash)).some(w=>pm.select.test(w.v)||pm.dir.test(w.v)||/^(?:--prefix|-C)=/.test(w.v)))return null;
- const args=name(cw[0])==='npm'&&dash>=0?rest.filter((w,j)=>j!==dash):rest;
+ if(n==='npm'){
+  const own=dash<0?rest:rest.slice(0,dash);
+  for(let j=0;j<own.length;j++){if(pm.select.test(own[j].v))return null;dirOption(own[j],()=>own[++j]);}
+ }
+ if(dir===null||dir==='$')return null;
+ const args=n==='npm'&&dash>=0?rest.filter((w,j)=>j!==dash):rest;
  if(args.some(w=>w.start===undefined))return null;
- return {name:script,dir:strip(P.normalize(dir)),args:args.map(w=>command.slice(w.start,w.adjacent)).join(' ')};
+ return {main,names,dir:strip(P.normalize(dir)),args:main===null?'':args.map(w=>command.slice(w.start,w.adjacent)).join(' ')};
 }
-// The scripts that a script run runs, from the nearest package.json: [[code, dir]] (pre and post scripts too, without
-// the arguments), [] where none is read (no package.json, not JSON, no such script; an implicit name that is not one).
+// The scripts that a script run runs, from the nearest package.json: [[code, dir]] (the arguments after the script that
+// is named), [] where none is read (no package.json, not JSON, none of those scripts).
 function scriptCodes(run){
  for(let d=run.dir;;d=P.dirname(d)){
   let text=null;try{text=fs.readFileSync(P.join(d,'package.json'),'utf8');}catch{/* not here */}
   if(text!==null){
    let scripts;try{scripts=JSON.parse(text)?.scripts;}catch{return [];}
-   if(!scripts||typeof scripts!=='object'||typeof scripts[run.name]!=='string')return [];
-   return [`pre${run.name}`,run.name,`post${run.name}`].filter(k=>typeof scripts[k]==='string')
-    .map(k=>[k===run.name&&run.args?`${scripts[k]} ${run.args}`:scripts[k],d]);
+   if(!scripts||typeof scripts!=='object')return [];
+   return [...new Set(run.names)].filter(k=>Object.hasOwn(scripts,k)&&typeof scripts[k]==='string')
+    .map(k=>[k===run.main&&run.args?`${scripts[k]} ${run.args}`:scripts[k],d]);
   }
   if(d==='/'||P.dirname(d)===d)return [];
  }
@@ -902,6 +940,12 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   if(n==='popd'){base=null;launched=undefined;continue;}
   // A script of package.json that the command runs is judged as the code written there, in the package's directory
   // (a new shell: the variables of this command are not its own; the inherited ones only where it is plain)
+  // A script that find -exec or xargs runs deletes the paths they give it (its targets are not in the text)
+  const startedBy=n==='find'?cw.slice(1).flatMap((a,i)=>['-exec','-ok'].includes(a.v)?[commandWords(cw.slice(i+2),null,{})]:[]):n==='xargs'?[xargsCommand(cw.slice(1))]:[];
+  for(const c of startedBy){
+   const r=c.length&&scriptRun(c,at,command);
+   if(r&&scriptCodes(r).some(([code])=>codeDeletes(code,1,false)))return deny(`${n}で動かすpackage.jsonのscript（${c.map(w=>w.v).slice(0,3).join(' ')}）の削除の対象はcommandの文字から分からない`,'rewrite');
+  }
   const run=scriptRun(cw,at,command);
   if(run)for(const [code,dir] of scriptCodes(run)){
    if(depth>=INNER_DEPTH){if(mayHold(HINT,code))deep=true;continue;}

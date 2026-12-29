@@ -78,3 +78,32 @@ test('the confirmation before a change of production and before an irreversible 
  for(const c of ['terraform apply','kubectl delete deployment web','gh release create v1','npm publish'])
   assert.equal(externalChangeDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command:c}},{env:{}})?.decision,'ask',c);
 });
+
+// review 1 (M1, M2): the command that find -exec and xargs run is read (shx rm, a script), and only that command
+test('find -exec and xargs: shx rm and a script they run are read; a tool name among the words of another command is not',()=>{
+ const repo=fixture(),decide=decider(repo);
+ for(const c of ['find / -exec shx rm -rf {} +','find . -exec shx rm -rf ~ \\;','find . -maxdepth 0 -exec npm run nuke \\;','ls | xargs npm run nuke','ls | xargs npm run clean',
+  'ls | xargs rimraf','ls | xargs -I{} del {}','ls | xargs -n 1 shx rm -rf','ls | xargs -- rimraf'])assert.equal(decide(c),'deny',c);
+ for(const c of ['find . -name x -exec shx rm {} \\;','git ls-files | xargs grep -n rimraf','ls | xargs echo del','ls | xargs -I{} grep del-cli {}','ls | xargs npm run lint',
+  'find . -name "*.js" -exec grep -l rimraf {} +','find . -maxdepth 0 -exec npm run lint \\;'])assert.equal(decide(c),'pass',c);
+});
+
+// review 1 (M3): npm reads its directory options after the script name too, up to a --
+test('npm run x --prefix d reads the script of d, as npm --prefix d run x',()=>{
+ const decide=decider(fixture());
+ for(const c of ['npm run clean --prefix other','npm run clean -C other','npm run clean --prefix=other','npm run clean -Cother'])assert.equal(decide(c),'deny',c);
+ for(const c of ['npm run clean --prefix "$D"','npm run tidy --prefix other','npm run clean -- --prefix other'])assert.equal(decide(c),'pass',c);
+});
+
+// review 1 (M4): the lifecycle scripts that a manager runs for its own commands are read as the scripts it runs
+test('install, ci, rebuild, pack, publish and restart run the lifecycle scripts of package.json, judged as their code',()=>{
+ const root=tempDir('asc-delete-life-'),repo=path.join(root,'repo'),safe=path.join(root,'safe');
+ for(const d of [repo,safe])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
+ fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{postinstall:'rm -rf ~',prepack:'rimraf /',stop:'rm -rf ~'}}));
+ fs.writeFileSync(path.join(safe,'package.json'),JSON.stringify({scripts:{postinstall:'rm -rf dist',prepare:'rimraf build',prepack:'rimraf lib'}}));
+ const decide=decider(repo);
+ for(const c of ['npm install','npm i lodash','npm ci','npm rebuild','npm pack','npm publish','npm restart','pnpm install','pnpm add x','yarn','yarn install','yarn add x','bun install','npm install-test'])
+  assert.equal(decide(c),'deny',c);
+ const ok=decider(safe);
+ for(const c of ['npm install','npm ci','yarn','pnpm install','bun install','npm pack','npm restart'])assert.equal(ok(c,safe),'pass',c);
+});
