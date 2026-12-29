@@ -3009,7 +3009,20 @@ const nullSink=(bound,raw)=>{
  const p=P.normalize(raw);
  return /^\/dev\/null$/.test(p)||streamDevice(p)&&bound.streamsMoved!==true||bound.nulDevice===true&&/^nul$/i.test(raw);
 };
-const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw)){linkWrite(bound);wrote(bound,pathKey(raw),texts,raw);}};
+const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw)){linkWrite(bound);wrote(bound,pathKey(raw),texts,raw);linkedWrites(bound,raw,texts);}};
+// #2697: a write to a path where an earlier copy, move or link in the Bash command left a link (by its last part: more
+// than the shell writes, never fewer) writes the file the link leads to, by that file's name; one where a link leads to
+// a place not known may write any file, as may a write whose path is not known after a copy whose links are not known
+// (linksLost)
+function linkedWrites(bound,raw,texts){
+ const k=pathKey(raw),seen=new Set();
+ if(bound.linksLost&&k==='*'){wrote(bound,'*',texts);return;}
+ for(const e of bound.leftLinks??[]){
+  if(k!=='*'&&P.basename(e.path)!==k)continue;
+  const t=e.target===null?'*':pathKey(e.target);
+  if(t!==k&&!seen.has(t)){seen.add(t);wrote(bound,t,texts,e.target??undefined);}
+ }
+}
 // review 2686-006 M1: a copy that may leave a link (ln, mv, ditto, cp -l, -s, -R, -a …: bound.linkMaybe) is decided by its
 // destinations only while nothing else writes: a later write (a redirection, tee, curl -o, dd, sed -i, an editor) may go
 // through the link to another file, so the copies are read the wider way from then on (copyLost, with their words)
@@ -3804,7 +3817,7 @@ const LONG_KNOWN=/^--(?:recursive|archive|force|interactive|no-clobber|verbose|p
  * glob or substitution; at: the absolute directory it runs in, or null): [{path, all}] (path absolute and normalized; all:
  * the destination is a directory that gets any file under it), or null when its words do not decide them.
  */
-export function copyDestinations(cw,lit,at){
+export function copyDestinations(cw,lit,at,sources){
  const n=P.basename(cw[0]??'');
  if(!Object.hasOwn(SHORT_VALUES,n))return null;
  const shortValues=SHORT_VALUES[n],longValues=LONG_VALUES[n];
@@ -3839,13 +3852,51 @@ export function copyDestinations(cw,lit,at){
   if(P.isAbsolute(p))return P.normalize(p);
   return typeof at==='string'&&P.isAbsolute(at)?P.resolve(at,p):null;
  };
- let dest,all;
- if(target!==null){dest=place(target);all=true;}
- else if(ops.length>=2){const last=ops.at(-1);dest=place(last);all=dirs||ops.length>2||/\/$|^\.\.?$|\/\.\.?$/.test(last);}
+ let dest,all,from;
+ if(target!==null){dest=place(target);all=true;from=ops;}
+ else if(ops.length>=2){const last=ops.at(-1);dest=place(last);all=dirs||ops.length>2||/\/$|^\.\.?$|\/\.\.?$/.test(last);from=ops.slice(0,-1);}
  // ln with one operand makes the link in the directory it runs in
- else if(n==='ln'&&ops.length===1){const b=P.basename(ops[0]);dest=b&&b!=='.'&&b!=='..'?place(b):null;all=false;}
+ else if(n==='ln'&&ops.length===1){const b=P.basename(ops[0]);dest=b&&b!=='.'&&b!=='..'?place(b):null;all=false;from=ops;}
  else return null;
+ // #2697: the sources as written and where they are (null: not known), with the place of each one made (into: the
+ // destination is a directory it goes into, the last operand of several or a -t, else it is the destination itself
+ // unless that is a directory on disk)
+ if(dest&&sources)for(const w of from)sources.push({word:w,path:place(w),into:target!==null||from.length>1});
  return dest?[{path:dest,all}]:null;
+}
+// #2697: the links that a copy, move or link (n, its words cw, its destination dest, its sources: copyDestinations) may
+// leave, each as {path, target}: path, where the link is; target, the real path of what it leads to, or null when that
+// is not known (a source not there now: made earlier in the Bash command; a directory: it may hold links; one not read).
+// ln -s leaves a link to its source word as written (resolved from the link's directory), ln a hard link to the source;
+// mv, cp -R, -P, -a and ditto leave a link where the source is one (its text resolved from where it is moved to: a
+// relative link leads elsewhere there). A plain file gives none.
+function leftLinks(n,cw,dest,sources){
+ const out=[],symbolic=n==='ln'&&cw.slice(1).some(w=>/^-[^-]*s/.test(w)||w==='--symbolic');
+ for(const s of sources){
+  let at=dest.path;
+  if(s.into||dest.all&&s.path&&isDirNow(dest.path))at=P.join(dest.path,P.basename(s.path??s.word));
+  else if(isDirNow(dest.path)&&s.path)at=P.join(dest.path,P.basename(s.path));
+  if(symbolic){out.push({path:at,target:realOf(P.isAbsolute(s.word)?P.normalize(s.word):P.resolve(P.dirname(at),s.word),fs)});continue;}
+  if(!s.path){out.push({path:at,target:null});continue;}
+  if(n==='ln'){out.push({path:at,target:realOf(s.path,fs)});continue;}
+  let st=null;try{st=fs.lstatSync(s.path);}catch{/* not there now */}
+  if(st?.isFile())continue;
+  if(st?.isSymbolicLink()){let t=null;try{t=fs.readlinkSync(s.path);}catch{/* not read */}out.push({path:at,target:t===null?null:realOf(P.isAbsolute(t)?t:P.resolve(P.dirname(at),t),fs)});continue;}
+  out.push({path:at,target:null});
+ }
+ return out;
+}
+const isDirNow=p=>{try{return fs.statSync(p).isDirectory();}catch{return false;}};
+// #2697: the destinations that a copy to d writes through the links left earlier in the Bash command (bound.leftLinks):
+// the file a link leads to (and a path under it for one under the link); null when a link there leads to a place not
+// known (a copy into a directory that holds one, too)
+function throughLinks(bound,d){
+ const more=[];
+ for(const e of bound.leftLinks??[]){
+  if(under(d.path,e.path)){if(e.target===null)return null;more.push({path:P.join(e.target,P.relative(e.path,d.path)),all:d.all});}
+  else if(d.all&&under(e.path,d.path))return null;
+ }
+ return more;
 }
 
 const DOTDOT=/(?:^|\/)\.\.(?:\/|$)/;
@@ -3935,7 +3986,28 @@ function recordTouches(vs,bound){
    // review 2686-001 M1: a copy, move or link may leave a link at its destination (ln -s, cp -R of a link, mv of a link):
    // a later destination at or under an earlier one (or over it) may be written through it, so it is not decided; and once
    // one copy is not decided, every later one is read the wider way (copyLost), with the words of those decided before
-   let dests=COPIERS.test(n)&&!bound.copyLost?copyDestinations(cw,i=>{const t=v.tok?.(i);return t!==undefined&&t.expand===false&&!t.globs?.length;},v.at):null;
+   const lit=i=>{const t=v.tok?.(i);return t!==undefined&&t.expand===false&&!t.globs?.length;},sources=[];
+   const named=COPIERS.test(n)?copyDestinations(cw,lit,v.at,sources):null;
+   // #2697: a copy through a link that an earlier copy, move or link in the Bash command left (mv l out/l && cp x out/l)
+   // writes the file the link leads to, which the words do not name: that file is a destination too, and where it is not
+   // known, any file run may be changed (read for a sign: touched)
+   // (a destination not decided may be any link left; a decided one is matched against the links whose places are known:
+   // after a link left where the words do not decide, linksLost, the copies are read the wider way, as before)
+   if(COPIERS.test(n)&&(bound.leftLinks?.length||bound.linksLost)){
+    const more=named?named.map(d=>throughLinks(bound,d)):[null];
+    if(more.some(m=>m===null))(bound.touched??=new Set()).add('*');
+    else for(const m of more)(bound.touchDests??=[]).push(...m);
+   }
+   if(COPIERS.test(n)&&linkCapable(n,cw)){
+    // a source whose words are not literal (mv "$L" out/l) is read as a source whose link is not known, where the words
+    // decide the destination otherwise
+    const also=[],at=named?null:copyDestinations(cw,i=>i===cw.length-1?lit(i):true,v.at,also);
+    if(named)for(const l of leftLinks(n,cw,named[0],sources))(bound.leftLinks??=[]).push(l);
+    else if(at)for(const l of leftLinks(n,cw,at[0],also))(bound.leftLinks??=[]).push(l);
+    else bound.linksLost=true;
+    if((bound.leftLinks?.length??0)>TOUCH_DESTS)bound.linksLost=true;
+   }
+   let dests=COPIERS.test(n)&&!bound.copyLost?named:null;
    // CodeRabbit (PR #2695): the comparisons are bounded (TOUCH_DESTS): more copies are read the wider way
    if(dests&&((bound.touchDests?.length??0)+dests.length>TOUCH_DESTS||dests.some(d=>(bound.touchDests??[]).some(e=>destinationHit([e],d.path,fs)||destinationHit([d],e.path,fs)))))dests=null;
    if(!dests&&COPIERS.test(n)&&!bound.copyLost){
@@ -5011,6 +5083,9 @@ function closingRedirs(list){
  }
  return out;
 }
+// #2674: the files that the standard output of a frame goes to by its closing redirections (} > M, ) >> M, done &> M), not
+// a descriptor, a device or a process substitution
+const frameOuts=(redirs,bound)=>(redirs??[]).filter(r=>WRITE_OPS.has(r.op)&&(r.fd==null||r.fd===1)&&r.target&&!/^[<>]\(/.test(r.target.v)&&!nullSink(bound,r.target.v)).map(r=>r.target.v);
 // What the standard input of a frame (a group, a subshell, a loop) gets: from its closing redirections, else from a pipe
 // into it (not known), else undefined (from outside it). Text written there is read as not known too (the commands in it
 // share the stream).
@@ -5061,7 +5136,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // Each frame keeps the input that its commands get (eff: its own, else that of the frame around it) and the frames keep
  // the count of parentheses among them, so a command reads them in constant time (not by a search of all the frames).
  let S=fresh(start),anyMove=false,parens=0;const frames=[];
- const push=f=>{f.eff=f.in!==undefined?f.in:frames.at(-1)?.eff;if(f.kind==='(')parens++;frames.push(f);};
+ // #2674: the files that the output of a frame goes to ({ …; } > M), with those of the frames around it (more than the
+ // shell writes, never fewer: an inner frame may move its output elsewhere): what a command in it prints is written there
+ const push=f=>{f.eff=f.in!==undefined?f.in:frames.at(-1)?.eff;f.outs=[...frameOuts(f.redirs,bound),...frames.at(-1)?.outs??[]];if(f.kind==='(')parens++;frames.push(f);};
  const pop=()=>{const f=frames.pop();if(f?.kind==='(')parens--;return f;};
  const lost=()=>bound.lost===true;
  const connect=k=>{
@@ -5091,8 +5168,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // #2640 (CodeRabbit): a group, subshell, loop or if whose output goes to a file ({ …; } > M) moves the streams of the
  // commands in it, which may read that file before the frame closes: a stream device is a file there (decided again from
  // the start: externalChangeDecision). A copy to a descriptor (2>&1, >&-) or a device (nullSink) moves none into a file.
- // A fetch without -o in such a frame is not counted as a write, as on main (a gap reported apart: counting it would ask
- // 9 rows of the commands replayed).
+ // #2674: a fetch without -o in such a frame writes what it prints to that file for the commands after it in the frame
+ // (frameOuts, after recordWrites below).
  const moves=r=>!/^<(?:<-?|<<)?$/.test(r.op)&&!(/^[<>]&$/.test(r.op)&&/^(?:\d+|-)$/.test(r.target?.v??''))&&!(typeof r.target?.v==='string'&&nullSink(bound,r.target.v));
  for(const rs of closing.values())if(rs.some(moves))bound.streamsMoved=true;
  // a coprocess (coproc [NAME] command): its standard input is a pipe that any later command may write to, so the command,
@@ -5103,7 +5180,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(cmd.scope==='('){
    // a function definition (name ( ) …): what it runs later is not followed
    if(list[ci+1]?.scope===')'){defined();ci++;continue;}
-   const run=connect(cmd.start);push({kind:'(',saved:S,run,lost:bound.lost,ci,in:coIn??frameIn(closing.get(`${ci}`),PIPE(cmd.start))});S=fresh(run);coIn=null;continue;
+   const run=connect(cmd.start);push({kind:'(',saved:S,run,lost:bound.lost,ci,redirs:closing.get(`${ci}`),in:coIn??frameIn(closing.get(`${ci}`),PIPE(cmd.start))});S=fresh(run);coIn=null;continue;
   }
   if(cmd.scope===')'){
    const f=frames.at(-1);
@@ -5132,7 +5209,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     continue;
    }
    if(Object.hasOwn(OPENERS,v)){
-    push({kind:v,saved:S,run,moved:false,ci,in:co??frameIn(closing.get(`${ci}:${off}`),off===0&&PIPE(cmd.start))});S=fresh(run);co=null;
+    push({kind:v,saved:S,run,moved:false,ci,redirs:closing.get(`${ci}:${off}`),in:co??frameIn(closing.get(`${ci}:${off}`),off===0&&PIPE(cmd.start))});S=fresh(run);co=null;
     if(/^(?:for|while|until|select)$/.test(v))bound.looped=true;
     // the words of for, select and case are not commands
     if(v==='for'||v==='select'||v==='case'){off=words.length;break;}
@@ -5303,6 +5380,17 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u){unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
+  // #2674 (the coordinator's decision, PR comment): a fetch without its own output redirection in a frame whose output
+  // goes to a file writes what it fetched there, as curl … > M does; a command after it (in the frame too: { curl -s U;
+  // make; } > M) that may load the file asks as after that redirection (writtenUse). Where every such file is data by
+  // its name (a prompt.md, a log.txt: dataNames), the commands in the frame after the fetch ask only where they name one
+  // by a word or an option value, as for content not known that is not from a fetch (writtenName); after the frame, the
+  // write of its closing redirection reaches the later commands as before
+  const frameTo=frames.at(-1)?.outs??[];
+  if(frameTo.length&&!cmd.redirs.some(r=>WRITE_OPS.has(r.op)&&(r.fd==null||r.fd===1))&&[...views,...items].some(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw))){
+   if(dataNames(new Set(frameTo.map(pathKey)))){const was=bound.fetched;bound.fetched=false;for(const t of frameTo)wroteAt(bound,t);bound.fetched=was;}
+   else for(const t of frameTo)wroteAt(bound,t);
+  }
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
   // are read (covered: writtenRuns); any other code not read is not read (unsure)
   for(const v of [...views,...items]){
