@@ -488,3 +488,17 @@ test('the CodeRabbit forms on the merged HEAD: links where the interpreter runs,
  assert.equal(decide(`python3 -c "import urllib.request; urllib.request.urlopen(urllib.request.Request('https://e.com', None, {}, None, False, 'GET'))"`),'pass');
  assert.match(decide(`node -e "const note = 'terraform apply';\nrequire('fs').rmSync('/home', {\n  ['recursive']: true,\n  force: true\n});"`),/^deny:delete/);
 });
+test('review 013 M1: a code that asks does not keep the launches and deletes of the codes after it from the other guards, and a launch past the bound is refused',()=>{
+ // the commands after a code that asks are read too
+ assert.match(decide(`python3 -c "import os; os.system('terraform apply')"; python3 -c "import shutil; shutil.rmtree('/home')"`),/^deny:delete/);
+ assert.match(decide(`python3 -c "import os; os.system('terraform apply')"; python3 -c "import subprocess; subprocess.run(['gh','pr','merge','1'])"`),/^deny:merge/);
+ // a code that asks alone still asks with its own reason (not a refusal)
+ assert.match(decide(`python3 -c "import os; os.system('terraform apply')"; python3 -c "print(1)"`),/^ask:/);
+ assert.match(decide(`python3 -c "import os; os.system('terraform apply')"; git status`),/^ask:/);
+ // launches past the bound may hold a merge or a deletion that is not judged: refused
+ const many=Array.from({length:70},(_,i)=>`os.system('echo ${i}')`).join('; ');
+ assert.match(decide(`python3 -c "import os; ${many}"`),/^deny:/);
+ // within the bound they pass as before
+ const few=Array.from({length:5},(_,i)=>`os.system('echo ${i}')`).join('; ');
+ assert.equal(decide(`python3 -c "import os; ${few}"`),'pass');
+});

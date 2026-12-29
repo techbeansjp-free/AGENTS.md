@@ -2484,7 +2484,10 @@ function unknownCode(v,cmd,io,bound,text){
  // command of the same Bash command that is not read (externalSign; review: it may run a file the code wrote)
  const lit=texts=>{
   if(shell)return null;
-  for(const t of texts){const r=codeSinks(n,t,bound,v.at);if(r)return sure(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が${r}`));}
+  // review 013 M1: every text is read (each literal launch and recursive delete is handed) before the first reason is given
+  let why=null;
+  for(const t of texts){const r=codeSinks(n,t,bound,v.at);why??=r;}
+  if(why)return sure(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が${why}`));
   if(texts.some(t=>runsCode(n,t)))return (u=>shapeAsks(n,cw,filled,src.code,src.code!==undefined?stdin():null,texts)?evaluates(bound,u):u)(UNKNOWN_CODE(`${n} のcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`));
   // #2708: a module loaded by a value (require(process.argv[1]) "$F") is local code, as python3 "$X/fix.py" is; with a
   // value from the input (xargs, find, parallel, a standard input not written in the command) or the environment it
@@ -5673,7 +5676,9 @@ function codeBodies(kind,toks){
 function hand(bound,command,dir){
  const k=`${typeof dir==='string'?dir:''}\0${command}`,seen=(bound.handedKeys??=new Set());
  if(seen.has(k))return true;
- if(seen.size>=SINK_HANDS)return false;
+ // review 013 M1: one past the bound may start a merge or a deletion: it is refused as an unread code's words past
+ // theirs (over: edit-context)
+ if(seen.size>=SINK_HANDS){if(!bound.handsOver){bound.handsOver=true;(bound.positional??=[]).push({command,unread:true,over:true});}return false;}
  seen.add(k);
  (bound.positional??=[]).push({command,via:'interpreterのcodeが実行する命令',...typeof dir==='string'?{cwd:dir}:{}});
  return true;
@@ -6707,11 +6712,14 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   }
   // A shell, eval or interpreter whose code is not in the Bash command (unknownCode) asks, after the code that is read
   // (a listed operation in it is named first).
+  // review 013 M1: a code that asks surely (sure) does not stop the reading of the commands after it: their literal
+  // launches and recursive deletes are handed to the other guards too (a refusal of one is not lost); its reason is
+  // given after the whole Bash command is read (bound.sureFirst)
   // #2708: the place of the command in the Bash command (writtenUse, runText)
   bound.seq=(bound.seq??0)+1;
   const rec={data:new Set(),code:new Set(),interp:new Set(),claimed:new Set()};
   const found=new Map();
-  for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)return u;found.set(v,u);}if(depth===0)recordData(v,cmd,u,list[ci+1],rec);}
+  for(const v of [...views,...items]){const u=unknownCode(v,cmd,{piped:pipeIn,fds:execFds},bound,command);if(u){if(u===bound.sure)bound.sureFirst??=u;else found.set(v,u);}if(depth===0)recordData(v,cmd,u,list[ci+1],rec);}
   if(depth===0)noteWords(cmd,rec,bound);
   // H2: a file written from outside before this command, named by its words
   // #2681 (CodeRabbit): the code of such a file is not read (awk -f p.awk after echo "$C" > p.awk), so the words given
@@ -6831,7 +6839,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   const dirs=new Set(bound.npmDirs);if(bound.ws)dirs.add(null);
   for(const v of bound.env)for(const d of dirs){const x=checkExternal(v,{cwd:ctx.cwd,dir:d},1,bound);if(x)return x;}
  }
- if(depth===0){const w=writtenRuns(bound,ctx);if(w)return w;}
+ if(depth===0){const w=writtenRuns(bound,ctx);if(bound.sureFirst)return bound.sureFirst;if(w)return w;}
  // #2560: code given as the text of files is read when every one of them was read; else it is not read
  if(depth===0&&bound.covered){
   for(const c of bound.covered)if(!c.runs.every(r=>r.read))unsure(bound,c.u);
