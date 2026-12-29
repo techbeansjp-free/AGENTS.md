@@ -250,7 +250,7 @@ test('#2719 PR #2732: the builtins and parameters of the installed bash and zsh 
  for(const n of [...bashVars??[],...zshVars??[]])if(/^[A-Za-z_]\w*$/.test(n)&&!['d','f','m'].includes(n))assert.ok(PARAMETERS.has(n),n);
 });
 
-// astra (coordinator note, #2730 comment 8175647010): any later write to the variable that is not a literal assignment
+// astra (coordinator note, #2730 comment 8175647010): a later write to the variable that is not a literal assignment
 // leaves it unfixed (printf -v, read, mapfile/readarray, declare/typeset/local, for, getopts, eval, a function,
 // arithmetic, ${A:=…}, a subshell or a pipeline), also behind command --; a redirection target is never replaced.
 test('#2719 astra: a later write that is not a literal assignment leaves the variable unfixed',()=>{
