@@ -414,7 +414,9 @@ test('--run with an empty selection runs every test file; a selection of every f
  const r=run(['--run','--jobs','1']);
  assert.equal(r.status,0,r.stdout+r.stderr);
  assert.match(r.stdout,/ℹ tests 4\b|# tests 4\b/,'every test file ran');
- assert.match(r.stdout,/選んだ試験が無いので、全部の試験（4 件）を流した/);
+ assert.match(r.stdout,/選んだ試験が無いので、--run は全部の試験（4 件）を流す/);
+ assert.match(r.stdout,/選んだ 4 件 \/ 全 4 件（全部）（流すのに/);
+ assert.doesNotMatch(r.stdout,/全部は未実行/,'the output never says the whole suite has not run when it ran');
  assert.doesNotMatch(r.stdout,/流す試験が無い/);
  // a fallback chooses every file: the count says it is all of them
  write(root,'docs/x.md','# y\n');

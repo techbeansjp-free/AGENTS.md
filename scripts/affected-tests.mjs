@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The fast check while editing: only the test files the change reaches, chosen from the function-level graph of tests
+ * The check of the tests a change reaches (while editing, and before a commit in this repository): only the test files the change reaches, chosen from the function-level graph of tests
  * and source (scripts/fn-test-graph.mjs) and, when given, a measurement of it (scripts/fn-test-graph-measure.mjs).
  * Development only: scripts/ is not distributed.
  *
@@ -412,20 +412,24 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
   return r.misses.length?2:0;
  }
  const result=select(o.root,{measurement:o.measurement,env});
+ // #2599: with --run a selection that chooses nothing passes no test: it runs every test file (this command is the
+ // --test-command of review-run --pre-commit in this repository, whose pass must come from tests that ran). The
+ // selection becomes every file before anything is printed, so every line (and the JSON count) says all of them ran.
+ if(o.run&&result.all.length&&!result.selected.length){
+  result.notes.push(`選んだ試験が無いので、--run は全部の試験（${result.all.length} 件）を流す`);
+  result.selected=result.all.map(file=>({file,why:['選んだ試験が無い（--run は全部を流す）']}));
+ }
  if(o.json)stdout.write(JSON.stringify({...result,count:countLine(result)},null,1)+'\n');
  else stdout.write(report(result));
  // No list of every test file (npm test unreadable, no Git): nothing can be chosen or run, which is no pass.
  if(!result.all.length){stderr.write(`affected-tests: 全部の試験を決められないので、選べない・流せない（${result.fallback.join(' / ')}）\n`);return 1;}
  if(!o.run)return 0;
- // #2599: a selection that chooses nothing passes no test: it runs every test file (this command is the --test-command of
- // review-run --pre-commit in this repository, whose pass must come from tests that ran).
- const none=!result.selected.length;
- const files=none?result.all:result.selected.map(s=>s.file);
+ const files=result.selected.map(s=>s.file);
  const t0=performance.now();
  // NODE_TEST_CONTEXT marks a process the test runner started: node --test under it reports to that runner, not here.
  const runEnv={...env};delete runEnv.NODE_TEST_CONTEXT;
  const p=spawnSync(process.execPath,['--test',...(o.jobs?[`--test-concurrency=${o.jobs}`]:[]),...files],{cwd:o.root,stdio:'inherit',env:runEnv});
- stdout.write(`${none?`選んだ試験が無いので、全部の試験（${files.length} 件）を流した`:countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}）\n${NOT_EVIDENCE}\n`);
+ stdout.write(`${countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}）\n${NOT_EVIDENCE}\n`);
  return p.status===0?0:1;
 }
 
