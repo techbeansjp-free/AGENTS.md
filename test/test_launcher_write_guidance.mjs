@@ -93,7 +93,12 @@ test('where a launcher runs the command: its directory option, another directory
 test('nested launchers that each may start at many words are read within a bound (#2694)',()=>{
  // each operand of mise exec without -- may start the command, and each of them is a launcher again: without a bound
  // the places to read grow as a power of the words
- for(const c of [`${'mise exec '.repeat(30)}touch a`,`${'setsid mise exec '.repeat(12)}touch a`,`${'uv run -x '.repeat(20)}touch a`]){
+ // and through code: a launcher's code option whose code is such a launcher again, nested by quoting (each mise and exec
+ // may start the command and reaches the same -c CODE; one bound for the whole command, the nested code included:
+ // with a bound per level the body took about 1 s here)
+ let nestedCode='touch a';
+ for(let i=0;i<7;i++)nestedCode=`${'mise exec '.repeat(8)}-c ${JSON.stringify(nestedCode)}`;
+ for(const c of [`${'mise exec '.repeat(30)}touch a`,`${'setsid mise exec '.repeat(12)}touch a`,`${'uv run -x '.repeat(20)}touch a`,nestedCode,`${'setsid '.repeat(10)}sh -c ${JSON.stringify(nestedCode)}`]){
   const t0=performance.now(),r=readCommand(c),body=commandBodyOf(c),ms=performance.now()-t0;
   assert(ms<500,`${c.slice(0,30)}…: read in ${ms.toFixed(0)} ms`);
   assert(r.writes.some(w=>w.path===null||w.path==='a'),'a write is still given (not static when the bound is reached)');

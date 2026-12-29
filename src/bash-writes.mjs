@@ -801,8 +801,9 @@ function withoutWrittenPaths(lang,code){
  for(const [at,len] of [...cuts].sort((a,b)=>b[0]-a[0]))code=code.slice(0,at)+code.slice(at+len);
  return code;
 }
-export function commandBody(command,depth=0){
- const out=[],budget=launchBudget();
+// budget: the places of launchers that one command may still read (LAUNCH_READS), shared with the code nested in it.
+export function commandBody(command,depth=0,budget=launchBudget()){
+ const out=[];
  for(const cmd of simpleCommands(lex(String(command)))){
   const keep=[],nested=[];
   const other=w=>{if(!isPathWord(w.v))keep.push(w.v);};
@@ -827,7 +828,7 @@ export function commandBody(command,depth=0){
    if(name==='git'){for(let j=0;j<args.length;j++){if(GIT_DIR_OPTION.has(args[j].v)){j++;continue;}other(args[j]);}return null;}
    if(/^(?:ba|z|da|k)?sh$/.test(name)){
     const codes=depth<3?shellCode(cw.map(w=>w.v),cmd.redirs):[];
-    for(const a of args){if(codes.includes(a.v))nested.push(commandBody(a.v,depth+1));else other(a);}
+    for(const a of args){if(codes.includes(a.v))nested.push(commandBody(a.v,depth+1,budget));else other(a);}
     return {shell:codes};
    }
    const lang=langOf(name);
@@ -844,14 +845,15 @@ export function commandBody(command,depth=0){
    }
    // #2694: the command a launcher starts (mise exec -- python -c CODE) is read as the same command written alone
    // (launchedReading reads its writes so): its own words are kept, each place where the command may start is read, its
-   // code options and the words of one that joins them (sg) are read as shell code. Within LAUNCH_READS places.
+   // code options and the words of one that joins them (sg) are read as shell code. Within LAUNCH_READS places for the
+   // whole command, the code nested in it included (budget).
    const v=cw.map(w=>w.v),ls=launchStarts(v,[],{runners:true});
    if(ls&&!ls.cut&&(budget.left-=Math.max(ls.starts.length,1))>=0&&depth<LAUNCH_DEPTH){
     const first=ls.starts.length?Math.min(...ls.starts):v.length;
     const codes=launchCodes(v,first);
     for(const a of cw.slice(1,first))if(!codes.includes(a.v))other(a);
-    for(const c of codes)nested.push(commandBody(c,depth+1));
-    if(ls.join){if(first<v.length)nested.push(commandBody(v.slice(first).join(' '),depth+1));return null;}
+    for(const c of codes)nested.push(commandBody(c,depth+1,budget));
+    if(ls.join){if(first<v.length)nested.push(commandBody(v.slice(first).join(' '),depth+1,budget));return null;}
     let kind=null;
     for(const k of ls.starts){const own=commandWords(cw.slice(k));for(const w of cw.slice(k,cw.length-own.length))other(w);kind=read(own)??kind;}
     return kind;
@@ -866,7 +868,7 @@ export function commandBody(command,depth=0){
   for(const r of cmd.redirs){
    const text=r.heredoc!==undefined?r.heredoc:r.op==='<<<'&&r.target?r.target.v:null;
    if(text===null)continue;
-   out.push(kind?.shell?.includes(text)?commandBody(text,depth+1):kind?.lang?withoutWrittenPaths(kind.lang,text):text);
+   out.push(kind?.shell?.includes(text)?commandBody(text,depth+1,budget):kind?.lang?withoutWrittenPaths(kind.lang,text):text);
   }
  }
  return out.filter(Boolean).join('\n');
