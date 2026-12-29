@@ -4033,7 +4033,7 @@
    ]
   },
   {
-   "id": "ext.inline-code-hint-word",
+   "id": "ext.inline-code-hint-word.listed-external",
    "from": "ext.input",
    "to": "ext.ask",
    "type": "row",
@@ -4044,6 +4044,11 @@
      "form",
      "eq",
      "inline-code-hint-word"
+    ],
+    [
+     "effect",
+     "eq",
+     "listed-external"
     ]
    ],
    "set": {},
@@ -4053,6 +4058,37 @@
    ],
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_interpreter_sinks.mjs#the same launch of a listed operation asks however it is written",
+    "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
+   ]
+  },
+  {
+   "id": "ext.inline-code-hint-word.unlisted",
+   "from": "ext.input",
+   "to": "ext.allow",
+   "type": "row",
+   "priority": 0,
+   "table": null,
+   "when": [
+    [
+     "form",
+     "eq",
+     "inline-code-hint-word"
+    ],
+    [
+     "effect",
+     "eq",
+     "unlisted"
+    ]
+   ],
+   "set": {},
+   "bound": null,
+   "evaluators": [
+    "code:src/external-change-guard.mjs#externalChangeDecision"
+   ],
+   "refs": [
+    "code:src/external-change-guard.mjs#externalChangeDecision",
+    "test:test/test_interpreter_sinks.mjs#the local edit of a draft passes however it is written: -c, a quoted here-document, an unquoted one without $, a written script",
     "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
    ]
   },
@@ -4593,7 +4629,7 @@
      "to": "ext.allow"
     }
    ],
-   "about": "the hook asks exactly for the operations of the external list; code that is not read asks only with a sign of the list or of code from outside, interpreter code written in the command that evaluates or runs a value not held as a literal asks by its shape (owner, #2548 issuecomment-8085235649: うっかりを防ぐ), and code that is not read with no sign passes (owner 2026-12-28, #2681 item 5: 読み切れない拒否を外して進めて; it was refused by #2560); the words given to it are judged by the merge, delete and gh api guards",
+   "about": "the hook asks exactly for the operations of the external list; code that is not read asks only with a sign of the list or of code from outside, interpreter code written in the command is judged by what reaches its sinks (owner 2026-12-29, #2708: 1 は危ないことを実行する箇所だけ確認する作りに変えてよい): a listed operation in a literal process call, a network write or a value evaluated or run asks by its shape (owner, #2548 issuecomment-8085235649: うっかりを防ぐ), a listed word in a string or a comment of it does not, and its literal process calls and recursive deletes are judged by the other guards, and code that is not read with no sign passes (owner 2026-12-28, #2681 item 5: 読み切れない拒否を外して進めて; it was refused by #2560); the words given to it are judged by the merge, delete and gh api guards",
    "refs": [
     "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
    ]
@@ -4817,7 +4853,7 @@
     "sign": "none"
    },
    "command": "python3 -c \"print('kubectl apply is a word')\"",
-   "expect": "ext.ask"
+   "expect": "ext.allow"
   },
   {
    "node": "ext.input",
@@ -5005,6 +5041,10 @@
   },
   {
    "kind": "merge.queue.deep",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "merge.queue.chosen",
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },
   {

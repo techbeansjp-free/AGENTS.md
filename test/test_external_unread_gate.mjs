@@ -295,3 +295,21 @@ test('#2730 G production changes after a service read still ask and irreversible
  for(const c of ['aws s3 ls; rm -rf /','kubectl get pods && rm -rf ~'])assert.equal(tool(c),'deny',c);
  assert.equal(tool('kubectl get pods; gh pr merge 1 --merge'),'deny');
 });
+
+test('#2756 (L2 of PR #2745) a command a wrapper\'s "$@" makes that only the reading with the values read is asked, and the reason says it asks',()=>{
+ const D=tempDir('asc2756-l2-');
+ try{
+  fs.writeFileSync(path.join(D,'g.sh'),'gh pr "$@"\n');fs.writeFileSync(path.join(D,'m.sh'),'gh pr merge 1 --admin\n');fs.writeFileSync(path.join(D,'v.sh'),'gh pr "$@"\n');
+  const full=c=>toolDecision({session_id:'t2756',tool_name:'Bash',cwd:CWD,tool_input:{command:c.replaceAll('@D',D)}},{env:ENV,platform:'linux'});
+  // the words of the call (merge 1 --admin) are no merge alone; the wrapper read with the values makes gh pr merge 1 --admin
+  for(const c of ['R=@D; git -C "$R" worktree list; cd "$R" && bash g.sh merge 1 --admin','R=@D; git -C "$R" worktree list; cd "$R" && bash m.sh']){
+   const d=full(c);
+   assert.equal(d?.decision,'ask',c);
+   assert.ok(d.reason.includes('ASCの確認：次の命令は、変数を字句の値として読み直した時にだけ読んだもので'),d.reason);
+   assert.ok(d.reason.includes('直接書いた場合の理由：'),d.reason);
+  }
+  // written directly the same are refused, and a read made by the wrapper passes
+  assert.equal(full('git -C @D worktree list; cd @D && bash g.sh merge 1 --admin')?.decision,'deny');
+  assert.equal(full('R=@D; git -C "$R" worktree list; cd "$R" && bash v.sh view 1')?.decision??'pass','pass');
+ }finally{fs.rmSync(D,{recursive:true,force:true});}
+});

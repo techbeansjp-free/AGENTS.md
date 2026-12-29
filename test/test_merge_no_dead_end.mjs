@@ -64,6 +64,7 @@ const ROWS=[
  {kind:'merge.queue.unreadable',why:'a query from a file',refused:'gh api graphql --input q.json',follow:enqueue,pass:true},
  {kind:'merge.queue.unbound',why:'enqueue without expectedHeadOid',refused:`gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:"${ID}"}){clientMutationId}}'`,follow:enqueue,pass:true},
  {kind:'merge.queue.deep',why:'gh api nested past the depth read',refused:`sh -c "sh -c \\"sh -c 'sh -c \\\\\\"gh \\$A --input q.json\\\\\\"'\\""`,follow:enqueue,pass:true},
+ {kind:'merge.queue.chosen',why:'gh api under a program name the shell changes',refused:'$G api graphql --input q.json',follow:enqueue,pass:true},
  {kind:'ghapi.merge',why:'the REST merge route',refused:'gh api -X PUT repos/o/r/pulls/12/merge',follow:merge,pass:true},
  {kind:'merge.evidence',why:'no merge-check passed',refused:merge,follow:merge,pass:true},
  {kind:'merge.evidence',why:'the merge-check pass expired',setup:root=>pass(root,T0-60*60*1000),refused:merge,follow:merge,pass:true},
