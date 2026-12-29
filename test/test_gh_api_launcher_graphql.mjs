@@ -94,13 +94,18 @@ test('item 1: a launcher whose readings are too many is refused where it may hol
 
 // #2738: the bound is the number of codes read (lexed), not the time taken, so a loaded machine gives the same result. Read
 // once per code and level, n launchers read 3n-2 codes (n=8: 22, n=64: 190; n=200 is past the bound of reading, 1 code).
-// Read again at every level (without the seen check of ghVisit) n=8 already reads 93 codes, n=12 299: past 3n.
+// Read again at every level (without the seen check of ghVisit) n=8 already reads 93 codes, n=12 299: past 3n. The calls
+// judged (once per place and the words before it) grow as n² (n=8: 94 and 110, n=64: 6114 and 6242); more readings per
+// code (a judge per reading, not per place) would pass 2n².
 test('item 1: nested parallel is read once per code and level, within the bounds (CodeRabbit on PR #2705)',()=>{
  for(const n of [8,64,200]){
   const written={},enqueued={};
   const rows=writeCalls(`${'parallel '.repeat(n)}gh api -X DELETE repos/o/r`,0,{count:written}).map(w=>w.row);
   const queued=queueCalls(`${'parallel '.repeat(n)}${gql(`mutation{enqueuePullRequest(input:{pullRequestId:"${ID}"}){clientMutationId}}`)}`,0,{count:enqueued});
-  for(const [what,c] of [['writeCalls',written],['queueCalls',enqueued]])assert.ok(c.visits>=1&&c.visits<=3*n,`${n}, ${what}: ${c.visits} codes read`);
+  for(const [what,c] of [['writeCalls',written],['queueCalls',enqueued]]){
+   assert.ok(c.visits>=1&&c.visits<=3*n,`${n}, ${what}: ${c.visits} codes read`);
+   assert.ok(c.judged>=1&&c.judged<=2*n*n,`${n}, ${what}: ${c.judged} calls judged`);
+  }
   assert.ok(rows.length>0&&rows.every(r=>['unread','repoDelete'].includes(r)),`${n}: ${[...new Set(rows)]}`);
   assert.ok(queued.length>0&&queued.every(q=>q.problem),`${n}: ${JSON.stringify(queued.slice(0,3))}`);
  }

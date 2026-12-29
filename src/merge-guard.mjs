@@ -379,8 +379,8 @@ const DEEP=Symbol('deep');
 /* The gh calls of a Bash command judged one by one (judge(cw, tokens, code): a value, or null), in order, also inside
  * sh -c, eval and substitutions, to INNER_DEPTH levels. Below it, or where its readings are cut, code whose words may
  * hold gh and a word of clue (or the words gh … word as written, first) is one DEEP: it may hold such a call. */
-/* count (#2738, optional, only observed): count.visits gains one for each code read (lexed), so a test bounds the work by
- * it instead of by the time taken; the calls given back do not depend on it. */
+/* count (#2738, optional, only observed): count.visits gains one for each code read (lexed) and count.judged one for each
+ * gh call judged, so a test bounds the work by them instead of by the time taken; the calls given back do not depend on it. */
 function ghVisit(command,depth,judge,clue,first,count){
  const out=[];
  let cut,deep=false;
@@ -414,6 +414,7 @@ function ghVisit(command,depth,judge,clue,first,count){
     const key=`${level}\0${code}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
     if(judged.has(key))return;
     judged.add(key);
+    if(count)count.judged=(count.judged??0)+1;
     const q=judge(cw,tokens,code,lead);if(q)out.push(q);
    };
    for(const {rd,tokens,lead,items} of reads){
