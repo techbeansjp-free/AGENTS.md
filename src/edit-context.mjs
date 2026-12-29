@@ -34,6 +34,10 @@ import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,howOf,kindsOf,askGuidance,withoutRepeats} from './write-guidance.mjs';
+import {literalVariants} from './literal-vars.mjs';
+// #2730: the external-change guard reads a variable that the text sets to fixed text as that text, a value built from
+// such variables too (B=/abs; A=$B/x), in the words and the redirection targets
+const LITERAL=code=>literalVariants(code,{chain:true,targets:true});
 import {externalChangeDecision,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode,launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
 // #2694: the launcher grammar of the external-change guard, given to the static reading of a Bash command
 // (src/bash-writes.mjs readCommand, commandBody) so that a launched command gets the guidance of the same command alone.
@@ -1210,7 +1214,7 @@ export function toolDecision(input,options={}){
    // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
    // #2678: the project's exemptions apply only to the Bash command of the hook (options.exemptions), not to the
    // commands a wrapper's "$@" runs (depth > 0), the exec shim's calls or the commands ASC starts itself
-   const d=decide(input,decide===externalChangeDecision?{...options,positional,scripts,exempt:options.exemptions&&depth===0?options.exemptions:undefined}:options);
+   const d=decide(input,decide===externalChangeDecision?{...options,positional,scripts,exempt:options.exemptions&&depth===0?options.exemptions:undefined,literal:LITERAL}:options);
    // #2640 (step 2): where the external-change guard refuses a wrapper whose "$@" makes commands, those commands are
    // judged first, so a refusal of one of them is given as the command written directly gives it (bash w.sh merge 1 with
    // gh `true` pr "$@": the merge guard's merge.chosen, as for gh `true` pr merge 1); else the guard's own refusal
@@ -1225,12 +1229,15 @@ export function toolDecision(input,options={}){
   // #2681: the words given to code that is not read (x.unread), which may run them
   const at=x.unread?`読み切れないcodeに渡す語が実行し得る命令（${x.command}）`:`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
   // more words than are judged: one not judged may start a merge or a deletion (the refusing side)
-  if(x.over)return guided('deny','external.tails',`ASCの外部変更の確認：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令をすべては読まない。`);
-  if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);
+  // #2730 (review 012 M1): a command only the reading with the fixed values read (x.fromValues) is asked where it would
+  // be refused: the first reading asked there, and the values add no refusal
+  const stop=(decision,kinds,reason)=>{if(decision==='deny'&&!x.fromValues)return guided('deny',kinds,reason);asks.push(guided('ask',kinds,reason));return null;};
+  if(x.over){const r=stop('deny','external.tails',`ASCの外部変更の確認：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令をすべては読まない。`);if(r)return r;continue;}
+  if(depth+1>=POSITIONAL_DEPTH){const r=stop('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);if(r)return r;continue;}
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
   const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,...x.unread?{unreadTail:true}:{}});
-  if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
+  if(d?.decision==='deny'){const r=stop('deny',kindsOf(d),`${at}：${d.reason}`);if(r)return r;continue;}
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }
  // the code of each shell script file run (read by the external-change guard: from disk, or written in the Bash command)
@@ -1247,8 +1254,9 @@ export function toolDecision(input,options={}){
    try{d=decide({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,script:{args:x.args}});}
    catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);continue;}
    if(!d||kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
-   if(d.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
-   asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
+   // #2730 (review 012 M1): a script only the reading with the fixed values read is asked where it would be refused
+   if(d.decision==='deny'&&!x.fromValues)return guided('deny',kindsOf(d),`${at}：${d.reason}`);
+   asks.push(guided(d.decision==='deny'?'ask':d.decision,kindsOf(d),`${at}：${d.reason}`));
   }
  }
  if(refused)return refused;
