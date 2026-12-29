@@ -1895,9 +1895,9 @@ function launchAt(cw,reps=[]){
  if(!cw.length)return [];
  const n=base(cw[0]),ls=launchStarts(cw,reps);
  if(ls)return ls.cut?CUT_STARTS:ls.join?[]:ls.starts;
- // BSD script file command, watch -x command: the command after the file or the options (L1: its arguments are read
- // as its own); flock is a launcher
- if(n==='script'||n==='watch'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
+ // BSD script file command, runuser -u user command, watch -x command: the command after the file, the user or the
+ // options (L1: its arguments are read as its own); flock is a launcher
+ if(n==='script'||n==='runuser'||n==='watch'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
  if(launches(cw[0])||DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||n==='.')return [];
  for(let k=1;k<cw.length;k++)if(launches(cw[k]))return [k];
  return [];
@@ -2060,62 +2060,122 @@ function shellSource(cw){
 }
 // The string a command runs as code (STRING_RUNNERS): {code: [{i, v}], argv} (v: the text of the word cw[i] that is
 // code; argv: the words are a command and its arguments, not one shell code), {stdin: true} (it starts a shell that
-// reads its standard input) or null. Their options as util-linux, procps and bash read them (a letter group, =value).
-const valueOf=(cw,i,name)=>{const v=cw[i];if(v.startsWith('--'))return v.includes('=')?{i,v:v.slice(v.indexOf('=')+1)}:i+1<cw.length?{i:i+1,v:cw[i+1]}:null;const k=v.indexOf(name);return k+1<v.length?{i,v:v.slice(k+1)}:i+1<cw.length?{i:i+1,v:cw[i+1]}:null;};
+// reads its standard input), {unread: true} (an option the table below does not take exactly: #2709) or null.
+// #2709 (re-check 2 N2, the coordinator's decision on PR #2711): the options of su, runuser, flock, script and watch
+// are read by one getopt / getopt_long reader from a table per program (RUNNER_OPTIONS), not by a reading written for
+// each: a bundle of one-letter options, a value in the same word or the next word, an optional value only in the same
+// word (-tfile, --timing=file), and a long option by any prefix that names one option only. A word the table does not
+// take exactly (an unknown option, a prefix of several, a value given to an option that takes none, a value missing)
+// makes the program's code unread: it is refused where the text may hold the call, as readings that are cut are.
+// short: getopt's option string (x none, x: a value, x:: an optional value in the same word); long: name -> 0 (none),
+// 1 (a value), 2 (an optional value after =); alias: the long name of a short letter; permute: options are read after
+// operands too (GNU getopt), else the first operand ends them (getopt's +). su and runuser without -u are read again
+// with permute in stringSource, as GNU getopt reads their options after the user too (su - u -c code).
+const SU_LONG={command:1,'session-command':1,fast:0,group:1,'supp-group':1,login:0,'preserve-environment':0,pty:0,'no-pty':0,
+ shell:1,'whitelist-environment':1,help:0,version:0};
+const SU_ALIAS={c:'command',f:'fast',g:'group',G:'supp-group',l:'login',m:'preserve-environment',p:'preserve-environment',
+ P:'pty',T:'no-pty',s:'shell',w:'whitelist-environment',h:'help',V:'version'};
+const RUNNER_OPTIONS={
+ su:{short:'c:fg:G:lmpPTs:w:hV',long:SU_LONG,alias:SU_ALIAS},
+ runuser:{short:'c:fg:G:lmpPTs:u:w:hV',long:{...SU_LONG,user:1},alias:{...SU_ALIAS,u:'user'}},
+ // util-linux flock(1): its -c / --command comes after the file, as one exact word (below)
+ flock:{short:'sexnouFw:E:hV',long:{shared:0,exclusive:0,unlock:0,nonblock:0,nb:0,close:0,'no-fork':0,timeout:1,wait:1,
+  'conflict-exit-code':1,verbose:0,help:0,version:0},alias:{s:'shared',e:'exclusive',x:'exclusive',u:'unlock',n:'nonblock',
+  o:'close',F:'no-fork',w:'timeout',E:'conflict-exit-code',h:'help',V:'version'}},
+ // util-linux script(1), and BSD script's letters (d F k p r; its -t takes the next word as a time: bsdTime)
+ script:{short:'aB:c:E:efI:O:o:qm:T:t::hVdFkpr',long:{append:0,command:1,echo:1,return:0,flush:0,force:0,'log-io':1,
+  'log-in':1,'log-out':1,'log-timing':1,'logging-format':1,'output-limit':1,quiet:0,timing:2,help:0,version:0},
+  alias:{a:'append',B:'log-io',c:'command',E:'echo',e:'return',f:'flush',I:'log-in',O:'log-out',o:'output-limit',q:'quiet',
+  m:'logging-format',T:'log-timing',t:'timing',h:'help',V:'version'},permute:true,bsdTime:'t'},
+ // procps watch(1)
+ watch:{short:'bcCd::eghn:pq:rtwxv',long:{beep:0,color:0,'no-color':0,differences:2,errexit:0,chgexit:0,interval:1,
+  precise:0,equexit:1,'no-rerun':0,'no-title':0,'no-wrap':0,'no-linewrap':0,exec:0,help:0,version:0},
+  alias:{b:'beep',c:'color',C:'no-color',d:'differences',e:'errexit',g:'chgexit',n:'interval',p:'precise',q:'equexit',
+  r:'no-rerun',t:'no-title',w:'no-wrap',x:'exec',h:'help',v:'version'}},
+};
+// The options and operands of cw from `from`, as getopt_long reads them with the table spec: {opts: [{name, value?:
+// {i, v}}], operands: [i] (also every word after -- or after the operands end), unread}. stopAt: the operands after which
+// the options end (permute).
+export function getoptRead(cw,spec,from=1,stopAt=Infinity){
+ const opts=[],operands=[];let unread=false,i=from;
+ const kind=c=>{const k=c===':'?-1:spec.short.indexOf(c);return k<0?undefined:spec.short[k+1]!==':'?0:spec.short[k+2]===':'?2:1;};
+ const rest=j=>{for(;j<cw.length;j++)operands.push(j);};
+ for(;i<cw.length;i++){
+  const v=cw[i];
+  if(v==='--'){rest(i+1);break;}
+  if(v.startsWith('--')){
+   const eq=v.indexOf('='),name=v.slice(2,eq<0?undefined:eq),names=Object.keys(spec.long);
+   const hit=names.includes(name)?[name]:name?names.filter(x=>x.startsWith(name)):[];
+   if(hit.length!==1){unread=true;continue;}
+   const n=hit[0],t=spec.long[n];
+   if(eq>=0){if(t===0)unread=true;else opts.push({name:n,value:{i,v:v.slice(eq+1)}});continue;}
+   if(t===1){if(i+1>=cw.length){unread=true;continue;}opts.push({name:n,value:{i:i+1,v:cw[i+1]}});i++;continue;}
+   opts.push({name:n});continue;
+  }
+  if(v.startsWith('-')&&v.length>1){
+   for(let k=1;k<v.length;k++){
+    const c=v[k],t=kind(c),name=spec.alias?.[c]??c;
+    if(t===undefined){unread=true;break;}
+    if(t===0){opts.push({name});continue;}
+    const after=v.slice(k+1);
+    if(after){opts.push({name,value:{i,v:after}});break;}
+    // BSD script -t time: the next word, when it is not an option (util-linux takes -t's value only in the same word)
+    if(t===2&&spec.bsdTime===c&&i+1<cw.length&&!cw[i+1].startsWith('-')){i++;opts.push({name});break;}
+    if(t===2){opts.push({name});break;}
+    if(i+1>=cw.length){unread=true;break;}
+    opts.push({name,value:{i:i+1,v:cw[i+1]}});i++;break;
+   }
+   continue;
+  }
+  operands.push(i);
+  if(!spec.permute||operands.length>=stopAt){rest(i+1);break;}
+ }
+ return {opts,operands,unread};
+}
+const words=(cw,from)=>cw.slice(from).map((v,k)=>({i:from+k,v}));
 function stringSource(n,cw){
- const long=(v,names)=>v.startsWith('--')&&names.some(x=>x.startsWith(v.slice(2).split('=')[0])&&v.length>3);
  if(n==='trap'){
   let i=1;
   while(i<cw.length&&/^-[lp]+$/.test(cw[i]))i++;
   if(cw[i]==='--')i++;
   return i<cw.length&&cw[i]!=='-'?{code:[{i,v:cw[i]}]}:null;
  }
+ const spec=RUNNER_OPTIONS[n];
+ if(!spec)return null;
+ // the last of the options given wins, as getopt's callers keep the last value (review 004 N3: script -c true -c CODE,
+ // su -c true --session-command CODE: both set the command)
+ const g=getoptRead(cw,spec,1,n==='script'?2:Infinity),opt=(...names)=>g.opts.findLast(o=>names.includes(o.name));
+ if(g.unread)return {unread:true};
+ const code=opt('command','session-command');
  if(n==='watch'){
-  let i=1,exec=false;
-  for(;i<cw.length;i++){
-   const v=cw[i];
-   if(v==='--'){i++;break;}
-   if(!v.startsWith('-')||v==='-')break;
-   if(/^-[A-Za-z]*x/.test(v)&&!v.startsWith('--')||v==='--exec')exec=true;
-   if(/^-[A-Za-z]*[nq]$/.test(v)||/^--(?:interval|equexit)$/.test(v))i++;
-  }
-  // watch -x (--exec) runs its words as a command and its arguments, not joined as shell code
-  if(exec)return i<cw.length?{code:cw.slice(i).map((v,k)=>({i:i+k,v})),argv:true}:null;
-  return i<cw.length?{code:[{i,v:cw.slice(i).join(' ')}],argv:false,from:i}:null;
+  if(!g.operands.length)return null;
+  const at=g.operands[0];
+  // watch -x (--exec) runs its words as a command and its arguments, not joined as shell code (main, #2718)
+  if(opt('exec'))return {code:words(cw,at),argv:true};
+  return {code:[{i:at,v:cw.slice(at).join(' ')}],argv:false,from:at};
  }
  if(n==='su'||n==='runuser'){
-  for(let i=1;i<cw.length;i++){
-   const v=cw[i];
-   if(v==='--')break;
-   if(/^-[A-Za-z]*c/.test(v)&&!v.startsWith('--')||long(v,['command','session-command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
-   if(/^-[A-Za-z]*[sgGwu]$/.test(v)||/^--(?:shell|group|supp-group|whitelist-environment|user)$/.test(v))i++;
-  }
-  return {stdin:true};
+  // runuser -u user [--] command [arguments] runs the command itself, not a shell (util-linux runuser(1)): read as flock
+  // file command is (argv, launchAt); the options end at the command
+  if(opt('user'))return code?{code:[code.value]}:g.operands.length?{code:words(cw,g.operands[0]),argv:true}:{stdin:true};
+  // su [options] [-] [user [argument…]]: GNU getopt reads su's options after the user too (su - u -c code)
+  const p=getoptRead(cw,{...spec,permute:true});
+  if(p.unread)return {unread:true};
+  const last=p.opts.findLast(o=>o.name==='command'||o.name==='session-command');
+  return last?{code:[last.value]}:{stdin:true};
  }
- // flock [options] file|fd -c code, or flock [options] file command [arguments]
+ // flock [options] file|fd -c|--command code, or flock [options] file command [arguments]: the word after the file is
+ // compared whole, as flock does
  if(n==='flock'){
-  const pos=[];
-  for(let i=1;i<cw.length;i++){
-   const v=cw[i];
-   if(/^-[A-Za-z]*c/.test(v)&&!v.startsWith('--')||long(v,['command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
-   if(v==='--'){for(let k=i+1;k<cw.length;k++)pos.push(k);break;}
-   if(v.startsWith('-')&&v.length>1){if(/^-[A-Za-z]*[wE]$/.test(v)||/^--(?:timeout|wait|conflict-exit-code)$/.test(v))i++;continue;}
-   pos.push(i);if(pos.length===2){for(let k=i+1;k<cw.length;k++)pos.push(k);break;}
-  }
-  return pos.length>1?{code:pos.slice(1).map(i=>({i,v:cw[i]})),argv:true}:null;
+  const [,next]=g.operands;
+  if(next===undefined)return null;
+  if(cw[next]==='-c'||cw[next]==='--command')return next+1<cw.length?{code:[{i:next+1,v:cw[next+1]}]}:{unread:true};
+  if(cw[next].startsWith('-'))return {unread:true};
+  return {code:words(cw,next),argv:true};
  }
  // script -c code (util-linux), or script [options] file command [arguments] (BSD); else a shell on the input
- if(n==='script'){
-  const pos=[];
-  for(let i=1;i<cw.length;i++){
-   const v=cw[i];
-   if(/^-[A-Za-z]*c/.test(v)&&!v.startsWith('--')||long(v,['command']))return {code:[valueOf(cw,i,'c')].filter(Boolean)};
-   if(v.startsWith('-')&&v.length>1){if(/^-[A-Za-z]*[tTIOBEmo]$/.test(v)||/^--(?:log-\w+|echo|logging-format|output-limit|timing)$/.test(v))i++;continue;}
-   pos.push(i);
-  }
-  return pos.length>1?{code:pos.slice(1).map(i=>({i,v:cw[i]})),argv:true}:{stdin:true};
- }
- return null;
+ if(code)return {code:[code.value]};
+ return g.operands.length>1?{code:words(cw,g.operands[1]),argv:true}:{stdin:true};
 }
 // #2693: the shell code that a program of STRING_RUNNERS runs from a string (flock -c, script -c, su -c, watch, trap),
 // for the commit guard: [code], [null] where it runs a shell on its input (not read), [] where it runs none (flock f
@@ -2129,8 +2189,12 @@ export function runnerArgv(cw){
 }
 export function runnerCode(cw){
  const n=cw.length?base(cw[0]):'',s=STRING_RUNNERS.has(n)?stringSource(n,cw):null;
+ // #2709: an option the table does not take exactly: [null] (not read), marked unread
+ if(s?.unread)return Object.assign([null],{unread:true});
  if(s?.stdin)return [null];
- return s?.code?.length&&!s.argv?[s.code.map(x=>x.v).join(' ')]:[];
+ // at: the indexes in cw of the words that make the code (watch joins the words from its first operand)
+ if(!s?.code?.length||s.argv)return [];
+ return Object.assign([s.code.map(x=>x.v).join(' ')],{at:s.from!==undefined?cw.slice(s.from).map((x,k)=>s.from+k):s.code.map(x=>x.i)});
 }
 // #2640 (step 2): the code that env -S runs (its string, with the words after it), for the merge guard (mergeCalls)
 export const envSplitCode=(cw,lead)=>splitStrings(lead).map(s=>[s.v,...cw.map(x=>sq(x))].join(' '));
@@ -2455,6 +2519,7 @@ function unknownCode(v,cmd,io,bound,text){
  if(STRING_RUNNERS.has(n)){
   const s=stringSource(n,cw);
   if(!s)return null;
+  if(s.unread)return UNKNOWN_CODE(`${n} のoptionを読めず、実行する文字列が決まらない`);
   if(s.stdin)return fromStdin(n);
   // flock file command, BSD script file command: the command is read as a command (launchAt), its arguments as its own
   if(s.argv)return null;
@@ -2926,6 +2991,21 @@ const GH_TRIES=()=>[...GH_GROUPS,'merge',...OPERATION_WORDS];
 // the first two positional words of gh's words cw (the values of its root options skipped), and whether they are pr merge
 const ghPositionals=cw=>{const p=[];for(let i=1;i<cw.length&&p.length<2;i++){if(GH_ROOT_VALUE.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))p.push(cw[i]);}return p;};
 const ghMerge=cw=>{const p=ghPositionals(cw);return p[0]==='pr'&&p[1]==='merge';};
+// #2709 (the coordinator's decision on PR #2711): the index of the last word of gh's words cw that chooses its operation
+// (its command, the subcommand of a group of GH_GROUPS, the third level of GH_THIRD, and the options and root values before them), or 0. For the
+// merge guard, which refuses a call whose such words the outer shell changes by a glob or a brace expansion.
+export function ghOperationEnd(cw){
+ const p=[];let end=0;
+ for(let i=1;i<cw.length;i++){
+  if(GH_ROOT_VALUE.test(cw[i])){end=Math.min(i+1,cw.length-1);i++;continue;}
+  end=i;
+  if(cw[i].startsWith('-'))continue;
+  p.push(cw[i]);
+  // a command without subcommands (gh api, gh browse) ends there: gh api's endpoint is a value
+  if(p.length===1&&!GH_GROUPS.has(p[0])||p.length===3||p.length===2&&!GH_THIRD.has(p.join(' ')))break;
+ }
+ return end;
+}
 // The readings of gh's variable word u (operationWords) as one word, or null where it may be any words (unquoted, "$@"
 // and "${a[@]}" (a word per item), or another word not read among the operation's: gh "$X" "$Y" 1).
 function ghTries(v,u){
