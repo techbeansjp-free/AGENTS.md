@@ -127,7 +127,7 @@ projectがコードグラフを使うとき、検査（`code-graph check`）と�
 - 問い合わせの`complete: false`は全部とは言えないという意味で、空の一覧を「つながりが無い」と読まない。`unresolved`の`read_next`を読む。
 - 「一致」は、変更が正しい証拠として記録しない。コードグラフを理由に、試験やレビューを減らさない。
 - 増えた例外（`code-graph-allow`・`code-graph-gap`）と、抽出器・`code-graph.json`の変更は、検査を緩める変更になりうるので、依頼に書いて見せる。
-- `code-graph.json`があるprojectでは、`review-run`が初回と再確認の依頼に「コードグラフの差」の節を足す（merge-baseとHEADで抽出器を動かして比べた点・線・読めない所・例外・設定と抽出器の変化。抽出器は`command`に書いたfileだけを挙げる。許可・秘密の値・削除に関わる物から順。file・行だけが動いた物は数えない）。差を出せなかったときは理由が書かれ、差が無いとは読まない。差が無いことも、変更が正しい証拠ではない。
+- `code-graph.json`があるprojectでは、`review-run`が初回と再確認の依頼に「コードグラフの差」の節を足す（merge-baseとHEADで抽出器を動かして比べた点・線・読めない所・例外・設定と抽出器の変化。抽出器は`command`に書いたfileだけを挙げる。許可・秘密の値・削除に関わる物から順。file・行だけが動いた物は数えない）。baseは依存のpackageの無いcleanな取り出しで抽出するので、依存の宣言（`package.json`とlockfile）が作業treeと同じなら、作業treeに入れた`node_modules`を結んで使う（取りに行かない）。宣言が違うとき、または`node_modules`の中にこの変更で変えた自分のfileを指すlink（workspaceのpackage等）があるときは、baseの側を動かさずに「未確認」と理由を書く。差を出せなかったときも「未確認」と理由が書かれ、`review-run`の出力にも出る。差が無いとは読まない。差が無いことも、変更が正しい証拠ではない。
 
 ## Reviewerが確かめること
 
