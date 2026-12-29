@@ -213,3 +213,18 @@ test('a file run by its path is judged only where it may be executed: its mode n
  file('outer.sh','chmod +x in.sh\n./in.sh\n');
  assert.equal(decide('bash outer.sh',dir,env)?.decision,'deny');
 });
+
+test('a chmod counts by the order in which it runs (also in a script read), and for the paths a glob, -R or a word not read may name',t=>{
+ const {dir}=fixture(t);
+ const file=(n,s,mode=0o644)=>{fs.mkdirSync(path.dirname(path.join(dir,n)),{recursive:true});fs.writeFileSync(path.join(dir,n),s);fs.chmodSync(path.join(dir,n),mode);};
+ const env={HOME:os.homedir()};
+ for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
+  file('m.sh',`${code}\n`);file('scripts/m.sh',`${code}\n`);file('setup.sh','chmod +x m.sh\n');file('run.sh','./m.sh\n');
+  // a chmod in a script read runs before the runs after its call; a run in a script read runs before a chmod after it
+  for(const c of ['bash setup.sh && ./m.sh','chmod +x *.sh && ./m.sh','chmod -R +x scripts && ./scripts/m.sh','chmod +x "$F" && ./m.sh','chmod +x s*/m.sh && ./scripts/m.sh']){
+   const d=decide(c,dir,env);assert.equal(d?.decision,'deny',`${c} (${code})`);assert.ok(kindsOf(d).includes(kind),`${c} (${code}): ${kindsOf(d)}`);
+  }
+  for(const c of ['bash run.sh; chmod +x m.sh','./m.sh; chmod +x m.sh','chmod 644 *.sh && ./m.sh','chmod -R +x other && ./m.sh','chmod +x scripts && ./scripts/m.sh'])
+   assert.equal(decide(c,dir,env),null,`${c} (${code})`);
+ }
+});

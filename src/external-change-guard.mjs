@@ -4281,21 +4281,47 @@ function recordRunsOf(cmd,v,bound,dir,piped){
 }
 // A file run by its path (./x) runs only where it may be executed (runnable): one that has the mode now, or one that a
 // chmod read before it (in the Bash command or in a script read in it) names by the same resolved path with a mode that
-// adds the execute bit (+x, u+x, a=rwx, 755). Only a chmod read as a command counts: the word chmod in a document, in a
-// quote or in an echo does not, nor one after the run (a file's own text does not make itself run), nor chmod 600.
+// adds the execute bit (+x, u+x, a=rwx, 755): a glob names the paths it matches, -R a directory names the paths below it,
+// and an operand or a mode not read (a variable, a place not known) may name any file (on the safe side: the file is then
+// judged, and stopped only for a merge, a deletion or a write in it). Only a chmod read as a command counts: the word
+// chmod in a document, in a quote or in an echo does not, nor one that runs after the run, nor chmod 600.
+// Before and after are the order in which they run, not the order in which they are read: a command in a script read
+// (bash setup.sh && ./m.sh) runs where the call of the script runs (its place: the seq of that call, then its own), so a
+// file's own text does not make itself run, and a chmod in a script read runs before the runs after its call.
 // (Commands that change a file's mode and text together, cp -p, install -m, tar, git checkout, and the code not read,
 // fs.chmodSync, are not followed: a file they make executable is not read where it runs by its path.)
-const nextSeq=bound=>(bound.seq=(bound.seq??0)+1);
+function nextSeq(bound){
+ const b=bound.seqBase??[],k=b.join('.'),c=bound.seqCounts??=new Map(),n=(c.get(k)??0)+1;
+ c.set(k,n);
+ return [...b,n];
+}
+const ranBefore=(a,b)=>{
+ if(!b)return true;
+ for(let i=0;i<Math.min(a.length,b.length);i++)if(a[i]!==b[i])return a[i]<b[i];
+ return a.length<b.length;
+};
+// the commands of a script read for the run r run at its place (nextSeq)
+function readAt(bound,r,f){const saved=bound.seqBase;bound.seqBase=r.seq??saved;try{return f();}finally{bound.seqBase=saved;}}
+const globRe=g=>new RegExp(`^${g.replace(/[.+^${}()|\\]/g,'\\$&').replace(/\*/g,'[^/]*').replace(/\?/g,'[^/]').replace(/\[!/g,'[^')}$`);
 const ADDS_X=m=>/^[0-7]{1,4}$/.test(m)?(parseInt(m,8)&0o111)!==0:m.split(',').some(c=>/^[ugoa]*(?:[+=][rwxXst]*)*[+=][rwst]*[xX]/.test(c));
 function recordChmod(cw,v,bound,at,lit){
- let i=1;
- for(;i<cw.length&&cw[i].startsWith('-')&&!/^-[rwxXst]+$/.test(cw[i]);i++)if(cw[i]==='--'){i++;break;}
+ let i=1,recursive=false;
+ for(;i<cw.length&&cw[i].startsWith('-')&&!/^-[rwxXst]+$/.test(cw[i]);i++){
+  if(cw[i]==='--'){i++;break;}
+  if(cw[i]==='--recursive'||/^-[^-]*R/.test(cw[i]))recursive=true;
+ }
  const mode=cw[i];
- if(mode===undefined||v.tok?.(i)?.expand||!ADDS_X(mode))return;
- const seq=nextSeq(bound);
+ if(mode===undefined)return;
+ const known=!v.tok?.(i)?.expand&&!(v.reps??[]).some(x=>x&&mode.includes(x));
+ if(known&&!ADDS_X(mode))return;
+ const seq=nextSeq(bound),all=bound.chmods??=[];
  for(let j=i+1;j<cw.length;j++){
-  const p=lit(j,cw[j])?placeOfRun(cw[j],at,bound):null;
-  if(p)(bound.chmods??=[]).push({seq,path:p});
+  const w=cw[j],expands=v.tok?.(j)?.expand||(v.reps??[]).some(x=>x&&w.includes(x));
+  const p=!expands&&w!=='-'?placeOfRun(w,at,bound):null;
+  if(!p){all.push({seq,any:true});continue;}
+  if(/[*?[]/.test(w))all.push({seq,glob:globRe(p),recursive});
+  else if(/[{]/.test(w))all.push({seq,any:true});
+  else all.push({seq,path:p,recursive});
  }
 }
 function placeOfRun(p,dir,bound){
@@ -4308,7 +4334,8 @@ function runnable(r,bound,p=r.resolved){
  if(r.kind!=='exec')return true;
  if(!p)return false;
  if(executable(p))return true;
- return (bound.chmods??[]).some(c=>c.path===p&&c.seq<(r.seq??Infinity));
+ const names=c=>c.any||(c.path!==undefined?c.path===p||c.recursive&&p.startsWith(c.path.endsWith('/')?c.path:`${c.path}/`):c.glob.test(p)||c.recursive&&[...p.split('/').keys()].some(k=>k>0&&c.glob.test(p.split('/').slice(0,k).join('/'))));
+ return (bound.chmods??[]).some(c=>names(c)&&ranBefore(c.seq,r.seq));
 }
 // #2548 (review 004 M2, owner: 読む場所ごとに分ける): what each place in a command reads a file named there as (out.data,
 // out.code; operandFiles reads a file as data only when no place reads it as code: noteWords). Data: the operands of a
@@ -4487,7 +4514,7 @@ function writtenRuns(bound,ctx){
    for(const t of w.texts){
     if(i++<done)continue;
     if(runnable(r,bound,placeOfRun(r.path,r.dir,bound)))handScript(bound,r.kind==='exec'?shebangRun(r,t):r,t,dir,key==='*'?r.path:key,true,r.kind==='exec');
-    const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',()=>handTails(bound,r.tails,dir));
+    const d=readAt(bound,r,()=>runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',()=>handTails(bound,r.tails,dir)));
     if(d){if(!bound.handScripts)return d;first??=d;}
    }
   }
@@ -4558,7 +4585,7 @@ function writtenRuns(bound,ctx){
     // a file run by its path (./x) is given only where it may be executed (runnable): a text file without the mode
     // (./notes.md) is not code that runs; its text is kept (rawScripts), so a shell given it later (./x; bash x) still is
     if(runnable(r,bound))handScript(bound,run,t,r.dir,r.path,false,r.kind==='exec');
-    const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
+    const d=run.kind==='interp'?launchLiterals(run,t,ctx):readAt(bound,r,()=>runText(run,t,bound,ctx,`script file ${r.path}`));
     if(d){if(!bound.handScripts)return d;first??=d;}
    }
   }
