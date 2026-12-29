@@ -564,13 +564,13 @@ function parallelCommand(cw){
   const a=args[i].v;
   if(PARALLEL_VALUE.has(a)){i+=2;continue;}
   if(PARALLEL_FLAG.has(a)||/^(?:-[jPNnL]\d+|--(?:jobs|max-args|max-lines)=\S+)$/.test(a)){i++;continue;}
-  return {hidden:true};
+  return {hidden:true,unknown:true};
  }
  const end=args.findIndex((a,j)=>j>=i&&(PARALLEL_ITEMS.has(a.v)||PARALLEL_FILES.has(a.v)));
  const cmd=args.slice(i,end<0?args.length:end),items=end<0?[]:args.slice(end+1);
  if(!cmd.length)return {hidden:true,empty:true};
  if(end<0||PARALLEL_FILES.has(args[end].v)||items.some(a=>PARALLEL_FILES.has(a.v)))return {hidden:true};
- if(!cmd.length||cmd.some(a=>a.v.includes('{'))||!(name(cmd[0])==='rm'||isTool(cmd[0])))return {hidden:true};
+ if(!cmd.length||cmd.some(a=>a.v.includes('{'))||!(name(cmd[0])==='rm'||isTool(cmd[0])))return {hidden:true,cmd,items:end>=0};
  // without -q parallel joins its words and runs them as shell code: only words that the shell keeps as they are (no
  // space, quote, expansion, ~, glob or operator) are read as written (review 002 N1)
  if(!args.slice(0,i).some(a=>/^(?:-q|--quote)$/.test(a.v))&&[...cmd,...items].some(a=>!/^[\w@%+=:,.\/-]+$/.test(a.v)))return {hidden:true};
@@ -621,7 +621,17 @@ function deletion(cw,data=false){
   const c=parallelCommand(cw);
   // without a command its items are the commands: a package runner there may run a script that deletes
   // (parallel ::: 'npm run clean': review 002 N2; a command that is one is read in fed mode, as xargs's is)
-  if(c.hidden){const t=cw.slice(1).map(a=>a.v).join(' ');return mayHold(HINT,t)||c.empty&&RUNS.test(t)?{hidden:PARALLEL_HIDDEN}:null;}
+  // A package runner is read in fed mode (its script by name) only where the options are all known and the command
+  // names the script itself (parallel npm test ::: a); one whose script name may come from the items (parallel npm run
+  // ::: clean) or after an option not known (parallel --retries 3 npm run clean ::: a) is refused (review 003 N2).
+  if(c.hidden){
+   const t=cw.slice(1).map(a=>a.v).join(' ');
+   if(mayHold(HINT,t))return {hidden:PARALLEL_HIDDEN};
+   if(!RUNS.test(t))return null;
+   const last=c.cmd?.at(-1)?.v??'';
+   const named=!c.unknown&&!c.empty&&c.cmd&&RUNS.test(name(c.cmd[0]))&&c.cmd.length>1&&!/^(?:run|run-script|exec|x|dlx|-.*)$/.test(last)&&c.cmd.every(a=>/^[\w@%+=:,.\/-]+$/.test(a.v));
+   return named?null:{hidden:PARALLEL_HIDDEN};
+  }
   return deletion(c.words,data);
  }
  if(FD_NAMES.has(n)){

@@ -69,7 +69,8 @@ test('#2762 (review 002 N2): a script of package.json that parallel or fd -x run
  fs.mkdirSync(repo,{recursive:true});
  fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{clean:'rm -rf ~',test:'node t.js'}}));
  const at=command=>deleteDecision({tool_name:'Bash',cwd:repo,tool_input:{command}},{...options,roots:[repo]})?.decision??'pass';
- for(const command of ['parallel npm run clean ::: a','fd . -x npm run clean'])assert.equal(at(command),at('xargs npm run clean'),command);
+ for(const command of ['parallel npm run clean ::: a','fd . -x npm run clean','parallel npm run ::: clean','parallel --retries 3 npm run clean ::: a',
+  "parallel sh -c ::: 'npm run clean'","parallel eval ::: 'npm run clean'","parallel ::: 'npm run clean'"])assert.notEqual(at(command),'pass',command);
  assert.notEqual(at('xargs npm run clean'),'pass');
  for(const command of ['parallel npm test ::: a','parallel npm run test ::: a'])assert.equal(at(command),'pass',command);
 });
