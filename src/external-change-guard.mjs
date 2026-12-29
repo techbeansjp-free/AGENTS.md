@@ -4005,20 +4005,29 @@ function linkInside(d,fs){
 
 // The names of files that are data to an interpreter: it does not load them as code by a name or a path it searches.
 const DATA_NAME=/^[^/]+\.(?:json|jsonl|ndjson|txt|md|markdown|log|out|err|csv|tsv|ya?ml|xml|html?|diff|patch|png|jpe?g|gif|svg|pdf|ttf|otf|woff2?)$/i;
-/** The files that a program reads by their default names, without a word naming them, and that can make it run commands
- * or code (a build, package, test or task tool and its configuration): program -> names. One table for every reading of
- * a default-named file (#2674: such a file is not data by its name, even with a data extension; the default-named files
- * of a shell write, #2713). A closed list: a program not in it is read by its words only. */
+/** The files that a program reads by their default names, without a word naming them, and whose text can make it run
+ * commands or load code (a build, package, test, task, hook or deploy tool and its configuration): program -> names (a
+ * string, or a RegExp for a family of names: Taskfile.dist.yml, compose.override.yaml, tsconfig.base.json). A name is
+ * matched by the last part of the path and without case (a case-insensitive file system, macOS or Windows, opens
+ * CMakeLists.txt for cmakelists.txt). #2674: such a file is never data by its name (dataNames), even with a data
+ * extension. The programs are kept beside their names for the readings of default-named files that need them; dataNames
+ * uses the names only. A closed list: a default-named file of a program not in it is data by its extension. */
 export const DEFAULT_READ_FILES=Object.freeze({
- make:['Makefile','makefile','GNUmakefile'],cmake:['CMakeLists.txt'],ant:['build.xml'],mvn:['pom.xml'],
- npm:['package.json','package-lock.json','npm-shrinkwrap.json'],pnpm:['package.json','pnpm-workspace.yaml'],yarn:['package.json'],
- tsc:['tsconfig.json'],pytest:['conftest.py','pyproject.toml'],pip:['pyproject.toml'],direnv:['.envrc'],cargo:['Cargo.toml'],
- composer:['composer.json'],deno:['deno.json'],docker:['compose.yaml','compose.yml','docker-compose.yaml','docker-compose.yml'],
- task:['Taskfile.yml','Taskfile.yaml'],'pre-commit':['.pre-commit-config.yaml'],mkdocs:['mkdocs.yml'],
+ make:['Makefile','makefile','GNUmakefile'],cmake:['CMakeLists.txt',/^CMake(?:User)?Presets\.json$/i],ant:['build.xml'],mvn:['pom.xml','extensions.xml'],
+ npm:['package.json','package-lock.json','npm-shrinkwrap.json'],pnpm:['pnpm-workspace.yaml'],yarn:['.yarnrc.yml'],
+ lerna:['lerna.json'],nx:['nx.json','project.json'],turbo:['turbo.json'],rush:['rush.json'],
+ tsc:[/^[jt]sconfig(?:\.[^/]+)?\.json$/i],deno:[/^deno\.jsonc?$/i],composer:['composer.json'],
+ pytest:['conftest.py','pyproject.toml'],pip:['pyproject.toml'],conda:[/^environment\.ya?ml$/i],direnv:['.envrc'],cargo:['Cargo.toml'],
+ dart:['pubspec.yaml'],docker:[/^(?:docker-)?compose(?:\.override)?\.ya?ml$/i],task:[/^taskfile(?:\.dist)?\.ya?ml$/i],
+ 'pre-commit':[/^\.pre-commit-(?:config|hooks)\.ya?ml$/i],lefthook:[/^\.?lefthook(?:-local)?\.ya?ml$/i],husky:[/^\.huskyrc(?:\.json)?$/i],
+ 'lint-staged':[/^\.lintstagedrc(?:\.json|\.ya?ml)?$/i],'semantic-release':[/^\.releaserc(?:\.json|\.ya?ml)?$/i],
+ eslint:[/^\.eslintrc(?:\.json|\.ya?ml)?$/i],babel:[/^(?:\.babelrc(?:\.json)?|babel\.config\.json)$/i],prettier:[/^\.prettierrc(?:\.json|\.ya?ml)?$/i],
+ mocha:[/^\.mocharc\.(?:json|ya?ml)$/i],jest:['jest.config.json'],mkdocs:[/^mkdocs\.ya?ml$/i],goreleaser:[/^\.goreleaser\.ya?ml$/i],
+ vercel:['vercel.json'],firebase:['firebase.json'],skaffold:[/^skaffold\.ya?ml$/i],devcontainer:[/^\.?devcontainer\.json$/i],
+ serverless:[/^serverless\.ya?ml$/i],gcloud:[/^(?:app|cloudbuild)\.ya?ml$/i],kubectl:[/^kustomization\.ya?ml$/i],
 });
-// Compared without case: a case-insensitive file system (macOS, Windows) opens CMakeLists.txt for cmakelists.txt
-const DEFAULT_READ_NAMES=new Set(Object.values(DEFAULT_READ_FILES).flat().map(n=>n.toLowerCase()));
-export const defaultReadName=k=>DEFAULT_READ_NAMES.has(k.toLowerCase());
+const DEFAULT_READ=Object.values(DEFAULT_READ_FILES).flat();
+export const defaultReadName=k=>DEFAULT_READ.some(n=>typeof n==='string'?n.toLowerCase()===k.toLowerCase():n.test(k));
 /** Whether every name in keys (the last parts of the paths written, '*' for one not known) is a data file's: a data
  * extension and not a default-named file of a program (DEFAULT_READ_FILES). */
 export const dataNames=keys=>keys instanceof Set&&keys.size>0&&[...keys].every(k=>k!=='*'&&!defaultReadName(k)&&DATA_NAME.test(k));

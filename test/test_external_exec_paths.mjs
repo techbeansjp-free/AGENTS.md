@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {toolDecision} from '../src/edit-context.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
-import {copyDestinations,destinationHit} from '../src/external-change-guard.mjs';
+import {copyDestinations,destinationHit,dataNames} from '../src/external-change-guard.mjs';
 
 const fixture=t=>{
  const dir=tempDir('asc-exec-paths-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -530,7 +530,13 @@ test('#2674 (D): a fetch into a default-named build or config file of a frame, t
   ['npm ci','package-lock.json'],['npm ci','npm-shrinkwrap.json'],['npm test','package.json'],['tsc','tsconfig.json'],['npx tsc -p .','tsconfig.json'],
   ['pytest','conftest.py'],['pytest','pyproject.toml'],['direnv allow','.envrc'],['cargo build','Cargo.toml'],['make','Makefile'],['make','GNUmakefile'],
   ['composer install','composer.json'],['deno task build','deno.json'],['docker compose up','compose.yaml'],['docker compose up','docker-compose.yml'],
-  ['task','Taskfile.yml'],['pre-commit run','.pre-commit-config.yaml'],['mkdocs build','mkdocs.yml'],['pnpm install','pnpm-workspace.yaml']])
+  ['task','Taskfile.yml'],['pre-commit run','.pre-commit-config.yaml'],['mkdocs build','mkdocs.yml'],['pnpm install','pnpm-workspace.yaml'],
+  // review 001 M1: the other default names of the same tools (a family of names), and tools of the same kind
+  ['task','Taskfile.dist.yml'],['task','taskfile.yaml'],['docker compose up','compose.override.yaml'],['docker compose up','docker-compose.override.yml'],
+  ['mkdocs build','mkdocs.yaml'],['mvn package','extensions.xml'],['cmake --preset x','CMakePresets.json'],['tsc -b','tsconfig.base.json'],
+  ['lefthook run pre-commit','lefthook.yml'],['goreleaser release','.goreleaser.yaml'],['vercel build','vercel.json'],['firebase deploy','firebase.json'],
+  ['nx run a:b','project.json'],['skaffold run','skaffold.yaml'],['devcontainer up','.devcontainer.json'],['npx lint-staged','.lintstagedrc.json'],
+  ['conda env create','environment.yml'],['gcloud app deploy','app.yaml'],['kubectl apply -k .','kustomization.yaml']])
   for(const c of [`{ curl -s ${U}; ${run}; } > ${file}`,`( curl -s ${U}; ${run} ) > ${file}`]){
    const d=decide(c,dir);
    assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
@@ -538,6 +544,11 @@ test('#2674 (D): a fetch into a default-named build or config file of a frame, t
  for(const c of [`{ gh issue view 1 --json body -q .body; git log -1; node -e 1; } > review.md; wc -c review.md`,
   `{ gh pr view 1 --json body -q .body; git diff --stat; } > review.txt; cat review.txt`,`{ curl -s ${U}; date; } > notes.txt`,`{ curl -s ${U}; cat log.md; } > log.md`])
   assert.equal(decide(c,dir),null,c);
+ // review 001 Q1: one meaning of a data name, also for an interpreter whose own code is read (readsAsData): a
+ // default-named file is not data there either, whatever its case or its family of names
+ for(const k of ['tsconfig.json','TSCONFIG.JSON','tsconfig.base.json','compose.override.yaml','CMakeLists.txt','package.json'])assert.equal(dataNames(new Set([k])),false,k);
+ for(const k of ['data.json','review.md','notes.txt','config.yaml','report.xml'])assert.equal(dataNames(new Set([k])),true,k);
+ assert.equal(dataNames(new Set(['review.md','pom.xml'])),false);
 });
 // review 2697-001: a link left where the words do not decide (M1), a data name that leads to another file (M2), >& and
 // N<> to a file (M3) and a fetch that sends its output to another descriptor of the frame (Q1)
