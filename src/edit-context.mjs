@@ -33,7 +33,7 @@ import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs,DE
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
-import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
+import {guided,howOf,kindsOf,askGuidance,withoutRepeats} from './write-guidance.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode,launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
 // #2694: the launcher grammar of the external-change guard, given to the static reading of a Bash command
 // (src/bash-writes.mjs readCommand, commandBody) so that a launched command gets the guidance of the same command alone.
@@ -689,10 +689,12 @@ const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
 // before the command, a launcher named by a path, one launchedCommand does not read), and a launcher whose command is
 // not a literal `git commit` (mise exec -- custom-wrapper git commit, mise exec -- git add -A: a stage behind a
 // launcher may fail to start while the commit after it still runs, so only the commit is read).
-function launched(own){
+// waits (the chain): only a launcher that waits for the commit's end and exit status (launchedCommand: not setsid without -w);
+// 'any': setsid with or without -w (to name a plain setsid in the chain's refusal).
+function launched(own,waits=false){
  let run=own;
  for(let d=0;d<3&&run.length;d++){
-  const k=launchedCommand(run.map(w=>w.v));
+  const k=launchedCommand(run.map(w=>w.v),{waits});
   if(k===null||run[0].v.includes('/')||run.slice(0,k).some(w=>w.expand||GIT_ENV.test(w.v)))break;
   run=run.slice(k);
  }
@@ -701,7 +703,7 @@ function launched(own){
 // In a chain, a launcher is read only where nothing but the check and git came before it in the call (the owner's
 // decision); every other command (cd, true, :, set, an edit, export, source…) may change the environment the launcher
 // reads (MISE_ENV loads another mise.toml).
-const checkOrGit=own=>own.length>0&&!own[0].expand&&(Boolean(preCommitCheck(own))||own[0].v==='git'||launched(own)!==own);
+const checkOrGit=own=>own.length>0&&!own[0].expand&&(Boolean(preCommitCheck(own))||own[0].v==='git'||launched(own,true)!==own);
 // The simple commands of the top level, in order: {words (lexed, redirection targets left out), op (the operator after
 // it: &&, |, ;, a newline…, or null at the end)}.
 // writes: an output redirection to a file (`>f`, `>>f`, `&>f`, `>&f`; not a duplication such as `2>&1` or `>&-`, nor a
@@ -807,7 +809,7 @@ export function commitChainDecision(input,options={}){
  let wt=null,committing=false,envBefore=false,exported=false,moved=false,pipefail=false,preAt=-1,linked=false,stagedAt=-1,between=null,piped=false,committed=false;const ran=[];
  const cmds=simpleCommandsWithOps(command);
  const isChainGit=ws=>ws[0]?.v==='git'&&!ws[0].expand&&['add','commit'].includes(gitCall(ws).sub);
- const ownOf=j=>launched(cmds[j]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[]);
+ const ownOf=j=>launched(cmds[j]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[],true);
  // #2698: a pipe from a command that is not the chain's git into the chain's git commit (`cat m | git -C <wt> commit -F -`).
  const feedsAt=j=>(cmds[j].op==='|'||cmds[j].op==='|&')&&!isChainGit(ownOf(j))&&isChainGit(ownOf(j+1))&&gitCall(ownOf(j+1)).sub==='commit';
  for(const [index,{words,writes}] of cmds.entries()){
@@ -825,7 +827,10 @@ export function commitChainDecision(input,options={}){
   // whose name expands, or with a word that runs git (a wrapper with its values, `nice -n 5 git`, `xargs git`, a path
   // `/usr/bin/git`, code for `sh -c 'git …'`), cannot be bound here and is refused.
   let k=0;while(k<words.length&&SHELL_KEYWORDS.has(words[k].v))k++;
-  const own=leaves?words.slice(k):launched(words.slice(k));
+  const as=words.slice(k),own=leaves?as:launched(as,true);
+  // #2699: util-linux setsid without -w forks and exits 0 at once when it leads a process group (job control on in the
+  // shell: set -m, an rc, BASH_ENV), so the && after it runs before the commit ends, and after a commit that failed.
+  if(!leaves&&own===as&&launched(as,'any')!==as)return chainDeny(wt,'gitの前の`setsid`に`-w`が無い（util-linuxの`setsid`は、job controlの有効なshell等でprocess groupのleaderとして動くと、子を作ってすぐ0で終わり、commitの終わりと終了値を待たない。`&&`の後のレビューがcommitの前や失敗の後に進み得る）','`setsid -w`にするか`setsid`を外して');
   // #2603 (review N2): the check tested the tree as it was; a command between it and the commit (a formatter, a
   // fix-up, an output redirection) may change what is committed. Only the check's own pipeline (`| tee f`), `set`,
   // `true`/`:` and the chain's git add and commit come between.
@@ -833,7 +838,7 @@ export function commitChainDecision(input,options={}){
   if(index===preAt+1)piped=cmds[preAt].op==='|'||cmds[preAt].op==='|&';
   const chainGit=isChainGit(own);
   // What feeds the commit's message (`cat m | git -C <wt> commit -F -`) is the Host's matter (owner decision on #2335).
-  const next=launched(cmds[index+1]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[]),feeds=(cmds[index].op==='|'||cmds[index].op==='|&')&&isChainGit(next);
+  const next=launched(cmds[index+1]?.words.filter(w=>!SHELL_KEYWORDS.has(w.v))??[],true),feeds=(cmds[index].op==='|'||cmds[index].op==='|&')&&isChainGit(next);
   // review N2 (new first review): a write to a file (not a device) anywhere from the check to the commit, the chain's
   // git included, and a pipeline command after the check other than one that only reads (tail, head, grep, cat) or a
   // tee to files outside the worktree.
@@ -1225,7 +1230,7 @@ export function toolDecision(input,options={}){
  if(refused)return refused;
  // #2678: the hint for the Agent of an ask (agentHint: how a project's exemption applies) is kept when asks are joined
  const hints=asks.map(d=>d.agentHint).filter(Boolean);
- return asks.length<2?asks[0]??null:guided('ask',asks.flatMap(kindsOf),asks.map(d=>d.reason).join('\n'),hints.length?{agentHint:hints.join('\n')}:{});
+ return asks.length<2?asks[0]??null:guided('ask',asks.flatMap(kindsOf),withoutRepeats(asks.map(d=>d.reason).join('\n')),hints.length?{agentHint:hints.join('\n')}:{});
 }
 /**
  * The guards' judgement of a command ASC starts itself, not through the Bash tool, so no PreToolUse hook saw it: a test

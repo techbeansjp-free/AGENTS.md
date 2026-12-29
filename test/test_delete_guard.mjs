@@ -87,7 +87,7 @@ test('deny: an unassigned variable, a command substitution, roots and their cont
  for(const c of DENY){const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の拒否：.*明示の絶対pathで書き直/,c);}
 });
 test('ask: a recursive deletion outside the working areas (repository, /tmp, /var/tmp, the user temp directory)',()=>{
- for(const c of ASK){const r=decide(c);assert.equal(r?.decision,'ask',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の確認：.*利用者が確かめる.*明示の絶対pathへ書き直す/,c);}
+ for(const c of ASK){const r=decide(c);assert.equal(r?.decision,'ask',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の確認：.*利用者が確かめる[\s\S]*明示の絶対pathで消す形に書き直す/,c);}
 });
 test('pass: worktree cleanup, explicit paths in the working areas, mktemp -d, and deletion text that is only data',()=>{
  for(const c of PASS)assert.equal(decide(c),null,c);

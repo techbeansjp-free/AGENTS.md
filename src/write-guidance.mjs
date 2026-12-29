@@ -56,7 +56,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'merge.deep':entry('merge','入れ子を浅くし、`gh pr merge`を確認済みの完全なSHAつきで直接書く'),
  'merge.dialect':entry('merge','二重引用符の中の`${…}`に`\'`・`$\'`を置かない（既定値は先に変数へ入れ、`"${X:-$D}"`と書く）。`gh pr merge`は確認済みの完全なSHAつきで直接書く'),
  'merge.admin':entry('merge','Agentは`--admin`を付けず、必須checkの合格と`merge-check`の合格を待って`--match-head-commit <完全SHA>`でmergeする。'),
- 'merge.queue.unreadable':entry('merge','queryと値は`-f query=\'…\'`・`-f <名前>=<値>`で直接書くか、同じBashの命令の前で字句の値を入れた変数（`T=PRRT_x;`・`for t in PRRT_a PRRT_b;`）で書き、他のoptionの変数は`"$X"`と引用する。queryをfileで渡すなら、fileは前のBashの命令で書き、`-F query=@<path>`のpathは字句で書く（相対pathは`cd`しない命令で）。'),
+ 'merge.queue.unreadable':entry('merge','queryと値は`-f query=\'…\'`・`-f <名前>=<値>`で直接書くか、同じBashの命令の前で字句の値を入れた変数（`T=PRRT_x;`・`for t in PRRT_a PRRT_b;`）で書き、他のoptionの変数は`"$X"`と引用する。queryをfileで渡すなら、fileは前のBashの命令で普通のfileとして書き、`-F query=@<path>`のpathは字句で書く（同じ命令の他の語でそのfileと置き場所のdirectoryに触れない。相対pathは`cd`しない命令で）。'),
  'merge.queue.unbound':entry('merge','`next`の命令をそのまま実行する。'),
  'merge.queue.deep':entry('merge','入れ子を浅くして直接書く。'),
  'ghapi.merge':entry('merge','`gh api`でmergeせず、`merge-check`の合格の後に`gh pr merge <PR> --merge --match-head-commit <完全SHA>`（merge queueのあるマージ先でauto-mergeを許可しないrepositoryでは`next`の`enqueuePullRequest`の命令）をそのまま実行する。'),
@@ -108,6 +108,30 @@ export function guided(decision,kinds,reason,extra={}){
  for(const [k,v] of Object.entries(extra))Object.defineProperty(d,k,{value:v});
  return d;
 }
+/* #2721: a reason joined from several (the asks of one Bash command, the commands a wrapper runs: toolDecision joins them
+ * with this) repeated the same sentence once per part (実行してよいか利用者が確かめる（…）。 after each external change). A sentence is the text up to
+ * a 。 outside brackets （…）, (…) and 「…」, or up to a line end; one that the text already holds earlier is dropped, with
+ * a line left empty dropped. A sentence of a few characters is kept (a 。 alone, a short label), so only a repeated
+ * instruction or explanation goes. Not applied in guided(): a rule's paragraph that a deny shows whole is found again in
+ * the transcript by its whole text (src/rule-delivery.mjs), so a deny's paragraph is never cut (review r0-Q1). A joined
+ * ask (gate.unconfirmed with another ask) may lose a repeated sentence of its rule text: an ask's reason goes to the
+ * person and is not read back by that check. */
+export function withoutRepeats(text){
+ const seen=new Set(),lines=[];
+ for(const line of text.split('\n')){
+  let out='',part='',depth=0;
+  const flush=()=>{const key=part.trim();if(key.length>8){if(seen.has(key)){part='';return;}seen.add(key);}out+=part;part='';};
+  for(const ch of line){
+   part+=ch;
+   if('（(「'.includes(ch))depth++;else if('）)」'.includes(ch))depth=Math.max(0,depth-1);
+   else if(ch==='。'&&depth===0)flush();
+  }
+  flush();
+  // a line made only of repeated sentences goes; a blank line of the text stays
+  if(out.trim()||!line.trim())lines.push(out);
+ }
+ return lines.join('\n');
+}
 /** The kinds a decision carries (none for a decision not made by guided). */
 export const kindsOf=d=>Array.isArray(d?.kinds)?d.kinds:[];
 
@@ -115,7 +139,7 @@ export const kindsOf=d=>Array.isArray(d?.kinds)?d.kinds:[];
 export function askGuidance(d){
  if(d?.decision!=='ask')return '';
  const hows=[...new Set(kindsOf(d).map(howOf))];
- return hows.length?`ASCの書き方（この操作は利用者の確認が要る。Agentの進め方）：${hows.join('。')}`:'';
+ return hows.length?`ASCの書き方（利用者の確認が要る操作。Agentの進め方）：${hows.join('。')}`:'';
 }
 
 /** The short list a session gets before its first command: the head and one line per group (at most 10 lines). host:
