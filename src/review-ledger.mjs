@@ -507,10 +507,12 @@ function partialHistory(dir,commonDir){
  * reviews every commit of the branch that the earlier chain reviewed (scopeBase..targetHead). Proven from Git history only:
  * - the base reached chainBase from scopeBase along its first-parent line (a rewritten base, or scopeBase reached only
  *   through a side parent, does not);
- * - the earlier reviewed HEAD shares history with chainBase only up to one state of that line (the base it merged), so
- *   no other history the branch took in is assumed to be in the base;
  * - no commit on the earlier reviewed HEAD's own first-parent line after scopeBase is in chainBase (branch work that
  *   reached the base, or a branch commit used as the base).
+ * The earlier reviewed HEAD and chainBase may share more than one merge base: the branch took in history from another
+ * branch through a side parent, and the base took that history in too (#2754). The attested chainBase holds the base's
+ * content, so that history is the base's; the earlier scope's commits that chainBase lacks are in the new review, which
+ * contains the earlier reviewed HEAD. Only the branch's own first-parent commits must never be stepped over (the last rule).
  * The graph cannot tell the base from a sibling branch forked at scopeBase, so the caller must attest that chainBase is
  * the base's actual merge base (merge-check: GitHub's merge base). A shallow or grafted history cannot prove it. */
 function baseAdvanceOnly(commonDir,scopeBase,chainBase,targetHead){
@@ -518,8 +520,6 @@ function baseAdvanceOnly(commonDir,scopeBase,chainBase,targetHead){
  if(scopeBase===chainBase||partialHistory(commonDir,commonDir))return false;
  const line=git(['rev-list','--first-parent',chainBase,`^${scopeBase}`])?.split('\n').filter(Boolean)??[];
  if(!line.length||!line.every(validHead)||git(['rev-parse','--verify','--end-of-options',`${line.at(-1)}^1`])!==scopeBase)return false;
- const shared=git(['merge-base','--all',targetHead,chainBase])?.split('\n').filter(Boolean)??[];
- if(shared.length!==1||shared[0]!==scopeBase&&!line.includes(shared[0]))return false;
  const own=git(['rev-list','--first-parent','--count',targetHead,`^${scopeBase}`]),kept=git(['rev-list','--first-parent','--count',targetHead,`^${scopeBase}`,`^${chainBase}`]);
  return own!==null&&/^\d+$/.test(own)&&own===kept;
 }

@@ -19,6 +19,10 @@ process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-commit-launcher-config-');
 const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
 const call=(command,cwd)=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
 const LAUNCHED=['mise exec --','mise exec node@24 --','mise x --','mise x node@24 --','setsid','stdbuf','setsid --','mise exec -- setsid'];
+// In the chain, only the launchers that wait for the commit's end and exit status: util-linux setsid without -w forks and
+// returns 0 at once when it is a process group's leader (a shell with job control on), so the review after it would run
+// before the commit ends, and after a commit that failed. setsid -w is read in the chain only.
+const CHAIN_LAUNCHED=[...LAUNCHED.filter(l=>!/setsid(?: --)?$/.test(l)),'setsid -w','setsid --wait','setsid -w --','mise exec -- setsid -w'];
 function ascRepo(t){
  const f=setup(t,{testCommand:true});
  recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
@@ -33,7 +37,13 @@ test('launchedCommand reads the command a launcher starts with the grammar of LA
  assert.equal(at('mise exec -- git commit -am x'),3);
  assert.equal(at('setsid git commit -am x'),1);assert.equal(at('stdbuf git commit'),1);
  assert.equal(at('mise exec node@24 -- git commit'),4);
- for(const s of ['git commit','uv run git commit','uv run -- git commit','mise exec node@24 git commit','mise exec --unknown -- git commit','uv run --unknown git commit','mise exec -C d -- git commit','mise -C d exec -- git commit','uv run --directory d git commit','pnpm -C d exec git commit','pnpm dlx git commit','uvx git commit','uv tool run git commit','uv run --python 3.12 git commit','uv run --env-file ./e git commit','op run --env-file ./e -- git commit','doppler run -- git commit','ssh h git commit','chroot d git commit','systemd-run git commit','setsid -f git commit','stdbuf -oL git commit','pixi run git commit','pdm run git commit','pipenv run git commit','poetry run git commit'])assert.equal(at(s),null,s);
+ // the wait option is read in the chain only (waits)
+ assert.equal(at('setsid -w git commit'),null);assert.equal(at('setsid --wait -- git commit'),null);
+ // waits: only a launcher that waits for the command's end and exit status (setsid with -w; stdbuf and mise exec do)
+ const waits=s=>launchedCommand(s.split(' '),{waits:true});
+ assert.equal(waits('setsid git commit'),null);assert.equal(waits('setsid -- git commit'),null);
+ assert.equal(waits('setsid -w git commit'),2);assert.equal(waits('setsid --wait git commit'),2);assert.equal(waits('stdbuf git commit'),1);assert.equal(waits('mise exec -- git commit'),3);
+ for(const s of ['git commit','uv run git commit','uv run -- git commit','mise exec node@24 git commit','mise exec --unknown -- git commit','uv run --unknown git commit','mise exec -C d -- git commit','mise -C d exec -- git commit','uv run --directory d git commit','pnpm -C d exec git commit','pnpm dlx git commit','uvx git commit','uv tool run git commit','uv run --python 3.12 git commit','uv run --env-file ./e git commit','op run --env-file ./e -- git commit','doppler run -- git commit','ssh h git commit','chroot d git commit','systemd-run git commit','setsid -f git commit','setsid -w -f git commit','setsid -wf git commit','setsid -c git commit','setsid --ctty git commit','stdbuf -oL git commit','pixi run git commit','pdm run git commit','pipenv run git commit','poetry run git commit'])assert.equal(at(s),null,s);
 });
 
 test('a separate git commit behind a launcher is judged as git commit: passes after a pass, the same refusal after a failure',async t=>{
@@ -62,7 +72,7 @@ test('a launcher not read whole, a git that names another place, and a variable,
   'uv run --env-file ./e git commit -am x','uv run --env-file=./e git commit -am x','op run --env-file ./e -- git commit -am x','dotenvx run -- git commit -am x','uv run --python 3.12 git commit -am x',
   'uv tool run git commit -am x','uvx git commit -am x','pixi exec git commit -am x',
   // a launcher that looks the name up as a task or script of the project first, or runs its words as shell code
-  'uv run git commit -am x','uv run -- git commit -am x','mise exec -- uv run git commit -am x','pixi run git commit -am x','poetry run git commit -am x','bundle exec git commit -am x','setsid -f git commit -am x','stdbuf -oL git commit -am x','rtx exec -- git commit -am x','pdm run git commit -am x','pipenv run git commit -am x','hatch run git commit -am x','devbox run git commit -am x','rye run git commit -am x','bun exec git commit -am x','entr git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
+  'uv run git commit -am x','uv run -- git commit -am x','mise exec -- uv run git commit -am x','pixi run git commit -am x','poetry run git commit -am x','bundle exec git commit -am x','setsid -f git commit -am x','setsid -w git commit -am x','setsid --wait git commit -am x','stdbuf -oL git commit -am x','rtx exec -- git commit -am x','pdm run git commit -am x','pipenv run git commit -am x','hatch run git commit -am x','devbox run git commit -am x','rye run git commit -am x','bun exec git commit -am x','entr git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
   // an environment variable that does what a refused option does, or loads another config
   'UV_ENV_FILE=./e uv run git commit -am x','UV_WORKING_DIRECTORY=/elsewhere uv run git commit -am x','MISE_ENV=x mise exec -- git commit -am x',
   // the launcher moves the command
@@ -83,10 +93,31 @@ test('a launcher not read whole, a git that names another place, and a variable,
  assert.equal(commitRecordDecision(call('mise exec -E GIT_DIR=/x/.git -- git commit -am x',inside))?.decision,'deny');
 });
 
+test('the chain: setsid without -w is refused with the forms that wait; setsid -w and no setsid pass',()=>{
+ const WT='/r/repo/.worktrees/20261228_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`;
+ const decide=c=>commitChainDecision(call(c,'/r/repo'),{commitRules:RULES});
+ // nested: a plain setsid behind a setsid -w (setsid -w setsid, setsid -w stdbuf setsid) is read at its own level and refused
+ for(const l of ['setsid','setsid --','mise exec -- setsid','stdbuf setsid','setsid -- setsid -w','setsid -w setsid','setsid -w stdbuf setsid','setsid -w -- setsid','setsid --wait stdbuf setsid'])for(const c of [
+  `${rr} --pre-commit && git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m && ${rr}`,
+  `${rr} --pre-commit && ${l} git -C ${WT} commit -am x && ${rr}`,
+ ]){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);
+  assert.match(d.reason,/setsid -w/,c);assert.match(d.reason,/待たない/,c);
+ }
+ // a launcher with options before the nested setsid (stdbuf -oL) is not read: refused as before
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && setsid -w stdbuf -oL setsid git -C ${WT} commit -F /tmp/m && ${rr}`)?.decision,'deny');
+ // after a command that is not the check or git (set, a pipe's reader) no launcher is read at all: refused as before
+ assert.equal(decide(`set -o pipefail; ${rr} --pre-commit | tail -3 && git -C ${WT} add -A && setsid git -C ${WT} commit -F /tmp/m && ${rr}`)?.decision,'deny');
+ // the stage behind setsid is the same: its end is not waited for, so the commit may record the index before it
+ assert.equal(decide(`${rr} --pre-commit && setsid git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`)?.decision,'deny');
+ for(const l of ['','setsid -w','setsid --wait','setsid -w --','mise exec -- setsid -w','setsid -w stdbuf','setsid -w -w','setsid -w --wait'])
+  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && ${l?`${l} `:''}git -C ${WT} commit -F /tmp/m && ${rr}`),null,l);
+});
+
 test('the chain: a launcher before git commit is read only where nothing but the check and git came before it',()=>{
  const WT='/r/repo/.worktrees/20261228_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`;
  const decide=c=>commitChainDecision(call(c,'/r/repo'),{commitRules:RULES});
- for(const l of LAUNCHED){
+ for(const l of CHAIN_LAUNCHED){
   assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m && ${rr}`),null,l);
   assert.equal(decide(`${rr} --pre-commit && ${l} git -C ${WT} commit -am x && ${rr}`),null,l);
   assert.equal(kind(decide(`${rr} --pre-commit && git add -A && ${l} git commit -F /tmp/m`)),kind(decide(`${rr} --pre-commit && git add -A && git commit -F /tmp/m`)),l);
@@ -182,4 +213,31 @@ test('a Host rule that denies or asks for git commit gives a separate launcher c
  // an ask does not hide a later refusal of the record
  settings({ask:['Bash(git commit:*)']});
  assert.equal(decide(`mise exec -- git commit -am x; git -C ${f.repo} commit -am y >out`)?.decision,'deny');
+});
+
+// #2699: why the chain reads setsid with -w only, on a Linux host with util-linux setsid (skipped elsewhere): with job
+// control on (set -m), the && after a plain setsid runs before the program ends and gets 0 for a program that failed;
+// with -w it waits and gets the program's status.
+const utilSetsid=process.platform==='linux'&&/util-linux/.test(spawnSync('setsid',['--version'],{encoding:'utf8'}).stdout??'');
+test('util-linux setsid without -w does not wait under job control; setsid -w does',{skip:!utilSetsid&&'util-linux setsid on Linux only'},()=>{
+ const run=s=>spawnSync('bash',['-c',`set -m; ${s} sh -c 'sleep 1; echo CHILD; exit 3' && echo NEXT; echo END; sleep 2`],{encoding:'utf8'}).stdout.trim().split('\n');
+ assert.deepEqual(run('setsid'),['NEXT','END','CHILD']);
+ assert.deepEqual(run('setsid -w'),['CHILD','END']);
+});
+
+// #2714 (review 004 M1): flock waits for the commit and returns its exit status, so it is read in the chain; with -E
+// (--conflict-exit-code) it may end with 0 without running the commit when the lock is busy, so the chain refuses it
+test('the chain: flock is read as the commit written alone; flock with -E or --conflict-exit-code is refused',()=>{
+ const WT='/r/repo/.worktrees/20261228_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`;
+ const decide=c=>commitChainDecision(call(c,'/r/repo'),{commitRules:RULES});
+ const chain=l=>[`${rr} --pre-commit && git -C ${WT} add -A && ${l}git -C ${WT} commit -F /tmp/m && ${rr}`,`${rr} --pre-commit && ${l}git -C ${WT} commit -am x && ${rr}`];
+ for(const l of ['flock /tmp/l ','flock -w 5 /tmp/l ','flock -n /tmp/l ','flock -x -n /tmp/l ','setsid -w flock /tmp/l ','flock /tmp/l -- '])
+  for(const c of chain(l))assert.equal(decide(c),decide(c.replace(l,'')),c);
+ for(const l of ['flock -n -E 0 /tmp/l ','flock -nE0 /tmp/l ','flock -E0 -n /tmp/l ','flock --conflict-exit-code=0 -w 1 /tmp/l ',
+  'flock --conflict-exit-code 0 -n /tmp/l ','flock -n -E 256 /tmp/l ','flock -n -E 3 /tmp/l '])
+  for(const c of chain(l))assert.equal(decide(c)?.decision,'deny',c);
+ // a separate commit reads -E as before (the lock's exit status is not read by anything after it)
+ assert.equal(launchedCommand(['flock','-E','3','/tmp/l','git','commit']),4);
+ assert.equal(launchedCommand(['flock','-n','-E','0','/tmp/l','git','commit'],{waits:true}),null);
+ assert.equal(launchedCommand(['flock','-w','5','/tmp/l','git','commit'],{waits:true}),4);
 });

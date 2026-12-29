@@ -17,6 +17,9 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {spawnBounded} from '../../helpers/load-bounds.mjs';
 import {Readable} from 'node:stream';
 import {stopDecision,stopCheck,runDelegationStopHook} from '../../../src/delegation-stop.mjs';
+// #2716: the hook shows its reasons as a message by default (test/test_useless_stops.mjs); these scenarios are about the
+// block it gives with ASC_STOP_BLOCK=1 (when, how often, and what it says), so the runs here turn it on.
+const BLOCK=Object.freeze({ASC_STOP_BLOCK:'1'});
 import {forgetGiven} from '../../../src/edit-context.mjs';
 import {projectAssets,DELEGATION_STOP_HOOK_COMMAND,EDIT_HOOK_PATH} from '../../../src/project-assets.mjs';
 import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,isoWithOffset} from '../../../src/resume-context.mjs';
@@ -40,7 +43,7 @@ Then(...nodeTest('the trial answer is blocked once with the verdict, the record 
  const d=stopDecision(stop(TRIAL),options);
  assert.equal(d.decision,'block');
  const lines=d.reason.split('\n');
- assert.match(lines[0],/一度だけ止めた（同じ条件では再び止めない）。$/);
+ assert.match(lines[0],/許可している（このhookの案内。同じ条件では再び示さない）。$/);
  assert.match(lines[1],new RegExp(`^delegation-check: AUTHORIZED（github\\.com/example-org/sample、記録のcommit ${SHA}、照会 ${isoWithOffset(Date.parse('2026-12-06T10:00:00+09:00')).replace(/\+/g,'\\+')}）。`));
  assert.equal(lines[2],'・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」');
  assert.ok(lines[3].includes('`gh issue create -R github.com/example-org/sample`')&&lines[3].includes(AUTHORIZED_SCOPE)&&lines[3].includes(AUTHORIZED_GRANTED));
@@ -98,7 +101,7 @@ Then(...nodeTest('each pass condition lets the stop happen, before Git or the ch
 },{mayskip:false}));
 
 Then(...nodeTest('the hook entry fails open: an exception, a bad input or the switch print nothing and exit 0',undefined,async()=>{
- const run=async(raw,options)=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(raw)]),{write:s=>{out+=s;},env:{},stateDir:freshState(),...options});return {out,code:process.exitCode};};
+ const run=async(raw,options)=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(raw)]),{write:s=>{out+=s;},env:BLOCK,stateDir:freshState(),...options});return {out,code:process.exitCode};};
  assert.deepEqual(await run(JSON.stringify(stop(TRIAL)),{check:()=>{throw Error('boom');}}),{out:'',code:0},'a throwing check');
  assert.deepEqual(await run('{not json',{check:()=>authorized}),{out:'',code:0});
  assert.deepEqual(await run(JSON.stringify(stop(TRIAL)),{env:{ASC_DELEGATION_STOP:'0'},check:()=>authorized}),{out:'',code:0});
@@ -138,7 +141,7 @@ else process.exit(1);`);
  fs.writeFileSync(path.join(bin,'node'),`#!/bin/sh\necho run >> "${marks}"\nexec "${process.execPath}" "$@"\n`,{mode:0o755});
  const nodeRuns=()=>fs.existsSync(marks)?fs.readFileSync(marks,'utf8').split('\n').filter(Boolean).length:0;
  // The hook is on here whatever the developer's own ASC_DELEGATION_STOP is; the switch cases set it per run.
- const env={...GIT_ENV,PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:work,HOME:root,ASC_DELEGATION_STOP:'1'};
+ const env={...GIT_ENV,PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:work,HOME:root,ASC_DELEGATION_STOP:'1',...BLOCK};
  // #2380: the hook keeps its once-per-session marks under the OS temp directory; each run has its own unless given.
  const run=(input,extra={})=>{const started=process.hrtime.bigint();const r=spawnBounded('/bin/sh',['-c',command],{input,encoding:'utf8',env:{...env,TMPDIR:subDir(root),...extra}});return {...r,ms:Number(process.hrtime.bigint()-started)/1e6};};
  return {root,work,plain,command,head,run,nodeRuns};
@@ -226,7 +229,7 @@ Then(...nodeTest('review stop: a commit of this session\'s worktree without a re
  assert.equal(d.decision,'block');
  // (astra A-M7) the command stands as it runs: the HEAD is said after it, not glued to an argument.
  assert(d.reason.includes(`: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.wt)} （このworktreeのHEAD ${head.slice(0,12)}が未レビュー）`),d.reason);
- assert.match(d.reason,/独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた（同じ条件では再び止めない）。完了ではない。/);
+ assert.match(d.reason,/独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしている（このhookの案内。同じ条件では再び示さない）。完了ではない。/);
  assert.match(d.reason,/利用者がこの作業のレビューを禁じている場合、権限が無くこの命令を実行できない場合、risk-check・host-sessionを直接使ってこのHEADのレビューを終えている場合は、実行せず/);
  // From the main checkout too (the session's cwd need not be the worktree).
  assert.equal(reviewStopDecision(f.stopInput({cwd:f.repo}),f.options).decision,'block');
@@ -418,7 +421,7 @@ Then(...nodeTest('review stop: no permission is told apart from a skipped review
 
 Then(...nodeTest('review stop: the hook entry prints the block, keeps the filing stop apart, and the registered command starts Node only where an origin record is',undefined,async t=>{
  const f=reviewFixture(t);f.commit();
- const run=async(input,options={})=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(JSON.stringify(input))]),{write:s=>{out+=s;},env:{},stateDir:freshState(),...options});return out;};
+ const run=async(input,options={})=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(JSON.stringify(input))]),{write:s=>{out+=s;},env:BLOCK,stateDir:freshState(),...options});return out;};
  const printed=JSON.parse(await run(f.stopInput(),{reviewStop:input=>reviewStopDecision(input,f.options)}));
  assert.equal(printed.decision,'block');assert.match(printed.reason,/review-run/);
  // ASC_DELEGATION_STOP=0 turns off the filing part only; a throwing review check fails open.
@@ -442,7 +445,7 @@ Then(...nodeTest('review stop: the registered command starts Node only where an 
  const f=reviewFixture(t);f.commit();
  const bin=path.join(f.root,'bin');fs.mkdirSync(bin);const mark=path.join(f.root,'node-started');
  fs.writeFileSync(path.join(bin,'node'),`#!/bin/sh\ncat >/dev/null\necho started >> ${JSON.stringify(mark)}\n`,{mode:0o755});
- const shell=(projectDir,input,env={})=>{fs.rmSync(mark,{force:true});const r=spawnSync('/bin/sh',['-c',DELEGATION_STOP_HOOK_COMMAND],{input:JSON.stringify(input),encoding:'utf8',env:{PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:projectDir,...env}});assert.equal(r.status,0,r.stderr);return fs.existsSync(mark);};
+ const shell=(projectDir,input,env={})=>{fs.rmSync(mark,{force:true});const r=spawnSync('/bin/sh',['-c',DELEGATION_STOP_HOOK_COMMAND],{input:JSON.stringify(input),encoding:'utf8',env:{PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:projectDir,...BLOCK,...env}});assert.equal(r.status,0,r.stderr);return fs.existsSync(mark);};
  assert.equal(shell(f.repo,f.stopInput()),true,'an ordinary answer in a repository with an origin record starts Node');
  assert.equal(shell(f.repo,f.stopInput({stop_hook_active:true})),false,'not on the second stop');
  assert.equal(shell(f.repo,f.stopInput(),{ASC_REVIEW_STOP:'0'}),false,'the switch');
@@ -468,7 +471,7 @@ Then(...nodeTest('review stop: the registered command starts Node only where an 
  const drive=path.join(f.root,'drive');fs.mkdirSync(path.join(drive,'C:'),{recursive:true});fs.symlinkSync(f.repo,path.join(drive,'C:','r'));
  const win=path.join(f.root,'win');fs.mkdirSync(win);fs.writeFileSync(path.join(win,'.git'),'gitdir: C:/r/.git/worktrees/w1\n');
  fs.rmSync(mark,{force:true});
- const r=spawnSync('/bin/sh',['-c',DELEGATION_STOP_HOOK_COMMAND],{cwd:drive,input:JSON.stringify(f.stopInput()),encoding:'utf8',env:{PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:win}});
+ const r=spawnSync('/bin/sh',['-c',DELEGATION_STOP_HOOK_COMMAND],{cwd:drive,input:JSON.stringify(f.stopInput()),encoding:'utf8',env:{PATH:`${bin}:/usr/bin:/bin`,CLAUDE_PROJECT_DIR:win,...BLOCK}});
  assert.equal(r.status,0,r.stderr);assert.equal(fs.existsSync(mark),true,'a drive-letter gitdir line');
 },{mayskip:true}));
 
@@ -488,7 +491,7 @@ Then(...nodeTest('the help names the review stop of the Stop hook and the --expe
 // stop_hook_active=false, so a block "once" per stop_hook_active blocked every turn while the condition held. The block is
 // now once per session and condition (a marker under the hooks' state directory), kept across compaction.
 const codexStop=(message,extra={})=>({session_id:'019b-codex-thread',turn_id:`turn-${Math.random().toString(16).slice(2)}`,transcript_path:null,cwd:'/w/app',hook_event_name:'Stop',model:'gpt',permission_mode:'default',stop_hook_active:false,last_assistant_message:message,...extra});
-const entry=async(input,options)=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(JSON.stringify(input))]),{write:s=>{out+=s;},env:{},...options});return out?JSON.parse(out):null;};
+const entry=async(input,options)=>{let out='';process.exitCode=undefined;await runDelegationStopHook(Readable.from([Buffer.from(JSON.stringify(input))]),{write:s=>{out+=s;},env:BLOCK,...options});return out?JSON.parse(out):null;};
 
 Then(...nodeTest('#2380 D1: consecutive Codex-shaped turns of one session (new turn_id, stop_hook_active=false) are blocked once for the same record',undefined,async t=>{
  const stateDir=tempDir('asc-stop-once-');t.after(()=>fs.rmSync(stateDir,{recursive:true,force:true}));
@@ -558,5 +561,5 @@ Then(...nodeTest('#2380: the reasons do not tell the Agent to end: it goes on wi
  const d=stopDecision(stop(TRIAL),fakes().options);
  assert.ok(!d.reason.includes('そのまま終える'),d.reason);
  assert.match(d.reason,/起票せず作業を続ける（無ければ終える）/);
- assert.match(d.reason,/同じ条件では再び止めない/);
+ assert.match(d.reason,/同じ条件では再び示さない/);
 },{mayskip:false}));

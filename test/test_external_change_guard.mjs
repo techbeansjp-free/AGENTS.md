@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {lex,expansionsOf,dialectIn} from '../src/bash-writes.mjs';
-import {checkExternal,externalChangeDecision,replayTrace,sessionNamingDecision,EXTERNAL_DECISION} from '../src/external-change-guard.mjs';
+import {checkExternal,externalChangeDecision,replayTrace,EXTERNAL_DECISION} from '../src/external-change-guard.mjs';
 import {howOf} from '../src/write-guidance.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
@@ -184,7 +184,7 @@ test('hook: an asked call gives the decision and its way to write; other calls g
  const o={stateDir:path.join(dir,'a')};
  const asked=JSON.parse(preToolUse(call('echo x > src/a.mjs && terraform apply','s'),o)).hookSpecificOutput;
  assert.deepEqual(Object.keys(asked),['hookEventName','permissionDecision','permissionDecisionReason','additionalContext']);assert.equal(asked.permissionDecision,'ask');
- assert.ok(asked.additionalContext.startsWith(`ASCの書き方（この操作は利用者の確認が要る。Agentの進め方）：${howOf('external.ask')}`),asked.additionalContext);
+ assert.ok(asked.additionalContext.startsWith(`ASCの書き方（利用者の確認が要る操作。Agentの進め方）：${howOf('external.ask')}`),asked.additionalContext);
  assert.match(JSON.parse(preToolUse(call('echo x > src/a.mjs','s'),o)).hookSpecificOutput.additionalContext,/ASCの案内/,'the asked call did not use up the guidance');
  const o2={stateDir:path.join(dir,'b')},o3={stateDir:path.join(dir,'c')};
  for(const [c,sid] of [['terraform plan','a'],['echo x > src/a.mjs','b'],['git push origin x','c']])assert.equal(preToolUse(call(c,sid),o2),editContext(call(c,sid),o3).output,c);
@@ -364,12 +364,6 @@ test('#2186: code below the depth bound is found, and asks with a sign (#2548); 
   assert.equal(decide(nest(3,WRAPS[w],'terraform plan')),null,w);
  }
  assert.equal(decide("npm exec -- npm exec -- npm exec -- sh -c 'terraform plan'"),null);
- // the refusal of an unnamed session reads 3 deep; 4 deep is not read and is refused when it may hold claude (#2332)
- const session=c=>sessionNamingDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision??null;
- assert.equal(session(nest(3,WRAPS.eval,'claude -p x')),'deny');
- assert.equal(session(nest(4,WRAPS.eval,'claude -p x')),'deny');
- assert.equal(session(nest(4,WRAPS.eval,'echo ok')),null);
- assert.equal(session(nest(2,WRAPS.sh,'claude -p x')),'deny');
 });
 
 test('#2186 (review r2 M1): an npm_config_call assignment below the depth bound asks',()=>{
@@ -668,15 +662,8 @@ test('#2186 (property): other quotes, escapes and line continuations of the same
   for(const [name,nest1] of Object.entries(NESTS))
    for(const v of [base,...variants(stmts)]){assert.equal(reason(nest1(v)),want,`${name}: ${JSON.stringify(nest1(v))}`);n++;}
  }
- // the session naming check (when turned on) is decided the same way
- const session=c=>sessionNamingDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision??null;
- for(const [stmts,want] of [[[['claude','-p','hi']],'deny'],[[['codex','exec','hi']],'deny'],[[['claude','-p','--no-session-persistence','hi']],null],
-  [[['codex','exec','--ephemeral','hi']],null]]){
-  for(const [name,nest1] of Object.entries(NESTS))
-   for(const v of [render(stmts),...variants(stmts)]){assert.equal(session(nest1(v)),want,`${name}: ${JSON.stringify(nest1(v))}`);n++;}
- }
- // 479 forms of the commands and 136 of the sessions, each plain and in 3 nests
- assert.equal(n,2460);
+ // 479 forms of the commands, each plain and in 3 nests (#2716: the session naming check and its 136 forms are gone)
+ assert.equal(n,1916);
 });
 
 test('#2186 (CodeRabbit): an ANSI-C quoted part of a command name is read as lex reads it',()=>{

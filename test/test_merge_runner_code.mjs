@@ -138,17 +138,21 @@ test('code that is not read from the command text is refused where the command m
   // zsh's MULTIOS joins the pipe with a here-string (echo x | cat <<<y prints x and y)
   "echo 'gh pr merge 12' | su u <<<true","echo 'gh pr merge 12' |& su u <<<true","echo 'gh pr merge 12' | script -q /dev/null <<<true"];
  for(const c of refused){
-  assert.deepEqual(mergeCalls(c).map(x=>x.head),['live'],c);
+  // live: code not read; missing: a value the text fixes (#2719, merged from main) makes the code read, as gh pr merge
+  // without its HEAD (C="gh pr merge 12"; flock /tmp/l -c "$C")
+  const heads=mergeCalls(c).map(x=>x.head);
+  assert.ok(heads.length===1&&['live','missing'].includes(heads[0]),`${c}: ${heads}`);
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
  for(const c of ['C="gh api -X DELETE repos/o/r"; flock /tmp/l -c "$C"','echo "gh api -X DELETE repos/o/r" | su u',
   'su u -c {"gh api -X PUT repos/o/r/pulls/1/merge",}','flock /tmp/l -c {"gh api -X PUT repos/o/r/pulls/1/merge",}','watch {gh,} api -X PUT repos/o/r/pulls/1/merge',
   "echo 'gh api -X DELETE repos/o/r' >/tmp/m; su u <<<true </tmp/m"]){
-  const w=writeCalls(c).map(x=>x.what);
-  assert.ok(w.length&&w.every(x=>x==='deep'||x==='chosen'),`${c}: ${w}`);
+  // unread (deep, chosen), or, where a value the text fixes makes the code read (#2719), the write itself
+  const w=writeCalls(c).map(x=>x.row==='unread'?x.what:x.row);
+  assert.ok(w.length&&w.every(x=>['deep','chosen','repoDelete','merge'].includes(x)),`${c}: ${w}`);
   assert.ok(kindsOf(decide(root,c)).includes('ghapi.deep')||kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
- assert.deepEqual(queueCalls('C="gh api graphql -f query=x"; flock /tmp/l -c "$C"'),[{problem:'deep'}]);
+ assert.deepEqual(queueCalls('flock /tmp/l -c "$C" # gh api graphql'),[{problem:'deep'}]);
  // re-check 009 N1: every here-document and here-string of fd 0 is read (bash reads the last, zsh all): the merge in an
  // earlier one is read, without its HEAD
  for(const c of ["su u <<<'gh pr merge 12' <<<true","su u <<'EOF' <<<true\ngh pr merge 12\nEOF"]){

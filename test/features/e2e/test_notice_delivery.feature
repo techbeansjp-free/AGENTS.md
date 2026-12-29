@@ -17,8 +17,8 @@ Feature: test_notice_delivery
   Scenario: SCN-E2E-NOTICE-DELIVERY-005 Codex missing prompt or call notice recovers ordinary display and requires Host confirmation
     Then Codex missing prompt or call notice recovers ordinary display and requires Host confirmation
 
-  Scenario: SCN-E2E-NOTICE-DELIVERY-006 criterion 2: a merge-gate refusal whose hook was cancelled does not let the next gh pr merge through
-    Then criterion 2: a merge-gate refusal whose hook was cancelled does not let the next gh pr merge through
+  Scenario: SCN-E2E-NOTICE-DELIVERY-006 criterion 2: a gate refusal whose hook was cancelled does not let the next model-naming launch through
+    Then criterion 2: a gate refusal whose hook was cancelled does not let the next model-naming launch through
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-007 a competing notice claim keeps a model-selection decision pending
     Then a competing notice claim keeps a model-selection decision pending
@@ -26,14 +26,14 @@ Feature: test_notice_delivery
   Scenario: SCN-E2E-NOTICE-DELIVERY-008 criterion 2: the model gate, and a rule given with an earlier result still pending refuses with the short reason
     Then criterion 2: the model gate, and a rule given with an earlier result still pending refuses with the short reason
 
-  Scenario: SCN-E2E-NOTICE-DELIVERY-009 review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later merge with the short reason
-    Then review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later merge with the short reason
+  Scenario: SCN-E2E-NOTICE-DELIVERY-009 review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later launch with the short reason
+    Then review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later launch with the short reason
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-010 a prompt rule: delivered by the prompt hook's context, lost when the prompt hook was cancelled
     Then a prompt rule: delivered by the prompt hook's context, lost when the prompt hook was cancelled
 
-  Scenario: SCN-E2E-NOTICE-DELIVERY-011 restarted review M1: a prompt rule with no record of the prompt hook yet lets the first gh pr merge through; a cancelled prompt hook refuses it with the whole rule
-    Then restarted review M1: a prompt rule with no record of the prompt hook yet lets the first gh pr merge through; a cancelled prompt hook refuses it with the whole rule
+  Scenario: SCN-E2E-NOTICE-DELIVERY-011 restarted review M1: a prompt rule with no record of the prompt hook yet lets the first model-naming launch through; a cancelled prompt hook refuses it with the whole rule
+    Then restarted review M1: a prompt rule with no record of the prompt hook yet lets the first model-naming launch through; a cancelled prompt hook refuses it with the whole rule
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-012 deliveryOf reads the records of the marker's call only
     Then deliveryOf reads the records of the marker's call only

@@ -87,7 +87,8 @@ test('the chain: git add -A and git commit joined by anything but && are refused
  const chain=c=>commitChainDecision(call(c,'/r/repo'),{commitRules:RULES});
  assert.equal(chain(`${rr} --pre-commit && ${add} && ${commit} && ${rr}`),null);
  assert.equal(chain(`${rr} --pre-commit && ${add} && cat /tmp/m | ${commit.replace('/tmp/m','-')} && ${rr}`),null,'a message fed by a pipe');
- for(const l of LAUNCHERS){
+ // in the chain setsid is read with -w only (it waits for the commit: test_commit_launcher_guard.mjs)
+ for(const l of LAUNCHERS.map(x=>x==='setsid '?'setsid -w ':x)){
   assert.equal(chain(`${rr} --pre-commit && ${add} && ${l}${commit} && ${rr}`),null,l);
   for(const op of LOOSE){
    const d=chain(`${rr} --pre-commit && ${add}${op}${l}${commit} && ${rr}`);
