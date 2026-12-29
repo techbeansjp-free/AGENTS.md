@@ -17,7 +17,9 @@
  * parameter (outside single quotes, read with the nesting of $( … ): shellParts); no ( is attached to a word; no
  * (( … )), $[ … ], ANSI-C quote, IFS or {fd}> (see FIXED_BUILTINS). The builtins and the names the shells set or tie
  * (PARAMETERS: never fixed) are the shells' own lists. The single resolver of literal assignments (#2730 reuses it):
- * literalVariants(code).variantsOf(i) gives the command at position i of commands(lex(code)) with the values.
+ * literalVariants(code,list).variantsOf(i) gives the command at position i of list, the commands of code as the caller's
+ * reader gives them (commands(lex(code)), src/external-change-guard.mjs; #2756: given, so this file imports no guard and
+ * the guards that read the runs of scripts can use it without an import cycle), with the values.
  * A caller keeps judging the command as written where a value would remove a call (src/merge-guard.mjs, mergeCalls).
  * A reference is replaced only in a word whose expansions are all such references (no command substitution, backquote,
  * ANSI-C quote, other parameter form), with no glob, brace or tilde outside quotes, and, outside double quotes, only by a
@@ -25,8 +27,6 @@
  * empty one, and not before [ or : (zsh's subscript and modifiers). Any other word stays as written. Only the commands
  * of this text are read: the code of another shell (sh -c '…$H') does not inherit an unexported variable.
  */
-import {lex} from './bash-writes.mjs';
-import {commands} from './external-change-guard.mjs';
 
 export const VARIANT_BOUND=16;
 const NAME=/^[A-Za-z_]\w*$/;
@@ -147,11 +147,12 @@ const CLOSE=new Set(['done','fi','}']);
 const UNQUOTED_SAFE=/^[^\s*?[\]{}~]+$/;
 const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 
-/** The variants of each simple command of code (commands(lex(code)) order, with the scopes): {variantsOf(i)}, each
+/** The variants of each simple command of code (the order of list, commands(lex(code)), with the scopes): {variantsOf(i)}, each
  * a list of the command with its references to fixed names replaced (one per combination of loop values; the command as
  * written when it holds none, or more combinations than VARIANT_BOUND). */
-export function literalVariants(code){
- const list=typeof code==='string'?commands(lex(code)):[];
+export function literalVariants(code,list){
+ if(!Array.isArray(list))throw new TypeError('literalVariants: list (commands(lex(code))) is required');
+ if(typeof code!=='string')list=[];
  if(typeof code!=='string'||!code.includes('$')||HIDDEN.test(code))return identity(list);
  const parts=shellParts(code);
  if(ATTACHED_PAREN.test(parts.bare))return identity(list);

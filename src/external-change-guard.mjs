@@ -5391,7 +5391,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // written, so its file is read with those words and given to the other guards as with the path and words written
  // directly; the run as written is recorded too (a value never removes a reading). Only the text the hook was given:
  // the code of another shell does not inherit them.
- const fixed=depth===0&&command===bound.top?literalVariants(command):null;
+ const fixed=depth===0&&command===bound.top?literalVariants(command,list):null;
  // H2: the standard input that the commands get from outside their own redirections: the redirections that close a
  // frame (closing), an exec without a command (shellIn; execFds: one of another descriptor), and that of the command
  // whose code this is (ctx.stdin)

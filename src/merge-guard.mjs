@@ -228,8 +228,8 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   // #2719 (#2681 item 9): in the text the hook was given (not the code of another shell, which does not inherit them),
   // a reference to a variable the text fixes (H=<sha>; … $H) is read as its value, each value of a literal for list as
   // a variant of the command (src/literal-vars.mjs); the readings below then judge the value as if written
-  const fixed=level===depth&&code===command?literalVariants(code):null;
   const list=commands(toks);
+  const fixed=level===depth&&code===command?literalVariants(code,list):null;
   // A second layer (#2719 PR #2732): a value only lets a merge be read (its HEAD, its PR); it never removes one. When the
   // command as written is a merge call (or may be one) and a variant with the values is not (F=--help; gh pr merge "$F"),
   // the command as written is judged too.
@@ -427,8 +427,9 @@ function ghVisit(command,depth,judge,clue,first,count){
   if(count)count.visits=(count.visits??0)+1;
   // #2720 (#2681 item 8): as in mergeCalls, a reference to a variable the text the hook was given fixes is read as its
   // value (each value of a literal for list as a variant of the command), so a read with a fixed id is a read
-  const fixed=level===depth&&code===command?literalVariants(code):null;
-  for(const [variant,cmd] of commands(lex(code)).flatMap((c,i)=>(fixed?fixed.variantsOf(i):[c]).map((v,n)=>[n,v]))){
+  const list=commands(lex(code));
+  const fixed=level===depth&&code===command?literalVariants(code,list):null;
+  for(const [variant,cmd] of list.flatMap((c,i)=>(fixed?fixed.variantsOf(i):[c]).map((v,n)=>[n,v]))){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
