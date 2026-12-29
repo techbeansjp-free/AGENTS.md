@@ -2401,7 +2401,7 @@ function unknownCode(v,cmd,io,bound,text){
    // #2560: the words of for and select (for i in $(seq 1 9)) are the values of the loop variable, not a command: where
    // the body uses the variable, the command there is read as each use of a variable is (for c in $(cat f); do $c; done)
    // #2730: the word of case (case "$s" in PAT) …) is matched against the patterns, never run: the reserved word case
-   // (reservedWord) with in after its word is not such a program; the commands of its branches are read as any other
+   // (reservedWord) with in after its word is not such a program; the commands of its branches are read like every other
    if(!ls&&!operandsData(n,cw)&&!((n==='for'||n==='select')&&/^[A-Za-z_]\w*$/.test(cw[1]??'')&&(cw[2]==='in'||cw.length===2))&&!(n==='case'&&cw[2]==='in'&&reservedWord(cmd,cw,/^case$/))){
     const append=v.par?!cw.some(x=>x.includes('{')):v.xa&&!(v.reps??[]).length&&!cw.some(x=>x.includes('{}'));
     // the input that they read from outside the Bash command (a pipe, a stream, a file of arguments)
@@ -5805,26 +5805,42 @@ export function externalChangeDecision(input,options={}){
  if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
  const fresh=(moved,out)=>({left:READ_LIMIT,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0)});
- // #2730: options.literal, the reader of the variables that the text sets to fixed text (src/literal-vars.mjs:
- // literalVariants, given by the caller: that module reads commands with this one)
- let literal;try{literal=typeof options.literal==='function'?options.literal(command):undefined;}catch{literal=undefined;}
- const withLiteral=b=>{if(literal)b.literal=literal;return b;};
- let bound=withLiteral(fresh(false,false)),op=checkExternal(command,{cwd},0,bound);
- // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
- // loop or a function): the Bash command is decided again with the streams moved from the start
- if(bound.streamsMoved){if(tracing){tracing.length=0;traceWrote=false;}bound=withLiteral(fresh(true,bound.outMoved===true));op=checkExternal(command,{cwd},0,bound);}
+ // One reading of the Bash command: the walk (decided again with the streams moved from the start when an exec moves them),
+ // its class, and the operation chosen in a later command.
+ const readOnce=literal=>{
+  const withLiteral=b=>{if(literal)b.literal=literal;return b;};
+  let bound=withLiteral(fresh(false,false)),op=checkExternal(command,{cwd},0,bound);
+  // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
+  // loop or a function): the Bash command is decided again with the streams moved from the start
+  if(bound.streamsMoved){if(tracing){tracing.length=0;traceWrote=false;}bound=withLiteral(fresh(true,bound.outMoved===true));op=checkExternal(command,{cwd},0,bound);}
+  if(!op)return {bound,op,cls:null};
+  let cls=decisionClass(op,command,bound,cwd);
+  // CodeRabbit (PR #2679, architecture finding): a word that chooses gh's or git's operation in a later command is refused
+  // too, not hidden by the operation found first (chosenOperationIn)
+  if(cls!=='operation'){const u=chosenOperationIn(command);if(u){op=u;cls='operation';}}
+  return {bound,op,cls};
+ };
+ const first=readOnce(undefined);
+ let {op,cls}=first;
+ // #2730: a variable that the text surely sets to fixed text (options.literal: src/literal-vars.mjs, given by the caller,
+ // as that module reads commands with this one) is read as that text only to take back an ask that came from not reading
+ // it (R=/abs; cd "$R" && bash ok.sh): the Bash command is read again with the values, and that reading is used when it
+ // allows or asks. A command the first reading allows is never stopped by it (the owner: no confirmation is added), and
+ // a refusal is never taken back.
+ if(op&&cls!=='operation'&&EXTERNAL_DECISION[cls]!=='allow'&&typeof options.literal==='function'){
+  let literal;try{literal=options.literal(command);}catch{literal=undefined;}
+  if(literal){if(tracing){tracing.length=0;traceWrote=false;}const again=readOnce(literal);if(again.cls!=='operation'){op=again.op;cls=again.cls;}}
+ }
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
  // CodeRabbit (#2681): only code not read (bound.unsure, not all of it covered by the files read: fed-read) keeps them; a
  // listed operation elsewhere (bash -c 'echo "$@"' _ rm -rf /; terraform apply) does not
- if(Array.isArray(options.positional))for(const {ifUnsure,...x} of bound.positional??[])if(!ifUnsure||bound.unsure&&!bound.allCovered||op===CUT)options.positional.push(x);
+ // (#2730: from the first reading only, so the values read add no command to judge)
+ const bound=first.bound;
+ if(Array.isArray(options.positional))for(const {ifUnsure,...x} of bound.positional??[])if(!ifUnsure||bound.unsure&&!bound.allCovered||first.op===CUT)options.positional.push(x);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
- let cls=decisionClass(op,command,bound,cwd);
- // CodeRabbit (PR #2679, architecture finding): a word that chooses gh's or git's operation in a later command is refused
- // too, not hidden by the operation found first (chosenOperationIn)
- if(cls!=='operation'){const u=chosenOperationIn(command);if(u){op=u;cls='operation';}}
  const to=EXTERNAL_DECISION[cls];
  // #2681: the class, for a caller that tells a command passed as not read from one passed as read (the tests)
  if(options.classOut&&typeof options.classOut==='object')Object.assign(options.classOut,{cls,op});
