@@ -314,6 +314,8 @@ const NODE_ID=/^[A-Za-z0-9_=-]+$/;
 // \x65 or \145 for e, may spell a name, and the hook does not depend on reading them as bash does). globs: a glob that may name several files (not a class of one character, as in
 // --jq=.data[0], which names at most one). A word without its text keeps lex's expand and counts as all of them.
 export function shellOf(token,code){
+ // #2720: a word whose references src/literal-vars.mjs replaced by the values the text fixes is read as written text
+ if(token?.resolved===true)return {expand:false,split:false,brace:false,glob:false,globs:false,lead:false};
  const raw=typeof code==='string'&&Number.isInteger(token?.start)&&Number.isInteger(token?.adjacent)?code.slice(token.start,token.adjacent):null;
  if(raw===null)return {expand:!!token?.expand,split:true,brace:true,glob:true,globs:true,lead:true};
  // lead: the first character of the word, after quote removal, may come from an unquoted expansion, a glob, a tilde or
@@ -423,7 +425,10 @@ function ghVisit(command,depth,judge,clue,first,count){
   if(seen.has(key))return;
   seen.add(key);
   if(count)count.visits=(count.visits??0)+1;
-  for(const cmd of commands(lex(code))){
+  // #2720 (#2681 item 8): as in mergeCalls, a reference to a variable the text the hook was given fixes is read as its
+  // value (each value of a literal for list as a variant of the command), so a read with a fixed id is a read
+  const fixed=level===depth&&code===command?literalVariants(code):null;
+  for(const [variant,cmd] of commands(lex(code)).flatMap((c,i)=>(fixed?fixed.variantsOf(i):[c]).map((v,n)=>[n,v]))){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
@@ -432,9 +437,10 @@ function ghVisit(command,depth,judge,clue,first,count){
    // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
    // holds), then the code inside it.
    // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
-   // judged once for the same words at the same place with the same words before it.
+   // judged once for the same words at the same place with the same words before it (#2720: in each variant of the command
+   // with fixed values, src/literal-vars.mjs).
    const once=(cw,tokens,lead)=>{
-    const key=`${level}\0${code}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
+    const key=`${level}\0${code}\0${variant}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
     if(judged.has(key))return;
     judged.add(key);
     if(count)count.judged=(count.judged??0)+1;
@@ -471,14 +477,16 @@ export function ghWriteDecision(input,options={}){
  const command=bash(input);
  if(command===null)return null;
  const off=OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
- const hit=writeCalls(command,0,{cwd:input.cwd}).find(w=>!(off&&w.row==='merge'));
+ const hits=writeCalls(command,0,{cwd:input.cwd}).filter(w=>!(off&&w.row==='merge'));
+ // a script file's code (options.script): a call that is not read does not hide a write read after it
+ const hit=(options.script?hits.find(w=>w.row!=='unread'):undefined)??hits[0];
  if(!hit)return null;
  const what=hit.what==='deep'?'入れ子（sh -c・eval・$(…)・`…`等）が深いか読み方が多すぎて読み切れない`gh`の呼出し':`\`${hit.what}\``;
  return guided('deny',WRITE_KIND[hit.row],`ASCのGitHubの書換えの確認：${what}は止めた。${WRITE_ROWS[hit.row]}ため。${howOf(WRITE_KIND[hit.row])}`);
 }
 const QUEUE_NOTE=`merge queueに入れる\`gh api graphql\`の\`enqueuePullRequest\`は、\`gh pr merge\`と同じく合格したmerge-checkの記録と照合する（${GRANT}の「合格の記録の照合」）`;
 const QUEUE_REASON={
- unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`、変数・command置換、引用しない変数（語が増え得る）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。${howOf('merge.queue.unreadable')}`,
+ unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`、値を命令の文字から決められない変数・command置換、引用しない変数（語が増え得る。同じBashの命令の前で字句の値を入れた変数は値として読む）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。${howOf('merge.queue.unreadable')}`,
  unbound:`ASCのmergeの照合：\`enqueuePullRequest\`を、merge-checkの\`mergeQueue\`項目の\`next\`が示す形（入力が\`pullRequestId\`（PRのnode id）と\`expectedHeadOid\`（確認済みの完全なSHA）だけで、1回だけ呼ぶ）で読めない。${QUEUE_NOTE}ため、${howOf('merge.queue.unbound')}`,
  deep:`ASCのmergeの照合：\`gh … api\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えるか読み方が多すぎて読み切れず、\`enqueuePullRequest\`を含むかを確かめられない。${QUEUE_NOTE}ため、${howOf('merge.queue.deep')}`,
 };
@@ -502,18 +510,27 @@ const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch�
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with
  * --admin, else null. options.env: the environment (default process.env). */
+const UNREAD_HEADS=new Set(['deep','chosen','dialect']);
 export function mergeDecision(input,options={}){
  if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string'||OFF.test((options.env??process.env).ASC_MERGE_GUARD??''))return null;
- let ask=null;
+ let ask=null,unread=null;
  if(enabled(input,options)){
   const calls=mergeCalls(input.tool_input.command);
-  const unbound=calls.find(c=>c.head!=='ok');
-  if(unbound)return unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):unbound.head==='dialect'?guided('deny','merge.dialect',DIALECT_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
+  // a script file's code (options.script): a call whose words are not read does not hide a merge read after it (it is
+  // given only where nothing else is found; the caller drops it: code that only cannot be read is not refused)
+  const unbound=(options.script?calls.find(c=>c.head!=='ok'&&!UNREAD_HEADS.has(c.head)):undefined)??calls.find(c=>c.head!=='ok');
+  const refusal=unbound=>unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):unbound.head==='dialect'?guided('deny','merge.dialect',DIALECT_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
+  if(unbound&&!(options.script&&UNREAD_HEADS.has(unbound.head)))return refusal(unbound);
+  if(unbound)unread=refusal(unbound);
   if(calls.some(c=>c.admin))ask=guided('ask','merge.admin',ADMIN_REASON);
  }
  // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.
- const queued=queueCalls(input.tool_input.command,0,{cwd:input.cwd}).find(q=>q.problem);
- return queued?guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]):ask;
+ const queues=queueCalls(input.tool_input.command,0,{cwd:input.cwd}).filter(q=>q.problem);
+ const queued=(options.script?queues.find(q=>q.problem==='unbound'):undefined)??queues[0];
+ const q=queued?guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]):null;
+ // a script file's code: a query not read (unreadable, deep) does not hide a merge read in it (--admin asks)
+ if(q&&!(options.script&&queued.problem!=='unbound'))return q;
+ return ask??unread??q;
 }
 
 /** The merge sections as additionalContext text for a Bash command holding `gh pr merge`, or ''. options.packageRoot:
@@ -735,26 +752,27 @@ export function modelGuidance(input,options={}){
  return giveRule('model-selection','サブエージェントの最初の起動（Agent・モデルを指定した`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
 }
 
-// --- #2179 (owner decision 2026-12-15): the rules before the call ---
+// --- #2179 (owner decision 2026-12-15): the rule before the call ---
 // The merge paragraph and the model-selection paragraph left the entry (SKILL.md keeps a pointer; worktree-create no
-// longer prints them). The guidance above reaches the model with the call's result: a `gh pr merge` that is the first
-// `gh pr` command, or a first subagent launch, in a session whose prompt held none of PROMPT_WORDS, ran before any
-// rule arrived. So that call is refused once, and the reason (which the model reads before anything runs) holds the
-// whole rule; the marker is the one the guidance and the prompt hook share, so the same call again runs and nothing is
-// given twice. A session already shown the rule (a prompt, an earlier `gh pr`, merge-check, a launch) is not refused.
-// Missing identifiers or unavailable marker storage require Host confirmation rather than repeated denial:
-// the guidance with the result stays. The merge part follows ASC_MERGE_GUARD. The binding and --admin are untouched.
+// longer prints them). The guidance above reaches the model with the call's result: a first subagent launch that names
+// its model, in a session whose prompt held none of PROMPT_WORDS, ran before the model-selection rule arrived. So that
+// call is refused once, and the reason (which the model reads before anything runs) holds the whole rule; the marker is
+// the one the guidance and the prompt hook share, so the same call again runs and nothing is given twice. A session
+// already shown the rule (a prompt, a launch) is not refused. Missing identifiers or unavailable marker storage require
+// Host confirmation rather than repeated denial: the guidance with the result stays.
+// #2716: a first `gh pr merge` is no longer refused to give the merge rule. The merge it would precede cannot run
+// without merge-check unless the user turned that check off (ASC_MERGE_GUARD=0 or ASC_MERGE_EVIDENCE=0; then the entry
+// names the Skill, hooksRegistered of src/action-rules.mjs) (mergeEvidenceDecision of src/merge-evidence.mjs refuses a merge without a passed merge-check for
+// its HEAD, and mergeDecision one not bound to a HEAD), and merge-check prints the merge rule itself (src/action-rules.mjs
+// on stderr), so the refusal only cost a retry. grantGuidance still gives it with the first `gh pr` command's result.
 const GATE={
- 'merge-grant':{moment:'`gh pr merge`の実行の前に、このsessionで1回だけ示す',
-  lead:`ASC: この\`gh pr merge\`は実行していない。mergeの許可の規則をこのsessionでまだ示していないので、先に示す。次の規則で許可（段階・範囲・取消し）を照合し、\`merge-check\`をまだ実行していなければ実行する。${howOf('gate.merge-grant')}（再実行はこの理由では止めない）。許可が無ければmergeせず、PRの提出までで止めて必要な許可を報告する。`},
  'model-selection':{moment:'モデルを指定したサブエージェントの起動（Agent・Taskの`model`、`host-session`の`--model`）の前に、このsessionで1回だけ示す',
   lead:`ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の${howOf('gate.model-selection')}（再実行はこの理由では止めない）。`},
 };
-/** The ids of the rules a call needs before it runs, in a fixed order ('merge-grant', then 'model-selection'): one Bash
- * call may need both (astra H1: `host-session --model fable && gh pr merge …`, in either order). */
+/** The ids of the rules a call needs before it runs (#2716: only 'model-selection' is left; a list, so that a rule
+ * shown earlier never lets a call past another one not shown yet: astra H1). */
 export function gatedRules(input,options={}){
  const command=bash(input),ids=[];
- if(command!==null&&!switchedOff((options.env??process.env).ASC_MERGE_GUARD)&&mergeCalls(command).length)ids.push('merge-grant');
  // An Agent or Task launch that names its model (the moment a model is chosen). One that names none is not refused
  // (#2186: ordinary subagent launches are never stopped); the rule comes with its result as before (modelGuidance).
  // #2313: the route-2 Reviewer (asc-independent-reviewer) launched with the model host-session recorded when it prepared
@@ -773,7 +791,6 @@ export const gatedRule=(input,options={})=>gatedRules(input,options)[0]??null;
 // runs the calls of one response one after another: x2179j, two Agent launches in one response, the second ran with
 // fable). It is refused too, with this short reason; the call of a later response runs.
 const SIBLING={
- 'merge-grant':`ASC: この\`gh pr merge\`は実行していない。mergeの許可の規則（skills/asc/references/merge-grant.md#許可の段階と範囲）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則で許可を照合し、次の応答で、${howOf('gate.merge-grant')}（再実行は止めない）。`,
  'model-selection':`ASC: このサブエージェントの起動は実行していない。モデル選択の規則（skills/asc/references/coordination.md#サブエージェントのモデル選択）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。次の応答で、その結果の${howOf('gate.model-selection')}（再実行は止めない）。`,
 };
 /** A deny ({decision, reason}) for the first call of a session that needs a rule not shown yet, or for a call of the same

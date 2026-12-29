@@ -4009,3 +4009,12 @@ test('#2504: worktrees with their own configuration are not mapped from another 
  assert.equal(prReviewBranches(c,REPO,'feature',{snapshots:both,deferBoundary:true}).explicit,false);
  verifyRetainedSplitSnapshots(both);
 });
+// The provisional decision of a question about the target's spec (review.md「質問の処置」) rides on the 未確認 line;
+// it is not the decision owner's record, so merge-check still stops until the owner decides.
+test('questions: a provisional decision on an 未確認 line does not settle the question',()=>{
+ const entries=asking(1),sources=verifyEvidenceChain(entries).questions.map(q=>`asc-question-source ${q.id} ${q.source}`);
+ const body='Relates to #1\n\nasc-question r0-Q1 未確認 探した場所: 要求の文、scripts/の呼出し元。仮の決定: 先頭の--quietだけを読む（依頼の文言どおり）\n'+sources.join('\n');
+ const open=questions(body,entries,()=>{},{bind:false});assert.equal(open.result.passed,false);assert.match(open.found.detail,/without a decision/);
+ const decided=questions(body,entries,withComments(comment(1,'asc-question-decision r0-Q1 対象外\n'+sources[0])),{bind:false});
+ assert.equal(decided.result.passed,true,decided.found.detail);
+});

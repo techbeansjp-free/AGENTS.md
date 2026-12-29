@@ -33,7 +33,7 @@ test('the join keeps every how and each blank line, and drops only a repeated se
  assert(withoutRepeats('対象：x。対象：x。').startsWith('対象：x。対象：x。'));
  // guided itself cuts nothing: a rule paragraph shown whole is found again by its whole text (review r0-Q1)
  const twice='規則の文はここにある。規則の文はここにある。';
- assert(guided('deny','gate.merge-grant',twice).reason.startsWith(twice));
+ assert(guided('deny','gate.model-selection',twice).reason.startsWith(twice));
 });
 
 test('a deletion confirmation gives its how once, not also in other words',()=>{

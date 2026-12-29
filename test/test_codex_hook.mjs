@@ -144,10 +144,14 @@ test('without a transcript the prompt rules are given once per session; with one
  assert.equal(promptContext(prompt(9),{stateDir,env:{}}),'');
  // Another session is its own.
  assert.match(promptContext({...prompt(6),session_id:'codex-other'},{stateDir,env:{}}),/許可の段階と範囲/);
- // The safety gate does not take the marker as delivery (#2325): a merge without a record of delivery still asks.
- const merge={...prompt(7),hook_event_name:'PreToolUse',tool_use_id:'call_merge',tool_name:'Bash',tool_input:{command:'gh pr merge 1 --merge --match-head-commit '+'a'.repeat(40)}};
- assert.equal(onceGiven(merge,stateDir).state('merge-grant'),'unknown');
- assert.equal(ruleGate(merge,{once:onceGiven(merge,stateDir),env:{}}).decision,'ask');
+ // The safety gate does not take the marker as delivery (#2325): a launch naming a model without a record of delivery
+ // still asks. #2716: a merge is no longer gated (merge-check gives its rule), so the gate is shown with the launch.
+ assert.match(promptContext({...prompt(10),prompt:'サブエージェントに委譲して'},{stateDir,env:{}}),/サブエージェントのモデル選択/);
+ const launch={...prompt(7),hook_event_name:'PreToolUse',tool_use_id:'call_launch',tool_name:'Bash',tool_input:{command:'node bin/asc-v05.mjs host-session codex /w --model m --prompt-file p --output-dir o'}};
+ assert.equal(onceGiven(launch,stateDir).state('model-selection'),'unknown');
+ assert.equal(ruleGate(launch,{once:onceGiven(launch,stateDir),env:{}}).decision,'ask');
+ const merge={...launch,tool_use_id:'call_merge',tool_input:{command:'gh pr merge 1 --merge --match-head-commit '+'a'.repeat(40)}};
+ assert.equal(ruleGate(merge,{once:onceGiven(merge,stateDir),env:{}}),null);
  // A Host with a transcript keeps #2325: a prompt rule with no record of delivery is given again.
  const file=path.join(dir,'transcript.jsonl');fs.writeFileSync(file,'');
  const claude=n=>({hook_event_name:'UserPromptSubmit',session_id:'claude-once',cwd:dir,transcript_path:file,prompt:`mergeまで許可します ${n}`});

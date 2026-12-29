@@ -41,7 +41,7 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  // request of its own in every measured session. The text says not to call the Skill then (without it, 2 of 3 real-host
  // runs still called it first), and names the Skill only for the output that asks for it and for the scenes the output
  // does not cover; the path only for a Host without the tool.
- assert(text().includes('は、最初のBashを`node .agent-skill-chain/bin/asc.mjs worktree-create . <Issue番号> <feature|fix|refactor|test|docs|chore> <slug> <base>`で始め（fileの読取りは同じBashの後ろに続ける）、出力の規則に従う（この時`asc` Skillは呼ばない）。'));
+ assert(text().includes('は、最初のBashを`node .agent-skill-chain/bin/asc.mjs worktree-create . <Issue番号> <feature|fix|refactor|test|docs|chore> <slug> <base>`で始め（fileは出力の`repo`の絶対pathで読む）、出力の規則に従う（この時`asc` Skillは呼ばない）。'));
  assert(!text().includes('fileを探す・読む前に`asc` Skillを呼ぶ'));
  assert(text().includes('出力が示した時・失敗時と、Issue番号無し・独自の命名規約・作業の再開・複数Issue・PR後の対応・merge・ASCの更新の依頼だけ、先に`asc` Skillを呼ぶ（Skillツールが無ければ.agent-skill-chain/skills/asc/SKILL.md）。'));
  assert(text().includes('ASCの更新の依頼'));
@@ -58,7 +58,9 @@ test('the shipped USAGE holds the read trigger text (a heading change is caught 
  assert(text().includes('変更のレビュー・指摘の是正は`review-and-remediation` Skill'));assert(text().includes('.agent-skill-chain/skills/README.mdの目的別一覧'));
  // #2179 (C3, C6): the text is shorter and names the Skill tool; its hash is measured in the paid trials of #2179.
  // #2179 (entry without a Skill turn): the v2 block, the one the real-host runs of that change used.
- assert.equal(sha(block()),'b28b076c758ab73249a545dd20de5301d49467aee2549773c1519ce2ff20c615');
+ // The reading after worktree-create takes the work place from the output's `repo` (the same-call read guessed it with a
+ // .worktrees glob); the runs of that change measured this text.
+ assert.equal(sha(block()),'7ebc3dde051b7b915c2242c72e2bdd43f13b74127d5e75e9bf1bf8eae3bd05ec');
 });
 
 test('the plan shows the CLAUDE.md pointer with a diff and both hashes and writes nothing; --apply --no-read-trigger declines it',t=>{

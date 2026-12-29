@@ -90,9 +90,11 @@ export const ENTRY_SECTIONS=[
 // short sentences that hold the permission boundaries (explicit grant, nothing inferred, no release; Fable and Astra,
 // snapshot and the Controller only when the user chose them). Those boundaries are judged before any operation (a user
 // may choose the snapshot or the Controller route without a subagent launch), so they stay in the entry. The whole
-// rules still come right before the call: the edit hook refuses the first `gh pr merge` and the first model-naming launch
-// of a session once with the whole rule in the reason (ruleGate of src/merge-guard.mjs), merge-check prints the merge
-// rule before every merge, and the prompt hook gives them on a prompt that speaks of them.
+// rules still come right before the call: merge-check, which the merge guard requires before every merge
+// (mergeEvidenceDecision of src/merge-evidence.mjs; with ASC_MERGE_GUARD=0 or ASC_MERGE_EVIDENCE=0 it is not required,
+// and hooksRegistered sends the entry to the Skill), prints the merge rule; the edit hook refuses the first model-naming
+// launch of a session once with the whole rule in the reason (ruleGate of src/merge-guard.mjs); and the prompt hook gives
+// them on a prompt that speaks of them.
 // #2179 (C): the pointer paragraph of 複数IssueとContextの引継ぎ is not printed any more: its scenes are named in the
 // line below (so they still come before any operation, and the Skill is called there), and the project's read trigger
 // already sends a resumed work, several Issues and the work after a PR to the Skill.
@@ -246,14 +248,18 @@ function hooksOffOutside({env,home,managedDir}){
  * project settings of the directory it was started in). True only when, in each directory, settings.json and
  * settings.local.json (where present) are JSON objects, none sets disableAllHooks, each hook is registered by one of them
  * under matchers covering its tools, the launcher a registered command names exists, no user or managed settings turn
- * hooks off, and the person has not turned the prompt hook or the merge guard off (ASC_PROMPT_CONTEXT, ASC_MERGE_GUARD).
+ * hooks off, and the person has not turned the prompt hook, the merge guard or its merge-check evidence check off
+ * (ASC_PROMPT_CONTEXT, ASC_MERGE_GUARD, ASC_MERGE_EVIDENCE).
  * Anything else, and any error: false. */
 export function hooksRegistered(dirs,{env=process.env,home,managedDir=MANAGED_SETTINGS_DIRS[process.platform]}={}){
  try{
   if(!Array.isArray(dirs)||!dirs.length||dirs.some(d=>typeof d!=='string'||!path.isAbsolute(d)))return false;
   if(/^(?:0|off|false|no)$/i.test(String(env.ASC_PROMPT_CONTEXT??'').trim()))return false;
-  // #2179: the merge rule comes before a merge from the merge guard's refusal (ruleGate); with the guard off it does not.
+  // #2716: the merge rule comes before a merge from merge-check, which the merge guard requires (mergeEvidenceDecision);
+  // with the guard or its evidence check off (ASC_MERGE_GUARD=0, ASC_MERGE_EVIDENCE=0) a merge can run without
+  // merge-check, and the rule does not come before it: the entry then names the Skill, whose text holds the rule.
   if(/^(?:0|off|false|no)$/i.test(String(env.ASC_MERGE_GUARD??'').trim()))return false;
+  if(/^(?:0|off|false|no)$/i.test(String(env.ASC_MERGE_EVIDENCE??'').trim()))return false;
   if(hooksOffOutside({env,home,managedDir}))return false;
   return [...new Set(dirs)].every(dir=>{
    const files=['.claude/settings.json','.claude/settings.local.json'].map(n=>settingsOf(path.join(dir,n)));
