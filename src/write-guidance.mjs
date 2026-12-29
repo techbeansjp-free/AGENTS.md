@@ -82,6 +82,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'external.tails':entry('unread','読み切れないcodeに多くの語を渡さない。codeはWriteでfileに書いて字句のpathで実行し、多い語はfileに書いてそこから読む'),
  'memory.bash':entry('memory','Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。'),
  'check.failed':entry('unread','Agentは、命令を短く分けて字句で書き直して再試行する'),
+ 'shell.dialect':entry('unread','二重引用符の中の`${…}`に`\'`・`$\'`を置かない（既定値は先に変数へ入れ、`"${X:-$D}"`と書く）'),
  'check.oversized':entry('unread','長い内容はfileに書いてcommandを短くするか、分けて実行する'),
 });
 

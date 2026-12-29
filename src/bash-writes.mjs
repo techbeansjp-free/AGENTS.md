@@ -4,7 +4,11 @@
  * run or expanded. Writes: output redirections, tee, sed -i, perl -i, cp/mv/install/ln/touch/truncate/rm/dd of=, patch and
  * git apply, sh/bash -c strings, and embedded interpreters (python/node/ruby/perl code given inline, by -c/-e or on
  * stdin) only when the code shows a write API or a write mode. A write whose target is not static gives a null path.
- * It also tells whether the command writes the text of a commit or a PR (#2076). */
+ * It also tells whether the command writes the text of a commit or a PR (#2076). A launcher (mise exec --, uv run,
+ * setsid …) is read with the grammar of the external-change guard when the caller gives it ({launch}: launchStarts,
+ * launchDirs, launchPlace and launchCodes of src/external-change-guard.mjs, which reads the LAUNCHERS table; this module
+ * is below that guard, which imports its lexer, so it takes them as an argument), and the command it starts is read as
+ * one written alone (#2694). Without {launch}, a launcher is read like every other program, as before. */
 
 const OPS=['&&','||',';;','|&','>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','|',';','&','(',')','<','>'];
 const REDIR=new Set(['>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','<','>']);
@@ -81,6 +85,18 @@ function skipDouble(s,i,posix=false){return scanEnd(s,i,{k:'dq'},posix);}
 // expansionsIn, the one reading of the expansions in a text.
 // Whether a word of the tokens ends elsewhere in bash than in zsh, dash and bash in POSIX mode (#2640 step 2, re-check N4).
 export const dialectIn=tokens=>tokens.some(t=>t.dialect===true);
+// #2700 (review M1): the texts a code in that form may hold, for the delete and merge guards to name its refusal by the
+// words in it (never to pass it). unquoted pairs each $' with the next ', and a $' that one reading takes as a character
+// (the form's own ${X:-$'}) pairs every later $'…' wrongly (g$'h' was read g$h). So the text is also read from just after
+// each $', as if that $' were characters. More than DIALECT_STARTS of them: null (not known: the callers take every word).
+const DIALECT_STARTS=16;
+export function dialectTexts(code){
+ const starts=[];for(let i=code.indexOf("$'");i>=0;i=code.indexOf("$'",i+2))starts.push(i+2);
+ if(starts.length>DIALECT_STARTS)return null;
+ return [unquoted(code),...starts.map(i=>unquoted(code.slice(i)))];
+}
+/** Whether a code in that form may hold a word of re in one of its texts (true when the texts are not known). */
+export const dialectHolds=(code,re)=>{const texts=dialectTexts(code);return texts===null||texts.some(t=>re.test(t));};
 export const substitutionsIn=(raw,quotes=false)=>expansionsIn(raw,{quoted:!quotes}).exps.filter(x=>x.kind==='cmd').map(x=>x.code);
 // Whether the $( at i, whose ) is at e, is arithmetic $((…)): its inner ( closes just before e. bash runs $((echo a) ) as
 // a command substitution of a subshell.
@@ -629,8 +645,8 @@ function sedFiles(args){
  return {inPlace,files:script?files:files.slice(1)};
 }
 // {starts: [{dir, paths}], writes: [path|null], reads: [path], texts: ['commit'|'pr'|'issue'], cd} for one simple command.
-function analyse(cmd,depth){
- const writes=[],starts=[],texts=[],reads=[];
+function analyse(cmd,depth,ctx){
+ const writes=[],starts=[],texts=[],reads=[],lwrites=[];
  for(const r of cmd.redirs){
   if(['>','>>','>|','&>','&>>','<>'].includes(r.op)&&r.target){
    if(r.target.v.startsWith('&')||(/^\d+$/.test(r.target.v)&&r.op==='>&'))continue;
@@ -640,18 +656,22 @@ function analyse(cmd,depth){
   if(r.op==='>&'&&r.target&&!/^\d+$|^-$/.test(r.target.v)&&!DEVICE.test(r.target.v))writes.push(r.target.expand?{v:r.target.v,expand:true}:r.target.v);
  }
  const cw=commandWords(cmd.words);
- if(!cw.length)return {writes,starts,texts,reads,cd:null};
+ if(!cw.length)return {writes,starts,texts,reads,lwrites,cd:null};
  const name=base(cw[0]),args=cw.slice(1);
  const lit=a=>a.expand?{v:a.v,expand:true}:a.v;
  const st=ascStart(cw);if(st)starts.push(st);
  const text=textOf(cw);if(text)texts.push(text);
+ // #2694: the command a launcher starts (mise exec -- rm -rf ./build) writes as the same command written alone; its writes
+ // are given apart (lwrites: launched in readCommand), so a decision that reads the writes stays as it was.
+ const ln=st||!ctx.launch?null:launchedReading(cw,cmd.redirs,depth,ctx);
+ if(ln){reads.push(...ln.reads);starts.push(...ln.starts);texts.push(...ln.texts);lwrites.push(...ln.writes);return {writes,starts,texts,reads,lwrites,cd:null};}
  // cd's options (-L, -P, -e, -@, --) are not the directory; `cd -` (the previous directory) is not static (review: CodeRabbit).
  if(name==='cd'){
   let k=0;while(args[k]&&/^-[LPe@]+$/.test(args[k].v))k++;
   if(args[k]?.v==='--')k++;
   const d=args[k];
   // A bare `cd` is the home directory, written `~` (readCommand keeps a directory from `~` as written; the caller resolves it).
-  return {writes,starts,texts,reads,cd:!d?'~':d.v==='-'?{v:'-',expand:true}:lit(d)};
+  return {writes,starts,texts,reads,lwrites,cd:!d?'~':d.v==='-'?{v:'-',expand:true}:lit(d)};
  }
  if(READERS.has(name)){for(const a of readerFiles(name,args))if(!a.expand)reads.push(a.v);}
  else if(name==='tee'){for(const a of nonOptions(args))if(!DEVICE.test(a.v))writes.push(lit(a));}
@@ -676,8 +696,8 @@ function analyse(cmd,depth){
  else if(/^(?:ba|z|da|k)?sh$/.test(name)&&depth<3){
   const c=args.findIndex(a=>/^-[a-z]*c$/.test(a.v));
   if(c>=0&&args[c+1]?.expand&&/^\$(?:\{[^}]*\}|\w+|\([^)]*\))$/.test(args[c+1].v.trim()))writes.push({v:args[c+1].v,expand:true});
-  else if(c>=0&&args[c+1]){const inner=readCommand(args[c+1].v,depth+1);
-   for(const w of inner.writes)writes.push(w.path===null||w.base===null?{v:w.expand??'',expand:true}:/^[/~]/.test(w.path)||w.base==='.'?w.path:`${w.base}/${w.path}`);
+  else if(c>=0&&args[c+1]){const inner=readAt(args[c+1].v,depth+1,ctx);
+   for(const w of inner.writes)(w.launched?lwrites:writes).push(innerWrite(w));
    // The reads too, from the inner cwd (review: CodeRabbit; `bash -c 'cat src/a.mjs'`).
    for(const r of inner.reads)reads.push(/^[/~]/.test(r.path)||r.base==='.'?r.path:`${r.base}/${r.path}`);
    starts.push(...inner.starts);texts.push(...inner.texts);}
@@ -697,7 +717,66 @@ function analyse(cmd,depth){
    for(const c of code)writes.push(...codeWrites(lang,c));
   }
  }
- return {writes,starts,texts,reads,cd:null};
+ return {writes,starts,texts,reads,lwrites,cd:null};
+}
+// A write of readCommand of inner code as analyse gives it (relative to the directory the code runs in).
+const innerWrite=w=>w.path===null||w.base===null?{v:w.expand??'',expand:true}:/^[/~]/.test(w.path)||w.base==='.'?w.path:`${w.base}/${w.path}`;
+const innerRead=r=>/^[/~]/.test(r.path)||r.base==='.'?r.path:`${r.base}/${r.path}`;
+// #2694: what the command that a launcher cw[0] starts writes, reads, starts and texts, read as that command written alone
+// (analyse), with the grammar of the external-change guard (launchStarts, launchDirs, launchPlace, launchCodes: the
+// LAUNCHERS table, not a list of its own), or null where cw[0] is not a launcher (or its subcommand starts none). Each
+// place where the command may start is read (an option not known may take the next word: both are read). The values of
+// its options that it runs as shell code (mise exec -c CODE) and the words of one that joins them as code (sg) are read
+// as sh -c code. A path is moved to the directory of its option (mise exec --cd d, uv run --directory d); where that
+// directory is not known (more than one, an expansion) or the launcher runs in one not surely the shell's (place 'cwd':
+// pnpm exec, pixi run), a relative path is not static (a write gives null, a read is not given). One that runs the
+// command under another root, host or user (place 'root': ssh, chroot) writes no file of this checkout as written:
+// nothing. Too many places to read, launchers nested past LAUNCH_DEPTH (counted apart from the shell's depth of sh -c),
+// or more than LAUNCH_READS places read in one
+// command (each place of each launcher counts: nested launchers that each may start at many words stay linear): one
+// write that is not static. The package runners (npm exec, npx, bunx, pnpx: runner) are read too, in a directory not
+// surely the shell's (their place is 'cwd'), as the delete guard reads them. A cd there runs
+// in the launched process and does not move the shell. Only the shell's here-documents and here-strings go to the
+// command (its output redirections were read already).
+const LAUNCH_DEPTH=8,LAUNCH_READS=64;
+const launchBudget=()=>({left:LAUNCH_READS});
+function launchedReading(cw,redirs,depth,ctx){
+ const {launchStarts,launchDirs,launchPlace,launchCodes}=ctx.launch,budget=ctx.budget;
+ const v=cw.map(w=>w.v),ls=launchStarts(v,[],{runners:true});
+ if(!ls)return null;
+ const out={writes:[],reads:[],starts:[],texts:[]};
+ const ldepth=ctx.ldepth??0;
+ if(ls.cut||ldepth>=LAUNCH_DEPTH||(budget.left-=Math.max(ls.starts.length,1))<0){out.writes.push(null);return out;}
+ const {place}=launchPlace(v);
+ if(place==='root')return out;
+ const input=redirs.filter(r=>r.heredoc!==undefined||r.op==='<<<');
+ // the launcher's own options (its code options and its directory options) are read up to its -- (also after the tools
+ // of mise exec, whose options may follow them: mise x node@24 -C d -c CODE); the words after the -- are the command's.
+ // The code options are read once, in the directories of all of them; the command at k, in those before k.
+ const sub={...ctx,ldepth:ldepth+1};
+ const adder=dirs=>{
+  const at=p=>/^[/~]/.test(p)||!dirs.length?p:dirs.length>1||dirs[0]==='$'?null:`${dirs[0]}/${p}`;
+  return r=>{
+   for(const w of [...r.writes,...r.lwrites])out.writes.push(typeof w==='string'?at(w):w);
+   for(const p of r.reads){const q=at(p);if(q!==null)out.reads.push(q);}
+   for(const s of r.starts)out.starts.push(s.dir===null?s:{...s,dir:at(s.dir)});
+   out.texts.push(...r.texts);
+  };
+ };
+ const dirsAt=k=>place==='cwd'?['$']:launchDirs(v,k);
+ const code=(c,add)=>{const inner=readAt(c,depth+1,sub);add({writes:inner.writes.map(innerWrite),lwrites:[],reads:inner.reads.map(innerRead),starts:inner.starts.map(s=>s.base==='.'||s.dir===null||/^[/~]/.test(s.dir)?s:{...s,dir:s.base===null?null:`${s.base}/${s.dir}`}),texts:inner.texts});};
+ {const add=adder(dirsAt(v.length));for(const c of launchCodes(v,v.length))code(c,add);}
+ for(const k of ls.starts){
+  if(k>=v.length)continue;
+  const add=adder(dirsAt(k));
+  if(ls.join)code(v.slice(k).join(' '),add);
+  // the shell's depth (sh -c in sh -c) is not used up by launchers: they are counted apart (ldepth)
+  else add(analyse({words:cw.slice(k),redirs:input},depth,sub));
+ }
+ // the places a launcher may start its command at can give the same command (setsid mise exec -- …: mise, and exec):
+ // each write, read, start and text once
+ const once=xs=>[...new Map(xs.map(x=>[JSON.stringify(x),x])).values()];
+ return {writes:once(out.writes),reads:once(out.reads),starts:once(out.starts),texts:once(out.texts)};
 }
 // #2179 (v0.5.408 bench): 6 of 20 parents on macOS ran `sed -i 's/…/…/' file`. BSD sed reads the word after a bare `-i`
 // as the backup suffix, so the script was taken as a file name and nothing changed. True when a `sed` command (not gsed)
@@ -745,33 +824,55 @@ function withoutWrittenPaths(lang,code){
  for(const [at,len] of [...cuts].sort((a,b)=>b[0]-a[0]))code=code.slice(0,at)+code.slice(at+len);
  return code;
 }
-export function commandBody(command,depth=0){
+// {launch}: the launcher grammar (as readCommand takes it); without it a launcher's words are kept as written.
+export function commandBody(command,{launch=null}={}){return bodyAt(command,0,{launch,budget:launchBudget()});}
+// ctx.budget: the places of launchers that one command may still read (LAUNCH_READS), shared with the code nested in it.
+function bodyAt(command,depth,ctx){
  const out=[];
  for(const cmd of simpleCommands(lex(String(command)))){
   const keep=[],nested=[];
   const other=w=>{if(!isPathWord(w.v))keep.push(w.v);};
-  const read=(cw)=>{
+  // cx: ctx, with the launchers nested so far (ldepth) where read is reading the command a launcher starts
+  const read=(cw,cx=ctx)=>{
    if(!cw.length)return null;
    const name=base(cw[0]),args=cw.slice(1);
    other(cw[0]);
+   // #2694: the command a launcher starts (mise exec -- python -c CODE, bun x python -c CODE: before the interpreters) is
+   // read as the same command written alone (launchedReading reads its writes so). The launcher's own words (its
+   // options and their values: uv run --directory tax) are not kept, as they are not in the command alone; its code
+   // options (up to its --) and the words of one that joins them (sg) are read as shell code, and each place where the
+   // command may start is read. Within LAUNCH_READS places for the whole command, the code nested in it included
+   // (budget), and LAUNCH_DEPTH launchers nested (counted apart from the shell's depth).
+   const v=cw.map(w=>w.v),ls=cx.launch?.launchStarts(v,[],{runners:true});
+   if(ls&&!ls.cut&&(cx.ldepth??0)<LAUNCH_DEPTH&&(cx.budget.left-=Math.max(ls.starts.length,1))>=0){
+    const sub={...cx,ldepth:(cx.ldepth??0)+1};
+    const codes=cx.launch.launchCodes(v,v.length);
+    for(const c of codes)nested.push(bodyAt(c,depth+1,sub));
+    const first=ls.starts.length?Math.min(...ls.starts):v.length;
+    if(ls.join){if(first<v.length)nested.push(bodyAt(v.slice(first).join(' '),depth+1,sub));return null;}
+    let kind=null;
+    // a code value read above is not kept again as a word of a place where the command may start (mise x node@24 -c CODE)
+    for(const k of ls.starts){const from=cw.slice(k).filter(w=>!codes.includes(w.v)),words=commandWords(from);for(const w of from.slice(0,from.length-words.length))other(w);kind=read(words,sub)??kind;}
+    return kind;
+   }
    if(name==='cd'||name==='pushd'||name==='dd')return null;
    if(name==='echo'||name==='printf'){for(const a of args)keep.push(a.v);return null;}
    if(name==='sed'||name==='gsed'){const files=new Set(sedFiles(args).files);for(const a of args)if(!files.has(a))keep.push(a.v);return null;}
    if(READER_OPTIONS[name]?.first){const files=new Set(readerFiles(name,args));for(const a of args)if(!files.has(a))keep.push(a.v);return null;}
    if(PATH_OPERANDS.has(name)){for(const a of args)if(a.v.startsWith('-'))other(a);return null;}
-   if(name==='xargs'){let k=0;while(args[k]?.v.startsWith('-'))k+=XARGS_VALUE.has(args[k].v)?2:1;return read(args.slice(k));}
+   if(name==='xargs'){let k=0;while(args[k]?.v.startsWith('-'))k+=XARGS_VALUE.has(args[k].v)?2:1;return read(args.slice(k),cx);}
    if(name==='find'){
     for(let j=0;j<args.length;j++){
      if(!/^-(?:exec|execdir|ok|okdir)$/.test(args[j].v)){other(args[j]);continue;}
      let e=j+1;while(e<args.length&&args[e].v!==';'&&args[e].v!=='+')e++;
-     read(args.slice(j+1,e).filter(a=>a.v!=='{}'));j=e;
+     read(args.slice(j+1,e).filter(a=>a.v!=='{}'),cx);j=e;
     }
     return null;
    }
    if(name==='git'){for(let j=0;j<args.length;j++){if(GIT_DIR_OPTION.has(args[j].v)){j++;continue;}other(args[j]);}return null;}
    if(/^(?:ba|z|da|k)?sh$/.test(name)){
     const codes=depth<3?shellCode(cw.map(w=>w.v),cmd.redirs):[];
-    for(const a of args){if(codes.includes(a.v))nested.push(commandBody(a.v,depth+1));else other(a);}
+    for(const a of args){if(codes.includes(a.v))nested.push(bodyAt(a.v,depth+1,cx));else other(a);}
     return {shell:codes};
    }
    const lang=langOf(name);
@@ -796,12 +897,12 @@ export function commandBody(command,depth=0){
   for(const r of cmd.redirs){
    const text=r.heredoc!==undefined?r.heredoc:r.op==='<<<'&&r.target?r.target.v:null;
    if(text===null)continue;
-   out.push(kind?.shell?.includes(text)?commandBody(text,depth+1):kind?.lang?withoutWrittenPaths(kind.lang,text):text);
+   out.push(kind?.shell?.includes(text)?bodyAt(text,depth+1,ctx):kind?.lang?withoutWrittenPaths(kind.lang,text):text);
   }
  }
  return out.filter(Boolean).join('\n');
 }
-// {starts: [{dir, paths}], writes: [{path, base}], reads: [{path, base}] (literal paths only), texts: ['commit'|'pr'|'issue'] (each once)}: path is the literal target (null when not static); base is the
+// {starts: [{dir, paths}], writes: [{path, base, launched?}], reads: [{path, base}] (literal paths only), texts: ['commit'|'pr'|'issue'] (each once)}: path is the literal target (null when not static); launched: a write of the command a launcher starts (#2694); base is the
 // directory of the preceding literal `cd`s of the same command (null when one was not static), relative to the Host cwd.
 // #2179 (review M1): a path or a directory from the home directory is kept as written, starting with `~` (`~`, `~/x`,
 // also `~user`, `~+`, `~-`), and `$HOME/x`, `${HOME}/x` with a static rest are given as `~/x`: static, but only the
@@ -809,15 +910,21 @@ export function commandBody(command,depth=0){
 // path is neither inside nor outside the project by its spelling). A relative path after `cd ~/x` has the base `~/x`.
 const HOME_VAR=/^(?:\$HOME(?!\w)|\$\{HOME\})(?=\/|$)/;
 const homeForm=v=>{const m=HOME_VAR.exec(v);if(!m)return null;const rest=v.slice(m[0].length);return /[$`]/.test(rest)?null:'~'+rest;};
-export function readCommand(command,depth=0){
+// {launch}: the launcher grammar of the external-change guard (see the head of this file); without it a launcher is read
+// like every other program.
+export function readCommand(command,{launch=null}={}){return readAt(command,0,{launch,budget:launchBudget()});}
+function readAt(command,depth,ctx){
  const starts=[],writes=[],reads=[],texts=new Set();let cdBase='.';
  for(const cmd of simpleCommands(lex(String(command)))){
-  const r=analyse(cmd,depth);
-  for(const w of r.writes){
+  const r=analyse(cmd,depth,ctx);
+  const write=(w,launched)=>{
+   const mark=launched?{launched:true}:{};
    const home=w!==null&&typeof w==='object'?homeForm(w.v):null;
-   if(home===null&&(w===null||typeof w==='object')){writes.push({path:null,expand:w?.v??null,base:cdBase});continue;}
-   writes.push({path:home??w,base:cdBase});
-  }
+   if(home===null&&(w===null||typeof w==='object')){writes.push({path:null,expand:w?.v??null,base:cdBase,...mark});return;}
+   writes.push({path:home??w,base:cdBase,...mark});
+  };
+  for(const w of r.writes)write(w,false);
+  for(const w of r.lwrites)write(w,true);
   for(const s of r.starts)starts.push({...s,base:cdBase});
   if(cdBase!==null)for(const p of r.reads)reads.push({path:p,base:cdBase});
   for(const t of r.texts)texts.add(t);
