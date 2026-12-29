@@ -394,17 +394,19 @@ function queueCall(cw,tokens,code,lead,query){
 /** Every enqueuePullRequest a Bash command may run through `gh api`, in order (also inside sh -c, eval and
  * substitutions, to INNER_DEPTH levels; below it, or where its readings are cut, code that may hold `gh … api` is one
  * {problem:'deep'}). Each is {problem: 'unreadable'|'unbound'|'deep'} or {id (the PR node id), sha (expectedHeadOid)}. */
-export function queueCalls(command,depth=0,{cwd}={}){
+export function queueCalls(command,depth=0,{cwd,count}={}){
  if(typeof command!=='string'||!API_HINT.test(command))return [];
  // #2671: options.cwd: the directory the command runs in (the hook's cwd), where a relative query file is read.
  const query=queryFileReader(command,cwd);
- return ghVisit(command,depth,(cw,tokens,code,lead)=>queueCall(cw,tokens,code,lead,query),API_WORD,GH_API).map(q=>q===DEEP?{problem:'deep'}:q);
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>queueCall(cw,tokens,code,lead,query),API_WORD,GH_API,count).map(q=>q===DEEP?{problem:'deep'}:q);
 }
 const DEEP=Symbol('deep');
 /* The gh calls of a Bash command judged one by one (judge(cw, tokens, code): a value, or null), in order, also inside
  * sh -c, eval and substitutions, to INNER_DEPTH levels. Below it, or where its readings are cut, code whose words may
  * hold gh and a word of clue (or the words gh … word as written, first) is one DEEP: it may hold such a call. */
-function ghVisit(command,depth,judge,clue,first){
+/* count (#2738, optional, only observed): count.visits gains one for each code read (lexed) and count.judged one for each
+ * gh call judged, so a test bounds the work by them instead of by the time taken; the calls given back do not depend on it. */
+function ghVisit(command,depth,judge,clue,first,count){
  const out=[];
  let cut,deep=false;
  const mayHold=()=>{
@@ -422,6 +424,7 @@ function ghVisit(command,depth,judge,clue,first){
   const key=`${level}\0${code}`;
   if(seen.has(key))return;
   seen.add(key);
+  if(count)count.visits=(count.visits??0)+1;
   // #2720 (#2681 item 8): as in mergeCalls, a reference to a variable the text the hook was given fixes is read as its
   // value (each value of a literal for list as a variant of the command), so a read with a fixed id is a read
   const fixed=level===depth&&code===command?literalVariants(code):null;
@@ -440,6 +443,7 @@ function ghVisit(command,depth,judge,clue,first){
     const key=`${level}\0${code}\0${variant}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
     if(judged.has(key))return;
     judged.add(key);
+    if(count)count.judged=(count.judged??0)+1;
     const q=judge(cw,tokens,code,lead);if(q)out.push(q);
    };
    for(const {rd,tokens,lead,items} of reads){
@@ -461,10 +465,10 @@ function ghVisit(command,depth,judge,clue,first){
  * (shellOf) as the enqueue above. Each is {row, what} (a key of WRITE_ROWS); code below the depth or whose readings are
  * cut, holding gh and a word of a call of the table, is {row:'unread', what:'deep'}. */
 const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&(WRITE_WORD.test(s)||/\brepo\b/.test(s))};
-export function writeCalls(command,depth=0,{cwd}={}){
+export function writeCalls(command,depth=0,{cwd,count}={}){
  if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
  const query=queryFileReader(command,cwd);
- return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE,count).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
 }
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
  * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's
