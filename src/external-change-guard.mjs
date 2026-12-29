@@ -2981,11 +2981,18 @@ const READ_ONLY=/^(?:cat|head|tail|ls|grep|egrep|fgrep|wc|jq|diff|cmp|stat|file|
 // .husky, .pre-commit-config.yaml). A loader asks from its need: git with a subcommand that only reads (status, diff,
 // log: no hook runs, only its configuration) from 3; git with any other subcommand (commit runs hooks) and the other
 // loaders from 2.
+// re-check 011: the calls whose result is text, the string methods that keep it text, the file functions that write (a name
+// passed as a value) and the calls that make a link
+const STR_RESULT=/^(?:read|read_text|readFileSync|getvalue|dumps|stringify|join|format|decode|toString|String|str|repr|sub|gsub|quote|dedent|indent|sprintf|basename|dirname|abspath|relpath|normpath|realpath|expanduser|expandvars|as_posix|fspath|extname|relative|getenv|check_output|strftime|isoformat|hexdigest)$/;
+const STR_KEEP=/^(?:replace|replaceAll|strip|lstrip|rstrip|lower|upper|trim|trimStart|trimEnd|toLowerCase|toUpperCase|slice|substring|substr|title|capitalize|casefold|center|ljust|rjust|zfill|padStart|padEnd|repeat|normalize|removeprefix|removesuffix|translate|expandtabs|concat|chomp|encode)$/;
+const FILE_WRITE_NAME=/write|append|copy|move|rename|link|remove|unlink|rm|mkdir|touch|replace|truncate|chmod|chown|open|create|put|dump|save|cp$/i;
+const LINK_CALL=/^(?:symlink|symlinkSync|link|linkSync|symlink_to|hardlink_to|mklink|make_symlink|ln_s|ln|ln_sf)$/;
 const DOC_TARGET=/\.(?:md|markdown|mdx|txt|rst|adoc|asciidoc|org|csv|tsv|log|html?|svg|png|jpe?g|gif|webp|pdf|diff|patch)$/i;
 function pathRisk(p){
  const segs=p.split(/[\\/]+/),b=segs.at(-1)??'';
  // (names compared without case: the file system of macOS and Windows does not tell .GIT from .git)
- if(segs.some(s=>/^\.git$|hook|^\.husky$/i.test(s))||/gitconfig$|^\.gitmodules$|^\.pre-commit-config\.ya?ml$/i.test(b)||/(?:^|\/)git\/(?:config|attributes)$/i.test(p))return 3;
+ // review (re-check 011 H6): the files of a git directory anywhere (d/HEAD, d/config: git -C d takes d as one)
+ if(segs.some(s=>/^\.git$|hook|^\.husky$|^(?:objects|refs|worktrees)$/i.test(s))||/^(?:config|HEAD|commondir|gitdir|packed-refs|config\.worktree)$/i.test(b)||/gitconfig$|^\.gitmodules$|^\.pre-commit-config\.ya?ml$/i.test(b)||/(?:^|\/)git\/(?:config|attributes)$/i.test(p))return 3;
  // pytest collects test*.txt as doctests by default
  return DOC_TARGET.test(b)&&!/^test.*\.txt$/i.test(b)?1:2;
 }
@@ -3091,7 +3098,7 @@ function writeTargetResolver(toks){
   }
   return null;
  };
- return ts=>ex(ts,0);
+ const r=ts=>ex(ts,0);r.assigned=assigned;r.bound=bound;return r;
 }
 // A write found by writeRisk (writeTarget): its target is added (true), or it is not known (false). The handle methods (f.write,
 // f.writelines) write where their open did (judged at the open).
@@ -3164,6 +3171,34 @@ function writeRisk(n,t){
  }
  const isModule=v=>FILE_MODULES.test(v??'')||modAlias.has(v);
  const targets=[],resolve=writeTargetResolver(toks);
+ // review (re-check 011 H4): a method that writes a file on a path object (Path(p).replace(q), fs-extra's copy) has the
+ // name of a string's or a list's method; it is that method only when its receiver is known to be a string: a literal, the
+ // result of a call that gives text (read, read_text, readFileSync, json.dumps, join, basename …), a string method of one,
+ // or a name every assignment of which is one. Any other receiver may write
+ const recvTokens=e=>{let y=e;for(let n=0;n<64&&y>=0;n++){const v=toks[y].v;
+  if(v===')'||v===']'){let d=0;for(;y>=0;y--){const u=toks[y].v;if(u===')'||u===']')d++;else if(u==='('||u==='['){if(--d===0)break;}}y--;if(toks[y]?.k==='w')y--;}
+  else if(toks[y].k==='w'||toks[y].k==='str')y--;else break;
+  if(toks[y]?.v==='.')y--;else break;}
+  return toks.slice(y+1,e+1);};
+ const strName=(v,seen)=>{if(seen.has(v))return true;if(resolve.bound.has(v))return false;const as=resolve.assigned.get(v);if(!as?.length)return false;seen.add(v);const r=as.every(a=>strExpr(a,seen));seen.delete(v);return r;};
+ const strExpr=(ts,seen)=>{
+  if(!ts?.length||seen.size>8)return false;
+  let d=0;const parts=[];let s=0;
+  for(let y=0;y<ts.length;y++){const v=ts[y].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;else if(!d&&v==='+'){parts.push(ts.slice(s,y));s=y+1;}}
+  if(parts.length){parts.push(ts.slice(s));return parts.some(p=>p.length===1&&p[0].k==='str'||strExpr(p,seen));}
+  const last=ts.at(-1);
+  if(ts.length===1)return last.k==='str'||last.k==='w'&&strName(last.v,seen);
+  if(last.k==='w'&&ts.at(-2)?.v==='.')return /^(?:name|stem|suffix|text|stdout|stderr|body|message)$/.test(last.v);
+  if(last.v!==')'&&last.v!==']')return false;
+  let o=ts.length-1;d=0;for(;o>=0;o--){const u=ts[o].v;if(u===')'||u===']')d++;else if(u==='('||u==='['){if(--d===0)break;}}
+  if(o<0)return false;
+  if(last.v===']')return strExpr(ts.slice(0,o),seen);
+  const callee=ts[o-1];if(callee?.k!=='w')return false;
+  if(STR_RESULT.test(callee.v))return true;
+  return STR_KEEP.test(callee.v)&&ts[o-2]?.v==='.'&&strExpr(ts.slice(0,o-2),seen);
+ };
+ // the statements that import or require: their names are not uses
+ const importAt=x=>{let s=x;while(s>0&&toks[s-1].k!=='nl'&&toks[s-1].v!==';')s--;if(/^(?:import|from)$/.test(toks[s]?.v??''))return true;for(let y=s;y<toks.length&&toks[y].k!=='nl'&&toks[y].v!==';';y++)if(toks[y].v==='require')return true;return false;};
  // the words that start a statement or join one in ruby, perl and php, not a call without parentheses
  const NOT_CALL=/^(?:if|elsif|elif|else|unless|while|until|for|foreach|do|end|and|or|not|then|return|my|our|local|use|no|require|include|sub|def|class|module|begin|rescue|ensure|when|case|in|qw|q|qq|eq|ne|lt|gt|le|ge|cmp|x|undef|nil|true|false|self|new|lambda|proc|yield|next|last|redo|break)$/;
  for(let x=0;x<toks.length;x++){
@@ -3173,19 +3208,28 @@ function writeRisk(n,t){
   // review (new first 010 H4): ruby, perl and php call without parentheses (File.write p, s; open F, '>…'): a name
   // followed by an argument is a call too
   const bare=!paren&&/^(?:ruby|irb|perl|php)$/.test(kind)&&!NOT_CALL.test(a.v)&&toks[x-1]?.v!=='->'&&(toks[x+1]?.k==='str'||toks[x+1]?.k==='num'||toks[x+1]?.k==='w'&&!NOT_CALL.test(toks[x+1].v)||/^[$@%\\[{]/.test(toks[x+1]?.v??''));
-  if(!paren&&!bare)continue;
+  if(!paren&&!bare){
+   // review (re-check 011 H4): a file function passed as a value (map(open, …), forEach(fs.appendFileSync)) writes where it is
+   // called
+   const r=toks[x-1]?.v==='.'?toks[x-2]:null;
+   if(!r&&/^(?:open|fopen|sysopen|openSync)$/.test(a.v)&&!/^(?:def|function|sub)$/.test(toks[x-1]?.v??'')&&!importAt(x))return 3;
+   if((r&&isModule(r.v)||!r&&fromFile.has(a.v)&&!importAt(x))&&FILE_WRITE_NAME.test(r?a.v:fromFile.get(a.v)))return 3;
+   continue;
+  }
   // a process launch read above (subprocess.run(['git','status'])) is judged by its program
   if(spans.some(([p,q])=>a.s>=p&&a.s<q))continue;
   // a definition (def f(…), function f(…)) is not a call
   if(/^(?:def|function|sub|class)$/.test(toks[x-1]?.v??''))continue;
   const recv=toks[x-1]?.v==='.'||toks[x-1]?.v==='::'?toks[x-2]:null;
-  const write=name=>{if(bare||!writeTarget(toks,x,recv,name,targets,resolve,isModule))return 3;return 0;};
+  // review (re-check 011 H6): a link the code makes may point anywhere (n.md to .git/config): its targets are not known
+  const write=name=>{if(bare||LINK_CALL.test(name)||!writeTarget(toks,x,recv,name,targets,resolve,isModule))return 3;return 0;};
   if(/^(?:open|fopen|sysopen|openSync)$/.test(a.v)){if(!bare&&openReads(toks,x,kind))continue;if(write(a.v))return 3;continue;}
   if(recv&&isModule(recv.v)){if(!READ_FILE_CALLS.test(a.v)&&write(a.v))return 3;continue;}
   if(!recv&&fromFile.has(a.v)){if(!READ_FILE_CALLS.test(fromFile.get(a.v))&&write(fromFile.get(a.v)))return 3;continue;}
   if(/^(?:if|elif|while|for|return|not|and|or|in|is|lambda|with|switch|catch|typeof|await|yield|unless|until|super|self|this)$/.test(a.v))continue;
   // a file function's name that is also a string's, a list's or a dict's method (copy, replace) only as a method
   if(!recv&&/^(?:copy|replace|move|link|rename|remove|touch)$/.test(a.v)){if(write(a.v))return 3;continue;}
+  if(recv&&/^(?:replace|replaceAll|copy)$/.test(a.v)&&toks[x+2]?.v!==')'&&!(recv.v==='copy'&&toks[x-3]?.v!=='.')&&!strExpr(recvTokens(x-2),new Set()))return 3;
   if(SAFE_CALLS.test(a.v)||READ_FILE_CALLS.test(a.v)&&!recv||defined.has(a.v))continue;
   if(write(a.v))return 3;
  }

@@ -420,3 +420,21 @@ test('a parameter name used outside its function, a method, a case-changed .git,
  // the same helper whose parameter is used only in its body passes
  assert.equal(decide(`python3 -c "def rep(f):\n    s=open(f).read()\n    open(f,'w').write(s.replace('terraform apply','x'))\nrep('docs/a.md')"; git -C . status`),'pass');
 });
+test('a string method name on a receiver not known to be text, a file function passed as a value and a link the code makes ask next to git',()=>{
+ const sign='[core]\\n\\tfsmonitor = terraform apply';
+ // a path object's replace and copy, a file function used as a value
+ assert.match(decide(`python3 -c "from pathlib import Path; Path('n.md').write_text('${sign}'); Path('n.md').replace('.git/config')"; git commit -m x`),/^ask:/);
+ assert.match(decide(`node -e "require('fs').writeFileSync('n.md','terraform apply');require('fs-extra').copy('n.md','.git/config')"; git status`),/^ask:/);
+ assert.match(decide(`python3 -c "list(map(open, ['.git/config'], ['a']))[0].write('${sign}')"; git status`),/^ask:/);
+ assert.match(decide(`node -e "const fs=require('fs');const t='terraform apply';['.git/config'].forEach(fs.appendFileSync)"; git status`),/^ask:/);
+ // a link the code makes, and the files of a git directory -C names
+ assert.match(decide(`python3 -c "import os; os.symlink('.git/config','n.md'); open('n.md','a').write('${sign}')"; git commit -m x`),/^ask:/);
+ assert.match(decide(`python3 -c "import os; os.symlink('.git','d'); open('d/config','a').write('${sign}')"; git status`),/^ask:/);
+ assert.match(decide(`python3 -c "import os; os.link('.git/config','n.md'); open('n.md','a').write('${sign}')"; git status`),/^ask:/);
+ assert.match(decide(`node -e "const fs=require('fs');fs.symlinkSync('.git/config','n.md');fs.appendFileSync('n.md','terraform apply')"; git status`),/^ask:/);
+ assert.match(decide(`python3 -c "from pathlib import Path; Path('d/objects').mkdir(parents=True); open('d/HEAD','w').write('ref: refs/heads/x'); open('d/config','w').write('${sign}')"; git -C d status`),/^ask:/);
+ // text methods on text pass
+ assert.equal(decide(`python3 -c "s=open('draft.md').read().replace('a','b'); open('draft.md','w').write(s.replace('terraform apply','x'))"; git status`),'pass');
+ assert.equal(decide(`node -e "const fs=require('fs');const s=fs.readFileSync('a.md','utf8');fs.writeFileSync('a.md',s.replace('terraform apply','x').trim())"; git diff`),'pass');
+ assert.equal(decide(`python3 -c "import copy, json; d=copy.copy({}); print(json.dumps(d).replace('a','terraform apply'))"; git status`),'pass');
+});
