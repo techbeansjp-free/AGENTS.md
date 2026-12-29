@@ -568,9 +568,19 @@ function parallelCommand(cw){
  }
  const end=args.findIndex((a,j)=>j>=i&&(PARALLEL_ITEMS.has(a.v)||PARALLEL_FILES.has(a.v)));
  const cmd=args.slice(i,end<0?args.length:end),items=end<0?[]:args.slice(end+1);
+ if(!cmd.length)return {hidden:true,empty:true};
  if(end<0||PARALLEL_FILES.has(args[end].v)||items.some(a=>PARALLEL_FILES.has(a.v)))return {hidden:true};
  if(!cmd.length||cmd.some(a=>a.v.includes('{'))||!(name(cmd[0])==='rm'||isTool(cmd[0])))return {hidden:true};
+ // without -q parallel joins its words and runs them as shell code: only words that the shell keeps as they are (no
+ // space, quote, expansion, ~, glob or operator) are read as written (review 002 N1)
+ if(!args.slice(0,i).some(a=>/^(?:-q|--quote)$/.test(a.v))&&[...cmd,...items].some(a=>!/^[\w@%+=:,.\/-]+$/.test(a.v)))return {hidden:true};
  return {words:[...cmd,...items.filter(a=>!PARALLEL_ITEMS.has(a.v))]};
+}
+// the words of parallel's command (after its options, to ::: or ::::), for the fed mode of a script run
+function parallelRange(cw){
+ let from=1;while(from<cw.length&&cw[from].v.startsWith('-')&&!PARALLEL_ITEMS.has(cw[from].v)&&!PARALLEL_FILES.has(cw[from].v))from+=PARALLEL_VALUE.has(cw[from].v)?2:1;
+ let to=from;while(to<cw.length&&!PARALLEL_ITEMS.has(cw[to].v)&&!PARALLEL_FILES.has(cw[to].v))to++;
+ return {from,to};
 }
 const FD_NAMES=new Set(['fd','fdfind']),FD_EXEC=new Set(['-x','-X','--exec','--exec-batch']);
 const FD_VALUE=new Set(['-e','--extension','-t','--type','-E','--exclude','-d','--max-depth','--min-depth','--exact-depth','-S','--size','-j','--threads','--changed-within','--changed-before','--owner','--max-results','--ignore-file','--base-directory','--search-path','--batch-size','-c','--color']);
@@ -585,7 +595,9 @@ function fdAsFind(cw){
  const ex=fdExec(cw);
  if(!ex)return null;
  const pos=[],paths=[],names=[];
- for(let i=1;i<ex.x;i++){
+ // the words after the terminator ; are fd's too (fd -x rm -rf ';' . ~ searches ~: review 002 N3)
+ for(let i=1;i<cw.length;i++){
+  if(i===ex.x){i=ex.e;continue;}
   const a=cw[i].v;
   if(/^--(?:search-path|base-directory)$/.test(a)&&cw[i+1]){paths.push(cw[++i]);continue;}
   if(/^--(?:search-path|base-directory)=/.test(a)){paths.push({...cw[i],v:a.slice(a.indexOf('=')+1)});continue;}
@@ -607,7 +619,9 @@ function deletion(cw,data=false){
  const n=name(cw[0]),args=cw.slice(1);
  if(PARALLELS.has(n)){
   const c=parallelCommand(cw);
-  if(c.hidden)return mayHold(HINT,cw.slice(1).map(a=>a.v).join(' '))?{hidden:PARALLEL_HIDDEN}:null;
+  // without a command its items are the commands: a package runner there may run a script that deletes
+  // (parallel ::: 'npm run clean': review 002 N2; a command that is one is read in fed mode, as xargs's is)
+  if(c.hidden){const t=cw.slice(1).map(a=>a.v).join(' ');return mayHold(HINT,t)||c.empty&&RUNS.test(t)?{hidden:PARALLEL_HIDDEN}:null;}
   return deletion(c.words,data);
  }
  if(FD_NAMES.has(n)){
@@ -1212,9 +1226,9 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   // that code), and one whose script deletes is refused, for its targets come from find or the input (deletions written
   // there are judged by deletion() of find and xargs as before). -execdir and -okdir run it in the directory of each
   // entry found, which the text does not show (cwd null: a script run there is refused, as its package is not known).
-  if(n==='find'||n==='xargs'||FD_NAMES.has(n)){
-   const fx=FD_NAMES.has(n)?fdExec(cw):null;
-   const acts=FD_NAMES.has(n)?(fx?[{c:cw.slice(fx.x+1,fx.e),dir:false}]:[]):n==='xargs'?[{c:xargsCommand(cw.slice(1)),dir:false}]:cw.slice(1).flatMap((a,i)=>{
+  if(n==='find'||n==='xargs'||FD_NAMES.has(n)||PARALLELS.has(n)){
+   const fx=FD_NAMES.has(n)?fdExec(cw):null,pc=PARALLELS.has(n)?parallelRange(cw):null;
+   const acts=pc?[{c:cw.slice(pc.from,pc.to),dir:false}]:FD_NAMES.has(n)?(fx?[{c:cw.slice(fx.x+1,fx.e),dir:false}]:[]):n==='xargs'?[{c:xargsCommand(cw.slice(1)),dir:false}]:cw.slice(1).flatMap((a,i)=>{
     if(!['-exec','-execdir','-ok','-okdir'].includes(a.v))return [];
     const end=skipOperands(cw.slice(1),i);
     return [{c:cw.slice(i+2,end>i?end+1:cw.length),dir:a.v.endsWith('dir')}];

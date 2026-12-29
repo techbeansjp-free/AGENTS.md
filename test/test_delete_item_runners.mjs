@@ -6,7 +6,10 @@
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {deleteDecision} from '../src/delete-guard.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
 
 const REPO='/r/repo',HOME='/Users/u';
 const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
@@ -33,7 +36,9 @@ test('#2762 (review 001 H1, H2, M1, Q1): a form of parallel or chronic not read 
  for(const command of [
   'parallel rm -rf :::: ./items.txt','parallel rm -rf ::::+ ./items.txt','parallel -a ./items.txt rm -rf',
   'parallel sudo rm -rf ::: /','parallel timeout 5 rm -rf ::: ~',"parallel bash -c 'rm -rf {}' ::: ~","parallel ::: 'rm -rf ~'",
-  'parallel --retries 3 rm -rf ::: ~','parallel --halt now,fail=1 rm -rf ::: ~','parallel rm -rf {//} ::: /etc/passwd',
+  'parallel --retries 3 rm -rf ::: ~',"parallel rm -rf 'x; rm -rf ~' ::: a","parallel rm -rf '$HOME' ::: a","parallel rm -rf '`echo /`' ::: a",
+"parallel ::: 'npm run clean'","fd -e log -x rm -rf ';' . ~","fd -e log -x rm -rf ';' . /",
+  "fd -e log -x rm -rf ';' --search-path ~","fd -e log -x rm -rf ';' --unknown x",'parallel --halt now,fail=1 rm -rf ::: ~','parallel rm -rf {//} ::: /etc/passwd',
  ])assert.notEqual(decide(command),'pass',command);
  for(const command of ['chronic -e rm -rf ~','chronic -v rm -rf ~','chronic -ev rm -rf ~'])
   assert.equal(decide(command),decide('rm -rf ~'),command);
@@ -55,6 +60,16 @@ test('#2762: a deletion in the working areas, or a command that deletes nothing,
  for(const command of [
   'parallel rm -rf ::: ./build/a','busybox rm -rf ./build','fd -e log -x cat','busybox ls','chronic make',
   'gtimeout 5 rm -rf ./build','fd -e tmp -x rm -f','toybox echo rm -rf ~','chronic -v make','parallel -j 4 rm -rf ::: ./build/a',
-  'parallel -k echo ::: a b','fd -H -e log -x cat',
+  'parallel -k echo ::: a b','fd -H -e log -x cat','parallel npm test ::: a',
  ])assert.equal(decide(command),'pass',command);
+});
+
+test('#2762 (review 002 N2): a script of package.json that parallel or fd -x runs is judged by its scripts, as xargs does',()=>{
+ const repo=path.join(tempDir('asc-delete-item-runners-'),'repo');
+ fs.mkdirSync(repo,{recursive:true});
+ fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{clean:'rm -rf ~',test:'node t.js'}}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:repo,tool_input:{command}},{...options,roots:[repo]})?.decision??'pass';
+ for(const command of ['parallel npm run clean ::: a','fd . -x npm run clean'])assert.equal(at(command),at('xargs npm run clean'),command);
+ assert.notEqual(at('xargs npm run clean'),'pass');
+ for(const command of ['parallel npm test ::: a','parallel npm run test ::: a'])assert.equal(at(command),'pass',command);
 });
