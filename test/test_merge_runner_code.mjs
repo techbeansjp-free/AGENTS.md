@@ -145,7 +145,7 @@ test('code that is not read from the command text is refused where the command m
   'su u -c {"gh api -X PUT repos/o/r/pulls/1/merge",}','flock /tmp/l -c {"gh api -X PUT repos/o/r/pulls/1/merge",}','watch {gh,} api -X PUT repos/o/r/pulls/1/merge',
   "echo 'gh api -X DELETE repos/o/r' >/tmp/m; su u <<<true </tmp/m"]){
   const w=writeCalls(c).map(x=>x.what);
-  assert.ok(w.length&&w.every(x=>x==='deep'),`${c}: ${w}`);
+  assert.ok(w.length&&w.every(x=>x==='deep'||x==='chosen'),`${c}: ${w}`);
   assert.ok(kindsOf(decide(root,c)).includes('ghapi.deep')||kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
  assert.deepEqual(queueCalls('C="gh api graphql -f query=x"; flock /tmp/l -c "$C"'),[{problem:'deep'}]);
@@ -187,10 +187,26 @@ test('gh whose command or subcommand the shell changes by a glob or a brace expa
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
  for(const c of ['{gh,} api -X DELETE repos/o/r','g[h] api -X PUT repos/o/r/pulls/1/merge','$G api graphql -f query=x','{gh,} repo delete o/r --yes']){
-  assert.ok(writeCalls(c).some(w=>w.what==='deep'),c);
+  assert.ok(writeCalls(c).some(w=>w.what==='chosen'),c);
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
- assert.deepEqual(queueCalls('g[h] api graphql -f query=x'),[{problem:'deep'}]);
+ // the queue guard names the program name the shell changes (not the depth of nesting), and so does the write guard
+ assert.deepEqual(queueCalls('g[h] api graphql -f query=x'),[{problem:'chosen'}]);
+ assert.deepEqual(kindsOf(decide(root,'$G api graphql -f query=x')),['merge.queue.chosen']);
+ assert.doesNotMatch(JSON.stringify(decide(root,'$G api graphql -f query=x')),/入れ子/);
+ assert.doesNotMatch(JSON.stringify(decide(root,'{gh,} api -X DELETE repos/o/r')),/入れ子/);
+ // a reading that starts with gh later in the command reads only its own words: the words before it, of the program
+ // that may be gh, stay unread (the coordinator's decision on PR #2711, option 1)
+ for(const c of ['$G pr merge 12 --body gh','{gh,} pr merge 12 --body gh','g[h] pr merge 12 -t gh']){
+  assert.ok(mergeCalls(c).some(x=>x.head==='chosen'),c);
+  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+ }
+ assert.ok(writeCalls('$G api -X DELETE repos/o/r --jq gh').some(w=>w.what==='chosen'));
+ assert.ok(kindsOf(decide(root,'$G api -X DELETE repos/o/r --jq gh')).length);
+ assert.deepEqual(queueCalls('$G api graphql -f query=x --jq gh'),[{problem:'chosen'}]);
+ // a launcher named by a variable in front of gh keeps the judgment of gh's own words
+ assert.deepEqual(mergeCalls('$RUN gh pr merge 12').map(x=>x.head),['missing']);
+ assert.deepEqual(kindsOf(decide(root,'"$(which env)" gh api -X DELETE repos/o/r')),['ghapi.repo']);
  // a program whose literal last segment or glob cannot be gh, and an expansion without the words, pass
  for(const c of ['./bin/merge-*.sh','"$HOME/bin/tool" merge','$HOME/bin/tool merge x','"$PYTHON" scripts/merge.py','$EDITOR merge.txt','m[e]rge.sh x',
   'cd $D && git merge --ff-only origin/main','ls *.txt | grep merge','"$G" pr view 1'])

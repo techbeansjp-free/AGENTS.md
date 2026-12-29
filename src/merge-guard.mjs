@@ -228,11 +228,17 @@ function callReadings(cmd,code){
  const nested=new Set(reads.flatMap(({rd,lead,items,tokens})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner,tokens,rd.reps,code),
   ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner,tokens.slice(x.at),[...rd.reps??[],...x.reps??[]],code)])]]));
  for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
- // a reading of the command that starts with gh ("$(which env)" gh api …, $RUN gh pr merge …: a launcher named by a variable)
- // is judged by its own words, so the program before it is not read as one that may be gh
+ // A reading that starts with gh ("$(which env)" gh api …, $RUN gh pr merge …: a launcher named by a variable) is judged
+ // by its own words, so it reads only those words: of a program that may be gh, the words not read are those before the
+ // first reading that starts with gh after it (the coordinator's decision on PR #2711, option 1: $G pr merge 12 --body gh
+ // keeps pr merge unread), or all its words where none does.
  const ghRead=x=>x.cw.length&&base(x.cw[0])==='gh';
- const programUnread=reads.some(({rd,items})=>ghRead(rd)||!items.cut&&items.some(ghRead))?[]:reads.flatMap(({rd,tokens,items})=>[...rd.cw.length&&programMayBeGh(tokens[0],code)?[rd.cw]:[],
-  ...items.cut?[]:items.filter(x=>x.cw.length&&programMayBeGh(tokens[x.at],code)).map(x=>x.cw)]);
+ const ghAt=reads.flatMap(({rd,items})=>{const pre=words.length-rd.cw.length;
+  return [...ghRead(rd)?[pre]:[],...items.cut?[]:items.filter(ghRead).map(x=>pre+x.at)];});
+ const unreadOf=(cw,at)=>{const q=Math.min(...ghAt.filter(k=>k>at&&k<at+cw.length));return Number.isFinite(q)?cw.slice(0,q-at):cw;};
+ const programUnread=reads.flatMap(({rd,tokens,items})=>{const pre=words.length-rd.cw.length;
+  return [...rd.cw.length&&programMayBeGh(tokens[0],code)?[unreadOf(rd.cw,pre)]:[],
+   ...items.cut?[]:items.filter(x=>x.cw.length&&programMayBeGh(tokens[x.at],code)).map(x=>unreadOf(x.cw,pre+x.at))];});
  return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread,programUnread};
 }
 /* #2709: the code that a program running a string runs (flock -c, script -c, su -c, runuser -c, watch, trap), read with
@@ -472,14 +478,16 @@ function queueCall(cw,tokens,code,lead,query){
 }
 /** Every enqueuePullRequest a Bash command may run through `gh api`, in order (also inside sh -c, eval and
  * substitutions, to INNER_DEPTH levels; below it, or where its readings are cut, code that may hold `gh … api` is one
- * {problem:'deep'}). Each is {problem: 'unreadable'|'unbound'|'deep'} or {id (the PR node id), sha (expectedHeadOid)}. */
+ * {problem:'deep'}). Each is {problem: 'unreadable'|'unbound'|'deep'|'chosen'} or {id (the PR node id), sha (expectedHeadOid)}. */
 export function queueCalls(command,depth=0,{cwd}={}){
  if(typeof command!=='string'||!API_HINT.test(command))return [];
  // #2671: options.cwd: the directory the command runs in (the hook's cwd), where a relative query file is read.
  const query=queryFileReader(command,cwd);
- return ghVisit(command,depth,(cw,tokens,code,lead)=>queueCall(cw,tokens,code,lead,query),API_WORD,GH_API,QUEUE_PROGRAM).map(q=>q===DEEP?{problem:'deep'}:q);
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>queueCall(cw,tokens,code,lead,query),API_WORD,GH_API,QUEUE_PROGRAM).map(q=>q===DEEP?{problem:'deep'}:q===CHOSEN?{problem:'chosen'}:q);
 }
 const DEEP=Symbol('deep');
+// #2709: a gh call whose program name or operation words the shell changes (programUnread, ghGlobbed): not read.
+const CHOSEN=Symbol('chosen');
 /* The gh calls of a Bash command judged one by one (judge(cw, tokens, code): a value, or null), in order, also inside
  * sh -c, eval and substitutions, to INNER_DEPTH levels. Below it, or where its readings are cut, code whose words may
  * hold gh and a word of clue (or the words gh … word as written, first) is one DEEP: it may hold such a call. */
@@ -506,7 +514,8 @@ function ghVisit(command,depth,judge,clue,first,program){
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
    const {rds,reads,nested,itemsCut,runnerUnread,programUnread}=callReadings(cmd,code);
-   if((rds.cut||itemsCut||runnerUnread)&&mayHold()||programUnread.some(cw=>cw.some(w=>program?.has(w))))out.push(DEEP);
+   if((rds.cut||itemsCut||runnerUnread)&&mayHold())out.push(DEEP);
+   else if(programUnread.some(cw=>cw.some(w=>program?.has(w))))out.push(CHOSEN);
    // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
    // holds), then the code inside it.
    // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
@@ -516,7 +525,7 @@ function ghVisit(command,depth,judge,clue,first,program){
     if(judged.has(key))return;
     judged.add(key);
     const q=judge(cw,tokens,code,lead);if(q)out.push(q);
-    else if(ghGlobbed(cw,tokens,code))out.push(DEEP);
+    else if(ghGlobbed(cw,tokens,code))out.push(CHOSEN);
    };
    for(const {rd,tokens,lead,items} of reads){
     once(rd.cw,tokens,lead);
@@ -540,7 +549,7 @@ const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--me
 export function writeCalls(command,depth=0,{cwd}={}){
  if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
  const query=queryFileReader(command,cwd);
- return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE,WRITE_PROGRAM).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE,WRITE_PROGRAM).map(w=>w===DEEP?{row:'unread',what:'deep'}:w===CHOSEN?{row:'unread',what:'chosen'}:w);
 }
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
  * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's
@@ -551,13 +560,14 @@ export function ghWriteDecision(input,options={}){
  const off=OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
  const hit=writeCalls(command,0,{cwd:input.cwd}).find(w=>!(off&&w.row==='merge'));
  if(!hit)return null;
- const what=hit.what==='deep'?'入れ子（sh -c・eval・$(…)・`…`等）が深いか読み方が多すぎて読み切れない`gh`の呼出し':`\`${hit.what}\``;
+ const what=hit.what==='deep'?'入れ子（sh -c・eval・$(…)・`…`等）が深いか読み方が多すぎて読み切れない`gh`の呼出し':hit.what==='chosen'?'命令の名前、またはsubcommandなど操作を選ぶ語を、変数・引用していないglob・中括弧の展開でshellが実行時に変え、`gh`の書換えになり得る呼出し':`\`${hit.what}\``;
  return guided('deny',WRITE_KIND[hit.row],`ASCのGitHubの書換えの確認：${what}は止めた。${WRITE_ROWS[hit.row]}ため。${howOf(WRITE_KIND[hit.row])}`);
 }
 const QUEUE_NOTE=`merge queueに入れる\`gh api graphql\`の\`enqueuePullRequest\`は、\`gh pr merge\`と同じく合格したmerge-checkの記録と照合する（${GRANT}の「合格の記録の照合」）`;
 const QUEUE_REASON={
  unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`（\`-F query=@<file>\`は、hookが読める普通のfileで、同じBashの命令がそのfileを書き換え得ない（他の語がそのfileや置き場所のdirectoryに当たらず、\`cd\`等も無い）時だけ中身で読む）、変数・command置換、引用しない変数（語が増え得る）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。${howOf('merge.queue.unreadable')}`,
  unbound:`ASCのmergeの照合：\`enqueuePullRequest\`を、merge-checkの\`mergeQueue\`項目の\`next\`が示す形（入力が\`pullRequestId\`（PRのnode id）と\`expectedHeadOid\`（確認済みの完全なSHA）だけで、1回だけ呼ぶ）で読めない。${QUEUE_NOTE}ため、${howOf('merge.queue.unbound')}`,
+ chosen:`ASCのmergeの照合：命令の名前、またはsubcommandなど操作を選ぶ語を、変数・引用していないglob・中括弧の展開でshellが実行時に変え、\`gh api graphql\`の\`enqueuePullRequest\`になり得るかを命令の文字から確かめられない。${QUEUE_NOTE}ため、${howOf('merge.queue.chosen')}`,
  deep:`ASCのmergeの照合：\`gh … api\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えるか読み方が多すぎて読み切れず、\`enqueuePullRequest\`を含むかを確かめられない。${QUEUE_NOTE}ため、${howOf('merge.queue.deep')}`,
 };
 

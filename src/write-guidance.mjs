@@ -59,6 +59,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'merge.queue.unreadable':entry('merge','queryと値は`-f query=\'…\'`・`-f <名前>=<値>`で直接書き、他のoptionの変数は`"$X"`と引用する。queryをfileで渡すなら、fileは前のBashの命令で書き、`-F query=@<path>`のpathは字句で書く（相対pathは`cd`しない命令で）。'),
  'merge.queue.unbound':entry('merge','`next`の命令をそのまま実行する。'),
  'merge.queue.deep':entry('merge','入れ子を浅くして直接書く。'),
+ 'merge.queue.chosen':entry('merge','命令の名前は`gh`、subcommandとその前のoptionは字句で直接書く（変数・引用していないglob・中括弧の展開で書かない。変数は引用してoptionの値に置く）。'),
  'ghapi.merge':entry('merge','`gh api`でmergeせず、`merge-check`の合格の後に`gh pr merge <PR> --merge --match-head-commit <完全SHA>`（merge queueのあるマージ先でauto-mergeを許可しないrepositoryでは`next`の`enqueuePullRequest`の命令）をそのまま実行する。'),
  'ghapi.force':entry('external','履歴を書き換えず、新しいcommitを足して作業用のbranchへ通常の`git push`をする。書き換えが本当に要るなら利用者が判断して自分の端末で行う。'),
  'ghapi.default':entry('external','既定のbranchを直接書き換えず、作業用のbranchへpushしてPRを作り、mergeの手順を通す。作業用のbranchのrefの作成・forceなしの更新・削除は`gh api`でも止めない。'),
