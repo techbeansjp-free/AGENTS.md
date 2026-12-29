@@ -611,7 +611,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  const interrupted=['✔ fast a (1.3ms)','✔ fast s (0.9ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 3','ℹ pass 2','ℹ fail 0','ℹ cancelled 1','','✖ failing tests:','','test at test/test_slow.mjs:1:1','✖ test/test_slow.mjs (1800000.1ms)',''].join('\n');
  const v=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(interrupted)});
  assert.equal(v.ok,false);
- assert.match(v.message,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: なし。/,v.message);
+ assert.match(v.message,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。失敗した試験（打ち切りの後に出たものを含む）: なし。/,v.message);
  assert.doesNotMatch(v.message,/が失敗した/,v.message);
  // CodeRabbit on #2444: processes of the test that could not be stopped are reported: after a cut, in its message; after
  // an exit within the limit, as a failure, never as a passed test.
@@ -622,10 +622,10 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  assert.equal(stuck.ok,false);assert.match(stuck.message,/が失敗した（試験のprocess group（123）がSIGKILLの5秒後にも残っている（停止を確認できない））/,stuck.message);
  // A test that failed before the cut is still named as failed; a runner with no such section names no file.
  const both=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(interrupted.replace('✔ fast s (0.9ms)','✖ broken s (0.9ms)'))});
- assert.match(both.message,/時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: ✖ broken s \(0\.9ms\)。/,both.message);
+ assert.match(both.message,/時間切れだったfile: test\/test_slow\.mjs。失敗した試験（打ち切りの後に出たものを含む）: ✖ broken s \(0\.9ms\)。/,both.message);
  // A shell that is stopped before its node:test runner can report leaves no such section: the last test that ended is shown.
  const other=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut('✔ fast a (1.6ms)\n✔ fast s (1.7ms)\n')});
- assert.match(other.message,/時間切れだったfile: （runnerが示さない。最後に終わった試験: ✔ fast s \(1\.7ms\)）。打ち切りの前に失敗した試験: なし。/,other.message);
+ assert.match(other.message,/時間切れだったfile: （runnerが示さない。最後に終わった試験: ✔ fast s \(1\.7ms\)）。失敗した試験（打ち切りの後に出たものを含む）: なし。/,other.message);
  // #2759: TAP (node:test's reporter off a TTY below Node 24) has no such section. When the group's SIGTERM ends a file's
  // process before the runner itself stops, the runner reports that file as `not ok` with the signal in its block (this
  // block is Node 22.13's own output, the file's process stopped first): the file the time-out cut, and no failed test.
@@ -642,56 +642,56 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  const exited=["  failureType: 'testCodeFailure'",'  exitCode: 1','  signal: ~',"  error: 'test failed'","  code: 'ERR_TEST_FAILURE'"];
  const report=(log,at=bytes(before))=>runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(log,at)}).message;
  const tapCut=report(tapLog(tap(2,'stuck.test.mjs',signalled)));
- assert.match(tapCut,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: stuck\.test\.mjs。打ち切りの前に失敗した試験: なし。/,tapCut);
+ assert.match(tapCut,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: stuck\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: なし。/,tapCut);
  for(const [why,log] of [['an exit code',tapLog(tap(2,'broken.test.mjs',exited))],['cancelledByParent',tapLog(tap(2,'broken.test.mjs',cancelled))],
   ['no block',tapLog(tap(2,'broken.test.mjs',null))],['a block the log ends in',tapLog(tap(2,'broken.test.mjs',signalled)).replace(/ {2}\.\.\.\n$/,'')],
   ['an error text',tapLog(tap(2,'broken.test.mjs',["  error: |-","    signal: 'SIGTERM'",...exited.slice(0,3)]))]]){
   const m=report(log);
-  assert.match(m,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - broken\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - broken\.test\.mjs。/,`${why}\n${m}`);
+  assert.match(m,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - broken\.test\.mjs）。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - broken\.test\.mjs。/,`${why}\n${m}`);
  }
  // A block not closed before the next file's line is not closed by that file's "  ...".
  const unclosed=report(tapLog(tap(2,'broken.test.mjs',signalled).slice(0,-1),tap(3,'later.test.mjs',exited)));
- assert.match(unclosed,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 3 - later\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - broken\.test\.mjs \/ not ok 3 - later\.test\.mjs。/,unclosed);
+ assert.match(unclosed,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 3 - later\.test\.mjs）。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - broken\.test\.mjs \/ not ok 3 - later\.test\.mjs。/,unclosed);
  const nested=report(tapLog(['# Subtest: outer','    # Subtest: stuck','    not ok 1 - stuck','      ---',"      signal: 'SIGTERM'",'      ...','not ok 2 - outer','  ---',...exited,'  ...']));
- assert.match(nested,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - outer）。打ち切りの前に失敗した試験: not ok 1 - stuck \/ not ok 2 - outer。/,nested);
+ assert.match(nested,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - outer）。失敗した試験（打ち切りの後に出たものを含む）: not ok 1 - stuck \/ not ok 2 - outer。/,nested);
  // The cut is read by position: the same line twice, once cut and once failed by itself, is still named as failed; a
  // name TAP escaped (# and \) is shown as it is.
  const twice=report(tapLog(tap(2,'same.test.mjs',exited),tap(2,'same.test.mjs',signalled),tap(3,'a\\#b\\\\c.test.mjs',signalled)));
- assert.match(twice,/時間切れだったfile: same\.test\.mjs \/ a#b\\c\.test\.mjs。打ち切りの前に失敗した試験: not ok 2 - same\.test\.mjs。/,twice);
+ assert.match(twice,/時間切れだったfile: same\.test\.mjs \/ a#b\\c\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - same\.test\.mjs。/,twice);
  // CodeRabbit on #2767: the same block written before the cut (a file that ended on SIGTERM from its own test or another
  // process, before the group got it) is a failed test; without the size at the cut (Windows, or a runner given to
  // review-run) no block is read as cut; a spec failure of the same name earlier in the log stays failed (the TAP names
  // are shown, not matched against the failed lines).
  const early=tapLog(tap(2,'a.test.mjs',signalled)),late=tap(3,'b.test.mjs',signalled);
  const selfKilled=report(tapLog(tap(2,'a.test.mjs',signalled),late),bytes(early));
- assert.match(selfKilled,/時間切れだったfile: b\.test\.mjs。打ち切りの前に失敗した試験: not ok 2 - a\.test\.mjs。/,selfKilled);
+ assert.match(selfKilled,/時間切れだったfile: b\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - a\.test\.mjs。/,selfKilled);
  // CodeRabbit on #2767: the size at the cut is a place in the bytes the log was read from, whatever they hold: bytes that
  // are not UTF-8 (each read as U+FFFD, three bytes as text: 300 of them, more than the block before the cut) and a U+FFFD the log really holds, before the cut, leave the
  // block after it read as cut; a block before it stays failed.
  for(const head of [Buffer.alloc(300,0xff),Buffer.from('\uFFFD\n','utf8')]){
   const log=Buffer.concat([head,Buffer.from(before),Buffer.from(tapLog(tap(2,'early.test.mjs',signalled)).slice(before.length)),Buffer.from([tap(3,'stuck.test.mjs',signalled),''].flat().join('\n'))]);
   const m=report(log,head.length+bytes(tapLog(tap(2,'early.test.mjs',signalled))));
-  assert.match(m,/時間切れだったfile: stuck\.test\.mjs。打ち切りの前に失敗した試験: not ok 2 - early\.test\.mjs。/,`${head.toString('hex')}\n${m}`);
+  assert.match(m,/時間切れだったfile: stuck\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - early\.test\.mjs。/,`${head.toString('hex')}\n${m}`);
  }
  // A character cut in two at that size counts as after it; a U+FFFD the bytes hold there is a whole character.
  assert.equal(cutPlace(Buffer.from('aé\n','utf8'),2),1);assert.equal(cutPlace(Buffer.from('a\uFFFDb','utf8'),4),2);
  assert.equal(cutPlace(Buffer.from([0x61,0xff,0x62]),2),2);assert.equal(cutPlace(Buffer.from('a'),undefined),null);
  const unknown=report(tapLog(tap(2,'stuck.test.mjs',signalled)),null);
- assert.match(unknown,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - stuck\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - stuck\.test\.mjs。/,unknown);
+ assert.match(unknown,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - stuck\.test\.mjs）。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - stuck\.test\.mjs。/,unknown);
  const spec='✖ same.test.mjs (2ms)\n',sameName=report(spec+tapLog(tap(2,'same.test.mjs',signalled)),bytes(spec+before));
- assert.match(sameName,/時間切れだったfile: same\.test\.mjs。打ち切りの前に失敗した試験: ✖ same\.test\.mjs \(2ms\)。/,sameName);
+ assert.match(sameName,/時間切れだったfile: same\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: ✖ same\.test\.mjs \(2ms\)。/,sameName);
  // CodeRabbit on #2423: a file name with brackets keeps them (only the trailing "(<file>:<line>:<col>)" is dropped), a long
  // name is matched whole before a line is shortened, every interrupted file is matched (only the shown list is cut to 5,
  // so a failure after five interrupted lines is still named), and a declared command is narrowed in its declaration.
  const section=names=>['✔ fast a (1.3ms)','','Interrupted while running:','',...names.map(n=>`⚠ ${n} (${n}:1:1)`),...names.map(n=>`✖ ${n} (1800000.1ms)`),'✖ real failure (2ms)',''].join('\n');
  const bracket=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section(['route(auth).test.mjs']))});
- assert.match(bracket.message,/時間切れだったfile: route\(auth\)\.test\.mjs。打ち切りの前に失敗した試験: ✖ real failure \(2ms\)。/,bracket.message);
+ assert.match(bracket.message,/時間切れだったfile: route\(auth\)\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: ✖ real failure \(2ms\)。/,bracket.message);
  const longName=`${'a'.repeat(139)}.test.mjs`;
  const long=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section([longName]))});
- assert.match(long.message,/打ち切りの前に失敗した試験: ✖ real failure \(2ms\)。/,long.message);
+ assert.match(long.message,/失敗した試験（打ち切りの後に出たものを含む）: ✖ real failure \(2ms\)。/,long.message);
  const six=['t1','t2','t3','t4','t5','t6'].map(n=>`test/${n}.test.mjs`);
  const many=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section(six))});
- assert.match(many.message,/時間切れだったfile: test\/t1\.test\.mjs \/ (?:test\/t\d\.test\.mjs \/ ){3}test\/t5\.test\.mjs ほか1件。打ち切りの前に失敗した試験: ✖ real failure \(2ms\)。/,many.message);
+ assert.match(many.message,/時間切れだったfile: test\/t1\.test\.mjs \/ (?:test\/t\d\.test\.mjs \/ ){3}test\/t5\.test\.mjs ほか1件。失敗した試験（打ち切りの後に出たものを含む）: ✖ real failure \(2ms\)。/,many.message);
  assert.match(many.message,/\.agent-skill-chain\/light-path\.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する/,many.message);
  const plain=setup(t);
  const given=runVerification({worktree:plain.repo,base:'main',head:git(plain.repo,'rev-parse','HEAD'),o:{testCommand:'npm test'},run:cut(section(six))});
@@ -701,7 +701,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
  const step=await preCommitStep({worktree:f.repo,base:'main',o:{},recheck:false,bound:null,last:null,run:cut(interrupted),cmd:()=>'review-run',warn:()=>[]});
  assert.equal(step.stop,true);const stopLine=step.lines.at(-1);
- assert.match(stopLine,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: なし。commitしていない。Reviewerを起動していない。/,stopLine);
+ assert.match(stopLine,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。失敗した試験（打ち切りの後に出たものを含む）: なし。commitしていない。Reviewerを起動していない。/,stopLine);
  assert.doesNotMatch(stopLine,/が失敗した/,stopLine);
  // CodeRabbit on #2423: a convention test (the base's testConventionCommand) cut at the limit is narrowed in that
  // declaration; testCommand and --test-command do not change it.
@@ -760,7 +760,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  // never written there; the run is decided on the start, as before.
  if(process.platform==='win32')reached=started;
  assert.ok(reached,`the cut did not reach a started stuck.test.mjs within the longest time-out of ${cuts.at(-1)} ms (started: ${started}; a loaded machine, not the result under test)\n${stopped.message??JSON.stringify(stopped)}`);
- assert.match(stopped.message??JSON.stringify(stopped),new RegExp(`が時間切れで打ち切られた（上限30分0秒、経過[0-2]分\\d+秒）。時間切れだったfile: ${running}。打ち切りの前に失敗した試験: なし。`),stopped.message);
+ assert.match(stopped.message??JSON.stringify(stopped),new RegExp(`が時間切れで打ち切られた（上限30分0秒、経過[0-2]分\\d+秒）。時間切れだったfile: ${running}。失敗した試験（打ち切りの後に出たものを含む）: なし。`),stopped.message);
  // CodeRabbit on #2767: stuck.test.mjs stays until the runner ends; groupSpawnSync returns only once the group is empty
  // (or reports what is left), so its process is seen ended.
  assert.doesNotMatch(stopped.message??'',/打ち切りの後も試験のprocessが残っている/,stopped.message);
