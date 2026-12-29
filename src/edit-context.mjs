@@ -1254,8 +1254,10 @@ export function toolDecision(input,options={}){
   // guards only, through the same readings of its scripts and "$@" (guardsOnly): the values add no confirmation of the
   // other guards and none for a form not read; past the depth it is not judged (no refusal for that only)
   if(x.guardsOnly){
-   if(depth+1>=POSITIONAL_DEPTH)continue;
-   const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,guardsOnly:true,placeUnknown:!x.cwd&&x.placeUnknown===true});
+   // (review 007 M1) it stands for the command it was made from, so it is judged at that command's depth: the commands its
+   // "$@" makes are as deep as in the direct form (value commands are made only from the hook's own text, so this ends)
+   if(depth>=POSITIONAL_DEPTH)continue;
+   const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth,guardsOnly:true,placeUnknown:!x.cwd&&x.placeUnknown===true});
    const why=`変数を字句の値として読んだ命令（${x.command}）`;
    if(d?.decision==='deny')return guided('deny',kindsOf(d),`${why}：${d.reason}`);
    if(d)asks.push(guided(d.decision,kindsOf(d),`${why}：${d.reason}`));

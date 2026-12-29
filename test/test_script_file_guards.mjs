@@ -291,6 +291,25 @@ test('a script whose path is written with a variable the text fixes is judged as
   assert.ok(want&&want.decision!=='allow',direct);
   assert.deepEqual(shape(decide(written,dir)),want,written);
  }
+ // wrappers in wrappers as deep as written directly (the value command is at the depth of the command it stands for): the
+ // same decision with the direct form's kinds (the hook's own reading of the text with "$R" not resolved may add an ask of
+ // its own, as before this change)
+ for(const [written,direct] of [
+  [`R=${dir}; bash "$R/w.sh" bash ${dir}/w.sh bash ${dir}/w.sh ${MERGE}`,`bash ${dir}/w.sh bash ${dir}/w.sh bash ${dir}/w.sh ${MERGE}`],
+  [`R=${dir}; bash "$R/w.sh" bash ${dir}/w.sh bash ${dir}/w.sh bash m.sh`,`bash ${dir}/w.sh bash ${dir}/w.sh bash ${dir}/w.sh bash m.sh`],
+  [`R=${dir}; bash "$R/w.sh" bash ${dir}/w.sh bash ${dir}/w.sh ${NO}`,`bash ${dir}/w.sh bash ${dir}/w.sh bash ${dir}/w.sh ${NO}`],
+ ]){
+  const want=shape(decide(direct,dir)),got=shape(decide(written,dir));
+  assert.ok(want&&want.decision!=='allow',direct);
+  assert.equal(got?.decision,want.decision,written);
+  for(const k of want.kinds)assert.ok(got.kinds.includes(k),`${written}: ${k}`);
+ }
+ // past the depth the hook reads, the direct form is refused only because it cannot be read; the value form adds no refusal for that
+ {
+  const deep=`bash ${dir}/w.sh bash ${dir}/w.sh bash ${dir}/w.sh ${NO}`;
+  assert.equal(decide(`bash ${dir}/w.sh ${deep}`,dir)?.decision,'deny');
+  assert.equal(decide(`R=${dir}; bash "$R/w.sh" ${deep}`,dir)?.decision,'ask');
+ }
  // a script that only reads, a path to nothing and a script too large keep the decision written directly
  for(const [written,direct] of [[`R=${dir}; bash "$R/v.sh"`,'bash v.sh'],[`R=${dir}; bash "$R/w.sh" gh pr view 1`,`bash ${dir}/w.sh gh pr view 1`],
   [`R=${dir}; bash "$R/nothere.sh" echo ok`,'bash nothere.sh echo ok'],[`R=${dir}; bash "$R/big.sh" echo ok`,'bash big.sh echo ok'],
