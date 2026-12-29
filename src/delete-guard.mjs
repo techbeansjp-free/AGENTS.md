@@ -818,8 +818,10 @@ const SCRIPT_PM={
   builtin:'install i add a remove rm update upgrade link unlink pm x exec create init build test outdated publish patch patch-commit audit info why repl run c completions help'},
 };
 function scriptRun(cw,at,command){
- const n=name(cw[0]),pm=SCRIPT_PM[n];
- if(!pm||cw[0].v.includes('/'))return null;
+ // a manager named by its path (/opt/homebrew/bin/npm) or a version (pnpm@9), or started by corepack, is that manager
+ if(cw.length>1&&toolName(cw[0])==='corepack')return scriptRun(cw.slice(1),at,command);
+ const n=cw.length?toolName(cw[0]):'',pm=Object.hasOwn(SCRIPT_PM,n)?SCRIPT_PM[n]:undefined;
+ if(!pm)return null;
  let dir=at,i=1;
  const literal=w=>oneWord(w)&&!w.expand&&!w.v.startsWith('~');
  // a directory option (its value, or not static: '$'); false for a word that is not one
@@ -924,7 +926,8 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   const inner=[...substitutionCode(cmd).map(code=>[code,base,base===null?launched:undefined]),...runCode(cmd,cw).map(code=>[code,at,by(direct)]),
    ...(seen.code??[]).map(code=>[code,at,by(code)])];
   // #2186: below the bound the code is not read; one that may delete refuses the command once the rest is read.
-  if(depth>=INNER_DEPTH){if(unread(inner.map(([c])=>c),HINT))deep=true;}
+  // (code that may run a script of package.json, which may delete, is not read there either)
+  if(depth>=INNER_DEPTH){if(unread(inner.map(([c])=>c),HINT)||unread(inner.map(([c])=>c),RUNS))deep=true;}
   else for(const [code,cwd,launcher] of inner){
    const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,launcher},depth+1,new Map(vars),links);
    if(r?.decision==='deny')return r;
@@ -977,7 +980,8 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    if(run&&scriptCodes(run).some(([code])=>codeDeletes(code,1,false)))return deny(`find -exec・xargsが動かすpackage.jsonのscript（${direct}）の削除の対象はcommandの文字から分からない`,'rewrite');
   }
   if(run)for(const [code,dir] of scriptCodes(run)){
-   if(depth>=INNER_DEPTH){if(mayHold(HINT,code))deep=true;continue;}
+   // below the bound the script is not read: one that may delete or run another script refuses the command (DEEP)
+   if(depth>=INNER_DEPTH){if(mayHold(HINT,code)||mayHold(RUNS,code))deep=true;continue;}
    const r=checkDelete(code,{...ctx,cwd:dir,launcher:undefined,inherited:plainCommand(code)?ctx.inherited:new Map()},depth+1,new Map(),links);
    if(r?.decision==='deny')return r;
    ask??=r;

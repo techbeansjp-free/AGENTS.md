@@ -144,3 +144,16 @@ test('the code that find and xargs run: a script behind a cd, a shell or a neste
   'find . -name "*.map" -exec rm {} +','ls | xargs rm -f','npm ci --ignore-scripts','npm ci --ignore-scripts true','npm install -g x','npm i --global typescript'])
   assert.equal(decide(c),'pass',c);
 });
+
+// new initial review after the cap (M1, M2): a manager named by its path, a version or corepack; scripts and shells past
+// the bound of the reading
+test('a manager by its path or through corepack is read; nested scripts and shells past the bound are refused unread',()=>{
+ const root=tempDir('asc-delete-deep-'),repo=path.join(root,'repo');
+ fs.mkdirSync(path.join(repo,'.git'),{recursive:true});
+ fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{nuke:'rm -rf ~',a:'npm run b',b:'npm run c',c:'npm run d',d:'npm run e',e:'rm -rf ~',
+  two:'npm run e',ok:'tsc',x:'npm run y',y:'npm run z',z:'tsc'}}));
+ const decide=decider(repo);
+ for(const c of ['/opt/homebrew/bin/npm run nuke','corepack pnpm nuke','corepack pnpm@9 run nuke','corepack yarn nuke','./node_modules/.bin/pnpm nuke','npm run a','npm run two',
+  `sh -c "sh -c 'sh -c \\"sh -c npm\\\\ run\\\\ nuke\\"'"`])assert.equal(decide(c),'deny',c);
+ for(const c of ['npm run ok','npm run x','corepack enable','/usr/local/bin/npm run ok'])assert.equal(decide(c),'pass',c);
+});
