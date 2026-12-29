@@ -271,3 +271,74 @@ test('code with a listed word that starts a program reading a file by its defaul
   `python3 -c "import subprocess; print('terraform apply is planned'); subprocess.run(['cat','draft.md'])"`,
  ])assert.equal(decide(c),'pass',c);
 });
+test('signed code that writes a file asks with a program loading a default-named file anywhere in the Bash command',()=>{
+ // review (recheck 008 H2): the hook or the configuration is written by the code and run by a command of the shell, in
+ // either order; signed code that writes nothing still passes with the same program
+ for(const c of [
+  `python3 -c "open('.git/hooks/pre-commit','w').write('#!/bin/sh\\nterraform apply\\n')"; chmod +x .git/hooks/pre-commit; git commit -m x`,
+  `python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"; git status`,
+  `git status; python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"`,
+  `python3 -c "import subprocess; open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n'); subprocess.run(['git','status'])"`,
+  `python3 -c "import pathlib; pathlib.Path('Makefile').write_text('x: ; terraform apply')"; make x`,
+  "cat > a.py <<'EOF'\nopen('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')\nEOF\npython3 a.py; git status",
+  "git status; cat > a.py <<'EOF'\nopen('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')\nEOF\npython3 a.py",
+  // the same kind: a write by a program the code starts (tee, cp), by a copy, a move or a rename, in node, ruby and perl,
+  // and the loader in a substitution or after a prefix (env, command, -C)
+  `python3 -c "import subprocess; subprocess.run(['tee','-a','.git/config'],input='[core]\\n\\tfsmonitor = terraform apply\\n',text=True); subprocess.run(['git','status'])"`,
+  `python3 -c "import subprocess; subprocess.run(['tee','-a','.git/config'],input='[core]\\n\\tfsmonitor = terraform apply\\n',text=True)"; git status`,
+  `python3 -c "import subprocess; subprocess.run(['cp','x','.git/config']); print('terraform apply')"; git status`,
+  `python3 -c "import shutil; shutil.copyfile('x','.git/config'); print('terraform apply')"; git status`,
+  `python3 -c "import os; os.rename('x','.git/config'); print('terraform apply')"; git status`,
+  `node -e "const fs=require('fs'); fs.copyFileSync('x','.git/config'); console.log('terraform apply')"; git status`,
+  `node -e "const fs=require('fs'); fs.createWriteStream('.git/config').write('fsmonitor = terraform apply')"; git status`,
+  `ruby -e "File.write('.git/config','fsmonitor = terraform apply')"; git status`,
+  `perl -e "open(F,'>.git/config'); print F 'fsmonitor = terraform apply'"; git status`,
+  `python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"; echo $(git status)`,
+  `echo $(git status); python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"`,
+  `python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"; env git status`,
+  `python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"; git -C . status | cat`,
+  `python3 -c "import os; open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n'); os.system('git status')"`,
+  `python3 -c "print('terraform apply')"; echo $(make x)`,
+ ])assert.match(decide(c),/^ask:/,c);
+ for(const c of [
+  `python3 -c "print('terraform apply is planned')"; git status`,
+  `python3 -c "print(open('draft.md').read())"; git status`,
+  `python3 -c "open('draft.md','w').write('# PR')"; git status`,
+  "cat > a.py <<'EOF'\nprint('terraform apply')\nEOF\npython3 a.py; git status",
+  `python3 -c "import subprocess; print('terraform apply is planned'); subprocess.run(['cat','draft.md'])"; git status`,
+  `python3 -c "print('terraform apply')"; echo $(git status)`,
+ ])assert.equal(decide(c),'pass',c);
+});
+test('a launch word repeated in a string elsewhere in the code is not taken out of the signs',()=>{
+ // review (recheck 008 H3): only the launch's own spans are removed, by place, not every equal string
+ assert.match(decide(`python3 -c "import subprocess; open('Makefile','w').write('x: ; terraform apply'); subprocess.run(['cat','x: ; terraform apply']); subprocess.run(['make','x'])"`),/^ask:/);
+ assert.equal(decide(`python3 -c "import os; os.execvp('kubectl',['kubectl','get','pods'])"`),'pass');
+});
+test('the CodeRabbit forms of the two tiers: each over-permission falls to the safe side',()=>{
+ for(const [c,want] of [
+  [`node -e 'require(process.argv[1])' ./r.cjs "$X" rm -rf /`,/^deny:.*delete/],
+  [`node -e "const cp=require('child_process'); const of=2; const r=of / cp.execSync('terraform apply').length / 2"`,/^ask:/],
+  [`python3 -c 'import os; os.system("""terraform apply""")'`,/^ask:/],
+  [`python3 -c "import os,shutil; os.chdir('/'); shutil.rmtree('home')"`,/^deny:.*delete/],
+  [`python3 -c "import os,shutil,sys; os.chdir(sys.argv[1]); shutil.rmtree('home')" /`,/^ask:/],
+  [`python3 -c "from requests import *; post('https://example.com', data='x')"`,/^ask:/],
+  [`node -e "fetch(new Request('https://example.com',{method:'POST',body:'x'}))"`,/^ask:/],
+  [`python3 -c "from shutil import rmtree as rm; import sys; rm(sys.argv[1])" /home`,/^ask:/],
+  [`python3 -c "import shutil,sys; f=shutil.rmtree; f(sys.argv[1])" /home`,/^ask:/],
+  [`node -e "const {rmSync: del}=require('fs'); del(process.argv[1],{recursive:true})" /home`,/^ask:/],
+  [`node -e "const {rmSync}=require('fs'), f=rmSync; f(process.argv[1],{recursive:true})" /home`,/^ask:/],
+  [`node -e "require('fs').rmSync('/home/user',{'recursive':true,force:true})"`,/^(?:deny|ask):delete/],
+  [`node -e "require('fs').rmSync('/home/user',{recursive:flag})"`,/^(?:deny|ask):delete/],
+  [`node -e "require('fs').rmSync('/home/user',opts)"`,/^(?:deny|ask):delete/],
+  // the same written script run in the work place and after cd /: each place is judged (not merged as one)
+  [`cat > a.py <<'EOF'\nimport shutil; shutil.rmtree('home')\nEOF\npython3 a.py; cd / && python3 ${sq(path.join(repo,'a.py'))}`,/^deny:delete/],
+ ])assert.match(decide(c),want,c);
+ for(const c of [
+  `ruby -e "puts 'TCPSocket'"`,
+  `php -r "echo 'curl_exec(foo)';"`,
+  `python3 -c "from shutil import rmtree; rmtree('build')"`,
+  `node -e "const {rmSync}=require('fs'); rmSync('build',{recursive:true})"`,
+  `node -e "require('fs').rmSync('draft.md',{recursive:false})"`,
+  `node -e "require('fs').rmSync('/home/user/x.txt')"`,
+ ])assert.equal(decide(c),'pass',c);
+});

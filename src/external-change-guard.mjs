@@ -2447,12 +2447,23 @@ function unknownCode(v,cmd,io,bound,text){
    return evaluates(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`));
   // #2708 (CodeRabbit): the module it loads may run the words after the code (require(process.argv[1]) ./r.cjs rm -rf /):
   // they are given to the other guards as a command, as an unread command's are
-  if(src.code!==undefined&&texts.some(t=>loadsByValue(n,t))){const tail=cw.slice(src.code+2);if(tail.length>1&&!tail.some((x,i)=>filled(src.code+2+i)))hand(bound,tail.map(sq).join(' '),v.at);}
+  // (CodeRabbit: a word given by an expansion does not keep the literal words after it from the guards: each run of
+  // literal words, from each place after an expansion, is given as a command too)
+  if(src.code!==undefined&&texts.some(t=>loadsByValue(n,t))){
+   const s=src.code+2;let run=[];
+   const flush=()=>{for(let k=0;k<run.length-1&&k<8;k++)hand(bound,run.slice(k).map(sq).join(' '),v.at);run=[];};
+   for(let i=s;i<cw.length;i++){if(filled(i)){flush();continue;}run.push(cw[i]);}
+   flush();
+  }
   // review (new first review H1): code whose text names a listed operation may write it to a file that a later command
   // of the same Bash command runs (the interpreter's writes are not followed): that run is read as one it may have
   // changed (TOUCHED_SCRIPT: its text as now, and the signs of the Bash command, this code's text among them)
   // review (re-check 2 H2): in either order (a loop, a function or a pipeline runs a command written before the code after it)
-  if(texts.some(t=>signs(t,bound))){(bound.signedSeqs??=new Set()).add(bound.seq);if((bound.nonData??[]).some(s=>s!==bound.seq))return SIGNED_USE;}
+  if(texts.some(t=>signs(t,bound))){
+   (bound.signedSeqs??=new Set()).add(bound.seq);if((bound.nonData??[]).some(s=>s!==bound.seq))return SIGNED_USE;
+   // review 008 H2: code that writes files, next to a program that reads default-named files (in either order)
+   if(texts.some(t=>writesFiles(n,t))){(bound.signedWriteSeqs??=new Set()).add(bound.seq);if((bound.loaders??[]).some(s=>s!==bound.seq))return SIGNED_USE;}
+  }
   return null;
  };
  if(src.ambiguous)return cw.slice(1).some((x,i)=>filled(i+1))?UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`):fromStdin(n);
@@ -2550,7 +2561,8 @@ function tokensOf(t,kind,strict){
 function regexStart(t,i,out){
  const a=out.at(-1);
  if(!a)return true;
- if(a.k==='w')return /^(?:return|typeof|case|in|of|void|delete|throw|new|yield|await)$/.test(a.v);
+ // CodeRabbit: of is a keyword only after the name or pattern it binds (for (x of /re/)); a variable named of divides
+ if(a.k==='w')return a.v==='of'?!!out.at(-2)&&(out.at(-2).k==='w'||/^[\]}]$/.test(out.at(-2).v)):/^(?:return|typeof|case|in|void|delete|throw|new|yield|await)$/.test(a.v);
  // #2708 (CodeRabbit): after a postfix ++ or -- (n++ / 2) the / divides
  const b=out.at(-2),c=out.at(-3);
  if((a.v==='+'||a.v==='-')&&b?.v===a.v&&b.s===a.s-1&&c&&(c.k==='w'||c.k==='num'||c.v===')'||c.v===']'))return false;
@@ -2894,6 +2906,46 @@ function loadsByValue(n,t){
  const js=JS_KINDS.has(kind),names=js?/^(?:require|import)$/:kind==='python'?/^(?:__import__|import_module)$/:null;
  if(!names)return false;
  return toks.some((a,x)=>a.k==='w'&&names.test(a.v)&&toks[x+1]?.v==='('&&!(litStr(toks[x+2])&&toks[x+3]?.v===')')&&toks[x-1]?.v!=='.'||a.k==='w'&&a.v==='import_module'&&toks[x+1]?.v==='('&&!litStr(toks[x+2]));
+}
+// review 008 H2 (the decision on option 1, narrowed): the programs that may read a default-named config, hook or build file
+// (git's config and hooks with any subcommand, a Makefile, package.json, Cargo.toml and build.rs, conftest.py, .envrc).
+// Next to interpreter code that names a listed operation and writes files, in the same Bash command and in the code, they
+// are not data programs (writtenUse, unknownCode, runText and codeSinks read this one table)
+const DEFAULT_LOADERS=/^(?:git|make|gmake|npm|npx|yarn|pnpm|cargo|pytest|py\.test|direnv)$/;
+// Whether the code may write a file: a call of a function that writes, copies, moves or links one (write, write_text,
+// writeFileSync, appendFile, createWriteStream, copyfile, rename, symlink, file_put_contents, File.write, …), or an open
+// whose mode is not a literal read mode ('r', 'rb', 'rt': open('Makefile','w'), perl's open(F, '>', …), a mode given by a
+// value). Code that only reads and prints writes nothing.
+const WRITE_CALL=/^(?:write|writelines|write_text|write_bytes|writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copy|copy2|copyfile|copyFile|copyFileSync|cp|cpSync|copytree|move|rename|renameSync|replace|symlink|symlinkSync|link|linkSync|hardlink_to|symlink_to|touch|file_put_contents|fwrite|fputs|syswrite|print_to_file|binwrite|mkfifo)$/;
+// A process the code starts writes too unless it is known to write nothing (tee, cp, a shell's redirection: review 008
+// advice): git with a subcommand that reads (GIT_READS) and READ_ONLY, with no redirection, pipe or substitution
+const READ_ONLY=/^(?:cat|head|tail|ls|grep|egrep|fgrep|wc|jq|diff|cmp|stat|file|echo|printf|pwd|which|date|uname|whoami|id|true|false|test|\[|basename|dirname|realpath|readlink)$/;
+function writesFiles(n,t){
+ const kind=interpKind(n),toks=codeTokens(kind==='perl'?perlCode(t):t,kind);
+ if(!toks)return true;
+ for(const c of literalLaunches(kind,t)){
+  if(/[>|;&`$(]/.test(c))return true;
+  const ws=c.trim().split(/\s+/).map(w=>w.replace(/^'|'$/g,'')),b=base(ws[0]??'');
+  if(!(b==='git'?GIT_READS.test(ws[1]??''):READ_ONLY.test(b)))return true;
+ }
+ for(let x=0;x<toks.length;x++){
+  const a=toks[x];
+  if(a.k!=='w'||toks[x+1]?.v!=='(')continue;
+  // replace only as a method of a path or os (s.replace('a','b') of a string is not one): a method of a name that is
+  // not a string's
+  if(a.v==='replace'){if(toks[x-1]?.v==='.'&&/^(?:os|Path|p|path|f|src|dst)$/.test(toks[x-2]?.v??''))return true;continue;}
+  if(WRITE_CALL.test(a.v))return true;
+  if(a.v==='open'||a.v==='fopen'||a.v==='sysopen'){
+   // the mode: python's second argument or mode=, perl's second, ruby's and php's second
+   const e=callEnd(toks,x+1);if(e<0)return true;
+   let d=0,k=0,mode=null;
+   for(let y=x+2;y<e;y++){const v=toks[y].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;else if(v===','&&!d)k++;else if(!d&&toks[y].k==='w'&&toks[y+1]?.v==='='&&toks[y+2]?.v!=='='){if(v==='mode')mode=y+2;y++;}else if(!d&&k===1&&mode===null)mode=y;}
+   if(mode===null)continue;
+   const m=toks[mode];
+   if(!(litStr(m)&&/^(?:r|rb|rt|<|br|tr)$/.test(m.body)))return true;
+  }
+ }
+ return false;
 }
 // #2708 (review M1): the programs known to take no command, code or program from their arguments (a closed list: a
 // launcher such as ssh or setsid, sort --compress-program, rg --pre, awk and sed with a value script, find -exec are not
@@ -3260,6 +3312,24 @@ function afterWriteData(cw,bound){
  if(DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||AFTER_WRITE_SAFE.has(n))return true;
  if(STDIN_DATA.has(n))return !/tar$/.test(n)||!tarRuns(cw);
  return false;
+}
+// #2708 (the 008 decision): the commands of code below the Bash command that is not read (a substitution with no sign:
+// echo $(make x), X=$(git status)) next to signed interpreter code. Each part between ; & | ( ) and a newline is taken as
+// one command by its first word after assignments and the prefixes that run their arguments (env, command, exec, nice,
+// time, sudo): a program not known as a data program, and a DEFAULT_LOADERS program next to signed code that writes
+// files, ask as writtenUse does (split by characters, not lexed: a quoted ; makes one more part, to the asking side)
+function skippedUse(code,bound){
+ for(const part of code.split(/[;&|()\n`]+/)){
+  const unq=w=>{let a=0,b=w.length;while(a<b&&(w[a]==='"'||w[a]==="'"))a++;while(b>a&&(w[b-1]==='"'||w[b-1]==="'"))b--;return w.slice(a,b);};
+  const ws=part.trim().split(/\s+/).filter(Boolean).map(unq);
+  while(ws.length&&(/^\w+=/.test(ws[0])||/^(?:env|command|exec|nice|time|sudo)$/.test(ws[0])||/^-/.test(ws[0])&&ws.length>1))ws.shift();
+  if(!ws.length||/^(?:then|do|else|fi|done|esac|\{|\}|!|if|while|until)$/.test(ws[0]))continue;
+  bound.seq=(bound.seq??0)+1;
+  const n=base(ws[0]);
+  if(!afterWriteData(ws,bound)){(bound.nonData??=[]).push(bound.seq);if((bound.signedSeqs??new Set()).size)return SIGNED_USE;}
+  if(DEFAULT_LOADERS.test(n)){(bound.loaders??=[]).push(bound.seq);if((bound.signedWriteSeqs??new Set()).size)return SIGNED_USE;}
+ }
+ return null;
 }
 const useKeys=w=>{
  const out=[];
@@ -3892,6 +3962,9 @@ function writtenUse(cmd,v,bound,text){
   (bound.nonData??=[]).push(bound.seq);
   if([...(bound.signedSeqs??[])].some(s=>s!==bound.seq))return SIGNED_USE;
  }
+ // review 008 H2 (the decision on option 1, narrowed): a program that may read a default-named config, hook or build file
+ // (DEFAULT_LOADERS: git with any subcommand, make, npm …) is not a data program next to signed code that writes files
+ if(!reserved&&!fn&&DEFAULT_LOADERS.test(n)){(bound.loaders??=[]).push(bound.seq);if([...(bound.signedWriteSeqs??[])].some(s=>s!==bound.seq))return SIGNED_USE;}
  // reviews 2686-007 N4, 008 N4 and N5: a write not followed after code read as data (in a loop, it may run again after it)
  if(bound.outside&&bound.dataRead&&!writesFollowed(cw))return WRITTEN_USE;
   if(bound.outside&&!reserved&&!afterWriteData(cw,bound)){if(!readsAsData(v,bound,text))return WRITTEN_USE;bound.dataRead=true;}
@@ -4485,7 +4558,7 @@ function writtenRuns(bound,ctx){
   if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
   let any=false;
   for(const key of [r.key,'*']){
-   const w=m?.get(key),id=`${r.kind} ${r.n} ${key} ${r.outsideArgs?'outside':''}${r.outsideInput?' input':''}`;
+   const w=m?.get(key),id=`${r.kind} ${r.n} ${key} ${r.outsideArgs?'outside':''}${r.outsideInput?' input':''} ${typeof r.dir==='string'?r.dir:'?'}`;
    if(!w)continue;
    any=true;
    if(w.unknown){unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
@@ -4894,9 +4967,10 @@ function codeSinks(n,t,bound,dir,depth=0){
  // #2708 (CodeRabbit): a process started in another directory (cwd='/other', os.chdir('/other')) is judged there; one
  // whose directory is a value is not known. Every command is handed before a reason is returned (a delete after a
  // network write is still judged by the delete guard), the first reason found is returned
- const launches=literalLaunches(kind,t),dirs=codeLaunchDirs(toks,ctx.dir??ctx.cwd);
- // the signs of the text without the strings that are words of its launches (they are judged as commands above)
- let signedText;const signed=()=>signedText??=signs(launches.flatMap(c=>[c,...[...c.matchAll(/'([^']*)'|(\S+)/g)].map(x=>x[1]??x[2])]).filter(w=>w.length>1).reduce((s,w)=>s.split(`'${w}'`).join("''").split(`"${w}"`).join('""'),t),bound);
+ const spans=[],launches=literalLaunches(kind,t,spans),dirs=codeLaunchDirs(toks,ctx.dir??ctx.cwd);
+ // the signs of the text without the launch calls, by their place (review 008 H3: a string equal to a launch's word
+ // elsewhere, written to a file, stays a sign); the calls are judged as commands above
+ let signedText;const signed=()=>signedText??=signs(spans.reduceRight((s,[a,b])=>s.slice(0,a)+' '.repeat(b-a)+s.slice(b),t),bound);
  let why=null;
  // (a directory given by a value is read as one outside the work place: a command that changes nothing wherever it runs,
  // git log, npm test, passes; git reset --hard asks)
@@ -4914,12 +4988,15 @@ function codeSinks(n,t,bound,dir,depth=0){
   // (make and Makefile, npm run and package.json, pytest and conftest.py, git commit and its hooks): as a command after
   // the code in the same Bash command (writtenUse), it asks where the code has a sign (git with a subcommand that reads
   // and the data programs pass). The words of the launches themselves are not the sign (execvp('kubectl', …) is judged)
-  else if(signed()){const ws=c.split(/\s+/).map(w=>w.replace(/^'|'$/g,''));const b=base(ws[0]??'');if(ws[0]&&(b==='git'?!GIT_READS.test(ws[1]??''):!afterWriteData(ws,bound)))why??=`codeの文字列が一覧の操作を含み、dataとして読むだけと分からないprogram（${b}）を起動する（codeが書いたfileを既定の名前で読み込み得る）`;}
+  else if(signed()){const ws=c.split(/\s+/).map(w=>w.replace(/^'|'$/g,''));const b=base(ws[0]??'');if(ws[0]&&((b==='git'?!GIT_READS.test(ws[1]??''):!afterWriteData(ws,bound))||DEFAULT_LOADERS.test(b)&&writesFiles(n,t)))why??=`codeの文字列が一覧の操作を含み、dataとして読むだけと分からないprogram（${b}）を起動する（codeが書いたfileを既定の名前で読み込み得る）`;}
  }
  const net=networkUse(kind,toks,t);
  if(net)why??=`外部へ書き込み得る通信（${net}）をする`;
  for(const p of recursiveDeletes(kind,toks)){
   if(p===null){why??='再帰の削除の対象が値で決まり、作業場所の中と分からない';continue;}
+  // CodeRabbit: a relative path is deleted where the code changed to (os.chdir('/'); shutil.rmtree('home')); after a
+  // change to a directory given by a value it is not known
+  if(!path.isAbsolute(p)){const cd=codeLaunchDirs(toks,ctx.dir??ctx.cwd,true);if(cd.includes(null)){why??='作業場所を値で変えた後に、相対pathを再帰で削除する';continue;}for(const d of cd)if(!hand(bound,`rm -rf ${sq(path.resolve(d,p))}`,dir))return `再帰の削除が多く（${SINK_HANDS}個を超える）、削除の確認へすべては渡さない`;}
   if(!hand(bound,`rm -rf ${sq(p)}`,dir))return `再帰の削除が多く（${SINK_HANDS}個を超える）、削除の確認へすべては渡さない`;
  }
  // the code evaluated by a literal (exec("…")) and the code interpolated into a string (f'{…}', `${…}`, "#{…}") are code
@@ -4934,13 +5011,13 @@ function codeSinks(n,t,bound,dir,depth=0){
 }
 // #2708 (CodeRabbit): the directories the code's processes start in: a literal cwd= or cwd: (relative to base) or a
 // literal chdir(…); null for one given by a value
-function codeLaunchDirs(toks,base){
+function codeLaunchDirs(toks,base,chdirOnly=false){
  const out=[];
  for(let x=0;x<toks.length;x++){
   const a=toks[x];
   if(a.k!=='w')continue;
   let v;
-  if(a.v==='cwd'&&toks[x-1]?.v!=='.'&&(toks[x+1]?.v===':'||toks[x+1]?.v==='='&&toks[x+2]?.v!=='='))v=x+2;
+  if(!chdirOnly&&a.v==='cwd'&&toks[x-1]?.v!=='.'&&(toks[x+1]?.v===':'||toks[x+1]?.v==='='&&toks[x+2]?.v!=='='))v=x+2;
   else if(a.v==='chdir'&&toks[x+1]?.v==='(')v=x+2;
   else continue;
   const b=toks[v],end=toks[v+1]?.v;
@@ -5033,7 +5110,7 @@ function evaluatedLiterals(toks){
 // any use but the import and the names that read (socket.gethostname).
 const NET_PY_MODULES=/^(?:requests|httpx|urllib|urllib3|http|httplib|socket|smtplib|ftplib|telnetlib|poplib|imaplib|nntplib|paramiko|pycurl|websocket|websockets|aiohttp|xmlrpc|asyncio)$/;
 const NET_JS_MODULES=/^(?:http|https|http2|net|tls|dgram|axios|node-fetch|undici|got|superagent|needle|ws)$/;
-const NET_JS_GLOBALS=/^(?:fetch|XMLHttpRequest|WebSocket|EventSource|navigator)$/;
+const NET_JS_GLOBALS=/^(?:fetch|Request|XMLHttpRequest|WebSocket|EventSource|navigator)$/;
 const READ_METHOD=/^(?:get|head)$/i;
 // what a dotted name (the module or an object kind, then the attributes) does when it is called or used: a function
 // of the args, or 'ok' (no network: a constant, an error class, a parser), 'obj:<kind>' (an object whose uses are read in
@@ -5056,7 +5133,7 @@ const NET_CALLS=[
  [/^http\.(?:HTTPStatus|HTTPMethod|server|cookies|cookiejar)\b/,'ok'],
  [/^socket\.(?:gethostname|getfqdn|gethostbyname(?:_ex)?|gethostbyaddr|getaddrinfo|getnameinfo|getservbyname|getservbyport|getprotobyname|inet_\w+|hton[sl]|ntoh[sl]|if_\w+|gaierror|herror|timeout|error|has_ipv6|getdefaulttimeout|(?:AF|SOCK|SOL|SO|IPPROTO|AI|NI|MSG|SHUT)_\w+)$/,'ok'],
  [/^asyncio\.(?!open_connection$|start_server$|open_unix_connection$)\w+/,'ok'],
- [/^fetch$/,'fetch'],[/^(?:node-fetch|undici\.fetch|undici)$/,'fetch'],[/^undici\.request$/,'fetch'],
+ [/^(?:fetch|Request)$/,'fetch'],[/^(?:node-fetch|undici\.fetch|undici)$/,'fetch'],[/^undici\.request$/,'fetch'],
  [/^(?:http|https)\.get$/,'httpGet'],[/^(?:http|https)\.request$/,'httpRequest'],
  [/^(?:http|https)\.(?:createServer|STATUS_CODES|METHODS|Agent|globalAgent|Server|IncomingMessage|ServerResponse|validateHeaderName|validateHeaderValue|maxHeaderSize)$/,'ok'],
  [/^req\.(?:on|once|setTimeout|setHeader|getHeader|removeHeader|destroy|abort|setNoDelay|flushHeaders)$/,'ok'],[/^req\.end$/,'noArgs'],
@@ -5071,6 +5148,9 @@ const NET_CALLS=[
 function networkUse(kind,toks,t){
  const py=kind==='python',js=JS_KINDS.has(kind);
  if(!py&&!js){
+  // CodeRabbit: the calls written in code, not in a string or a comment (puts 'TCPSocket'); the code interpolated into a
+  // string is judged by codeSinks as code of its own
+  const mask=codeMask(t,kind);t=[...t].map((c,i)=>mask[i]===1?c:' ').join('');
   if((kind==='ruby'||kind==='irb')&&/\b(?:TCPSocket|UDPSocket|Socket|Net::(?:SMTP|FTP|Telnet))\b|\bNet::HTTP\b[\s\S]*?\.(?:post|put|patch|delete|start|new|request|post_form)\b/.test(t))return 'Net::HTTP・socket';
   if(kind==='perl'&&/\b(?:LWP|HTTP::Tiny|IO::Socket|Net::SMTP)\b/.test(t)&&/->\s*(?:post|put|patch|delete|request|post_form|send|connect)\b|\bIO::Socket|\bNet::SMTP/.test(t))return 'LWP・socket';
   if(kind==='php'&&/\b(?:fsockopen|stream_socket_client|curl_exec|curl_multi_exec|mail|socket_connect)\s*\(/.test(t))return 'curl・socket';
@@ -5096,6 +5176,8 @@ function networkUse(kind,toks,t){
    let m=toks[x+1].v,z=x+2;while(p(z,'.')&&w(z+1)){m+='.'+toks[z+1].v;z+=2;}
    const mod=modOf(m);
    if(!w(z,'import'))continue;
+   // CodeRabbit: every name of a network module (from requests import *): its uses are not read
+   if(mod&&p(z+1,'*'))return `${mod}.*`;
    for(let y=z+1;y<toks.length&&toks[y].k!=='nl'&&!p(y,';');y++){
     skip.add(y);
     if(!w(y)||w(y,'as'))continue;
@@ -5243,14 +5325,58 @@ function networkUse(kind,toks,t){
 // The literal paths of the recursive deletes in the code: python's shutil.rmtree('p'); node's rmSync, rm, rmdirSync and
 // rmdir with recursive (fs.rmSync('p',{recursive:true})). A path that is not a literal is given as null (and
 // the code asks: a computed path is not known to be inside the work place). A process's delete is runsCode's.
+// CodeRabbit (two tiers): a delete function used other than by a call or a plain import (from shutil import rmtree as
+// rm, f=shutil.rmtree, map(rmtree,ps), {rmSync: del}) is not followed: null; options not read as a literal object
+// whose recursive is false or absent (a value, a spread, a quoted key, recursive:flag) are taken as recursive
+const DELETE_FNS=/^(?:rmtree|rmSync|rm|rmdirSync|rmdir)$/;
+function deleteOptions(toks,o,e){
+ // the arguments after the first, at depth 0 of the call: none is not recursive
+ let d=0,y=o+1;
+ for(;y<e;y++){const v=toks[y].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;else if(d===0&&v===',')break;}
+ if(y>=e||y+1>=e)return false;
+ const a=y+1;
+ if(toks[a].v!=='{')return true;
+ const c=callEnd(toks,a);
+ if(c<0||c+1!==e&&toks[c+1]?.v!==','&&toks[c+1]?.v!==')')return true;
+ let rec=false;d=0;
+ for(let z=a+1;z<c;z++){
+  const v=toks[z].v;
+  if(v==='('||v==='['||v==='{'){d++;continue;}
+  if(v===')'||v===']'||v==='}'){d--;continue;}
+  if(d)continue;
+  if(v==='...'||v==='.')return true;
+  const key=toks[z].k==='w'?v:litStr(toks[z])?toks[z].body:null;
+  if(key!=='recursive')continue;
+  if(toks[z+1]?.v!==':')return true;
+  const val=toks[z+2];
+  if(val?.v==='false'&&(toks[z+3]?.v===','||z+3===c)){rec=false;continue;}
+  rec=true;
+ }
+ return rec;
+}
 function recursiveDeletes(kind,toks){
- const out=[];
+ const out=[],js=JS_KINDS.has(kind);
  for(let x=0;x<toks.length;x++){
   const a=toks[x];
-  if(a.k!=='w'||toks[x+1]?.v!=='('||!/^(?:rmtree|rmSync|rm|rmdirSync|rmdir)$/.test(a.v))continue;
+  if(a.k!=='w'||!DELETE_FNS.test(a.v))continue;
+  if(!(kind==='python'&&a.v==='rmtree'||js))continue;
+  if(toks[x+1]?.v!=='('){
+   // JS rm and rmdir are common words: a reference only after a dot or renamed in an import or a destructuring
+   const renamed=toks[x+1]?.v==='as'||toks[x+1]?.v===':'&&toks[x-1]?.v!=='?';
+   if(js&&/^(?:rm|rmdir)$/.test(a.v)&&toks[x-1]?.v!=='.'&&!renamed)continue;
+   // a plain import of the name (from shutil import rmtree; const {rmSync}=require('fs')): its calls are read above
+   if(!renamed&&/^(?:import|,|\{)$/.test(toks[x-1]?.v??'')&&(!toks[x+1]||toks[x+1].k==='nl'||/^(?:,|\}|;)$/.test(toks[x+1].v))){
+    let y=x-1;while(y>=0&&toks[y].k!=='nl'&&toks[y].v!==';')y--;
+    let z=x+1;while(z<toks.length&&toks[z].k!=='nl'&&toks[z].v!==';')z++;
+    const stmt=toks.slice(y+1,z);
+    if(stmt.some(b=>b.k==='w'&&(b.v==='import'||b.v==='require')))continue;
+   }
+   out.push(null);
+   continue;
+  }
   const e=callEnd(toks,x+1);
-  if(e<0)continue;
-  const recursive=kind==='python'&&a.v==='rmtree'||JS_KINDS.has(kind)&&/^(?:rmSync|rm|rmdirSync|rmdir)$/.test(a.v)&&toks.slice(x+3,e).some((b,i,l)=>b.v==='recursive'&&l[i+1]?.v===':'&&l[i+2]?.v==='true');
+  if(e<0){out.push(null);continue;}
+  const recursive=kind==='python'||deleteOptions(toks,x+1,e);
   if(!recursive)continue;
   // #2708 (CodeRabbit, two tiers): literals joined by + are one path ('/tmp/' + 'build'); a path that is not wholly
   // literal (a value, a literal joined to a value) is not known: null (the caller asks)
@@ -5267,7 +5393,7 @@ function shapeAsks(n,cw,filled,at,stdin,texts){
 function runText(r,t,bound,ctx,what,given){
  if(r.kind!=='interp'){const d=checkExternal(t,{cwd:ctx.cwd,dir:r.dir??null},1,bound);if(d)return d;}
  // #2708: an interpreter's code is judged by its sinks (codeSinks); a program read both ways by the signs as before
- if(r.kind==='interp'){const x=codeSinks(r.n,t,bound,r.dir);if(x)return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが${x}`);if(signs(t,bound)&&(bound.nonData??[]).some(s=>s!==r.seq))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を名指し、同じBash commandの他のcommandがcodeの書いたfileを実行・読込みし得る`);}
+ if(r.kind==='interp'){const x=codeSinks(r.n,t,bound,r.dir);if(x)return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが${x}`);if(signs(t,bound)&&((bound.nonData??[]).some(s=>s!==r.seq)||writesFiles(r.n,t)&&(bound.loaders??[]).some(s=>s!==r.seq)))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を名指し、同じBash commandの他のcommandがcodeの書いたfileを実行・読込みし得る`);}
  else if(r.kind!=='shell'&&signs(t,bound))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を起動し得る`);
  if(r.kind!=='shell'&&runsCode(r.n,t)){
   const u=UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが字句の定数でないcode・processを評価・起動し得る`);
@@ -5446,12 +5572,14 @@ function launchLiterals(r,t,ctx){
 }
 // #2708: the readings (Bash commands) of the calls in code of the kind that start a process with literal arguments (as
 // launchLiterals reads them; a value that is not a literal in a list is the word x), at most LAUNCH_READINGS
-function literalLaunches(kind,t){
+function literalLaunches(kind,t,spans){
  const readings=[];
  const quote=w=>w===null?'x':`'${w.replace(/'/g,`'\\''`)}'`;
  // a string literal at t[i] (its quote): [body, end] (null: not a string); a ${…} or #{…} in it is x
  const str=i=>{
   const q=t[i];if(q!=='"'&&q!=="'"&&q!=='`')return null;
+  // CodeRabbit: python's triple quotes are one string ("""terraform apply""")
+  if(kind==='python'&&t.startsWith(q.repeat(3),i)){const e=t.indexOf(q.repeat(3),i+3);return e<0?null:[t.slice(i+3,e).replace(/\\(.)/g,'$1'),e+3];}
   let j=i+1,b='';
   for(;j<t.length&&t[j]!==q;j++){
    if(t[j]==='\\'){b+=t[j+1]??'';j++;continue;}
@@ -5548,6 +5676,8 @@ function literalLaunches(kind,t){
   if(a0?.s!==undefined&&a1?.l)readings.push((argv0?[a0.s,...a1.l.slice(1)]:[a0.s,...a1.l]).map(quote).join(' '));
   const strs=[];for(const a of args){if(a.s===undefined)break;strs.push(a.s);}
   if(strs.length>1)readings.push(drop(strs).map(quote).join(' '));
+  // the place of the call (codeSinks: its strings are judged here, they are not the sign of the code; review 008 H3)
+  spans?.push([m.index,t[i]===")"?i+1:i]);
  }
  // backquotes and %x(…) of perl, ruby and php, qx; JavaScript's $`…` (zx, Bun)
  if(BACKQUOTE_KINDS.has(kind))for(const m of t.matchAll(/`([^`\n]*)`|%x\(([^)\n]*)\)|\bqx[({]([^)}\n]*)[)}]/g))if(code[m.index]===(m[0][0]==='`'?2:1))readings.push(m[1]??m[2]??m[3]);
@@ -5567,7 +5697,7 @@ function codeMask(t,kind){
   const c=t[i];
   if(slash&&c==='/'&&t[i+1]==='/'||hash&&c==='#'&&t[i-1]!=='$'){while(i<t.length&&t[i]!=='\n')i++;continue;}
   if(slash&&c==='/'&&t[i+1]==='*'){const e=t.indexOf('*/',i+2);i=e<0?t.length:e+2;continue;}
-  if(js&&c==='/'&&!/[\w$)\]]\s*(?:\+\+|--)\s*$/.test(t.slice(Math.max(0,i-40),i))&&(last===''||/[(,=:[!&|?{};+\-*%<>~^]/.test(last)||/\b(?:return|typeof|case|in|of|void|delete|throw|new)$/.test(t.slice(Math.max(0,i-8),i).trimEnd()))){
+  if(js&&c==='/'&&!/[\w$)\]]\s*(?:\+\+|--)\s*$/.test(t.slice(Math.max(0,i-40),i))&&(last===''||/[(,=:[!&|?{};+\-*%<>~^]/.test(last)||/\b(?:return|typeof|case|in|void|delete|throw|new)$|[\w$\]}]\s+of$/.test(t.slice(Math.max(0,i-40),i).trimEnd()))){
    let j=i+1,cls=false;
    for(;j<t.length&&t[j]!=='\n';j++){if(t[j]==='\\'){j++;continue;}if(t[j]==='[')cls=true;else if(t[j]===']')cls=false;else if(t[j]==='/'&&!cls)break;}
    if(t[j]==='/'){i=j+1;last='x';continue;}
@@ -5690,6 +5820,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   bound.closed=bound.plain?liveHolds(CLOSES,command,bound,true):CLOSES.test(command);
   // a named pipe made anywhere in the Bash command: a file named by a literal path may be one (unknownCode)
   bound.fifo=/\bmk(?:fifo|nod)\b/.test(command);
+  // #2708 (the 008 decision): a Bash command with a listed word may hold signed interpreter code; the commands of the
+  // code below it that is not read (echo $(make x), X=$(git status)) still take their places for SIGNED_USE (skippedUse)
+  bound.signedTop=hinted(command);
  }
  // rev2186f: a startup variable set in this code (as written; its words after quote removal are tested below)
  if(bound.noRoute?liveHolds(STARTUP_ENV,command,bound):STARTUP_ENV.test(command))bound.startup=true;
@@ -5699,7 +5832,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // the shell (review M3).
  // N3: code read below the Bash command that may write a file (or derive one from a file written from outside) is read
  // too, so the scripts that the Bash command runs are matched against what it wrote (a path is not needed there)
- if(!hinted(command)&&!RUNS_CODE.test(command)&&!(depth>0&&(NPX.test(command)||WRITES.test(command)||bound.writtenUnknown))&&!(ctx.out&&mayHold(MOVES,command)))return null;
+ if(!hinted(command)&&!RUNS_CODE.test(command)&&!(depth>0&&(NPX.test(command)||WRITES.test(command)||bound.writtenUnknown))&&!(ctx.out&&mayHold(MOVES,command)))return depth>0&&bound.signedTop?skippedUse(command,bound):null;
  // Re-check N1: the command list being read (S): dir, where its next command runs on the path where all before it ran
  // and succeeded; after, where the shell is after the list; moved, a move in the list; or, a || in it; prev, where the
  // last command ran (a pipeline runs its parts there). frames: the compound commands and parentheses around it, each
