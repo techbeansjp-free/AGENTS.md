@@ -118,12 +118,13 @@ const ATTACHED_PAREN=/[^\s$(|&;`]\(/;
 // (outside any quote: quoted text is a placeholder of the same length that is no space, so "/"( stays attached to
 // its word). Text in single quotes is passed as written (a program or a subshell reads it, not this shell).
 // With a here-document or a comment (a quote in either is not one) the whole text is used.
-function shellParts(code){
+function shellParts(code,word=false){
  // #2732 review 003 H1: quotes nest inside a command substitution ("$(echo "'")"): the reading follows $( … ) as a new
  // level (its quotes are its own). With a backquote, case (its patterns end in a )), a here-document, a comment, or a
  // reading that does not end at the top level, the whole text is used.
  const whole={expands:code,bare:code};
- if(/<<|(?:^|[\s;&|(])#|`|\bcase\b|\besac\b/.test(code))return whole;
+ // (one word as lex read it holds no here-document, comment or case: only a backquote is not followed)
+ if((word?/`/:/<<|(?:^|[\s;&|(])#|`|\bcase\b|\besac\b/).test(code))return whole;
  let expands='',bare='';
  // the stack of levels: 'u' (unquoted; the top, or the code of a $( … ) with its open parentheses), 'd' (double quotes),
  // 's' (single quotes)
@@ -341,14 +342,15 @@ function plainCode(words){
  *   - read (-r, -s) from a here-string (read -r X <<< …) or from a pipe of plain commands (… | read X,
  *     … | while read -r X; do …; done, … done <<< …),
  *   and code not read itself (eval "$c", $X, at any place): it may set any name, so its words and its input join the
- *   text of every name (self: the start of the command whose code own is, whose own setting comes from this text);
+ *   text of every name (at: the start of the command whose code own is, whose own setting comes from this text);
  * - the input of a command is a here-string, a pipe from a plain command (its words and its own input), the input of
  *   the loop or group around it, or none written (the session's); a value or own holding a substitution ($(cat))
  *   brings the input of its command too.
  * whole: the command the hook was given. Where src is the code of another shell in it (sh -c '…', $(…)), the setters of
  * whole are read too (export X=…; sh -c 'eval "$X"': the shell inherits them). Anything else is the whole text, as for
  * the code of a runner (flock -c "$X", whose reading uses whole too): a positional parameter ($1, $@), ${!N}, ${X:-…}
- * and every other form of $, a for without in, case, any other builtin (source, printf -v, mapfile, declare -n, set -A,
+ * and every other form of $ in what is followed, a $ form literalVariants does not allow anywhere in src (${X=…}, zsh's
+ * ${X::=…}) and a ( attached to a word (a glob qualifier), a for without in, case, any other builtin (source, printf -v, mapfile, declare -n, set -A,
  * …), X[0]=…, another input (a file, < <(…), a here-document, another descriptor). A name no command sets comes from
  * the environment: no text of the command. */
 const NAMED_DOLLAR=/^\$(?:([A-Za-z_]\w*)(?![\w[])|\{([A-Za-z_]\w*)(?::\?)?\}|\((?!\())/;
@@ -359,11 +361,32 @@ const READ_OPTION=/^-[rs]+$/;
 const TEXTLESS=new Set([...FIXED_BUILTINS,'printf','test','[','exit','break','wait']);
 const DECLARE=new Set(['export','local','declare','readonly','typeset']);
 const SUBSTITUTION=/\$\(|`/;
-function setters(src,self){
- // ${X=…} and ${X:=…} set X wherever they are (arithmetic, {fd}> and IFS set no text; other forms of $ are judged
- // where the text is followed)
- if(/\$\{[A-Za-z_]\w*:?=/.test(src))return null;
+// A ${…} that only reads (${X:-…}, ${X+…}, ${#X}, ${X[@]}, ${X%…}, ${X/…}, ${X:1}): its body's own $ are read apart. Any
+// other (${X=…}, ${X:=…}, zsh's ${X::=…}, flags ${(…)…}, ${!…}) is not allowed.
+const READ_DOLLAR=/^\$\{#?(?:[A-Za-z_]\w*|[0-9@*#?$!-])(?:\[[^\]]*\])?(?:\}|:?[-+?]|%{1,2}|#{1,2}|\/{1,2}|:(?![:=]))/;
+function setters(src,at){
+ // re-check 006 M1: a $ form that may set a name anywhere in the text (${X=…}, zsh's ${X::=…}, ${(A)X=…}) or a ( attached
+ // to a word (a zsh glob qualifier *(e:'X=…':) runs code): each word as written (and each here-document the shell
+ // expands) is read with the grammar literalVariants allows, else the whole text
  const list=commands(lex(src));
+ const raw=w=>Number.isInteger(w?.start)&&Number.isInteger(w?.adjacent)?src.slice(w.start,w.adjacent):null;
+ const plain=t=>{for(let j=t.indexOf('$');j>=0;j=t.indexOf('$',j+1))if(!PLAIN_DOLLAR.test(t.slice(j))&&!READ_DOLLAR.test(t.slice(j)))return false;return true;};
+ for(let i=0;i<list.length;i++){
+  const c=list[i];
+  if(c.scope)continue;
+  // a ( right after a word (lexed as a subshell with no operator before it): only X=(…) and a function's f() are
+  // read, else it may be a glob qualifier
+  const n=list[i+1];
+  if(n?.scope==='('&&!n.start&&c.words.length&&!/^[A-Za-z_]\w*\+?=$/.test(c.words.at(-1).v)&&list[i+2]?.scope!==')')return null;
+  for(const w of [...c.words,...c.redirs.map(r=>r.target).filter(Boolean)]){
+   const r=raw(w);
+   if(r===null)return null;
+   const p=shellParts(r,true);
+   if(ATTACHED_PAREN.test(p.bare)||!plain(p.expands))return null;
+  }
+  if(c.redirs.some(r=>typeof r.heredoc==='string'&&!r.quoted&&!plain(r.heredoc)))return null;
+ }
+
  // the compound (loop, if, group, subshell) each command is in: the index of the command that opens it, or -1
  const around=[],open=[];
  const opens=c=>{if(c.scope)return c.scope==='(';const ws=c.words.map(w=>w.v);let k=0;while(KEYWORDS.has(ws[k]))k++;return !!OPEN[ws[k]];};
@@ -404,7 +427,7 @@ function setters(src,self){
   const c=list[i];
   if(c.scope)continue;
   // the input of the command whose code own is (a substitution in own reads it)
-  if(self!==undefined&&c.words[0]?.start===self)selfInput=input(i);
+  if(at!==undefined&&c.words[0]?.start===at)selfInput=input(i);
   const ws=c.words.map(w=>w.v);
   let k=0;while(KEYWORDS.has(ws[k])||RUN_PREFIX.has(ws[k])||ws[k]==='time'||ws[k]==='-p'&&ws[k-1]==='time')k++;
   // case (its patterns end in a ) that is no subshell) is not followed
@@ -428,7 +451,7 @@ function setters(src,self){
    const text=input(i);
    if(!text)return null;
    // (not the command whose code this is: what it sets comes from its own code, which is this text)
-   if(c.words[0]?.start!==self)anyName.push(...c.words.slice(k).map(w=>w.v),...text);
+   if(c.words[0]?.start!==at)anyName.push(...c.words.slice(k).map(w=>w.v),...text);
    continue;
   }
   if(run.v==='for'||run.v==='select'){
@@ -458,11 +481,11 @@ function setters(src,self){
  }
  return bad?null:{values,anyName,selfInput};
 }
-export function valueText(own,src,self,whole=src){
+export function valueText(own,src,at,whole=src){
  if(typeof src!=='string')return own;
  // the setters of the code, and in the code of another shell those of the command around it too (X=… sh -c 'eval "$X"',
  // export X=…: the shell inherits them)
- const inner=setters(src,self),outer=whole===src?inner:setters(whole);
+ const inner=setters(src,at),outer=whole===src?inner:setters(whole);
  if(!inner||!outer)return whole;
  const values=new Map(inner.values),anyName=[...inner.anyName,...(outer===inner?[]:outer.anyName)];
  if(outer!==inner)for(const [n,vs] of outer.values)values.set(n,[...values.get(n)??[],...vs]);

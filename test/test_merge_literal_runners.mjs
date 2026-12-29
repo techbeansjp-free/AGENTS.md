@@ -317,6 +317,8 @@ test('#2739 re-check 005: the ways listed keep a bound merge elsewhere as writte
   `X=('gh pr view 1'); eval "$X"`,`X=$(cat f); eval "$X"`,`eval "$(mise activate bash)"`,`cd /r/repo; W=$PWD/x; eval "$W"`,
   `C='gh pr view 1'; printf '%s\\n' x; [ -n "$C" ] && eval "$C"; command -v gh >/dev/null || exit 1`,
   `H="node bin/asc.mjs edit-context --hook"; time -p $H; wait`,`export X='gh pr view 1'; sh -c 'eval "$X"'`,
+  // (review 006 M1) a ${…} that only reads, a function, an array and a commit message with (#…) in its quotes
+  `AI=(a b); f(){ :; }; X=$(cat f); echo \${AI[@]+"\${AI[@]}"} \${X:-y} \${#X}; eval "$X"`,`git commit -m "fix(#1): a"; eval "$(cat f)"`,
  ]){
   const c=`${set}; ${bound}`;
   assert.deepEqual(mergeCalls(c),mergeCalls(bound),c);
@@ -327,4 +329,20 @@ test('#2739 re-check 005: the ways listed keep a bound merge elsewhere as writte
   `ASC="npx --yes github:o/r"; V=$($ASC issue validate --path=x 2>&1); echo "$V" | head -8; gh pr view 12 --json mergeable`,
   `for c in node npm gh git; do printf "%s: " $c; (command -v $c >/dev/null && ($c --version 2>&1 | head -1)) || echo MISSING; done; gh api user/orgs --jq '.[].login'`,
  ])assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
+});
+
+// re-check 006 M1: a $ form that sets a name anywhere in the text (zsh's ${X::=…}, ${(A)X=…}, bash's ${X=…}) and a (
+// attached to a word (zsh's glob qualifier runs code) are not the grammar allowed: the whole text, in each form
+test('#2739 review 006 M1: an assigning $ form or a glob qualifier anywhere brings the whole text in each form',()=>{
+ const SET=[v=>`: \${X::='${v}'}`,v=>`: \${(A)X::='${v}'}`,v=>`: \${X='${v}'}`,v=>`echo \${X:='${v}'}`,v=>`true *(e:'X="${v}"':)`];
+ for(const set of SET)for(const f of UNFIXED){
+  const m=`${set('gh pr merge 12')}; ${f}`;
+  assert.equal(whole(m)?.decision,'deny',m);
+  assert.equal(mergeCalls(m).length>0,true,m);
+  const w=`${set('gh api -X DELETE repos/o/r')}; ${f}`;
+  assert.equal(whole(w)?.decision,'deny',w);
+  assert.equal(writeCalls(w).length>0,true,w);
+  const c=`${set('gh pr view 1')}; ${f}`;
+  assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
+ }
 });

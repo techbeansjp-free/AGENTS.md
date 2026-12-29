@@ -325,7 +325,8 @@ function callReadings(cmd,code,top=code){
   return {rd,tokens:cmd.words.slice(pre),lead,xa:isXargs(lead),items:itemReadings(rd.cw,rd.reps)};
  });
  const runner={unread:false};
- // #2739 (the coordinator's decision A): the code of sh -c and eval whose command is named at run time (namedAtRun: sh
+ // #2739 (decision A, made by the coordinator under the owner's delegation, PR #2770 comments 8200310591 and
+ // 8200311291): the code of sh -c and eval whose command is named at run time (namedAtRun: sh
  // -c "$X", eval "$X" with a value the text does not fix) is code not read, as a runner's is. It is refused only where
  // the text that may reach it holds the words of a merge or a write (valueText of src/literal-vars.mjs: the values the
  // text gives the names the code refers to, in the ways listed there, else the whole text), not where the command holds them
