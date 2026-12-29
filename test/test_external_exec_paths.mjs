@@ -535,7 +535,10 @@ test('#2674 (D): a fetch into a default-named build or config file of a frame, t
   ['mkdocs build','mkdocs.yaml'],['mvn package','extensions.xml'],['cmake --preset x','CMakePresets.json'],['tsc -b','tsconfig.base.json'],
   ['lefthook run pre-commit','lefthook.yml'],['goreleaser release','.goreleaser.yaml'],['vercel build','vercel.json'],['firebase deploy','firebase.json'],
   ['nx run a:b','project.json'],['skaffold run','skaffold.yaml'],['devcontainer up','.devcontainer.json'],['npx lint-staged','.lintstagedrc.json'],
-  ['conda env create','environment.yml'],['gcloud app deploy','app.yaml'],['kubectl apply -k .','kustomization.yaml']])
+  ['conda env create','environment.yml'],['gcloud app deploy','app.yaml'],['kubectl apply -k .','kustomization.yaml'],
+  // CodeRabbit (PR #2749): the JSON and the name without a dot of the same tools
+  ['lefthook run pre-commit','lefthook.json'],['lefthook run pre-commit','.lefthook.json'],['goreleaser release','goreleaser.yml'],['goreleaser release','goreleaser.yaml'],
+  ['serverless deploy','serverless.json'],['vercel build','now.json']])
   for(const c of [`{ curl -s ${U}; ${run}; } > ${file}`,`( curl -s ${U}; ${run} ) > ${file}`]){
    const d=decide(c,dir);
    assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);

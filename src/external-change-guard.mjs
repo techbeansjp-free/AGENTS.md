@@ -4019,12 +4019,12 @@ export const DEFAULT_READ_FILES=Object.freeze({
  tsc:[/^[jt]sconfig(?:\.[^/]+)?\.json$/i],deno:[/^deno\.jsonc?$/i],composer:['composer.json'],
  pytest:['conftest.py','pyproject.toml'],pip:['pyproject.toml'],conda:[/^environment\.ya?ml$/i],direnv:['.envrc'],cargo:['Cargo.toml'],
  dart:['pubspec.yaml'],docker:[/^(?:docker-)?compose(?:\.override)?\.ya?ml$/i],task:[/^taskfile(?:\.dist)?\.ya?ml$/i],
- 'pre-commit':[/^\.pre-commit-(?:config|hooks)\.ya?ml$/i],lefthook:[/^\.?lefthook(?:-local)?\.ya?ml$/i],husky:[/^\.huskyrc(?:\.json)?$/i],
+ 'pre-commit':[/^\.pre-commit-(?:config|hooks)\.ya?ml$/i],lefthook:[/^\.?lefthook(?:-local)?\.(?:ya?ml|json)$/i],husky:[/^\.huskyrc(?:\.json)?$/i],
  'lint-staged':[/^\.lintstagedrc(?:\.json|\.ya?ml)?$/i],'semantic-release':[/^\.releaserc(?:\.json|\.ya?ml)?$/i],
  eslint:[/^\.eslintrc(?:\.json|\.ya?ml)?$/i],babel:[/^(?:\.babelrc(?:\.json)?|babel\.config\.json)$/i],prettier:[/^\.prettierrc(?:\.json|\.ya?ml)?$/i],
- mocha:[/^\.mocharc\.(?:json|ya?ml)$/i],jest:['jest.config.json'],mkdocs:[/^mkdocs\.ya?ml$/i],goreleaser:[/^\.goreleaser\.ya?ml$/i],
- vercel:['vercel.json'],firebase:['firebase.json'],skaffold:[/^skaffold\.ya?ml$/i],devcontainer:[/^\.?devcontainer\.json$/i],
- serverless:[/^serverless\.ya?ml$/i],gcloud:[/^(?:app|cloudbuild)\.ya?ml$/i],kubectl:[/^kustomization\.ya?ml$/i],
+ mocha:[/^\.mocharc\.(?:json|ya?ml)$/i],jest:['jest.config.json'],mkdocs:[/^mkdocs\.ya?ml$/i],goreleaser:[/^\.?goreleaser\.ya?ml$/i],
+ vercel:['vercel.json','now.json'],firebase:['firebase.json'],skaffold:[/^skaffold\.ya?ml$/i],devcontainer:[/^\.?devcontainer\.json$/i],
+ serverless:[/^serverless\.(?:ya?ml|json)$/i],gcloud:[/^(?:app|cloudbuild)\.ya?ml$/i],kubectl:[/^kustomization\.ya?ml$/i],
 });
 const DEFAULT_READ=Object.values(DEFAULT_READ_FILES).flat();
 export const defaultReadName=k=>DEFAULT_READ.some(n=>typeof n==='string'?n.toLowerCase()===k.toLowerCase():n.test(k));
