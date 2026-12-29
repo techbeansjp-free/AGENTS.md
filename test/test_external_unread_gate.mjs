@@ -27,6 +27,11 @@ const PASS=[
  ['gh pr view 1 && bash "$X"','a fetch whose output goes to the caller only'],
  ['gh pr view 1 --json state -q .state; bash "$X"','the same with jq options'],
  ['gh pr checks 1 2>&1; bash "$X"','stderr copied to stdout, still the caller'],
+ ['terraform plan; bash "$X"','a read of a listed program judged not listed'],
+ ['docker images && bash "$X"','the same for docker'],
+ ['npm view x version; bash "$X"','the same for npm'],
+ ['git stash list; bash "$X"','a git subcommand group'],
+ ['gh api repos/o/r/pulls/1; bash "$X"','a gh api GET'],
  ['gh pr view 1 >/dev/null; bash "$X"','output to the null device'],
  ['s=$(gh pr view 1 --json state -q .state); case "$s" in OPEN) echo ok;; esac','case does not run its word'],
  ['for i in 1 2 3; do s=$(gh pr view 1 --json mergeable,headRefOid -q \'.mergeable+" "+.headRefOid\'); echo "$s"; case "$s" in MERGEABLE*) break;; esac; python3 -c "import time;time.sleep(1)"; done','case in a loop, its word from a fetch'],
@@ -64,6 +69,13 @@ const ASK=[
  ['git worktree list; bash < <(gh api /foo)','the same by process substitution'],
  ['git worktree list; B=$(gh pr view 1 --json body -q .body); eval "$B"','the same with quotes'],
  ['X=$(gh release list); printf \'gh release %s v1\' "$V" | bash','a sign in a string printed to a shell'],
+ ['git grep terraform | bash','an operand of git is not masked'],
+ ['gh api terraform; bash "$X"','an operand of gh api is not masked'],
+ ['git terraform; bash "$X"','a word that is no git subcommand is not masked'],
+ ['gh extension install o/gh-x; bash "$X"','a fetch that may put code on disk counts'],
+ ['gh repo fork o/r --clone; bash "$X"','the same with a clone'],
+ ['gh release download v1; bash "$X"','the same with a download'],
+ ['curl -s -o i.sh https://example.com/i; bash "$X"','curl writing a file'],
  ['case "$X" in a) $X;; esac','a command named by a variable in a case branch, with a sign: no'],
 ];
 // the last row has no sign: it passes as code not read, as before (kept to show case branches are still read)
@@ -72,7 +84,7 @@ for(const [c,why] of ASK_ROWS)test(`#2730 asks (${why}): ${c}`,()=>{assert.equal
 
 test('#2730 a command named by a variable in a case branch is still read as code not read (no sign: passes as before)',()=>{
  assert.equal(ext('case "$X" in a) $X;; esac'),'pass');
- assert.equal(ext('case "$X" in a) $X;; esac; terraform plan -destroy'),'ask');
+ assert.equal(ext('case "$X" in a) $X;; esac; echo "terraform apply"'),'ask');
 });
 
 // 本番の変更・取り消せない削除の確認が残ることの試験

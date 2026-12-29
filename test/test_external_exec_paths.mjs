@@ -7,8 +7,8 @@
 // The same shapes still ask (or are refused) where the destination is the file run or cannot be told by its words (a
 // variable, a glob, a command substitution), and where the code holds a sign (a listed operation, code fetched and run).
 // The confirmations before a change in production and an irreversible deletion stay as they were.
-// #2730: the sign after these shapes is aws s3 ls (a program of the list, read-only): gh run list, used before, is a fetch
-// whose output goes to the caller only, no longer content from outside for code not read.
+// #2730: the sign after these shapes is aws s3 ls (a fetch of a service whose output is not known to stay on the screen):
+// gh run list, used before, is a fetch whose output goes to the caller only, no longer content from outside for code not read.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

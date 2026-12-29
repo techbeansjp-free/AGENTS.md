@@ -5325,7 +5325,11 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // output may be piped or redirected), in a pipeline, a coprocess, by a redirection other than to the null device or a
   // copy to the standard streams, or after the streams were moved (exec >f). Only then is it content from outside for the
   // code not read (externalSign); a fetch whose output goes to the caller only is not (gh pr view 1; bash "$X").
-  if([...views,...items].some(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw))&&(depth>0||frames.length>0||co!==null||PIPE(cmd.start)||PIPE(cmd.end)||bound.outMoved||bound.streamsMoved||
+  // Only a fetch known to give its output and write no file (screenRead: gh … view, list, checks …, a gh api GET, curl
+  // without an output option) may be one whose output goes to the caller only; any other (gh extension install, gh repo
+  // fork --clone, aws, ssh …) may put content from outside on disk or run it there, so it counts as before.
+  const fetching=[...views,...items].filter(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw));
+  if(fetching.some(v=>!screenRead(v.cw))||fetching.length&&(depth>0||frames.length>0||co!==null||PIPE(cmd.start)||PIPE(cmd.end)||bound.outMoved||bound.streamsMoved||
    cmd.redirs.some(x=>!/^<(?:<-?|<<)?$/.test(x.op)&&!SURE_REDIR(x,bound.closed))))bound.fetchCaught=true;
   // #2730: a git or gh command at the top whose words are all literal, that is read and judged (no listed operation: the
   // walk returns before here on one; no code not read in it) gives no sign of the list by its own program, subcommand and
@@ -5473,15 +5477,24 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
 // operation (#2640 step 2): a word of gh or git that chooses the operation, filled by the input of xargs and the like or by
 // a command substitution (operationChosen): refused with the way to write the operation directly (the one class that
 // refuses; #2681 item 5 lets the classes of code not read pass).
-// #2730: the spans of the program, subcommand and option names of a judged git or gh command (checkExternal), as written
-// unquoted in the Bash command; a word written another way (quoted, escaped) is not masked.
+// #2730: the spans of the program, subcommand and option names of a judged command of a listed program (LISTED_PROGRAM:
+// terraform, aws, kubectl …, npm, docker, gh, git …), as written unquoted in the Bash command; a word written another way
+// (quoted, escaped) is not masked. The subcommand words are masked only where they are known names: git's subcommand
+// (GIT_SUBS) and the next word of a git subcommand that has its own (GIT_GROUPS: worktree list), gh's command group
+// (GH_GROUPS, and gh api, gh status …) and the word after a group. Operands are kept (git grep terraform | bash).
 const PLAIN_SUB=/^[a-z][a-z-]*$/;
+const GIT_SUBS=new Set(('add am apply archive bisect blame branch bundle checkout cherry cherry-pick clean clone commit config count-objects describe diff '+
+ 'difftool fetch format-patch fsck gc grep init log ls-files ls-remote ls-tree merge merge-base mv notes pull push range-diff rebase reflog remote '+
+ 'repack replace reset restore rev-list rev-parse revert rm shortlog show show-ref sparse-checkout stash status submodule switch tag worktree '+
+ 'cat-file check-ignore for-each-ref hash-object name-rev symbolic-ref update-index update-ref var verify-commit maintenance').split(' '));
+const GIT_GROUPS=new Set('worktree stash remote submodule notes bisect sparse-checkout maintenance reflog bundle'.split(' '));
+const GH_TOP=new Set('api status browse search completion help version'.split(' '));
 function signMask(v,notRead,bound,command){
  const {cw}=v,n=cw[0];
- if(notRead||(n!=='git'&&n!=='gh')||bound.fns?.has(n))return;
+ if(notRead||!LISTED_PROGRAM.test(n??'')||bound.fns?.has(n))return;
  const subs=new Set();
- if(n==='git'){const k=gitSettings(cw).sub;for(const i of [k,k+1])if(i<cw.length&&PLAIN_SUB.test(cw[i]))subs.add(i);if(!subs.has(k))subs.delete(k+1);}
- else for(const i of [1,2])if(i<cw.length&&PLAIN_SUB.test(cw[i])&&(i===1||subs.has(1)))subs.add(i);
+ if(n==='git'){const k=gitSettings(cw).sub;if(GIT_SUBS.has(cw[k]??'')){subs.add(k);if(GIT_GROUPS.has(cw[k])&&PLAIN_SUB.test(cw[k+1]??''))subs.add(k+1);}}
+ else if(n==='gh'){if(GH_GROUPS.has(cw[1]??'')){subs.add(1);if(PLAIN_SUB.test(cw[2]??''))subs.add(2);}else if(GH_TOP.has(cw[1]??''))subs.add(1);}
  for(let i=0;i<cw.length;i++){
   const t=v.tok(i);
   if(!Number.isInteger(t?.start)||!Number.isInteger(t?.adjacent))continue;
@@ -5491,6 +5504,20 @@ function signMask(v,notRead,bound,command){
   else if(/^--?[A-Za-z][\w-]*(?:=|$)/.test(cw[i])){const name=cw[i].split('=')[0];len=raw.startsWith(name)&&(raw===cw[i]||raw[name.length]==='=')?name.length:0;}
   if(len)(bound.signMask??=[]).push([t.start,t.start+len]);
  }
+}
+// #2730: a fetch whose only effect here is its output on the standard streams: gh's read verbs, gh api without a method,
+// a field or --input (a GET), gh status, and curl without an option that writes or reads a file (-o, -O, -K, -T, …)
+const GH_READ=/^(?:view|list|ls|checks|status|diff|search|watch)$/;
+function screenRead(cw){
+ const n=base(cw[0]),ws=cw.slice(1);
+ if(cw[0]!==n)return false;
+ if(n==='gh'){
+  if(cw[1]==='status')return true;
+  if(cw[1]==='api')return !ws.some(w=>/^(?:-X|--method|-f|-F|--field|--raw-field|--input)(?:=|$)|^-[XfF]./.test(w));
+  return GH_GROUPS.has(cw[1]??'')&&GH_READ.test(cw[2]??'')&&!ws.some(w=>/^(?:-w|--web)$/.test(w));
+ }
+ if(n==='curl')return !ws.some(w=>/^-[^-]*[oOKTJDcbe]|^--(?:output|remote-name|config|upload-file|dump-header|cookie-jar|cookie|stderr|trace|trace-ascii|libcurl|etag-save|hsts|alt-svc|create-dirs|output-dir)/.test(w));
+ return false;
 }
 const masked=(text,spans)=>{let out=text;for(const [a,b] of spans)out=out.slice(0,a)+' '.repeat(b-a)+out.slice(b);return out;};
 export const EXTERNAL_DECISION=Object.freeze({operation:'deny','fed-read':'allow','unread-script':'allow',listed:'ask','runtime-code':'ask','unread-file':'allow','unread-outside':'ask','unread-signed':'ask',unread:'allow','cut-signed':'ask',cut:'allow'});
