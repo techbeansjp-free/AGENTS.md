@@ -35,12 +35,14 @@ function repos(t,{head='main'}={}){
 const decide=(command,cwd,input={})=>toolDecision({tool_name:'Bash',cwd,tool_input:{command},...input},{env:{}});
 const asked=(command,cwd)=>{const d=decide(command,cwd);return d?.decision==='ask'&&kindsOf(d).includes('external.ask')&&/git push/.test(d.reason)?d.reason:null;};
 
-test('1. a force push is asked, in every form of the shim table (also --force-if-includes and a +refspec)',t=>{
+test('1. a force push is asked, in every form of the shim table (also a +refspec); --force-if-includes alone is no force push',t=>{
  const {work}=repos(t);
  for(const c of ['git push --force origin fix/x','git push -f','git push -fu origin fix/x','git push --force-with-lease origin fix/x',
-  'git push --force-with-lease=fix/x origin fix/x','git push --force-if-includes origin fix/x','git push origin +fix/x','git push origin +HEAD:fix/x',
+  'git push --force-with-lease=fix/x origin fix/x','git push --force-with-lease --force-if-includes origin fix/x','git push origin +fix/x','git push origin +HEAD:fix/x',
   'git push --mirror origin','git push --forc origin fix/x'])
   assert.match(asked(c,work)??'',/force push/,c);
+ // git-push(1): --force-if-includes is a no-op without --force-with-lease
+ assert.equal(decide('git push --force-if-includes origin fix/x',work),null);
 });
 
 test('2. a push whose refspec names a default branch is asked (main, master, the remote HEAD, a full ref, --all, :)',t=>{
@@ -92,11 +94,31 @@ test('a push to a work branch, and deleting one, pass: no new ask or deny',t=>{
   assert.equal(decide(c,work),null,c);
 });
 
-test('--dry-run is judged as the same push (stated: no exception; it is rare and the words without it would write)',t=>{
+test('a dry run (--dry-run, -n, -nf, a prefix) writes nothing and is not asked',t=>{
  const {work}=repos(t);
- assert.ok(asked('git push --dry-run --force origin fix/x',work));
- assert.ok(asked('git push -n origin main',work));
- assert.equal(decide('git push --dry-run origin fix/x',work),null);
+ for(const c of ['git push --dry-run --force origin fix/x','git push -n origin main','git push -nf origin fix/x','git push --dry origin HEAD:main','git push --dry-run --delete origin main'])
+  assert.equal(decide(c,work),null,c);
+ assert.ok(asked('git push --no-dry-run --force origin fix/x',work));
+});
+
+test('push.default simple: an upstream of another name is not a destination (git refuses that push); upstream mode reads it',t=>{
+ const {remote,root}=repos(t);
+ const y=path.join(root,'y');spawnSync('git',['clone','-q',remote,y]);
+ git(y,'checkout','-q','-b','fix/y','origin/main');
+ assert.equal(git(y,'config','branch.fix/y.merge'),'refs/heads/main');
+ for(const c of ['git push','git push origin'])assert.equal(decide(c,y),null,c);
+ assert.match(asked('git -c push.default=upstream push',y)??'',/既定のbranch/);
+});
+
+test('a command before the push that may change the branch or its configuration: the push is judged by its words alone',t=>{
+ const {onMain}=repos(t);
+ for(const c of ['gh pr checkout 12 && git push','git branch -m main fix/z && git push','git branch -u origin/fix/x && git push','git config push.default current && git push',
+  'git remote set-url origin x && git push','git symbolic-ref HEAD refs/heads/fix/x && git push','git switch -c fix/n && git push -u origin HEAD'])
+  // (gh pr checkout writes content from outside before a later command: that existing ask stays; no git push ask is added)
+  assert.equal(asked(c,onMain),null,c);
+ for(const c of ['gh pr checkout 12 && git push -f','gh pr checkout 12 && git push origin main'])assert.ok(asked(c,onMain),c);
+ // a command that only reads, before the push, keeps the context: on main, git push is asked
+ for(const c of ['git status && git push','git log -1 && git push origin HEAD'])assert.ok(asked(c,onMain),c);
 });
 
 test('a push whose context cannot be read is judged by its words alone: no confirmation that is not needed',t=>{
@@ -133,7 +155,7 @@ test('the hook reads the destination by the same rule and context as the exec-ti
  assert.equal(ctx(work,['push']).current,'fix/x');
  assert.equal(ctx(onMain,['push']).current,'main');
  assert.throws(()=>gitContext(['push'],()=>({status:1,stdout:''})),/config --list failed/);
- for(const [dir,words] of [[work,['push','--force-if-includes','origin','fix/x']],[work,['push','origin','develop']],[onMain,['push']],[work,['push']],[work,['push','--delete','origin','main']],[work,['push','-u','origin','fix/x']]]){
+ for(const [dir,words] of [[work,['push','--force-with-lease','--force-if-includes','origin','fix/x']],[work,['push','--force-if-includes','origin','fix/x']],[work,['push','origin','develop']],[onMain,['push']],[work,['push']],[work,['push','--delete','origin','main']],[work,['push','-u','origin','fix/x']]]){
   const c=ctx(dir,words);
   assert.equal(hookPushShape(words,c),shimShape('git',words,c),words.join(' '));
  }

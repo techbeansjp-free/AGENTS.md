@@ -715,9 +715,15 @@ const hasWorktrees=root=>{try{return fs.readdirSync(P.join(root,'.git','worktree
 // HEAD) is read as HEAD, whose destination the context gives. (A push that xargs or parallel appends its input to is code
 // that is not read: the class 'unread', which passes here as other code not read does.)
 const PUSH_WHY={
- force:'git push のforce push（`--force`・`-f`・`--force-with-lease`・`--force-if-includes`・`+`の付いたrefspec・`--mirror`。remoteの履歴を書き換える。作業用のbranchへ新しいcommitを足して普通にpushする）',
+ force:'git push のforce push（`--force`・`-f`・`--force-with-lease`・`+`の付いたrefspec・`--mirror`。remoteの履歴を書き換える。作業用のbranchへ新しいcommitを足して普通にpushする）',
  default:'既定のbranchを行き先にするか消すgit push（refspecの行き先、`--delete`・`:<branch>`、または設定（push.default・upstream・remote.<name>.push）から決まる行き先が既定のbranch。作業用のbranchへpushし、PRとmergeの手順を通す）',
 };
+// The git commands that may change the current branch or the configuration a later push reads: every checkout,
+// switch, config, remote, symbolic-ref and worktree, and a branch with an option that renames, copies or sets an
+// upstream (the forms that only read them, git branch --show-current, git config --get, git remote -v, still count:
+// the safe side here is the one that does not ask).
+const BRANCH_WRITERS=new Set(['checkout','switch','config','remote','symbolic-ref','worktree']);
+const movesBranch=(sub,args)=>BRANCH_WRITERS.has(sub)||sub==='branch'&&args.some(v=>/^-(?:[a-zA-Z]*[mMcCu]|-(?:move|copy|set-upstream-to|unset-upstream|track|no-track|edit-description))/.test(v));
 const CURRENT_BRANCH=/^\$\(\s*git\s+(?:branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+(?:(?:-q|--quiet)\s+)?--short\s+HEAD)\s*\)$/;
 function pushWhy(cw,{at,tok,bound,command}){
  const current=i=>!!tok(i+1)?.expand&&CURRENT_BRANCH.test(tok(i+1).v);
@@ -5534,6 +5540,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    // npx, pnpx and bunx: the command they run, read as npm exec, pnpm dlx and bun x (review 2 M1).
    for(const s of runs)op||=externalOperation(s,r,true);
    if(op)return op;
+   if(n==='gh'&&positionals(cw.slice(1))[0]==='pr'&&positionals(cw.slice(1))[1]==='checkout')bound.switched=true;
    if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||item||words.includes('xargs')))
     return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
    if(n==='git'){
@@ -5556,8 +5563,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     // hookPushShape, gitContext), read where the push runs (cd, env -C, a launcher's directory, git -C, -c).
     const push=cw.includes('push')?pushWhy(cw,{at,tok,bound,command}):null;
     if(push)return push;
-    // a branch switched before a push in the same command: the current branch the push reads is not the one read now
-    if(sub==='checkout'||sub==='switch')bound.switched=true;
+    // a command before a push in the same command that may change the current branch or the configuration a push reads
+    // (checkout, switch, branch -m/-u/…, config, remote, symbolic-ref, worktree, gh pr checkout below): the branch and
+    // the configuration read now are not the push's, so it is judged by its words alone
+    if(movesBranch(sub,args))bound.switched=true;
    }
   }
   // M4: a word of a listed program that a variable or the input fills may name a listed operation (chosen: above)

@@ -8,8 +8,8 @@
  *  1 `gh pr merge` and the GraphQL `enqueuePullRequest` without a valid passed merge-check record: refused (the hook's
  *    own decision, src/merge-guard.mjs and src/merge-evidence.mjs)
  *  2 `gh pr merge --admin`: refused
- *  3 a force push (--force, -f in a cluster such as -fu, --force-with-lease, --force-if-includes, a +refspec, --mirror):
- *    refused
+ *  3 a force push (--force, -f in a cluster such as -fu, --force-with-lease, a +refspec, --mirror): refused
+ *    (--force-if-includes alone is not one: git-push(1) makes it a no-op without --force-with-lease)
  *  4 a push to the default branch (main, HEAD:main, :main, --all, the matching refspec :): refused. A push without a
  *    refspec, or with HEAD, has its destination read as git reads it (remote.<name>.push, remote.<name>.mirror,
  *    push.default, the current branch and its upstream).
@@ -81,8 +81,8 @@ export function gitCall(args){
 // git takes any unique prefix of a long option (--force-w is --force-with-lease): a word is read as every option it is a
 // prefix of, so an ambiguous prefix (which git itself rejects) is read on the safe side.
 const PUSH_LONG={verbose:{},quiet:{},repo:{value:true},all:{stop:'all'},branches:{stop:'all'},mirror:{stop:'mirror'},
- delete:{stop:'delete'},tags:{},'dry-run':{},porcelain:{},force:{stop:'force'},'force-with-lease':{stop:'force'},
- 'force-if-includes':{stop:'force'},'recurse-submodules':{value:true},thin:{},'receive-pack':{value:true},exec:{value:true},
+ delete:{stop:'delete'},tags:{},'dry-run':{stop:'dry'},porcelain:{},force:{stop:'force'},'force-with-lease':{stop:'force'},
+ 'force-if-includes':{},'recurse-submodules':{value:true},thin:{},'receive-pack':{value:true},exec:{value:true},
  'set-upstream':{},progress:{},prune:{},'no-verify':{},verify:{},'follow-tags':{},signed:{},atomic:{},
  'push-option':{value:true},ipv4:{},ipv6:{}};
 /** The git push long options a word names: [] for a negation (--no-force) or a word that names none. */
@@ -95,11 +95,11 @@ export function pushLongOptions(word){
 // Short options of git push without a value that may share one word with f (-fu, -uf, -nfv).
 const PUSH_SHORT=/^-[fudnqv46]+$/;
 
-/** Reads a git push's words after `push`. Returns {force, all, mirror, delete, repository, refspecs}. The repository is
+/** Reads a git push's words after `push`. Returns {force, all, mirror, delete, dryRun, repository, refspecs}. The repository is
  * the first positional word, or, without one, the value of --repo (git push: "equivalent to the <repository>
  * argument; if both are specified, the command-line argument takes precedence"; the last --repo wins). */
 export function pushShape(rest){
- const out={force:false,all:false,mirror:false,delete:false,repository:null,refspecs:[]},positional=[];
+ const out={force:false,all:false,mirror:false,delete:false,dryRun:false,repository:null,refspecs:[]},positional=[];
  const r=words(rest);
  let end=false,repo=null;
  for(let i=0;i<r.length;i++){
@@ -115,6 +115,7 @@ export function pushShape(rest){
     else if(stop==='mirror')out.mirror=out.force=true;
     else if(stop==='all')out.all=true;
     else if(stop==='delete')out.delete=true;
+    else if(stop==='dry')out.dryRun=true;
    }
    // The value of a value option is the next word, unless given with =. An ambiguous prefix is not a value option
    // (git rejects it), so its next word is still read.
@@ -126,6 +127,7 @@ export function pushShape(rest){
   const o=w.indexOf('o',1),flags=o<0?w:w.slice(0,o);
   if(flags.includes('f'))out.force=true;
   if(flags.includes('d'))out.delete=true;
+  if(flags.includes('n'))out.dryRun=true;
   if(o>=0&&o===w.length-1)i++;
   else if(o<0&&!PUSH_SHORT.test(w))continue;
  }
@@ -240,7 +242,9 @@ export function pushesWhereFetched(remote,fetchUrls,pushUrls){
  * What a push without a refspec sends, as git reads its configuration: {mirror, refspecs}. config: [key, value] pairs,
  * a later one winning (the order git config --list prints, the -c values last); current: the current branch, or null.
  * remote.<name>.push gives the refspecs; else push.default: matching is every branch both sides have (:), current the
- * current branch, upstream its upstream, simple (the default) the current branch or its upstream (both are read).
+ * current branch, upstream its upstream, simple (the default) the current branch: git refuses a push to the upstream's
+ * remote whose upstream has another name, and pushes the current branch to any other remote, so a differently named
+ * upstream (a branch made from origin/main) is never written.
  */
 export function impliedPush(config,{repository=null,current=null}={}){
  const pairs=config.map(([k,v])=>[configKey(k),v]);
@@ -257,7 +261,7 @@ export function impliedPush(config,{repository=null,current=null}={}){
  const merge=value(`branch.${current}.merge`),upstream=merge?`${current}:${merge}`:null;
  if(mode==='current')return {mirror,refspecs:[current]};
  if(mode==='upstream'||mode==='tracking')return {mirror,refspecs:upstream?[upstream]:[]};
- return {mirror,refspecs:[current,...upstream?[upstream]:[]]};
+ return {mirror,refspecs:[current]};
 }
 
 /**
@@ -299,7 +303,7 @@ export function gitContext(args,git){
  * shimShape's rows 3 and 4 (the same table as the exec-time shim, on the same context: gitContext), else null (a push to
  * a work branch, git push --delete of a work branch, every other git command). Only these forms are asked: a force
  * push, a push whose destination is a default branch (from its refspecs and from its configuration), and the deletion
- * of a default branch. context: gitContext's answer, or null when it could not be read: then the push is read by its
+ * of a default branch; a dry run (--dry-run, -n) writes nothing and is not asked. context: gitContext's answer, or null when it could not be read: then the push is read by its
  * words alone (its own -c values, main and master, no current branch), so what only the configuration decides (a push
  * without refspecs, HEAD) is not asked: the hook asks only for what it reads as one of the three forms (the owner's
  * condition: no confirmation that is not needed); the exec-time shim judges such a push with what git reads when it runs.
@@ -307,6 +311,8 @@ export function gitContext(args,git){
 export function hookPushShape(args,context){
  const a=words(args),g=gitCall(a);
  if(g.sub!=='push')return null;
+ // A dry run (--dry-run, -n) writes nothing: it is not asked (the shim, which reads no such exception, judges it).
+ if(pushShape(g.rest).dryRun)return null;
  const row=shimShape('git',a,context??{});
  return row==='force'||row==='default'?row:null;
 }

@@ -178,8 +178,12 @@ test('the table: rows 2–5 are read from the words (flags, clusters, values, re
  for(const words of [['push','origin','HEAD'],['push'],['push','origin'],['push','-u','origin','@'],['-c','push.default=current','push','origin']])
   assert.equal(shimShape('git',words,{current:'main'}),'default',words.join(' '));
  for(const words of [['push','origin','HEAD'],['push'],['-c','push.default=upstream','push']])assert.equal(shimShape('git',words,{current:'feat'}),null,words.join(' '));
- // The upstream is read too (simple and upstream), and the configuration git reads wins over a missing -c.
- assert.equal(shimShape('git',['push'],{current:'feat',config:[['branch.feat.merge','refs/heads/main']]}),'default');
+ // The upstream is read with push.default upstream; with simple (the default) git refuses a push to an upstream of
+ // another name, so only the current branch is the destination. The configuration git reads wins over a missing -c.
+ assert.equal(shimShape('git',['push'],{current:'feat',config:[['branch.feat.merge','refs/heads/main']]}),null);
+ assert.equal(shimShape('git',['push'],{current:'feat',config:[['push.default','upstream'],['branch.feat.merge','refs/heads/main']]}),'default');
+ assert.equal(shimShape('git',['push','--force-if-includes','origin','feat']),null);
+ assert.equal(shimShape('git',['push','--force-with-lease','--force-if-includes','origin','feat']),'force');
  assert.equal(shimShape('git',['push'],{current:'feat',config:[['remote.origin.mirror','true']]}),'force');
  assert.equal(shimShape('git',['push','up'],{current:'feat',config:[['remote.up.push','+feat:feat']]}),'force');
  assert.equal(shimShape('git',['push'],{current:'feat',config:[['branch.feat.pushRemote','up'],['remote.up.push','feat:main']]}),'default');
@@ -517,7 +521,11 @@ test('a push whose destination is not in its words goes where git sends it: from
  git('config','--unset','remote.origin.push');
  assert.equal(through(['git','push','origin'],{GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'remote.origin.mirror',GIT_CONFIG_VALUE_0:'true'}),false,'remote.origin.mirror in the environment');
  git('config','branch.work.merge','refs/heads/main');
- assert.equal(through(['git','push']),false,'the upstream is main');
+ // simple (the default): git itself refuses a push to an upstream of another name, so main is not written
+ assert.equal(through(['git','push']),true,'the upstream is main, push.default simple');
+ git('config','push.default','upstream');
+ assert.equal(through(['git','push']),false,'the upstream is main, push.default upstream');
+ git('config','--unset','push.default');
  git('config','--unset','branch.work.merge');
  git('checkout','-q','-b','main');
  for(const argv of implicit)assert.equal(through(argv),false,`on main: ${argv.join(' ')}`);
