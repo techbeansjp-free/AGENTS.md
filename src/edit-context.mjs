@@ -1213,8 +1213,18 @@ export function toolDecision(input,options={}){
  try{if(malformedInput(input))return FAILED_CHECK;}catch{return FAILED_CHECK;}
  const asks=[],positional=[],scripts=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
  let refused=null;
- for(const decide of DECISIONS){
+ // #2756: a command judged for the merge, delete and gh api guards only (options.guardsOnly): those guards, and the
+ // external-change guard only for the scripts and "$@" commands it reads (its own decision is not used); a decision that
+ // only says a form was not read (UNREAD_KINDS) adds nothing, as for the scripts
+ const guardsOnly=options.guardsOnly===true;
+ for(const decide of guardsOnly?[...SCRIPT_DECISIONS,externalChangeDecision]:DECISIONS){
   try{
+   if(guardsOnly){
+    const d=decide(input,decide===externalChangeDecision?{...options,positional,scripts,exempt:undefined,literal:LITERAL}:options);
+    if(decide===externalChangeDecision||!d||kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
+    if(d.decision==='deny')return d;
+    asks.push(d);continue;
+   }
    // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
    // #2678: the project's exemptions apply only to the Bash command of the hook (options.exemptions), not to the
    // commands a wrapper's "$@" runs (depth > 0), the exec shim's calls or the commands ASC starts itself
@@ -1236,21 +1246,22 @@ export function toolDecision(input,options={}){
   // #2730 (review 012 M1): a command only the reading with the fixed values read (x.fromValues) is asked where it would
   // be refused: the first reading asked there, and the values add no refusal
   const stop=(decision,kinds,reason)=>{if(decision==='deny'&&!x.fromValues)return guided('deny',kinds,reason);asks.push(guided('ask',kinds,decision==='deny'?valuesAsk(reason):reason));return null;};
-  if(x.over){const r=stop('deny','external.tails',`ASCの外部変更の確認：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令をすべては読まない。`);if(r)return r;continue;}
-  if(depth+1>=POSITIONAL_DEPTH){const r=stop('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);if(r)return r;continue;}
-  // #2756: a command made from the words of a call whose script a fixed variable names (x.guardsOnly) is judged by the
-  // merge, delete and gh api guards alone, as the scripts are: the values add no confirmation of the other guards
+  // #2756: the command with the values written in that runs a script by a path a fixed variable names (x.guardsOnly:
+  // R=<dir>; bash "$R/w.sh" gh pr merge 1 as bash <dir>/w.sh gh pr merge 1) is judged by the merge, delete and gh api
+  // guards only, through the same readings of its scripts and "$@" (guardsOnly): the values add no confirmation of the
+  // other guards and none for a form not read; past the depth it is not judged (no refusal for that only)
   if(x.guardsOnly){
-   for(const decide of SCRIPT_DECISIONS){
-    let d;
-    try{d=decide({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},options);}
-    catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);continue;}
-    if(!d||kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
-    if(d.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
-    asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
-   }
+   if(depth+1>=POSITIONAL_DEPTH)continue;
+   const d=toolDecision({...input,tool_name:'Bash',cwd:x.cwd,tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,guardsOnly:true});
+   const why=`変数を字句の値として読んだ命令（${x.command}）`;
+   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${why}：${d.reason}`);
+   if(d)asks.push(guided(d.decision,kindsOf(d),`${why}：${d.reason}`));
    continue;
   }
+  // (judged for those guards only: words past the bounds or the depth add no refusal there)
+  if(guardsOnly&&(x.over||depth+1>=POSITIONAL_DEPTH))continue;
+  if(x.over){const r=stop('deny','external.tails',`ASCの外部変更の確認：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令をすべては読まない。`);if(r)return r;continue;}
+  if(depth+1>=POSITIONAL_DEPTH){const r=stop('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);if(r)return r;continue;}
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
   const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,...x.unread?{unreadTail:true}:{}});

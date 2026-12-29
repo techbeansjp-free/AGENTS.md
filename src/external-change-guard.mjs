@@ -4279,7 +4279,7 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  // Only for a caller that judges the commands they make (bound.expandArgs: toolDecision), and not for words that the
  // input of xargs, find or parallel fills or adds to (they are not in the command).
  const argsAt=(i,p)=>bound.expandArgs&&p&&lit(i,p)&&base(cw[0])!=='source'&&base(cw[0])!=='.'&&!v.xa&&!v.par&&!v.item&&!(v.reps??[]).length?positionalArgs(cw,v.tok,i+1):undefined;
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,seq:nextSeq(bound),...{argAt:i>=0&&!fed?i:0},...i>=0&&(cw.slice(i+1).some((x,j)=>v.tok?.(i+1+j)?.expand||(v.reps??[]).some(r=>r&&x.includes(r)))||v.xa||v.par)||kind==='interp'&&stdinCode(cmd,piped)?.unknown?{outsideArgs:true}:{},...fed?{fed}:{},...p&&lit(i,p)?{path:p,...runTouch(bound,p,d)}:{},...args?{args}:{},...v.values?{values:true}:{}});};
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,seq:nextSeq(bound),...{argAt:i>=0&&!fed?i:0},...i>=0&&(cw.slice(i+1).some((x,j)=>v.tok?.(i+1+j)?.expand||(v.reps??[]).some(r=>r&&x.includes(r)))||v.xa||v.par)||kind==='interp'&&stdinCode(cmd,piped)?.unknown?{outsideArgs:true}:{},...fed?{fed}:{},...p&&lit(i,p)?{path:p,...runTouch(bound,p,d)}:{},...args?{args}:{}});};
  // CodeRabbit (PR #2695, c3dd2ae31): the words that xargs, find or parallel fills or adds (v.reps, v.xa, v.par) come from
  // outside the command too (outsideArgs)
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
@@ -4517,48 +4517,8 @@ function argUseOf(w){
  if((w.argRead??0)<n&&!w.argUse){let i=0;for(const t of w.texts){if(i++<(w.argRead??0))continue;if(ARG_USE.test(t)){w.argUse=true;break;}}}
  w.argRead=n;return w.argUse===true;
 }
-// #2756: a shell script whose path or words hold a variable the text the hook was given fixes (R=<dir>; bash "$R/w.sh" gh
-// pr merge 1) is read with the values in place (checkExternal: valueRuns), only for the merge, delete and gh api guards:
-// its code is given to them (handScript) and the commands its "$@" makes with the words of its call are given to them
-// alone (positional: guardsOnly), as with the path and words written directly. This guard does not judge it (the owner: a
-// value adds no confirmation of this guard; the run as written is judged as before), and nothing is given where it is not
-// read whole: a file written in the Bash command, not there, too large, a binary, an interpreter's, or past SCRIPT_FILES.
-// It is read apart from the readings of this guard (bound.valueRead, not paid from bound.text), so it changes none of them.
-function valueRun(bound,r,m){
- if(!bound.handScripts||r.kind==='interp'||r.path===undefined||m?.get(r.key)||m?.get('*'))return;
- let p=r.path;
- if(p.startsWith('~/')){if(!bound.home)return;p=P.join(bound.home,p.slice(2));}
- else if(!P.isAbsolute(p)){if(typeof r.dir!=='string')return;p=P.join(r.dir,p);}
- p=P.normalize(p);
- const seen=(bound.valueRead??=new Set());
- if(seen.has(p)||seen.size>=SCRIPT_FILES||/^\/(?:dev|proc)\//.test(p))return;
- seen.add(p);
- let t;
- try{
-  const st=fs.statSync(p);
-  if(!st.isFile()||st.size>SCRIPT_BYTES)return;
-  t=fs.readFileSync(p,'utf8');
- }catch{return;}
- if(t.includes('\0')||t.length>SCRIPT_BYTES)return;
- const run=r.kind==='exec'?shebangRun(r,t):r;
- if(run.kind==='interp')return;
- const at=typeof r.dir==='string'?{cwd:r.dir}:{};
- if(r.args&&typeof r.dir==='string'){
-  const made=[],shown=expandPositional(t,r.args,made),u=r.args.length?forwardedReadings(t,r.args,shown!==null?made:[]):null;
-  if(u&&!u.over&&!u.unread){
-   if(shown!==null)t=shown;
-   (bound.positional??=[]).push(...u.commands.map(command=>({command,...at,guardsOnly:true})));
-  }else{
-   const before=expandPositionalCommand(t,r.args);
-   if(before!==null){t=before;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),...at,guardsOnly:true});}
-  }
- }
- if(runnable(r,bound))handScript(bound,run,t,r.dir,r.path,false,r.kind==='exec');
-}
 function writtenRuns(bound,ctx){
  const m=bound.written;
- // #2756: the runs recorded with the values the text fixes are only given to the merge, delete and gh api guards
- for(const r of bound.valueRuns??[])valueRun(bound,r,m);
  if(!bound.runs?.length)return null;
  // review 005 M3: a file that an interpreter reads is read again where a shell runs it (each reading by its own kind)
  const read=new Set(),readInterp=new Set();
@@ -4710,6 +4670,17 @@ function positionalArgs(cw,tok,from){
  return out;
 }
 const shellWord=w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w.replaceAll("'","'\\''")}'`;
+// #2756: the text of a command with the words the values replaced written as those values (quoted) and the others as
+// written; null where a word's place in the text is not known
+function valueCommand(words,text){
+ const out=[];
+ for(const w of words){
+  if(w.resolved){out.push(shellWord(w.v));continue;}
+  if(!Number.isInteger(w.start)||!Number.isInteger(w.adjacent))return null;
+  out.push(text.slice(w.start,w.adjacent));
+ }
+ return out.length?out.join(' '):null;
+}
 // #2681 (item 5; coordinator's decision B under the owner's approval 2026-12-28): code that is not read passes, so the
 // words given to it are judged by the other guards (merge, delete, gh api) as commands written directly, as the "$@" of
 // a wrapper read is (#2609): code not read may run its arguments ($RUN rm -rf /, sh -c "$X" sh gh pr merge 1, bash
@@ -5447,8 +5418,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // printf -v, eval, a function, a subshell, ${R:=…}, …), or a loop gives it more than one value, the command stays as
  // written (the gate of code not read decides it as before).
  if(depth===0&&bound.literal)for(let i=0;i<list.length;i++){const v=bound.literal.variantsOf(i);if(v.length===1)list[i]=v[0];}
- // #2756: in the first reading (no bound.literal), the scripts that a fixed variable names (R=<dir>; bash "$R/w.sh" …) are
- // read with the values for the merge, delete and gh api guards only (valueRun); the commands stay as written here
+ // #2756: in the first reading (no bound.literal), a run of a script by a path that a fixed variable names (R=<dir>; bash
+ // "$R/w.sh" …) is given with the values to the merge, delete and gh api guards only (valueCommands); here the commands
+ // stay as written
  let valueRuns=null;
  if(depth===0&&command===bound.top&&!bound.literal&&typeof bound.values==='function'){try{valueRuns=bound.values(command);}catch{valueRuns=null;}}
  // H2: the standard input that the commands get from outside their own redirections: the redirections that close a
@@ -5520,6 +5492,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(lost())run=null;
   // #2186 (review M1): each reading of the wrappers' options (an option not known may take the next word or not)
   const rds=commandReadings(words.slice(from),true);
+  const cmdFrom=from;
   if(rds.cut){bound.left=-1;return CUT;}
   // N2: the command that a program not in WRAPPERS starts from its arguments (launchAt: setsid sh, stdbuf -oL terraform
   // apply, flock f git log) is read as another reading of this command, with its own wrappers
@@ -5706,8 +5679,15 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    // #2576 (review H1, N3): the files that the shell opens are found where it runs (run), the paths named as words where
    // the command runs (v.runAt: recordRunsOf)
    const from=(bound.runs??=[]).length,fed=recordRuns(cmd,v,bound,run,pipeIn),u=found.get(v);
-   // #2756: the same run with the values the text fixes (valueRun), recorded apart from the runs this guard judges
-   if(valueRuns&&views.includes(v))for(const vc of valueRuns.variantsOf(ci))if(vc.words.some(w=>w.resolved)){const n=bound.runs.length;recordRuns(cmd,{...v,cw:v.cw.map((x,i)=>vc.words[v.pre+i]?.resolved?vc.words[v.pre+i].v:x),tok:i=>vc.words[v.pre+i],values:true},bound,run,pipeIn);bound.runs.splice(n).forEach(x=>{if(x.values&&!x.fed)(bound.valueRuns??=[]).push(x);});}
+   // #2756: where the values the text fixes make this a run of a shell script by a path (R=<dir>; bash "$R/w.sh" gh pr
+   // merge 1), the command with the values written in is given to the merge, delete and gh api guards (valueCommand)
+   if(valueRuns&&views.includes(v)&&typeof run==='string')for(const vc of valueRuns.variantsOf(ci))if(vc.words.some(w=>w.resolved)){
+    const n=bound.runs.length;
+    recordRuns(cmd,{...v,cw:v.cw.map((x,i)=>vc.words[v.pre+i]?.resolved?vc.words[v.pre+i].v:x),tok:i=>vc.words[v.pre+i]},bound,run,pipeIn);
+    const named=bound.runs.splice(n).some(x=>x.path!==undefined&&x.kind!=='interp'&&!x.fed);
+    const text=named?valueCommand(vc.words.slice(cmdFrom),command):null;
+    if(text!==null)(bound.valueCommands??=[]).push({command:text,cwd:run,guardsOnly:true});
+   }
    // #2681: the words after a script file run, kept to be given to the other guards when its code is not read (handTails)
    if(bound.tailArgs)for(const r of bound.runs.slice(from))if(r.argAt!==undefined)r.tails=argTails(v,r.argAt+1,command);
    // #2681: shell code written in the command that runs its own arguments (bash -c '"$@"' _ rm -rf /, sh -c '$0 "$@"' gh
@@ -6029,8 +6009,8 @@ export function externalChangeDecision(input,options={}){
  // One reading of the Bash command: the walk (decided again with the streams moved from the start when an exec moves them),
  // its class, and the operation chosen in a later command.
  const readOnce=literal=>{
-  // #2756: the first reading gets the reader too (bound.values), only to give the scripts a fixed variable names to the
-  // merge, delete and gh api guards (valueRun); the second reads the commands with the values (bound.literal)
+  // #2756: the first reading gets the reader too (bound.values), only to give the runs of scripts a fixed variable names
+  // to the merge, delete and gh api guards (valueCommands); the second reads the commands with the values (bound.literal)
   const withLiteral=b=>{if(literal)b.literal=literal;else if(typeof options.literal==='function')b.values=options.literal;return b;};
   let bound=withLiteral(fresh(false,false)),op=checkExternal(command,{cwd},0,bound);
   // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
@@ -6066,6 +6046,10 @@ export function externalChangeDecision(input,options={}){
  // values add no confirmation and no refusal)
  const readings=used?[first,used]:[first],given=new Set(),once=x=>{const k=JSON.stringify(x);if(given.has(k))return false;given.add(k);return true;};
  if(scripts)for(const r of readings)for(const x of r.bound.scripts??[])if(once(['s',x]))scripts.push(r===used?{...x,fromValues:true}:x);
+ // #2756: the commands with the values of the first reading that run a script by a path a fixed variable names
+ // (valueCommand) are given also where this guard's list is turned off, as the scripts are: the caller judges them by
+ // the merge, delete and gh api guards only (guardsOnly)
+ if(Array.isArray(options.positional))for(const x of first.bound.valueCommands??[])if(once(['v',x]))options.positional.push(x);
  if(off)return null;
  if(Array.isArray(options.positional))for(const r of readings)for(const {ifUnsure,...x} of r.bound.positional??[])if((!ifUnsure||r.bound.unsure&&!r.bound.allCovered||r.op===CUT)&&once(['p',x]))options.positional.push(r===used?{...x,fromValues:true}:x);
  // fail-closed: only a class that the table allows passes
