@@ -3886,7 +3886,8 @@ function leftLinks(n,cw,dest,sources){
   if(!s.path){out.push({path:at,target:null});continue;}
   if(n==='ln'){out.push({path:at,target:realOf(s.path,fs)});continue;}
   let st=null;try{st=fs.lstatSync(s.path);}catch{/* not there now */}
-  if(st?.isFile())continue;
+  // (a file with another hard link is written through by that other name too: not known, review 002 M1)
+  if(st?.isFile()&&st.nlink===1)continue;
   if(st?.isSymbolicLink()){let t=null;try{t=fs.readlinkSync(s.path);}catch{/* not read */}out.push({path:at,target:t===null?null:realOf(P.isAbsolute(t)?t:P.resolve(P.dirname(at),t),fs)});continue;}
   out.push({path:at,target:null});
  }
@@ -3894,22 +3895,24 @@ function leftLinks(n,cw,dest,sources){
 }
 // #2697 (review 001 M1): a copy, move or link whose destination the words do not decide (mv l "$D", mv d "$S/d2") may
 // leave a link where its last operand is: a later copy or write whose path has that last part (any, where it is not
-// literal or an option is) may go through it. Only where a source may be a link (one not literal, not there now, a link
-// or a directory, which may hold one); plain files leave none.
-function lostLinks(bound,cw,lit,at){
+// literal or an option is) may go through it. Only where a source may be a link (one not literal, not there now, a link,
+// a file with another hard link, or a directory, which may hold one); plain files moved or copied leave none, and ln
+// always leaves one (review 002 M1). With a target directory every operand is a source and the place is not known.
+function lostLinks(bound,n,cw,lit,at){
  const ops=[];let opt=false;
  // (a target directory, -t or --target-directory, or a word not literal that may be an option: the place is not known)
  for(let i=1;i<cw.length;i++){if(cw[i].startsWith('-')&&cw[i]!=='-'){if(/^-[A-Za-z]*t|^--t/.test(cw[i]))opt=true;continue;}ops.push(i);}
- const maybe=ops.slice(0,-1).some(i=>{
+ if(opt){(bound.lostLinks??=new Set()).add('*');return;}
+ const maybe=n==='ln'||ops.slice(0,-1).some(i=>{
   const w=cw[i];
   if(!lit(i)||/[*?[\]{}$`~]/.test(w))return true;
   const p=P.isAbsolute(w)?w:typeof at==='string'&&P.isAbsolute(at)?P.resolve(at,w):null;
   if(p===null)return true;
-  try{return !fs.lstatSync(p).isFile();}catch{return true;}
+  try{const st=fs.lstatSync(p);return !(st.isFile()&&st.nlink===1);}catch{return true;}
  });
  if(!maybe&&ops.length>1)return;
  const last=ops.length?cw[ops.at(-1)]:'';
- (bound.lostLinks??=new Set()).add(opt||!last?'*':pathKey(last));
+ (bound.lostLinks??=new Set()).add(last?pathKey(last):'*');
 }
 const lostThrough=(bound,raw)=>{
  const ls=bound.lostLinks;
@@ -4052,7 +4055,7 @@ function recordTouches(vs,bound){
     const also=[],at=named?null:copyDestinations(cw,i=>i===cw.length-1?lit(i):true,v.at,also);
     if(named)for(const l of leftLinks(n,cw,named[0],sources))(bound.leftLinks??=[]).push(l);
     else if(at)for(const l of leftLinks(n,cw,at[0],also))(bound.leftLinks??=[]).push(l);
-    else lostLinks(bound,cw,lit,v.at);
+    else lostLinks(bound,n,cw,lit,v.at);
     if((bound.leftLinks?.length??0)>TOUCH_DESTS)(bound.lostLinks??=new Set()).add('*');
    }
    let dests=COPIERS.test(n)&&!bound.copyLost?named:null;
