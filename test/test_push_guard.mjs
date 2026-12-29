@@ -202,6 +202,26 @@ test('the hook reads the destination by the same rule and context as the exec-ti
  }
 });
 
+test('CodeRabbit (PR #2752): git\'s own rules for --force-with-lease=, --tags, the only remote, a dry-run -u, git --namespace',t=>{
+ const {work,onMain,remote}=repos(t);
+ // an empty --force-with-lease= is one more lease entry (add_cas_entry): the earlier lease stays
+ assert.match(asked('git push --force-with-lease --force-with-lease= origin fix/x',work)??'',/force push/);
+ assert.match(asked('git push --force-with-lease= origin fix/x',work)??'',/force push/);
+ // --tags appends refs/tags/* to the refspecs: without a refspec only the tags are pushed, not the current branch
+ assert.equal(decide('git push --tags origin',onMain),null);
+ assert.match(asked('git push --tags origin main',work)??'',/既定のbranch/);
+ assert.equal(shimShape('git',['push','--tags','origin'],{current:'main',config:[['remote.origin.push','+HEAD:main']]}),null);
+ // the only remote of the configuration is the push's remote when the branch names none (remotes_remote_for_branch)
+ const solo=path.join(path.dirname(remote),'solo');
+ spawnSync('git',['clone','-q','-o','up',remote,solo]);
+ git(solo,'switch','-q','-c','topic');git(solo,'config','remote.up.push','topic:main');
+ assert.match(asked('git push',solo)??'',/既定のbranch/);
+ // a dry run with -u sets no upstream: a later push is still read with the configuration
+ assert.ok(asked('git push -n -u origin HEAD:topic && git push',onMain));
+ // a branch switch after a global option with a value (git --namespace ns switch): the later push is read by its words
+ assert.equal(asked('git --namespace ns switch fix/x && git push',onMain),null);
+});
+
 test('本番の変更・取り消せない削除の確認が残る（push の確認を足しても）',t=>{
  const {work}=repos(t);
  for(const c of ['terraform apply','aws ecs update-service --cluster c --service s','gh release delete v1 --yes','git worktree remove --force .worktrees/x'])
@@ -211,4 +231,15 @@ test('本番の変更・取り消せない削除の確認が残る（push の確
  // a push in the same command does not hide them
  assert.equal(decide('git push -u origin fix/x && terraform apply',work)?.decision,'ask');
  assert.equal(decide('git push -u origin fix/x; rm -rf /',work)?.decision,'deny');
+});
+
+test('guard-replay stub: git config --list gives the command\'s own -c values, as git does with no configuration file',async()=>{
+ const {replayGit}=await import('../scripts/guard-replay.mjs');
+ const stub=replayGit(false);
+ assert.deepEqual(stub('/x',['-c','remote.origin.push=HEAD:main','-cpush.default=current','-c','a.flag'],['config','-z','--list']),
+  {status:0,stdout:'remote.origin.push\nHEAD:main\0push.default\ncurrent\0a.flag\0'});
+ assert.equal(stub('/x',[],['symbolic-ref','HEAD']).status,1);
+ // the push's -c remote.origin.push is read in the stub as it is with the real git
+ const d=externalChangeDecision({tool_name:'Bash',tool_input:{command:'git -c remote.origin.push=HEAD:main push'},cwd:'/x'},{env:{},gitRun:stub});
+ assert.equal(d?.decision,'ask');
 });

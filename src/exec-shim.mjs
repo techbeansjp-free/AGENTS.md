@@ -138,7 +138,8 @@ export function parseOptions(table,args){
   if(unset&&o.noneg)return false;
   if(o.type==='bit'){if(value!==undefined)return false;for(const b of o.bits){if(unset)bits.delete(b);else bits.add(b);}return true;}
   if(o.type==='bool'||o.type==='flag'){if(value!==undefined)return false;if(o.key)values[o.key]=!unset;return true;}
-  if(o.type==='optarg'){values[o.key]=unset?false:(value??true);return true;}
+  // parseopt_push_cas_option, option_parse_push_signed: --no- clears; a value (also an empty one) or none turns it on
+  if(o.type==='optarg'){values[o.key]=!unset;return true;}
   if(o.type==='string'){
    if(unset){values[o.key]=null;return true;}
    if(value===undefined){value=next();if(value===undefined)return false;}
@@ -205,14 +206,16 @@ const typo=(table,arg)=>arg.length>=3&&(arg.startsWith('no-')||table.some(o=>o.l
 const aliasTarget=(table,o)=>o.alias?table.find(t=>t.long===o.alias):o;
 
 /** Reads a git push's words after `push` (PUSH_OPTIONS, parseOptions). Returns {force, all, mirror, delete, dryRun,
- * setUpstream, invalid, repository, refspecs}. force: FORCE (-f, --force, --mirror), --force-with-lease, MIRROR (a
+ * setUpstream, invalid, repository, refspecs (with refs/tags/* for --tags)}. force: FORCE (-f, --force, --mirror), --force-with-lease, MIRROR (a
  * mirror push may delete and rewrite every ref) or a +refspec. invalid: git stops at a word before it pushes (an
  * ambiguous prefix such as --fo, an unknown option, ...): it pushes nothing. The repository is the first positional
  * word, or, without one, the value of --repo (git push: "equivalent to the <repository> argument; if both are
  * specified, the command-line argument takes precedence"; the last --repo wins). */
 export function pushShape(rest){
  const {bits,values,positional,error}=parseOptions(PUSH_OPTIONS,rest);
- const refspecs=positional.slice(1);
+ // --tags: builtin/push.c appends refs/tags/* to the refspecs, so a push with --tags and no refspec sends the tags only
+ // (the configuration's refspecs and push.default are not read)
+ const refspecs=[...positional.slice(1),...values.tags?['refs/tags/*']:[]];
  return {
   force:bits.has('FORCE')||bits.has('MIRROR')||!!values.lease||refspecs.some(s=>s.startsWith('+')),
   all:bits.has('ALL'),mirror:bits.has('MIRROR'),delete:!!values.delete,dryRun:bits.has('DRY_RUN'),setUpstream:bits.has('SET_UPSTREAM'),
@@ -303,9 +306,16 @@ export const configPair=text=>{const s=String(text),eq=s.indexOf('=');return eq<
 const truthy=value=>value===undefined||!/^(?:false|no|off|0+|)$/i.test(value);
 const lastValue=(config,key)=>{let found;for(const [k,v] of config)if(configKey(k)===key)found=v;return found;};
 /** The remote a push goes to, as git picks it: the repository in its words, else branch.<current>.pushRemote,
- * remote.pushDefault, branch.<current>.remote, origin. config: [key, value] pairs, a later one winning. */
+ * remote.pushDefault, branch.<current>.remote, the only remote defined, origin. config: [key, value] pairs, a later one winning. */
 export function pushRemote(config,{repository=null,current=null}={}){
- return repository??(current&&lastValue(config,`branch.${current}.pushremote`))??lastValue(config,'remote.pushdefault')??(current&&lastValue(config,`branch.${current}.remote`))??'origin';
+ return repository??(current&&lastValue(config,`branch.${current}.pushremote`))??lastValue(config,'remote.pushdefault')??(current&&lastValue(config,`branch.${current}.remote`))??soleRemote(config)??'origin';
+}
+// remote.c remotes_remote_for_branch: without a remote of the branch, the only remote the configuration defines (a
+// remote.<name>.<key> entry makes one), else origin.
+function soleRemote(config){
+ const names=new Set();
+ for(const [k] of config){const a=k.indexOf('.'),b=k.lastIndexOf('.');if(a>0&&b>a&&k.slice(0,a).toLowerCase()==='remote')names.add(k.slice(a+1,b));}
+ return names.size===1?[...names][0]:null;
 }
 /**
  * Whether a push to the remote named `remote` goes to the repository its fetch refs (and refs/remotes/<remote>/HEAD)

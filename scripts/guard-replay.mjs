@@ -200,11 +200,22 @@ export async function loadGuard(root,{realFs=false}={}){
 /** The decision of a guard module on a row: {decision: pass|ask|deny|error, reason, trace}; on an exception reason is
  * null and error is the class name of the exception (its message is dropped). */
 // The reader of git that the hook gives the guard for a push's destination (src/edit-context.mjs hookGit): with --real-fs
-// the real git in the row's directory; with the stub, a repository with no configuration and no branch (git config
-// --list prints nothing; every other call fails), so a report does not depend on the machine.
+// the real git in the row's directory; with the stub, a repository with no configuration files and no branch (git
+// config --list prints the command's own -c values, as git does; every other call fails), so a report does not depend
+// on the machine.
 export function replayGit(realFs){
- if(!realFs)return (dir,globals,args)=>args[0]==='config'?{status:0,stdout:''}:{status:1,stdout:''};
- return (dir,globals,args)=>{try{const r=spawnSync('git',[...globals,...args],{cwd:dir,encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});return r.error?null:{status:r.status,stdout:r.stdout};}catch{return null;}};
+ if(!realFs)return (dir,globals,args)=>{
+  if(args[0]!=='config')return {status:1,stdout:''};
+  const listed=[];
+  for(let i=0;i<globals.length;i++){
+   const v=String(globals[i]);
+   const pair=v==='-c'?String(globals[++i]??''):v.startsWith('-c')&&v.length>2?v.slice(2):null;
+   if(pair===null)continue;
+   const eq=pair.indexOf('=');listed.push(eq<0?pair:`${pair.slice(0,eq)}\n${pair.slice(eq+1)}`);
+  }
+  return {status:0,stdout:listed.map(e=>`${e}\0`).join('')};
+ };
+ return (dir,globals,args)=>{try{const r=spawnSync('git',[...globals,...args],{cwd:dir,encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});return r.error?null:{status:r.status,stdout:r.stdout,signal:r.signal};}catch{return null;}};
 }
 export function decide(mod,row,{realFs=false}={}){
  const input={tool_name:row.tool??'Bash',tool_input:{command:row.command},cwd:row.cwd??undefined};
@@ -212,7 +223,7 @@ export function decide(mod,row,{realFs=false}={}){
   try{
    const d=mod.externalChangeDecision(input,{env:{...ENV},platform:PLATFORM,gitRun:replayGit(realFs)});
    // a head may say why a row passes (which write reaches which slot, or why none does)
-   const trace=typeof mod.replayTrace==='function'?mod.replayTrace(input,{env:{...ENV},platform:PLATFORM}):null;
+   const trace=typeof mod.replayTrace==='function'?mod.replayTrace(input,{env:{...ENV},platform:PLATFORM,gitRun:replayGit(realFs)}):null;
    if(misses!==before)return {decision:'error',reason:null,error:'ESTUB',trace:null};
    return {decision:d?.decision??'pass',reason:d?.reason??null,trace};
   // the message of an exception may hold a path of the command: only its class is kept

@@ -736,8 +736,9 @@ function pushWhy(cw,{at,tok,bound,command}){
  if(place!==null&&typeof bound.gitRun==='function'){try{context=gitContext(words,(globals,args)=>bound.gitRun(place,globals,args));}catch{context=null;}}
  const row=hookPushShape(words,context);
  // a push with -u (--set-upstream, or a unique prefix such as --set, as git reads it) sets the upstream of the current
- // branch: a later push reads another configuration
- if(pushShape(g.rest).setUpstream)bound.switched=true;
+ // branch: a later push reads another configuration (a dry run, or a word git stops at, sets nothing)
+ const shape=pushShape(g.rest);
+ if(shape.setUpstream&&!shape.dryRun&&!shape.invalid)bound.switched=true;
  return row?PUSH_WHY[row]:null;
 }
 // Why a git reset --hard in dir (null: not known) is asked, or null for the session's own checkout.
@@ -5727,7 +5728,8 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     // a command before a push in the same command that may change the current branch or the configuration a push reads
     // (checkout, switch, branch -m/-u/…, config, remote, symbolic-ref, worktree, gh pr checkout below): the branch and
     // the configuration read now are not the push's, so it is judged by its words alone
-    if(movesBranch(sub,args))bound.switched=true;
+    // (read by the shared gitCall, which knows git's global options with a value: git --namespace ns switch x)
+    {const gc=gitCall(cw.slice(1));if(movesBranch(gc.sub,gc.rest))bound.switched=true;}
    }
   }
   // M4: a word of a listed program that a variable or the input fills may name a listed operation (chosen: above)
