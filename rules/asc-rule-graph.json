@@ -4973,9 +4973,9 @@
   },
   {
    "kind": "shell.dialect",
-    "code": "code:src/delete-guard.mjs#deleteDecision"
-   },
-   {
+   "code": "code:src/delete-guard.mjs#deleteDecision"
+  },
+  {
    "kind": "merge.head",
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },

@@ -97,10 +97,10 @@ test('an input over the limit passes for a tool nothing judges (from its top-lev
 
 test('a Stop with a reason ends with a message for the person, not a block; ASC_STOP_BLOCK=1 brings the block back',async t=>{
  const d=tempDir('asc-stop-message-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));
- const run=async(env,sid)=>{
+ const run=async(env,sid,extra={})=>{
   let out='';const stream=new PassThrough();
   const done=runDelegationStopHook(stream,{write:s=>{out+=s;},env,stateDir:d,reviewStop:()=>({reason:'ASC: 未レビューのcommitがある',marks:[`review-${Buffer.from(sid).toString('hex').padEnd(16,'0')}`]}),filingStop:()=>null});
-  stream.end(JSON.stringify({session_id:sid,cwd:d,stop_hook_active:false,last_assistant_message:'done'}));
+  stream.end(JSON.stringify({session_id:sid,cwd:d,stop_hook_active:false,last_assistant_message:'done',...extra}));
   await done;return out?JSON.parse(out):null;
  };
  const message=await run({},'stop1');
@@ -109,6 +109,23 @@ test('a Stop with a reason ends with a message for the person, not a block; ASC_
  assert.equal(await run({},'stop1'),null,'once per session and condition');
  const blocked=await run({ASC_STOP_BLOCK:'1'},'stop2');
  assert.equal(blocked.decision,'block');assert.match(blocked.reason,/未レビューのcommit/);
+ // Codex shows no Stop systemMessage in codex exec (docs/evidence/2716-useless-stops): there the default is the block,
+ // and ASC_STOP_BLOCK=0 chooses the message
+ const codex=await run({},'stop3',{asc_host:'codex'});
+ assert.equal(codex.decision,'block');assert.match(codex.reason,/未レビューのcommit/);
+ const codexMessage=await run({ASC_STOP_BLOCK:'0'},'stop4',{asc_host:'codex'});
+ assert.equal(codexMessage.decision,undefined);assert.match(codexMessage.systemMessage,/未レビューのcommit/);
+});
+
+test('the Codex wrapper gives delegation-stop the input with asc_host, so the Codex default applies',async()=>{
+ const {runCodexHook}=await import('../src/codex-hook.mjs');
+ let given=null;
+ const spawn=(args,o)=>{given=JSON.parse(o.input);return {status:0,stdout:''};};
+ const stream=new PassThrough();
+ const done=runCodexHook('delegation-stop',stream,()=>{},{spawn,env:{}});
+ stream.end(JSON.stringify({hook_event_name:'Stop',session_id:'s',turn_id:'t',cwd:'/w',stop_hook_active:false,last_assistant_message:'起票するかどうかは決めていない'}));
+ await done;
+ assert.equal(given?.asc_host,'codex');
 });
 
 // #2716 (CodeRabbit on src/merge-guard.mjs, accepted as a limit by the coordinator after Fable and astra): a merge-check

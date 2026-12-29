@@ -56,3 +56,5 @@ Codex 0.177.3（調停者の決定により、使い捨ての `CODEX_HOME` で�
 
 - 対照の hook：`{"systemMessage":"…"}` を出す hook は `hook: Stop Completed`（受け入れる）、JSON でない出力の hook は `hook: Stop Failed` になった。つまり Codex は `systemMessage` を拒否しない。
 - 表示：`codex exec` の出力（人が読む形・`--json`・rollout の記録）には、`systemMessage` の本文が出なかった。TUI での表示は、この確認の範囲外。
+
+この結果を受けて（再レビュー 004 の M1）、Codex の既定は block のままにした。`src/codex-hook.mjs` が `asc_host: codex` を付けて `delegation-stop` に渡し、`ASC_STOP_BLOCK=0` を付けたときだけ案内にする。Claude Code の既定は `systemMessage` で、ここは変えていない。

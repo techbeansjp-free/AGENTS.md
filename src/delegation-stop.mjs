@@ -243,7 +243,12 @@ export async function runDelegationStopHook(stream,{write=s=>process.stdout.writ
   try{keep(switchedOff(env.ASC_DELEGATION_STOP)?null:filingStop(input,{env,check:check??stopCheck({started}),seen}));}catch{/* fail open */}
   // #2716: the Stop is not blocked: the reasons are shown as a message (systemMessage) and the session ends, so a turn
   // never starts again for them. ASC_STOP_BLOCK=1 (or on, true, yes) brings back the one block of each condition.
-  if(reasons.length)write(`${JSON.stringify(switchedOn(env.ASC_STOP_BLOCK)?{decision:'block',reason:reasons.join('\n\n')}:{systemMessage:reasons.join('\n\n')})}\n`);
+  // #2716: Claude Code shows a Stop systemMessage to the person (checked on the real Host), so the default there is the
+  // message. Codex 0.177.3 accepts it but shows its text nowhere in `codex exec` (isolated real-Host check,
+  // docs/evidence/2716-useless-stops), so on Codex (asc_host, from src/codex-hook.mjs) the default stays the block that
+  // reaches the model; ASC_STOP_BLOCK=0 there, =1 on Claude Code, chooses the other.
+  const block=input?.asc_host==='codex'?!switchedOff(env.ASC_STOP_BLOCK):switchedOn(env.ASC_STOP_BLOCK);
+  if(reasons.length)write(`${JSON.stringify(block?{decision:'block',reason:reasons.join('\n\n')}:{systemMessage:reasons.join('\n\n')})}\n`);
  }catch{/* fail open: the stop happens as without the hook */}
  finally{process.exitCode=0;}
 }
