@@ -364,7 +364,8 @@ function callReadings(cmd,code){
  * X, mapfile X, declare X; or X[0]=…) brings its words, its here-documents and here-strings, and the commands piped
  * into it (gh … | while read -r X): its input as far as the text holds it (a file it reads is not). Where that input
  * is not followed (a redirection from a word that expands, < <(…); a pipe from a group, a subshell or a loop; a command
- * in a compound's body, do read X; …; done <<< …), and for ${X=…}, the whole text is what may reach the code. A name the text does not hold (one from the environment) brings no text. */
+ * anywhere in a compound (a loop's body, if, a group: do …; read X; done <<< …), which reads the compound's input), and
+ * for ${X=…}, the whole text is what may reach the code. A name the text does not hold (one from the environment) brings no text. */
 function flowText(own,cw,src){
  const whole=typeof src==='string'?src:own,parts=[own];
  if(/\$\{?[@*0-9]/.test(own))parts.push(...cw);
@@ -373,6 +374,18 @@ function flowText(own,cw,src){
  const input=c=>[...c.words.map(w=>w.v),...c.redirs.flatMap(r=>[r.heredoc,r.op==='<<<'?r.target?.v:undefined].filter(x=>typeof x==='string'))];
  // an input the text gives in a way not followed: a redirection of fd 0 from a word that expands (< <(…), < "$F")
  const unfollowed=c=>c.redirs.some(r=>(r.fd===0||r.fd===null||r.fd===undefined)&&['<','<&','<>'].includes(r.op)&&r.target?.expand);
+ // the depth of compounds (loops, if, case, groups, subshells) around each command, before it runs: a command in a
+ // compound's body reads the compound's input, which the reading below does not follow
+ const depth=[];
+ for(let i=0,d=0;i<list.length;i++){
+  depth.push(d);
+  const c=list[i];
+  if(c.scope){d+=c.scope==='('?1:-1;continue;}
+  const ws=c.words.map(w=>w.v);
+  let k=0;while(/^(?:do|then|else|elif|!)$/.test(ws[k]??''))k++;
+  if(/^(?:while|until|for|select|if|case|\{)$/.test(ws[k]??''))d++;
+  if(/^(?:done|fi|esac|\})$/.test(ws[0]??''))d=Math.max(0,d-1);
+ }
  const seen=new Set(),todo=refs(own);
  while(todo.length){
   const n=todo.pop();
@@ -391,7 +404,7 @@ function flowText(own,cw,src){
    if(!ws.some((w,k)=>w===n&&ws[k-1]!=='for'&&ws[k-1]!=='select'||w===`-v${n}`||w.startsWith(`${n}[`)))continue;
    // a command that may set the name otherwise: its input as far as the text holds it, or the whole text where its
    // input is not followed (a command in a compound's body reads the compound's input: do read X; …; done <<< …)
-   if(!['while','until'].includes(ws[0])&&/^(?:do|then|else|elif|if|\{|!|\(|case|select)$/.test(ws[0]??''))return whole;
+   if(depth[i]>0||!['while','until'].includes(ws[0])&&/^(?:do|then|else|elif|if|\{|!|\(|case|select)$/.test(ws[0]??''))return whole;
    if(unfollowed(c))return whole;
    const text=input(c);
    for(let j=i;j>0&&(list[j].start==='|'||list[j].start==='|&');j--){

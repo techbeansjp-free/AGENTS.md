@@ -223,6 +223,11 @@ test('#2739 review 002 H1: a value given by an input not followed is judged with
   v=>`{ echo ${v}; } | while read -r X; do :; done`,
   v=>`(echo ${v}) | read -r X`,
   v=>`while true; do read -r X || break; done <<< '${v}'`,
+  // review 003 H1: a read that is not the first command of the body, on its own line, or in an if
+  v=>`while true; do\n read -r X || break\n :\ndone <<< '${v}'`,
+  v=>`while true; do :; read -r X || break; done <<< '${v}'`,
+  v=>`if true; then read -r X; fi <<< '${v}'`,
+  v=>`{ :; read -r X; } <<< '${v}'`,
  ];
  for(const set of SET)for(const f of UNFIXED){
   const m=`${set('gh pr merge 12')}; ${f}`;
@@ -232,7 +237,7 @@ test('#2739 review 002 H1: a value given by an input not followed is judged with
   assert.equal(whole(w)?.decision,'deny',w);
   assert.equal(writeCalls(w).length>0,true,w);
  }
- for(const c of [`while read -r c; do eval "$c"; done < <(echo 'gh pr merge 12')`,`{ echo gh pr merge 12; } | while read -r c; do eval "$c"; done`,`(echo gh pr merge 12) | while read -r c; do sh -c "$c"; done`,`while true; do read -r c || break; eval "$c"; done <<< 'gh pr merge 12'`]){
+ for(const c of [`while read -r c; do eval "$c"; done < <(echo 'gh pr merge 12')`,`{ echo gh pr merge 12; } | while read -r c; do eval "$c"; done`,`(echo gh pr merge 12) | while read -r c; do sh -c "$c"; done`,`while true; do read -r c || break; eval "$c"; done <<< 'gh pr merge 12'`,`while true; do\n read -r X || break\n eval "$X"\ndone <<< 'gh pr merge 12'`]){
   assert.equal(whole(c)?.decision,'deny',c);
   assert.equal(mergeCalls(c).length>0,true,c);
  }
