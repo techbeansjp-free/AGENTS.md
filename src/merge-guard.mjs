@@ -219,8 +219,10 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands
   // after it are not known. Refused once, whenever the entry check (HINT) matched: nothing is searched for after a word not
   // read (007 M1 and re-check 1 N5: a gh found by the bash reading misses xargs gh, g\h and "g"h; the coordinator's
-  // decision on PR #2679)
-  if(!dialect&&dialectIn(toks)){dialect=true;merges.push({dialect:true});}
+  // decision on PR #2679). #2700: only where the code's text, with every quote and backslash removed (unquoted, as for the
+  // deep code), holds gh: with no gh there it holds no merge, and the hook refuses the form apart (the delete guard's
+  // shell.dialect), so a merge's rules and refusal are not given for a command without one
+  if(!dialect&&dialectIn(toks)&&/\bgh\b/.test(unquoted(code))){dialect=true;merges.push({dialect:true});}
   for(const cmd of commands(toks)){
    if(cmd.scope)continue;
    const {words,rds,reads,nested,itemsCut}=callReadings(cmd);
