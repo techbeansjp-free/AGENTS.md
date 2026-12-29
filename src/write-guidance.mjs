@@ -56,7 +56,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'merge.deep':entry('merge','入れ子を浅くし、`gh pr merge`を確認済みの完全なSHAつきで直接書く'),
  'merge.dialect':entry('merge','二重引用符の中の`${…}`に`\'`・`$\'`を置かない（既定値は先に変数へ入れ、`"${X:-$D}"`と書く）。`gh pr merge`は確認済みの完全なSHAつきで直接書く'),
  'merge.admin':entry('merge','Agentは`--admin`を付けず、必須checkの合格と`merge-check`の合格を待って`--match-head-commit <完全SHA>`でmergeする。'),
- 'merge.queue.unreadable':entry('merge','queryと値は`-f query=\'…\'`・`-f <名前>=<値>`で直接書き、他のoptionの変数は`"$X"`と引用する。queryをfileで渡すなら、fileは前のBashの命令で書き、`-F query=@<path>`のpathは字句で書く（相対pathは`cd`しない命令で）。'),
+ 'merge.queue.unreadable':entry('merge','queryと値は`-f query=\'…\'`・`-f <名前>=<値>`で直接書き、他のoptionの変数は`"$X"`と引用する。queryをfileで渡すなら、fileは前のBashの命令で普通のfileとして書き、`-F query=@<path>`のpathは字句で書く（同じ命令の他の語でそのfileと置き場所のdirectoryに触れない。相対pathは`cd`しない命令で）。'),
  'merge.queue.unbound':entry('merge','`next`の命令をそのまま実行する。'),
  'merge.queue.deep':entry('merge','入れ子を浅くして直接書く。'),
  'ghapi.merge':entry('merge','`gh api`でmergeせず、`merge-check`の合格の後に`gh pr merge <PR> --merge --match-head-commit <完全SHA>`（merge queueのあるマージ先でauto-mergeを許可しないrepositoryでは`next`の`enqueuePullRequest`の命令）をそのまま実行する。'),
@@ -102,17 +102,18 @@ export function guided(decision,kinds,reason,extra={}){
  const list=[...new Set([kinds].flat())];
  let text=String(reason);
  for(const k of list){const how=howOf(k);if(!text.includes(how))text+=text.endsWith('\n')||!text?how:`\n${how}`;}
- const d={decision,reason:onceEach(text)};
+ const d={decision,reason:text};
  Object.defineProperty(d,'kinds',{value:Object.freeze(list)});
  for(const [k,v] of Object.entries(extra))Object.defineProperty(d,k,{value:v});
  return d;
 }
-/* #2721: a reason joined from several (the asks of one Bash command, the commands a wrapper runs) repeated the same
- * sentence once per part (実行してよいか利用者が確かめる（…）。 after each external change). A sentence is the text up to
+/* #2721: a reason joined from several (the asks of one Bash command, the commands a wrapper runs: toolDecision joins them
+ * with this) repeated the same sentence once per part (実行してよいか利用者が確かめる（…）。 after each external change). A sentence is the text up to
  * a 。 outside brackets （…）, (…) and 「…」, or up to a line end; one that the text already holds earlier is dropped, with
  * a line left empty dropped. A sentence of a few characters is kept (a 。 alone, a short label), so only a repeated
- * instruction or explanation goes. */
-function onceEach(text){
+ * instruction or explanation goes. Not applied in guided(): a rule's paragraph that a refusal shows whole is found again in
+ * the transcript by its whole text (src/rule-delivery.mjs), so it is never cut (review r0-Q1). */
+export function withoutRepeats(text){
  const seen=new Set(),lines=[];
  for(const line of text.split('\n')){
   let out='',part='',depth=0;
