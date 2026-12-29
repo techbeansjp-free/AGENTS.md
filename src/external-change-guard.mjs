@@ -5682,14 +5682,14 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    // #2756: where the values the text fixes make this a run of a shell script by a path (R=<dir>; bash "$R/w.sh" gh pr
    // merge 1), the command with the values written in is given to the merge, delete and gh api guards (valueCommand)
    // (review 004 M1) where the shell's directory is not known (cd "$R" before it), only a script named by an absolute path
-   // is given, as the direct form reads it (scriptFile), without a directory of its own
+   // is given, as the direct form reads it (scriptFile), and read from a directory not known (placeUnknown; review 005 M2)
    if(valueRuns&&views.includes(v))for(const vc of valueRuns.variantsOf(ci))if(vc.words.some(w=>w.resolved)){
     const n=bound.runs.length;
     recordRuns(cmd,{...v,cw:v.cw.map((x,i)=>vc.words[v.pre+i]?.resolved?vc.words[v.pre+i].v:x),tok:i=>vc.words[v.pre+i]},bound,run,pipeIn);
     const named=bound.runs.splice(n).filter(x=>x.path!==undefined&&x.kind!=='interp'&&!x.fed);
     const known=typeof run==='string';
     const text=named.length&&(known||named.every(x=>P.isAbsolute(x.path)))?valueCommand(vc.words.slice(cmdFrom),command):null;
-    if(text!==null)(bound.valueCommands??=[]).push({command:text,...known?{cwd:run}:{},guardsOnly:true});
+    if(text!==null)(bound.valueCommands??=[]).push({command:text,...known?{cwd:run}:{placeUnknown:true},guardsOnly:true});
    }
    // #2681: the words after a script file run, kept to be given to the other guards when its code is not read (handTails)
    if(bound.tailArgs)for(const r of bound.runs.slice(from))if(r.argAt!==undefined)r.tails=argTails(v,r.argAt+1,command);
@@ -6011,14 +6011,17 @@ export function externalChangeDecision(input,options={}){
  const fresh=(moved,out)=>({left:READ_LIMIT,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null});
  // One reading of the Bash command: the walk (decided again with the streams moved from the start when an exec moves them),
  // its class, and the operation chosen in a later command.
+ // #2756 (review 005 M2): a command given where the shell's directory is not known (options.placeUnknown: a value
+ // command after cd "$X") is read from a directory not known, as the direct form reads the script it runs
+ const at=options.placeUnknown===true?{cwd,dir:null}:{cwd};
  const readOnce=literal=>{
   // #2756: the first reading gets the reader too (bound.values), only to give the runs of scripts a fixed variable names
   // to the merge, delete and gh api guards (valueCommands); the second reads the commands with the values (bound.literal)
   const withLiteral=b=>{if(literal)b.literal=literal;else if(typeof options.literal==='function')b.values=options.literal;return b;};
-  let bound=withLiteral(fresh(false,false)),op=checkExternal(command,{cwd},0,bound);
+  let bound=withLiteral(fresh(false,false)),op=checkExternal(command,at,0,bound);
   // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
   // loop or a function): the Bash command is decided again with the streams moved from the start
-  if(bound.streamsMoved){if(tracing){tracing.length=0;traceWrote=false;}bound=withLiteral(fresh(true,bound.outMoved===true));op=checkExternal(command,{cwd},0,bound);}
+  if(bound.streamsMoved){if(tracing){tracing.length=0;traceWrote=false;}bound=withLiteral(fresh(true,bound.outMoved===true));op=checkExternal(command,at,0,bound);}
   if(!op)return {bound,op,cls:null};
   let cls=decisionClass(op,command,bound,cwd);
   // CodeRabbit (PR #2679, architecture finding): a word that chooses gh's or git's operation in a later command is refused

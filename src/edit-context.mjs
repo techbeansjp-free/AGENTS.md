@@ -1252,7 +1252,7 @@ export function toolDecision(input,options={}){
   // other guards and none for a form not read; past the depth it is not judged (no refusal for that only)
   if(x.guardsOnly){
    if(depth+1>=POSITIONAL_DEPTH)continue;
-   const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,guardsOnly:true});
+   const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,guardsOnly:true,placeUnknown:!x.cwd&&(x.placeUnknown===true||options.placeUnknown===true)});
    const why=`変数を字句の値として読んだ命令（${x.command}）`;
    if(d?.decision==='deny')return guided('deny',kindsOf(d),`${why}：${d.reason}`);
    if(d)asks.push(guided(d.decision,kindsOf(d),`${why}：${d.reason}`));
@@ -1264,7 +1264,7 @@ export function toolDecision(input,options={}){
   if(depth+1>=POSITIONAL_DEPTH){const r=stop('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);if(r)return r;continue;}
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
-  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,...x.unread?{unreadTail:true}:{}});
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,placeUnknown:options.placeUnknown===true&&!x.cwd,...x.unread?{unreadTail:true}:{}});
   if(d?.decision==='deny'){const r=stop('deny',kindsOf(d),`${at}：${d.reason}`);if(r)return r;continue;}
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }
