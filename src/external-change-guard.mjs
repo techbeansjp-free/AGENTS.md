@@ -4050,7 +4050,16 @@ function readerPrograms(cw){
  // docker and podman read a compose file only for their compose subcommand: the first word after the global options
  // (and the values of those that take one; PR CodeRabbit: docker run alpine echo compose is not compose)
  if(/^(?:docker|podman)$/.test(n)){
-  for(let i=1;i<cw.length;i++){const w=cw[i];if(w.startsWith('-')){if(DOCKER_VALUE.test(w))i++;continue;}if(w==='compose')out.add('docker');break;}
+  // an option not listed (podman --root /x) may take a value or not: both are read, as for a runner below
+  const seen=new Set(),todo=[1];
+  while(todo.length){
+   const p=todo.pop();
+   if(p>=cw.length||seen.has(p))continue;
+   seen.add(p);
+   const w=cw[p];
+   if(w.startsWith('-')){if(DOCKER_VALUE.test(w))todo.push(p+2);else{todo.push(p+1);if(!w.includes('='))todo.push(p+2);}continue;}
+   if(w==='compose')out.add('docker');
+  }
   return out;
  }
  add(cw[0]);
@@ -4074,7 +4083,8 @@ function readerPrograms(cw){
  // flags before it (-Im) and to its module (-mpre_commit). -W and -X take a value (PR CodeRabbit).
  if(/^python(?:\d+(?:\.\d+)?)?$/.test(n))py:for(let i=1;i<cw.length;i++){
   const w=cw[i];
-  if(!w.startsWith('-')||w==='-'||w==='--'||w.startsWith('--'))break;
+  if(!w.startsWith('-')||w==='-'||w==='--')break;
+  if(w.startsWith('--')){if(w==='--check-hash-based-pycs')i++;continue;}
   for(let j=1;j<w.length;j++){
    const c=w[j];
    if(c==='m'){const mod=j+1<w.length?w.slice(j+1):cw[i+1];if(mod)add(mod.split('.')[0]);break py;}
