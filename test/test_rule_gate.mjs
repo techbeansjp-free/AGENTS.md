@@ -29,7 +29,6 @@ const root=fileURLToPath(new URL('..',import.meta.url));
 const H='0123456789abcdef0123456789abcdef01234567';
 // The passed merge-check evidence the merge hook compares (src/merge-evidence.mjs), so a bound merge reaches the gate.
 const EVIDENCE=passedEvidence([[12,H]]);
-const CLI=JSON.stringify(path.resolve(root,'bin/asc-v05.mjs'));
 const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
 const out=(input,o)=>{
  // Model-visible hook output is recorded explicitly; a marker alone proves nothing.
