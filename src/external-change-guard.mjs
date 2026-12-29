@@ -2039,7 +2039,9 @@ export function runnerCode(cw){
  // #2709: an option the table does not take exactly: [null] (not read), marked unread
  if(s?.unread)return Object.assign([null],{unread:true});
  if(s?.stdin)return [null];
- return s?.code?.length&&!s.argv?[s.code.map(x=>x.v).join(' ')]:[];
+ // at: the indexes in cw of the words that make the code (watch joins the words from its first operand)
+ if(!s?.code?.length||s.argv)return [];
+ return Object.assign([s.code.map(x=>x.v).join(' ')],{at:s.from!==undefined?cw.slice(s.from).map((x,k)=>s.from+k):s.code.map(x=>x.i)});
 }
 // #2640 (step 2): the code that env -S runs (its string, with the words after it), for the merge guard (mergeCalls)
 export const envSplitCode=(cw,lead)=>splitStrings(lead).map(s=>[s.v,...cw.map(x=>sq(x))].join(' '));

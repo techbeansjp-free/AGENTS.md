@@ -182,8 +182,8 @@ function callReadings(cmd){
   return {rd,tokens:cmd.words.slice(pre),lead,xa:isXargs(lead),items:itemReadings(rd.cw,rd.reps)};
  });
  const runner={unread:false};
- const nested=new Set(reads.flatMap(({rd,lead,items})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner),
-  ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner)])]]));
+ const nested=new Set(reads.flatMap(({rd,lead,items,tokens})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner,tokens,rd.reps),
+  ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner,tokens.slice(x.at),[...rd.reps??[],...x.reps??[]])])]]));
  for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
  return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread};
 }
@@ -201,22 +201,28 @@ function namedAtRun(code){
   if(c.scope)continue;
   const words=c.words.map(w=>w.v),rds=commandReadings(words[0]==='do'?words.slice(1):words);
   if(rds.cut||!launchReadings(rds))return true;
-  if(rds.some(rd=>rd.cw.length&&c.words[words.length-rd.cw.length]?.expand))return true;
+  // [[ … ]] and (( … )) are the shell's tests, not a command (as the external-change guard reads them; CodeRabbit)
+  if(rds.some(rd=>{const w=c.words[words.length-rd.cw.length];return rd.cw.length&&w?.expand&&!/^(?:\[\[|\(\()/.test(w.v);}))return true;
  }
  return false;
 }
-function runnerCodes(cmd,cw,runner){
+// CodeRabbit (PR #2711): code that the outer shell changes before the program gets it is not read either: a word of the
+// code that expands there (su -c "echo $C": its text as written is not what runs), a word holding a replacement string
+// that xargs fills (xargs -I@ flock f -c @), a here-string that expands, and a here-document whose delimiter is not
+// quoted that holds $ or a backquote. Only the standard input (fd 0) is the shell's input (su u 3<<< x reads a pipe).
+function runnerCodes(cmd,cw,runner,tokens=[],reps=[]){
  const out=[],codes=runnerCode(cw);
  if(codes.unread){runner.unread=true;return out;}
  for(const code of codes){
   if(code===null){
-   const input=cmd.redirs.flatMap(r=>r.heredoc!==undefined?[r.heredoc]:r.op==='<<<'&&r.target?[r.target.v]:[]);
+   const input=cmd.redirs.filter(r=>r.fd===null||r.fd===undefined||r.fd===0)
+    .flatMap(r=>r.heredoc!==undefined?[{v:r.heredoc,changes:!r.quoted&&/[$`]/.test(r.heredoc)}]:r.op==='<<<'&&r.target?[{v:r.target.v,changes:!!r.target.expand}]:[]);
    if(!input.length)runner.unread=true;
-   for(const x of input){out.push(x);if(namedAtRun(x))runner.unread=true;}
+   for(const x of input){out.push(x.v);if(x.changes||namedAtRun(x.v))runner.unread=true;}
    continue;
   }
   out.push(code);
-  if(namedAtRun(code))runner.unread=true;
+  if(namedAtRun(code)||(codes.at??[]).some(k=>tokens[k]?.expand||reps.some(r=>r&&cw[k]?.includes(r))))runner.unread=true;
  }
  return out;
 }

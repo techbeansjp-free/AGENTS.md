@@ -122,6 +122,10 @@ test('code that is not read from the command text is refused where the command m
   "flock /tmp/l --command='gh pr merge 12'","flock /tmp/l --comm 'gh pr merge 12'","flock /tmp/l -nc 'gh pr merge 12'","su --s /bin/sh -c 'gh pr merge 12'",
   "script --log x.log -c 'gh pr merge 12' /dev/null","watch -Z 'gh pr merge 12'","su --login=x -c 'gh pr merge 12'","runuser -u u -Z gh pr merge 12",
   "flock -Z /tmp/l -c 'gh pr merge 12'",
+  // CodeRabbit (PR #2711): code that the outer shell or xargs changes, and a pipe behind a here-string on another fd
+  "C='x; gh pr merge 12'; su -c \"echo $C\" u","C='x; gh pr merge 12'; flock /tmp/l -c \"echo $C\"","C='x; gh pr merge 12'; watch echo $C",
+  "printf 'gh pr merge 12' | xargs -I@ flock /tmp/l -c @","echo 'gh pr merge 12' | su u 3<<< true",
+  'C="x; gh pr merge 12"; su u <<< "echo $C"','C="x; gh pr merge 12"; su u <<EOF\necho $C\nEOF',
   'C="gh pr merge 12"; su u <<EOF\n$C\nEOF',"C=\"gh pr merge 12\"; su u <<'EOF'\n$C\nEOF",'C="gh pr merge 12"; su u <<< "$C"','C="gh pr merge 12"; script -q <<EOF\nnice $C\nEOF'];
  for(const c of refused){
   assert.deepEqual(mergeCalls(c).map(x=>x.head),['live'],c);
@@ -148,7 +152,8 @@ test('ordinary commands in such a program pass (no new asks or denials)',t=>{
   // review M2: BSD script -t time file command
   'script -t 0 out.log gh pr view 1',
   // re-check 2 N2: options not read exactly, without gh and merge in the text
-  "su --s /bin/sh -c 'npm test'","su -c 'gh pr merge 12' -c true u","script -c 'gh pr merge 12' -c true /dev/null","watch -Z 'gh pr list'","flock /tmp/l --comm 'npm test'"];
+  "su --s /bin/sh -c 'npm test'","su -s /bin/bash -c '[[ -n yes ]] && gh api repos/o/r'","su -c '(( 1 )) && gh pr view 1' u",
+  "C='x; gh pr merge 12'; su -c 'echo $C' u","su u <<'EOF'\necho $C gh pr view 1\nEOF","su -c 'gh pr merge 12' -c true u","script -c 'gh pr merge 12' -c true /dev/null","watch -Z 'gh pr list'","flock /tmp/l --comm 'npm test'"];
  for(const c of pass){
   assert.deepEqual(mergeCalls(c).filter(x=>x.head!=='ok'),[],`${c}: mergeCalls`);
   assert.deepEqual(writeCalls(c),[],`${c}: writeCalls`);
