@@ -176,3 +176,11 @@ test('#2719 review 001 (H1-H3): a word that only looks like an assignment, a nam
  // printf without -v still lets the fixed value be read
  assert.equal(merge(`H=${H}; printf '%s\\n' x; gh pr merge 12 --merge --match-head-commit "$H"`),null);
 });
+
+test('#2719: a word that only holds the name sets nothing; a word that may set it, anywhere, keeps the name unresolved',()=>{
+ for(const c of [`H=${H}; git log -1 --format=H; echo "H is set"; gh pr merge 12 --merge --match-head-commit "$H"`])assert.equal(merge(c),null,c);
+ for(const c of [`H=${H}; git commit -m H=x; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; H+=x; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; H[1]=x; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; export H; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; exec {H}>f; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; : {H}>f; gh pr merge 12 --match-head-commit "$H"`])
+  assert.equal(merge(c)?.decision,'deny',c);
+});

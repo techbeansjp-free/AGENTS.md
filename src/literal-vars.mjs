@@ -29,8 +29,9 @@ const NAME=/^[A-Za-z_]\w*$/;
 const ASSIGN=/^([A-Za-z_]\w*)=/;
 // Text that may set a variable the text does not name, or run code that may set one, wherever it is (also quoted:
 // the hook does not follow quotes into code a command may run): arithmetic, ${!…}, zsh's ${(…)…} flags (P names a
-// variable by a value), an ANSI-C quote (its escapes may spell a name: read $'\x48'), IFS.
-const HIDDEN=/\(\(|\$\[|\$\{!|\$\{\(|\$'|\bIFS\b/;
+// variable by a value), an ANSI-C quote (its escapes may spell a name: read $'\x48'), IFS, a redirection that assigns
+// a file descriptor to a name ({fd}>file).
+const HIDDEN=/\(\(|\$\[|\$\{!|\$\{\(|\$'|\bIFS\b|\{[A-Za-z_]\w*\}\s*[<>]/;
 // #2719 review 002 (H4, the design escalation): which commands may set a variable is decided by an allow-list, not by
 // listing the ways a name can be hidden. Only the shell itself sets its variables: an external program cannot. So a
 // command that runs (after command, builtin and the keywords) is either a program, which is not read further, or one of
@@ -76,13 +77,17 @@ export function literalVariants(code){
  const raw=w=>Number.isInteger(w?.start)&&Number.isInteger(w?.adjacent)?code.slice(w.start,w.adjacent):null;
  // The definitions: name -> {at (the place of its word), from (the first command it holds for), to (past the last),
  // values, chain (an assignment after &&: the commands from it to the use must be joined by &&)}.
- const defs=new Map(),bad=new Set();
+ const defs=new Map(),bad=new Set(),setters=new Map();
+ const bump=name=>setters.set(name,(setters.get(name)??0)+1);
  const define=(name,d)=>{if(defs.has(name))bad.add(name);else defs.set(name,d);};
  const blocks=[];let depth=0;
  for(let i=0;i<list.length;i++){
   const cmd=list[i];
   if(cmd.scope){depth+=cmd.scope==='('?1:-1;if(depth<0)return identity(list);continue;}
   const words=cmd.words;
+  // the places that may set a name: a word NAME=…, NAME+=… or NAME[…] anywhere (an assignment, also one before a command
+  // or an argument that only looks like one), the name of a for or select, and the names given to read, unset or export
+  for(const w of words){const m=/^([A-Za-z_]\w*)(?:\+?=|\[)/.exec(w.v);if(m)bump(m[1]);}
   // a word as written without quotes, escapes or expansions (a quoted keyword, "for", is a command name; H\=x and
   // H"="x are no assignments), or null
   const bare=w=>!w.expand&&raw(w)===w.v?w.v:null;
@@ -99,6 +104,7 @@ export function literalVariants(code){
    if(Object.hasOwn(SETTERS,run.v)){
     const option=SETTERS[run.v];
     if(!args.every(w=>{const b=bare(w);return b!==null&&(NAME.test(b)||option.test(b)||run.v==='export'&&assignment(w)&&NAME.test(assignment(w)));}))return identity(list);
+    for(const w of args)if(NAME.test(w.v))bump(w.v);
    }else if(Object.hasOwn(PRINTERS,run.v)){
     for(const w of args){
      if(w.expand)return identity(list);
@@ -115,6 +121,7 @@ export function literalVariants(code){
   if(Object.hasOwn(OPEN,head)){
    const b={close:OPEN[head]};
    const name=bare(words[k+1]??{});
+   if((head==='for'||head==='select')&&words[k+1])bump(words[k+1].v);
    if((head==='for'||head==='select')&&bare(words[k+2]??{})==='in'&&NAME.test(name??'')){
     const values=words.slice(k+3).map(w=>!w.expand&&raw(w)!==null&&!/[*?[\]{}~]/.test(raw(w))?w.v:null);
     if(head==='for'&&values.length&&!values.includes(null)&&!SPECIAL.test(name))define(name,b.loop={at:words[k+1].start,from:i+1,to:list.length,values});
@@ -134,13 +141,14 @@ export function literalVariants(code){
   }
  }
  if(blocks.length||depth)return identity(list);
- // Every place of a defined name in the text must be its definition or a reference $NAME, ${NAME} or ${NAME:?}.
+ // A defined name must have no place that may set it besides its definition. Only the builtins above can set a variable
+ // (a program cannot), and they name it by such a word; a word that only holds the name (o/r, a commit message) sets
+ // nothing.
  for(const [name,d] of defs){
-  const places=[...code.matchAll(new RegExp(`(?<![\\w$]|\\$\\{|\\$\\{#)${name}(?!\\w)`,'g'))].map(m=>m.index);
   // ${NAME=…}, ${NAME:=…} and zsh's ${NAME::=…} assign it: a braced form with = before its first } is refused; any
   // other form only reads it (not replaced: the word stays as written)
   const braced=[...code.matchAll(new RegExp(`\\$\\{${name}(?!\\w)`,'g'))].every(m=>!/^[^}]*=/.test(code.slice(m.index+name.length+2)));
-  if(bad.has(name)||places.length!==1||places[0]!==d.at||!braced)defs.delete(name);
+  if(bad.has(name)||setters.get(name)!==1||!braced)defs.delete(name);
  }
  const holds=(d,i)=>{
   if(i<d.from||i>=d.to)return false;
