@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted,dialectIn,dialectHolds} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
-import {launchStarts,launchDirs,launchPlace,launchCodes,commandReadings,envSplitCode,runnerCode,runnerArgv,runsString} from './external-change-guard.mjs';
+import {launchStarts,launchDirs,launchPlace,launchCodes,commandReadings,envSplitCode,runnerCode,runnerArgv,runsString,sq} from './external-change-guard.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -798,7 +798,8 @@ function userArgs(vs){
  }
  const rest=vs.slice(i);
  if(!rest.length||!user&&!vs.slice(1,i).includes('--'))return [];
- return user?[rest.join(' ')]:shellCode(['sh',...rest],[]);
+ // runuser -u runs its words as a program: each word is quoted as it is (sh -c 'rm -rf /' stays one code)
+ return user?[rest.map(sq).join(' ')]:shellCode(['sh',...rest],[]);
 }
 // su and runuser run their code as another user (su - and -l in that user's home): where it runs is not read
 // (guess). trap runs its code later (at a signal or the exit): it is judged where it is written and again at the end

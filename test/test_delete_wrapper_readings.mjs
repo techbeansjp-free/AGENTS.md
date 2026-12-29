@@ -89,8 +89,9 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
  // su and runuser without -c: runuser -u runs the command after its user, the words after su's -- go to the user's
  // shell; judged as that code run as that user (review 002 N2)
  for(const c of ['runuser -u root -- rm -rf /','runuser -u root rm -rf ~','runuser --user=root -- rm -rf /',"su - root -- -c 'rm -rf /'",
-  "su root -- -c 'rm -rf ~'","runuser -l root -- -c 'rm -rf /'"])assert.equal(decide(c),'deny',c);
- for(const c of ['runuser -u root -- ls','runuser -u root -- rm -rf build',"su - root -- -c 'make test'",'su root','su -'])assert.equal(decide(c),'pass',c);
+  "su root -- -c 'rm -rf ~'","runuser -l root -- -c 'rm -rf /'","runuser -u root -- sh -c 'rm -rf /'","runuser -u root -- bash -c 'rm -rf ~'",
+  "runuser -u root -- env sh -c 'rm -rf /'","runuser -u root sh -c 'rm -rf /'"])assert.equal(decide(c),'deny',c);
+ for(const c of ['runuser -u root -- ls','runuser -u root -- rm -rf build',"runuser -u root -- sh -c 'make test'","runuser -u root -- echo 'rm -rf /'","su - root -- -c 'make test'",'su root','su -'])assert.equal(decide(c),'pass',c);
  // trap runs its code later: it is judged where it is written and as written at the end of the command (the worse of
  // the two), with the values that trap's word expanded when it ran
  const RANK={pass:0,ask:1,deny:2},worse=(...cs)=>cs.map(c=>decide(c)).sort((x,y)=>RANK[y]-RANK[x])[0];

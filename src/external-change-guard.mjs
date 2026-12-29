@@ -2173,7 +2173,8 @@ function extraCode(cw,lead,cmd){
  if(ls?.join)for(const k of ls.starts)out.push(cw.slice(k).join(' '));
  return out;
 }
-const sq=s=>/^[\w@%+=:,./-]+$/.test(s)?s:`'${s.replace(/'/g,`'\\''`)}'`;
+// A word quoted for the shell (as it is when it is read again as code: env -S, the delete guard's runuser -u).
+export const sq=s=>/^[\w@%+=:,./-]+$/.test(s)?s:`'${s.replace(/'/g,`'\\''`)}'`;
 // What a pipe gives the command after it: {texts}, the text that the command before it prints when that is written in
 // the Bash command (printedTexts: cat with only a here-document or a here-string, a literal echo, printf with a literal
 // format and arguments), else {unknown}. echo itself may read a backslash in its words (zsh, the sh of macOS: \n, \0NNN), and the shell may
