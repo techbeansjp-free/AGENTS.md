@@ -59,6 +59,15 @@ Then(...nodeTest('at the limit the whole group gets SIGTERM, then SIGKILL after 
  const stubborn=g.pid('pid');
  assert.equal(alive(stubborn),false,`the process that ignored SIGTERM (${stubborn}) must be killed`);
  assert(elapsed>=3500,`SIGKILL comes only after the grace period (${elapsed} ms)`);
+ // #2759: the size of the log when the group got SIGTERM; what a member writes after it (here 200 ms after) is past it.
+ fs.writeFileSync(path.join(g.dir,'late.cjs'),"process.on('SIGTERM',()=>setTimeout(()=>{process.stdout.write('after\\n');process.exit(0);},200));setInterval(()=>{},1000);");
+ const log=path.join(g.dir,'late.log'),fd=fs.openSync(log,'w');
+ let late;try{late=groupSpawnSync(`${node} late.cjs & sleep 0.5; echo ready; wait`,{cwd:g.dir,stdio:['ignore',fd,fd],shell:true,timeout:3000,graceMs:2000});}finally{fs.closeSync(fd);}
+ assert.equal(late.error?.code,'ETIMEDOUT',JSON.stringify(late));
+ assert.equal(fs.readFileSync(log,'utf8'),'ready\nafter\n');assert.equal(late.cutOutputBytes,'ready\n'.length,JSON.stringify(late));
+ // A command whose output is not a file returns none (there is no size to read).
+ const piped=groupSpawnSync(`${node} -e "setInterval(()=>{},1000)"`,{cwd:g.dir,stdio:['ignore','ignore','ignore'],shell:true,timeout:500,graceMs:500});
+ assert.equal(piped.error?.code,'ETIMEDOUT',JSON.stringify(piped));assert.equal('cutOutputBytes' in piped,false,JSON.stringify(piped));
 },{mayskip:true}));
 
 Then(...nodeTest('members left in the group after the command ended within its limit are killed',posix,t=>{

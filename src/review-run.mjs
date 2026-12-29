@@ -621,10 +621,13 @@ const NODE_WARNING=/^(?:# )?\(node:\d+\) (?:\[[A-Z0-9_]+\] )?\S*Warning: /,NODE_
  * {raw, line}: raw keeps its indentation (#2759: a TAP block's own keys are read at its indentation), line is trimmed.
  */
 function testLogEntries(log){
- const entries=[];let warned=false;
- for(const raw of String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,''))){
-  const l=raw.trim(),hint=warned&&NODE_WARNING_HINT.test(l);warned=NODE_WARNING.test(l);
-  if(!warned&&!hint)entries.push({raw,line:l});
+ const entries=[];let warned=false,at=0;
+ // at: the line's first character in the log (#2759: read against the size of the log at the cut).
+ for(const part of String(log).split(/(\r?\n)/)){
+  if(/^\r?\n$/.test(part)){at+=part.length;continue;}
+  const raw=part.replace(/\x1b\[[0-9;]*m/g,''),l=raw.trim(),hint=warned&&NODE_WARNING_HINT.test(l);warned=NODE_WARNING.test(l);
+  if(!warned&&!hint)entries.push({raw,line:l,at});
+  at+=part.length;
  }
  return entries;
 }
@@ -993,19 +996,25 @@ export function interruptedTests(log){
 }
 /**
  * #2759: the files a TAP log (node:test's reporter off a TTY below Node 24, which prints no "Interrupted while running:")
- * reports as ended by the cut and not as failed by themselves: a `not ok` at the top level whose own closed block (its
- * keys at two spaces: a line of an error text or of a nested test is not one) names the cut's signal, `signal: 'SIGTERM'`
- * (the file's process ended on the group's SIGTERM before the runner did; Node 22.13's own output). Each as {index, name}:
+ * reports as ended by the cut and not as failed by themselves: a `not ok` at the top level, written after the cut
+ * (`cutAt`: the log's size in bytes when the group got SIGTERM, groupSpawnSync's cutOutputBytes; a file that ended on
+ * SIGTERM before it, from its own test or another process, failed by itself), whose own closed block (its keys at two
+ * spaces: a line of an error text or of a nested test is not one) names the cut's signal, `signal: 'SIGTERM'` (the
+ * file's process ended on the group's SIGTERM before the runner did; Node 22.13's own output). Without `cutAt` (a
+ * runner that does not tell it: Windows, or one given to review-run) none is read as cut. Each as {index, name}:
  * its position in testLogLines, and the name TAP escapes unescaped (`\#`, `\\`). Any other form is not read as cut and
  * stays a failed test: an exit code of its own, `cancelledByParent` (node:test reports a file whose event loop emptied
  * with a promise pending in the same words as one its runner cancelled), a `not ok` without a block or with one not
  * closed before the next line at the top level or the log's end (the runner writes the line and the block apart, and
  * may stop between them), and a nested test.
  */
-export function cutTapTests(log){
- const entries=testLogEntries(log),cut=[];
- for(const [i,{raw}] of entries.entries()){
-  const m=/^not ok \d+ - (.*?)(?: # .*)?$/.exec(raw);if(!m||entries[i+1]?.raw!=='  ---')continue;
+export function cutTapTests(log,cutAt){
+ if(!Number.isSafeInteger(cutAt)||cutAt<0)return [];
+ const text=String(log),entries=testLogEntries(text),cut=[];
+ // The byte size is read as characters of the log (a character cut in two at that size counts as after it).
+ const from=Buffer.from(text,'utf8').subarray(0,cutAt).toString('utf8').replace(/\uFFFD$/,'').length;
+ for(const [i,{raw,at}] of entries.entries()){
+  const m=/^not ok \d+ - (.*?)(?: # .*)?$/.exec(raw);if(at<from||!m||entries[i+1]?.raw!=='  ---')continue;
   // The block ends at its own "  ..." only: one not closed before the next line at the top level is not read further.
   let end=-1;for(let j=i+2;j<entries.length;j++){const r=entries[j].raw;if(r==='  ...'){end=j;break;}if(r&&!/^\s/.test(r))break;}
   if(end<0)continue;
@@ -1026,9 +1035,11 @@ function testFailure(x,then){
   // (CodeRabbit on #2423) Every interrupted file is matched against every whole failed line; only what is shown is cut to 5.
   // #2759: a TAP log names the files the cut stopped in their `not ok` blocks instead (cutTapTests); those lines are not
   // failed tests either.
-  const tapCut=cutTapTests(x.log),running=[...new Set([...interruptedTests(x.log),...tapCut.map(c=>c.name)])],limit=x.timeoutMs??TEST_TIMEOUT_MS;
+  // The TAP names are shown only; their lines are left out of the failures by position (CodeRabbit on #2767: a spec line
+  // of the same name before them is another run's failure), and the section's names by name, as before.
+  const interrupted=interruptedTests(x.log),tapCut=cutTapTests(x.log,t.cutOutputBytes),running=[...new Set([...interrupted,...tapCut.map(c=>c.name)])],limit=x.timeoutMs??TEST_TIMEOUT_MS;
   // A longer limit is named only while one can be declared: at the maximum, a larger value is refused (testTimeout).
-  const cut=l=>{const rest=l.replace(/^✖\s+/,'');return running.some(n=>rest===n||rest.startsWith(`${n} (`));};
+  const cut=l=>{const rest=l.replace(/^✖\s+/,'');return interrupted.some(n=>rest===n||rest.startsWith(`${n} (`));};
   const failed=failedLines(x.log,new Set(tapCut.map(c=>c.index))).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
   const shownRunning=running.slice(0,5).map(n=>oneLine(n,150)).join(' / ')+(running.length>5?` ほか${running.length-5}件`:'');
   // Only a way this state takes is named (A declared testCommand runs before --test-command (runVerification), so the way
