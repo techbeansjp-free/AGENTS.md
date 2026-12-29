@@ -705,11 +705,14 @@ function codeDeletes(code,depth,data){
   // they run in turn): its targets come from find or the input, so the text does not show them. It passed when only rm
   // was looked for (find . -exec sh -c 'find / -delete' \;).
   if(cw.length&&deletion(cw,data))return true;
-  const inner=[...innerCode(cmd,cw),...seen.code??[]];
+  const inner=nestedCode(cmd,cw,seen);
   return depth>=INNER_DEPTH?unread(inner,HINT):inner.some(c=>codeDeletes(c,depth+1,data));
  });
 }
 
+// The code nested in a command, as every reading collects it: its substitutions and here-documents, the code of a
+// shell or eval it runs, and the code of a launcher's option or words (seen of commandWords).
+const nestedCode=(cmd,cw,seen)=>[...innerCode(cmd,cw),...seen.code??[]];
 // Inspect the same substitutions and embedded shell commands for both link creation and deletion.
 // #2186: the code is collected at every depth; the callers read it as commands only above INNER_DEPTH (unread below).
 const innerCode=(cmd,cw)=>[...substitutionCode(cmd),...runCode(cmd,cw)];
@@ -775,7 +778,7 @@ function affected(target,moves){
 }
 function recordCopy(cw,base,ctx,links){
  const {link,dest,source}=copyOperands(cw);
- if(link){links.explicit=true;return;}
+ if(link){links.explicit=true;links.version=(links.version??0)+1;return;}
  const raw=staticPath(dest,base,ctx),src=name(cw[0])==='mv'&&staticPath(source,base,ctx);
  let ordinary=false;
  if(src&&!affected(strip(P.normalize(src)),links.moves)){
@@ -784,6 +787,7 @@ function recordCopy(cw,base,ctx,links){
  // Compare both spellings, as for the deletion (a parent may already be a symlink).
  const paths=raw?[strip(P.normalize(raw)),resolvedTarget(raw,true)?.real]:[null];
  for(const p of paths)if(p!==undefined)links.moves.set(p,ordinary&&links.moves.get(p)!==false);
+ links.version=(links.version??0)+1;
 }
 
 // A script of package.json that a package manager runs (npm run NAME, npm test, pnpm run NAME, pnpm NAME, yarn NAME,
@@ -888,17 +892,21 @@ function deepScriptDeletes(code,at,level=0,seen=new Set()){
  if(level>=DEEP_SHELLS)return true;
  return commands(lex(code)).some(cmd=>{
   if(cmd.scope)return false;
-  const cw=commandWords(cmd.words,null,{});
-  if(!cw.length)return false;
-  const r=at===null?null:scriptRun(cw,at,code);
+  const found={},cw=commandWords(cmd.words,null,found);
+  // a launcher's directory option moves the command (one static directory is followed, any other is not known)
+  const d=found.dirs??[],here=at===null||!d.length?at:d.length>1||d[0]==='$'?null:absolute(d[0],at);
+  const r=cw.length&&here!==null?scriptRun(cw,here,code):null;
   if(r&&scriptCodes(r).some(([c,dir])=>{
    const key=`${dir}\0${c}`;
    if(seen.has(key))return false;
    seen.add(key);
    return codeDeletes(c,1,false)||deepScriptDeletes(c,dir,level,seen);
   }))return true;
-  const n=name(cw[0]),inner=SHELL.test(n)?shellCode(cw.map(w=>w.v),cmd.redirs):n==='eval'?[cw.slice(1).map(w=>w.v).join(' ')]:[];
-  return inner.some(c=>deepScriptDeletes(c,at,level+1,seen));
+  // the nested code, collected as the reading above the bound collects it (nestedCode: substitutions, here-documents,
+  // a shell's or eval's code, a launcher's code)
+  // (substitutions run in this shell's directory, the code the command runs in its own)
+  const subs=new Set(substitutionCode(cmd));
+  return nestedCode(cmd,cw,found).some(c=>deepScriptDeletes(c,subs.has(c)?at:here,level+1,seen));
  });
 }
 // The scripts that a script run runs, from the nearest package.json: [[code, dir]] (the arguments after the script that
@@ -959,7 +967,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
   const n=name(cw[0]);
-  if(n==='ln')links.explicit=true;
+  if(n==='ln'){links.explicit=true;links.version=(links.version??0)+1;}
   if(n==='cp'||n==='mv')recordCopy(cw,at,ctx,links);
   if(n==='cd'||n==='pushd'){
    // A cd run as a program (env cd, /usr/bin/cd, sudo cd) does not move this shell; after command or time it may or may
@@ -1004,8 +1012,9 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   }
   if(run)for(const [code,dir] of scriptCodes(run)){
    // A script is a file, not code nested in the command: a script that another one runs is read at the same depth, once
-   // for each package directory, name and arguments (ctx.scripts: the chain of scripts ends, a loop a: npm run a too)
-   const key=`${dir}\0${code}`;
+   // for each package directory, name and arguments (ctx.scripts: the chain of scripts ends, a loop a: npm run a too),
+   // and again after a cp, mv or ln has changed the links (links.version: a later run may delete through them)
+   const key=`${dir}\0${code}\0${links.version??0}`;
    if((ctx.scripts??=new Set()).has(key))continue;
    ctx.scripts.add(key);
    const r=checkDelete(code,{...ctx,cwd:dir,launcher:undefined,inherited:plainCommand(code)?ctx.inherited:new Map()},depth,new Map(),links);

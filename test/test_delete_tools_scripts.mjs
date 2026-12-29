@@ -170,3 +170,22 @@ test('a chain of scripts is read to its end once per script (a loop ends); code 
  for(const c of ['npm run p','npm run loop','npm run ab','npm run all','npm run twice',nest('npm run ok',5),nest('echo npm',5),nest('npm run p',4)])assert.equal(decide(c),'pass',c);
  for(const c of ['npm run p2',nest('npm run nuke',4),nest('npm run nuke',6),nest('npm run p2',5)])assert.equal(decide(c),'deny',c);
 });
+
+// re-check 2 of the new initial review (N2, N3): code past the bound is collected as above it (substitutions,
+// here-documents, a launcher's code), and a script is read again after a cp, mv or ln changed the links
+test('past the bound: a script run in a substitution, a here-document or a launcher; a script run again after mv is judged again',()=>{
+ const root=tempDir('asc-delete-nested-'),repo=path.join(root,'repo');
+ fs.mkdirSync(path.join(repo,'.git'),{recursive:true});
+ fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{nuke:'rm -rf ~',ok:'tsc',clean:'rm -rf dist'}}));
+ const decide=decider(repo);
+ // single quotes, so that each shell level runs the substitution, not the outermost one
+ const nest=(c,n)=>{let s=c;for(let i=0;i<n;i++)s=`sh -c '${s.replaceAll("'","'\\''")}'`;return s;};
+ for(const c of [nest('echo $(npm run nuke)',4),nest('echo `npm run nuke`',4),nest('cat <<EOF\n$(npm run nuke)\nEOF',4),nest('mise exec -- npm run nuke',4),
+  nest('echo $(npm run nuke)',6)])assert.equal(decide(c),'deny',c);
+ for(const c of [nest('echo $(npm run ok)',4),nest('echo `npm run ok`',4),nest('mise exec -- npm run ok',4)])assert.equal(decide(c),'pass',c);
+ // N3: the second run is read after the mv put a link where it deletes
+ const link=path.join(root,'l');fs.symlinkSync('/opt',link);
+ assert.equal(decide(`npm run clean; mv ${link} dist; npm run clean`),'ask');
+ assert.equal(decide(`rm -rf dist; mv ${link} dist; rm -rf dist`),'ask');
+ assert.equal(decide('npm run clean && npm run clean'),'pass');
+});
