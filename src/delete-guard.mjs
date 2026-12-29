@@ -864,21 +864,17 @@ function scriptRun(cw,at,command){
  if(dir===null||dir==='$')return null;
  // --ignore-scripts: no lifecycle script runs, nor the pre and post scripts of a named one; a global install runs none
  // of the project's
+ // (npm reads true or false after a Boolean option as its value: --ignore-scripts false runs them; a global install
+ // without a package, or of a local directory, installs the package here and runs its scripts)
  const words=cw.slice(1,from+(dash<0?rest.length:dash)).map(w=>w.v);
- if(words.includes('--ignore-scripts')){if(main===null)return null;names=[main];}
- if(main===null&&words.some(v=>/^(?:-g|--global|--location=global)$/.test(v)))return null;
+ const ig=words.findIndex(v=>v==='--ignore-scripts'||v==='--ignore-scripts=true');
+ const fb=words.includes('--ignore-scripts=false')||ig>=0&&words[ig]==='--ignore-scripts'&&words[ig+1]==='false';
+ if(ig>=0&&!fb){if(main===null)return null;names=[main];}
+ const pkgs=rest.slice(0,dash<0?rest.length:dash).map(w=>w.v).filter(v=>!v.startsWith('-')&&!/^(?:true|false)$/.test(v));
+ if(main===null&&words.some(v=>/^(?:-g|--global|--location=global)$/.test(v))&&pkgs.length&&!pkgs.some(v=>/^(?:\.{1,2}(?:\/|$)|\/|~|file:)/.test(v)))return null;
  const args=n==='npm'&&dash>=0?rest.filter((w,j)=>j!==dash):rest;
  if(args.some(w=>w.start===undefined))return null;
- return {main,names,fallback:words.includes('--ignore-scripts')?undefined:pm.fallback?.[sub],dir:strip(P.normalize(dir)),args:main===null?'':args.map(w=>command.slice(w.start,w.adjacent)).join(' ')};
-}
-// Whether the command words c (started by find -exec or xargs) run a script of package.json that deletes, also through
-// the code of a shell or eval they start (xargs sh -c 'npm run x'), to INNER_DEPTH.
-function runsDeletingScript(c,at,command,depth=0){
- if(!c.length||depth>=INNER_DEPTH)return false;
- const r=scriptRun(c,at,command);
- if(r&&scriptCodes(r).some(([code])=>codeDeletes(code,1,false)))return true;
- const n=name(c[0]),codes=SHELL.test(n)?shellCode(c.map(w=>w.v)):n==='eval'?[c.slice(1).map(w=>w.v).join(' ')]:[];
- return codes.some(code=>commands(lex(code)).some(cmd=>!cmd.scope&&runsDeletingScript(commandWords(cmd.words,null,{}),at,code,depth+1)));
+ return {main,names,fallback:ig>=0&&!fb?undefined:pm.fallback?.[sub],dir:strip(P.normalize(dir)),args:main===null?'':args.map(w=>command.slice(w.start,w.adjacent)).join(' ')};
 }
 // The scripts that a script run runs, from the nearest package.json: [[code, dir]] (the arguments after the script that
 // is named), [] where none is read (no package.json, not JSON, none of those scripts).
@@ -957,20 +953,36 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   if(n==='popd'){base=null;launched=undefined;continue;}
   // A script of package.json that the command runs is judged as the code written there, in the package's directory
   // (a new shell: the variables of this command are not its own; the inherited ones only where it is plain)
-  // A script that find -exec or xargs runs deletes the paths they give it (its targets are not in the text)
-  // (-execdir runs it in the directory of each entry found below the start: its script is read from here too)
-  const startedBy=n==='find'?cw.slice(1).flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(cw.slice(i+2),null,{})]:[]):n==='xargs'?[xargsCommand(cw.slice(1))]:[];
-  for(const c of startedBy){
-   if(runsDeletingScript(c,at,command))return deny(`${n}で動かすpackage.jsonのscript（${c.map(w=>w.v).slice(0,3).join(' ')}）の削除の対象はcommandの文字から分からない`,'rewrite');
+  // The command that find -exec or xargs runs (its words to the terminator of the action) is read as code of its own in
+  // fed mode (ctx.fed): there a script run is judged by its scripts (also behind a cd, a shell or another find or xargs in
+  // that code), and one whose script deletes is refused, for its targets come from find or the input (deletions written
+  // there are judged by deletion() of find and xargs as before). -execdir and -okdir run it in the directory of each
+  // entry found, which the text does not show (cwd null: a script run there is refused, as its package is not known).
+  if(n==='find'||n==='xargs'){
+   const acts=n==='xargs'?[{c:xargsCommand(cw.slice(1)),dir:false}]:cw.slice(1).flatMap((a,i)=>{
+    if(!['-exec','-execdir','-ok','-okdir'].includes(a.v))return [];
+    const end=skipOperands(cw.slice(1),i);
+    return [{c:cw.slice(i+2,end>i?end+1:cw.length),dir:a.v.endsWith('dir')}];
+   });
+   for(const {c,dir} of acts){
+    if(!c.length||c.some(w=>w.start===undefined))continue;
+    const r=checkDelete(command.slice(c[0].start,c.at(-1).adjacent),{...ctx,cwd:dir?null:at,launcher:undefined,fed:true},depth+1,new Map(vars),links);
+    if(r?.decision==='deny')return r;
+    ask??=r;
+   }
   }
   const run=scriptRun(cw,at,command);
+  if(ctx.fed&&scriptRun(cw,'/',command)){
+   if(run===null&&at===null)return deny(`find -execdir・xargs等が動かすpackage.jsonのscript（${direct}）は、動くdirが命令の文字から分からない`,'rewrite');
+   if(run&&scriptCodes(run).some(([code])=>codeDeletes(code,1,false)))return deny(`find -exec・xargsが動かすpackage.jsonのscript（${direct}）の削除の対象はcommandの文字から分からない`,'rewrite');
+  }
   if(run)for(const [code,dir] of scriptCodes(run)){
    if(depth>=INNER_DEPTH){if(mayHold(HINT,code))deep=true;continue;}
    const r=checkDelete(code,{...ctx,cwd:dir,launcher:undefined,inherited:plainCommand(code)?ctx.inherited:new Map()},depth+1,new Map(),links);
    if(r?.decision==='deny')return r;
    ask??=r;
   }
-  const del=deletion(cw,ctx.data);
+  const del=ctx.fed?null:deletion(cw,ctx.data);
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
   if(del.root)return deny(del.root,'root');

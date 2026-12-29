@@ -127,3 +127,20 @@ test('find -execdir/-okdir, a shell that find or xargs start, xargs -i/-l/-e; --
  assert.equal(decider(r2)('npm restart',r2),'pass','restart script present: stop is not run');
  assert.equal(decide('npm restart'),'pass','the fixture has no stop or start that deletes');
 });
+
+// re-check 2 (M1, N3), read as a class: the code that find -exec and xargs run is read as code (cd, shells, nested find
+// and xargs), and the options that keep the lifecycle scripts running are read as npm reads them
+test('the code that find and xargs run: a script behind a cd, a shell or a nested find/xargs; -execdir; --ignore-scripts false and -g .',()=>{
+ const root=tempDir('asc-delete-fed-'),repo=path.join(root,'repo');
+ fs.mkdirSync(path.join(repo,'.git'),{recursive:true});fs.mkdirSync(path.join(repo,'sub'));
+ fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{nuke:'echo none',lint:'eslint .',postinstall:'rm -rf ~'}}));
+ fs.writeFileSync(path.join(repo,'sub','package.json'),JSON.stringify({scripts:{nuke:'rm -rf ~',lint:'eslint .'}}));
+ const decide=decider(repo);
+ for(const c of ['find . -name package.json -execdir npm run nuke \\;','find . -okdir npm run lint \\;',"find . -exec sh -c 'cd sub && npm run nuke' \\;",
+  "ls | xargs sh -c 'cd sub && npm run nuke'","ls | xargs sh -c 'xargs npm --prefix sub run nuke'","ls | xargs sh -c 'find . -exec npm --prefix sub run nuke \\;'",
+  'find . -exec npm --prefix sub run nuke \\;','npm ci --ignore-scripts false','npm ci --ignore-scripts=false','npm install -g','npm install -g .','npm i -g ./x','npm install -g file:../x'])
+  assert.equal(decide(c),'deny',c);
+ for(const c of ['find . -exec npm run nuke \\;',"find . -exec sh -c 'npm run lint' \\;","ls | xargs sh -c 'cd sub && npm run lint'",'find . -name x -execdir rm -rf {} \\;',
+  'find . -name "*.map" -exec rm {} +','ls | xargs rm -f','npm ci --ignore-scripts','npm ci --ignore-scripts true','npm install -g x','npm i --global typescript'])
+  assert.equal(decide(c),'pass',c);
+});
