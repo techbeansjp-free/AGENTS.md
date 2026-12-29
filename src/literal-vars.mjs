@@ -149,8 +149,10 @@ const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 
 /** The variants of each simple command of code (commands(lex(code)) order, with the scopes): {variantsOf(i)}, each
  * a list of the command with its references to fixed names replaced (one per combination of loop values; the command as
- * written when it holds none, or more combinations than VARIANT_BOUND). */
-export function literalVariants(code){
+ * written when it holds none, or more combinations than VARIANT_BOUND). options.chain (#2730): an assignment whose value
+ * is built only from names fixed before it (B=/abs; A=$B/x) fixes its name too; without it (the merge guards) such a name
+ * is not fixed. options.targets (#2730): the redirection targets are replaced too (cat > "$S/f"). */
+export function literalVariants(code,options={}){
  const list=typeof code==='string'?commands(lex(code)):[];
  if(typeof code!=='string'||!code.includes('$')||HIDDEN.test(code))return identity(list);
  const parts=shellParts(code);
@@ -163,6 +165,13 @@ export function literalVariants(code){
  const bump=name=>setters.set(name,(setters.get(name)??0)+1);
  const define=(name,d)=>{if(defs.has(name))bad.add(name);else defs.set(name,d);};
  const blocks=[];let depth=0;
+ // whether the definition d holds for the command i (after it, and joined by && from it when it follows &&)
+ const holds=(d,i)=>{
+  if(i<d.from||i>=d.to)return false;
+  if(d.chain===null||d.chain===undefined)return true;
+  for(let j=d.chain;j<i;j++)if(list[j].scope||list[j].end!=='&&')return false;
+  return !list[i].scope;
+ };
  for(let i=0;i<list.length;i++){
   const cmd=list[i];
   if(cmd.scope){depth+=cmd.scope==='('?1:-1;if(depth<0)return identity(list);continue;}
@@ -197,7 +206,7 @@ export function literalVariants(code){
    if((head==='for'||head==='select')&&words[k+1])bump(words[k+1].v);
    if((head==='for'||head==='select')&&bare(words[k+2]??{})==='in'&&NAME.test(name??'')){
     const values=words.slice(k+3).map(w=>!w.expand&&raw(w)!==null&&!/[*?[\]{}~]/.test(raw(w))?w.v:null);
-    if(head==='for'&&values.length&&!values.includes(null)&&!SPECIAL.test(name)&&!PARAMETERS.has(name))define(name,b.loop={at:words[k+1].start,from:i+1,to:list.length,values});
+    if(head==='for'&&values.length&&!values.includes(null)&&!SPECIAL.test(name)&&!PARAMETERS.has(name))define(name,b.loop={at:words[k+1].start,from:i+1,to:list.length,values,loop:true});
     else bad.add(name);
    }
    blocks.push(b);
@@ -209,8 +218,22 @@ export function literalVariants(code){
   const plain=k===0&&!blocks.length&&!depth&&!cmd.redirs.length&&[undefined,';','\n','&&'].includes(cmd.start)&&!['|','&','|&'].includes(cmd.end);
   for(const w of assigns){
    const name=assignment(w);
-   if(!plain||w.expand||SPECIAL.test(name)||PARAMETERS.has(name)){bad.add(name);continue;}
-   define(name,{at:w.start,from:i+1,to:list.length,values:[w.v.slice(name.length+1)],chain:cmd.start==='&&'?i:null});
+   if(!plain||SPECIAL.test(name)||PARAMETERS.has(name)){bad.add(name);continue;}
+   // #2730 (options.chain): a value built only from names fixed here (B=/abs; A=$B/x) is fixed too, as long as those
+   // names stay fixed (deps: checked after every place is counted); any other expansion leaves the name not fixed
+   let value=w.v.slice(name.length+1),deps=[];
+   if(w.expand&&options.chain!==true){bad.add(name);continue;}
+   if(w.expand){
+    const r=raw(w)?.slice(name.length+1)??null,vals=new Map();
+    for(const m of (r??'').matchAll(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*))/g)){
+     const n=m[1]??m[2],d=defs.get(n);
+     if(!d||d.loop||d.values.length!==1||!holds(d,i)){deps=null;break;}
+     vals.set(n,d.values[0]);deps.push(n);
+    }
+    value=r!==null&&deps?.length?resolveWord(r,vals):null;
+    if(value===null){bad.add(name);continue;}
+   }
+   define(name,{at:w.start,from:i+1,to:list.length,values:[value],chain:cmd.start==='&&'?i:null,deps});
   }
  }
  if(blocks.length||depth)return identity(list);
@@ -223,12 +246,8 @@ export function literalVariants(code){
   const braced=[...code.matchAll(new RegExp(`\\$\\{${name}(?!\\w)`,'g'))].every(m=>!/^[^}]*=/.test(code.slice(m.index+name.length+2)));
   if(bad.has(name)||setters.get(name)!==1||!braced)defs.delete(name);
  }
- const holds=(d,i)=>{
-  if(i<d.from||i>=d.to)return false;
-  if(d.chain===null||d.chain===undefined)return true;
-  for(let j=d.chain;j<i;j++)if(list[j].scope||list[j].end!=='&&')return false;
-  return !list[i].scope;
- };
+ // a value built from a name that is not fixed in the end is not fixed either
+ for(let changed=true;changed;){changed=false;for(const [name,d] of defs)if(d.deps?.some(n=>!defs.has(n))){defs.delete(name);changed=true;}}
  const memo=new Map();
  return {variantsOf(i){
   const cmd=list[i];
@@ -237,10 +256,13 @@ export function literalVariants(code){
   if(memo.has(i))return memo.get(i);
   // the fixed names the command refers to, and the combinations of their values
   const names=new Set();
-  for(const w of cmd.words)if(w.expand)for(const m of (raw(w)??'').matchAll(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*))/g)){const n=m[1]??m[2];const d=defs.get(n);if(d&&holds(d,i))names.add(n);}
+  // #2730: the target of a redirection (cat > "$S/f") is a word of the command too
+  const targets=options.targets===true?cmd.redirs.map(r=>r.target).filter(Boolean):[];
+  for(const w of [...cmd.words,...targets])if(w.expand)for(const m of (raw(w)??'').matchAll(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*))/g)){const n=m[1]??m[2];const d=defs.get(n);if(d&&holds(d,i))names.add(n);}
   let combos=[new Map()];
   for(const n of names){combos=combos.flatMap(c=>defs.get(n).values.map(v=>new Map([...c,[n,v]])));if(combos.length>VARIANT_BOUND){combos=null;break;}}
-  const out=!names.size||!combos?[cmd]:combos.map(vals=>({...cmd,words:cmd.words.map(w=>{if(!w.expand)return w;const v=resolveWord(raw(w),vals);return v===null?w:{...w,v,expand:false,resolved:true,subs:[]};})}));
+  const fix=vals=>w=>{if(!w.expand)return w;const v=resolveWord(raw(w),vals);return v===null?w:{...w,v,expand:false,resolved:true,subs:[],exps:[]};};
+  const out=!names.size||!combos?[cmd]:combos.map(vals=>({...cmd,words:cmd.words.map(fix(vals)),redirs:options.targets===true?cmd.redirs.map(r=>r.target?{...r,target:fix(vals)(r.target)}:r):cmd.redirs}));
   memo.set(i,out);
   return out;
  }};
