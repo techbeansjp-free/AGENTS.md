@@ -44,7 +44,7 @@ const MUST_STAY=['principle-quality-speed','principle-min-questions','change-inc
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
  // #2179 (astra・Fable on #2313): the merge and model boundaries stay in the entry as short sentences (a user may choose
  // the snapshot or the Controller route without any launch the gate sees); the whole rules come before the call (the
- // merge-gate and model-gate of test/test_rule_gate.mjs, merge-check).
+ // model-gate of test/test_rule_gate.mjs, and merge-check for the merge rule since #2716).
  'merge-grant-explicit','merge-not-inferred','merge-grant-excludes-release',
  'fable-astra-explicit','snapshot-explicit','controller-explicit',
 ];
@@ -84,7 +84,6 @@ const INJECTED={
  'gh-pr':keys(RULES['merge-grant'].blocks()),
  'subagent-launch':keys(RULES['model-selection'].blocks()),
  // #2179 (owner decision 2026-12-15): the refusal before the first such call holds the whole rule (ruleGate of src/merge-guard.mjs).
- 'merge-gate':keys(RULES['merge-grant'].blocks()),
  'model-gate':keys(RULES['model-selection'].blocks()),
 };
 // The headings of SKILL.md (outside code fences) with the text up to the next heading.
