@@ -127,9 +127,7 @@ export function memoryWriteDecision(input,{home=os.homedir()}={}){
   const dirs=sessionMemoryDirs(input.transcript_path,cwd,home);
   if(!dirs.length)return null;
   const inside=p=>within(p,dirs)||within(resolved(p),dirs);
-  // #2694: a write of the command a launcher starts (launched) gives the write guidance only; this decision reads the
-  // writes as before
-  const hit=readCommand(command).writes.some(w=>{if(w.launched)return false;const p=absolute(w,cwd,home);return p!==null&&inside(p);});
+  const hit=readCommand(command).writes.some(w=>{const p=absolute(w,cwd,home);return p!==null&&inside(p);});
   if(!hit||removesMemory(command,inside,cwd,home))return null;
   return guided('deny','memory.bash',`${MEMORY_WRITE_GUIDANCE}同じ内容をWrite（新しいfile・全体の書換え）かEdit（一部の書換え）で書き直す。`);
  }catch{return null;}

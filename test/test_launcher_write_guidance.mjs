@@ -1,19 +1,20 @@
 /** A command that a launcher starts (mise exec --, uv run, setsid …) gets the same write guidance as the same command
  * written alone (#2694): src/bash-writes.mjs reads the launcher with the external-change guard's grammar (LAUNCHERS:
- * launchStarts), and only the guidance changes; the decisions (deny, ask, pass) stay as they were. */
+ * launchStarts…, given by src/edit-context.mjs), and only the guidance changes; the decisions (deny, ask, pass) stay as
+ * they were. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
-import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {readCommand,commandBody as commandBodyOf} from '../src/bash-writes.mjs';
+import {readCommand as readBare,commandBody} from '../src/bash-writes.mjs';
+import {launchStarts,launchDirs,launchPlace,launchCodes} from '../src/external-change-guard.mjs';
 import {hookTargets,editContext,toolDecision} from '../src/edit-context.mjs';
 import {memoryWriteDecision} from '../src/memory-write.mjs';
 
-const root=fileURLToPath(new URL('..',import.meta.url));
+const LAUNCH={launchStarts,launchDirs,launchPlace,launchCodes};
+const readCommand=c=>readBare(c,{launch:LAUNCH}),commandBodyOf=c=>commandBody(c,{launch:LAUNCH});
 const paths=c=>readCommand(c).writes.map(w=>({path:w.path,base:w.base}));
 const targets=c=>hookTargets({tool_name:'Bash',cwd:'/w',tool_input:{command:c}},{home:'/home/u'});
 const NO_FACTS=()=>({docker:false,workspace:false});
@@ -124,9 +125,9 @@ test('本番の変更・取り消せない削除の確認が残る：a launched 
  for(const c of ['mise exec -- rm -rf /','uv run rm -rf ~','rm -rf /','mise exec -- gh pr merge 12 --merge'])assert.equal(decide(c),'deny',c);
 });
 
-test('src/bash-writes.mjs and src/external-change-guard.mjs import each other: each loads first in a new process',()=>{
- for(const f of ['bash-writes','external-change-guard','edit-context','memory-write','delete-guard','merge-guard']){
-  const r=spawnSync(process.execPath,['--input-type=module','-e',`await import(${JSON.stringify(path.join(root,'src',`${f}.mjs`))});`],{encoding:'utf8'});
-  assert.equal(r.status,0,`${f}: ${r.stderr}`);
- }
+test('without the launcher grammar the static reading reads a launcher as any other program, as before (#2694)',()=>{
+ // the memory guard (src/memory-write.mjs) reads the writes so: its decision on a launched command stays as it was
+ for(const c of ['mise exec -- rm -rf ./build','uv run touch ./x','setsid tee out'])assert.deepEqual(readBare(c).writes,[],c);
+ assert.deepEqual(readBare('rm -rf ./build').writes,[{path:'./build',base:'.'}]);
+ assert.equal(commandBody("uv run python -c \"open('src/price.py','w')\""),"uv run python -c open('src/price.py','w')");
 });
