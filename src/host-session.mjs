@@ -147,7 +147,7 @@ export function reviewDiff({segment,split,...options}){
 }
 // #2421: one diff is one Git read pass, so the untracked list it names and then diffs is read once.
 const reviewDiffWhole=options=>oneGitReadPass(()=>reviewDiffWholeNow(options));
-function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolvedBase,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES}){
+function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolvedBase,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES,reduced=null}){
  // Every command runs at the repository top level, so tracked, untracked and --diff-path names share one root even
  // when the target is a subdirectory. Only diff output counts toward the limit; names and object IDs use a fixed buffer.
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
@@ -170,18 +170,43 @@ function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolved
   used+=Buffer.byteLength(out);if(used>maxBytes)throw tooLarge('exceeds');return out;
  };
  const spec=['--',...paths],options=['--no-color','--no-ext-diff','--no-textconv'];
- const committed=diffRun(['diff',...options,mergeBase,targetHead,...spec]);
+ // #2753: a re-check after merges of the base shows the change the PR made since the previous review, the base's changes
+ // that overlap the PR's lines and the resolutions (reducedRecheckDiff); the whole diff is kept as evidence beside it.
+ const fullCommitted=reduced?run(['diff',...options,mergeBase,targetHead,...spec]):null;
+ const committed=reduced?diffRun(['diff',...options,reduced.tree,targetHead,...spec]):diffRun(['diff',...options,mergeBase,targetHead,...spec]);
+ const overlap=reduced?run(['diff','--no-renames','-z','--name-only',reduced.start,reduced.baseCommit,...spec]).split('\0').filter(Boolean).map(file=>baseOverlapDiff(run,{start:reduced.start,previous:mergeBase,base:reduced.baseCommit,file})).join(''):'';
  const uncommitted=diffRun(['diff',...options,targetHead,...spec]);
  const untracked=run(['ls-files','--others','--exclude-standard','-z',...spec]).split('\0').filter(Boolean);
  // A nested repository is listed as `dir/` and cannot be diffed as a file; it is named instead.
  const nested=untracked.filter(file=>file.endsWith('/'));
  const added=untracked.filter(file=>!file.endsWith('/')).map(file=>diffRun(['diff',...options,'--no-index','--',GIT_NULL_DEVICE,file],{codes:[0,1]}));
- const text=`### committed: git diff ${mergeBase} ${targetHead}\n${committed}### uncommitted: git diff ${targetHead}\n${uncommitted}### untracked: ${untracked.length} files\n${added.join('')}${nested.map(dir=>`### untracked nested repository, not diffed: ${dir}\n`).join('')}`;
+ const head=reduced?`### committed (the PR's own change since the previous review and the resolutions): git diff ${reduced.tree} ${targetHead} (${reduced.tree} is git merge-tree --write-tree of the previous review's HEAD ${mergeBase} and the base ${reduced.baseCommit}; conflict markers in it are the conflicts the resolution replaced)\n${committed}### base changes that overlap the PR's lines: git diff ${reduced.start} ${reduced.baseCommit}, the hunks within ${OVERLAP_MARGIN} lines of a line the PR changed (git diff ${reduced.start} ${mergeBase})\n${overlap}`:`### committed: git diff ${mergeBase} ${targetHead}\n${committed}`;
+ const text=`${head}### uncommitted: git diff ${targetHead}\n${uncommitted}### untracked: ${untracked.length} files\n${added.join('')}${nested.map(dir=>`### untracked nested repository, not diffed: ${dir}\n`).join('')}`;
  const bytes=Buffer.byteLength(text);
  if(bytes>maxBytes)throw tooLarge(`is ${bytes} bytes, over`);
  // Binary files and files with a -diff attribute show no content; they are named so the Reviewer reads them.
  const binary=[...text.matchAll(/^Binary files (.+) differ$/gm)].map(match=>match[1]);
- return {text,record:{base,baseCommit,mergeBase,head:targetHead,paths,...scope,coveredPathList:covered,untrackedFiles:untracked.length,nestedRepositories:nested,binary,bytes,sha256:createHash('sha256').update(text).digest('hex'),file:'diff.patch'}};
+ const full=reduced?`### committed: git diff ${mergeBase} ${targetHead}\n${fullCommitted}`:null;
+ return {text,...(full?{fullText:full}:{}),record:{base,baseCommit,mergeBase,head:targetHead,paths,...scope,coveredPathList:covered,untrackedFiles:untracked.length,nestedRepositories:nested,binary,bytes,sha256:createHash('sha256').update(text).digest('hex'),file:'diff.patch',
+  ...(full?{reduced:{tree:reduced.tree,start:reduced.start,baseCommit:reduced.baseCommit,file:REDUCED_FULL_FILE,fullBytes:Buffer.byteLength(full),fullSha256:createHash('sha256').update(full).digest('hex')}}:{})}};
+}
+/** #2753: the whole committed diff of a re-check whose Reviewer was given the reduced one (evidence; the Reviewer did not read it). */
+export const REDUCED_FULL_FILE='diff-full.patch';
+const OVERLAP_MARGIN=3;
+// The line ranges (on the side of `start`) of the hunks of a -U0 diff: [first, last] (an insertion is the point it follows).
+const hunkRanges=text=>[...String(text).matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)].map(m=>{const at=Number(m[1]),count=m[2]===undefined?1:Number(m[2]);return count?[at,at+count-1]:[at,at];});
+/**
+ * #2753: the hunks of the base's change of `file` (git diff start base) that lie within OVERLAP_MARGIN lines of a line the
+ * PR changed up to the previous review (git diff start previous), with the file's header; '' when none does.
+ */
+function baseOverlapDiff(run,{start,previous,base,file}){
+ const options=['--no-color','--no-ext-diff','--no-textconv','--no-renames'],spec=['--',`:(literal)${file}`];
+ const pr=hunkRanges(run(['diff',...options,'-U0',start,previous,...spec]));
+ if(!pr.length)return '';
+ const text=run(['diff',...options,'-U0',start,base,...spec]),at=text.search(/^@@ /m);
+ if(at<0)return '';
+ const hunks=text.slice(at).split(/(?=^@@ )/m).filter(hunk=>{const [range]=hunkRanges(hunk);return range&&pr.some(([a,b])=>range[0]<=b+OVERLAP_MARGIN&&a<=range[1]+OVERLAP_MARGIN);});
+ return hunks.length?text.slice(0,at)+hunks.join(''):'';
 }
 /** The diff block appended to the request; the fence is longer than any backtick run in the diff. */
 export function reviewDiffSection({text,record},{recheck=false}={}){
@@ -402,7 +427,23 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  const options=['--no-color','--no-ext-diff','--no-textconv'];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>.${fullReviewWay(targetDirectory,base)}`);
- return {diffBase:previousHead,paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,baseSidePaths:[...new Set([...baseSide.values()].map(({file})=>file))].sort(),note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
+ // #2753: when every merge since the previous review is a merge of the base (one base parent each, the last one holding
+ // the others), the Reviewer is given the PR's own change against Git's merge of the previous HEAD and that base, the
+ // base's hunks that overlap the PR's lines, and the resolutions; anything that cannot be made so is the whole range.
+ let reduced=null;
+ if(baseMerges===merges.length){
+  try{
+   const parents=merges.map(([, ,...others])=>others);
+   if(parents.every(others=>others.length===1)){
+    const last=parents[0][0];
+    if(parents.every(([parent])=>{try{run(['merge-base','--is-ancestor',parent,last]);return true;}catch{return false;}})){
+     const tree=run(['merge-tree','--write-tree','--no-messages',previousHead,last],{codes:[0,1]}).split('\n')[0].trim(),start=run(['merge-base',previousHead,last]).trim();
+     if(/^[0-9a-f]{40,64}$/.test(tree)&&/^[0-9a-f]{40,64}$/.test(start))reduced={tree,start,baseCommit:last};
+    }
+   }
+  }catch{reduced=null;}
+ }
+ return {diffBase:previousHead,...(reduced?{reduced}:{}),paths:[...paths].sort().map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff,baseSidePaths:[...new Set([...baseSide.values()].map(({file})=>file))].sort(),note:`limited to the ${paths.size} paths the remediation changed; ${baseMerges} merge(s) of ${base} are left out except their conflict changes`};
 }
 
 /**
@@ -446,7 +487,7 @@ function worktreeState(targetDirectory){
 /** The review diff and the tracked and untracked counts at completion must be those recorded at preparation. */
 function assertTreeUnchanged({targetDirectory,targetHead,diff,review}){
  if(diff){
-  const again=reviewDiff({targetDirectory,targetHead,base:diff.base,baseCommit:diff.baseCommit,paths:diff.paths,segment:diff.segment&&{index:diff.segment.index,count:diff.segment.count,limit:diff.segment.limit}});
+  const again=reviewDiff({targetDirectory,targetHead,base:diff.base,baseCommit:diff.baseCommit,paths:diff.paths,reduced:diff.reduced??null,segment:diff.segment&&{index:diff.segment.index,count:diff.segment.count,limit:diff.segment.limit}});
   if(again.record.sha256!==diff.sha256)throw Error('Review diff changed during session');
  }
  if(review?.worktree){
@@ -1881,7 +1922,7 @@ export async function runHostSession(options){
  const maxBytes=options.diffMaxBytes??REVIEW_DIFF_MAX_BYTES;
  const makeDiff=()=>{
   if(diffBase===undefined)return null;
-  try{return reviewDiff({targetDirectory,targetHead,base:diffBase,baseCommit:part?.baseCommit,paths:diffPaths,maxBytes,segment:part?.segment,split:part?.record});}catch(error){
+  try{return reviewDiff({targetDirectory,targetHead,base:diffBase,baseCommit:part?.baseCommit,paths:diffPaths,maxBytes,segment:part?.segment,split:part?.record,reduced:part?null:scope?.reduced??null});}catch(error){
    // #2315: past the limit, claude and codex split the review themselves (runSplitReview), a first review and a re-check
    // alike. The subagent route (one Agent call per request) still stops: the parent splits it with --diff-path.
    if(error.hostSessionDiagnostic&&!part&&!subagent)throw Object.assign(error,{splitReview:true});
@@ -2029,6 +2070,7 @@ export async function runHostSession(options){
   // running status, not an unexplained result file. The split plan was published before this directory.
   for(const name of subagent?['request.md']:['events.jsonl','stderr.txt','result.txt','rename.stdout','rename.stderr'])files[name]=fs.openSync(path.join(outputDir,name),'wx',0o600);
   if(diff)publishFile(path.join(outputDir,diff.record.file),diff.text,{exclusive:true});
+  if(diff?.fullText)publishFile(path.join(outputDir,REDUCED_FULL_FILE),diff.fullText,{exclusive:true});
   if(subagent){
    // Checked immediately before the parent starts the subagent: the definition must be the distributed one where the
    // parent runs (this command's cwd, run from the parent session), and nowhere shadowed.

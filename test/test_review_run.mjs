@@ -78,8 +78,9 @@ test('HEAD unchanged: no launch, the last result again; a fix commit makes the n
  const status=JSON.parse(fs.readFileSync(path.join(stateDir,'002','review','status.json'),'utf8'));
  assert.equal(status.review.kind,'remediation');assert.equal(status.review.round,1);assert.equal(status.review.previous[0].outputDir,firstDir,'the previous output directory is passed');
  assert.match(f.launches()[1].input,/ASC re-check after remediation/);assert.equal(status.promptFile,fs.realpathSync(path.join(stateDir,'002','request.md')));
- // (astra A-M2) the request of the re-check is the first request unchanged, plus the verification of the fixed HEAD.
- {const first=fs.readFileSync(path.join(stateDir,'001','request.md'),'utf8'),second=fs.readFileSync(status.promptFile,'utf8');assert(second.startsWith(first));assert.match(second.slice(first.length),/### 是正の後の検証（ASCがこの呼出しの中で実行した結果）\n- .*をASCがHEAD [0-9a-f]{40}で実行：成功/);}
+ // (astra A-M2) the request of the re-check holds the original request of the first unchanged, plus the verification of
+ // the fixed HEAD. #2753: the first review's target and checks (an older HEAD's) are not carried.
+ {const first=fs.readFileSync(path.join(stateDir,'001','request.md'),'utf8'),second=fs.readFileSync(status.promptFile,'utf8'),original=first.slice(0,first.indexOf('\n## 対象\nworktree: '));assert(second.startsWith(original));assert.doesNotMatch(second,/## risk-checkの判定/);assert.match(second.slice(original.length),/### 是正の後の検証（ASCがこの呼出しの中で実行した結果）\n- .*をASCがHEAD [0-9a-f]{40}で実行：成功/);}
  assert.match(f.launches()[1].args[f.launches()[1].args.indexOf('-n')+1],/^自動: repo 再確認1$/);
  assert.match(recheck.stdout,/^ASC-REVIEW high=0 medium=1 low=0（再確認1\/2）$/m);
  assert.deepEqual(stdoutFindings(recheck.stdout),['- 前回の指摘でresolved: 1件','- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")']);

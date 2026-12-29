@@ -229,7 +229,10 @@ export function restartRequestText(text,verified=null){
  // #2611 (1): the reference read from GitHub is not part of the request: it is read again for each new first review.
  // #2753: every such section (also one a re-check put after its notes) is taken out, up to review-run's next heading.
  text=withoutReference(text);
- const cuts=[text.indexOf('\n## 対象\nworktree: '),text.search(/\n\n## 再確認\d+の前の親の記載/),text.indexOf(`\n${RESTART_VERIFIED_HEADING}\n`)].filter(i=>i>=0);
+ // #2753: the Issue body review-run put in the original (its length known) is never searched for review-run's headings.
+ const from=Math.max(0,...originalIssueHeadings(text).sections.map(section=>section.bodyEnd));
+ const after=(re)=>{const m=new RegExp(re.source,'g');m.lastIndex=from;const found=m.exec(text);return found?found.index:-1;};
+ const cuts=[after(/\n## 対象\nworktree: /),after(/\n\n## 再確認\d+の前の親の記載/),after(new RegExp(`\n${RESTART_VERIFIED_HEADING.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\n`))].filter(i=>i>=0);
  const at=cuts.length?Math.min(...cuts):text.length,original=text.slice(0,at).trimEnd();
  const heads='### 初回のレビューの後の利用者の発話|### 別の作業場所を作った後';
  const end=`(?=\\n### 是正の後の検証|\\n### 指摘への反論|\\n### 設計の警告|\\n### コードグラフの差|\\n\\n## 再確認\\d+の前の親の記載|\\n(?:${heads})|$)`;
@@ -264,7 +267,7 @@ export function referenceSection(ref,readAt=new Date().toISOString(),{previous=n
  if(!ref){lines.push('PRの本文と判断者の決定は読んでいない（worktreeのoriginがgithub.comのrepositoryでない）。');return lines.join('\n')+'\n';}
  if(!ref.pr){
   lines.push(`PRの本文と判断者の決定は読めなかった（${ref.note??'理由不明'}）。`);
-  if(previous?.body||previous?.decisions)lines.push(...earlier(previous.body,'PRの本文'),...earlier(previous.decisions,'判断者の設計の決定'),...(previous.skipped?[`\n${previous.skipped.heading}`,...previous.skipped.lines]:[]));
+  lines.push(...earlier(previous?.body,'PRの本文'),...earlier(previous?.decisions,'判断者の設計の決定'),...(previous?.skipped?[`\n${previous.skipped.heading}`,...previous.skipped.lines]:[]));
   return lines.join('\n')+'\n';
  }
  lines.push(`\n### PR #${ref.pr} の本文（${ref.url??'URL不明'}。本文の更新時刻 ${ref.bodyAt??'不明'}。後から変わりうる）`,fenced(ref.body||'（空）'));
@@ -278,15 +281,17 @@ export function referenceSection(ref,readAt=new Date().toISOString(),{previous=n
  if(ref.skipped.length)lines.push(`\n${SKIPPED_HEADING}`,...ref.skipped.map(k=>`- comment ${k.id}: ${k.why}`));
  return lines.join('\n')+'\n';
 }
-const DECISIONS_HEADING=`### 判断者の設計の決定として記録されたcomment（新しい順。後のcommentが前の決定を改めていることがある。\`${DESIGN_DECISION_LINE}\`の行と判断者の発言の\`>\`の引用があり、OWNER・MEMBER・COLLABORATORが、この作業の最初のレビューを起動した後に作り、後から編集していないもの）`;
+const DECISIONS_HEADING=`### 判断者の設計の決定として記録されたcomment（新しい順。後のcommentが前の決定を改めていることがある。\`${DESIGN_DECISION_LINE}\`の行と判断者の発言の\`>\`の引用があり、OWNER・MEMBER・COLLABORATORが、この鎖の初回のレビューを起動した後に作り、後から編集していないもの）`;
 const SKIPPED_HEADING='### 決定として読まなかったcomment（本文は入れない）';
 // The parts of a reference section by their headings (an earlier version keeps the kind at the start of its heading).
 const referencePart=line=>/^### (?:PR #\d+ の本文|PRの本文：)/.test(line)?'body':/^### 判断者の設計の決定/.test(line)?'decisions':line.startsWith('### 決定として読まなかったcomment')?'skipped':null;
 /** #2753: where each reference section of a request is ({start, end}): from its heading up to the first line that begins
  * with "#" and is none of its own headings (every line GitHub gave is quoted with "> ", so none of them begins with "#"). */
 function referenceSpans(text){
- const spans=[],marker=`\n${REFERENCE_HEADING}`;
+ const spans=[],marker=`\n${REFERENCE_HEADING}`,bodies=originalIssueHeadings(text).sections;
  for(let at=text.indexOf(marker);at>=0;at=text.indexOf(marker,at+1)){
+  // #2753: a line of an Issue body review-run put in the original is the body's, not a section.
+  const inBody=bodies.find(b=>at>=b.bodyStart-1&&at<b.bodyEnd);if(inBody){at=inBody.bodyEnd-1;continue;}
   let end=text.length;
   for(let i=text.indexOf('\n',at+1);i>=0;i=text.indexOf('\n',i+1)){const line=text.slice(i+1,text.indexOf('\n',i+1)<0?text.length:text.indexOf('\n',i+1));if(line.startsWith('#')&&!referencePart(line)){end=i;break;}}
   spans.push({start:at,end});at=end-1;
@@ -319,37 +324,56 @@ const REVIEW_RUN_NOTE='（review-run：';
 // verification of a new first review, the prompts a chain took in).
 const ORIGINAL_END=[/\n## 対象\nworktree: /,new RegExp(`\\n${REFERENCE_HEADING.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`),/\n\n## 再確認\d+の前の親の記載/,new RegExp(`\\n${RESTART_VERIFIED_HEADING.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`),/\n### 初回のレビューの後の利用者の発話/,/\n### 別の作業場所を作った後/];
 const nextAt=(text,from,patterns)=>Math.min(text.length,...patterns.map(re=>{const m=new RegExp(re.source,'g');m.lastIndex=from;const found=m.exec(text);return found?found.index:Infinity;}));
+// The length counts the body without its trailing white space (a new first review's request trims the end of the
+// original: restartRequestText); the white space after it is left as it is.
+const issueLengthLine=body=>`${ISSUE_LENGTH_PREFIX}${body.trimEnd().length}字（review-runが数えた。末尾の空白を除く。本文の終わりはこの字数で決める）`;
+const ISSUE_LENGTH_PREFIX='本文: ';
+const escaped=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+// An Issue section review-run wrote: its heading, a note of review-run, title, url, the length of the body, a blank line.
+const ISSUE_SECTION=new RegExp(`^### Issue #(\\d+)${escaped(ISSUE_BODY_KIND)}\\n\\n(?:${escaped(REVIEW_RUN_NOTE)}[^\\n]*\\n)?title: [^\\n]*\\nurl: [^\\n]*\\n${escaped(ISSUE_LENGTH_PREFIX)}(\\d+)字[^\\n]*\\n\\n`);
 /**
- * #2753 (2): the Issue headings of the original request of `text` ({count, number, withBody}): `### Issue #N（…）` lines
- * between "## 元要求の原文" and the end of the original request.
+ * #2753 (2): the Issue sections of the original request of `text`: `### Issue #N（…）` lines between "## 元要求の原文" and
+ * the end of the original request, read in order; the body of a section review-run wrote (with its length) is skipped,
+ * so no line of it counts. {count, number, withBody, sections: [{at, bodyStart, bodyEnd, number}]}; `legacy` when a
+ * section with a body has no length (a request of an older review-run: its end cannot be told).
  */
 export function originalIssueHeadings(text){
- const start=text.indexOf('\n## 元要求の原文\n');if(start<0)return {count:0};
- const region=text.slice(start,nextAt(text,start+1,ORIGINAL_END));
- const found=[...region.matchAll(/^### Issue #(\d+)（([^\n]*)$/gm)];
- return {count:found.length,number:found[0]?.[1]??null,withBody:found.length===1&&`（${found[0][2]}`===ISSUE_BODY_KIND};
+ const start=text.indexOf('\n## 元要求の原文\n');if(start<0)return {count:0,sections:[]};
+ const end=nextAt(text,start+1,ORIGINAL_END),sections=[];let count=0,number=null,withBody=false,legacy=false;
+ const heading=/^### Issue #(\d+)（[^\n]*$/gm;heading.lastIndex=start;
+ for(let m=heading.exec(text);m&&m.index<end;m=heading.exec(text)){
+  count++;number??=m[1];
+  const section=ISSUE_SECTION.exec(text.slice(m.index));
+  if(section){
+   const bodyStart=m.index+section[0].length,bodyEnd=bodyStart+Number(section[2]);
+   if(bodyEnd<=text.length&&(bodyEnd===text.length||/\s/.test(text[bodyEnd]))){sections.push({at:m.index,bodyStart,bodyEnd,number:m[1]});withBody=true;heading.lastIndex=bodyEnd;continue;}
+  }
+  if(m[0]===`### Issue #${m[1]}${ISSUE_BODY_KIND}`){withBody=true;legacy=true;}
+ }
+ return {count,number,withBody:count===1&&withBody,legacy,sections};
 }
 /**
  * #2753 (2), (4), (7): the request `text` with the Issue body of its original request read again (`read(number)`:
- * {title, url, body}, throws when it cannot), when the first request of the chain (`first`) has exactly one Issue heading
+ * {title, url, body}, throws when it cannot), when the first request of the chain (`first`) has exactly one Issue section
  * with a body. Its heading stays (the next one reads it again); a note under it says when it was read, or that what
  * follows is the earlier version. {text, line}: `line` says why it was not read again (for the reference section).
  */
 export function refreshedIssue(text,{first=text,read,readAt=new Date().toISOString()}){
+ const kept=why=>({text,line:`Issueの本文：読み直していない（${why}）。元要求の原文は前の依頼のまま。`});
  const heads=originalIssueHeadings(first);
- if(heads.count!==1||!heads.withBody)return {text,line:`Issueの本文：読み直していない（${heads.count===0?'鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い':heads.count>1?`鎖の初回の依頼の元要求に「### Issue #N」の見出しが${heads.count}つある`:`Issue #${heads.number} は鎖の初回の依頼で本文なし`}）。元要求の原文は前の依頼のまま。`};
- const number=heads.number,heading=`### Issue #${number}${ISSUE_BODY_KIND}`,start=text.indexOf(`\n## 元要求の原文\n`);
- const at=start<0?-1:text.indexOf(`\n${heading}\n`,start);
- const block=at<0?null:new RegExp(`^\\n${heading.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\n\\n(?:${REVIEW_RUN_NOTE.replace(/[()]/g,'\\$&')}[^\\n]*\\n)?title: [^\\n]*\\nurl: [^\\n]*\\n\\n`).exec(text.slice(at));
- if(!block)return {text,line:`Issueの本文：読み直していない（前の依頼に Issue #${number} の本文の節が見つからない）。元要求の原文は前の依頼のまま。`};
- const bodyStart=at+block[0].length,bodyEnd=nextAt(text,bodyStart,[...ORIGINAL_END,/\n### 作業開始より前の発話/]);
- const old=text.slice(at+1,bodyStart),oldBody=text.slice(bodyStart,bodyEnd).replace(/\n$/,'');
+ if(heads.count===0)return kept('鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い');
+ if(heads.count>1)return kept(`鎖の初回の依頼の元要求に「### Issue #N」の見出しが${heads.count}つある`);
+ if(!heads.withBody)return kept(`Issue #${heads.number} は鎖の初回の依頼で本文なし`);
+ if(heads.legacy)return kept(`Issue #${heads.number} の本文の字数の記録が無い（前の版のreview-runが書いた依頼）ので、本文の終わりを決められない`);
+ const mine=originalIssueHeadings(text),section=mine.count===1?mine.sections[0]:null;
+ if(!section||section.number!==heads.number)return kept(`前の依頼に Issue #${heads.number} の本文の節が見つからない`);
+ const number=section.number,heading=`### Issue #${number}${ISSUE_BODY_KIND}`;
  let issue=null,why=null;
  try{issue=read(number);if(typeof issue?.body!=='string')throw Error('no body');}catch(error){why=oneLine(error?.message??error,200);}
- const replaced=issue
-  ?`${heading}\n\n${REVIEW_RUN_NOTE}${readAt}にgh issue viewで読み直した今の本文。鎖の初回の版から変わっていることがある）\ntitle: ${issue.title??''}\nurl: ${issue.url??''}\n\n${capped(issue.body)}\n`
-  :`${heading}\n\n${REVIEW_RUN_NOTE}${readAt}に Issue #${number} を読み直せなかった（${why}）。下のtitle・url・本文は${EARLIER_VERSION}で、今の本文として扱わない）\n${old.replace(/^[^\n]*\n\n(?:（review-run：[^\n]*\n)?/,'')}${oldBody}\n`;
- return {text:text.slice(0,at+1)+replaced+text.slice(bodyEnd),line:null};
+ let replaced;
+ if(issue){const body=capped(issue.body.trimEnd());replaced=`${heading}\n\n${REVIEW_RUN_NOTE}${readAt}にgh issue viewで読み直した今の本文。鎖の初回の版から変わっていることがある）\ntitle: ${issue.title??''}\nurl: ${issue.url??''}\n${issueLengthLine(body)}\n\n${body}`;}
+ else{const old=text.slice(section.at,section.bodyEnd).replace(/^[^\n]*\n\n(?:（review-run：[^\n]*\n)?/,'');replaced=`${heading}\n\n${REVIEW_RUN_NOTE}${readAt}に Issue #${number} を読み直せなかった（${why}）。下のtitle・url・本文は${EARLIER_VERSION}で、今の本文として扱わない）\n${old}`;}
+ return {text:text.slice(0,section.at)+replaced+text.slice(section.bodyEnd),line:null};
 }
 export const RESTART_REQUEST_SCHEMA='asc-review-restart-request/v1';
 const RESTART_REQUEST=/^restart-(\d{3,})\.md$/;
@@ -1447,7 +1471,9 @@ function originalRequestParts({original,added=[],issue,issueNumber,issueUnread,r
  const parts=['# 独立レビューの依頼（ASCのreview-runが組み立てた）','','## 元要求の原文','親が渡した原文を一字も変えずに入れた。要約と原文が食い違えば原文に従う。受入条件・完了の基準は原文から読む。',''];
  if(original!==undefined)parts.push(`### 依頼の原文（${requestFile}）`,'',original,'');
  parts.push(...added);
- if(issue)parts.push(`### Issue #${issueNumber}（gh issue viewの本文。commentは含まない）`,'',`title: ${issue.title??''}`,`url: ${issue.url??''}`,'',issue.body,'');
+ // #2753 (review M2): the body is unquoted text of anyone who writes the Issue, so its end is said by its length (a
+ // heading inside it neither ends it nor counts as review-run's), for the re-check that reads it again.
+ if(issue)parts.push(`### Issue #${issueNumber}${ISSUE_BODY_KIND}`,'',`title: ${issue.title??''}`,`url: ${issue.url??''}`,issueLengthLine(String(issue.body)),'',issue.body,'');
  // #2179: an Issue the parent named and gh could not read is said, not dropped: the Reviewer knows what it was not given.
  if(issueUnread)parts.push(`### Issue #${issueNumber}（本文なし）`,'',issueUnreadNote(issueNumber,issueUnread),'');
  return parts;
@@ -1787,24 +1813,23 @@ export async function runReviewRun(args,deps={}){
  // force without what belonged to its older HEADs. Not written (a request to write by hand) when that request is gone.
  // (CodeRabbit on 9feb4b5e6) After a completed run, from that run (`owed`): its request holds what it took in.
  // #2611 (1): the PR body and the decision owner's design decisions. #2753 (3): every decision made after the first review
- // of this work was started (the earliest run of the record in force; a decision made during an earlier chain stays in
- // force after a new first review, so it is not pasted again), whatever review left the findings. Nothing without a
+ // of the chain the request continues was started (its record), whatever review of the chain came last. Nothing without a
  // github.com origin (null); a read that fails is a note in the section, never a stop.
- const workStart=()=>{const at=runs.map(run=>reviewTimestamp(run.status?.startedAt)).filter(Number.isFinite);return at.length?new Date(Math.min(...at)).toISOString():null;};
- const readReference=()=>{
+ const chainStartOf=run=>{const at=runs.indexOf(run),first=at<0?null:runs.slice(0,at+1).findLast(r=>r.status?.review?.kind==='initial');const t=reviewTimestamp(first?.status?.startedAt);return Number.isFinite(t)?new Date(t).toISOString():null;};
+ const readReference=since=>{
   try{
    const found=originRepository(args=>git(worktree,args)),branch=currentBranch(worktree);
-   if(found.host==='github.com'&&found.repo&&validBranchName(branch))return designDecisionReference(deps.gh??readOnlyGh(githubComRunner()),found.repo,branch,{since:workStart()});
+   if(found.host==='github.com'&&found.repo&&validBranchName(branch))return designDecisionReference(deps.gh??readOnlyGh(githubComRunner()),found.repo,branch,{since});
   }catch{/* no origin to read: as without a github.com origin */}
   return null;
  };
  // #2753 (1): a request made from an earlier one (a re-check, a new first review) reads the Issue body, the PR body and
  // the decisions again when it is made (never a result of an earlier call or round): {text, reference}. `first` is the
  // request of the chain's first review (whose Issue heading says whether the Issue is read again).
- const refreshed=(text,first=text,earlier=text)=>{
+ const refreshed=(text,since,first=text,earlier=text)=>{
   const readAt=new Date().toISOString(),previous=previousReference(earlier);
   const issue=refreshedIssue(withoutReference(text),{first,read:number=>issueOf(worktree,number),readAt});
-  return {text:issue.text,reference:referenceSection(readReference(),readAt,{previous,issueLine:issue.line})};
+  return {text:issue.text,reference:referenceSection(readReference(since),readAt,{previous,issueLine:issue.line})};
  };
  const restartTexts=new Map();
  const restartPrompt=(owed=owedRun(runs),verified=null)=>{
@@ -1813,8 +1838,8 @@ export async function runReviewRun(args,deps={}){
    const name=runName(history),out=path.join(stateDir,`restart-${name}.md`),at=readJson(path.join(owed.dir,SEEN_FILE))?.at;
    fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
    // Made once per call (the commands printed in one call name the same file).
-   const key=`${file}\0${verified?.head??''}`;
-   if(!restartTexts.has(key)){const raw=fs.readFileSync(file,'utf8'),made=refreshed(restartRequestText(raw,verified),raw,raw);restartTexts.set(key,made.text+made.reference);}
+   const key=`${file}\0${verified?.head??''}\0${owed?.dir}`;
+   if(!restartTexts.has(key)){const raw=fs.readFileSync(file,'utf8'),made=refreshed(restartRequestText(raw,verified),chainStartOf(owed),raw,raw);restartTexts.set(key,made.text+made.reference);}
    const text=restartTexts.get(key);
    fs.writeFileSync(out,text,{mode:0o600});
    // #2611: what review-run wrote (merge-check shows whether the new first review was asked with it unchanged).
@@ -2493,13 +2518,17 @@ export async function runReviewRun(args,deps={}){
    +(design.length?`### 設計の警告（前回HEAD ${last.status.targetHead} からの是正差分の機械検査と、全変更での警告の比較。止めない）\n${design.join('\n')}\n`:'')
    +(codeGraph.length?`${codeGraph.join('\n')}\n`:'');
   let first=null;try{const file=runs[Math.max(0,chainStart)]?.status?.promptFile;if(typeof file==='string')first=fs.readFileSync(file,'utf8');}catch{/* the previous request's own original is read */}
-  const before=fs.readFileSync(promptFile,'utf8'),made=refreshed(before,first??before);
-  const own=path.join(runDir,'request.md');fs.writeFileSync(own,`${made.text.trimEnd()}\n${notes}${made.reference}`,{flag:'wx',mode:0o600});promptFile=own;
+  // #2753 (the coordinator's decision): the rounds are not piled up. The request holds the original request with the
+  // prompts the chain took in (restartRequestText), this HEAD, this round's notes and the reference read now; the open
+  // findings come from host-session (--previous-review). The notes and the target of earlier rounds are left out.
+  const before=fs.readFileSync(promptFile,'utf8'),made=refreshed(restartRequestText(before),chainStartOf(runs[Math.max(0,chainStart)]),first??before,before);
+  const target=`\n## 対象\nworktree: ${worktree}\nbase: ${base}（merge-base ${r.mergeBase}）\nHEAD: ${r.head}（再確認${round}。前回のレビューのHEAD ${last.status.targetHead}。前回の指摘と、その後の差分はhost-sessionが下に入れる）\n`;
+  const own=path.join(runDir,'request.md');fs.writeFileSync(own,`${made.text.trimEnd()}\n${target}${notes}${made.reference}`,{flag:'wx',mode:0o600});promptFile=own;
   if(additions.length)stdout.push(`ASC review-run: 初回のレビューの後の利用者の発話${promptCount(additions)}件を、追記として再確認の依頼に入れた。`);
  }
  if(!recheck){
   promptFile=path.join(runDir,'request.md');
-  fs.writeFileSync(promptFile,reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design,codeGraph})+(selfStart?referenceSection(readReference()):''),{flag:'wx',mode:0o600});
+  fs.writeFileSync(promptFile,reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design,codeGraph})+(selfStart?referenceSection(readReference(chainStartOf(selfStart.members[0]))):''),{flag:'wx',mode:0o600});
  }
  if(r.authorization&&!authorizationShown)fs.writeFileSync(path.join(runDir,AUTHZ_SHOWN_MARK),`${r.head}\n`,{mode:0o600});
  if(o.restart)fs.writeFileSync(path.join(runDir,RESTART_MARK),`${r.head}\n`,{flag:'wx',mode:0o600});

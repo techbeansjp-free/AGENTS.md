@@ -496,8 +496,8 @@ export function inScopeReasons(gh,repo,branch,ids){
  * consent (GitHub cannot tell the owner from an Agent with the owner's account). A comment is taken as a decision only
  * when the same checks as asc-question-decision hold (an OWNER, MEMBER or COLLABORATOR with a valid identity, a dated
  * comment), it is a comment of this PR, it quotes the owner, it was made after `since` (#2753: when the first review of
- * this work was started: a decision made during the work stays in force for its later re-checks and new first reviews;
- * an older comment predates the work), and it was not edited after (a corrected quote is not the words first quoted).
+ * the chain the request continues was started: a decision made during the chain stays in force for its later re-checks
+ * and the new first review made from it; an older comment predates the chain), and it was not edited after (a corrected quote is not the words first quoted).
  * The others are listed with why, so they are not read as decided. Never throws: what is not read is a note.
  * {pr, url, body, bodyAt, decisions: [{id, by, at, url, text}], skipped: [{id, why}], note, decisionsNote}.
  * #2753 (4): the PR body and the comments fail apart: PR not read (or none open) is pr null with `note`; the PR read and
@@ -528,7 +528,7 @@ export function designDecisionReference(gh,repo,branch,{since=null}={}){
    if(who.why){skipped.push({id,why:who.why});continue;}
    if(typeof c.issue_url!=='string'||!c.issue_url.toLowerCase().endsWith(`/repos/${repo}/issues/${pr.number}`.toLowerCase()))skipped.push({id,why:`not a comment of PR #${pr.number}`});
    else if(!quotesOwner(c.body))skipped.push({id,why:'the comment quotes no words of the decision owner (a ">" line)'});
-   else if(!Number.isFinite(after)||!(who.created>after))skipped.push({id,why:'the comment could not be dated after the first review of this work was started'});
+   else if(!Number.isFinite(after)||!(who.created>after))skipped.push({id,why:'the comment could not be dated after the first review of the chain was started'});
    else if(who.updated!==who.created)skipped.push({id,why:'the comment was edited after it was made (a corrected quote is not taken)'});
    else decisions.push({id,by:who.login,at:new Date(who.created).toISOString(),url:typeof c.html_url==='string'?c.html_url:null,text:capped(c.body)});
   }

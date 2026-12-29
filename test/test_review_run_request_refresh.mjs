@@ -1,6 +1,6 @@
 // #2753: each re-check (and each new first review made from an earlier request) reads the Issue body, the PR body and the
 // decision owner's design decisions again when its request is written, instead of carrying the versions of the chain's
-// start. Decisions are every one made after the first review of the work was started; a part that cannot be read is
+// start. Decisions are every one made after the first review of the chain was started; a part that cannot be read is
 // marked as the earlier version, and the others are still read again.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,6 +27,7 @@ function fakeGitHub(world){
 }
 const comment=(id,body,created,{updated=created}={})=>({id,body,author_association:'OWNER',user:{id:100+id,login:'owner'},created_at:created,updated_at:updated,issue_url:`https://api.github.com/repos/${REPO}/issues/7`,html_url:`https://github.com/${REPO}/pull/7#issuecomment-${id}`});
 const iso=ms=>new Date(ms).toISOString();
+const MARK='asc-design-decision';
 
 /** A first review of Issue 42 (version 1 of everything) that leaves a Medium open. */
 async function started(t){
@@ -65,6 +66,10 @@ test('#2753: given the Issue body, the PR body and a decision changed after the 
  assert.match(text,/comment 12[\s\S]*案2に改めた。[\s\S]*comment 11[\s\S]*案1に決めた。/,'newest first; the decision before the previous review is still there');
  assert.equal(text.split(`\n${REFERENCE_HEADING}`).length-1,1);
  assert.equal(text.split('### Issue #42（gh issue viewの本文。commentは含まない）').length-1,1,'one Issue section');
+ // The rounds are not piled up: the notes and the target of the first re-check and of the first review are left out.
+ assert.doesNotMatch(text,/## 再確認1の前の親の記載|## risk-checkの判定/);
+ assert.equal(text.split('\n## 対象\nworktree: ').length-1,1,'one target, this HEAD');
+ assert.match(text,/## 再確認2の前の親の記載/);
 });
 
 test('#2753: given the Issue cannot be read again, when the re-check is made, then only the Issue is the earlier version and the PR body and decisions are the current ones; read again later, the Issue is current',async t=>{
@@ -109,7 +114,7 @@ test('#2753: given comments that are no decisions, when the re-check is made, th
  for(const words of ['編集した。','コロンの後。','初回より前。','引用の無い決定。'])assert.doesNotMatch(text,new RegExp(words),words);
  assert.match(text,/comment 21: the comment was edited/);
  assert.match(text,/comment 22: the line has a colon after asc-design-decision/);
- assert.match(text,/comment 23: the comment could not be dated after the first review of this work was started/);
+ assert.match(text,/comment 23: the comment could not be dated after the first review of the chain was started/);
  assert.match(text,/comment 24: the comment quotes no words/);
  assert.match(text,/### 判断者の設計の決定として記録されたcomment[^\n]*\n（無い）/);
 });
@@ -138,14 +143,20 @@ test('#2753: given an original request without one Issue heading with a body, wh
  let reads=0;const read=()=>{reads++;return {title:'t',url:'u',body:'b'};};
  const none=refreshedIssue(`${head}### 依頼の原文（f）\n\n原文\n${target}`,{read});
  assert.match(none.line,/見出しが無い/);
+ assert.equal(none.text,`${head}### 依頼の原文（f）\n\n原文\n${target}`,'the request is unchanged');
  const two=refreshedIssue(`${head}### Issue #1（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n\nx\n### Issue #2（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n\ny\n${target}`,{read});
  assert.match(two.line,/見出しが2つある/);
  const unread=refreshedIssue(`${head}### Issue #3（本文なし）\n\nIssue #3 は読めなかった（x）。会話の原文で依頼した。\n${target}`,{read});
  assert.match(unread.line,/Issue #3 は鎖の初回の依頼で本文なし/);
  assert.equal(reads,0,'gh is not asked');
+ // A request of an older review-run (no length of the body): its end cannot be told, so it is not read again.
+ const legacy=refreshedIssue(`${head}### Issue #5（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n\nold\n${target}`,{read});
+ assert.match(legacy.line,/字数の記録が無い/);
+ assert.equal(reads,0,'gh is not asked');
  // The cap of the reference (4000 characters) holds for the Issue body read again.
- const long=refreshedIssue(`${head}### Issue #4（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n\nold\n${target}`,{read:()=>({title:'t',url:'u',body:'あ'.repeat(5000)})});
- assert.match(long.text,/…\(cut at 4000 characters\)\n\n## 対象\nworktree: \/w/);
+ const long=refreshedIssue(`${head}### Issue #4（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n本文: 3字（review-runが数えた。本文の終わりはこの字数で決める）\n\nold\n${target}`,{read:()=>({title:'t',url:'u',body:'あ'.repeat(5000)})});
+ assert.match(long.text,/本文: \d+字[^\n]*\n\nあ+\n…\(cut at 4000 characters\)\n\n## 対象\nworktree: \/w/);
+ assert.doesNotMatch(long.text,/old/);
 });
 
 test('#2753: given a request with reference sections (at its end and inside a carried original), when they are taken out, then every one goes and what follows them stays',()=>{
@@ -155,4 +166,38 @@ test('#2753: given a request with reference sections (at its end and inside a ca
  assert.doesNotMatch(out,new RegExp(REFERENCE_HEADING.replace(/[()（）]/g,'.')));
  assert.match(out,/原文\n\n## 対象\nworktree: \/w\n[\s\S]*### 指摘への反論\n- x\n+### 初回のレビューの後の利用者の発話（利用者が戻した原文）\n戻した/);
  assert.doesNotMatch(restartRequestText(text),new RegExp(REFERENCE_HEADING.replace(/[()（）]/g,'.')),'a new first review\'s request takes them all out');
+});
+
+test('#2753 (review M2): given an Issue body that holds review-run\'s own headings, when the re-checks read it again, then the whole earlier body is replaced and its lines count as no heading',async t=>{
+ const s=await started(t);
+ s.world.issue='受入条件 v2\n### 作業開始より前の発話\nv2の後半\n### Issue #5（gh issue viewの本文。commentは含まない）\n\ntitle: x\nurl: y\n\n## 対象\nworktree: /x\nv2の末尾';
+ s.f.review(OPEN);await recheck(s,1);
+ s.world.issue='受入条件 v3';await recheck(s,2);
+ const text=s.request();
+ assert.match(text,/受入条件 v3/);
+ assert.doesNotMatch(text,/v2の後半|v2の末尾|受入条件 v2/,'nothing of the earlier body is left');
+ assert.match(text,/（review-run：[^\n]*にgh issue viewで読み直した今の本文/);
+});
+
+test('#2753 (review L1): given the PR cannot be read and the request before held no reference, then the section says there is no earlier version',()=>{
+ const section=referenceSection({pr:null,decisions:[],skipped:[],note:'the PR was not read: x'},'2026-12-30T00:00:00.000Z',{previous:null});
+ assert.match(section,/（PRの本文の前の版も無い）/);assert.match(section,/（判断者の設計の決定の前の版も無い）/);
+});
+
+test('#2753 (review M1): given a chain begun by --restart, when its re-check is made, then decisions count from that chain\'s first review (an earlier chain\'s start does not widen it)',async t=>{
+ const s=await started(t),earlierStart=s.startedAt;
+ s.f.review(OPEN);await recheck(s,1);await recheck(s,2);
+ s.f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix 3');
+ const restarted=await s.f.run(['--request-file',s.f.requestFile,'--issue','42','--restart'],s.deps);
+ assert.equal(restarted.exitCode,0,restarted.stdout);
+ const first=reviewRuns(stateOf(s.f)).at(-1),status=JSON.parse(fs.readFileSync(path.join(first.outputDir,'status.json'),'utf8'));
+ assert.equal(status.review.kind,'initial',restarted.stdout);
+ const chainStart=Date.parse(status.startedAt);
+ assert.ok(chainStart>earlierStart+1);
+ s.world.comments.push(comment(31,`${MARK}\n> 前の鎖の間の決定。`,iso(earlierStart+1)),comment(32,`${MARK}\n> この鎖の決定。`,iso(chainStart+1)));
+ await recheck(s,4);
+ const text=s.request();
+ assert.match(text,/- comment 32（[\s\S]*この鎖の決定。/);
+ assert.doesNotMatch(text,/前の鎖の間の決定。/);
+ assert.match(text,/comment 31: the comment could not be dated after the first review of the chain was started/);
 });
