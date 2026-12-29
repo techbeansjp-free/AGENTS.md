@@ -73,7 +73,7 @@ test('a script that cannot be read keeps the decision it had before (not passed 
  const {dir,put}=fixture(t);
  put('big.sh',`${'# pad\n'.repeat(60000)}${MERGE}\n`);
  // as before this change: these pass (the code is not read), and the words given to code not read are still judged
- for(const c of ['bash nothere.sh','bash big.sh','bash "$S"','cd "$D" && bash m.sh','S=m.sh; bash $S'])assert.equal(decide(c,dir),null,c);
+ for(const c of ['bash nothere.sh','bash big.sh','bash "$S"','cd "$D" && bash m.sh','bash $S'])assert.equal(decide(c,dir),null,c);
  assert.equal(decide(`bash big.sh ${MERGE}`,dir)?.decision,'deny');
  // an interpreter's script is not read here (python3, node: another reading)
  put('p.sh',`#!/usr/bin/env python3\nimport os\nos.system("echo ok")\n`);
@@ -264,6 +264,7 @@ test('a chmod whose operands an input fills, a chmod run by its path and a mode 
 test('a script whose path is written with a variable the text fixes is judged as with the path written directly',t=>{
  const {dir,put}=fixture(t);
  put('w.sh','"$@"\n');put('m.sh',`${MERGE}\n`);put('v.sh','gh pr view 1\n');put('big.sh',`${'# pad\n'.repeat(60000)}"$@"\n`);
+ put('g.sh','gh "$@"\n');put('c.sh','cargo "$@"\n');fs.mkdirSync(path.join(dir,'sub'));
  const NO='rm -rf /System/AscNoSuchDir';
  // the value the text gives the variable is the path written directly: the same decision and kinds
  for(const [written,direct] of [
@@ -275,6 +276,9 @@ test('a script whose path is written with a variable the text fixes is judged as
   [`R=${dir}; bash "$R/w.sh" ${NO}`,`bash ${dir}/w.sh ${NO}`],
   ['S=m.sh; bash $S','bash m.sh'],
   [`S=${dir}/m.sh; sh "$S"`,`sh ${dir}/m.sh`],
+  // the words of the call with the values (a literal path too): the script's "$@" is those words
+  ['A=merge; bash g.sh pr "$A" 1','bash g.sh pr merge 1'],['A=merge; ./g.sh pr "$A" 1','./g.sh pr merge 1'],
+  [`R=${dir}; A=merge; bash "$R/g.sh" pr "$A" 1`,'bash g.sh pr merge 1'],
  ]){
   const want=shape(decide(direct,dir));
   assert.ok(want&&want.decision!=='allow',direct);
@@ -282,7 +286,10 @@ test('a script whose path is written with a variable the text fixes is judged as
  }
  // a script that only reads, a path to nothing and a script too large keep the decision written directly
  for(const [written,direct] of [[`R=${dir}; bash "$R/v.sh"`,'bash v.sh'],[`R=${dir}; bash "$R/w.sh" gh pr view 1`,`bash ${dir}/w.sh gh pr view 1`],
-  [`R=${dir}; bash "$R/nothere.sh" echo ok`,'bash nothere.sh echo ok'],[`R=${dir}; bash "$R/big.sh" echo ok`,'bash big.sh echo ok']])assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
+  [`R=${dir}; bash "$R/nothere.sh" echo ok`,'bash nothere.sh echo ok'],[`R=${dir}; bash "$R/big.sh" echo ok`,'bash big.sh echo ok'],
+  [`R=${dir}; bash "$R/sub" gh pr view 1`,`bash ${dir}/sub gh pr view 1`],['A=test; bash c.sh "$A"','bash c.sh test']])assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
  // a value the text does not fix leaves the path as written: as before (not read, not refused for that only)
  for(const c of [`R=$(pwd); bash "$R/w.sh" ${MERGE}`,`R=x; R=${dir}; bash "$R/w.sh" ${MERGE}`,`bash "$X/w.sh" ${MERGE}`,`bash "$X/w.sh" ${NO}`])assert.equal(decide(c,dir),null,c);
+ // a word of the call not fixed stays a value not known in the script: the external-change guard asks for it, as before
+ assert.equal(decide('bash g.sh pr "$X" 1',dir)?.decision,'ask');
 });

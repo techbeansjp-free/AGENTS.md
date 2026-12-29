@@ -5387,9 +5387,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  if(dialectIn(toks))return UNKNOWN_CODE('二重引用符の中の `${…}` の `\'`・`$\'` で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違う');
  const list=commands(toks);
  // #2756: a script run whose path or words hold a variable the text the hook was given fixes (R=<dir>; bash "$R/w.sh" …)
- // is also recorded with the values in place (src/literal-vars.mjs, the one resolver of the gh guards), so its file is
- // read and given to the other guards as with the path written directly; the run as written is recorded too (a value
- // never removes a reading). Only the text the hook was given: the code of another shell does not inherit them.
+ // is also recorded with the values in place (src/literal-vars.mjs, the one resolver of the gh guards), before the run as
+ // written, so its file is read with those words and given to the other guards as with the path and words written
+ // directly; the run as written is recorded too (a value never removes a reading). Only the text the hook was given:
+ // the code of another shell does not inherit them.
  const fixed=depth===0&&command===bound.top?literalVariants(command):null;
  // H2: the standard input that the commands get from outside their own redirections: the redirections that close a
  // frame (closing), an exec without a command (shellIn; execFds: one of another descriptor), and that of the command
@@ -5626,8 +5627,10 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const v of [...views,...items]){
    // #2576 (review H1, N3): the files that the shell opens are found where it runs (run), the paths named as words where
    // the command runs (v.runAt: recordRunsOf)
-   const from=(bound.runs??=[]).length,fed=recordRuns(cmd,v,bound,run,pipeIn),u=found.get(v);
+   // #2756: the runs with the values first (the file is read with the words of the call in its "$@"), then as written
+   const from=(bound.runs??=[]).length,fed=[],u=found.get(v);
    if(fixed&&views.includes(v))for(const vc of fixed.variantsOf(ci))if(vc.words.some(w=>w.resolved))fed.push(...recordRuns(cmd,{...v,cw:v.cw.map((x,i)=>vc.words[v.pre+i]?.resolved?vc.words[v.pre+i].v:x),tok:i=>vc.words[v.pre+i]},bound,run,pipeIn));
+   fed.push(...recordRuns(cmd,v,bound,run,pipeIn));
    // #2681: the words after a script file run, kept to be given to the other guards when its code is not read (handTails)
    if(bound.tailArgs)for(const r of bound.runs.slice(from))if(r.argAt!==undefined)r.tails=argTails(v,r.argAt+1,command);
    // #2681: shell code written in the command that runs its own arguments (bash -c '"$@"' _ rm -rf /, sh -c '$0 "$@"' gh
