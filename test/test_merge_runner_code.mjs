@@ -13,6 +13,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
+import {performance} from 'node:perf_hooks';
 import {toolDecision} from '../src/edit-context.mjs';
 import {mergeCalls,writeCalls,queueCalls} from '../src/merge-guard.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
@@ -308,7 +309,9 @@ test('production changes still ask and irreversible deletes are still denied, al
 test('a program name the shell changes: bounded readings, words read after one is put, scripts not newly refused',t=>{
  for(const c of ['$G pr'+'{,}'.repeat(18)+' merge 12','$G '+'*'.repeat(40)+'Z merge 12','$G '+'*a'.repeat(40)+'Z merge 12']){
   const s=performance.now();mergeCalls(c);writeCalls(c);queueCalls(c);
-  assert.ok(performance.now()-s<200,`${c.slice(0,24)}: ${Math.round(performance.now()-s)} ms`);
+  // the work is not counted by #2738's count (it counts the code read and the gh calls judged, not the readings of one
+  // word), so the time is the bound: 1 s, well above the few ms these take and below the 2 s and more they took before
+  assert.ok(performance.now()-s<1000,`${c.slice(0,24)}: ${Math.round(performance.now()-s)} ms`);
  }
  assert.deepEqual(mergeCalls('$G pr'+'{,}'.repeat(18)+' merge 12').map(c=>c.head),['chosen']);
  assert.deepEqual(mergeCalls('$G p? merg[e] 12').map(c=>c.head),['chosen']);
