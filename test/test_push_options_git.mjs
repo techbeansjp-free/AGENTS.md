@@ -103,14 +103,13 @@ const CASES=[
  [['-force'],T],[['-dry'],T],[['-no-force'],T],[['-fun'],T],[['-fuv'],T],[['-fq'],T],[['--help'],T],[['--help-all'],T],
 ];
 
-// The installed git is the oracle only in the version the table was copied from (major.minor): an older git lacks
-// options such as --branches, and a newer one may add options (another table to copy). Another version skips the
-// comparison: it is no failure of the reading (copy the table of that version to compare with it).
+// The installed git is the oracle from the version the table was copied from: an older git lacks options such as
+// --branches, so it skips the comparison (no failure of the reading). A newer git is compared (git v2.56.1 has the same
+// table in builtin/push.c): a difference there means git changed its options, and the table is to be copied again.
 const gitVersion=(spawnSync('git',['--version'],{encoding:'utf8'}).stdout.match(/(\d+)\.(\d+)\.(\d+)/)??[]).slice(1).map(Number);
 const tableVersion=PUSH_OPTIONS_GIT_VERSION.slice(1).split('.').map(Number);
 const older=(a,b)=>{for(let i=0;i<3;i++){if((a[i]??0)!==(b[i]??0))return (a[i]??0)<(b[i]??0);}return false;};
-const sameMinor=gitVersion.length===3&&gitVersion[0]===tableVersion[0]&&gitVersion[1]===tableVersion[1]&&!older(gitVersion,tableVersion);
-const oracle={skip:sameMinor?false:`installed git ${gitVersion.join('.')||'unknown'} is not ${PUSH_OPTIONS_GIT_VERSION} (major.minor)`};
+const oracle={skip:gitVersion.length!==3||older(gitVersion,tableVersion)?`installed git ${gitVersion.join('.')||'unknown'} is older than ${PUSH_OPTIONS_GIT_VERSION}`:false};
 
 test(`pushShape reads every option of git push as git ${PUSH_OPTIONS_GIT_VERSION} builtin/push.c does (installed git as the oracle)`,oracle,t=>{
  const tpl=template(t),wrong=[];
