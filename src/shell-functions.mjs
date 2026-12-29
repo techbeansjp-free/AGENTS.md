@@ -71,7 +71,10 @@ function definitions(t){
  const tokens=lex(t),defs=new Map(),spans=[];
  const raw=k=>tokens[k].start!==undefined?t.slice(tokens[k].start,tokens[k].adjacent):tokens[k].v;
  let i=0,prev=null,others=false;
- const startOf=k=>k===0||tokens[k-1].t==='op';
+ // a word at a command's start: after an operator, or after a keyword that is at one (then {, do {, ! {, { {)
+ const starts=[];
+ for(let k=0;k<tokens.length;k++)starts[k]=k===0||tokens[k-1].t==='op'||tokens[k-1].t==='w'&&starts[k-1]&&KEYWORDS.has(raw(k-1));
+ const startOf=k=>starts[k];
  while(i<tokens.length){
   const x=tokens[i];
   if(x.t!=='w'||!startOf(i)){prev=x.t==='op'?x.v:prev;i++;continue;}
@@ -139,7 +142,7 @@ function expand(s,defs,passThrough,depth){
   // a redirection among its words (f >log a) is not read; after them it applies to the group
   if(ws.slice(last+1).some((w,j,a)=>w.t==='w'&&a[j-1]?.t!=='redir'))return false;
   let args;
-  if(passThrough&&words.length===1&&words[0].raw==='"$@"')args=null;
+  if(passThrough&&words.length===1&&/^"\$(?:@|\{@\}|\{@:1\})"$/.test(words[0].raw))args=null;
   else if(words.every(w=>!w.expand&&LITERAL.test(w.raw)))args=words.map(w=>w.v);
   else return false;
   const body=bind(defs.get(name),args);
@@ -162,15 +165,36 @@ function expand(s,defs,passThrough,depth){
  return out+s.slice(at);
 }
 
+// The names of functions that the shell itself calls (not from a command of the text): bash's and zsh's handler of a
+// command not found, zsh's hook functions and TRAP<signal> functions.
+const CALLED_BY_SHELL=/^(?:command_not_found_handler?|precmd|preexec|chpwd|periodic|zshexit|zshaddhistory|TRAP[A-Z0-9]+)$/;
+// Whether a word of s (and of the code of its substitutions, to SUB_LEVELS) is one of names as the shell reads it (quotes
+// removed: "f", \f, f'' are f), or s holds a here-document (its body's substitutions are not lexed as words).
+const SUB_LEVELS=16;
+function namesAny(s,names,level=0){
+ if(level>SUB_LEVELS)return true;
+ for(const x of lex(s)){
+  if(x.t==='redir'&&(x.heredoc||x.v.startsWith('<<')))return true;
+  if(x.t!=='w')continue;
+  if(names.has(x.v))return true;
+  for(const c of x.subs??[])if(namesAny(c,names,level+1))return true;
+ }
+ return false;
+}
+
 /** The text t with the calls of the functions it defines replaced by their bodies (see above), or null where t defines
- * none or a part is not read exactly. */
+ * none or a part is not read exactly. A definition is dropped only where every way it can run is a call read here: a
+ * defined name left anywhere in the result (a quoted or escaped name, an argument, a substitution's code), a
+ * here-document, or a name that the shell calls by itself gives null. */
 export function inlineFunctions(t,{passThrough=false}={}){
  if(typeof t!=='string'||!/\(\s*\)|\bfunction\b/.test(t))return null;
  const d=definitions(t);
  if(!d||!d.defs.size)return null;
+ if([...d.defs.keys()].some(n=>CALLED_BY_SHELL.test(n)))return null;
  // the text without the definitions (each one left as `:`)
  let rest='',at=0;
  for(const [a,b] of d.spans){rest+=`${t.slice(at,a)}:`;at=b;}
  rest+=t.slice(at);
- return expand(rest,d.defs,passThrough,0);
+ const out=expand(rest,d.defs,passThrough,0);
+ return out===null||namesAny(out,new Set(d.defs.keys()))?null:out;
 }

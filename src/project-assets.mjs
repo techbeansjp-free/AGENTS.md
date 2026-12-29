@@ -95,7 +95,9 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The reader of a workflow's `on:` that risk-check and merge-check --light share, src/workflow-triggers.mjs: 389 (same reserve).
 // The reader of the query file of `gh api graphql -F query=@<path>` the hook and the shim share, src/gh-query-file.mjs: 390
 // (same reserve).
-const maxAssets=390;
+// The reader of the shell functions a command or a script defines, with their calls, src/shell-functions.mjs: 391 (same
+// reserve).
+const maxAssets=391;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The

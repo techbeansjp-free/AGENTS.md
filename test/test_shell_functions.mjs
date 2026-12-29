@@ -17,8 +17,11 @@ const setupDir=t=>{
  const put=(n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
  put('h.sh','f(){ gh "$@"; }; f "$@"\n');put('h1.sh','f(){ gh "${@:1}"; }; f "$@"\n');put('hb.sh','#!/bin/bash\nf() {\n  gh "${@}"\n}\nf "$@"\n');
  put('hv.sh','f(){ a="$1"; gh "$@"; }; f "$@"\n');
+ // review M1: a script whose words are read without replacing "$@" (gh "${@:1}"), and a call that passes "${@:1}" on
+ put('s1.sh','gh "${@:1}"\n');put('s3.sh','f(){ gh "$@"; }; f "${@:1}"\n');put('s4.sh','f(){ gh "$@"; }; f "${@}"\n');
  return dir;
 };
+const put2=(dir,n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
 const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{}});
 // the decision and the kinds of its reasons (merge.*, external.*, delete.*), not their text
 const outcome=d=>d?`${d.decision}:${kindsOf(d).join(',')}`:'pass';
@@ -31,6 +34,8 @@ test('criterion 2: a call of a function defined in the same command is judged as
   ['f(){ gh "${@:1}"; }; f pr merge 1','gh pr merge 1'],['f(){ gh pr "$1" "$2"; }; f merge 1','gh pr merge 1'],['f(){ gh "${@:2}"; }; f x pr merge 1','gh pr merge 1'],
   ['f(){ gh api -X "$1" repos/o/r/pulls/1/merge; }; f PUT','gh api -X PUT repos/o/r/pulls/1/merge'],
   ['f(){ "$@"; }; f gh pr merge 1','gh pr merge 1'],['f(){ terraform "$@"; }; f apply','terraform apply'],['f(){ rm -rf "$@"; }; f /','rm -rf /'],
+  // a group after a keyword inside the body (review Q1)
+  ['f(){ if true; then { gh "$@"; }; fi; }; f pr merge 1','gh pr merge 1'],['f(){ while false; do { gh "$@"; }; done; gh "$@"; }; f pr merge 1','gh pr merge 1'],
   // a function that calls another, defined after it but before any call
   ['g(){ f "$@"; }; f(){ gh "$@"; }; g pr merge 1','gh pr merge 1'],
   // a second call with other words: each call is judged with its own
@@ -43,7 +48,7 @@ test('criterion 2: a call of a function defined in the same command is judged as
 
 test('criterion 1: a script called twice that passes its words through a function is judged at each call, in either order',t=>{
  const dir=setupDir(t);
- for(const s of ['h.sh','h1.sh','hb.sh','hv.sh'])for(const c of [`bash ${s} pr view 1; bash ${s} pr merge 1`,`bash ${s} pr merge 1; bash ${s} pr view 1`,`bash ${s} pr merge 1`,`bash ${s} pr view 1 && bash ${s} pr merge 1`]){
+ for(const s of ['h.sh','h1.sh','hb.sh','hv.sh','s1.sh','s3.sh','s4.sh'])for(const c of [`bash ${s} pr view 1; bash ${s} pr merge 1`,`bash ${s} pr merge 1; bash ${s} pr view 1`,`bash ${s} pr merge 1`,`bash ${s} pr view 1 && bash ${s} pr merge 1`]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'deny',c);assert.match(d.reason,/gh pr merge 1/,c);assert.ok(kindsOf(d).some(k=>k.startsWith('merge')),c);
  }
@@ -55,6 +60,14 @@ test('criterion 4: reads through such a function or script pass, as written dire
  for(const c of ['f(){ gh "$@"; }; f pr view 1','f(){ gh "$@"; }; f pr view 1; f pr list','function f { gh "$@"; }; f pr view 1 | head -3','f(){ echo "n=$# $1"; }; f a b',
   'f(){ rm -rf "$@"; }; f ./build','bash h.sh pr view 1','bash h.sh pr view 1; bash h.sh pr view 2','bash h1.sh pr view 1; bash h1.sh pr list','bash hb.sh pr view 1; bash hb.sh pr view 2'])
   assert.equal(decide(c,dir),null,c);
+});
+
+test('review H1: a definition whose body may run other than through a call read here keeps the text as written (refused)',t=>{
+ const dir=setupDir(t);
+ for(const c of ['f(){ gh pr merge 1; }; "f"','f(){ gh pr merge 1; }; \\f',"f(){ gh pr merge 1; }; f''",'f(){ gh pr merge 1; }; command "f"','f(){ gh pr merge 1; }; cat <<E\n$(f)\nE',
+  'f(){ gh pr merge 1; }; echo "$(f)"','f(){ gh pr merge 1; }; x=$(echo $(f))','command_not_found_handle(){ gh pr merge 1; }; nosuch','command_not_found_handler(){ gh pr merge 1; }; nosuch','TRAPEXIT(){ gh pr merge 1; }; true',
+  'f(){ gh pr merge 1; }; g(){ "f"; }; g'])
+  assert.equal(decide(c,dir)?.decision,'deny',c);
 });
 
 test('criterion 3: a function or call not read exactly is not passed (asked or refused as the text written)',t=>{
@@ -73,8 +86,10 @@ test('inlineFunctions: exact readings only; null keeps the text as written',()=>
  // a call whose word is "$@" reads the body as it is only in a script's text (passThrough)
  assert.equal(inlineFunctions('f(){ gh "${@:1}"; }; f "$@"'),null);
  assert.equal(inlineFunctions('f(){ gh "${@:1}"; }; f "$@"',{passThrough:true}),':; {  gh "$@"; \n}');
+ assert.equal(inlineFunctions('f(){ gh "$@"; }; f "${@:1}"',{passThrough:true}),':; {  gh "$@"; \n}');
+ assert.equal(inlineFunctions('f(){ if true; then { gh "$1"; }; fi; }; f x'),':; {  if true; then { gh "x"; }; fi; \n}');
  for(const s of ['f(){ gh "$@"; }; f "$X"','f(){ local a=$1; gh "$a"; }; f x','f(){ gh "$@"; }; command f x','f(){ gh "$@"; } && f x','f(){ gh $1; }; f "a b"','f(){ gh "x$@"; }; f a',
-  'f(){ g "$@"; }; g(){ f "$@"; }; f x','f(){ cat <<E\n$1\nE\n}; f x','f(){ gh $(echo "$1"); }; f x','f(){ gh "$@"; }; echo $(f x)','f(){ gh "$@"','f(){ gh "$@"; }; f a >log b','f(){ gh "$*"; }; f pr merge 1'])
+  'f(){ g "$@"; }; g(){ f "$@"; }; f x','f(){ gh pr merge 1; }; "f"','f(){ gh "$@"; }; cat <<E\nx\nE\nf a','command_not_found_handle(){ :; }; x','f(){ cat <<E\n$1\nE\n}; f x','f(){ gh $(echo "$1"); }; f x','f(){ gh "$@"; }; echo $(f x)','f(){ gh "$@"','f(){ gh "$@"; }; f a >log b','f(){ gh "$*"; }; f pr merge 1'])
   assert.equal(inlineFunctions(s),null,s);
 });
 

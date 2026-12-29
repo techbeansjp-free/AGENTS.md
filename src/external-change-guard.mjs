@@ -4263,7 +4263,7 @@ function writtenRuns(bound,ctx){
  const given=new Map();
  // review 006 recheck M1 (A before B): a script that cannot be read does not stop the runs after it being read (bash
  // big.sh; python3 s.py asks for s.py as python3 s.py; bash big.sh does); it is given after them
- let late=null;
+ let late=null,held=null;
  for(let k=0;k<bound.runs.length;k++){
   const r=bound.runs[k];
   // #2681 (CodeRabbit): a script whose path is not known (bash "$S"), or written here from text not known, is code not
@@ -4341,7 +4341,10 @@ function writtenRuns(bound,ctx){
     // a call read again that is not expanded (its place is not known, or its words are not literals) is read as it is,
     // as each call is: its "$@" then stays a value not known, judged for this call (not passed for the first call's words)
     if(u&&!u.over&&!u.unread){
-     if(shown!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=shown;}
+     // #2673 (review M1): a script whose call was read with its words is read again for each later call, with that call's
+     // words, whether its "$@" was replaced (shown) or its forwarding commands were read (gh "${@:1}", sub=$1; gh pr "$sub")
+     if(r.resolved)(bound.expandedScripts??=new Set()).add(r.resolved);
+     if(shown!==null)t=shown;
      if(u.commands.length)(bound.positional??=[]).push(...u.commands.map(command=>({command,...typeof r.dir==='string'?{cwd:r.dir}:{}})));
     }else{
      const before=run.kind!=='interp'&&r.args&&typeof r.dir==='string'?expandPositionalCommand(t,r.args):null;
@@ -4349,11 +4352,15 @@ function writtenRuns(bound,ctx){
     }
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
+    // #2673 (review M1): the reason to ask for one script (a text) does not stop the runs after it being read with their
+    // own words (bash s.sh pr view 1; bash s.sh pr merge 1: the second call's gh pr merge 1 is still judged); it is given
+    // after them, before a script not read (late)
+    if(typeof d==='string'){held??=d;continue;}
     if(d)return d;
    }
   }
  }
- return late;
+ return held??late;
 }
 // #2609 (C): the words after a script that a shell runs (bash w.sh cargo test) or that is run by its path (./w.sh cargo
 // test), when each is a literal (no variable, substitution, glob, brace or tilde): what "$@" in the script is. undefined:

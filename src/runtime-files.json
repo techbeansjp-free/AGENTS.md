@@ -92,6 +92,7 @@
   "src/source-limits.mjs",
   "src/guidance-section.mjs",
   "src/bash-writes.mjs",
+  "src/shell-functions.mjs",
   "src/memory-write.mjs",
   "src/edit-context.mjs",
   "src/delete-guard.mjs",
