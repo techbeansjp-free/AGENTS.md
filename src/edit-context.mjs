@@ -33,7 +33,7 @@ import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs,DE
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
-import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
+import {guided,howOf,kindsOf,askGuidance,withoutRepeats} from './write-guidance.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode,launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
 // #2694: the launcher grammar of the external-change guard, given to the static reading of a Bash command
 // (src/bash-writes.mjs readCommand, commandBody) so that a launched command gets the guidance of the same command alone.
@@ -1225,7 +1225,7 @@ export function toolDecision(input,options={}){
  if(refused)return refused;
  // #2678: the hint for the Agent of an ask (agentHint: how a project's exemption applies) is kept when asks are joined
  const hints=asks.map(d=>d.agentHint).filter(Boolean);
- return asks.length<2?asks[0]??null:guided('ask',asks.flatMap(kindsOf),asks.map(d=>d.reason).join('\n'),hints.length?{agentHint:hints.join('\n')}:{});
+ return asks.length<2?asks[0]??null:guided('ask',asks.flatMap(kindsOf),withoutRepeats(asks.map(d=>d.reason).join('\n')),hints.length?{agentHint:hints.join('\n')}:{});
 }
 /**
  * The guards' judgement of a command ASC starts itself, not through the Bash tool, so no PreToolUse hook saw it: a test

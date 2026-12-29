@@ -451,7 +451,7 @@ export function ghWriteDecision(input,options={}){
 }
 const QUEUE_NOTE=`merge queueに入れる\`gh api graphql\`の\`enqueuePullRequest\`は、\`gh pr merge\`と同じく合格したmerge-checkの記録と照合する（${GRANT}の「合格の記録の照合」）`;
 const QUEUE_REASON={
- unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`（\`-F query=@<file>\`は、hookが読める普通のfileで、同じBashの命令がそのfileを書き換え得ない（他の語がそのfileや置き場所のdirectoryに当たらず、\`cd\`等も無い）時だけ中身で読む）、変数・command置換、引用しない変数（語が増え得る）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。${howOf('merge.queue.unreadable')}`,
+ unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`、変数・command置換、引用しない変数（語が増え得る）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。${howOf('merge.queue.unreadable')}`,
  unbound:`ASCのmergeの照合：\`enqueuePullRequest\`を、merge-checkの\`mergeQueue\`項目の\`next\`が示す形（入力が\`pullRequestId\`（PRのnode id）と\`expectedHeadOid\`（確認済みの完全なSHA）だけで、1回だけ呼ぶ）で読めない。${QUEUE_NOTE}ため、${howOf('merge.queue.unbound')}`,
  deep:`ASCのmergeの照合：\`gh … api\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えるか読み方が多すぎて読み切れず、\`enqueuePullRequest\`を含むかを確かめられない。${QUEUE_NOTE}ため、${howOf('merge.queue.deep')}`,
 };
@@ -461,7 +461,7 @@ const SECTION_NOTE=`（${GRANT}の「許可されたmergeの直前」「許可�
 const DENY_REASON={
  missing:`ASCのmergeの期待HEAD拘束：\`gh pr merge\`に\`--match-head-commit <確認済みの完全HEAD>\`が無い。確認の後に別のpushが入ったHEADをmergeし得るため、このままでは実行しない。mergeの許可が無ければmergeしない。`,
  invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`には完全なcommit ID（40桁または64桁の16進）が必要である。command置換は空になり得るため使えない。`,
- live:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`に変数や置換を使えない。同じ命令にremoteを読む呼出しか、入れ子が深く解析できないコードがあり、確認済みのHEADと取り直した値を区別できない。`,
+ live:`ASCのmergeの期待HEAD拘束：同じ命令にremoteを読む呼出しか、入れ子が深く解析できないコードがあり、確認済みのHEADと取り直した値を区別できない。`,
 };
 // #2330: a merge in code below the depth read; the variable note does not apply to it.
 const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。${howOf('merge.deep')}${SECTION_NOTE}。`;
