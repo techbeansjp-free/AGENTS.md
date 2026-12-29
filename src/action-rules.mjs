@@ -248,7 +248,8 @@ function hooksOffOutside({env,home,managedDir}){
  * project settings of the directory it was started in). True only when, in each directory, settings.json and
  * settings.local.json (where present) are JSON objects, none sets disableAllHooks, each hook is registered by one of them
  * under matchers covering its tools, the launcher a registered command names exists, no user or managed settings turn
- * hooks off, and the person has not turned the prompt hook or the merge guard off (ASC_PROMPT_CONTEXT, ASC_MERGE_GUARD).
+ * hooks off, and the person has not turned the prompt hook, the merge guard or its merge-check evidence check off
+ * (ASC_PROMPT_CONTEXT, ASC_MERGE_GUARD, ASC_MERGE_EVIDENCE).
  * Anything else, and any error: false. */
 export function hooksRegistered(dirs,{env=process.env,home,managedDir=MANAGED_SETTINGS_DIRS[process.platform]}={}){
  try{
