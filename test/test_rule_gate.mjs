@@ -1,4 +1,6 @@
-/** #2179: the whole merge and model-selection rules reach the model right before the call. A PreToolUse hook's
+/** #2716: the first `gh pr merge` is no longer refused for the merge rule (merge-check, needed before every merge, prints
+ * it; the first `gh pr` command gets it with its result); what follows about the merge gate is history.
+ * #2179: the whole merge and model-selection rules reach the model right before the call. A PreToolUse hook's
  * additionalContext reaches the model with the call's result, after the call, so the first `gh pr merge` and the first
  * model-naming subagent launch (Agent, Task, a `host-session` that names a model) of a session that has not been shown
  * the rule are refused once, and the reason holds the whole rule; the same call again runs. merge-check prints the merge
@@ -27,7 +29,6 @@ const root=fileURLToPath(new URL('..',import.meta.url));
 const H='0123456789abcdef0123456789abcdef01234567';
 // The passed merge-check evidence the merge hook compares (src/merge-evidence.mjs), so a bound merge reaches the gate.
 const EVIDENCE=passedEvidence([[12,H]]);
-const CLI=JSON.stringify(path.resolve(root,'bin/asc-v05.mjs'));
 const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
 const out=(input,o)=>{
  // Model-visible hook output is recorded explicitly; a marker alone proves nothing.
@@ -41,39 +42,26 @@ const bash=(command,sid)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:
 const agent=sid=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'}});
 const state=t=>{const d=tempDir('asc-rule-gate-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {fixtureRoot:d,stateDir:path.join(d,'state'),decision:{env:{},evidenceDir:EVIDENCE}};};
 
-test('the first bound gh pr merge of a session is refused once with the whole merge rule; the same call then runs',t=>{
+test('#2716: the first bound gh pr merge of a session runs; the merge rule comes with merge-check and the first gh pr command',t=>{
  const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
  const first=out(bash(merge,'g1'),o);
- assert.equal(first.permissionDecision,'deny');
- for(const b of blocks('merge-grant'))assert(first.permissionDecisionReason.includes(b),b.slice(0,30));
- assert.match(first.permissionDecisionReason,/許可が無ければmergeせず/);
- const again=out(bash(merge,'g1'),o);
- assert.equal(again.permissionDecision,undefined);
- // The merge sections still come with the call, and the rule is not given twice.
- assert.match(again.additionalContext,/許可されたmergeの実行/);
- assert(!again.additionalContext.includes(blocks('merge-grant')[0]));
+ assert.equal(first.permissionDecision,undefined);
+ // The merge sections still come with the call, and the rule (not shown yet in this session) comes with its result.
+ assert.match(first.additionalContext,/許可されたmergeの実行/);
+ assert(first.additionalContext.includes(blocks('merge-grant')[0]));
+ // merge-check, which every merge needs before it, prints the whole rule.
+ for(const b of blocks('merge-grant'))assert(actionRules('merge').includes(b),b.slice(0,30));
 });
 
-test('a session already shown the merge rule (merge-check, a gh pr command) is not refused',t=>{
- const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- const transcript=path.join(o.fixtureRoot,'cli-output.jsonl');fs.writeFileSync(transcript,'');
- out({...bash(`node ${CLI} merge-check o/r 12 --head ${H} --base main --light`,'g2'),transcript_path:transcript,tool_use_id:'cli'},o);
- fs.writeFileSync(transcript,JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:'cli',content:actionRules('merge')}]}})+'\n'+JSON.stringify({type:'api-request'})+'\n');
- assert.equal(out({...bash(merge,'g2'),transcript_path:transcript,tool_use_id:'merge'},o).permissionDecision,undefined);
- out(bash('gh pr view 12','g3'),o);
- assert.equal(out(bash(merge,'g3'),o).permissionDecision,undefined);
-});
 
-test('an unbound merge is refused once with both reasons; the bound retry runs',t=>{
+test('an unbound merge is refused for its binding only; the bound merge runs; --admin is asked',t=>{
  const o=state(t);
  const first=out(bash('gh pr merge 12 --merge','g4'),o);
  assert.equal(first.permissionDecision,'deny');
  assert.match(first.permissionDecisionReason,/--match-head-commit/);
- assert(first.permissionDecisionReason.includes(blocks('merge-grant')[0]));
+ assert(!first.permissionDecisionReason.includes(blocks('merge-grant')[0]));
  assert.equal(out(bash(`gh pr merge 12 --merge --match-head-commit ${H}`,'g4'),o).permissionDecision,undefined);
- // The binding is not weakened: an unbound merge is still refused after the rule was shown.
  assert.equal(out(bash('gh pr merge 12 --merge','g4'),o).permissionDecision,'deny');
- // --admin is still asked.
  assert.equal(out(bash(`gh pr merge 12 --admin --match-head-commit ${H}`,'g4'),o).permissionDecision,'ask');
 });
 
@@ -96,13 +84,13 @@ test('the first subagent launch of a session is refused once with the model rule
 
 test('missing session and unavailable notice storage require Host confirmation',t=>{
  const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- assert.equal(out({...bash(merge,'x'),session_id:undefined},o).permissionDecision,'ask');
+ assert.equal(out({...agent('x'),session_id:undefined},o).permissionDecision,'ask');
+ // #2716: a merge is not gated, so missing identifiers do not stop it.
+ assert.equal(out({...bash(merge,'x'),session_id:undefined},o).permissionDecision,undefined);
  // A state directory that cannot be made (a file in its place): delivery cannot be recorded, so Host confirmation is required.
  const file=path.join(path.dirname(o.stateDir),'blocked');fs.writeFileSync(file,'');
  const lost={...o,stateDir:path.join(file,'state')};
  for(let i=0;i<2;i++)assert.equal(out(agent('m9'),lost).permissionDecision,'ask');
- // ASC_MERGE_GUARD=0 turns the merge gate off with the guard.
- assert.equal(out(bash(merge,'g9'),{...o,decision:{env:{ASC_MERGE_GUARD:'0'},evidenceDir:EVIDENCE}}).permissionDecision,undefined);
 });
 
 // astra M1 (gate review): the snapshot and the Controller routes are chosen without any launch the gate sees, so the
@@ -166,14 +154,12 @@ test('a call in the same response as the call that showed the rule is refused to
  // The next response (the model read the results): it runs.
  write([use('M1','t1'),result1,use('M1','t2'),result('t2'),use('M2','t3')]);
  assert.equal(out(launch('p1','t3'),o).permissionDecision,undefined);
- // A gh pr view and a gh pr merge in one response: the view gives the rule with its result, the merge is refused.
+ // #2716: a gh pr view and a gh pr merge in one response: the merge is not gated, so it runs.
  const g=(id,command)=>({...bash(command,'p2'),tool_use_id:id,transcript_path:file});
  write([use('N1','v1','Bash')]);
- const view=out(g('v1','gh pr view 12'),o);
- assert.equal(view.permissionDecision,undefined);
- const added=JSON.stringify({type:'attachment',attachment:{type:'hook_additional_context',hookEvent:'PreToolUse',toolUseID:'v1',content:[view.additionalContext]}});
- write([use('N1','v1','Bash'),added,result('v1'),use('N1','v2','Bash')]);
- assert.equal(out(g('v2',`gh pr merge 12 --merge --match-head-commit ${H}`),o).permissionDecision,'deny');
+ assert.equal(out(g('v1','gh pr view 12'),o).permissionDecision,undefined);
+ write([use('N1','v1','Bash'),result('v1'),use('N1','v2','Bash')]);
+ assert.equal(out(g('v2',`gh pr merge 12 --merge --match-head-commit ${H}`),o).permissionDecision,undefined);
  // No transcript, or the marker's call not in it: runs.
  assert.equal(out({...agent('p3'),tool_use_id:'u1'},o).permissionDecision,'deny');
  assert.equal(out({...agent('p3'),tool_use_id:'u2'},o).permissionDecision,undefined);
@@ -206,20 +192,15 @@ test('with the Host\'s request records, a request after the marker\'s call tells
 
 // astra H1 (gate review): one Bash call that needs both rules. Judged one rule at a time, a call refused for the merge
 // rule alone ran on its retry without the model rule ever shown (the launch with --model fable went ahead).
-test('astra H1: a call that needs both rules is refused with every rule not shown yet, in either order; the retry runs only when both were shown',t=>{
+test('astra H1: a Bash call with a merge and a model-naming launch is refused for the model rule only; the retry runs',t=>{
  const o=state(t),model=blocks('model-selection')[0],merge=blocks('merge-grant')[0];
  const launch="node bin/asc-v05.mjs host-session codex /w --name '1 x' --model fable --prompt-file p --output-dir o",gh=`gh pr merge 12 --merge --match-head-commit ${H}`;
  for(const [sid,command] of [['b1',`${launch} && ${gh}`],['b2',`${gh} && ${launch}`]]){
   const first=out(bash(command,sid),o);
   assert.equal(first.permissionDecision,'deny',command);
-  assert(first.permissionDecisionReason.includes(model)&&first.permissionDecisionReason.includes(merge),command);
-  assert.equal(out(bash(command,sid),o).permissionDecision,undefined,'both shown: the retry runs');
+  assert(first.permissionDecisionReason.includes(model)&&!first.permissionDecisionReason.includes(merge),command);
+  assert.equal(out(bash(command,sid),o).permissionDecision,undefined,'shown: the retry runs');
  }
- // The merge rule shown before (a gh pr command): the same call is still refused for the model rule, and only for it.
- out(bash('gh pr view 12','b3'),o);
- const rest=out(bash(`${gh} && ${launch}`,'b3'),o);
- assert.equal(rest.permissionDecision,'deny');assert(rest.permissionDecisionReason.includes(model));assert(!rest.permissionDecisionReason.includes(merge));
- assert.equal(out(bash(`${gh} && ${launch}`,'b3'),o).permissionDecision,undefined);
 });
 
 // astra H2 (gate review): the calls of a subagent are in its own transcript (<session>/subagents/agent-<id>.jsonl, its

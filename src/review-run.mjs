@@ -42,7 +42,7 @@ import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {distributedAssetDigests} from './project-assets.mjs';
-import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection} from './code-graph-diff.mjs';
+import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection,codeGraphUnconfirmed} from './code-graph-diff.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA,addAllTree,BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
 import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
@@ -1493,7 +1493,7 @@ export function nextStep(status,questions=[],design=null,settled=0){
   const confirmed=questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean);
   const low=v.low>0?`${closed?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed||round>=MAX_RECHECKS?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!closed?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
   if(confirmed)return `次: 全質問に対象内の再確認記録がある。発行元の status SHA-256 とともに PR本文に処置を記録し、merge-checkで確認する。${low}`;
-  return `次: 証跡鎖の質問を確認し、発行元の status SHA-256 とともに PR本文に処置を記録する。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。'}`;
+  return `次: 証跡鎖の質問を確認し、発行元の status SHA-256 とともに PR本文（PRが無ければ報告）に処置を記録する。届かない仕様の質問は仮の決定で進め、決定を求めて止まらない（判断者の記録はmerge-checkの前に要る）。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。'}`;
  }
  if(v.low>0&&closed)return '次: 残ったLowはこのPRで直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む（この後にcommitを足した場合は、同じ命令で足したcommitの差分だけを再確認する。再確認なしではmerge-checkが止める）。認可の過剰な許可の指摘だけは記録で残さず判断者へ報告する。';
  if(v.low>0)return `次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。ただし認可の過剰な許可の指摘は重要度の表記によらず直す。直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須。省くとmerge-checkが止める）。`;
@@ -1504,7 +1504,7 @@ export function nextStep(status,questions=[],design=null,settled=0){
 function questionReportLines(status,questions){
  const out=[],v=status.review.verdict;
  if(questions.some(q=>!q.askedBy.at(-1)?.clean)||(!questions.length&&(v.question>0||carriedQuestionDebt(status.review).length)))out.push(`未処置の質問${questionDispositionGuidance}`);
- for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置または再確認が必要'}。発行元 ${q.file}。PR本文に処置と asc-question-source ${q.id} ${q.source} を記録する。`);
+ for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置が必要（届かない仕様の質問は仮の決定で進める）'}。発行元 ${q.file}。PR本文に処置と asc-question-source ${q.id} ${q.source} を記録する。`);
  if(!questions.length)for(const record of carriedQuestionDebt(status.review)){
   const texts=carriedQuestionTexts(record),shown=text=>text?`「${text.length>200?text.slice(0,200)+'…':text}」`:'（本文なし。result.txtまたはrequest.mdで確かめる）';
   out.push(`引き継いだ質問: ${texts.map((text,i)=>`${carriedQuestionId(record.source,i+1)} ${shown(text)}`).join('、')}。中身から処置を決め、PR本文に処置とasc-question-sourceを記録する。`);
@@ -2377,6 +2377,8 @@ export async function runReviewRun(args,deps={}){
  // ask the code graph itself. Nothing without a configuration; a reason, never "no difference", when it cannot be made.
  const codeGraph=await (deps.codeGraphDiff??codeGraphDiffSection)({worktree,base:r.mergeBase,head:r.head,decide,
   heading:recheck?`${CODE_GRAPH_RECHECK_HEADING}（merge-base ${r.mergeBase} と今のHEAD ${r.head}。ASCがプロジェクトの抽出器で作り、比べた。止めない）`:undefined});
+ // Said here too, not only in the request: an unknown difference is not "no difference".
+ if(codeGraphUnconfirmed(codeGraph))stdout.push('ASC review-run: コードグラフの差は未確認（差が無いのではなく、分からない。理由は依頼の「コードグラフの差」の節）。止めない。');
  if(recheck&&(o.uncertain.length||additions.length||verification||design.length||codeGraph.length)){
   const round=(last.status.review.round??0)+1;
   const notes=`\n\n## 再確認${round}の前の親の記載（データ。Reviewerが判定する）\n`

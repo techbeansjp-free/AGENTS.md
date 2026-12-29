@@ -5008,16 +5008,8 @@
    "code": "code:src/delete-guard.mjs#deleteDecision"
   },
   {
-   "kind": "session.claude",
-   "code": "code:src/external-change-guard.mjs#sessionNamingDecision"
-  },
-  {
-   "kind": "session.codex",
-   "code": "code:src/external-change-guard.mjs#sessionNamingDecision"
-  },
-  {
-   "kind": "session.deep",
-   "code": "code:src/external-change-guard.mjs#sessionNamingDecision"
+   "kind": "shell.dialect",
+   "code": "code:src/delete-guard.mjs#deleteDecision"
   },
   {
    "kind": "merge.head",
@@ -5080,10 +5072,6 @@
    "code": "code:src/merge-evidence.mjs#mergeEvidenceDecision"
   },
   {
-   "kind": "gate.merge-grant",
-   "code": "code:src/merge-guard.mjs#ruleGate"
-  },
-  {
    "kind": "gate.model-selection",
    "code": "code:src/merge-guard.mjs#ruleGate"
   },
@@ -5110,14 +5098,6 @@
   {
    "kind": "commit.rule",
    "code": "code:src/edit-context.mjs#commitRuleDecision"
-  },
-  {
-   "kind": "review.wait",
-   "code": "code:src/edit-context.mjs#reviewWaitDecision"
-  },
-  {
-   "kind": "review.prepare",
-   "code": "code:src/edit-context.mjs#reviewWaitDecision"
   },
   {
    "kind": "external.ask",

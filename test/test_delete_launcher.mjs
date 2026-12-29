@@ -31,7 +31,7 @@ const LAUNCHED=[
  'micromamba run','poetry run','pipenv run','dotenvx run','pipx run','bundle exec','asdf exec','op run --',
  'doppler run --','aws-vault exec p','setsid','stdbuf','caffeinate','unbuffer','unshare','proxychains','proxychains4',
  'torsocks','tsocks','ltrace','valgrind','xvfb-run','dbus-run-session','setpriv','catchsegv','entr','chpst','ionice',
- 'prlimit','numactl','strace','uvx','chrt 10','taskset 0x1','sg g','mise exec -- uv run','nice mise exec --',
+ 'prlimit','numactl','strace','uvx','chrt 10','taskset 0x1','sg g','flock /tmp/l','flock -nw 5 /tmp/l','flock --timeout=5 -E 3 /tmp/l','mise exec -- uv run','nice mise exec --',
  'mise exec -- env',
 ];
 // Deletions with each decision when written alone (deny: a root, a variable not assigned; ask: outside the working

@@ -142,6 +142,9 @@ test('a v2 project where the hooks are not seen is told to call the Skill',async
   'disableAllHooks in the user settings':[{user:{disableAllHooks:true}}],
   'allowManagedHooksOnly in the managed settings':[{managed:{allowManagedHooksOnly:true}}],
   'the prompt hook turned off by the person':[{},o=>({...o,env:{CLAUDECODE:'1',ASC_PROMPT_CONTEXT:'0'}})],
+  // #2716: without the merge guard or its evidence check a merge may run without merge-check, which gives the merge rule
+  'the merge guard turned off by the person':[{},o=>({...o,env:{CLAUDECODE:'1',ASC_MERGE_GUARD:'0'}})],
+  'the merge-check evidence check turned off by the person':[{},o=>({...o,env:{CLAUDECODE:'1',ASC_MERGE_EVIDENCE:'off'}})],
   'a relative directory':[{},o=>o,()=>['p']],
  };
  for(const [name,[shape,change=o=>o,dirs]] of Object.entries(cases)){
@@ -332,4 +335,34 @@ test('a worktree-create whose output is cut gets the whole text from the hook, o
  assert.match(shown.additionalContext??'',/この`worktree-create`の出力は絞られている/);
  // Guidance only: the call is never refused or asked about by this.
  assert.equal(shown.permissionDecision,undefined);
+});
+
+// The work place of a new worktree is the absolute path in the `repo` field of worktree-create's one-line JSON. Its name
+// carries the creation time, so a same-call `cd <repo-root>/.worktrees/*-<Issue>-<slug>` guessed it: 12 of 19 measured
+// runs used such a glob and 7 failed (a `none` put into the name). No distributed text shows a glob into .worktrees,
+// and the entry, the read trigger and the help name the field.
+test('the guidance takes the work place from the repo field of worktree-create, never from a .worktrees glob',()=>{
+ const shipped=[];
+ const walk=dir=>{for(const e of fs.readdirSync(path.join(root,dir),{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())walk(p);else if(p.endsWith('.md'))shipped.push(p);}};
+ walk('skills');walk('v05');
+ // v05/USAGE.md keeps one `cd /r/.worktrees/*-7-gcd` as the input edit-context reads, not as a way to reach the place.
+ for(const p of shipped)assert.doesNotMatch(fs.readFileSync(path.join(root,p),'utf8'),p.startsWith('skills')?/\.worktrees\/\*/:/worktree-create[^\n]*&& cd [^\n`]*\.worktrees\/\*/,`${p} shows a glob into .worktrees`);
+ assert.match(skill,/作業場所の絶対pathは出力のJSONの`repo`で、以後の`cd`・読取りに使う（globで推測しない）。/);
+ assert.match(readTriggerText(root),/（fileは出力の`repo`の絶対pathで読む）/);
+ assert.doesNotMatch(readTriggerText(root),/同じBashの後ろに続ける/);
+ const help=spawnSync(process.execPath,[path.join(root,'bin/asc-v05.mjs'),'worktree-create','--help'],{encoding:'utf8'});
+ assert.match(help.stdout+help.stderr,/`repo`が作ったworktreeの絶対path/);
+});
+
+// A Reviewer's question about the target's spec does not end the work on a question to the user: the entry and the
+// rule of the question records say to proceed with the most conservative default and report it with how to change it.
+test('the entry and the question rule proceed on a spec question with a provisional decision',()=>{
+ assert.match(skill,/レビューの質問が依頼に無い対象の仕様を問うなら、依頼の文言どおりでほかの挙動を変えない既定を仮の決定として進め、報告では決めた内容と変え方を知らせ、決定を求めない（\[質問の処置\]\(references\/review\.md#質問の処置\)）。/);
+ assert.match(skill,/判断を求め（レビューの質問は上の既定）/);
+ const review=fs.readFileSync(path.join(root,'skills/asc/references/review.md'),'utf8');
+ assert.match(review,/仮の決定: <内容>/);
+ assert.match(review,/決定を求める問いで終えない/);
+ // The completion, the Issue close and the merge still wait for the owner's record (SKILL.md, owner decisions).
+ assert.match(review,/判断者の記録が要るのは`merge-check`の前で、commit・PRの提出・報告は待たない（完了の判断・Issueのclose・mergeは判断者の記録を待つ）/);
+ assert.match(skill,/回答のない仮置きに依存する採否の結論・完了の判断・Issueのclose・mergeは、判断者が答えるまで行わない/);
 });
