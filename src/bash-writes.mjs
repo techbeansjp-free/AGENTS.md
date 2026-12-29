@@ -738,23 +738,26 @@ function launchedReading(cw,redirs,depth,ctx){
  const {place}=launchPlace(v);
  if(place==='root')return out;
  const input=redirs.filter(r=>r.heredoc!==undefined||r.op==='<<<');
- // the launcher's own code options: up to its -- (also after the tools of mise exec, whose options may follow them:
- // mise x node@24 -c CODE), read once; the words after the -- are the command's
- const codes=launchCodes(v,v.length),sub={...ctx,ldepth:ldepth+1};
- const ks=ls.starts.length?ls.starts:[v.length];
- for(const [n,k] of ks.entries()){
-  const dirs=place==='cwd'?['$']:launchDirs(v,k);
+ // the launcher's own options (its code options and its directory options) are read up to its -- (also after the tools
+ // of mise exec, whose options may follow them: mise x node@24 -C d -c CODE); the words after the -- are the command's.
+ // The code options are read once, in the directories of all of them; the command at k, in those before k.
+ const sub={...ctx,ldepth:ldepth+1};
+ const adder=dirs=>{
   const at=p=>/^[/~]/.test(p)||!dirs.length?p:dirs.length>1||dirs[0]==='$'?null:`${dirs[0]}/${p}`;
-  const add=r=>{
+  return r=>{
    for(const w of [...r.writes,...r.lwrites])out.writes.push(typeof w==='string'?at(w):w);
    for(const p of r.reads){const q=at(p);if(q!==null)out.reads.push(q);}
    for(const s of r.starts)out.starts.push(s.dir===null?s:{...s,dir:at(s.dir)});
    out.texts.push(...r.texts);
   };
-  const code=c=>{const inner=readAt(c,depth+1,sub);add({writes:inner.writes.map(innerWrite),lwrites:[],reads:inner.reads.map(innerRead),starts:inner.starts.map(s=>s.base==='.'||s.dir===null||/^[/~]/.test(s.dir)?s:{...s,dir:s.base===null?null:`${s.base}/${s.dir}`}),texts:inner.texts});};
-  if(n===0)for(const c of codes)code(c);
+ };
+ const dirsAt=k=>place==='cwd'?['$']:launchDirs(v,k);
+ const code=(c,add)=>{const inner=readAt(c,depth+1,sub);add({writes:inner.writes.map(innerWrite),lwrites:[],reads:inner.reads.map(innerRead),starts:inner.starts.map(s=>s.base==='.'||s.dir===null||/^[/~]/.test(s.dir)?s:{...s,dir:s.base===null?null:`${s.base}/${s.dir}`}),texts:inner.texts});};
+ {const add=adder(dirsAt(v.length));for(const c of launchCodes(v,v.length))code(c,add);}
+ for(const k of ls.starts){
   if(k>=v.length)continue;
-  if(ls.join)code(v.slice(k).join(' '));
+  const add=adder(dirsAt(k));
+  if(ls.join)code(v.slice(k).join(' '),add);
   // the shell's depth (sh -c in sh -c) is not used up by launchers: they are counted apart (ldepth)
   else add(analyse({words:cw.slice(k),redirs:input},depth,sub));
  }

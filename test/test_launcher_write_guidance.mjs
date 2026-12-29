@@ -137,6 +137,8 @@ test('CodeRabbit: code options after the tools, launchers do not use up the shel
  assert.deepEqual(paths('mise x node@24 python@3.13 -c "touch src/a.mjs"'),[{path:'src/a.mjs',base:'.'}]);
  assert.deepEqual(paths('mise x -c "touch src/a.mjs" node@24'),[{path:'src/a.mjs',base:'.'}]);
  assert.deepEqual(paths('mise exec -- python -c "open(\'src/a.py\',\'w\')"'),[{path:'src/a.py',base:'.'}]);
+ // its directory options there too: the code runs in them
+ for(const c of ['mise x node@24 -C sub -c "touch a"','mise x -C sub -c "touch a"','mise x node@24 -c "touch a" --cd sub'])assert.deepEqual(paths(c),[{path:'sub/a',base:'.'}],c);
  // three launchers before sh -c: the shell's own depth is not used up
  for(const c of ["setsid sh -c 'touch src/a.mjs'","setsid setsid setsid sh -c 'touch src/a.mjs'","setsid setsid setsid setsid setsid sh -c 'touch src/a.mjs'"])assert.deepEqual(paths(c),[{path:'src/a.mjs',base:'.'}],c);
  // the body that chooses the sections: the same as the command alone
