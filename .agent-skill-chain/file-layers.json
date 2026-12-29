@@ -487,7 +487,7 @@
    "kind": "effect",
    "file": "src/external-change-guard.mjs",
    "uses": "process",
-   "count": 4,
+   "count": 3,
    "reason": "options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。ほかに、Git の根の持ち主を確かめるため process.getuid() を読む。呼び出し側が必ず渡すようにするまで"
   },
   {

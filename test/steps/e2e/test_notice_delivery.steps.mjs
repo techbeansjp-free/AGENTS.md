@@ -95,9 +95,10 @@ Then(...nodeTest('Codex missing prompt or call notice recovers ordinary display 
  const boundary=()=>rollout(5000,'event_msg',{type:'raw_response_completed'});
  const laterOutput=()=>rollout(6000,'response_item',{type:'function_call_output',call_id:'later',output:'ordinary result'});
  for(const origin of ['prompt','tool']){
-  const {file,stateDir,write:w}=setup(t),sid=`codex-missing-${origin}`,o={stateDir,env:{}},gated={...bash(sid,'next',`gh pr merge 12 --merge --match-head-commit ${H}`,file),asc_host:'codex'};
-  const firstPrompt={session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeの許可について確認する',transcript_path:file,asc_host:'codex'};
-  if(origin==='prompt')assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/許可の段階と範囲/);
+  const {file,stateDir,write:w}=setup(t),sid=`codex-missing-${origin}`,o={stateDir,env:{}},gated={...bash(sid,'next',"node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o",file),asc_host:'codex'};
+  // #2716: the gate is the model-selection rule's only (a merge is not gated)
+  const firstPrompt={session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'サブエージェントに委譲してよいか確認する',transcript_path:file,asc_host:'codex'};
+  if(origin==='prompt')assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/サブエージェントのモデル選択/);
   else{
    const first={...gated,tool_use_id:'initial'};
    assert.equal(ruleGate(first,{once:onceGiven(first,stateDir),env:{}}).decision,'deny');
@@ -110,7 +111,7 @@ Then(...nodeTest('Codex missing prompt or call notice recovers ordinary display 
   const recovering=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
   assert.equal(recovering.decision,'ask',origin);
   assert.match(recovering.reason,/Hostの通常の確認/);
-  assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/許可の段階と範囲/,origin);
+  assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/サブエージェントのモデル選択/,origin);
   const pendingAgain=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
   // New notice generation has no proof of delivery; the gate never grants permission from the old generation.
   assert.equal(pendingAgain.decision,'deny');
@@ -126,19 +127,18 @@ Then(...nodeTest('Codex missing prompt or call notice recovers ordinary display 
  assert.equal(editContext({...first,tool_use_id:'parallel-next'},o).output,'');
 },{mayskip:false}));
 
-Then(...nodeTest('criterion 2: a merge-gate refusal whose hook was cancelled does not let the next gh pr merge through',undefined,t=>{
+Then(...nodeTest('criterion 2: a gate refusal whose hook was cancelled does not let the next model-naming launch through',undefined,t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
- const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- const first=ctx(preToolUse(bash('g1','t1',merge,file),o));
+ const first=ctx(preToolUse(agent('g1','t1',file),o));
  assert.equal(first.permissionDecision,'deny');
- // Cancelled: the Host ran the merge command anyway, and its result holds no rule.
- w([use('t1'),cancelled('t1'),result('t1','merged')]);
- const second=ctx(preToolUse(bash('g1','t2',merge,file),o));
+ // Cancelled: the Host ran the launch anyway, and its result holds no rule.
+ w([use('t1','Agent'),cancelled('t1'),result('t1','merged')]);
+ const second=ctx(preToolUse(agent('g1','t2',file),o));
  assert.equal(second.permissionDecision,'deny');
- assert.match(second.permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/,'the whole rule again, not the short reason');
- // Delivered this time (the refusal's reason is the call's result): the next response's merge runs.
- w([use('t1'),cancelled('t1'),result('t1','merged'),use('t2'),result('t2',`PreToolUse:Bash hook error: ${second.permissionDecisionReason}`),{type:'api-request'}]);
- assert.equal(ctx(preToolUse(bash('g1','t3',merge,file),o)).permissionDecision,undefined);
+ assert.match(second.permissionDecisionReason,/モデル選択の規則をこのsessionでまだ示していない/,'the whole rule again, not the short reason');
+ // Delivered this time (the refusal's reason is the call's result): the next response's launch runs.
+ w([use('t1','Agent'),cancelled('t1'),result('t1','merged'),use('t2','Agent'),result('t2',`PreToolUse:Agent hook error: ${second.permissionDecisionReason}`),{type:'api-request'}]);
+ assert.equal(ctx(preToolUse(agent('g1','t3',file),o)).permissionDecision,undefined);
 },{mayskip:false}));
 
 Then(...nodeTest('a competing notice claim keeps a model-selection decision pending',undefined,t=>{
@@ -162,43 +162,42 @@ Then(...nodeTest('criterion 2: the model gate, and a rule given with an earlier 
  // t2's call is not over yet (its records not written): a third launch is refused with the short reason.
  const third=ctx(preToolUse(agent('a1','t3',file),o));
  assert.equal(third.permissionDecision,'deny');assert.match(third.permissionDecisionReason,/同じ応答/);
- // gh pr view gives the merge rule with its result; lost (cancelled), then the merge is refused with the whole rule.
+ // gh pr view gives the merge rule with its result; lost (cancelled), the merge is still not refused (#2716: merge-check gives it).
  const view=ctx(preToolUse(bash('a2','v1','gh pr view 12',file),o));
  assert.match(view.additionalContext,/許可の段階と範囲/);
  w([use('v1'),cancelled('v1'),result('v1','pr')]);
  const merge=ctx(preToolUse(bash('a2','v2',`gh pr merge 12 --merge --match-head-commit ${H}`,file),{...o,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}}));
- assert.match(merge.permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/);
+ assert.equal(merge.permissionDecision,undefined);
 },{mayskip:false}));
 
-Then(...nodeTest('review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later merge with the short reason',undefined,t=>{
+Then(...nodeTest('review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later launch with the short reason',undefined,t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
- const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- assert.equal(ctx(preToolUse(bash('r1','t1',merge,file),o)).permissionDecision,'deny');
+ assert.equal(ctx(preToolUse(agent('r1','t1',file),o)).permissionDecision,'deny');
  const later=new Date(Date.now()+5000).toISOString();
  w([{...use('t5'),timestamp:later},{...result('t5'),timestamp:later}]);
- const again=ctx(preToolUse(bash('r1','t6',merge,file),o));
- assert.match(again.permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/,'the whole rule again');
+ const again=ctx(preToolUse(agent('r1','t6',file),o));
+ assert.match(again.permissionDecisionReason,/モデル選択の規則をこのsessionでまだ示していない/,'the whole rule again');
 },{mayskip:false}));
 
 Then(...nodeTest('a prompt rule: delivered by the prompt hook\'s context, lost when the prompt hook was cancelled',undefined,t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
- const prompt=sid=>({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeしてよい',transcript_path:file});
+ const prompt=sid=>({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'サブエージェントに委譲してよい',transcript_path:file});
  const given=ctx(promptContext(prompt('p1'),{stateDir,env:{}}));
- assert.match(given.additionalContext,/許可の段階と範囲/);
+ assert.match(given.additionalContext,/サブエージェントのモデル選択/);
  const later=new Date(Date.now()+5000).toISOString();
  w([{type:'attachment',timestamp:later,attachment:{type:'hook_additional_context',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u',content:[given.additionalContext]}},{...use('x1'),timestamp:later}]);
- assert.equal(ctx(preToolUse(bash('p1','m1',`gh pr merge 12 --merge --match-head-commit ${H}`,file),o)).permissionDecision,undefined,'delivered: not refused');
+ assert.equal(ctx(preToolUse(agent('p1','m1',file),o)).permissionDecision,undefined,'delivered: not refused');
  // Another session: the prompt hook was cancelled, and the model answered.
  promptContext(prompt('p2'),{stateDir,env:{}});
  w([{type:'attachment',timestamp:later,attachment:{type:'hook_cancelled',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u2',timedOut:true}},{...use('x2'),timestamp:later}]);
- assert.equal(ctx(preToolUse(bash('p2','m2',`gh pr merge 12 --merge --match-head-commit ${H}`,file),o)).permissionDecision,'deny');
+ assert.equal(ctx(preToolUse(agent('p2','m2',file),o)).permissionDecision,'deny');
 },{mayskip:false}));
 
-Then(...nodeTest('restarted review M1: a prompt rule with no record of the prompt hook yet lets the first gh pr merge through; a cancelled prompt hook refuses it with the whole rule',undefined,t=>{
+Then(...nodeTest('restarted review M1: a prompt rule with no record of the prompt hook yet lets the first model-naming launch through; a cancelled prompt hook refuses it with the whole rule',undefined,t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
- const prompt=sid=>({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'mergeしてよい',transcript_path:file});
- const merge=sid=>bash(sid,`${sid}-m`,`gh pr merge 12 --merge --match-head-commit ${H}`,file);
- assert.match(ctx(promptContext(prompt('q1'),{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
+ const prompt=sid=>({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'サブエージェントに委譲してよい',transcript_path:file});
+ const merge=sid=>agent(sid,`${sid}-m`,file);
+ assert.match(ctx(promptContext(prompt('q1'),{stateDir,env:{}})).additionalContext,/サブエージェントのモデル選択/);
  // Neither the prompt hook's context nor an assistant record is written yet.
  w([]);
  assert.equal(ctx(preToolUse(merge('q1'),o)).permissionDecision,'ask');
@@ -206,7 +205,7 @@ Then(...nodeTest('restarted review M1: a prompt rule with no record of the promp
  w([{type:'attachment',timestamp:new Date(Date.now()+5000).toISOString(),attachment:{type:'hook_cancelled',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u3',timedOut:true}}]);
  const refused=ctx(preToolUse(merge('q2'),o));
  assert.equal(refused.permissionDecision,'deny');
- assert.match(refused.permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/);
+ assert.match(refused.permissionDecisionReason,/モデル選択の規則をこのsessionでまだ示していない/);
 },{mayskip:false}));
 
 Then(...nodeTest('deliveryOf reads the records of the marker\'s call only',undefined,()=>{
@@ -242,7 +241,7 @@ Then(...nodeTest('CodeRabbit: the call is matched by its ids, not by text quotin
 
 Then(...nodeTest('third initial review M1: in a transcript over the part read, records before the marker make the part whole',undefined,t=>{
  const {file,stateDir}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
- const merge=(sid,id)=>bash(sid,id,`gh pr merge 12 --merge --match-head-commit ${H}`,file);
+ const merge=(sid,id)=>agent(sid,id,file);
  const pad=ts=>JSON.stringify({type:'system',timestamp:ts,content:'x'.repeat(1<<20)});
  const big=(ts,tail)=>fs.writeFileSync(file,[pad(ts),pad(ts),pad(ts),...tail.map(l=>JSON.stringify(l))].join('\n')+'\n');
  const before=new Date(Date.now()-60000).toISOString();
@@ -251,7 +250,7 @@ Then(...nodeTest('third initial review M1: in a transcript over the part read, r
  const after=new Date(Date.now()+5000).toISOString();
  big(before,[{...use('t5'),timestamp:after},{...result('t5'),timestamp:after}]);
  assert.ok(fs.statSync(file).size>2<<20);
- assert.match(ctx(preToolUse(merge('c1','t6'),o)).permissionDecisionReason,/mergeの許可の規則をこのsessionでまだ示していない/);
+ assert.match(ctx(preToolUse(merge('c1','t6'),o)).permissionDecisionReason,/モデル選択の規則をこのsessionでまだ示していない/);
  // (2) Only records after the marker in the part read: t1's may be before it, unknown (as delivered): runs.
  assert.equal(ctx(preToolUse(merge('c2','u1'),o)).permissionDecision,'deny');
  const after2=new Date(Date.now()+5000).toISOString();
@@ -348,7 +347,7 @@ Then(...nodeTest('both concurrent gate decisions refuse when only one notice cla
 
 Then(...nodeTest('unknown delivery requires Host confirmation on every gated retry without manufacturing proof',undefined,t=>{
  const {stateDir}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
- const merge=id=>bash('unknown-gate',id,`gh pr merge 12 --merge --match-head-commit ${H}`,undefined);
+ const merge=id=>agent('unknown-gate',id,undefined);
  assert.equal(ctx(preToolUse(merge('u1'),o)).permissionDecision,'deny');
  for(const id of ['u2','u3']){
   const r=ctx(preToolUse(merge(id),o));
@@ -361,7 +360,8 @@ Then(...nodeTest('unknown delivery asks with every rule needed by a combined cal
  const once=Object.assign(()=>false,{given:()=>false,state:()=>'unknown'});
  const result=ruleGate({session_id:'combined',tool_use_id:'combined-call',cwd:'/w',tool_name:'Bash',tool_input:{command:`node bin/asc-v05.mjs host-session codex /w --name x --model m --prompt-file p --output-dir o && gh pr merge 12 --merge --match-head-commit ${H}`}},{once,env:{}});
  assert.equal(result.decision,'ask');
- assert.match(result.reason,/許可の段階と範囲/);
+ // #2716: a merge is not gated: only the model rule is asked for
+ assert.doesNotMatch(result.reason,/許可の段階と範囲/);
  assert.match(result.reason,/モデル/);
 },{mayskip:false}));
 
@@ -737,7 +737,8 @@ Then(...nodeTest('CLI-owned merge rules remain pending until actual output and r
   const next={...request,tool_use_id:'next'};
   assert.equal(onceGiven(next,stateDir).state('merge-grant'),{delivered:'delivered',lost:'none',unknown:'unknown','empty-result':'unknown'}[outcome]);
   if(outcome==='lost')assert.ok(ctx(preToolUse({...next,tool_input:{command:'gh pr view 1'}},o)).additionalContext);
-  if(['unknown','empty-result'].includes(outcome))assert.equal(ruleGate({...next,tool_input:{command:'gh pr merge 1 --match-head-commit '+ 'a'.repeat(40)}},{once:onceGiven(next,stateDir),env:{}}).decision,'ask');
+  // #2716: a merge is not gated whatever the delivery state of the merge rule (merge-check prints it)
+  if(['unknown','empty-result'].includes(outcome))assert.equal(ruleGate({...next,tool_input:{command:'gh pr merge 1 --match-head-commit '+ 'a'.repeat(40)}},{once:onceGiven(next,stateDir),env:{}}),null);
  }
 },{mayskip:false}));
 

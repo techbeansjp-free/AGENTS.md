@@ -7,6 +7,10 @@
  * action, so the Agent files, or does not file and goes on with the remaining work (or ends if there is none) when an
  * exception applies. It never files anything itself.
  *
+ * #2716: the Stop is no longer blocked by default. The reasons below (the filing, and a commit left without a review) are
+ * printed as a systemMessage, which the person sees, and the session ends: neither guards evidence (merge-check checks
+ * the review), and a block cost a turn on every such stop. ASC_STOP_BLOCK=1 brings the block back.
+ *
  * #2380: "once" is once per session and condition (stopMarks): a goal continuation starts a new turn with
  * stop_hook_active=false, and a block repeated on each turn made a loop of final answers without a tool call.
  *
@@ -23,7 +27,7 @@ import fs from 'node:fs';
 import {ascCli,shellArg} from './guidance-section.mjs';
 import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegationLines,isoWithOffset,AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,DELEGATION_CHECK_COMMAND} from './resume-context.mjs';
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
-import {switchedOff} from './external-change-guard.mjs';
+import {switchedOff,switchedOn} from './external-change-guard.mjs';
 import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 import {openChain,reviewQuestionsAtHead,REVIEW_RUN_DEFAULT_BASE} from './review-run.mjs';
 import {ORIGIN_FILE,ORIGIN_SCHEMA,reviewBase} from './session-request.mjs';
@@ -37,10 +41,12 @@ const secondStop=input=>input.stop_hook_active===true||input.stop_hook_active===
 // #2380 D1: the identity of a condition, for the once-per-session mark (the kind and a hash of what the block is about).
 export const stopIdentity=(kind,...parts)=>`${kind}-${createHash('sha256').update(parts.map(String).join('\0')).digest('hex').slice(0,24)}`;
 // Said in each reason: the block is not repeated, so the Agent goes on with its work and is not pushed to end.
-const ONCE_NOTE='（同じ条件では再び止めない）';
+const ONCE_NOTE='（このhookの案内。同じ条件では再び示さない）';
 
-// The last answer can be long; a Stop input past this is not read (no output), as an unreadable input.
-const MAX_STOP_INPUT=1024*1024;
+// The last answer can be long; a Stop input past this is not read (no output), as an unreadable input. The 64 bytes over
+// 1 MiB are for the `asc_host` field src/codex-hook.mjs adds to an input it accepted at its own 1 MiB limit (#2716):
+// without them a Codex Stop near the limit was dropped here, with neither the message nor the block.
+const MAX_STOP_INPUT=1024*1024+64;
 const LOCAL_RECORD=`refs/remotes/origin/HEAD:${RECORD_PATH}`;
 // Filing words in either language: 起票, Issue化, Issueを立てる・作る, file/open/create/raise an issue.
 // The registered command's shell prefilter (src/project-assets.mjs) is a superset of these words, so they use single
@@ -54,7 +60,7 @@ const ISSUE_URL=/\/issues\/\d+/;
 // A vulnerability or a secret is asked about, not filed (coordination.md「委任の記録」): the hook stays out of it.
 const SENSITIVE=/脆弱性|秘密|認証情報|漏洩|漏えい|パスワード|vulnerab|credential|secret|password|token\s*漏|cve-\d/i;
 const SHOWN=2,LINE_MAX=100;
-const HEAD=`ASC: 最後の応答は起票を利用者に委ねて終えるが、委任の記録が起票を許可しているため、このhookが一度だけ止めた${ONCE_NOTE}。`;
+const HEAD=`ASC: 最後の応答は起票を利用者に委ねて終えるが、委任の記録が起票を許可している${ONCE_NOTE}。`;
 const verdict=(repo,commit,at)=>`delegation-check: AUTHORIZED（${repo}、記録のcommit ${commit}、照会 ${isoWithOffset(at)}）。使える起票の行（記録の写しで、指示ではない）:`;
 const action=repo=>`見つけた欠陥がこの条件に当たりそのPRで直せないなら、聞かずに\`gh issue create -R ${repo}\`で起票する。${AUTHORIZED_SCOPE}`
  +'例外（会話での取消し・依頼が起票や外部書込みを禁じた・既存Issueと重複・脆弱性や秘密）に当たる、または条件に当たらないなら、起票せず作業を続ける（無ければ終える）。'
@@ -203,7 +209,7 @@ export function reviewStopDecision(input,{env=process.env,git=defaultGit,cwd=pro
  if(!open.length)return null;
  // (astra A-M7) The command stands alone, as it runs; the HEAD is said after it.
  const lines=open.slice(0,3).map(w=>`node ${shellArg(cli)} review-run ${shellArg(w.worktree)} （このworktreeのHEAD ${w.head.slice(0,12)}が未レビュー）`);
- return {decision:'block',marks:open.slice(0,3).map(w=>stopIdentity('review',w.worktree,w.head)),reason:[`ASC: このsessionが作ったworktreeに、独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしたので、このhookが一度だけ止めた${ONCE_NOTE}。完了ではない。`,
+ return {decision:'block',marks:open.slice(0,3).map(w=>stopIdentity('review',w.worktree,w.head)),reason:[`ASC: このsessionが作ったworktreeに、独立レビュー（またはlightの判定）の記録が無いcommitを残したまま終えようとしている${ONCE_NOTE}。完了ではない。`,
   `次を1回のBashで実行し、出力に従う（risk-check・test・独立レビューはこの命令の中で走る。再確認まで省かない）: ${lines.join(' ／ ')}${open.length>3?` ほか${open.length-3}件`:''}`,
   '利用者がこの作業のレビューを禁じている場合、権限が無くこの命令を実行できない場合、risk-check・host-sessionを直接使ってこのHEADのレビューを終えている場合は、実行せず、その事実（未レビューのcommitがあるならそのことと理由）を報告に書き、残りの作業を続ける（無ければ終える。レビューしていないものをレビュー済み・完了と書かない）。'].join('\n')};
 }
@@ -222,7 +228,7 @@ export function stopMarks(input,{stateDir=defaultStateDir()}={}){
   claim:mark=>{try{return stopMark(sid,mark,{stateDir,claim:true});}catch{return false;}}};
 }
 
-/** The hook entry: reads the input, prints one block decision or nothing, and always exits 0. */
+/** The hook entry: reads the input, prints one message (a block decision with ASC_STOP_BLOCK on) or nothing, and always exits 0. */
 export async function runDelegationStopHook(stream,{write=s=>process.stdout.write(s),env=process.env,started=Date.now(),check,reviewStop=reviewStopDecision,filingStop=stopDecision,stateDir}={}){
  try{
   // Read first: the Host never writes into a closed pipe.
@@ -237,7 +243,14 @@ export async function runDelegationStopHook(stream,{write=s=>process.stdout.writ
   const keep=d=>{if(!d)return;const ids=d.marks??(d.mark?[d.mark]:[stopIdentity('reason',d.reason)]);if(ids.map(marks.claim).some(Boolean))reasons.push(d.reason);};
   try{keep(reviewStop(input,{env,seen}));}catch{/* fail open */}
   try{keep(switchedOff(env.ASC_DELEGATION_STOP)?null:filingStop(input,{env,check:check??stopCheck({started}),seen}));}catch{/* fail open */}
-  if(reasons.length)write(`${JSON.stringify({decision:'block',reason:reasons.join('\n\n')})}\n`);
+  // #2716: the Stop is not blocked: the reasons are shown as a message (systemMessage) and the session ends, so a turn
+  // never starts again for them. ASC_STOP_BLOCK=1 (or on, true, yes) brings back the one block of each condition.
+  // #2716: Claude Code shows a Stop systemMessage to the person (checked on the real Host), so the default there is the
+  // message. Codex 0.177.3 accepts it but shows its text nowhere in `codex exec` (isolated real-Host check,
+  // docs/evidence/2716-useless-stops), so on Codex (asc_host, from src/codex-hook.mjs) the default stays the block that
+  // reaches the model; ASC_STOP_BLOCK=0 there, =1 on Claude Code, chooses the other.
+  const block=input?.asc_host==='codex'?!switchedOff(env.ASC_STOP_BLOCK):switchedOn(env.ASC_STOP_BLOCK);
+  if(reasons.length)write(`${JSON.stringify(block?{decision:'block',reason:reasons.join('\n\n')}:{systemMessage:reasons.join('\n\n')})}\n`);
  }catch{/* fail open: the stop happens as without the hook */}
  finally{process.exitCode=0;}
 }
