@@ -4005,8 +4005,23 @@ function linkInside(d,fs){
 
 // The names of files that are data to an interpreter: it does not load them as code by a name or a path it searches.
 const DATA_NAME=/^[^/]+\.(?:json|jsonl|ndjson|txt|md|markdown|log|out|err|csv|tsv|ya?ml|xml|html?|diff|patch|png|jpe?g|gif|svg|pdf|ttf|otf|woff2?)$/i;
-/** Whether every name in keys (the last parts of the paths written, '*' for one not known) is a data file's. */
-export const dataNames=keys=>keys instanceof Set&&keys.size>0&&[...keys].every(k=>k!=='*'&&k!=='package.json'&&DATA_NAME.test(k));
+/** The files that a program reads by their default names, without a word naming them, and that can make it run commands
+ * or code (a build, package, test or task tool and its configuration): program -> names. One table for every reading of
+ * a default-named file (#2674: such a file is not data by its name, even with a data extension; the default-named files
+ * of a shell write, #2713). A closed list: a program not in it is read by its words only. */
+export const DEFAULT_READ_FILES=Object.freeze({
+ make:['Makefile','makefile','GNUmakefile'],cmake:['CMakeLists.txt'],ant:['build.xml'],mvn:['pom.xml'],
+ npm:['package.json','package-lock.json','npm-shrinkwrap.json'],pnpm:['package.json','pnpm-workspace.yaml'],yarn:['package.json'],
+ tsc:['tsconfig.json'],pytest:['conftest.py','pyproject.toml'],pip:['pyproject.toml'],direnv:['.envrc'],cargo:['Cargo.toml'],
+ composer:['composer.json'],deno:['deno.json'],docker:['compose.yaml','compose.yml','docker-compose.yaml','docker-compose.yml'],
+ task:['Taskfile.yml','Taskfile.yaml'],'pre-commit':['.pre-commit-config.yaml'],mkdocs:['mkdocs.yml'],
+});
+// Compared without case: a case-insensitive file system (macOS, Windows) opens CMakeLists.txt for cmakelists.txt
+const DEFAULT_READ_NAMES=new Set(Object.values(DEFAULT_READ_FILES).flat().map(n=>n.toLowerCase()));
+export const defaultReadName=k=>DEFAULT_READ_NAMES.has(k.toLowerCase());
+/** Whether every name in keys (the last parts of the paths written, '*' for one not known) is a data file's: a data
+ * extension and not a default-named file of a program (DEFAULT_READ_FILES). */
+export const dataNames=keys=>keys instanceof Set&&keys.size>0&&[...keys].every(k=>k!=='*'&&!defaultReadName(k)&&DATA_NAME.test(k));
 // #2686 (①): whether a script run by the literal path p, from the directory d, may be changed by a copy, a move, a link or
 // an unpack before it in the Bash command ({touched, touchedAll}). A path with a / and a known place is matched against the
 // destinations the copiers' words give (destinationHit); a bare name (looked up in PATH too) or a place not known keeps

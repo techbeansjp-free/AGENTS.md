@@ -520,6 +520,25 @@ test('#2674: a frame whose output goes to the null device, or a file read only a
   `{ gh issue view 1 --json body -q .body; git log -1; node -e 1; } > p.md; wc -c p.md`,`{ curl -s ${U}; cat log.md; } > log.md`,`{ curl -s ${U} -o /dev/null; make; } > out.txt`,`{ make; date; } > build.log`])
   assert.equal(decide(c,dir),null,c);
 });
+// #2674 (the coordinator's decision D): a file that a build, package or task tool reads by its default name is not data by
+// its name, even with a data extension (CMakeLists.txt, pom.xml, tsconfig.json): the commands after the fetch in the frame
+// ask as for any other file. The names come from one table (DEFAULT_READ_FILES), also for the default-named files of a
+// shell write. The review files of the corpus (a .md, a .txt) still pass.
+test('#2674 (D): a fetch into a default-named build or config file of a frame, then its tool, asks',t=>{
+ const dir=fixture(t),U='https://example.invalid/x';
+ for(const [run,file] of [['cmake .','CMakeLists.txt'],['cmake -S . -B b','cmakelists.txt'],['ant','build.xml'],['mvn package','pom.xml'],
+  ['npm ci','package-lock.json'],['npm ci','npm-shrinkwrap.json'],['npm test','package.json'],['tsc','tsconfig.json'],['npx tsc -p .','tsconfig.json'],
+  ['pytest','conftest.py'],['pytest','pyproject.toml'],['direnv allow','.envrc'],['cargo build','Cargo.toml'],['make','Makefile'],['make','GNUmakefile'],
+  ['composer install','composer.json'],['deno task build','deno.json'],['docker compose up','compose.yaml'],['docker compose up','docker-compose.yml'],
+  ['task','Taskfile.yml'],['pre-commit run','.pre-commit-config.yaml'],['mkdocs build','mkdocs.yml'],['pnpm install','pnpm-workspace.yaml']])
+  for(const c of [`{ curl -s ${U}; ${run}; } > ${file}`,`( curl -s ${U}; ${run} ) > ${file}`]){
+   const d=decide(c,dir);
+   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+  }
+ for(const c of [`{ gh issue view 1 --json body -q .body; git log -1; node -e 1; } > review.md; wc -c review.md`,
+  `{ gh pr view 1 --json body -q .body; git diff --stat; } > review.txt; cat review.txt`,`{ curl -s ${U}; date; } > notes.txt`,`{ curl -s ${U}; cat log.md; } > log.md`])
+  assert.equal(decide(c,dir),null,c);
+});
 // review 2697-001: a link left where the words do not decide (M1), a data name that leads to another file (M2), >& and
 // N<> to a file (M3) and a fetch that sends its output to another descriptor of the frame (Q1)
 test('#2697 #2674 (review 001): a link of a place not known, a data name through a link and other writes to a file ask',t=>{
