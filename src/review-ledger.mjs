@@ -1129,16 +1129,21 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
    if(missing.length){
     const log=gitRun(worktree,['--no-replace-objects','log','-p',...DIFF,'--pretty=medium','--no-merges','--no-walk=unsorted','--stdin'],{input:`${missing.join('\n')}\n`,maxBuffer:PATCH_LOG_BYTES});
     if(log.status!==0||log.error)return null;
-    const found=new Map();
+    const found=new Map(),sizes=new Map();
     if(log.stdout){
      const ids=gitRun(worktree,['patch-id','--stable'],{input:log.stdout,maxBuffer:PATCH_LOG_BYTES});
      if(ids.status!==0||ids.error)return null;
      for(const [id,sha] of ids.stdout.split('\n').filter(Boolean).map(line=>line.split(' ')))found.set(sha,id);
+     // (review L1) Each commit's part of the log (from its `commit` line; --pretty=medium indents the message, and a
+     // diff line has its own first character) is kept with its size, so the range's whole log is bounded as before.
+     for(const part of log.stdout.split(/^(?=commit [0-9a-f]{40,64}$)/m)){const sha=/^commit ([0-9a-f]{40,64})$/m.exec(part)?.[1];if(sha)sizes.set(sha,Buffer.byteLength(part));}
     }
     // A commit with no patch-id (an empty change) has none to compare.
-    for(const sha of missing)commitPatchIds.set(sha,found.get(sha)??null);
+    for(const sha of missing)commitPatchIds.set(sha,{id:found.get(sha)??null,bytes:sizes.get(sha)??0});
    }
-   return new Set(shas.map(sha=>commitPatchIds.get(sha)).filter(Boolean));
+   const known=shas.map(sha=>commitPatchIds.get(sha));
+   if(known.reduce((sum,{bytes})=>sum+bytes,0)>PATCH_LOG_BYTES)return null;
+   return new Set(known.map(({id})=>id).filter(Boolean));
   };
   const copied=(from,into)=>{
    const merges=mergeChanges(from,into);
