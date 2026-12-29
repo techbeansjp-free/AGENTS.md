@@ -75,11 +75,15 @@ test('another HEAD, PR or repository, or a HEAD in a variable, is refused',t=>{
   [`export GH_REPO='o/other'; gh pr merge 12 --match-head-commit ${H}`,/別のrepository・PR/],
   [`gh pr merge https://github.com/o/other/pull/12 --match-head-commit ${H}`,/別のrepository・PR/],
   [`gh pr merge https://github.com/o/r/pull/12 -R o/other --match-head-commit ${H}`,/別のrepository・PR/],
-  [`H=${H}; gh pr merge 12 --match-head-commit "\${H:?}"`,/変数のため/],
+  // #2719: a variable the text does not fix (H=${H} would fix it: test_merge_literal_head.mjs) cannot be compared
+  [`H=$(git rev-parse HEAD); gh pr merge 12 --match-head-commit "\${H:?}"`,/変数のため/],
+  [`gh pr merge 12 --match-head-commit "\${H:?}"`,/変数のため/],
   [`gh pr merge 13 --auto --merge --match-head-commit ${H}`,/別のrepository・PR/],
   // one passed merge does not cover a second one in the same command
   [`gh pr merge 12 --match-head-commit ${H} && gh pr merge 13 --match-head-commit ${OTHER}`,/記録が無い/],
  ])assert.match(decide(root,command)?.reason??'',why,command);
+ // #2719: a full SHA the same command assigns literally is compared as written
+ assert.equal(decide(root,`H=${H}; gh pr merge 12 --match-head-commit "\${H:?}"`),null);
 });
 
 test('a failed or mistyped merge-check of the PR or HEAD removes the evidence',t=>{
