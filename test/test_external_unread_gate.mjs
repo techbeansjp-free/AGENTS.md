@@ -210,6 +210,8 @@ const SERVICE_PASS=[
  ['kubectl rollout status deploy/web; bash "$X"','kubectl rollout status'],
  ['kubectl config current-context; bash "$X"','kubectl config current-context'],
  ['kubectl get pods -o json; bash "$X"','an output format'],
+ ['kubectl --request_timeout 5s get pods; bash "$X"','a value option written with _ (review 004 M1)'],
+ ['kubectl --request-timeout 5s get pods; bash "$X"','the same written with -'],
  ['kubectl get pods --profile none; bash "$X"','--profile none writes nothing'],
  ['kubectl get pods -nkube-system -ojsonpath={.kind}; bash "$X"','a joined value that holds k'],
 ];
@@ -246,6 +248,9 @@ const SERVICE_ASK=[
  ['kubectl get pods --profile=heap; bash "$X"','the same with ='],
  ['kubectl get pods --logtostderr=false --log_file=l.sh; bash "$X"','an option name with _ (CodeRabbit)'],
  ['kubectl get pods --cache_dir d; bash "$X"','the same for --cache-dir'],
+ ['kubectl --request_timeout get delete pod web; bash "$X"','a value option written with _ takes the next word (review 004 M1)'],
+ ['kubectl --as_group get delete pod web','the same: kubectl delete is listed'],
+ ['oc --as_uid get delete pod web','the same for oc'],
  ['kubectl cluster-info dump --output-directory d; bash "$X"','cluster-info dump writes files'],
  ['kubectl port-forward web-1 8080:80; bash "$X"','not in the table'],
  ['kubectl get pods; kubectl apply -f x.yaml; bash "$X"','a production change after a read'],

@@ -562,7 +562,9 @@ export function externalOperation(cw,r=reading(),nested=false){
   }
   if(r.runs.get(key))return r.runs.get(key);
  }
- const pos=positionals(rest,VALUE_OPTIONS.get(n));
+ // #2730 G (review 004 M1): kubectl and oc read _ in an option name as - (--request_timeout 5s is --request-timeout 5s)
+ const ws=KUBE_NAMES.test(n)?rest.map(kubeName):rest;
+ const pos=positionals(ws,VALUE_OPTIONS.get(n));
  const [a1='',a2='']=pos;
  if(['terraform','tofu','terragrunt'].includes(n)){
   const p=n==='terragrunt'&&['run-all','run'].includes(a1)?pos.slice(1):pos;
@@ -593,9 +595,9 @@ export function externalOperation(cw,r=reading(),nested=false){
   return null;
  }
  if(n==='kubectl'||n==='oc'){
-  const end=rest.indexOf('--'),opts=end<0?rest:rest.slice(0,end);
+  const end=ws.indexOf('--'),opts=end<0?ws:ws.slice(0,end);
   // Options of a command running inside the pod do not make kubectl a dry run.
-  if(n==='oc'&&a1==='observe'&&(end>=0&&end+1<rest.length||opts.some(v=>/^--(?:delete|names)(?:=|$)/.test(v))))return 'oc observe';
+  if(n==='oc'&&a1==='observe'&&(end>=0&&end+1<ws.length||opts.some(v=>/^--(?:delete|names)(?:=|$)/.test(v))))return 'oc observe';
   if(dryRun(opts,KUBE_ARG)&&!(n==='oc'&&a1==='rsh'))return null;
   if(!a1||KUBE_READ.has(a1)||a1==='config')return null; // config also edits local settings.
   if(n==='oc'){
@@ -5884,12 +5886,14 @@ const SERVICE_READS=new Map(Object.entries({
  },
 }));
 SERVICE_READS.set('oc',SERVICE_READS.get('kubectl'));
+const KUBE_NAMES=/^(?:kubectl|oc)$/;
+const kubeName=w=>w.replace(/^--[^=]*/,m=>m.replaceAll('_','-'));
 function serviceRead(cw,text){
  const n=cw[0]??'',t=SERVICE_READS.get(n);
  if(!t||t.pager?.test(text??''))return false;
- const ws=cw.slice(1);
+ const ws=t.dashes?cw.slice(1).map(kubeName):cw.slice(1);
  for(let i=0;i<ws.length;i++){
-  const w=t.dashes?ws[i].replace(/^--[^=]*/,m=>m.replaceAll('_','-')):ws[i];
+  const w=ws[i];
   if(t.writes.test(w))return false;
   if(t.shorts&&/^-[^-]/.test(w))for(const ch of w.slice(1)){if(t.shorts.writes.includes(ch))return false;if(t.shorts.values.includes(ch))break;}
   const checks=[[/^(?:-o|--output)(?:=(.*))?$/s,t.output],...(t.checked??[])];
