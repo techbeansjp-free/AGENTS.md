@@ -178,9 +178,17 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
  for(const c of [`echo "\${X:-'}"; gh pr merge 1; echo "'}"`,`echo "\${X:-$'"'}"; gh pr merge 1 # }"`,`echo "\${X:-'}"; cat f | xargs gh; echo "'}"`,
   `echo "\${X:-'}"; gh $S 1; echo "'}"`,`echo "\${X:-'}"; gh pr "$M" 1; echo "'}"`,
   // re-check 1 N5: a gh that only the other reading makes (g\h, "g"h); and with no gh at all: nothing after it is read
-  `echo "\${X:-'}"; g\\h pr merge 1; echo "'}"`,`echo "\${X:-'}"; "g"h pr merge 1; echo "'}"`,`echo "\${X:-'}"; ls; echo "'}"`]){
+  `echo "\${X:-'}"; g\\h pr merge 1; echo "'}"`,`echo "\${X:-'}"; "g"h pr merge 1; echo "'}"`,
+  // #2700 review M1: after the form's own $', an ANSI-C gh (paired wrongly by one reading)
+  `echo "\${X:-$'}"; g$'h' pr merge 1; echo "'}"`,`echo "\${X:-$'}"; $'\\147\\150' pr merge 1; echo "'}"`]){
   assert.deepEqual(decide(c,off)?.kinds,['merge.dialect'],c);
   assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
+ }
+ // #2700: with no gh in the text (quotes and backslashes removed) it holds no merge: the merge guard gives no merge's
+ // refusal (nor its rules), and the hook refuses the form as shell.dialect
+ for(const c of [`echo "\${X:-'}"; ls; echo "'}"`,`echo "\${X:-'}"`]){
+  assert.equal(decide(c,off),null,c);assert.deepEqual(mergeCalls(c),[],c);
+  assert.deepEqual(toolDecision(call(c),{env:off})?.kinds,['shell.dialect'],c);
  }
 });
 
