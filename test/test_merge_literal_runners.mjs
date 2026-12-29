@@ -180,3 +180,37 @@ test('#2739 decision A: unread code whose reaching text holds no merge or write 
   assert.deepEqual(outcome(c).kinds,['external.ask'],c);
  }
 });
+
+// review 001 H1: the value is set in a way the text does not fix (a substitution, read, printf -v, another name): each
+// of the seven forms is refused alike where that text holds the merge or write, and passes alike where it holds a read
+const SETTERS=[v=>`X=$(echo ${v})`,v=>`read -r X <<< '${v}'`,v=>`printf -v X '${v}'`,v=>`Y=$(echo ${v}); X="$Y"`,v=>`mapfile -t X <<< '${v}'`];
+const UNFIXED=FORMS.map(f=>f.replaceAll('$C','$X'));
+test('#2739 review 001 H1: the seven forms with a value the text does not fix are refused alike where its text holds a merge or write',()=>{
+ for(const set of SETTERS)for(const f of UNFIXED){
+  const m=`${set('gh pr merge 12')}; ${f}`;
+  assert.equal(whole(m)?.decision,'deny',m);
+  assert.equal(mergeCalls(m).length>0,true,m);
+  const w=`${set('gh api -X DELETE repos/o/r')}; ${f}`;
+  assert.equal(whole(w)?.decision,'deny',w);
+  assert.equal(writeCalls(w).length>0,true,w);
+ }
+});
+test('#2739 review 001 H1: the seven forms with such a value that holds no merge or write pass alike',()=>{
+ for(const set of SETTERS)for(const f of UNFIXED){
+  const c=`${set('gh pr view 1')}; ${f}`;
+  assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
+ }
+});
+
+test('#2739: a value read from a pipe or a file reaches the code with the text of its input only',()=>{
+ // the commands a pipe gives (a list of follow-up commands from JSON): no merge words reach eval, as on main
+ for(const c of [
+  `jq -r '.commands[]' out.json | while read -r c; do eval "$c" >/dev/null || break; done; gh pr view 12 --json mergeCommit`,
+  `while read -r c; do eval "$c"; done < cmds.txt; gh pr merge 12 --merge --match-head-commit ${H}`,
+ ])assert.deepEqual(mergeCalls(c),mergeCalls(c.includes('gh pr merge')?`gh pr merge 12 --merge --match-head-commit ${H}`:'true'),c);
+ // the input written in the text holds the merge: refused
+ for(const c of [`echo 'gh pr merge 12' | while read -r c; do eval "$c"; done`,`printf '%s\\n' 'gh pr merge 12' | while read -r c; do sh -c "$c"; done`,`while read -r c; do eval "$c"; done <<'E'\ngh pr merge 12\nE`]){
+  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c).length>0,true,c);
+ }
+});

@@ -332,6 +332,12 @@ function callReadings(cmd,code){
  const flows=[];
  for(const {rd,items} of reads)for(const cw of [rd.cw,...items.cut?[]:items.map(x=>x.cw)])
   for(const own of ownCode(cmd,cw))if(namedAtRun(own))flows.push(flowText(own,cw,code));
+ // the same for a command named by an unquoted reference to a value the text does not fix ($C: bash splits its value
+ // into the command and its words, X=$(echo gh pr merge 12); $X), so that $C is judged as sh -c "$C" is
+ for(const {rd,tokens} of reads){
+  const t=tokens[0],r=t&&!t.resolved&&typeof code==='string'&&Number.isInteger(t.start)&&Number.isInteger(t.adjacent)?code.slice(t.start,t.adjacent):null;
+  if(rd.cw.length&&r&&/^\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*(?::\?)?\})$/.test(r))flows.push(flowText(r,rd.cw,code));
+ }
  const nested=new Set(reads.flatMap(({rd,lead,items,tokens})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner,tokens,rd.reps,code),
   ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner,tokens.slice(x.at),[...rd.reps??[],...x.reps??[]],code)])]]));
  for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
@@ -351,20 +357,44 @@ function callReadings(cmd,code){
    ...items.cut?[]:items.filter(x=>x.cw.length&&programMayBeGh(tokens[x.at],code)).map(x=>asGh(unreadOf(x.cw,pre+x.at),tokens.slice(x.at),[...lead,...x.lead]))];});
  return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread,programUnread,flows};
 }
-/* #2739: the text that may reach code not read (own): the code as written (its substitutions are in it), the words of
- * the assignments and for lists of the text (src) that set a name it refers to, and, where it refers to a positional
- * parameter ($1, $@: sh -c "$1" sh 'gh pr merge 12'), the words of the command (cw). A name the text does not set (one
- * from the environment) brings no text. */
+/* #2739: the text that may reach code not read (own): the code as written (its substitutions are in it), where it refers
+ * to a positional parameter ($1, $@: sh -c "$1" sh 'gh pr merge 12') the words of the command (cw), and for each name
+ * it refers to, the values of the assignments and for lists of the text (src) that set it, following the names those
+ * values refer to (Y=…; X="$Y"). A command that may set the name otherwise (a word that is the name: read X, printf -v
+ * X, mapfile X, declare X; or X[0]=…) brings its words, its here-documents and here-strings, and the commands piped
+ * into it (gh … | while read -r X): its input as far as the text holds it (a file it reads is not). ${X=…} brings the
+ * whole text. A name the text does not hold (one from the environment) brings no text. */
 function flowText(own,cw,src){
- const parts=[own],names=new Set([...own.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map(m=>m[1]));
+ const whole=typeof src==='string'?src:own,parts=[own];
  if(/\$\{?[@*0-9]/.test(own))parts.push(...cw);
- if(names.size&&typeof src==='string')for(const c of commands(lex(src))){
-  if(c.scope)continue;
-  const ws=c.words.map(w=>w.v);
-  ws.forEach((w,k)=>{
-   const m=/^([A-Za-z_]\w*)\+?=/.exec(w);
-   if(m&&names.has(m[1]))parts.push(w);
-   if((w==='for'||w==='select')&&names.has(ws[k+1]))parts.push(...ws.slice(k+2));
+ const refs=t=>[...t.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map(m=>m[1]);
+ const list=typeof src==='string'?commands(lex(src)):[];
+ const input=c=>[...c.words.map(w=>w.v),...c.redirs.flatMap(r=>[r.heredoc,r.op==='<<<'?r.target?.v:undefined].filter(x=>typeof x==='string'))];
+ const seen=new Set(),todo=refs(own);
+ while(todo.length){
+  const n=todo.pop();
+  if(seen.has(n))continue;
+  seen.add(n);
+  if(new RegExp(`\\$\\{${n}(?!\\w)[^}]*=`).test(whole))return whole;
+  list.forEach((c,i)=>{
+   if(c.scope)return;
+   const ws=c.words.map(w=>w.v);
+   ws.forEach((w,k)=>{
+    const m=new RegExp(`^${n}\\+?=`).exec(w);
+    if(m){parts.push(w);todo.push(...refs(w.slice(m[0].length)));}
+    if((w==='for'||w==='select')&&ws[k+1]===n){const vs=ws.slice(k+2);parts.push(...vs);todo.push(...vs.flatMap(refs));}
+   });
+   if(!ws.some((w,k)=>w===n&&ws[k-1]!=='for'&&ws[k-1]!=='select'||w===`-v${n}`||w.startsWith(`${n}[`)))return;
+   const text=input(c);
+   for(let j=i;j>0&&(list[j].start==='|'||list[j].start==='|&')&&!list[j-1].scope;j--)text.push(...input(list[j-1]));
+   // the condition of a while or until loop reads the loop's input: the redirections of its done (… done <<'E')
+   if(ws[0]==='while'||ws[0]==='until')for(let j=i+1,d=1;j<list.length;j++){
+    const h=list[j].scope?null:list[j].words[0]?.v;
+    if(['while','until','for','select'].includes(h))d++;
+    if(h==='done'&&--d===0){text.push(...input(list[j]));break;}
+   }
+   parts.push(...text);
+   todo.push(...text.flatMap(refs));
   });
  }
  return parts.join('\n');
