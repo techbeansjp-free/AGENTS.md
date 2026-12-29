@@ -1929,7 +1929,8 @@ function shellSource(cw){
 // makes the program's code unread: it is refused where the text may hold the call, as readings that are cut are.
 // short: getopt's option string (x none, x: a value, x:: an optional value in the same word); long: name -> 0 (none),
 // 1 (a value), 2 (an optional value after =); alias: the long name of a short letter; permute: options are read after
-// operands too (GNU getopt), else the first operand ends them (getopt's +, as these programs use).
+// operands too (GNU getopt), else the first operand ends them (getopt's +). su and runuser without -u are read again
+// with permute in stringSource, as GNU getopt reads their options after the user too (su - u -c code).
 const SU_LONG={command:1,'session-command':1,fast:0,group:1,'supp-group':1,login:0,'preserve-environment':0,pty:0,'no-pty':0,
  shell:1,'whitelist-environment':1,help:0,version:0};
 const SU_ALIAS={c:'command',f:'fast',g:'group',G:'supp-group',l:'login',m:'preserve-environment',p:'preserve-environment',
