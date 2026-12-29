@@ -427,6 +427,8 @@ function mainWorktree(root){
 export function createWorktree(source,{issue,slug,type='feature',base='HEAD'}={}){
  demand(issue===null||(Number.isSafeInteger(issue)&&issue>0),'Positive Issue number required (or none for a work without an Issue)');
  demand(typeof slug==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)&&slug.length<=80,'Portable worktree slug required: lowercase letters and digits, single hyphens between them, at most 80 characters');
+ // #2728: a slug like `404-page` would make `<type>/404-page`, which reads as Issue #404 (resume-context ISSUE_BRANCH).
+ demand(issue!==null||!/^\d+-/.test(slug),'A slug without an Issue must not start with digits and a hyphen (it reads as an Issue number): start it with a word');
  demand(['feature','fix','refactor','test','docs','chore'].includes(type),`Unsupported standard branch type ${JSON.stringify(type)}: use feature, fix, refactor, test, docs or chore`);
  demand(typeof base==='string'&&base&&!base.startsWith('-'),'Explicit base revision required');
  const origin=fs.realpathSync.native(source);

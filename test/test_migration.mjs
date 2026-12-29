@@ -731,6 +731,9 @@ test('a work without an Issue whose branch is taken gets the worktree time in it
  assert.equal(made.branch,`docs/${stamp}-notes`,'the same time as the worktree name');
  assert.equal(f.git('branch','--list',made.branch).replace(/^[*+ ]+/,''),made.branch);
  assert.equal(issueFromBranch(made.branch),undefined,'the time is not read as an Issue number');
+ assert.throws(()=>createWorktree(f.source,{issue:null,slug:'404-page',type:'docs'}),/must not start with digits and a hyphen/);
+ assert.equal(f.git('branch','--list','docs/404-page'),'');
+ assert.equal(createWorktree(f.source,{issue:2728,slug:'404-page'}).branch,'feature/2728-404-page','an Issue number keeps such a slug');
  f.git('branch','feature/2728-taken');
  assert.throws(()=>createWorktree(f.source,{issue:2728,slug:'taken'}),/Work branch already exists; choose a distinct slug/);
 });
