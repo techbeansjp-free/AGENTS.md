@@ -21,6 +21,17 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 - 軽い道に乗るのは、testの領域の外にある文書（`.md`・`.txt`・`.rst`・`.adoc`。dotfileを除く。実行される`.mdx`はコードとして扱う）だけの変更である。コード・test runnerの設定・golden file・data・dotfile等を1つでも含む変更は、通常になる。どのコードのfileも、test runnerがtestの前に読むsetupになり得て（`jest.config.js`が指す`jest.setup.js`、karmaの`src/test.ts`等）、名前では見分けられない。名前や文に現れる語で読み分ける判定は漏れが続いた。testの領域のfile（testのdirectory・test名のfile・helper・`conftest.py`・`__mocks__`・`__snapshots__`・`testdata`・`e2e`・`cypress`・`node_modules`の下、pytestが既定でdoctestとして実行する`test*.txt`等）を足す・変える変更も、文書を含めて通常になる。READMEなど文書をdoctestとして実行するproject（`--doctest-glob`、Sphinxの`doctest`、Rustの`include_str!`で読むREADME等）は、名前では見分けられないので、その文書を`protectedPaths`に書く。`risk-check`はtestを実行しない。
 - mergeでrelease・本番反映が起動する構成は`normal`にする。base側のworkflowは、`on:`のeventと、マージ先branch・変更pathに対する`branches`・`branches-ignore`・`paths`・`paths-ignore`を読み、このmergeで起動しないと確かめられたものを除く。`on:`を読み切れない場合、`tags`の条件や、branchの条件の無い`push`（tagのpushでも起動し、pathの条件は読まれない）、mergeでpathが変わり得る場合（1,000 commit以上、baseがfileやdirectoryを移した）、`workflow_run`・`release`・`pull_request`の`closed`等の起動しうるeventは`normal`のままにする。deployかどうかは本文の語からの推測で、漏れがある。外部サービス（Vercel・Netlify等）の自動反映も見えない。mergeで反映が起動する構成なら、プロジェクトが`deployOnMerge: true`を設定する。
 
+## リスクの段
+
+`risk-check`の出力の`tier`が段である。`path`（`light`・`normal`）とexit codeは上のとおりで、段は`normal`の中を分ける。
+
+- `docs`：上の軽い道（独立レビューを省く）。
+- `small`：test以外が少数のfile・行（既定5 file・100行。設定の`small.maxFiles`・`small.maxLines`）のコード・testの変更で、保護path（上の一覧と、hook・merge・削除を名に含むpath、`protectedPaths`）に触れず（testのfileと、testの領域の外の文書は、名前では保護しない。どちらも製品として実行されず、初回のレビューが読む）、file の削除・rename・binary・modeの変更・symlink、testの削除・skip化が無い。testの変更・追加は含めてよい。mergeでdeployが起動する構成でも段は変わらない（レビューとCIは残る）。
+- `table`：`small`のうち、保護pathのfileの変更が、baseの設定が宣言した表（`small.tables`：`{"path": "<file>", "name": "<変数名>", "effect": "narrow"}`）へliteral（文字列・数・正規表現・`${`の無いtemplate、それらの配列）を足すだけのもの。表の外の行の変更、表の項目を消す・変える変更、読めない形は`normal`。宣言するのは、項目を足すと止める・確かめる範囲が広がる表だけにする。許可を広げる表は宣言しない（足す変更は`normal`のまま）。
+- `normal`：それ以外。`small`・`table`の条件の理由は`tierReasons`に出る。
+
+`small`・`table`の段では、初回の独立レビューを1回行い、Highが無ければ、MediumとLowは直してCIを通し、再確認をしない。Highが1つでもあれば通常どおり再確認する。mergeでは`merge-check ... --small --review-status <初回のstatus.json>`とする。`merge-check`はPRのHEADとmerge baseの差分とbaseの設定で段を計算し直し（Agentの申告は使わない）、段が`small`・`table`で初回にHighが無いときだけ、残ったMediumと初回の後の是正のcommitを受け付ける。段が`normal`なら`--small`は何も変えず、通常の規則で判定する。設定の`"small": false`か`enabled: false`で段を止める。Agentが通常の道へ上げるには`--small`を付けない。
+
 ## Agentが通常の道へ上げる条件
 
 機械が`light`と判定しても、次のどれかに当たれば通常の道で独立レビューを行う。
