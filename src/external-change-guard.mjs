@@ -734,6 +734,8 @@ function pushWhy(cw,{at,tok,bound,command}){
  const place=bound.switched||bound.gitPlace||GIT_PLACE.test(bound.top??command)||typeof at!=='string'||g.global.some((_,i)=>!!tok(i+1)?.expand)?null:at;
  if(place!==null&&typeof bound.gitRun==='function'){try{context=gitContext(words,(globals,args)=>bound.gitRun(place,globals,args));}catch{context=null;}}
  const row=hookPushShape(words,context);
+ // a push with -u (--set-upstream) sets the upstream of the current branch: a later push reads another configuration
+ if(g.rest.some(v=>v==='--set-upstream'||/^--set-u/.test(v)||/^-[a-zA-Z]*u/.test(v)&&!v.startsWith('--')))bound.switched=true;
  return row?PUSH_WHY[row]:null;
 }
 // Why a git reset --hard in dir (null: not known) is asked, or null for the session's own checkout.

@@ -108,6 +108,9 @@ export function pushShape(rest){
   if(end||!w.startsWith('-')||w==='-'){positional.push(w);continue;}
   if(w==='-o'){i++;continue;}
   if(w.startsWith('--')){
+   // --no-dry-run (or a prefix of it) turns the dry run off again: the last of them wins, as git reads it
+   const neg=w.startsWith('--no-')?w.slice(5).split('=')[0]:'';
+   if(neg&&'dry-run'.startsWith(neg))out.dryRun=false;
    const names=pushLongOptions(w);
    for(const name of names){
     const stop=PUSH_LONG[name].stop;

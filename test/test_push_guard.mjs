@@ -99,6 +99,9 @@ test('a dry run (--dry-run, -n, -nf, a prefix) writes nothing and is not asked',
  for(const c of ['git push --dry-run --force origin fix/x','git push -n origin main','git push -nf origin fix/x','git push --dry origin HEAD:main','git push --dry-run --delete origin main'])
   assert.equal(decide(c,work),null,c);
  assert.ok(asked('git push --no-dry-run --force origin fix/x',work));
+ // --no-dry-run (or a prefix) after a dry run turns it off again: the last one wins
+ for(const c of ['git push --dry-run --no-dry-run --force origin main','git push -n --no-dry-run origin main','git push -n --no-dry --force origin fix/x'])assert.ok(asked(c,work),c);
+ assert.equal(decide('git push --no-dry-run --dry-run --force origin fix/x',work),null);
 });
 
 test('push.default simple: an upstream of another name is not a destination (git refuses that push); upstream mode reads it',t=>{
@@ -117,6 +120,8 @@ test('a command before the push that may change the branch or its configuration:
   // (gh pr checkout writes content from outside before a later command: that existing ask stays; no git push ask is added)
   assert.equal(asked(c,onMain),null,c);
  for(const c of ['gh pr checkout 12 && git push -f','gh pr checkout 12 && git push origin main'])assert.ok(asked(c,onMain),c);
+ // a push with -u sets the upstream of the current branch: a later push reads another configuration
+ for(const c of ['git push -u origin HEAD:fix/z && git push','git push --set-upstream origin HEAD:fix/z; git push'])assert.equal(asked(c,onMain),null,c);
  // a command that only reads, before the push, keeps the context: on main, git push is asked
  for(const c of ['git status && git push','git log -1 && git push origin HEAD'])assert.ok(asked(c,onMain),c);
 });
