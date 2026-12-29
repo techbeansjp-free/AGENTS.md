@@ -4,6 +4,7 @@ import childProcess from 'node:child_process';import {syncBuiltinESMExports} fro
 import {Controller} from '../src/controller.mjs';
 import {createdView} from '../src/worktree-execution.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
+import {issueFromBranch} from '../src/resume-context.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {prepareMigration,rollbackMigration,createWorktree,unsupportedWorktreeEntryMessage,assertCreatedLinksStayInside,gitMetadataNotWritableMessage,gitWorktreesNotWritableMessage,WORKTREES_EXCLUDE_LINE} from '../src/migration.mjs';
 function fixture(t,format='sha1'){
  const root=tempDir('asc-transition-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -718,4 +719,21 @@ test('the check after creation resolves links with the file system itself (#1972
  check([['p','q'],['q','p']],/does not resolve within 32 links/);
  check([['self','.'],['in','dir/../self/dir'],['dangling','missing/x']],undefined);
  assert.equal(fs.readFileSync(path.join(root,'outside'),'utf8'),'keep');
+});
+
+test('a work without an Issue whose branch is taken gets the worktree time in its branch instead of stopping; a numbered Issue still stops (#2728)',t=>{
+ const f=fixture(t);
+ assert.equal(createWorktree(f.source,{issue:null,slug:'free',type:'docs'}).branch,'docs/free');
+ f.git('branch','docs/notes');
+ const made=createWorktree(f.source,{issue:null,slug:'notes',type:'docs'});
+ const stamp=path.basename(made.repo).slice(0,-'-notes'.length);
+ assert.match(stamp,/^\d{8}_\d{6}$/);
+ assert.equal(made.branch,`docs/${stamp}-notes`,'the same time as the worktree name');
+ assert.equal(f.git('branch','--list',made.branch).replace(/^[*+ ]+/,''),made.branch);
+ assert.equal(issueFromBranch(made.branch),undefined,'the time is not read as an Issue number');
+ assert.throws(()=>createWorktree(f.source,{issue:null,slug:'404-page',type:'docs'}),/must not start with digits and a hyphen/);
+ assert.equal(f.git('branch','--list','docs/404-page'),'');
+ assert.equal(createWorktree(f.source,{issue:2728,slug:'404-page'}).branch,'feature/2728-404-page','an Issue number keeps such a slug');
+ f.git('branch','feature/2728-taken');
+ assert.throws(()=>createWorktree(f.source,{issue:2728,slug:'taken'}),/Work branch already exists; choose a distinct slug/);
 });

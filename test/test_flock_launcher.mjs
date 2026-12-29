@@ -9,6 +9,9 @@ import assert from 'node:assert/strict';
 import {deleteDecision} from '../src/delete-guard.mjs';
 import {externalChangeDecision,launchedCommand,launcherNamed} from '../src/external-change-guard.mjs';
 import {mergeDecision} from '../src/merge-guard.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {tempDir} from './helpers/temp-dir.mjs';
 
 const REPO='/r/repo',HOME='/Users/u';
 const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
@@ -50,4 +53,24 @@ test('the confirmation before a change of production and before an irreversible 
  for(const c of ['terraform apply','kubectl delete deployment web','gh release create v1','npm publish','flock /tmp/l npm publish'])assert.equal(external(c),'ask',c);
  for(const c of ['rm -rf /','rm -rf ~','flock /tmp/l rm -rf ~'])assert.equal(del(c),'deny',c);
  for(const c of ['rm -rf /opt/x','flock /tmp/l rm -rf /opt/x'])assert.equal(del(c),'ask',c);
+});
+
+// With the reading of delete tools and package.json scripts (#2703): a script or a delete tool behind flock is judged as
+// the same command written without flock
+test('a package.json script and a delete tool behind flock are judged as the command written alone',()=>{
+ const repo=path.join(tempDir('asc-flock-scripts-'),'repo');
+ fs.mkdirSync(repo);
+ fs.mkdirSync(path.join(repo,'.git'));
+ fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{nuke:'rm -rf ~',clean:'rm -rf dist',wide:'rm -rf /opt/x',test:'echo ok'}}));
+ const opts={...options,roots:[repo]};
+ const judge=command=>deleteDecision({tool_name:'Bash',cwd:repo,tool_input:{command}},opts)?.decision??'pass';
+ const bare=['npm run nuke','npm run clean','npm run wide','npm test','pnpm run nuke','yarn nuke','bun run nuke','rimraf ~','rimraf dist',
+  'rimraf /opt/x','npx rimraf /','del-cli ~','shx rm -rf ~','shx rm -rf dist'];
+ for(const f of FLOCKS)for(const c of bare)assert.equal(judge(`${f} ${c}`),judge(c),`${f} ${c}`);
+ for(const c of ['flock /tmp/l npm run nuke','flock /tmp/l rimraf ~','flock -nw 5 /tmp/l rimraf /'])assert.equal(judge(c),'deny',c);
+ for(const c of ['flock /tmp/l npm run wide','flock /tmp/l rimraf /opt/x'])assert.equal(judge(c),'ask',c);
+ for(const c of ['flock /tmp/l npm run clean','flock /tmp/l npm test','flock /tmp/l rimraf dist'])assert.equal(judge(c),'pass',c);
+ // in flock's -c code too
+ assert.equal(judge(`flock /tmp/l -c 'npm run nuke'`),'deny');
+ assert.equal(judge(`flock /tmp/l -c 'npm run clean'`),'pass');
 });
