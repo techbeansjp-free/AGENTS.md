@@ -982,6 +982,22 @@ export function interruptedTests(log){
   names.push((/^(.+?)\s+\(\1:\d+:\d+\)$/.exec(item)??/^(.+?)\s+\([^()]*:\d+:\d+\)$/.exec(item)??[item,item])[1]);}
  return [...new Set(names)];
 }
+/**
+ * #2759: the tests a TAP log (node:test's reporter off a TTY below Node 24, which prints no "Interrupted while running:")
+ * reports as stopped by the cut and not as failed by themselves: a `not ok` whose block names the cut's signal
+ * (`signal: 'SIGTERM'`: the file's process ended on it before the runner did) or `failureType: 'cancelledByParent'` (the
+ * runner cancelled it as it stopped). Each as {name, line}: the name TAP escapes unescaped (`\#`, `\\`), and the whole
+ * `not ok` line as failedLines reads it. A test that ended with an exit code of its own is not among them.
+ */
+export function cutTapTests(log){
+ const lines=testLogLines(log),cut=[];
+ for(const [i,line] of lines.entries()){
+  const m=/^not ok \d+ - (.*?)(?: # .*)?$/.exec(line);if(!m||lines[i+1]!=='---')continue;
+  const end=lines.indexOf('...',i+2),block=lines.slice(i+2,end<0?undefined:end);
+  if(block.some(l=>l==="signal: 'SIGTERM'"||l==="failureType: 'cancelledByParent'"))cut.push({name:m[1].replace(/\\([\\#])/g,'$1'),line});
+ }
+ return cut;
+}
 /** The last line of the log that reports a test (✔ ✖ ok not ok PASS FAIL), or null: where a cut run had got to. */
 const lastProgress=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(l=>/^(?:✔|✖|ok\b|not ok\b|PASS\b|FAIL\b)/.test(l)).at(-1)??null;
 /** The line of a test that could not start or failed (`then`: what the parent does next), or null when it passed. */
@@ -993,9 +1009,11 @@ function testFailure(x,then){
  // and only the tests that failed before it are named as failed (node:test also lists the interrupted file as failing).
  if(t.error?.code==='ETIMEDOUT'){
   // (CodeRabbit on #2423) Every interrupted file is matched against every whole failed line; only what is shown is cut to 5.
-  const running=interruptedTests(x.log),limit=x.timeoutMs??TEST_TIMEOUT_MS;
+  // #2759: a TAP log names the files the cut stopped in their `not ok` blocks instead (cutTapTests); those lines are not
+  // failed tests either.
+  const tapCut=cutTapTests(x.log),running=[...new Set([...interruptedTests(x.log),...tapCut.map(c=>c.name)])],limit=x.timeoutMs??TEST_TIMEOUT_MS;
   // A longer limit is named only while one can be declared: at the maximum, a larger value is refused (testTimeout).
-  const cut=l=>{const rest=l.replace(/^✖\s+/,'');return running.some(n=>rest===n||rest.startsWith(`${n} (`));};
+  const cut=l=>{if(tapCut.some(c=>c.line===l))return true;const rest=l.replace(/^✖\s+/,'');return running.some(n=>rest===n||rest.startsWith(`${n} (`));};
   const failed=failedLines(x.log).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
   const shownRunning=running.slice(0,5).map(n=>oneLine(n,150)).join(' / ')+(running.length>5?` ほか${running.length-5}件`:'');
   // Only a way this state takes is named (A declared testCommand runs before --test-command (runVerification), so the way

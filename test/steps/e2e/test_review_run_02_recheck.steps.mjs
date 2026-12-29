@@ -625,6 +625,24 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  // A shell that is stopped before its node:test runner can report leaves no such section: the last test that ended is shown.
  const other=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut('✔ fast a (1.6ms)\n✔ fast s (1.7ms)\n')});
  assert.match(other.message,/時間切れだったfile: （runnerが示さない。最後に終わった試験: ✔ fast s \(1\.7ms\)）。打ち切りの前に失敗した試験: なし。/,other.message);
+ // #2759: TAP (node:test's reporter off a TTY below Node 24) has no such section. When the cut's SIGTERM ends a file's
+ // process before the runner itself stops, the runner reports that file as `not ok` with the signal in its block (this
+ // log is Node 22.13's own output, the file's process stopped first); when the runner cancels it, as cancelledByParent.
+ // Either is the file the time-out cut and no failed test; a file that failed by itself (an exit code) before the cut
+ // stays a failed test and is not named as the file that ran out of time.
+ const tap=(name,block)=>['TAP version 13','# Subtest: quick','ok 1 - quick','  ---','  duration_ms: 1.449922','  ...',`# Subtest: ${name}`,`not ok 2 - ${name}`,'  ---','  duration_ms: 292.998968',`  location: '/tmp/x/${name}:1:1'`,...block,'  ...',''].join('\n');
+ const signalled=["  failureType: 'testCodeFailure'",'  exitCode: ~',"  signal: 'SIGTERM'","  error: 'test failed'","  code: 'ERR_TEST_FAILURE'"];
+ const cancelled=["  failureType: 'cancelledByParent'","  error: 'Promise resolution is still pending but the event loop has already resolved'","  code: 'ERR_TEST_FAILURE'"];
+ for(const block of [signalled,cancelled]){
+  const tapCut=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(tap('stuck.test.mjs',block))});
+  assert.match(tapCut.message,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: stuck\.test\.mjs。打ち切りの前に失敗した試験: なし。/,tapCut.message);
+ }
+ const exited=["  failureType: 'testCodeFailure'",'  exitCode: 1','  signal: ~',"  error: 'test failed'","  code: 'ERR_TEST_FAILURE'"];
+ const tapFailed=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(tap('broken.test.mjs',exited))});
+ assert.match(tapFailed.message,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - broken\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - broken\.test\.mjs。/,tapFailed.message);
+ // Both in one log: only the signalled file is named as cut, and the failed one stays failed (# and \ escaped by TAP).
+ const mixed=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(tap('broken.test.mjs',exited).replace('not ok 2 - broken.test.mjs','not ok 1 - broken.test.mjs')+tap('a\\#b.test.mjs',signalled).replace(/^TAP version 13\n/,''))});
+ assert.match(mixed.message,/時間切れだったfile: a#b\.test\.mjs。打ち切りの前に失敗した試験: not ok 1 - broken\.test\.mjs。/,mixed.message);
  // CodeRabbit on #2423: a file name with brackets keeps them (only the trailing "(<file>:<line>:<col>)" is dropped), a long
  // name is matched whole before a line is shortened, every interrupted file is matched (only the shown list is cut to 5,
  // so a failure after five interrupted lines is still named), and a declared command is narrowed in its declaration.
@@ -675,6 +693,10 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  // Node 22.13 (the engines floor) prints no such section off a TTY (its default reporter is TAP; CodeRabbit on #2423), so
  // below 24 the explicit fallback is accepted. Either way the time-out is told apart and the finished quick.test.mjs is
  // never named as the file that ran out of time. Windows has no process group here (spawnSync, as before).
+ // #2759: which of the group's processes handles the SIGTERM first is not fixed. When stuck.test.mjs's own process ends
+ // first, Node 22's TAP reports it as `not ok 2 - stuck.test.mjs` with the signal (once in CI, run 52534975062); the
+ // report then names stuck.test.mjs (cutTapTests), and the cases above fix that form. What decides here is the marker
+ // stuck.test.mjs writes as it starts; the time-outs only bound a run that has not got so far.
  const strict=Number(process.versions.node.split('.')[0])>=24&&process.platform!=='win32';
  const running=strict?'stuck\\.test\\.mjs':'(?:stuck\\.test\\.mjs|（runnerが示さない。最後に終わった試験: (?:✔ quick|ok 1 - quick)[^）]*）)';
  const runner=`${JSON.stringify(process.execPath)} --test --test-concurrency=1 quick.test.mjs stuck.test.mjs`;
