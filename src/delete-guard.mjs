@@ -388,6 +388,9 @@ function commandWords(words,links,seen={}){
   }
   // #2295: a wrapper named by its path (/usr/bin/sudo, /usr/bin/env) is that wrapper, as in src/external-change-guard.mjs.
   const v=w.v.includes('/')&&!KEYWORDS.has(name(w))?name(w):w.v;
+  // #2762: busybox and toybox run their applet (busybox rm -rf ~), chronic runs its command, and gtimeout is GNU timeout
+  if(APPLET_RUNNERS.has(v)&&words[k+1]&&!words[k+1].v.startsWith('-')){seen.program=true;k++;continue;}
+  if(v==='gtimeout'){words=[...words];words[k]={...w,v:'timeout'};continue;}
   if(!WRAPPERS.has(v)){
    // A launcher (mise exec --, uv run, setsid …: LAUNCHERS of src/external-change-guard.mjs) is read with that grammar
    // and its command is judged as one written alone. It runs the command as a program (a cd there does not move this
@@ -541,8 +544,53 @@ function xargsCommand(args){
 const globbed=w=>w.expand?w:{...w,globs:[...w.v].flatMap((c,i)=>/[*?[]/.test(c)?[i]:[])};
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
 // data: the arguments of echo and printf below a shell's code are data (codeDeletes).
+// #2762: GNU parallel runs its command with each item after ::: (parallel rm -rf ::: ~ is rm -rf ~); without ::: it reads
+// its items from the input, as xargs does. fd -x and -X run their command on each path found, as find -exec does.
+const APPLET_RUNNERS=new Set(['busybox','toybox','chronic']);
+const PARALLELS=new Set(['parallel','sem','env_parallel']),PARALLEL_ITEMS=new Set([':::','::::',':::+','::::+']);
+const PARALLEL_VALUE=new Set(['-j','-P','-N','-n','-L','-S','-I','-a','--jobs','--max-args','--max-lines','--sshlogin','--joblog','--results','--delay','--timeout','--arg-file','--colsep','-C','--tmpdir','--workdir','--wd']);
+function parallelCommand(cw){
+ const args=cw.slice(1);let i=0,file=false;
+ while(i<args.length&&args[i].v.startsWith('-')&&!PARALLEL_ITEMS.has(args[i].v)){
+  if(/^(?:-a|--arg-file)$/.test(args[i].v))file=true;
+  i+=PARALLEL_VALUE.has(args[i].v)?2:1;
+ }
+ const end=args.findIndex((a,j)=>j>=i&&PARALLEL_ITEMS.has(a.v));
+ const cmd=args.slice(i,end<0?args.length:end);
+ if(!cmd.length)return null;
+ if(end<0||file)return [{...cw[0],v:'xargs'},...cmd];
+ return [...cmd,...args.slice(end+1).filter(a=>!PARALLEL_ITEMS.has(a.v))];
+}
+const FD_EXEC=new Set(['-x','-X','--exec','--exec-batch']);
+const FD_VALUE=new Set(['-e','--extension','-t','--type','-E','--exclude','-d','--max-depth','--min-depth','--exact-depth','-S','--size','-c','--color','-j','--threads','--changed-within','--changed-before','--change-newer-than','--change-older-than','--owner','--path-separator','--max-results','--ignore-file','--base-directory','--search-path','--format','--batch-size']);
+function fdAsFind(cw){
+ const args=cw.slice(1),pos=[],paths=[],names=[];let x=-1;
+ for(let i=0;i<args.length;i++){
+  const a=args[i].v;
+  if(FD_EXEC.has(a)){x=i;break;}
+  if(/^--(?:search-path|base-directory)$/.test(a)&&args[i+1]){paths.push(args[++i]);continue;}
+  if(/^--(?:search-path|base-directory)=/.test(a)){paths.push({...args[i],v:a.slice(a.indexOf('=')+1)});continue;}
+  // a pattern or an extension narrows what fd finds, as find -name does (fd -e tmp -x rm -f deletes only *.tmp)
+  if(/^(?:-e|--extension)$/.test(a)&&args[i+1]){names.push('*.'+args[++i].v);continue;}
+  if(FD_VALUE.has(a)){i++;continue;}
+  if(a.startsWith('-'))continue;
+  pos.push(args[i]);
+ }
+ if(x<0)return null;
+ let e=x+1;while(e<args.length&&args[e].v!==';')e++;
+ const cmd=args.slice(x+1,e);
+ if(!cmd.length)return null;
+ const at=paths.length?paths:pos.slice(1);
+ const mk=v=>({...cw[0],v});
+ // a pattern that matches every name (., ^, an empty one) narrows nothing
+ if(pos[0]&&!/^(?:\.|\^|\.\*|)$/.test(pos[0].v))names.push(pos[0].v);
+ const tests=names.length===1?[mk('-name'),mk(names[0])]:[];
+ return [mk('find'),...(at.length?at:[mk('.')]),...tests,mk('-exec'),...cmd,mk('{}'),mk(';')];
+}
 function deletion(cw,data=false){
  const n=name(cw[0]),args=cw.slice(1);
+ if(PARALLELS.has(n)){const c=parallelCommand(cw);return c?deletion(c,data):null;}
+ if(n==='fd'||n==='fdfind'){const c=fdAsFind(cw);return c?deletion(c,data):null;}
  if(isTool(cw[0])){
   const targets=[];let end=false;
   for(const a of args){
