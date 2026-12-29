@@ -184,7 +184,7 @@ test('hook: an asked call gives the decision and its way to write; other calls g
  const o={stateDir:path.join(dir,'a')};
  const asked=JSON.parse(preToolUse(call('echo x > src/a.mjs && terraform apply','s'),o)).hookSpecificOutput;
  assert.deepEqual(Object.keys(asked),['hookEventName','permissionDecision','permissionDecisionReason','additionalContext']);assert.equal(asked.permissionDecision,'ask');
- assert.ok(asked.additionalContext.startsWith(`ASCの書き方（この操作は利用者の確認が要る。Agentの進め方）：${howOf('external.ask')}`),asked.additionalContext);
+ assert.ok(asked.additionalContext.startsWith(`ASCの書き方（利用者の確認が要る操作。Agentの進め方）：${howOf('external.ask')}`),asked.additionalContext);
  assert.match(JSON.parse(preToolUse(call('echo x > src/a.mjs','s'),o)).hookSpecificOutput.additionalContext,/ASCの案内/,'the asked call did not use up the guidance');
  const o2={stateDir:path.join(dir,'b')},o3={stateDir:path.join(dir,'c')};
  for(const [c,sid] of [['terraform plan','a'],['echo x > src/a.mjs','b'],['git push origin x','c']])assert.equal(preToolUse(call(c,sid),o2),editContext(call(c,sid),o3).output,c);
