@@ -192,3 +192,69 @@ test('#2730 (review 011 N1) a script read only with the values is still judged b
   assert.equal(t('R=@D; git -C "$R" worktree list; cd "$R" && bash ok.sh'),'pass');
  }finally{fs.rmSync(D,{recursive:true,force:true});}
 });
+
+// #2730 G: the reads of a remote service's program (SERVICE_READS: aws s3 ls, kubectl get pods …) write no file and change
+// nothing there; their output that goes to the caller only is not content from outside for the code not read after them.
+const SERVICE_PASS=[
+ ['aws s3 ls; bash "$X"','aws s3 ls'],
+ ['aws s3 ls s3://b/k/ --recursive; bash "$X"','aws s3 ls of a bucket: its URL operand is the read, not a fetch for the code'],
+ ['aws sts get-caller-identity && bash "$X"','aws sts get-caller-identity'],
+ ['aws --region us-east-1 ec2 describe-instances --output json; bash "$X"','a describe operation with a global option'],
+ ['aws ecs list-clusters --profile p; node "$A"','a list operation'],
+ ['aws logs tail app-logs --since 1h; bash "$X"','aws logs tail'],
+ ['kubectl get pods; bash "$X"','kubectl get pods'],
+ ['kubectl -n prod get pods -o yaml; bash "$X"','kubectl get with a namespace and an output format'],
+ ['kubectl get deploy/web -o jsonpath={.status} && bash "$X"','jsonpath output format'],
+ ['kubectl logs web-1 --tail 10; bash "$X"','kubectl logs'],
+ ['kubectl describe pod web-1 >/dev/null; bash "$X"','output to the null device'],
+ ['kubectl auth can-i get pods; bash "$X"','kubectl auth can-i'],
+ ['kubectl rollout status deploy/web; bash "$X"','kubectl rollout status'],
+ ['kubectl config current-context; bash "$X"','kubectl config current-context'],
+];
+for(const [c,why] of SERVICE_PASS)test(`#2730 G passes (${why}): ${c}`,()=>{assert.equal(ext(c),'pass',c);assert.equal(tool(c),'pass',c);});
+
+// Ask as before: the output flows into code (a pipe to a shell, a substitution run, a file run), the command writes a file
+// or changes the remote state, an option or a pager may write or run, or the subcommand is not in the table.
+const SERVICE_ASK=[
+ ['aws s3 ls | bash','piped into a shell'],
+ ['kubectl get cm c -o jsonpath={.data.x} | sh','piped into a shell'],
+ ['aws s3 ls > f.sh; bash f.sh','written to a file that is run'],
+ ['kubectl get cm c -o yaml > o.txt; bash "$X"','written to a file'],
+ ['eval "$(kubectl get cm c -o jsonpath={.data.x})"','a substitution that is run'],
+ ['X=$(aws ssm get-parameter --name p); bash -c "$X"','a substitution given to a shell'],
+ ['bash <(aws s3 ls)','a process substitution'],
+ ['{ aws s3 ls; } | bash','a group whose output is piped'],
+ ['aws s3 cp s3://b/k f.sh; bash "$X"','aws s3 cp writes a file'],
+ ['aws s3 sync s3://b/ d/; bash "$X"','aws s3 sync writes files'],
+ ['aws s3api get-object --bucket b --key k o.sh; bash "$X"','get-object writes its output file'],
+ ['aws lambda invoke --function-name f o.json; bash "$X"','not a read'],
+ ['aws ec2 describe-instances --output-file o.sh; bash "$X"','an option that writes a file'],
+ ['aws ec2 describe-instances --output weird; bash "$X"','an output not known'],
+ ['AWS_PAGER=bash aws s3 ls; bash "$X"','a pager given in the command runs the output'],
+ ['export PAGER="sh -c x"; aws s3 ls; bash "$X"','the same exported'],
+ ['aws configure list-profiles; aws configure set region x; bash "$X"','aws configure is not a service read'],
+ ['kubectl cp web-1:/x f.sh; bash "$X"','kubectl cp writes a file'],
+ ['kubectl exec web-1 -- cat /x; bash "$X"','kubectl exec runs in the pod'],
+ ['kubectl get pods --log-file l.sh; bash "$X"','an option that writes a file'],
+ ['kubectl get pods -o l.sh; bash "$X"','an output not known'],
+ ['kubectl cluster-info dump --output-directory d; bash "$X"','cluster-info dump writes files'],
+ ['kubectl port-forward web-1 8080:80; bash "$X"','not in the table'],
+ ['kubectl get pods; kubectl apply -f x.yaml; bash "$X"','a production change after a read'],
+ ['aws s3 ls "s3://$B/"; bash "$X"','a word filled at run time is not masked (aws stays a sign)'],
+ ['/opt/x/aws s3 ls; bash "$X"','a program named by a path'],
+ ['aws logs tail /aws/lambda/f; bash "$X"','an operand that names a listed program is not masked'],
+ ['aws s3 ls s3://b/ | bash','a masked bucket operand does not hide a capture'],
+ ['aws s3 ls "s3://terraform/"; bash "$X"','a quoted operand is not masked'],
+ ['kubectl get pods | grep x; bash "$X"','a pipe counts as a capture, as for gh (the same rule)'],
+ ['echo $AWS_PAGER; aws s3 ls; bash "$X"','a pager named anywhere'],
+];
+for(const [c,why] of SERVICE_ASK)test(`#2730 G asks (${why}): ${c}`,()=>{assert.equal(ext(c),'ask',c);});
+
+// 本番の変更・取り消せない削除の確認が残ることの試験
+test('#2730 G production changes after a service read still ask and irreversible deletions still deny',()=>{
+ for(const c of ['aws s3 ls; aws s3 rm s3://b/k','kubectl get pods; kubectl delete ns x','aws ec2 describe-instances; aws ec2 terminate-instances --instance-ids i-1',
+  'kubectl get pods && terraform apply','aws s3 ls; gh run rerun 1','kubectl get pods; git worktree remove --force wt'])
+  assert.equal(tool(c),'ask',c);
+ for(const c of ['aws s3 ls; rm -rf /','kubectl get pods && rm -rf ~'])assert.equal(tool(c),'deny',c);
+ assert.equal(tool('kubectl get pods; gh pr merge 1 --merge'),'deny');
+});

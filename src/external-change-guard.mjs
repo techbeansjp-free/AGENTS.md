@@ -4214,6 +4214,8 @@ function recordWrites(cmd,vs,bound,text,piped){
   const {cw}=v;
   if(!cw.length)continue;
   const n=base(cw[0]);
+  // #2730 G: a read of a remote service's program writes no file (aws s3 ls s3://b/ names what it lists)
+  if(!cw[0].includes('/')&&SERVICE_READS.has(n)&&serviceRead(cw,text))continue;
   if(clones(n,cw)){
    bound.cloning=true;wrote(bound,'*');bound.cloning=false;
    if(cw.some(x=>GIT_PATH.test(x)))bound.gitRead=true;
@@ -5633,10 +5635,11 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // copy to the standard streams, or after the streams were moved (exec >f). Only then is it content from outside for the
   // code not read (externalSign); a fetch whose output goes to the caller only is not (gh pr view 1; bash "$X").
   // Only a fetch known to give its output and write no file (screenRead: gh … view, list, checks …, a gh api GET, curl
-  // without an output option) may be one whose output goes to the caller only; any other (gh extension install, gh repo
-  // fork --clone, aws, ssh …) may put content from outside on disk or run it there, so it counts as before.
+  // without an output option, a read of a remote service's program: SERVICE_READS) may be one whose output goes to the
+  // caller only; any other (gh extension install, gh repo fork --clone, aws s3 cp, kubectl cp, ssh …) may put content
+  // from outside on disk or run it there, so it counts as before.
   const fetching=[...views,...items].filter(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw));
-  if(fetching.some(v=>!screenRead(v.cw))||fetching.length&&(depth>0||frames.length>0||co!==null||PIPE(cmd.start)||PIPE(cmd.end)||bound.outMoved||bound.streamsMoved||
+  if(fetching.some(v=>!screenRead(v.cw,command))||fetching.length&&(depth>0||frames.length>0||co!==null||PIPE(cmd.start)||PIPE(cmd.end)||bound.outMoved||bound.streamsMoved||
    cmd.redirs.some(x=>!/^<(?:<-?|<<)?$/.test(x.op)&&!SURE_REDIR(x,bound.closed))))bound.fetchCaught=true;
   // #2730: a git or gh command at the top whose words are all literal, that is read and judged (no listed operation: the
   // walk returns before here on one; no code not read in it) gives no sign of the list by its own program, subcommand and
@@ -5846,6 +5849,49 @@ const GROUP_SUBS=new Map(Object.entries({
  'gh agent-task':'create list view',
 }).map(([k,v])=>[k,new Set(v.split(' '))]));
 const groupSub=(n,group,word)=>GROUP_SUBS.get(`${n} ${group}`)?.has(word??'')===true;
+// #2730 G: the read-only subcommands of each program of a remote service, as the program documents them: they print
+// the remote state on the standard output, write no file and change nothing there (serviceRead). reads: the subcommand
+// word after the program's options (positionals with its value options) and the words that may follow it (null: any
+// operand, as kubectl get pods; a RegExp: the operation of any other service). output: the values of the output option
+// that only choose a format. writes: the options that write a file, run a program or fetch more (any other value of the
+// output option counts too). pager: a pager named anywhere in the Bash command (AWS_PAGER=bash aws s3 ls) may run the
+// output. Only the s3:// operands of aws s3 ls, written unquoted, are masked as signs (signMask): any other operand is kept. A
+// subcommand not here is no read: its fetch counts as content from outside, as before.
+const SERVICE_READS=new Map(Object.entries({
+ aws:{
+  reads:new Map([['s3',new Set(['ls'])],['sts',new Set(['get-caller-identity'])],['logs',/^(?:tail|filter-log-events|get-log-events|(?:describe|list)-[a-z0-9-]+)$/],
+   // the List and Describe operations of the AWS APIs (their access level in the service authorization reference);
+   // aws configure and history are local commands of the CLI, not a service
+   ['configure',new Set()],['history',new Set()],['*',/^(?:describe|list)-[a-z0-9-]+$/]]),
+  output:/^(?:json|text|table|yaml|yaml-stream)$/,
+  writes:/^--(?:output-file|outfile|cli-input-json|cli-input-yaml|generate-cli-skeleton)(?:=|$)/,
+  pager:/\b(?:AWS_)?PAGER\b/,
+ },
+ kubectl:{
+  reads:new Map([['get',null],['describe',null],['logs',null],['top',null],['explain',null],['api-resources',null],['api-versions',null],['version',null],
+   ['events',null],['cluster-info',new Set([''])],['auth',new Set(['can-i','whoami'])],['rollout',new Set(['status','history'])],
+   ['config',new Set(['view','current-context','get-contexts','get-clusters','get-users'])]]),
+  output:/^(?:json|yaml|wide|name|(?:jsonpath|jsonpath-as-json|jsonpath-file|custom-columns|custom-columns-file|go-template|go-template-file|template|templatefile)=.*)$/s,
+  writes:/^(?:-k|--(?:kustomize|log-file|log-dir|profile-output|cache-dir|output-directory))(?:=|$)/,
+ },
+}));
+SERVICE_READS.set('oc',SERVICE_READS.get('kubectl'));
+function serviceRead(cw,text){
+ const n=cw[0]??'',t=SERVICE_READS.get(n);
+ if(!t||t.pager?.test(text??''))return false;
+ const ws=cw.slice(1);
+ for(let i=0;i<ws.length;i++){
+  if(t.writes.test(ws[i]))return false;
+  const o=/^(?:-o|--output)(?:=(.*))?$/s.exec(ws[i])??(n==='aws'?null:/^-o(.+)$/s.exec(ws[i]));
+  if(!o)continue;
+  const val=o[1]??ws[i+1];
+  if(val===undefined||!t.output.test(val))return false;
+  if(o[1]===undefined)i++;
+ }
+ const [a1='',a2='']=positionals(ws,VALUE_OPTIONS.get(n));
+ const subs=t.reads.has(a1)?t.reads.get(a1):n==='aws'&&/^[a-z0-9-]+$/.test(a1)?t.reads.get('*'):undefined;
+ return subs===null||(subs instanceof RegExp?subs.test(a2):subs?.has(a2)===true);
+}
 const GH_TOP=new Set('api status browse search completion help version'.split(' '));
 function signMask(v,notRead,bound,command){
  const {cw}=v,n=cw[0];
@@ -5853,6 +5899,8 @@ function signMask(v,notRead,bound,command){
  const subs=new Set();
  if(n==='git'){const k=gitSettings(cw).sub;if(GIT_SUBS.has(cw[k]??'')){subs.add(k);if(groupSub('git',cw[k],cw[k+1]))subs.add(k+1);}}
  else if(n==='gh'){if(GH_GROUPS.has(cw[1]??'')){subs.add(1);if(groupSub('gh',cw[1],cw[2]))subs.add(2);}else if(GH_TOP.has(cw[1]??''))subs.add(1);}
+ // #2730 G: the bucket that aws s3 ls lists (s3://b/k/) is what it reads, not a URL for other code
+ const listed=n==='aws'&&serviceRead(cw,command);
  for(let i=0;i<cw.length;i++){
   const t=v.tok(i);
   if(!Number.isInteger(t?.start)||!Number.isInteger(t?.adjacent))continue;
@@ -5860,15 +5908,18 @@ function signMask(v,notRead,bound,command){
   let len=0;
   if(i===0||subs.has(i))len=raw===cw[i]?raw.length:0;
   else if(/^--?[A-Za-z][\w-]*(?:=|$)/.test(cw[i])){const name=cw[i].split('=')[0];len=raw.startsWith(name)&&(raw===cw[i]||raw[name.length]==='=')?name.length:0;}
+  else if(listed&&/^s3:\/\/\S*$/.test(cw[i]))len=raw===cw[i]?raw.length:0;
   if(len)(bound.signMask??=[]).push([t.start,t.start+len]);
  }
 }
 // #2730: a fetch whose only effect here is its output on the standard streams: gh's read verbs, gh api without a method,
-// a field or --input (a GET), gh status, and curl without an option that writes or reads a file (-o, -O, -K, -T, …)
+// a field or --input (a GET), gh status, curl without an option that writes or reads a file (-o, -O, -K, -T, …), and the
+// reads of a remote service's program (SERVICE_READS: aws s3 ls, kubectl get pods; text: the Bash command, for a pager)
 const GH_READ=/^(?:view|list|ls|checks|status|diff|search|watch)$/;
-function screenRead(cw){
+function screenRead(cw,text){
  const n=base(cw[0]),ws=cw.slice(1);
  if(cw[0]!==n)return false;
+ if(SERVICE_READS.has(n))return serviceRead(cw,text);
  if(n==='gh'){
   if(cw[1]==='status')return true;
   if(cw[1]==='api')return !ws.some(w=>/^(?:-X|--method|-f|-F|--field|--raw-field|--input)(?:=|$)|^-[XfF]./.test(w));
