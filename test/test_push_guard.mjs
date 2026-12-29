@@ -204,9 +204,11 @@ test('the hook reads the destination by the same rule and context as the exec-ti
 
 test('CodeRabbit (PR #2752): git\'s own rules for --force-with-lease=, --tags, the only remote, a dry-run -u, git --namespace',t=>{
  const {work,onMain,remote}=repos(t);
- // an empty --force-with-lease= is one more lease entry (add_cas_entry): the earlier lease stays
+ // an empty --force-with-lease= is one more lease entry, for no ref (add_cas_entry): the earlier lease of every ref
+ // stays; alone it forces nothing (review 012 M1)
  assert.match(asked('git push --force-with-lease --force-with-lease= origin fix/x',work)??'',/force push/);
- assert.match(asked('git push --force-with-lease= origin fix/x',work)??'',/force push/);
+ assert.equal(decide('git push --force-with-lease= origin fix/x',work),null);
+ assert.match(asked('git push --force-with-lease=fix/x origin fix/x',work)??'',/force push/);
  // --tags appends refs/tags/* to the refspecs: without a refspec only the tags are pushed, not the current branch
  assert.equal(decide('git push --tags origin',onMain),null);
  assert.match(asked('git push --tags origin main',work)??'',/既定のbranch/);

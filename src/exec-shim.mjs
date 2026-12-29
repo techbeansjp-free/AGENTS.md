@@ -83,7 +83,9 @@ export function gitCall(args){
 // table and git's parse-options rules (parseOptions below): to follow another git version, copy its table again.
 // type: bit (OPT_BIT: sets its bits, --no- clears them), bool (OPT_BOOL, OPT_SET_INT: --no- sets 0), string (OPT_STRING,
 // OPT_STRING_LIST, OPT_CALLBACK with an argument: the value after = or the next word), optarg (PARSE_OPT_OPTARG: a
-// value only after =), flag (a callback without an argument). noneg: PARSE_OPT_NONEG. alias: OPT_ALIAS.
+// value only after =), cas (--force-with-lease, an optarg read as remote.c parse_push_cas_option reads it: none is a
+// lease for every ref, refname[:expect] one for that ref, --no- clears them), flag (a callback without an argument).
+// noneg: PARSE_OPT_NONEG. alias: OPT_ALIAS.
 // bits: TRANSPORT_PUSH_* by their names here (ALL, MIRROR, FORCE, DRY_RUN, ...). key: the variable a bool or a value sets.
 export const PUSH_OPTIONS_GIT_VERSION='v2.50.1';
 export const PUSH_OPTIONS=[
@@ -98,7 +100,7 @@ export const PUSH_OPTIONS=[
  {long:'dry-run',short:'n',type:'bit',bits:['DRY_RUN']},
  {long:'porcelain',type:'bit',bits:['PORCELAIN']},
  {long:'force',short:'f',type:'bit',bits:['FORCE']},
- {long:'force-with-lease',type:'optarg',key:'lease'},
+ {long:'force-with-lease',type:'cas',key:'lease'},
  {long:'force-if-includes',type:'bit',bits:['FORCE_IF_INCLUDES']},
  {long:'recurse-submodules',type:'string',key:'recurseSubmodules'},
  {long:'thin',type:'bool',key:'thin'},
@@ -138,8 +140,16 @@ export function parseOptions(table,args){
   if(unset&&o.noneg)return false;
   if(o.type==='bit'){if(value!==undefined)return false;for(const b of o.bits){if(unset)bits.delete(b);else bits.add(b);}return true;}
   if(o.type==='bool'||o.type==='flag'){if(value!==undefined)return false;if(o.key)values[o.key]=!unset;return true;}
-  // parseopt_push_cas_option, option_parse_push_signed: --no- clears; a value (also an empty one) or none turns it on
   if(o.type==='optarg'){values[o.key]=!unset;return true;}
+  // parse_push_cas_option: --no- clears every lease; no value leases every ref (use_tracking_for_rest); a value adds an
+  // entry for its refname (before :), which leases that ref only (an empty refname matches none)
+  if(o.type==='cas'){
+   const c=values[o.key]??={rest:false,refs:[]};
+   if(unset){c.rest=false;c.refs=[];}
+   else if(value===undefined)c.rest=true;
+   else c.refs.push(value.split(':')[0]);
+   return true;
+  }
   if(o.type==='string'){
    if(unset){values[o.key]=null;return true;}
    if(value===undefined){value=next();if(value===undefined)return false;}
@@ -217,7 +227,8 @@ export function pushShape(rest){
  // (the configuration's refspecs and push.default are not read)
  const refspecs=[...positional.slice(1),...values.tags?['refs/tags/*']:[]];
  return {
-  force:bits.has('FORCE')||bits.has('MIRROR')||!!values.lease||refspecs.some(s=>s.startsWith('+')),
+  // a lease of every ref, or of a named one (read as forcing on the safe side: which destination it names is not read)
+  force:bits.has('FORCE')||bits.has('MIRROR')||!!values.lease&&(values.lease.rest||values.lease.refs.some(r=>r!==''))||refspecs.some(s=>s.startsWith('+')),
   all:bits.has('ALL'),mirror:bits.has('MIRROR'),delete:!!values.delete,dryRun:bits.has('DRY_RUN'),setUpstream:bits.has('SET_UPSTREAM'),
   invalid:error!==null,
   // An empty --repo= names no repository: git then pushes to the remote it picks itself (pushRemote).

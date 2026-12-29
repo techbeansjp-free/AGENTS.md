@@ -68,7 +68,8 @@ const CASES=[
  // force (-f, --force: FORCE), --force-with-lease, --force-if-includes, a +refspec
  [[],T],[[],['origin','+t']],[['--force'],T],[['-f'],T],[['--forc'],T],[['--force-w'],T],[['--fo'],T],[['--f'],T],
  [['--no-force'],T],[['--force','--no-force'],T],[['--no-force','--force'],T],[['-f','--no-force'],T],[['--no-f'],T],[['--no-forc'],T],
- [['--force-with-lease'],T],[['--force-with-lease=t'],T],[['--force-with-lease','--no-force-with-lease'],T],[['--no-force-with-lease','--force-with-lease'],T],
+ [['--force-with-lease'],T],[['--force-with-lease=t'],T],[['--force-with-lease='],T],[['--force-with-lease','--force-with-lease='],T],
+ [['--force-with-lease=','--force-with-lease'],T],[['--force-with-lease=t:origin/t'],T],[['--force-with-lease=t','--no-force-with-lease'],T],[['--force-with-lease','--no-force-with-lease'],T],[['--no-force-with-lease','--force-with-lease'],T],
  [['--force-with-lease','--no-force'],T],[['-f','--no-force-with-lease'],T],[['--no-force-w','--force'],T],
  [['--force-if-includes'],T],[['--force-i'],T],[['--force-with-lease','--force-if-includes'],T],[['--no-force-if-includes','-f'],T],
  [['--force=x'],T],[['--no-force=x'],T],
