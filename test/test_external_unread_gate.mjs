@@ -127,7 +127,7 @@ test('#2730 a variable set to fixed text is read as its value: the script it nam
   // read and judged: no listed operation in it, so the sign elsewhere is no reason to ask
   assert.equal(t('R=@D; cd "$R" && bash ok.sh; echo terraform apply'),'pass');
   assert.equal(t('S=@D; bash "$S/ok.sh"; echo terraform apply'),'pass');
-  // the values only take back an ask (completion criterion 1 of #2730 as amended: PR #2745 comment 8180176099, from
+  // the values only take back an ask (completion criterion 1 of #2730 as amended: PR #2745 comment 8188711301, from
   // the owner's constraint that no unneeded confirmation is added): a command that main passes as code not read with no
   // sign still passes, even when the script it names holds a listed operation
   for(const c of ['S=@D; bash "$S/bad.sh"','S=@D; bash $S/bad.sh','R=@D; cd "$R" && bash bad.sh','B=@D; A=$B/bad.sh; bash "$A"','A=bin/bad.mjs; cd @D && node $A'])
@@ -184,8 +184,10 @@ test('#2730 (review 011 N1) a script read only with the values is still judged b
   fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');
   const t=c=>tool(c.replaceAll('@D',D));
   // main asks (the place is not known and git worktree is a sign); taking back that ask must not let the script run
-  // unjudged: refused as the same command written directly is
-  for(const s of ['m.sh','r.sh'])assert.equal(t(`R=@D; git -C "$R" worktree list; cd "$R" && bash ${s}`),'deny',s);
+  // unjudged (review 011 N1), and the values add no refusal (review 012 M1): asked, as main asks
+  for(const s of ['m.sh','r.sh'])assert.equal(t(`R=@D; git -C "$R" worktree list; cd "$R" && bash ${s}`),'ask',s);
+  // written directly, the same scripts are refused as before
+  for(const s of ['m.sh','r.sh'])assert.equal(t(`git -C @D worktree list; cd @D && bash ${s}`),'deny',s);
   // a harmless script read with the values still passes
   assert.equal(t('R=@D; git -C "$R" worktree list; cd "$R" && bash ok.sh'),'pass');
  }finally{fs.rmSync(D,{recursive:true,force:true});}

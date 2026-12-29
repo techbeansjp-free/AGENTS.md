@@ -6000,12 +6000,14 @@ export function externalChangeDecision(input,options={}){
  // CodeRabbit (#2681): only code not read (bound.unsure, not all of it covered by the files read: fed-read) keeps them; a
  // listed operation elsewhere (bash -c 'echo "$@"' _ rm -rf /; terraform apply) does not
  // #2730 (review 011 N1): when the reading with the values is used, the scripts and the wrapper commands that it read are
- // given too (with those of the first reading), so the merge, delete and gh api guards judge each as written directly: an
- // ask taken back never lets a script or a "$@" command pass that those guards would refuse
+ // given too (with those of the first reading), so the merge, delete and gh api guards judge each: an ask taken back never
+ // lets a script or a "$@" command pass that those guards would stop. (review 012 M1) One that only this reading read is
+ // marked fromValues: the caller asks where those guards would refuse it, as the first reading asked (the decision: the
+ // values add no confirmation and no refusal)
  const readings=used?[first,used]:[first],given=new Set(),once=x=>{const k=JSON.stringify(x);if(given.has(k))return false;given.add(k);return true;};
- if(scripts)for(const r of readings)for(const x of r.bound.scripts??[])if(once(['s',x]))scripts.push(x);
+ if(scripts)for(const r of readings)for(const x of r.bound.scripts??[])if(once(['s',x]))scripts.push(r===used?{...x,fromValues:true}:x);
  if(off)return null;
- if(Array.isArray(options.positional))for(const r of readings)for(const {ifUnsure,...x} of r.bound.positional??[])if((!ifUnsure||r.bound.unsure&&!r.bound.allCovered||r.op===CUT)&&once(['p',x]))options.positional.push(x);
+ if(Array.isArray(options.positional))for(const r of readings)for(const {ifUnsure,...x} of r.bound.positional??[])if((!ifUnsure||r.bound.unsure&&!r.bound.allCovered||r.op===CUT)&&once(['p',x]))options.positional.push(r===used?{...x,fromValues:true}:x);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
  const to=EXTERNAL_DECISION[cls];
