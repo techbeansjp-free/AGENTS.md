@@ -59,6 +59,7 @@
   "src/method-check.mjs",
   "src/merge-guard.mjs",
   "src/gh-api-write.mjs",
+  "src/literal-vars.mjs",
   "src/gh-query-file.mjs",
   "src/merge-evidence.mjs",
   "src/action-rules.mjs",
