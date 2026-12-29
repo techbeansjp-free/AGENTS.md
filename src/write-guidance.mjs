@@ -102,10 +102,31 @@ export function guided(decision,kinds,reason,extra={}){
  const list=[...new Set([kinds].flat())];
  let text=String(reason);
  for(const k of list){const how=howOf(k);if(!text.includes(how))text+=text.endsWith('\n')||!text?how:`\n${how}`;}
- const d={decision,reason:text};
+ const d={decision,reason:onceEach(text)};
  Object.defineProperty(d,'kinds',{value:Object.freeze(list)});
  for(const [k,v] of Object.entries(extra))Object.defineProperty(d,k,{value:v});
  return d;
+}
+/* #2721: a reason joined from several (the asks of one Bash command, the commands a wrapper runs) repeated the same
+ * sentence once per part (実行してよいか利用者が確かめる（…）。 after each external change). A sentence is the text up to
+ * a 。 outside brackets （…）, (…) and 「…」, or up to a line end; one that the text already holds earlier is dropped, with
+ * a line left empty dropped. A sentence of a few characters is kept (a 。 alone, a short label), so only a repeated
+ * instruction or explanation goes. */
+function onceEach(text){
+ const seen=new Set(),lines=[];
+ for(const line of text.split('\n')){
+  let out='',part='',depth=0;
+  const flush=()=>{const key=part.trim();if(key.length>8){if(seen.has(key)){part='';return;}seen.add(key);}out+=part;part='';};
+  for(const ch of line){
+   part+=ch;
+   if('（(「'.includes(ch))depth++;else if('）)」'.includes(ch))depth=Math.max(0,depth-1);
+   else if(ch==='。'&&depth===0)flush();
+  }
+  flush();
+  // a line made only of repeated sentences goes; a blank line of the text stays
+  if(out.trim()||!line.trim())lines.push(out);
+ }
+ return lines.join('\n');
 }
 /** The kinds a decision carries (none for a decision not made by guided). */
 export const kindsOf=d=>Array.isArray(d?.kinds)?d.kinds:[];
@@ -114,7 +135,7 @@ export const kindsOf=d=>Array.isArray(d?.kinds)?d.kinds:[];
 export function askGuidance(d){
  if(d?.decision!=='ask')return '';
  const hows=[...new Set(kindsOf(d).map(howOf))];
- return hows.length?`ASCの書き方（この操作は利用者の確認が要る。Agentの進め方）：${hows.join('。')}`:'';
+ return hows.length?`ASCの書き方（利用者の確認が要る操作。Agentの進め方）：${hows.join('。')}`:'';
 }
 
 /** The short list a session gets before its first command: the head and one line per group (at most 10 lines). host:

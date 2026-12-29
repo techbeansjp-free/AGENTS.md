@@ -833,7 +833,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
      if(!j&&affected(target,links.moves))j={level:'ask',why:'先行するcp・mvで対象かその親にリンクが置かれる可能性がある'};
     }
     if(!j&&r.home)j={level:'ask',why:`${abs}は引き継いだ$HOMEの下である`};
-    if(j&&!ask)ask=guided('ask','delete.ask',`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない。Agentは作業場所の中の明示の絶対pathへ書き直すか、利用者に委ねる）。`);
+    if(j&&!ask)ask=guided('ask','delete.ask',`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。`);
    }
   }
  }
