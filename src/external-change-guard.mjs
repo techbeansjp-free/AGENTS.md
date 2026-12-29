@@ -2964,7 +2964,13 @@ function filledOperation(v,text){
 // mv from a stream, a variable or another host, an append) it asks like that input piped into the program; text written
 // in the command (cat with a here-document, a literal echo, into >) is read as the script. Paths are matched by their
 // last part, and a part that a variable or a glob gives matches any (more matches than the shell makes, never fewer).
-const WRITE_OPS=new Set(['>','>>','>|','&>','&>>']),WRITERS=/^(?:tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd)$/;
+const WRITE_OPS=new Set(['>','>>','>|','&>','&>>']);
+// #2674 (review 001 M3): a redirection that writes a file: also >& to a word that is not a descriptor (>& f is &> f) and
+// N<> f for a descriptor other than the standard input
+const fileWrite=r=>WRITE_OPS.has(r.op)||r.op==='>&'&&!/^(?:\d+|-)$/.test(r.target?.v??'')||r.op==='<>'&&r.fd!=null&&r.fd!==0;
+// whether a redirection sends the standard output to a file
+const outFile=r=>fileWrite(r)&&(r.op==='<>'?r.fd===1:r.fd==null||r.fd===1);
+const WRITERS=/^(?:tee|curl|wget|cp|mv|install|ln|rsync|scp|ditto|dd)$/;
 const pathKey=v=>{const b=v.replace(/\/+$/,'').split('/').at(-1)??'';return !b||/[$`*?[{]/.test(b)?'*':b;};
 const urlKey=v=>pathKey(v.replace(/[?#].*$/,''));
 const WRITTEN=UNKNOWN_CODE('同じBash commandの中で、外からの入力・変数で決まる内容を書いたfileをscriptとして実行する');
@@ -3012,11 +3018,11 @@ const nullSink=(bound,raw)=>{
 const wroteAt=(bound,raw,texts)=>{if(!nullSink(bound,raw)){linkWrite(bound);wrote(bound,pathKey(raw),texts,raw);linkedWrites(bound,raw,texts);}};
 // #2697: a write to a path where an earlier copy, move or link in the Bash command left a link (by its last part: more
 // than the shell writes, never fewer) writes the file the link leads to, by that file's name; one where a link leads to
-// a place not known may write any file, as may a write whose path is not known after a copy whose links are not known
-// (linksLost)
+// a place not known may write any file, as may a write through a part named where a link of a place not known may be
+// (lostLinks: lostThrough)
 function linkedWrites(bound,raw,texts){
  const k=pathKey(raw),seen=new Set();
- if(bound.linksLost&&k==='*'){wrote(bound,'*',texts);return;}
+ if(lostThrough(bound,raw)){wrote(bound,'*',texts);return;}
  for(const e of bound.leftLinks??[]){
   if(k!=='*'&&P.basename(e.path)!==k)continue;
   const t=e.target===null?'*':pathKey(e.target);
@@ -3886,11 +3892,53 @@ function leftLinks(n,cw,dest,sources){
  }
  return out;
 }
+// #2697 (review 001 M1): a copy, move or link whose destination the words do not decide (mv l "$D", mv d "$S/d2") may
+// leave a link where its last operand is: a later copy or write whose path has that last part (any, where it is not
+// literal or an option is) may go through it. Only where a source may be a link (one not literal, not there now, a link
+// or a directory, which may hold one); plain files leave none.
+function lostLinks(bound,cw,lit,at){
+ const ops=[];let opt=false;
+ // (a target directory, -t or --target-directory, or a word not literal that may be an option: the place is not known)
+ for(let i=1;i<cw.length;i++){if(cw[i].startsWith('-')&&cw[i]!=='-'){if(/^-[A-Za-z]*t|^--t/.test(cw[i]))opt=true;continue;}ops.push(i);}
+ const maybe=ops.slice(0,-1).some(i=>{
+  const w=cw[i];
+  if(!lit(i)||/[*?[\]{}$`~]/.test(w))return true;
+  const p=P.isAbsolute(w)?w:typeof at==='string'&&P.isAbsolute(at)?P.resolve(at,w):null;
+  if(p===null)return true;
+  try{return !fs.lstatSync(p).isFile();}catch{return true;}
+ });
+ if(!maybe&&ops.length>1)return;
+ const last=ops.length?cw[ops.at(-1)]:'';
+ (bound.lostLinks??=new Set()).add(opt||!last?'*':pathKey(last));
+}
+const lostThrough=(bound,raw)=>{
+ const ls=bound.lostLinks;
+ if(!ls?.size)return false;
+ return ls.has('*')||raw.split('/').some(k=>k&&(ls.has(k)||/[$`*?[{]/.test(k)));
+};
+// #2674 (review 001 M2): the names of the files that writes to the paths ps reach: their last parts, and those of the
+// files a link leads to (one on disk, for a literal path in a known place; one left earlier in the Bash command; '*' for
+// one whose target or place is not known). ps: [{v: the path as written, dir: where it is opened, or null}]
+function reachedNames(bound,ps){
+ const out=new Set();
+ for(const {v:p,dir} of ps){
+  const k=pathKey(p);out.add(k);
+  if(lostThrough(bound,p))out.add('*');
+  for(const e of bound.leftLinks??[])if(k==='*'||P.basename(e.path)===k)out.add(e.target===null?'*':pathKey(e.target));
+  if(k==='*'||/[$`*?[\]{}~]/.test(p))continue;
+  const at=P.isAbsolute(p)?P.normalize(p):typeof dir==='string'&&P.isAbsolute(dir)?P.resolve(dir,p):null;
+  if(at===null)continue;
+  const r=realOf(at,fs);
+  out.add(r===null?'*':pathKey(r));
+ }
+ return out;
+}
 const isDirNow=p=>{try{return fs.statSync(p).isDirectory();}catch{return false;}};
 // #2697: the destinations that a copy to d writes through the links left earlier in the Bash command (bound.leftLinks):
 // the file a link leads to (and a path under it for one under the link); null when a link there leads to a place not
 // known (a copy into a directory that holds one, too)
 function throughLinks(bound,d){
+ if(lostThrough(bound,d.path))return null;
  const more=[];
  for(const e of bound.leftLinks??[]){
   if(under(d.path,e.path)){if(e.target===null)return null;more.push({path:P.join(e.target,P.relative(e.path,d.path)),all:d.all});}
@@ -3991,9 +4039,9 @@ function recordTouches(vs,bound){
    // #2697: a copy through a link that an earlier copy, move or link in the Bash command left (mv l out/l && cp x out/l)
    // writes the file the link leads to, which the words do not name: that file is a destination too, and where it is not
    // known, any file run may be changed (read for a sign: touched)
-   // (a destination not decided may be any link left; a decided one is matched against the links whose places are known:
-   // after a link left where the words do not decide, linksLost, the copies are read the wider way, as before)
-   if(COPIERS.test(n)&&(bound.leftLinks?.length||bound.linksLost)){
+   // (a destination not decided may be any link left; a decided one is matched against the links whose places are known,
+   // and against the names where a link whose place the words do not decide may be: lostLinks)
+   if(COPIERS.test(n)&&(bound.leftLinks?.length||bound.lostLinks?.size)){
     const more=named?named.map(d=>throughLinks(bound,d)):[null];
     if(more.some(m=>m===null))(bound.touched??=new Set()).add('*');
     else for(const m of more)(bound.touchDests??=[]).push(...m);
@@ -4004,8 +4052,8 @@ function recordTouches(vs,bound){
     const also=[],at=named?null:copyDestinations(cw,i=>i===cw.length-1?lit(i):true,v.at,also);
     if(named)for(const l of leftLinks(n,cw,named[0],sources))(bound.leftLinks??=[]).push(l);
     else if(at)for(const l of leftLinks(n,cw,at[0],also))(bound.leftLinks??=[]).push(l);
-    else bound.linksLost=true;
-    if((bound.leftLinks?.length??0)>TOUCH_DESTS)bound.linksLost=true;
+    else lostLinks(bound,cw,lit,v.at);
+    if((bound.leftLinks?.length??0)>TOUCH_DESTS)(bound.lostLinks??=new Set()).add('*');
    }
    let dests=COPIERS.test(n)&&!bound.copyLost?named:null;
    // CodeRabbit (PR #2695): the comparisons are bounded (TOUCH_DESTS): more copies are read the wider way
@@ -4042,7 +4090,7 @@ function recordWrites(cmd,vs,bound,text,piped){
  bound.cloning=vs.some(v=>v.cw.length)&&vs.every(v=>!v.cw.length||clones(base(v.cw[0]),v.cw));
  const own=cmd.words.length?pipeText(cmd,text).texts:undefined;
  for(const r of cmd.redirs){
-  if(!WRITE_OPS.has(r.op)||!r.target||/^[<>]\(/.test(r.target.v)||nullSink(bound,r.target.v))continue;
+  if(!fileWrite(r)||!r.target||/^[<>]\(/.test(r.target.v)||nullSink(bound,r.target.v))continue;
   const fresh=(r.op==='>'||r.op==='>|'||r.op==='&>')&&(r.fd==null||r.fd===1);
   wroteAt(bound,r.target.v,fresh?own:undefined);
  }
@@ -5083,9 +5131,10 @@ function closingRedirs(list){
  }
  return out;
 }
-// #2674: the files that the standard output of a frame goes to by its closing redirections (} > M, ) >> M, done &> M), not
-// a descriptor, a device or a process substitution
-const frameOuts=(redirs,bound)=>(redirs??[]).filter(r=>WRITE_OPS.has(r.op)&&(r.fd==null||r.fd===1)&&r.target&&!/^[<>]\(/.test(r.target.v)&&!nullSink(bound,r.target.v)).map(r=>r.target.v);
+// #2674: the files that the output of a frame goes to by its closing redirections (} > M, ) >> M, done &> M, } 2> M: a
+// command in it may send its output to any descriptor of the frame, review 001 Q1), not a descriptor, a device or a
+// process substitution
+const frameOuts=(redirs,bound)=>(redirs??[]).filter(r=>fileWrite(r)&&r.target&&!/^[<>]\(/.test(r.target.v)&&!nullSink(bound,r.target.v)).map(r=>r.target.v);
 // What the standard input of a frame (a group, a subshell, a loop) gets: from its closing redirections, else from a pipe
 // into it (not known), else undefined (from outside it). Text written there is read as not known too (the commands in it
 // share the stream).
@@ -5138,7 +5187,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  let S=fresh(start),anyMove=false,parens=0;const frames=[];
  // #2674: the files that the output of a frame goes to ({ …; } > M), with those of the frames around it (more than the
  // shell writes, never fewer: an inner frame may move its output elsewhere): what a command in it prints is written there
- const push=f=>{f.eff=f.in!==undefined?f.in:frames.at(-1)?.eff;f.outs=[...frameOuts(f.redirs,bound),...frames.at(-1)?.outs??[]];if(f.kind==='(')parens++;frames.push(f);};
+ const push=f=>{f.eff=f.in!==undefined?f.in:frames.at(-1)?.eff;f.outs=[...frameOuts(f.redirs,bound).map(v=>({v,dir:f.run})),...frames.at(-1)?.outs??[]];if(f.kind==='(')parens++;frames.push(f);};
  const pop=()=>{const f=frames.pop();if(f?.kind==='(')parens--;return f;};
  const lost=()=>bound.lost===true;
  const connect=k=>{
@@ -5387,9 +5436,9 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // by a word or an option value, as for content not known that is not from a fetch (writtenName); after the frame, the
   // write of its closing redirection reaches the later commands as before
   const frameTo=frames.at(-1)?.outs??[];
-  if(frameTo.length&&!cmd.redirs.some(r=>WRITE_OPS.has(r.op)&&(r.fd==null||r.fd===1))&&[...views,...items].some(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw))){
-   if(dataNames(new Set(frameTo.map(pathKey)))){const was=bound.fetched;bound.fetched=false;for(const t of frameTo)wroteAt(bound,t);bound.fetched=was;}
-   else for(const t of frameTo)wroteAt(bound,t);
+  if(frameTo.length&&!cmd.redirs.some(outFile)&&[...views,...items].some(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw))){
+   if(dataNames(reachedNames(bound,frameTo))){const was=bound.fetched;bound.fetched=false;for(const t of frameTo)wroteAt(bound,t.v);bound.fetched=was;}
+   else for(const t of frameTo)wroteAt(bound,t.v);
   }
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
   // are read (covered: writtenRuns); any other code not read is not read (unsure)

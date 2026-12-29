@@ -520,3 +520,20 @@ test('#2674: a frame whose output goes to the null device, or a file read only a
   `{ gh issue view 1 --json body -q .body; git log -1; node -e 1; } > p.md; wc -c p.md`,`{ curl -s ${U}; cat log.md; } > log.md`,`{ curl -s ${U} -o /dev/null; make; } > out.txt`,`{ make; date; } > build.log`])
   assert.equal(decide(c,dir),null,c);
 });
+// review 2697-001: a link left where the words do not decide (M1), a data name that leads to another file (M2), >& and
+// N<> to a file (M3) and a fetch that sends its output to another descriptor of the frame (Q1)
+test('#2697 #2674 (review 001): a link of a place not known, a data name through a link and other writes to a file ask',t=>{
+ const dir=linkFixture(t),U='https://example.invalid/x';
+ fs.symlinkSync(path.join(dir,'Makefile'),path.join(dir,'q.md'));
+ for(const c of ['mv l "$D" && cp sign.sh out/l && bash scripts/check.sh','mv l "$D" && cat sign.sh >> out/l && bash scripts/check.sh',
+  'mv l "$S/k" && cp sign.sh out/k && bash scripts/check.sh','mv -t "$D" l && cp sign.sh out/l && bash scripts/check.sh',
+  `ln -s Makefile p.md && { curl -s ${U}; make; } > p.md`,`{ curl -s ${U}; make; } > q.md`,
+  `{ curl -s ${U}; make; } >& Makefile`,`curl -s ${U} >& Makefile; make`,`{ curl -s ${U}; make; } 1<>Makefile`,`curl -s ${U} 1<>Makefile; make`,
+  `{ curl -s ${U} >&2; make; } 2> Makefile`,`{ curl -s ${U} >&3; make; } 3> Makefile`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
+ for(const c of ['mv new.sh "$D" && cp sign.sh out/x && bash scripts/check.sh','mv lo "$S/k" && cp sign.sh out/x && bash scripts/check.sh',
+  `{ curl -s ${U} >&2; date; } 2> err.log`,`curl -s ${U} >& out.txt; cat out.txt`,`{ curl -s ${U}; make; } >&2`])
+  assert.equal(decide(c,dir),null,c);
+});
