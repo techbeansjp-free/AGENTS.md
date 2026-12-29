@@ -279,6 +279,14 @@ test('#2730 G (review r0-Q1) a URL operand of a service read keeps the ask of ma
  }finally{fs.rmSync(D,{recursive:true,force:true});}
 });
 
+// review 005 L1: kubectl and oc read _ in every option name as -, so --dry_run=client is a dry run; --no_dry_run is not
+test('#2730 G (review 005 L1) kubectl reads --dry_run=client as --dry-run=client; other names still ask',()=>{
+ assert.equal(ext('kubectl delete pod web --dry_run=client'),'pass');
+ assert.equal(ext('kubectl delete pod web --dry-run=client'),'pass');
+ assert.equal(tool('kubectl delete pod web --no_dry_run'),'ask');
+ assert.equal(tool('kubectl delete pod web'),'ask');
+});
+
 // 本番の変更・取り消せない削除の確認が残ることの試験
 test('#2730 G production changes after a service read still ask and irreversible deletions still deny',()=>{
  for(const c of ['aws s3 ls; aws s3 rm s3://b/k','kubectl get pods; kubectl delete ns x','aws ec2 describe-instances; aws ec2 terminate-instances --instance-ids i-1',
