@@ -2293,6 +2293,10 @@ test('#2432: merge-check accepts a carried earlier chain across a base advance, 
 // A PR branch merged another PR's branch tip as a side parent, and the base later merged a descendant of it, so the
 // earlier reviewed HEAD and the PR's merge base share two merge bases. The carried new first review from that merge base
 // passes; the same graph with the branch's own commit in the base is refused.
+// #2754: the shape of PR #2745 (earlier chain 008: scope base 34edf65fa, reviewed HEAD ad9f1cd48; new first review 009
+// from 7d95b3cce; merge bases 34edf65fa and 1fd58901b). Checked read-only on that PR's records with the fixed code:
+// 008's scope is contained and carriedProblem finds nothing (it reported "left High 1 and Medium 0 open" before). The
+// record of that check is in PR #2755's body.
 test('merge-check accepts a carried earlier chain when another branch the PR took in also reached the base (two merge bases)',t=>{
  const repo=tempDir('asc-mc-two-merge-bases-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
  const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
