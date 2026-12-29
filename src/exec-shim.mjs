@@ -9,6 +9,7 @@
  *    own decision, src/merge-guard.mjs and src/merge-evidence.mjs)
  *  2 `gh pr merge --admin`: refused
  *  3 a force push (--force, -f in a cluster such as -fu, --force-with-lease, a +refspec, --mirror): refused
+ *    (--force-if-includes alone is not one: git-push(1) makes it a no-op without --force-with-lease)
  *  4 a push to the default branch (main, HEAD:main, :main, --all, the matching refspec :): refused. A push without a
  *    refspec, or with HEAD, has its destination read as git reads it (remote.<name>.push, remote.<name>.mirror,
  *    push.default, the current branch and its upstream); so has a refspec without a colon (explicitPush: a refspec of
@@ -77,63 +78,162 @@ export function gitCall(args){
  return {sub:i<a.length?a[i]:null,rest:a.slice(i+1),config,dirs,global:a.slice(0,i)};
 }
 
-// The long options of git push (git push -h): value, whether the next word is its value; stop, what it makes the push.
-// git takes any unique prefix of a long option (--force-w is --force-with-lease): a word is read as every option it is a
-// prefix of, so an ambiguous prefix (which git itself rejects) is read on the safe side.
-const PUSH_LONG={verbose:{},quiet:{},repo:{value:true},all:{stop:'all'},branches:{stop:'all'},mirror:{stop:'mirror'},
- delete:{stop:'delete'},tags:{},'dry-run':{},porcelain:{},force:{stop:'force'},'force-with-lease':{stop:'force'},
- 'force-if-includes':{},'recurse-submodules':{value:true},thin:{},'receive-pack':{value:true},exec:{value:true},
- 'set-upstream':{},progress:{},prune:{},'no-verify':{},verify:{},'follow-tags':{},signed:{},atomic:{},
- 'push-option':{value:true},ipv4:{},ipv6:{}};
-/** The git push long options a word names: [] for a negation (--no-force) or a word that names none. */
-export function pushLongOptions(word){
- const name=word.slice(2).split('=')[0];
- if(Object.hasOwn(PUSH_LONG,name))return [name];
- if(name.startsWith('no-')||name==='')return [];
- return Object.keys(PUSH_LONG).filter(o=>o.startsWith(name));
-}
-// Short options of git push without a value that may share one word with f (-fu, -uf, -nfv).
-const PUSH_SHORT=/^-[fudnqv46]+$/;
+// The options of git push, copied as one table from git v2.50.1 builtin/push.c (cmd_push, `struct option options[]`,
+// in its order; OPT__VERBOSITY and OPT_IPVERSION as parse-options.h v2.50.1 expands them). A push is read only by this
+// table and git's parse-options rules (parseOptions below): to follow another git version, copy its table again.
+// type: bit (OPT_BIT: sets its bits, --no- clears them), bool (OPT_BOOL, OPT_SET_INT: --no- sets 0), string (OPT_STRING,
+// OPT_STRING_LIST, OPT_CALLBACK with an argument: the value after = or the next word), optarg (PARSE_OPT_OPTARG: a
+// value only after =), cas (--force-with-lease, an optarg read as remote.c parse_push_cas_option reads it: none is a
+// lease for every ref, refname[:expect] one for that ref, --no- clears them), flag (a callback without an argument).
+// noneg: PARSE_OPT_NONEG. alias: OPT_ALIAS.
+// bits: TRANSPORT_PUSH_* by their names here (ALL, MIRROR, FORCE, DRY_RUN, ...). key: the variable a bool or a value sets.
+export const PUSH_OPTIONS_GIT_VERSION='v2.50.1';
+export const PUSH_OPTIONS=[
+ {long:'verbose',short:'v',type:'flag'},
+ {long:'quiet',short:'q',type:'flag'},
+ {long:'repo',type:'string',key:'repo'},
+ {long:'all',type:'bit',bits:['ALL']},
+ {long:'branches',alias:'all'},
+ {long:'mirror',type:'bit',bits:['MIRROR','FORCE']},
+ {long:'delete',short:'d',type:'bool',key:'delete'},
+ {long:'tags',type:'bool',key:'tags'},
+ {long:'dry-run',short:'n',type:'bit',bits:['DRY_RUN']},
+ {long:'porcelain',type:'bit',bits:['PORCELAIN']},
+ {long:'force',short:'f',type:'bit',bits:['FORCE']},
+ {long:'force-with-lease',type:'cas',key:'lease'},
+ {long:'force-if-includes',type:'bit',bits:['FORCE_IF_INCLUDES']},
+ {long:'recurse-submodules',type:'string',key:'recurseSubmodules'},
+ {long:'thin',type:'bool',key:'thin'},
+ {long:'receive-pack',type:'string',key:'receivePack'},
+ {long:'exec',type:'string',key:'receivePack'},
+ {long:'set-upstream',short:'u',type:'bit',bits:['SET_UPSTREAM']},
+ {long:'progress',type:'bool',key:'progress'},
+ {long:'prune',type:'bit',bits:['PRUNE']},
+ {long:'no-verify',type:'bit',bits:['NO_HOOK']},
+ {long:'follow-tags',type:'bit',bits:['FOLLOW_TAGS']},
+ {long:'signed',type:'optarg',key:'signed'},
+ {long:'atomic',type:'bit',bits:['ATOMIC']},
+ {long:'push-option',short:'o',type:'string',key:'pushOption'},
+ {long:'ipv4',short:'4',type:'bool',key:'family',noneg:true},
+ {long:'ipv6',short:'6',type:'bool',key:'family',noneg:true},
+];
 
-/** Reads a git push's words after `push`. Returns {force, all, mirror, delete, repository, refspecs}. The repository is
- * the first positional word, or, without one, the value of --repo (git push: "equivalent to the <repository>
- * argument; if both are specified, the command-line argument takes precedence"; the last --repo wins). */
-export function pushShape(rest){
- const out={force:false,all:false,mirror:false,delete:false,repository:null,refspecs:[]},positional=[];
- const r=words(rest);
- let end=false,repo=null;
- for(let i=0;i<r.length;i++){
-  const w=r[i];
-  if(!end&&w==='--'){end=true;continue;}
+/**
+ * Reads the words of a git command after its subcommand by an option table (PUSH_OPTIONS) and git's parse-options
+ * rules (parse-options.c v2.50.1 parse_long_opt, parse_short_opt, get_value): a long option by its exact name first
+ * (--no-force is the negation of --force), else by its unique prefix (--set is --set-upstream; an alias counts as its
+ * option); --no-<name> clears what <name> sets (every bit of an OPT_BIT, so --no-mirror also clears FORCE),
+ * --no-no-<name> sets a negative option (--no-no-verify); a NONEG option has no --no- form; the last word wins. A
+ * one-letter bundle (-fu, -ox) is read letter by letter, a letter with a value taking the rest of the word or the next
+ * word; a bundle that spells a long option (-force) stops git (check_typos). Options may come after the positional
+ * words; `--` and `--end-of-options` end them. Returns {bits:Set, values:{key:value}, positional,
+ * error}: error is the first word git stops at (an ambiguous prefix, an unknown option, a value given to an option that
+ * takes none, a missing value, --no- of a NONEG option, -h): git then exits 129 and does nothing, else null. The words
+ * after it are still read, as if git went on (the shim judges what they would do).
+ */
+export function parseOptions(table,args){
+ const a=words(args),bits=new Set(),values={},positional=[];
+ // get_value: what an option does, unset (--no-) or not, with its value (after =, or undefined)
+ const apply=(opt,unset,value,next)=>{
+  const o=aliasTarget(table,opt);
+  if(unset&&value!==undefined)return false;
+  if(unset&&o.noneg)return false;
+  if(o.type==='bit'){if(value!==undefined)return false;for(const b of o.bits){if(unset)bits.delete(b);else bits.add(b);}return true;}
+  if(o.type==='bool'||o.type==='flag'){if(value!==undefined)return false;if(o.key)values[o.key]=!unset;return true;}
+  if(o.type==='optarg'){values[o.key]=!unset;return true;}
+  // parse_push_cas_option: --no- clears every lease; no value leases every ref (use_tracking_for_rest); a value adds an
+  // entry for its refname (before :), which leases that ref only (an empty refname matches none)
+  if(o.type==='cas'){
+   const c=values[o.key]??={rest:false,refs:[]};
+   if(unset){c.rest=false;c.refs=[];}
+   else if(value===undefined)c.rest=true;
+   else c.refs.push(value.split(':')[0]);
+   return true;
+  }
+  if(o.type==='string'){
+   if(unset){values[o.key]=null;return true;}
+   if(value===undefined){value=next();if(value===undefined)return false;}
+   values[o.key]=value;return true;
+  }
+  return false;
+ };
+ let error=null,end=false;
+ // The first word git stops at is kept; the words after it are still read (the shim judges every word it sees).
+ const stop=v=>{if(error===null)error=v;};
+ for(let i=0;i<a.length;i++){
+  const w=a[i],next=()=>i+1<a.length?a[++i]:undefined;
   if(end||!w.startsWith('-')||w==='-'){positional.push(w);continue;}
-  if(w==='-o'){i++;continue;}
+  // parse_options_step: -- and --end-of-options end the options; --help, --help-all, -h and a lone
+  // --git-completion-helper show the usage (git does nothing else)
+  if(w==='--'||w==='--end-of-options'){end=true;continue;}
+  if(w==='--help'||w==='--help-all'||w.startsWith('--git-completion-helper')){stop(w);continue;}
   if(w.startsWith('--')){
-   const names=pushLongOptions(w);
-   for(const name of names){
-    const stop=PUSH_LONG[name].stop;
-    if(stop==='force')out.force=true;
-    else if(stop==='mirror')out.mirror=out.force=true;
-    else if(stop==='all')out.all=true;
-    else if(stop==='delete')out.delete=true;
-   }
-   // The value of a value option is the next word, unless given with =. An ambiguous prefix is not a value option
-   // (git rejects it), so its next word is still read.
-   if(names.length===1&&names[0]==='repo')repo=w.includes('=')?w.slice(w.indexOf('=')+1):r[i+1]??null;
-   if(names.length===1&&PUSH_LONG[names[0]].value&&!w.includes('='))i++;
+   const arg=w.slice(2),found=longOption(table,arg);
+   if(!found||!apply(found.opt,found.unset,found.value,next))stop(w);
    continue;
   }
-  // A cluster: the letters up to an o (whose value is the rest of the word, or the next word) are flags.
-  const o=w.indexOf('o',1),flags=o<0?w:w.slice(0,o);
-  if(flags.includes('f'))out.force=true;
-  if(flags.includes('d'))out.delete=true;
-  if(o>=0&&o===w.length-1)i++;
-  else if(o<0&&!PUSH_SHORT.test(w))continue;
+  if(w==='-h'){stop(w);continue;}
+  for(let k=1;k<w.length;k++){
+   const opt=table.find(t=>t.short===w[k]);
+   if(!opt){stop(w);break;}
+   if(opt.type==='string'){
+    const rest=w.slice(k+1);
+    if(!apply(opt,false,rest===''?undefined:rest,next))stop(w);
+    break;
+   }
+   if(!apply(opt,false,undefined,next)){stop(w);break;}
+   // check_typos: a bundle of three letters or more that begins a long option's name (-force, -dry) or no- is a long
+   // option written with one dash: git stops (exit 129)
+   if(k===1&&w.length>2&&typo(table,w.slice(1))){stop(w);break;}
+  }
  }
- // An empty --repo= names no repository: git then pushes to the remote it picks itself (pushRemote).
- out.repository=positional[0]??(repo||null);
- out.refspecs=positional.slice(1);
- if(out.refspecs.some(s=>s.startsWith('+')))out.force=true;
- return out;
+ return {bits,values,positional,error};
+}
+// parse_long_opt: the option a long word (without its --) names, {opt, unset, value}, or null where git stops.
+function longOption(table,arg){
+ const eq=arg.indexOf('='),name=eq<0?arg:arg.slice(0,eq),value=eq<0?undefined:arg.slice(eq+1);
+ let start=name,unset=false,noNo=false;
+ if(start.startsWith('no-')){start=start.slice(3);if(start.startsWith('no-')){start=start.slice(3);noNo=true;}else unset=true;}
+ let abbrev=null,ambiguous=false;
+ const sameOption=(x,y)=>x===y||x.alias===y.long||y.alias===x.long||(x.alias&&x.alias===y.alias);
+ const register=(opt,u)=>{if(abbrev&&!(abbrev.unset===u&&sameOption(abbrev.opt,opt)))ambiguous=true;abbrev={opt,unset:u};};
+ for(const opt of table){
+  let long=opt.long,optUnset=false;
+  if(long.startsWith('no-')){long=long.slice(3);optUnset=true;}
+  else if(noNo)continue;
+  const allow=!aliasTarget(table,opt).noneg;
+  if((unset!==optUnset)&&!allow)continue;
+  if(start===long)return {opt,unset:unset!==optUnset,value};
+  if(long.startsWith(start))register(opt,unset!==optUnset);
+  // "negated and abbreviated very much": --n, --no, --no- name the negation of every option that has one
+  if(allow&&'no-'.startsWith(name))register(opt,!optUnset);
+ }
+ if(ambiguous||!abbrev)return null;
+ return {...abbrev,value};
+}
+const typo=(table,arg)=>arg.length>=3&&(arg.startsWith('no-')||table.some(o=>o.long.startsWith(arg)));
+// OPT_ALIAS: the option an alias stands for.
+const aliasTarget=(table,o)=>o.alias?table.find(t=>t.long===o.alias):o;
+
+/** Reads a git push's words after `push` (PUSH_OPTIONS, parseOptions). Returns {force, all, mirror, delete, dryRun,
+ * setUpstream, invalid, repository, refspecs (with refs/tags/* for --tags)}. force: FORCE (-f, --force, --mirror), --force-with-lease, MIRROR (a
+ * mirror push may delete and rewrite every ref) or a +refspec. invalid: git stops at a word before it pushes (an
+ * ambiguous prefix such as --fo, an unknown option, ...): it pushes nothing. The repository is the first positional
+ * word, or, without one, the value of --repo (git push: "equivalent to the <repository> argument; if both are
+ * specified, the command-line argument takes precedence"; the last --repo wins). */
+export function pushShape(rest){
+ const {bits,values,positional,error}=parseOptions(PUSH_OPTIONS,rest);
+ // --tags: builtin/push.c appends refs/tags/* to the refspecs, so a push with --tags and no refspec sends the tags only
+ // (the configuration's refspecs and push.default are not read)
+ const refspecs=[...positional.slice(1),...values.tags?['refs/tags/*']:[]];
+ return {
+  // a lease of every ref, or of a named one (read as forcing on the safe side: which destination it names is not read)
+  force:bits.has('FORCE')||bits.has('MIRROR')||!!values.lease&&(values.lease.rest||values.lease.refs.some(r=>r!==''))||refspecs.some(s=>s.startsWith('+')),
+  all:bits.has('ALL'),mirror:bits.has('MIRROR'),delete:!!values.delete,dryRun:bits.has('DRY_RUN'),setUpstream:bits.has('SET_UPSTREAM'),
+  invalid:error!==null,
+  // An empty --repo= names no repository: git then pushes to the remote it picks itself (pushRemote).
+  repository:positional[0]??(values.repo||null),refspecs,
+ };
 }
 
 // The long options of git send-pack (git send-pack -h). flag: what it turns on (--no-<name> turns it off again); value:
@@ -217,9 +317,16 @@ export const configPair=text=>{const s=String(text),eq=s.indexOf('=');return eq<
 const truthy=value=>value===undefined||!/^(?:false|no|off|0+|)$/i.test(value);
 const lastValue=(config,key)=>{let found;for(const [k,v] of config)if(configKey(k)===key)found=v;return found;};
 /** The remote a push goes to, as git picks it: the repository in its words, else branch.<current>.pushRemote,
- * remote.pushDefault, branch.<current>.remote, origin. config: [key, value] pairs, a later one winning. */
+ * remote.pushDefault, branch.<current>.remote, the only remote defined, origin. config: [key, value] pairs, a later one winning. */
 export function pushRemote(config,{repository=null,current=null}={}){
- return repository??(current&&lastValue(config,`branch.${current}.pushremote`))??lastValue(config,'remote.pushdefault')??(current&&lastValue(config,`branch.${current}.remote`))??'origin';
+ return repository??(current&&lastValue(config,`branch.${current}.pushremote`))??lastValue(config,'remote.pushdefault')??(current&&lastValue(config,`branch.${current}.remote`))??soleRemote(config)??'origin';
+}
+// remote.c remotes_remote_for_branch: without a remote of the branch, the only remote the configuration defines (a
+// remote.<name>.<key> entry makes one), else origin.
+function soleRemote(config){
+ const names=new Set();
+ for(const [k] of config){const a=k.indexOf('.'),b=k.lastIndexOf('.');if(a>0&&b>a&&k.slice(0,a).toLowerCase()==='remote')names.add(k.slice(a+1,b));}
+ return names.size===1?[...names][0]:null;
 }
 /**
  * Whether a push to the remote named `remote` goes to the repository its fetch refs (and refs/remotes/<remote>/HEAD)
@@ -240,7 +347,9 @@ export function pushesWhereFetched(remote,fetchUrls,pushUrls){
  * What a push without a refspec sends, as git reads its configuration: {mirror, refspecs}. config: [key, value] pairs,
  * a later one winning (the order git config --list prints, the -c values last); current: the current branch, or null.
  * remote.<name>.push gives the refspecs; else push.default: matching is every branch both sides have (:), current the
- * current branch, upstream its upstream, simple (the default) the current branch or its upstream (both are read).
+ * current branch, upstream its upstream, simple (the default) the current branch: git refuses a push to the upstream's
+ * remote whose upstream has another name, and pushes the current branch to any other remote, so a differently named
+ * upstream (a branch made from origin/main) is never written.
  */
 export function impliedPush(config,{repository=null,current=null}={}){
  const pairs=config.map(([k,v])=>[configKey(k),v]);
@@ -257,7 +366,73 @@ export function impliedPush(config,{repository=null,current=null}={}){
  const upstream=upstreamRefspec(pairs,current);
  if(mode==='current')return {mirror,refspecs:[current]};
  if(mode==='upstream'||mode==='tracking')return {mirror,refspecs:upstream?[upstream]:[]};
- return {mirror,refspecs:[current,...upstream?[upstream]:[]]};
+ return {mirror,refspecs:[current]};
+}
+
+/**
+ * What the table needs to read a git call that writes the refs of another repository (shimShape's options): the default
+ * branches of its destination (main, master and refs/remotes/<remote>/HEAD of the remote a push goes to, as git picks
+ * it: its words (also --repo), else pushRemote's configuration; for a URL, a path, a remote whose HEAD is not known, or
+ * one that git does not resolve to the same single url to fetch and to push (pushesWhereFetched), the HEAD of every
+ * remote), and, for a push, the current branch and the configuration git reads (git config --list: the files, the
+ * environment and -c). The one reading of the exec-time judge (src/exec-shim-judge.mjs) and of the hook's push
+ * confirmation (src/external-change-guard.mjs), so both read the same destination. git(globals, args): runs the real git
+ * with the call's global options (-C, -c …) and gives {status, stdout}, or null when it could not run. Throws when the
+ * configuration of a push cannot be read (a failed judgement: the caller decides on the safe side).
+ */
+// git(globals, args): {status, stdout, error, signal} as spawnSync gives them, or null for a call that could not run.
+export function gitContext(args,git){
+ const g=gitCall(args),names=new Set(['main','master']);
+ const shape=remoteWriteShape(g.sub,g.rest);
+ if(!shape||shape.unread)return {defaultBranches:[...names]};
+ const text=(more)=>{const r=git(g.global,more);return r&&r.status===0&&typeof r.stdout==='string'?r.stdout.trim():null;};
+ const out={};
+ let remote=null;
+ if(g.sub==='push'){
+  out.current=text(['symbolic-ref','--quiet','--short','HEAD']);
+  const listed=git(g.global,['config','-z','--list']);
+  // Unread configuration is a failed judgement (the launcher refuses the push; the hook reads the push by its words)
+  // only for a push whose destination comes from it alone (no refspec: push.default, remote.<name>.push and the
+  // upstream pick it). A push that names its refspecs is read from its words with the -c values (a work branch is not
+  // refused for it; one that names a default branch or forces is refused by its words). Only git ending on its own
+  // with an error (a broken config) is read that way: a call that did not end (timeout, signal, spawn error; null) is a
+  // failed judgement, since the real git may read the configuration.
+  const read=listed?configListRead(listed):'failed';
+  if(read!=='read'){
+   if(read==='failed'||!shape.refspecs.length&&!shape.all&&!shape.mirror)throw Error('git config --list failed');
+   out.config=g.config.map(configPair);
+  }
+  else out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
+  remote=pushRemote(out.config,{repository:shape.repository,current:out.current});
+ }
+ // The urls as git resolves them, with the same global options as the push (a failed call is null: not the same).
+ const urls=more=>{const t=text(['remote','get-url',...more,'--',remote]);return t===null?null:t.split('\n').filter(Boolean);};
+ const named=remote&&/^[A-Za-z0-9._-]+$/.test(remote)&&pushesWhereFetched(remote,urls(['--all']),urls(['--push','--all']));
+ const head=named?text(['symbolic-ref','--quiet','--short',`refs/remotes/${remote}/HEAD`]):null;
+ if(head?.startsWith(`${remote}/`))names.add(head.slice(remote.length+1));
+ else for(const name of (text(['for-each-ref','--format=%(symref:lstrip=3)','refs/remotes/*/HEAD'])??'').split('\n'))if(name)names.add(name);
+ return {defaultBranches:[...names],...out};
+}
+/**
+ * The hook's reading of a git push (the words after git, launchers and wrappers taken off): 'force' or 'default' by
+ * shimShape's rows 3 and 4 (the same table as the exec-time shim, on the same context: gitContext), else null (a push to
+ * a work branch, git push --delete of a work branch, every other git command). Only these forms are asked: a force
+ * push, a push whose destination is a default branch (from its refspecs and from its configuration), and the deletion
+ * of a default branch; a dry run (--dry-run, -n) writes nothing and a push with an ambiguous option prefix stops in git:
+ * neither is asked. context: gitContext's answer, or null when it could not be read: then the push is read by its
+ * words alone (its own -c values, main and master, no current branch), so what only the configuration decides (a push
+ * without refspecs, HEAD) is not asked: the hook asks only for what it reads as one of the three forms (the owner's
+ * condition: no confirmation that is not needed); the exec-time shim judges such a push with what git reads when it runs.
+ */
+export function hookPushShape(args,context){
+ const a=words(args),g=gitCall(a);
+ if(g.sub!=='push')return null;
+ // A dry run (--dry-run, -n) writes nothing, and git stops at an ambiguous option prefix (--fo: --force-if-includes or
+ // --follow-tags) before it pushes: neither is asked (the shim, which reads no such exception, judges it).
+ const shape=pushShape(g.rest);
+ if(shape.dryRun||shape.invalid)return null;
+ const row=shimShape('git',a,context??{});
+ return row==='force'||row==='default'?row:null;
 }
 // The refspec that sends the branch b (a short name, or refs/heads/<b>) to its upstream (branch.<b>.merge), or null.
 // pairs: [key, value] with keys as configKey gives them, a later one winning.
@@ -272,6 +447,12 @@ function globPart(pattern,ref){
  if(star<0)return pattern===ref?'':null;
  const head=pattern.slice(0,star),tail=pattern.slice(star+1);
  return ref.length>=head.length+tail.length&&ref.startsWith(head)&&ref.endsWith(tail)?ref.slice(head.length,ref.length-tail.length):null;
+}
+// How a git config --list call ended: 'read', 'broken' (git ended on its own with an error: a configuration it cannot
+// read), 'failed' (it did not end: a timeout, a signal, a spawn error).
+export function configListRead(listed){
+ if(listed.error||listed.signal!=null||typeof listed.status!=='number')return 'failed';
+ return listed.status===0?'read':'broken';
 }
 /**
  * The refspecs that a push given refspecs sends, as git maps a refspec without a colon (git push: ":<dst> can be
@@ -288,12 +469,6 @@ function globPart(pattern,ref){
  * name is read as matching the name as written, besides the next rule (git matches the full name only: the safe side).
  * config: [key, value] pairs, a later one winning.
  */
-// How a git config --list call ended: 'read', 'broken' (git ended on its own with an error: a configuration it cannot
-// read), 'failed' (it did not end: a timeout, a signal, a spawn error).
-export function configListRead(listed){
- if(listed.error||listed.signal!=null||typeof listed.status!=='number')return 'failed';
- return listed.status===0?'read':'broken';
-}
 export function explicitPush(refspecs,config,{repository=null,current=null,remove=false}={}){
  if(remove)return refspecs;
  const pairs=config.map(([k,v])=>[configKey(k),v]);

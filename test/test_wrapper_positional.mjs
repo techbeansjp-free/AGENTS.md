@@ -55,8 +55,9 @@ test('a "$@" wrapper stays not known where its words are not literals, or the wr
   'ls | xargs -I X bash w.sh X',`cd "$D" && bash ${dir}/w.sh rm -rf build`,`bash ${dir}/w.sh cargo test && cd "$D" && bash ${dir}/w.sh rm -rf build`,
   `bash ${dir}/w.sh cargo test; cd "$D" && bash ${dir}/w.sh gh pr merge 1`,`bash ${dir}/w.sh cargo test; bash ${dir}/w.sh "$X"`,`bash w.sh cargo test; cd - && bash ${dir}/w.sh ls`,`cd "$D" && bash ${dir}/w.sh cargo test`,`cd - && bash ${dir}/w.sh cargo test`,'find . -exec bash w.sh {} \\;','bash fn.sh','bash sq.sh','bash cd.sh ls','bash shift.sh x rm -rf /','bash set.sh ls','bash one.sh cargo test','source w.sh cargo test','bash v.sh pr merge 1'])
   // #2681: a command not read passes (#2560 refused it); what its words may run is judged as written directly: a merge
-  // or a deletion among them is refused by its own guard
-  if(/gh pr merge 1|rm -rf \/|^bash sq\.sh$/.test(c)){const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.ok(d.kinds.some(k=>/^(?:merge|delete)\./.test(k)),`${c}: ${d.kinds}`);}
+  // or a deletion among them is refused by its own guard. #2709 (the coordinator's decision on PR #2711): $T "$@" with
+  // pr merge 1 is $T pr merge 1, a program name the shell changes whose words as gh's are gh pr merge: refused as merge.chosen
+  if(/gh pr merge 1|rm -rf \/|^bash sq\.sh$|^bash v\.sh pr merge 1$/.test(c)){const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.ok(d.kinds.some(k=>/^(?:merge|delete)\./.test(k)),`${c}: ${d.kinds}`);}
   else assert.equal(decide(c,dir),null,c);
  // The external-change guard alone (a caller that does not judge the words) reads "$@" as before: not known (it passes as
  // code not read, and gives no command to judge)
@@ -176,7 +177,7 @@ test('a forwarding command after an assignment, a cd or a literal shift is judge
  for(const c of ['bash a3.sh x merge 1','bash s2.sh a b pr merge 1','bash cs.sh pr merge 1','bash cs.sh -v pr merge 1','bash as.sh pr merge 1','bash as.sh -- pr merge 1']){const d=decide(c,dir);assert.equal(d?.decision,merge.decision,c);assert(d.reason.includes(merge.reason),c);}
  // what the command written directly passes, the wrapper passes: git push, git merge, a file named merge, and plain wrappers
  put('rl.sh','#!/bin/bash\ncd "$(dirname "$0")"; RUST_LOG="$L" cargo "$@"\n');put('es.sh','#!/bin/bash\nshift; eslint "$@"\n');put('cc.sh','#!/bin/bash\n[ "$1" = -- ] && shift; cargo "$@"\n');
- for(const [c,direct] of [['bash git.sh push','git push'],['bash git.sh -C x push --force','git -C x push --force'],['bash git.sh merge f','git merge f'],['bash c.sh test merge','cargo test merge'],
+ for(const [c,direct] of [['bash git.sh push','git push'],['bash git.sh -C x push origin topic','git -C x push origin topic'],['bash git.sh merge f','git merge f'],['bash c.sh test merge','cargo test merge'],
   ['bash es.sh x merge','eslint merge'],['bash es.sh x src/merge-guard.mjs','eslint src/merge-guard.mjs'],['bash rl.sh test','cargo test'],['bash c.sh test','cargo test'],['bash g.sh pr view 1','gh pr view 1'],['bash cc.sh -- test','cargo test'],['bash cc.sh test','cargo test']]){
   assert.equal(decide(direct,dir),null,direct);assert.equal(decide(c,dir),null,c);
  }
