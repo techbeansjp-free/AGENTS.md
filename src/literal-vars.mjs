@@ -328,6 +328,164 @@ function plainCode(words){
  });
 }
 
+/* #2739 (the coordinator's decision on re-check 005: a list of the ways allowed, not of the ways refused): the text of
+ * code (own) whose command a value names at run time (eval "$X", sh -c "$X", $X), with the text that may reach it
+ * through the names it refers to, or the whole text (src) where that cannot be told. The text is followed only where
+ * - every $ of own and of each value followed is a named variable ($X, ${X}) or a command substitution (its code is in
+ *   the text), and the name is not one the shell sets (REPLY, PWD, …);
+ * - every command of src either sets no variable to text (a program, one of TEXTLESS, the words of the structure) or sets
+ *   names only in one of these ways, whose values are then the text of the name:
+ *   - a literal assignment (X=…, X=(a b), also before a command or after export, local, declare, readonly, typeset
+ *     without options),
+ *   - the list of for X in …,
+ *   - read (-r, -s) from a here-string (read -r X <<< …) or from a pipe of plain commands (… | read X,
+ *     … | while read -r X; do …; done, … done <<< …),
+ *   and code not read itself (eval "$c", $X, at any place): it may set any name, so its words and its input join the
+ *   text of every name (self: the start of the command whose code own is, whose own setting comes from this text);
+ * - the input of a command is a here-string, a pipe from a plain command (its words and its own input), the input of
+ *   the loop or group around it, or none written (the session's); a value or own holding a substitution ($(cat))
+ *   brings the input of its command too.
+ * whole: the command the hook was given. Where src is the code of another shell in it (sh -c '…', $(…)), the setters of
+ * whole are read too (export X=…; sh -c 'eval "$X"': the shell inherits them). Anything else is the whole text, as for
+ * the code of a runner (flock -c "$X", whose reading uses whole too): a positional parameter ($1, $@), ${!N}, ${X:-…}
+ * and every other form of $, a for without in, case, any other builtin (source, printf -v, mapfile, declare -n, set -A,
+ * …), X[0]=…, another input (a file, < <(…), a here-document, another descriptor). A name no command sets comes from
+ * the environment: no text of the command. */
+const NAMED_DOLLAR=/^\$(?:([A-Za-z_]\w*)(?![\w[])|\{([A-Za-z_]\w*)(?::\?)?\}|\((?!\())/;
+const READ_OPTION=/^-[rs]+$/;
+// The builtins that set no variable to text (at most a number or the shell's state: [ … -gt …], wait, exit), with
+// no -v or -p option (printf -v X, wait -p X); also command -v or -V, time before a command, and cd (PWD, OLDPWD: the
+// directories its words name).
+const TEXTLESS=new Set([...FIXED_BUILTINS,'printf','test','[','exit','break','wait']);
+const DECLARE=new Set(['export','local','declare','readonly','typeset']);
+const SUBSTITUTION=/\$\(|`/;
+function setters(src,self){
+ // ${X=…} and ${X:=…} set X wherever they are (arithmetic, {fd}> and IFS set no text; other forms of $ are judged
+ // where the text is followed)
+ if(/\$\{[A-Za-z_]\w*:?=/.test(src))return null;
+ const list=commands(lex(src));
+ // the compound (loop, if, group, subshell) each command is in: the index of the command that opens it, or -1
+ const around=[],open=[];
+ const opens=c=>{if(c.scope)return c.scope==='(';const ws=c.words.map(w=>w.v);let k=0;while(KEYWORDS.has(ws[k]))k++;return !!OPEN[ws[k]];};
+ for(let i=0;i<list.length;i++){
+  const c=list[i];
+  if(c.scope===')'||!c.scope&&CLOSE.has(c.words[0]?.v)){around.push(open.length?open[open.length-1]:-1);open.pop();continue;}
+  around.push(open.length?open[open.length-1]:-1);
+  if(opens(c))open.push(i);
+ }
+ // the redirections of a compound: those of its done, fi or }, or of the (empty) command after a subshell's )
+ const closer=o=>{
+  for(let j=o+1;j<list.length;j++)if(around[j]===o&&(list[o].scope?list[j].scope===')':!list[j].scope&&CLOSE.has(list[j].words[0]?.v)))
+   return list[o].scope?(list[j+1]&&!list[j+1].scope&&!list[j+1].words.length?list[j+1]:{redirs:[]}):list[j];
+  return null;
+ };
+ // the text of the input a command may read, or null where it is not one listed: the here-strings of fd 0 on it, the
+ // words of plain commands piped into it (and their input), and the input of the compounds around it (the redirections
+ // of their done, fi or }, the pipe into them); [] where none is written (the session's)
+ const join=(...ts)=>ts.includes(null)?null:ts.flat();
+ const written=c=>c.redirs.some(r=>r.heredoc!==undefined||/^</.test(r.op)&&!(r.op==='<<<'&&(r.fd===0||r.fd==null)))?null:c.redirs.flatMap(r=>r.op==='<<<'&&r.target?[r.target.v]:[]);
+ const piped=i=>{
+  const c=list[i];
+  if(c.start!=='|'&&c.start!=='|&')return [];
+  const p=list[i-1];
+  return !p||p.scope||!p.words.length||CLOSE.has(p.words[0].v)?null:join(p.words.map(w=>w.v),input(i-1));
+ };
+ const compound=o=>{const end=closer(o);return end?join(written(end),piped(o),around[o]<0?[]:compound(around[o])):null;};
+ const input=i=>{const c=list[i],o=!c.scope&&opens(c)?i:around[i];return join(written(c),piped(i),o<0?[]:compound(o));};
+ const values=new Map(),anyName=[];
+ let selfInput=[],bad=false;
+ // a value holding a substitution ($(cat), `cat`) reads the input of the command it is in
+ const add=(n,vs,i)=>{
+  if(!values.has(n))values.set(n,[]);
+  values.get(n).push(...vs);
+  if(vs.some(v=>SUBSTITUTION.test(v))){const t=input(i);if(t)values.get(n).push(...t);else bad=true;}
+ };
+ for(let i=0;i<list.length;i++){
+  const c=list[i];
+  if(c.scope)continue;
+  // the input of the command whose code own is (a substitution in own reads it)
+  if(self!==undefined&&c.words[0]?.start===self)selfInput=input(i);
+  const ws=c.words.map(w=>w.v);
+  let k=0;while(KEYWORDS.has(ws[k])||RUN_PREFIX.has(ws[k])||ws[k]==='time'||ws[k]==='-p'&&ws[k-1]==='time')k++;
+  // case (its patterns end in a ) that is no subshell) is not followed
+  if(ws[k]==='case')return null;
+  for(;k<ws.length;k++){
+   const m=/^([A-Za-z_]\w*)\+?=/.exec(ws[k]);
+   if(!m)break;
+   // an array written out (X=(a b)): the words up to its )
+   if(ws[k]===m[0]&&k===ws.length-1&&list[i+1]?.scope==='('){
+    let j=i+2;
+    for(;j<list.length&&!list[j].scope;j++)add(m[1],list[j].words.map(w=>w.v),i);
+    if(list[j]?.scope!==')')return null;
+    i=j;break;
+   }
+   add(m[1],[ws[k].slice(m[0].length)],i);
+  }
+  if(k<ws.length&&/^[A-Za-z_]\w*\[/.test(ws[k]))return null;
+  const run=c.words[k];
+  if(!run||CLOSE.has(run.v))continue;
+  if(run.expand||run.v==='eval'){
+   const text=input(i);
+   if(!text)return null;
+   // (not the command whose code this is: what it sets comes from its own code, which is this text)
+   if(c.words[0]?.start!==self)anyName.push(...c.words.slice(k).map(w=>w.v),...text);
+   continue;
+  }
+  if(run.v==='for'||run.v==='select'){
+   if(ws[k+2]!=='in'||!NAME.test(ws[k+1]??''))return null;
+   add(ws[k+1],ws.slice(k+3),i);
+   continue;
+  }
+  if(run.v==='read'){
+   const names=ws.slice(k+1).filter(w=>!READ_OPTION.test(w));
+   const text=input(i);
+   // read from the session's input (none written) is not one listed
+   if(!names.length||!names.every(n=>NAME.test(n))||!text?.length)return null;
+   for(const n of names)add(n,text,i);
+   continue;
+  }
+  if(DECLARE.has(run.v)){
+   for(const w of ws.slice(k+1)){
+    const m=/^([A-Za-z_]\w*)(?:\+?=|$)/.exec(w);
+    if(!m)return null;
+    add(m[1],[w.slice(m[0].length)],i);
+   }
+   continue;
+  }
+  // cd sets PWD and OLDPWD to the directories its words name
+  if(run.v==='cd'||run.v==='pushd'||run.v==='popd'){add('PWD',ws.slice(k+1),i);add('OLDPWD',ws.slice(k+1),i);continue;}
+  if(run.v==='command'?!/^-[vV]$/.test(ws[k+1]??''):BUILTINS.has(run.v)&&(!TEXTLESS.has(run.v)||ws.slice(k+1).some(w=>/^-\w*[vp]/.test(w))))return null;
+ }
+ return bad?null:{values,anyName,selfInput};
+}
+export function valueText(own,src,self,whole=src){
+ if(typeof src!=='string')return own;
+ // the setters of the code, and in the code of another shell those of the command around it too (X=… sh -c 'eval "$X"',
+ // export X=…: the shell inherits them)
+ const inner=setters(src,self),outer=whole===src?inner:setters(whole);
+ if(!inner||!outer)return whole;
+ const values=new Map(inner.values),anyName=[...inner.anyName,...(outer===inner?[]:outer.anyName)];
+ if(outer!==inner)for(const [n,vs] of outer.values)values.set(n,[...values.get(n)??[],...vs]);
+ // own holding a substitution (eval "$(cat)") reads the input of its command
+ const first=SUBSTITUTION.test(own)?inner.selfInput:[];
+ if(!first)return whole;
+ const parts=[own,...first],seen=new Set(),todo=[own,...first];
+ while(todo.length){
+  const t=todo.pop();
+  for(let i=t.indexOf('$');i>=0;i=t.indexOf('$',i+1)){
+   const m=NAMED_DOLLAR.exec(t.slice(i));
+   if(!m)return whole;
+   const n=m[1]??m[2];
+   if(!n||seen.has(n))continue;
+   if((SPECIAL.test(n)||PARAMETERS.has(n))&&n!=='PWD'&&n!=='OLDPWD')return whole;
+   seen.add(n);
+   const vs=[...values.get(n)??[],...anyName];
+   parts.push(...vs);todo.push(...vs);
+  }
+ }
+ return parts.join('\n');
+}
+
 // The text of a word as written (raw) with its references replaced by vals, or null (a part not fixed).
 function resolveWord(raw,vals){
  if(raw===null)return null;

@@ -16,7 +16,7 @@
  * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file and a
  * command built at run time (`$(…)` naming gh itself). A command, program or subcommand that the text fixes in a variable
  * (#2739, #2766: C="gh pr merge 12"; eval "$C" / $C; G=gh; S=pr; $G $S merge 12) is read with the value
- * (src/literal-vars.mjs); sh -c and eval code named by a value the text does not fix is code not read (flowText).
+ * (src/literal-vars.mjs); sh -c and eval code named by a value the text does not fix is code not read (valueText).
  * - #2663: `gh api` calls to the REST merge route, mergePullRequest and enablePullRequestAutoMerge, and the gh calls that
  *   force or write a default branch's ref or delete the repository, are refused by ghWriteDecision below (the table of
  *   src/gh-api-write.mjs, shared with the exec-time shim).
@@ -45,7 +45,7 @@ import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,graphqlTokens
 // #2671: a query read from a file (-F query=@<path>) is read as gh will send it, and xargs in replace mode is read.
 import {queryFromFiles,xargsFilled} from './gh-api-write.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
-import {literalVariants} from './literal-vars.mjs';
+import {literalVariants,valueText} from './literal-vars.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -316,7 +316,7 @@ function programMayBeGh(token,code){
  }
  return true;
 }
-function callReadings(cmd,code){
+function callReadings(cmd,code,top=code){
  const words=cmd.words.map(w=>w.v);
  const rds=commandReadings(words[0]==='do'?words.slice(1):words);
  if(!rds.cut&&!launchReadings(rds))rds.cut=true;
@@ -327,16 +327,17 @@ function callReadings(cmd,code){
  const runner={unread:false};
  // #2739 (the coordinator's decision A): the code of sh -c and eval whose command is named at run time (namedAtRun: sh
  // -c "$X", eval "$X" with a value the text does not fix) is code not read, as a runner's is. It is refused only where
- // the text that may reach it holds the words of a merge or a write (flowText below), not where the command holds them
+ // the text that may reach it holds the words of a merge or a write (valueText of src/literal-vars.mjs: the values the
+ // text gives the names the code refers to, in the ways listed there, else the whole text), not where the command holds them
  // elsewhere only (eval "$(mise activate bash)"; gh pr merge … bound to a HEAD passes as before).
  const flows=[];
  for(const {rd,items} of reads)for(const cw of [rd.cw,...items.cut?[]:items.map(x=>x.cw)])
-  for(const own of ownCode(cmd,cw))if(namedAtRun(own))flows.push(flowText(own,cw,code));
+  for(const own of ownCode(cmd,cw))if(namedAtRun(own))flows.push(valueText(own,code,cmd.words[0]?.start,top));
  // the same for a command named by an unquoted reference to a value the text does not fix ($C: bash splits its value
  // into the command and its words, X=$(echo gh pr merge 12); $X), so that $C is judged as sh -c "$C" is
  for(const {rd,tokens} of reads){
   const t=tokens[0],r=t&&!t.resolved&&typeof code==='string'&&Number.isInteger(t.start)&&Number.isInteger(t.adjacent)?code.slice(t.start,t.adjacent):null;
-  if(rd.cw.length&&r&&/^\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*(?::\?)?\})$/.test(r))flows.push(flowText(r,rd.cw,code));
+  if(rd.cw.length&&r&&/^\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*(?::\?)?\})$/.test(r))flows.push(valueText(r,code,cmd.words[0]?.start,top));
  }
  const nested=new Set(reads.flatMap(({rd,lead,items,tokens})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner,tokens,rd.reps,code),
   ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner,tokens.slice(x.at),[...rd.reps??[],...x.reps??[]],code)])]]));
@@ -356,78 +357,6 @@ function callReadings(cmd,code){
   return [...rd.cw.length&&programMayBeGh(tokens[0],code)?[asGh(unreadOf(rd.cw,pre),tokens,lead)]:[],
    ...items.cut?[]:items.filter(x=>x.cw.length&&programMayBeGh(tokens[x.at],code)).map(x=>asGh(unreadOf(x.cw,pre+x.at),tokens.slice(x.at),[...lead,...x.lead]))];});
  return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread,programUnread,flows};
-}
-/* #2739: the text that may reach code not read (own): the code as written (its substitutions are in it), and for each
- * name it refers to, the values of the assignments and for lists of the text (src) that set it, following the names those
- * values refer to (Y=…; X="$Y"). Where the code refers to a positional parameter ($1, $@: set --, a function's
- * arguments may give it), or the text holds an exec with a redirection (exec 3<<< …), the whole text may reach it. A
- * command that may set the name otherwise (a word that is the name: read X, printf -v
- * X, mapfile X, declare X; or X[0]=…) brings its words, its here-documents and here-strings, and the commands piped
- * into it (gh … | while read -r X): its input as far as the text holds it (a file it reads is not). Where that input
- * is not followed (a redirection from a word that expands, < <(…); a pipe from a group, a subshell or a loop; a command
- * anywhere in a compound (a loop's body, if, a group: do …; read X; done <<< …), which reads the compound's input), and
- * for ${X=…}, the whole text is what may reach the code. A name the text does not hold (one from the environment) brings no text. */
-function flowText(own,cw,src){
- const whole=typeof src==='string'?src:own,parts=[own];
- // positional parameters may be set anywhere (set --, a function's arguments): the whole text
- if(/\$\{?[@*0-9]/.test(own))return whole;
- const refs=t=>[...t.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map(m=>m[1]);
- const list=typeof src==='string'?commands(lex(src)):[];
- // an exec with a redirection changes the shell's own input or descriptors (exec 3<<< …; read -u 3 X): the whole text
- if(list.some(c=>!c.scope&&c.redirs.length&&c.words.some((w,k)=>w.v==='exec'&&c.words.slice(0,k).every(x=>/^(?:do|then|else|elif|!|\{)$/.test(x.v)))))return whole;
- const input=c=>[...c.words.map(w=>w.v),...c.redirs.flatMap(r=>[r.heredoc,r.op==='<<<'?r.target?.v:undefined].filter(x=>typeof x==='string'))];
- // an input the text gives in a way not followed: a redirection of fd 0 from a word that expands (< <(…), < "$F")
- // (and an input from another descriptor: read -u 3 X, read X <&3, 3< f)
- const unfollowed=c=>c.words.some(w=>/^-[A-Za-z]*u/.test(w.v))||c.redirs.some(r=>['<&','<>'].includes(r.op)||r.op==='<'&&(r.target?.expand||!(r.fd===0||r.fd===null||r.fd===undefined)));
- // the depth of compounds (loops, if, case, groups, subshells) around each command, before it runs: a command in a
- // compound's body reads the compound's input, which the reading below does not follow
- const depth=[];
- for(let i=0,d=0;i<list.length;i++){
-  depth.push(d);
-  const c=list[i];
-  if(c.scope){d+=c.scope==='('?1:-1;continue;}
-  const ws=c.words.map(w=>w.v);
-  let k=0;while(/^(?:do|then|else|elif|!)$/.test(ws[k]??''))k++;
-  if(/^(?:while|until|for|select|if|case|\{)$/.test(ws[k]??''))d++;
-  if(/^(?:done|fi|esac|\})$/.test(ws[0]??''))d=Math.max(0,d-1);
- }
- const seen=new Set(),todo=refs(own);
- while(todo.length){
-  const n=todo.pop();
-  if(seen.has(n))continue;
-  seen.add(n);
-  if(new RegExp(`\\$\\{${n}(?!\\w)[^}]*=`).test(whole))return whole;
-  for(let i=0;i<list.length;i++){
-   const c=list[i];
-   if(c.scope)continue;
-   const ws=c.words.map(w=>w.v);
-   ws.forEach((w,k)=>{
-    const m=new RegExp(`^${n}\\+?=`).exec(w);
-    if(m){parts.push(w);todo.push(...refs(w.slice(m[0].length)));}
-    if((w==='for'||w==='select')&&ws[k+1]===n){const vs=ws.slice(k+2);parts.push(...vs);todo.push(...vs.flatMap(refs));}
-   });
-   if(!ws.some((w,k)=>w===n&&ws[k-1]!=='for'&&ws[k-1]!=='select'||w===`-v${n}`||w.startsWith(`${n}[`)))continue;
-   // a command that may set the name otherwise: its input as far as the text holds it, or the whole text where its
-   // input is not followed (a command in a compound's body reads the compound's input: do read X; …; done <<< …)
-   if(depth[i]>0||!['while','until'].includes(ws[0])&&/^(?:do|then|else|elif|if|\{|!|\(|case|select)$/.test(ws[0]??''))return whole;
-   if(unfollowed(c))return whole;
-   const text=input(c);
-   for(let j=i;j>0&&(list[j].start==='|'||list[j].start==='|&');j--){
-    const p=list[j-1];
-    if(p.scope||/^(?:\}|done|fi|esac|\))$/.test(p.words[0]?.v??'')||unfollowed(p))return whole;
-    text.push(...input(p));
-   }
-   // the condition of a while or until loop reads the loop's input: the redirections of its done (… done <<'E')
-   if(ws[0]==='while'||ws[0]==='until')for(let j=i+1,d=1;j<list.length;j++){
-    const h=list[j].scope?null:list[j].words[0]?.v;
-    if(['while','until','for','select'].includes(h))d++;
-    if(h==='done'&&--d===0){if(unfollowed(list[j]))return whole;text.push(...input(list[j]));break;}
-   }
-   parts.push(...text);
-   todo.push(...text.flatMap(refs));
-  }
- }
- return parts.join('\n');
 }
 const flowHolds=(t,clue,first)=>first(t)||holds(GH,t,{left:1,text:4*t.length+1e5})&&holds(clue,t,{left:1,text:4*t.length+1e5});
 /* #2709: the code that a program running a string runs (flock -c, script -c, su -c, runuser -c, watch, trap), read with
@@ -546,8 +475,9 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   }
   function scan(cmd){
    if(cmd.scope)return;
-   const {words,rds,reads,nested,itemsCut,runnerUnread,programUnread,flows}=callReadings(cmd,code);
-   if((rds.cut||runnerUnread)&&mayMerge()||flows.some(t=>flowHolds(t,MERGE,GH_MERGE)))merges.push({cut:true});
+   const {words,rds,reads,nested,itemsCut,runnerUnread,programUnread,flows}=callReadings(cmd,code,command);
+   // (code not read that the code of another shell repeats, X=… sh -c "$X", is one refusal, as on main)
+   if((rds.cut||runnerUnread)&&mayMerge()||flows.some(t=>flowHolds(t,MERGE,GH_MERGE))&&!merges.some(m=>m.cut))merges.push({cut:true});
    // (not ghMayMerge: an option before merge that a variable fills, "$GIT" -C "$W" merge, would be refused with it)
    if(programUnread.some(({cw,tokens})=>ghForms(cw,tokens,code).some(f=>mergeFlags(f.cw))))merges.push({chosen:true});
    // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
@@ -734,8 +664,8 @@ function ghVisit(command,depth,judge,clue,first,count){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
-   const {rds,reads,nested,itemsCut,runnerUnread,programUnread,flows}=callReadings(cmd,code);
-   if((rds.cut||itemsCut||runnerUnread)&&mayHold()||flows.some(t=>flowHolds(t,clue,first)))out.push(DEEP);
+   const {rds,reads,nested,itemsCut,runnerUnread,programUnread,flows}=callReadings(cmd,code,command);
+   if((rds.cut||itemsCut||runnerUnread)&&mayHold()||flows.some(t=>flowHolds(t,clue,first))&&!out.includes(DEEP))out.push(DEEP);
    else if(programUnread.some(({cw,tokens,lead})=>literalOperation(cw,tokens,code)&&ghForms(cw,tokens,code).some(f=>{const r=judge(f.cw,f.tokens,f.code,lead);return r&&(r.row!=='unread'||literalWrite(f.cw));})))out.push(CHOSEN);
    // (a write the table cannot read counts where the operation is the words api or repo sync: $G api -X DELETE "$EP" and
    // $G repo sync $B are refused as gh's are; elsewhere, its refusal of words it cannot read is for gh: $F -i *.mp4 read

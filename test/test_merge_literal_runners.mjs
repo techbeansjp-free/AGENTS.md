@@ -202,12 +202,15 @@ test('#2739 review 001 H1: the seven forms with such a value that holds no merge
  }
 });
 
-test('#2739: a value read from a pipe or a file reaches the code with the text of its input only',()=>{
+test('#2739: a value read from a pipe reaches the code with the text of its input only; a file is not an input listed',()=>{
  // the commands a pipe gives (a list of follow-up commands from JSON): no merge words reach eval, as on main
- for(const c of [
-  `jq -r '.commands[]' out.json | while read -r c; do eval "$c" >/dev/null || break; done; gh pr view 12 --json mergeCommit`,
-  `while read -r c; do eval "$c"; done < cmds.txt; gh pr merge 12 --merge --match-head-commit ${H}`,
- ])assert.deepEqual(mergeCalls(c),mergeCalls(c.includes('gh pr merge')?`gh pr merge 12 --merge --match-head-commit ${H}`:'true'),c);
+ const c=`jq -r '.commands[]' out.json | while read -r c; do eval "$c" >/dev/null || break; done; gh pr view 12 --json mergeCommit`;
+ assert.deepEqual(mergeCalls(c),[],c);
+ // re-check 005 (the allowlist): input from a file is not one of the ways listed, so the whole text is judged, as a
+ // runner's code is: refused only because the text holds a merge (no command of the collected corpus has this shape)
+ const f=`while read -r c; do eval "$c"; done < cmds.txt; gh pr merge 12 --merge --match-head-commit ${H}`;
+ assert.equal(merge(f)?.decision,'deny',f);
+ assert.deepEqual(mergeCalls(f.replace(/gh pr merge.*/,'gh pr view 12')),[],f);
  // the input written in the text holds the merge: refused
  for(const c of [`echo 'gh pr merge 12' | while read -r c; do eval "$c"; done`,`printf '%s\\n' 'gh pr merge 12' | while read -r c; do sh -c "$c"; done`,`while read -r c; do eval "$c"; done <<'E'\ngh pr merge 12\nE`]){
   assert.equal(whole(c)?.decision,'deny',c);
@@ -262,4 +265,66 @@ test('#2739 review 004 H1: positional parameters, exec and other descriptors bri
   assert.equal(writeCalls(c).length>0,true,c);
  }
  for(const c of cases('gh pr view 1'))assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
+});
+
+// re-check 005 H2 (the coordinator's decision: an allowlist): a value given by a positional parameter, an indirect
+// reference or a for without in, one step removed through a name, is not one of the ways listed: the whole text, as a
+// runner's code, refused where it holds a merge or write and passing where it holds neither
+test('#2739 re-check 005: positional parameters, ${!N} and a for without in, reached through a name, bring the whole text',()=>{
+ const cases=v=>[
+  `set -- '${v}'; X=$1; eval "$X"`,`f(){ X=$1; sh -c "$X"; }; f '${v}'`,`set -- '${v}'; for X in "$@"; do eval "$X"; done`,
+  `f(){ for X; do eval "$X"; done; }; f '${v}'`,`set -- '${v}'; read -r X <<< "$1"; $X`,`X='${v}'; N=X; eval "\${!N}"`,
+  ...UNFIXED.map(f=>`set -- '${v}'; X=$1; ${f}`),...UNFIXED.map(f=>`X='${v}'; N=X; Y="\${!N}"; ${f.replaceAll('$X','$Y')}`),
+ ];
+ for(const c of cases('gh pr merge 12')){
+  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c).length>0,true,c);
+ }
+ for(const c of cases('gh api -X DELETE repos/o/r')){
+  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(writeCalls(c).length>0,true,c);
+ }
+ for(const c of cases('gh pr view 1'))assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
+});
+
+// re-check 005 (the allowlist), the forms read as flock -c "$X" is: a substitution that reads the input the text
+// gives, the code of another shell that inherits a name (export, X=… sh -c), and set -A, case: refused alike where
+// the text holds a merge or write, passing alike where it holds neither
+test('#2739 re-check 005: eval, flock -c and $X agree on substitutions reading input, inherited names, set -A and case',()=>{
+ const shapes=[
+  v=>`echo '${v}' | { X=$(cat); RUN; }`,v=>`{ X=$(cat); } <<< '${v}'; RUN`,v=>`X=$(cat) <<< '${v}'; RUN`,v=>`X='${v}'; echo "$(RUN)"`,
+  v=>`export X='${v}'; sh -c 'RUN'`,v=>`X='${v}' sh -c 'RUN'`,v=>`set -A X '${v}'; RUN`,v=>`case a in a) X='${v}';; esac; RUN`,
+  v=>`for X in $(cat); do RUN; done <<< '${v}'`,v=>`echo '${v}' | while read -r c; do X=$c; done; RUN`,
+ ];
+ for(const s of shapes)for(const f of ['eval "$X"','flock /tmp/l -c "$X"','$X']){
+  const m=s('gh pr merge 12').replaceAll('RUN',f);
+  assert.equal(merge(m)?.decision,'deny',m);
+  const w=s('gh api -X DELETE repos/o/r').replaceAll('RUN',f);
+  assert.equal(writeCalls(w).length>0,true,w);
+  const c=s('gh pr view 1').replaceAll('RUN',f);
+  assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
+ }
+ for(const c of [`echo 'gh pr merge 12' | sh -c "$(cat)"`,`echo 'gh pr merge 12' | eval "$(cat)"`])assert.equal(merge(c)?.decision,'deny',c);
+});
+
+// the ways listed: where the text that reaches the code holds no merge, a merge bound to a checked HEAD elsewhere in the
+// command keeps the reading of that merge alone (no new stop), and shapes of the collected commands pass
+test('#2739 re-check 005: the ways listed keep a bound merge elsewhere as written alone, and common shapes pass',()=>{
+ const bound=`gh pr merge 12 --merge --match-head-commit ${H}`;
+ for(const set of [
+  `X='gh pr view 1'; eval "$X"`,`read -r X <<< 'gh pr view 1'; $X`,`echo 'gh pr view 1' | while read -r c; do eval "$c"; done`,
+  `jq -r '.c[]' f | while read -r c; do eval "$c"; done`,`for c in 'gh pr view 1' 'gh pr checks 12'; do eval "$c"; done`,
+  `X=('gh pr view 1'); eval "$X"`,`X=$(cat f); eval "$X"`,`eval "$(mise activate bash)"`,`cd /r/repo; W=$PWD/x; eval "$W"`,
+  `C='gh pr view 1'; printf '%s\\n' x; [ -n "$C" ] && eval "$C"; command -v gh >/dev/null || exit 1`,
+  `H="node bin/asc.mjs edit-context --hook"; time -p $H; wait`,`export X='gh pr view 1'; sh -c 'eval "$X"'`,
+ ]){
+  const c=`${set}; ${bound}`;
+  assert.deepEqual(mergeCalls(c),mergeCalls(bound),c);
+  assert.deepEqual(writeCalls(c),[],c);
+ }
+ // shapes of the collected commands: a CLI put in a variable and called unquoted, a loop over program names
+ for(const c of [
+  `ASC="npx --yes github:o/r"; V=$($ASC issue validate --path=x 2>&1); echo "$V" | head -8; gh pr view 12 --json mergeable`,
+  `for c in node npm gh git; do printf "%s: " $c; (command -v $c >/dev/null && ($c --version 2>&1 | head -1)) || echo MISSING; done; gh api user/orgs --jq '.[].login'`,
+ ])assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
 });
