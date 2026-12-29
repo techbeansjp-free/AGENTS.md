@@ -20,7 +20,8 @@ function prepared(t,status={status:'prepared',request:'self'},write=true,sub='')
 }
 const preToolUse=deliveredNotice(rawPreToolUse);
 const agent=(prompt,extra={},tool='Agent',type='asc-independent-reviewer')=>({session_id:'s',cwd:'/r',tool_name:tool,tool_input:{subagent_type:type,prompt,...extra}});
-// Whether the prompt names a prepared request: null when it does, as the refusal answered before #2716 (the cases are kept).
+// Whether the prompt names a prepared request (recognised: null; not recognised: {decision:'deny'}, the old refusal's
+// shape kept so the cases read as before #2716). Nothing is refused now: this only checks the recognition.
 const decide=input=>preparedRequest(input?.tool_input?.prompt)?null:{decision:'deny'};
 
 

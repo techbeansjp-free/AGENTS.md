@@ -1461,8 +1461,9 @@ function operationText(input,options,mark=true){
 function permissionOutput(d,additionalContext=''){
  return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(additionalContext?{additionalContext}:{})}});
 }
-// #2179 (owner decision 2026-12-15): the merge rule and the model-selection rule come before the first such call of a
-// session, as a refusal whose reason holds the rule (ruleGate of src/merge-guard.mjs). With another refusal of the same
+// #2179 (owner decision 2026-12-15): the model-selection rule comes before the first model-naming launch of a session,
+// as a refusal whose reason holds the rule (ruleGate of src/merge-guard.mjs; #2716: the merge rule is not gated, it comes
+// from merge-check). With another refusal of the same
 // call both reasons come at once (one retry); an ask is replaced by the refusal and comes again with the retry.
 function gateOf(input,options){
  if(EDIT_TOOLS.has(input?.tool_name))return null;

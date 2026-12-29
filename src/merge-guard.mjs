@@ -714,7 +714,8 @@ export function modelGuidance(input,options={}){
 // already shown the rule (a prompt, a launch) is not refused. Missing identifiers or unavailable marker storage require
 // Host confirmation rather than repeated denial: the guidance with the result stays.
 // #2716: a first `gh pr merge` is no longer refused to give the merge rule. The merge it would precede cannot run
-// without merge-check (mergeEvidenceDecision of src/merge-evidence.mjs refuses a merge without a passed merge-check for
+// without merge-check unless the user turned that check off (ASC_MERGE_GUARD=0 or ASC_MERGE_EVIDENCE=0; then the entry
+// names the Skill, hooksRegistered of src/action-rules.mjs) (mergeEvidenceDecision of src/merge-evidence.mjs refuses a merge without a passed merge-check for
 // its HEAD, and mergeDecision one not bound to a HEAD), and merge-check prints the merge rule itself (src/action-rules.mjs
 // on stderr), so the refusal only cost a retry. grantGuidance still gives it with the first `gh pr` command's result.
 const GATE={

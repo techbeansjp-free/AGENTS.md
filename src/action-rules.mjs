@@ -91,7 +91,8 @@ export const ENTRY_SECTIONS=[
 // snapshot and the Controller only when the user chose them). Those boundaries are judged before any operation (a user
 // may choose the snapshot or the Controller route without a subagent launch), so they stay in the entry. The whole
 // rules still come right before the call: merge-check, which the merge guard requires before every merge
-// (mergeEvidenceDecision of src/merge-evidence.mjs), prints the merge rule; the edit hook refuses the first model-naming
+// (mergeEvidenceDecision of src/merge-evidence.mjs; with ASC_MERGE_GUARD=0 or ASC_MERGE_EVIDENCE=0 it is not required,
+// and hooksRegistered sends the entry to the Skill), prints the merge rule; the edit hook refuses the first model-naming
 // launch of a session once with the whole rule in the reason (ruleGate of src/merge-guard.mjs); and the prompt hook gives
 // them on a prompt that speaks of them.
 // #2179 (C): the pointer paragraph of 複数IssueとContextの引継ぎ is not printed any more: its scenes are named in the
@@ -254,8 +255,10 @@ export function hooksRegistered(dirs,{env=process.env,home,managedDir=MANAGED_SE
   if(!Array.isArray(dirs)||!dirs.length||dirs.some(d=>typeof d!=='string'||!path.isAbsolute(d)))return false;
   if(/^(?:0|off|false|no)$/i.test(String(env.ASC_PROMPT_CONTEXT??'').trim()))return false;
   // #2716: the merge rule comes before a merge from merge-check, which the merge guard requires (mergeEvidenceDecision);
-  // with the guard off a merge can run without merge-check, and the rule does not come.
+  // with the guard or its evidence check off (ASC_MERGE_GUARD=0, ASC_MERGE_EVIDENCE=0) a merge can run without
+  // merge-check, and the rule does not come before it: the entry then names the Skill, whose text holds the rule.
   if(/^(?:0|off|false|no)$/i.test(String(env.ASC_MERGE_GUARD??'').trim()))return false;
+  if(/^(?:0|off|false|no)$/i.test(String(env.ASC_MERGE_EVIDENCE??'').trim()))return false;
   if(hooksOffOutside({env,home,managedDir}))return false;
   return [...new Set(dirs)].every(dir=>{
    const files=['.claude/settings.json','.claude/settings.local.json'].map(n=>settingsOf(path.join(dir,n)));
