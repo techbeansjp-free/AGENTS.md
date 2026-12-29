@@ -206,6 +206,8 @@ test('gh whose command or subcommand the shell changes by a glob or a brace expa
  assert.ok(writeCalls('$G api -X DELETE repos/o/r --jq gh').some(w=>w.what==='chosen'));
  assert.ok(kindsOf(decide(root,'$G api -X DELETE repos/o/r --jq gh')).length);
  assert.deepEqual(queueCalls('$G api graphql --input q.json --jq gh'),[{problem:'chosen'}]);
+ // a write of gh api whose method, endpoint or body is not read (review 012 N3)
+ for(const c of ['$G api -X DELETE "$EP"','$G api -X DELETE repos/o/$R','$G api -X PUT "$U"','$G api -X PATCH repos/o/r/git/refs/heads/main -F force=$F'])assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  for(const c of ['$G ap[i] -X DELETE repos/o/r','$G {api,} -X DELETE repos/o/r','$G -R o/r api -X DELETE repos/o/r','$G pr merg[e] 12','$G p? merge 12','$G ap? graphql --input q.json'])assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  // a launcher named by a variable in front of gh keeps the judgment of gh's own words
  assert.deepEqual(mergeCalls('$RUN gh pr merge 12').map(x=>x.head),['missing']);

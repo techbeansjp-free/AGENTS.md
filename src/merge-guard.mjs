@@ -552,8 +552,9 @@ function ghVisit(command,depth,judge,clue,first){
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
    const {rds,reads,nested,itemsCut,runnerUnread,programUnread}=callReadings(cmd,code);
    if((rds.cut||itemsCut||runnerUnread)&&mayHold())out.push(DEEP);
-   else if(programUnread.some(({cw,tokens,lead})=>literalOperation(cw,tokens,code)&&ghForms(cw,tokens,code).some(f=>{const r=judge(f.cw,f.tokens,f.code,lead);return r&&r.row!=='unread';})))out.push(CHOSEN);
-   // (a write row the table names: its own refusal of words it cannot read, gh -i x*, is for gh)
+   else if(programUnread.some(({cw,tokens,lead})=>literalOperation(cw,tokens,code)&&ghForms(cw,tokens,code).some(f=>{const r=judge(f.cw,f.tokens,f.code,lead);return r&&(r.row!=='unread'||f.cw[ghOperationEnd(f.cw)]==='api');})))out.push(CHOSEN);
+   // (a write the table cannot read counts where the operation is the word api: $G api -X DELETE "$EP" is refused as gh
+   // api is; elsewhere, its refusal of words it cannot read is for gh: $F -i *.mp4 read as gh repo sync's ANY passes)
    // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
    // holds), then the code inside it.
    // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
