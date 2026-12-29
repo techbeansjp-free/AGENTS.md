@@ -11,7 +11,8 @@
  *  3 a force push (--force, -f in a cluster such as -fu, --force-with-lease, a +refspec, --mirror): refused
  *  4 a push to the default branch (main, HEAD:main, :main, --all, the matching refspec :): refused. A push without a
  *    refspec, or with HEAD, has its destination read as git reads it (remote.<name>.push, remote.<name>.mirror,
- *    push.default, the current branch and its upstream).
+ *    push.default, the current branch and its upstream); so has a refspec without a colon (explicitPush: a refspec of
+ *    remote.<name>.push that matches it, else the branch's upstream with push.default upstream, by the same rule).
  *    Rows 3 and 4 hold for every git command that writes the refs of another repository, not only push: send-pack and
  *    http-push are read by their own options; one whose refs are not in its words (receive-pack, remote-<helper>, a
  *    send-pack reading them from stdin) is refused, except the send-pack a remote helper starts for an https push (it
@@ -253,10 +254,62 @@ export function impliedPush(config,{repository=null,current=null}={}){
  if(mode==='nothing')return {mirror,refspecs:[]};
  if(mode==='matching')return {mirror,refspecs:[':']};
  if(!current)return {mirror,refspecs:[]};
- const merge=value(`branch.${current}.merge`),upstream=merge?`${current}:${merge}`:null;
+ const upstream=upstreamRefspec(pairs,current);
  if(mode==='current')return {mirror,refspecs:[current]};
  if(mode==='upstream'||mode==='tracking')return {mirror,refspecs:upstream?[upstream]:[]};
  return {mirror,refspecs:[current,...upstream?[upstream]:[]]};
+}
+// The refspec that sends the branch b (a short name, or refs/heads/<b>) to its upstream (branch.<b>.merge), or null.
+// pairs: [key, value] with keys as configKey gives them, a later one winning.
+function upstreamRefspec(pairs,b,spec=b){
+ const name=b.startsWith('refs/heads/')?b.slice(11):b.startsWith('refs/')?null:b;
+ let merge;for(const [k,v] of pairs)if(name!==null&&k===`branch.${name}.merge`)merge=v;
+ return merge?`${spec}:${merge}`:null;
+}
+// The text that the * of a refspec side matched in a full ref name, or null (git expands one *, / included).
+function globPart(pattern,ref){
+ const star=pattern.indexOf('*');
+ if(star<0)return pattern===ref?'':null;
+ const head=pattern.slice(0,star),tail=pattern.slice(star+1);
+ return ref.length>=head.length+tail.length&&ref.startsWith(head)&&ref.endsWith(tail)?ref.slice(head.length,ref.length-tail.length):null;
+}
+/**
+ * The refspecs that a push given refspecs sends, as git maps a refspec without a colon (git push: ":<dst> can be
+ * omitted ... such a push will update a ref that <src> normally updates without any <refspec> on the command line"):
+ * by a refspec of remote.<remote>.push whose source matches it (its + forces this push too), else with push.default
+ * upstream or tracking by the upstream of that branch (branch.<name>.merge), else to the same name. The same rule
+ * gives the upstream of a push without refspecs (impliedPush, upstreamRefspec). HEAD, @, a negative refspec and one
+ * with a colon are kept; so is every refspec of a --delete (git deletes the name as written). A source that is not
+ * under refs/ is matched as refs/heads/<name> and refs/tags/<name> (which one it is is not read: both); a refspec of
+ * remote.<remote>.push whose source is a short name is read as matching it too, besides the same name (git matches the
+ * full name only: the safe side). config: [key, value] pairs, a later one winning.
+ */
+export function explicitPush(refspecs,config,{repository=null,current=null,remove=false}={}){
+ if(remove)return refspecs;
+ const pairs=config.map(([k,v])=>[configKey(k),v]);
+ const remote=pushRemote(config,{repository,current});
+ let mode='simple';for(const [k,v] of pairs)if(k==='push.default'&&v!==undefined)mode=v.toLowerCase();
+ const configured=pairs.filter(([k,v])=>k===`remote.${remote}.push`&&v!==undefined).map(([,v])=>v);
+ return refspecs.flatMap(spec=>{
+  const plus=spec.startsWith('+'),s=plus?spec.slice(1):spec;
+  if(s.includes(':')||s===''||s==='HEAD'||s==='@'||s.startsWith('^'))return [spec];
+  const fulls=s.startsWith('refs/')?[s]:[`refs/heads/${s}`,`refs/tags/${s}`];
+  const mapped=[];let exact=false;
+  for(const c of configured){
+   const forced=c.startsWith('+'),cs=forced?c.slice(1):c,colon=cs.lastIndexOf(':');
+   if(colon<0)continue;
+   const src=cs.slice(0,colon),dst=cs.slice(colon+1),short=!src.startsWith('refs/');
+   for(const ref of short?[s]:fulls){
+    const m=globPart(src,ref);
+    if(m===null)continue;
+    mapped.push(`${plus||forced?'+':''}${s}:${dst.replace('*',m)}`);
+    if(!short)exact=true;
+   }
+  }
+  if(exact)return mapped;
+  const upstream=mode==='upstream'||mode==='tracking'?upstreamRefspec(pairs,s,spec):null;
+  return [...mapped,upstream??spec];
+ });
 }
 
 /** The destinations a push names by its refspecs, as written (src:dst and :dst give dst; a name, also a glob, is its own
@@ -432,7 +485,10 @@ export function shimShape(prog,args,{defaultBranches=['main','master'],config,cu
   if(shape.stateless)return shape.force?'force':shape.stdin&&!shape.all&&!shape.refspecs.length?null:'remoteUnread';
   if(shape.stdin)return 'remoteUnread';
   let refspecs=shape.refspecs,mirror=false;
-  if(g.sub==='push'&&!refspecs.length&&!shape.all&&!shape.mirror)({mirror,refspecs}=impliedPush(config??g.config.map(configPair),{repository:shape.repository,current}));
+  const read=config??g.config.map(configPair);
+  if(g.sub==='push'&&!refspecs.length&&!shape.all&&!shape.mirror)({mirror,refspecs}=impliedPush(read,{repository:shape.repository,current}));
+  // A refspec without a colon goes where git maps it (explicitPush: remote.<name>.push, push.default upstream).
+  else if(g.sub==='push')refspecs=explicitPush(refspecs,read,{repository:shape.repository,current,remove:shape.delete});
   if(shape.force||mirror||refspecs.some(s=>s.startsWith('+')))return 'force';
   if(shape.all&&!shape.delete||shape.matching||refspecs.some(s=>s.replace(/^\+/,'')===':'))return 'default';
   // Every destination as a full ref name, a glob on either side included (writesBranch); --delete names destinations too.

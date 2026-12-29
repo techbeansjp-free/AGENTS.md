@@ -469,8 +469,9 @@ function replacements(o,next,take){
  * of runners). Properties of the array: calls (with collect): the strings of -c/--call of npx, bunx and pnpx (#2253)
  * and an npm_config_call assignment before npm exec or npx, which run as shell code; runs: the first npx, pnpx or bunx
  * of each reading with the words after it as npm exec, pnpm dlx or bun x (review 2 M1), whose words are read like
- * theirs; cut: the readings were too many. */
-export function commandReadings(words,collect=false){
+ * theirs; cut: the readings were too many. stop: names read as the command, not as a wrapper (the delete guard reads
+ * xargs and the package runners npx, bunx and pnpx itself: deletion, LAUNCHERS). */
+export function commandReadings(words,collect=false,{stop}={}){
  const out=[],calls=new Set(),runs=new Map(),seen=new Set(),ids=new Map();
  Object.assign(out,{calls:[],runs:[],cut:false});
  // A state is kept once (the lists in it are new nodes when they change, so they are named by an id, not joined).
@@ -494,7 +495,7 @@ export function commandReadings(words,collect=false){
     // #2186 (CodeRabbit, same kind): a wrapper named by its path (/usr/bin/npx, /usr/bin/env) is that wrapper; a shell
     // keyword is not looked up by path.
     const w=v===undefined?undefined:v.includes('/')&&!KEYWORDS.has(base(v))?base(v):v;
-    if(!WRAPPERS.has(w)){
+    if(!WRAPPERS.has(w)||stop?.has(w)){
      const cw=words.slice(p.k);
      if(p.env!==EMPTY&&(p.npx||cw.length&&base(cw[0])==='npm'&&execIndexes(cw.slice(1),NPM_FLAG).length))for(const x of listed(p.env))calls.add(x);
      const key=`${p.k} ${p.npx} ${id(p.dirs)} ${id(p.reps)}`;
@@ -2034,6 +2035,13 @@ function stringSource(n,cw){
 // #2693: the shell code that a program of STRING_RUNNERS runs from a string (flock -c, script -c, su -c, watch, trap),
 // for the commit guard: [code], [null] where it runs a shell on its input (not read), [] where it runs none (flock f
 // command: that command is a reading of launchReadings).
+export const runsString=n=>STRING_RUNNERS.has(base(n??''));
+// The index in cw of the command that such a program starts from its arguments (flock file command, BSD script file
+// command), or -1 (for the delete guard, which reads the command there as launchAt does).
+export function runnerArgv(cw){
+ const n=cw.length?base(cw[0]):'',s=STRING_RUNNERS.has(n)?stringSource(n,cw):null;
+ return s?.argv&&s.code.length?s.code[0].i:-1;
+}
 export function runnerCode(cw){
  const n=cw.length?base(cw[0]):'',s=STRING_RUNNERS.has(n)?stringSource(n,cw):null;
  if(s?.stdin)return [null];
