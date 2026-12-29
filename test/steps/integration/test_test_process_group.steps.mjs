@@ -5,7 +5,7 @@ const __origUrl=new URL('../../test_test_process_group.mjs',import.meta.url).hre
 import {Then,nodeTest} from '../../support/node-test.mjs';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {setTimeout} from 'node:timers';
 import {tempDir} from '../../helpers/temp-dir.mjs';
 import {publishSource,waitForFile} from '../../helpers/peer-file.mjs';
-import {groupSpawnSync,liveMembers} from '../../../src/test-process-group.mjs';
+import {groupSpawnSync,liveMembers,STOP_GRACE_MS} from '../../../src/test-process-group.mjs';
 const posix={skip:process.platform==='win32'};
 // Whether pid is a process that still runs. kill(pid, 0) also answers for an unreaped zombie (under a PID 1 or a subreaper
 // that does not reap), so where procDir (Linux /proc) shows the process, one whose threads (task/*/stat) are all Z is
@@ -98,7 +98,7 @@ console.log(JSON.stringify({code:r.error?.code??null,pid,alive}));`;
  // The driver and its helper share the driver's group; the test command leads a group of its own.
  process.kill(-child.pid,'SIGTERM');
  await closed;
- const result=JSON.parse(out.trim());g.pid('pid');
+ g.pid('pid');const result=JSON.parse(out.trim());
  assert.equal(result.code,'ASC_TEST_GROUP',out);
  assert.equal(result.alive,false,`the member (${result.pid}) must be gone when the helper ends`);
 },{mayskip:true}));
@@ -225,4 +225,57 @@ Then(...nodeTest('a helper whose caller is not its parent from the start ends th
  assert.equal(r.status,143,`the helper stops as on SIGTERM (${r.status} ${r.signal} ${r.stderr})`);
  assert(Date.now()-started<40000,'it does not run to the limit');
  if(fs.existsSync(path.join(g.dir,'pid')))assert.equal(alive(g.pid('pid')),false,'the member of the test group must end');
+},{mayskip:true}));
+
+// #2782: a signal to the helper first sends SIGTERM to the test's group, so a test that runs a child in another group
+// (outside the helper's reach) can end that child before it ends. SIGKILL at once left that child behind.
+Then(...nodeTest('a signal to the helper sends SIGTERM first, so the test can end its child in another group',{...posix,timeout:60000},async t=>{
+ const g=setup(t);
+ const {spawn}=await import('node:child_process');
+ const moduleUrl=new URL('../../../src/test-process-group.mjs',import.meta.url).href;
+ // The test leads the group; its child leads a group of its own and ignores SIGTERM. On SIGTERM the test kills the child
+ // and exits once it is gone.
+ fs.writeFileSync(path.join(g.dir,'tidy.cjs'),`const {spawn}=require('node:child_process');const fs=require('node:fs');
+const c=spawn(process.execPath,['stubborn.cjs','pid'],{detached:true,stdio:'ignore'});
+process.on('SIGTERM',()=>{try{process.kill(c.pid,'SIGKILL');}catch{}c.on('exit',()=>process.exit(0));});
+setInterval(()=>{},1000);`);
+ const driver=`process.on('SIGTERM',()=>{});const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
+groupSpawnSync(process.execPath,['tidy.cjs'],{cwd:${JSON.stringify(g.dir)},stdio:'ignore',timeout:60000});`;
+ const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','ignore','inherit']});
+ const closed=new Promise(resolve=>child.on('close',resolve));
+ await waitForFile(path.join(g.dir,'pid'),{what:'the child in another group started',peer:child,bound:30000,interval:50});
+ const other=g.pid('pid');
+ const started=Date.now();
+ process.kill(-child.pid,'SIGTERM');
+ await closed;
+ assert.equal(alive(other),false,`the child in another group (${other}) must be ended by the test`);
+ const elapsed=Date.now()-started;
+ assert(elapsed<STOP_GRACE_MS,`a test that ends on SIGTERM does not wait for the grace period (${elapsed} ms)`);
+},{mayskip:true}));
+
+// #2782: a second signal during the grace does not wait it out: what is still in the group gets SIGKILL at once, and
+// the helper still ends as on the first signal.
+Then(...nodeTest('a second signal during the grace sends SIGKILL at once',{...posix,timeout:60000},async t=>{
+ const g=setup(t);
+ const {spawn}=await import('node:child_process');
+ const moduleUrl=new URL('../../../src/test-process-group.mjs',import.meta.url).href;
+ const driver=`process.on('SIGTERM',()=>{});process.on('SIGINT',()=>{});const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
+const r=groupSpawnSync(${JSON.stringify(`${node} stubborn.cjs pid & wait`)},{cwd:${JSON.stringify(g.dir)},stdio:'ignore',shell:true,timeout:60000});
+const pid=Number(require('node:fs').readFileSync(${JSON.stringify(path.join(g.dir,'pid'))},'utf8'));const alive=(${running})(require('node:fs'),pid);
+console.log(JSON.stringify({code:r.error?.code??null,message:r.error?.message??'',pid,alive}));`;
+ const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','pipe','inherit']});
+ let out='';child.stdout.on('data',d=>{out+=d;});
+ const closed=new Promise(resolve=>child.on('close',resolve));
+ await waitForFile(path.join(g.dir,'pid'),{what:'the stubborn member started',peer:child,bound:30000,interval:50});
+ const started=Date.now();
+ process.kill(-child.pid,'SIGINT');
+ await new Promise(resolve=>setTimeout(resolve,200));
+ process.kill(-child.pid,'SIGTERM');
+ await closed;
+ const elapsed=Date.now()-started;
+ g.pid('pid');const result=JSON.parse(out.trim());
+ assert.equal(result.alive,false,`the member (${result.pid}) must be gone when the helper ends`);
+ // The helper's status names the first signal (SIGINT: 130), not the second (CodeRabbit on #2785).
+ assert.match(result.message,/exit 130/,out);
+ assert(elapsed<STOP_GRACE_MS,`the second signal does not wait for the grace period (${elapsed} ms)`);
 },{mayskip:true}));
