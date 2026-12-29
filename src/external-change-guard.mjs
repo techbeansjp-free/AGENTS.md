@@ -2021,7 +2021,7 @@ function stringSource(n,cw){
  // flock [options] file|fd -c|--command code, or flock [options] file command [arguments]: the word after the file is
  // compared whole, as flock does
  if(n==='flock'){
-  const [file,next]=g.operands;
+  const [,next]=g.operands;
   if(next===undefined)return null;
   if(cw[next]==='-c'||cw[next]==='--command')return next+1<cw.length?{code:[{i:next+1,v:cw[next+1]}]}:{unread:true};
   if(cw[next].startsWith('-'))return {unread:true};
