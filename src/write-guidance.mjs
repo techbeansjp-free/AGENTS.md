@@ -21,7 +21,7 @@ export const GUIDANCE_GROUPS=Object.freeze({
  delete:'再帰削除：自分が作ったものの明示の絶対pathだけ（`find -L`・ln・cp・mvと同じcommandにしない）',
  unread:'命令：読み切れないだけの命令は止めない。外部の兆候（URL・取得・一覧の操作）と同じ命令にあると確認になるので、codeはWriteでfileに書き、字句のpathで実行する。長い内容はfileに書いて分ける',
  external:'外部の変更（push・deploy・公開・GitHub等）：plan・diff・`--dry-run`の結果を示して利用者に委ねる',
- session:"別session：`host-session claude|codex …`（直接なら`claude -p -n '自動: …'`・`codex exec --ephemeral`）。レビューのsubagentは`host-session claude-subagent`で用意し`run_in_background: false`",
+ session:'別session・subagent：レビュー・協議は`host-session claude|codex …`で起動する。モデルを指定する起動は、モデル選択の規則に沿って選ぶ',
  merge:'merge：`merge-check`の合格の後、`gh pr merge <PR> --merge --match-head-commit <完全SHA>`と字句で書く（`--admin`なし）',
  commit:'commit：`review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <worktreeの外のfile> && review-run <wt>`',
  memory:'Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要るので、ASCは拒否する）',
@@ -38,19 +38,12 @@ export const REVIEW_EXIT='レビューの指摘（記録・質問・未解決の
 const CLAUDE_ONLY=new Set(['memory']);
 const INDEX_HEAD='ASCの書き方（hookが拒否・確認する操作の通る書き方。詳しくは拒否の理由に出る。許可は広げない）:';
 
-const HOST_SESSION_CLAUDE="独立レビュー・協議・確認は、ASCのCLIの`host-session claude <対象directory> --name '<Issue> <内容>' --rename-model haiku --prompt-file <依頼file> --diff-base <base>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。差分の無い協議は`--diff-base HEAD`。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`-n '自動: <Issue> <内容>' --session-id <生成したUUID>`を付け、正常終了後に`claude -p --resume <そのUUID> -n '済: 自動: <Issue> <内容>' --model haiku --max-turns 1 --tools ''`で改名する。記録を残さないなら`--no-session-persistence`を付ける。";
-const HOST_SESSION_CODEX='独立レビュー・協議・確認は、ASCのCLIの`host-session codex <対象directory> --name \'<Issue> <内容>\' --model <model> --prompt-file <依頼file>`で起動する（`--output-dir`は省けば新しいdirectoryを作り、最後の行に結果のpathを出す。命名・正常終了後の「済: 」への改名・結果の保存を行う。導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`codex exec --ephemeral …`とし、実行ID・結果・終了状態を親で残す。';
-const HOST_SESSION_DEEP="入れ子を浅くして書き直して続ける。独立レビュー・協議・確認は、ASCのCLIの`host-session claude|codex <対象directory> --name '<Issue> <内容>' …`で起動する（導入先のCLIは`node .agent-skill-chain/bin/asc.mjs`）。直接起動するなら`claude -p -n '自動: <Issue> <内容>' …`か`codex exec --ephemeral …`と書く。";
-
 const entry=(group,how,extra={})=>Object.freeze({group,how,...extra});
 /** The kinds and their ways. A kind's how is the text the Agent follows; the reasons of its decisions hold it. */
 export const WRITE_GUIDANCE=Object.freeze({
  'delete.rewrite':entry('delete','自分が作ったものの明示の絶対pathで書き直して続ける（例：rm -rf /tmp/作業名。mktemp -dの値を同じcommandで変数に入れて使うのは可）。'),
  'delete.root':entry('delete','この対象そのものは消さない。消すのは自分が作った個別のdir（例：/tmp/作業名、worktreeの中のbuild）だけにし、明示の絶対pathで書き直す。それ以外が本当に必要なら利用者に委ねる。'),
  'delete.ask':entry('delete','Agentは、symlinkを辿るoption（`find -L`・`-follow`）とリンクを作る・置く命令（ln・cp・mv）を同じcommandに入れず、作業場所の中の自分が作ったものを明示の絶対pathで消す形に書き直すか、利用者に委ねる。'),
- 'session.claude':entry('session',HOST_SESSION_CLAUDE),
- 'session.codex':entry('session',HOST_SESSION_CODEX),
- 'session.deep':entry('session',HOST_SESSION_DEEP),
  'merge.head':entry('merge','`merge-check`で照合した完全なSHAを直接書く'),
  'merge.chosen':entry('merge','`gh pr merge`などのsubcommandとその前のoptionは字句で直接書く（xargsの入力・`$(…)`で埋めない。変数は引用してoptionの値に置く：`gh -R "$REPO" pr view 1`）。mergeは確認済みの完全なSHAつきで1件ずつ書く'),
  'merge.deep':entry('merge','入れ子を浅くし、`gh pr merge`を確認済みの完全なSHAつきで直接書く'),
@@ -66,7 +59,6 @@ export const WRITE_GUIDANCE=Object.freeze({
  'ghapi.refs':entry('external','refの書換えは`git push <remote> <作業用のbranch>`で行う（RESTなら作業用のbranchの`git/refs/heads/<名前>`を字句で書く）。'),
  'ghapi.unread':entry('external','endpointとoptionの値の変数は引用すれば（`gh api "repos/o/r/actions/runs/$id/jobs"`・`-H "$H"`）そのまま通る（loopの中でも同じ）。`xargs`・`find -exec`・`env -S`等に`gh api`の語を足させず、loopで回して語を命令に直接書く。endpointの後に2つ目の位置引数を置かない。`xargs -I{}`は、query以外の`-f`・`-F`の値（`-f item={}`）にだけ入れる。そのほかは、method（`-X`）・本文の値・GraphQLのqueryを字句で書く（`--input`・`@file`・command置換を使わない。queryだけは、前のBashの命令で書いたfileを`-F query=@<path>`で渡せる）。変数を含むendpointへのDELETE・PATCH・PUTと、`ref`・`base`・`query`のある・本文を読めないPOSTは、endpointを字句で書く。'),
  'merge.evidence':entry('merge','このrepositoryのcheckout（worktreeでもよい）で`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status <status.json>...`（軽い道は`--light`）を実行し、exit 0を確かめてから'),
- 'gate.merge-grant':entry('merge','許可がある場合だけ同じ`gh pr merge`を再実行する'),
  'gate.model-selection':entry('session','規則に沿うようにモデル・起動の仕方を見直して起動し直す'),
  'gate.unconfirmed':entry('unread','会話記録が読めるsessionで再試行する'),
  'commit.chain':entry('commit','worktreeの絶対pathのまま書き直して続ける（変数・`cd`は使わない）'),
@@ -74,8 +66,6 @@ export const WRITE_GUIDANCE=Object.freeze({
  'commit.between':entry('commit','整形・修正などは確認の前の命令で行い、確認からcommitまでの間には何も入れずに続ける'),
  'commit.record':entry('commit','確認・commit・レビューを1回のBashで、すべて`&&`でつないで実行する'),
  'commit.rule':entry('commit','その規則のとおりに扱う（Agentは規則を変えず、denyならcommitしない）'),
- 'review.wait':entry('session','`run_in_background: false`を付けて起動し直す'),
- 'review.prepare':entry('session','`host-session claude-subagent <対象directory> --name \'<Issue> <内容>\' --prompt-file <依頼file> --diff-base <base>`'),
  'external.ask':entry('external','Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる',{classes:Object.freeze(['listed','runtime-code','unread-outside','unread-signed','cut-signed'])}),
  'external.operation':entry('unread','gh・gitのsubcommand（`pr merge`・`push`等）とその前のoptionは字句で直接書く。xargs・find -exec・parallelの入力や`$(…)`で埋めない。対象が複数なら、対象を先に読み、1つずつ字句の命令として書く',{classes:Object.freeze(['operation'])}),
  'external.deep':entry('unread','wrapperを重ねず、実行する命令を直接書く'),

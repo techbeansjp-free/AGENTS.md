@@ -266,12 +266,11 @@ test('#2281: a Bash, Agent or Task input of the wrong shape asks; an edit tool o
   {tool_name:'Task',tool_input:{prompt:'x',subagent_type:'general-purpose'}}])
   assert.equal(toolDecision(input,env),null,JSON.stringify(input));
 });
-test('#2271: an unprepared background reviewer is refused only with ASC_REVIEW_WAIT enabled, as in help',()=>{
+test('#2716: ASC_REVIEW_WAIT no longer refuses a background or unprepared reviewer, and help does not offer it',()=>{
  const input={tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',run_in_background:true,prompt:'review'}};
- assert.equal(toolDecision(input,{env:{}}),null);
- assert.equal(toolDecision(input,{env:{ASC_REVIEW_WAIT:'1'}})?.decision,'deny');
+ for(const env of [{},{ASC_REVIEW_WAIT:'1'}])assert.equal(toolDecision(input,{env}),null,JSON.stringify(env));
  const help=spawnSync(process.execPath,[cli,'edit-context','--help'],{encoding:'utf8'});
- assert.equal(help.status,0);assert.ok(/ASC_REVIEW_WAIT=1.+ときだけ.+背景起動と未準備の起動を拒否/.test(help.stdout));
+ assert.equal(help.status,0);assert.doesNotMatch(help.stdout,/ASC_REVIEW_WAIT/);
 });
 test('CLI and the project launcher: the launcher runs the hook in its own process',t=>{
  assert.notEqual(spawnSync(process.execPath,[cli,'edit-context'],{encoding:'utf8'}).status,0);

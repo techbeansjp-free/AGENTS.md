@@ -44,7 +44,7 @@ const MUST_STAY=['principle-quality-speed','principle-min-questions','change-inc
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
  // #2179 (astra・Fable on #2313): the merge and model boundaries stay in the entry as short sentences (a user may choose
  // the snapshot or the Controller route without any launch the gate sees); the whole rules come before the call (the
- // merge-gate and model-gate of test/test_rule_gate.mjs, merge-check).
+ // model-gate of test/test_rule_gate.mjs, and merge-check for the merge rule since #2716).
  'merge-grant-explicit','merge-not-inferred','merge-grant-excludes-release',
  'fable-astra-explicit','snapshot-explicit','controller-explicit',
 ];
@@ -66,7 +66,7 @@ const MUST_STAY_BLOCKS={
  'batch-answer-scope':'0ef93eacf99c5b05',
  'principle-parallel':'a0ba6a41a323048e',
  // #2179 (astra・Fable on #2313): the short merge and model-selection paragraphs that hold these boundaries.
- 'merge-grant-explicit':'26dd5bf12df5cfd1','merge-not-inferred':'26dd5bf12df5cfd1','merge-grant-excludes-release':'26dd5bf12df5cfd1',
+ 'merge-grant-explicit':'09132a14734ff93f','merge-not-inferred':'09132a14734ff93f','merge-grant-excludes-release':'09132a14734ff93f',
  'fable-astra-explicit':'61d0a225fa2519e4','snapshot-explicit':'61d0a225fa2519e4','controller-explicit':'61d0a225fa2519e4',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
@@ -84,7 +84,6 @@ const INJECTED={
  'gh-pr':keys(RULES['merge-grant'].blocks()),
  'subagent-launch':keys(RULES['model-selection'].blocks()),
  // #2179 (owner decision 2026-12-15): the refusal before the first such call holds the whole rule (ruleGate of src/merge-guard.mjs).
- 'merge-gate':keys(RULES['merge-grant'].blocks()),
  'model-gate':keys(RULES['model-selection'].blocks()),
 };
 // The headings of SKILL.md (outside code fences) with the text up to the next heading.
