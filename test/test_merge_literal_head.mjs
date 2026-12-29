@@ -266,3 +266,19 @@ test('#2719 astra: a later write that is not a literal assignment leaves the var
  assert.equal(cmd.words.map(w=>w.v).join(' '),'gh api repos/x');
  assert.ok(cmd.redirs.every(r=>!r.resolved),'a redirection target stays as written');
 });
+
+// #2732 review 003 H1: quotes nest inside a command substitution. A ' inside "$( … )" opens no single quote of the
+// parent shell, so text after it is still read (an offset's arithmetic, a zsh glob qualifier); a backquote, case and a
+// reading that does not end at the top level use the whole text.
+test('#2719 review 003 H1: a quote inside a command substitution does not hide what the parent shell expands',()=>{
+ for(const c of [`X=abc; P=12; H=${H}; : "$(echo "'")" \${X:P=13} '\\'; gh pr merge "$P" --merge --match-head-commit "$H"`,
+  `H=${H}; : "$(echo "'")" *(e:H=:) '\\'; gh pr merge 12 --merge --match-head-commit "$H"`,
+  `H=${H}; : "\`echo "'"\`" *(e:H=:) '\\'; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; : "$(echo "'")" \${X:H=0} '\\'; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; : "$(case x in x) echo "'";; esac)" \${X:H=0} '\\'; gh pr merge 12 --match-head-commit "$H"`]){
+  assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.head==='ok'),false,c);
+ }
+ // a substitution with its own quotes, and single-quoted text, still let the value be read
+ for(const c of [`H=${H}; M=$(node x | python3 -c "import json; print(1)"); gh pr merge 12 --match-head-commit "$H"`,`H=${H}; gh pr view 12 --json x -q '.a | select(.b)'; gh pr merge 12 --match-head-commit $H`])
+  assert.deepEqual(mergeCalls(c,0,{detail:true}).map(x=>x.sha),[H],c);
+});

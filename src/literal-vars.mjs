@@ -110,17 +110,29 @@ const ATTACHED_PAREN=/[^\s$(|&;`]\(/;
 // its word). Text in single quotes is passed as written (a program or a subshell reads it, not this shell).
 // With a here-document or a comment (a quote in either is not one) the whole text is used.
 function shellParts(code){
- if(/<<|(?:^|[\s;&|(])#/.test(code))return {expands:code,bare:code};
- let expands='',bare='',q=null;
+ // #2732 review 003 H1: quotes nest inside a command substitution ("$(echo "'")"): the reading follows $( … ) as a new
+ // level (its quotes are its own). With a backquote, case (its patterns end in a )), a here-document, a comment, or a
+ // reading that does not end at the top level, the whole text is used.
+ const whole={expands:code,bare:code};
+ if(/<<|(?:^|[\s;&|(])#|`|\bcase\b|\besac\b/.test(code))return whole;
+ let expands='',bare='';
+ // the stack of levels: 'u' (unquoted; the top, or the code of a $( … ) with its open parentheses), 'd' (double quotes),
+ // 's' (single quotes)
+ const stack=[{k:'u',depth:0}];
  for(let i=0;i<code.length;i++){
-  const c=code[i];
-  if(q==="'"){if(c==="'")q=null;expands+=' ';bare+='q';continue;}
-  if(c==='\\'){const n=code[i+1]??'';expands+=c+n;bare+=q?'qq':c+n;i++;continue;}
-  if(q==='"'){if(c==='"')q=null;expands+=c;bare+='q';continue;}
-  if(c==="'"||c==='"'){q=c;expands+=' ';bare+='q';continue;}
+  const c=code[i],top=stack[stack.length-1];
+  if(top.k==='s'){if(c==="'")stack.pop();expands+=' ';bare+='q';continue;}
+  if(c==='\\'){const n=code[i+1]??'';expands+=c+n;bare+=top.k==='d'?'qq':c+n;i++;continue;}
+  if(c==='$'&&code[i+1]==='('){stack.push({k:'u',depth:1,sub:true});expands+='$(';bare+='$(';i++;continue;}
+  if(top.k==='d'){if(c==='"')stack.pop();expands+=c;bare+='q';continue;}
+  // top.k==='u'
+  if(c==="'"){stack.push({k:'s'});expands+=' ';bare+='q';continue;}
+  if(c==='"'){stack.push({k:'d'});expands+=c;bare+='q';continue;}
+  if(top.sub&&c==='(')top.depth++;
+  if(top.sub&&c===')'&&--top.depth===0)stack.pop();
   expands+=c;bare+=c;
  }
- return q?{expands:code,bare:code}:{expands,bare};
+ return stack.length===1?{expands,bare}:whole;
 }
 // Names the shell itself sets or ties to other state (bash and zsh): never fixed by an assignment.
 const SPECIAL=/^(?:_.*|[A-Z_]*PWD|RANDOM|SRANDOM|SECONDS|LINENO|REPLY|reply|OPTARG|OPTIND|OPTERR|BASH\w*|ZSH\w*|PIPESTATUS|pipestatus|status|FUNCNAME|HISTCMD|EPOCH\w*|COLUMNS|LINES|PPID|UID|EUID|GID|EGID|USERNAME|MATCH|match|MBEGIN|MEND|mbegin|mend|argv|ARGC|path|PATH|cdpath|CDPATH|fpath|FPATH|manpath|MANPATH|psvar|HOME|SHLVL|PS\d|TMOUT|ERRNO|TTYIDLE|options|parameters|commands|functions|aliases|history|historywords|jobstates|jobtexts|jobdirs|modules|nameddirs|termcap|terminfo|userdirs|widgets|zsh_eval_context|signals|IFS|HISTFILE|COMP\w*|KEYMAP|BUFFER|CURSOR|LBUFFER|RBUFFER|TRY_BLOCK_\w+|LANG|LC_\w+)$/;
