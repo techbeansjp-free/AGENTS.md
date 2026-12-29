@@ -7,9 +7,9 @@ description: Issue・タスクの再開、実装・修正・画面やfileの作�
 
 Goalと許可範囲に従い、現在のHostの実装・実行・Agent機能を使う。利用者の明示選択なしに別Hostを必須にしない。工程ごとのAgent起動や毎回の要求・設計・ADR生成は行わない。相対リンクはこの`SKILL.md`のディレクトリ基準で解決する。このSkillは配布パッケージ内の場所で使用する。HostのNodeで`../../bin/asc-v05.mjs`を起動し、解決不能なら停止して導入先を確認し、PATH上の別版へ切り替えない。
 
-変更を伴う依頼（依頼の中身が`docs/`等のfileにある場合を含む）では、コードを詳しく読む前・変更する前に、この節に従って作業場所を決める（調査・レビュー・見積だけなら作らない）。標準は`start <project-directory>`で、Git管理済みなら専用worktree、未管理なら通常フォルダーで始める。独自の命名規約・Issue番号なし・`worktree-create`の失敗・Git未管理・複数repoの親・既存worktreeの再開では、操作前に[作業場所の手順](references/workspace.md)を読む。Git初期化・commit・外部公開を暗黙に許可せず、別Issueの未保存成果と未管理ファイルを変えない。
+変更を伴う依頼（依頼の中身が`docs/`等のfileにある場合を含む）では、コードを詳しく読む前・変更する前に、この節に従って作業場所を決める（調査・レビュー・見積だけなら作らない）。標準は`start <project-directory>`で、Git管理済みなら専用worktree、未管理なら通常フォルダーで始める。独自の命名規約・`worktree-create`の失敗・Git未管理・複数repoの親・既存worktreeの再開では、操作前に[作業場所の手順](references/workspace.md)を読む。Git初期化・commit・外部公開を暗黙に許可せず、別Issueの未保存成果と未管理ファイルを変えない。
 
-新規worktreeの標準は`worktree-create <repo-root> <Issue> <feature|fix|refactor|test|docs|chore> <slug> <base>`で`.worktrees/<YYYYMMDD_HHMMSS>-<Issue>-<slug>`（branch`<type>/<Issue>-<slug>`）に作り、結果の`start`がそのworktreeの`start`を兼ねる。作業場所の絶対pathは出力のJSONの`repo`で、以後の`cd`・読取りに使う（globで推測しない）。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、`context`の規約参照と、`guidance`に`path`・`writing.path`があればその節を読む。
+新規worktreeの標準は`worktree-create <repo-root> <Issue> <feature|fix|refactor|test|docs|chore> <slug> <base>`で`.worktrees/<YYYYMMDD_HHMMSS>-<Issue>-<slug>`（branch`<type>/<Issue>-<slug>`）に作り（Issue無しは`none`、slugは依頼で決め聞かない）、結果の`start`がそのworktreeの`start`を兼ねる。作業場所の絶対pathは出力のJSONの`repo`で、以後の`cd`・読取りに使う（globで推測しない）。作成済みworktreeで起動した場合も、実装の前にそこで`start <worktree>`を実行し、`context`の規約参照と、`guidance`に`path`・`writing.path`があればその節を読む。
 
 ## 進め方の原則
 
