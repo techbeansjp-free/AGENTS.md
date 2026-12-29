@@ -559,9 +559,23 @@ test('#2674 (D): a fetch into a default-named file of a frame asks before its ow
   if(dataNames(new Set([file])))for(const other of ['date','jq . a.json','mytool --x','npm test'].filter(o=>!defaultReaders(path.basename(file)).includes(prog(o))))
    for(const c of [`{ curl -s ${U}; ${other}; } > ${file}`,`( curl -s ${U}; ${other} ) > ${file}`])assert.equal(decide(c,dir),null,c);
  }
+ // the new initial review (005) M1 and Q1: the same tool by another name, a runner's shorthand, python -m, and a function
+ // or an alias whose body names the program
+ for(const c of [`{ curl -s ${U}; ./mvnw package; } > pom.xml`,`( curl -s ${U}; docker-compose up ) > docker-compose.yml`,`{ curl -s ${U}; sls deploy; } > serverless.yml`,
+  `{ curl -s ${U}; yarn eslint .; } > .eslintrc.json`,`{ curl -s ${U}; pnpm jest; } > jest.config.json`,`{ curl -s ${U}; podman compose up; } > compose.yaml`,
+  `{ curl -s ${U}; python3 -m mkdocs build; } > mkdocs.yml`,`{ curl -s ${U}; python -m pre_commit run; } > .pre-commit-config.yaml`,`{ curl -s ${U}; bun run tsc; } > tsconfig.json`,
+  `{ curl -s ${U}; vc build; } > vercel.json`,`{ curl -s ${U}; go-task; } > Taskfile.yml`,`f(){ eslint .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `alias b='cmake .'; { curl -s ${U}; b; } > CMakeLists.txt`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
  for(const c of [`{ gh issue view 1 --json body -q .body; git log -1; node -e 1; } > review.md; wc -c review.md`,
   `{ gh pr view 1 --json body -q .body; git diff --stat; } > review.txt; cat review.txt`,`{ curl -s ${U}; date; } > notes.txt`,`{ curl -s ${U}; cat log.md; } > log.md`,
-  `{ curl -s ${U}; mytool; } > app.yaml`,`{ curl -s ${U}; make; } > CMakeLists.txt`,`{ curl -s ${U}; tsc; } > CMakeLists.txt`])
+  `{ curl -s ${U}; mytool; } > app.yaml`,`{ curl -s ${U}; make; } > CMakeLists.txt`,`{ curl -s ${U}; tsc; } > CMakeLists.txt`,
+  // not related: docker and podman without compose, a runner's own subcommand, another module, a function without the program
+  `{ curl -s ${U}; docker run x; } > compose.yaml`,`{ curl -s ${U}; podman run x; } > compose.yaml`,`{ curl -s ${U}; yarn install; } > .eslintrc.json`,
+  `{ curl -s ${U}; pnpm mytool; } > jest.config.json`,`{ curl -s ${U}; python3 -m json.tool a.json; } > mkdocs.yml`,`f(){ date; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `f(){ eslint-x .; }; { curl -s ${U}; f; } > .eslintrc.json`])
   assert.equal(decide(c,dir),null,c);
  // names: without case, and the families of names
  for(const [k,p] of [['TSCONFIG.JSON','tsc'],['tsconfig.base.json','tsc'],['compose.override.yaml','docker'],['cmakelists.txt','cmake']])assert.ok(defaultReaders(k).includes(p),k);

@@ -4030,7 +4030,32 @@ export const DEFAULT_READ_FILES=Object.freeze({
  serverless:[/^serverless\.(?:ya?ml|json)$/i],gcloud:[/^(?:app|cloudbuild)\.ya?ml$/i],kubectl:[/^kustomization\.ya?ml$/i],
 });
 const nameIs=(n,k)=>typeof n==='string'?n.toLowerCase()===k.toLowerCase():n.test(k);
-export const defaultReadName=k=>Object.values(DEFAULT_READ_FILES).some(ns=>ns.some(n=>nameIs(n,k)));
+// The other names of a program of the table: a wrapper script (mvnw), another binary of the same tool (docker-compose,
+// podman-compose, sls, vc, go-task; podman compose: readerPrograms), and a module run by python -m (pre_commit)
+export const DEFAULT_READ_ALIASES=Object.freeze({mvnw:'mvn',mvnd:'mvn','docker-compose':'docker','podman-compose':'docker',
+ sls:'serverless',vc:'vercel','go-task':'task',pre_commit:'pre-commit',pip3:'pip'});
+const RUNNER_OWN=new Set(['add','audit','bin','cache','ci','config','create','dedupe','dlx','exec','help','i','import','info','init','install','link',
+ 'list','ls','outdated','pack','prune','publish','rebuild','remove','rm','root','run','run-script','set','start','store','test','unlink','update','up',
+ 'upgrade','version','why','workspace','workspaces','x']);
+// Whether the text holds the name n as a word of its own (not a part of a longer name: eslint in eslint-plugin)
+const nameWordIn=(n,text)=>new RegExp('(?:^|[^\\w.-])'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\w.-])').test(text);
+/** The programs of the table that the words cw (a command as read: behind a launcher already) may run: the program
+ * itself (also by a path or another name), the bin a runner runs by its shorthand (yarn eslint, pnpm jest, bun run tsc),
+ * and the module of python -m. */
+function readerPrograms(cw){
+ const out=new Set(),add=w=>{if(typeof w!=='string'||!w)return;const n=base(w);out.add(DEFAULT_READ_ALIASES[n]??n);};
+ const n=base(cw[0]);
+ // docker and podman read a compose file only for their compose subcommand
+ if(/^(?:docker|podman)$/.test(n)){if(cw.includes('compose'))out.add('docker');return out;}
+ add(cw[0]);
+ if(/^(?:pnpm|yarn|bun)$/.test(n)){
+  let i=1;while(i<cw.length&&cw[i].startsWith('-'))i++;
+  if(cw[i]==='run'||n==='bun'&&cw[i]==='x'){i++;while(i<cw.length&&cw[i].startsWith('-'))i++;}
+  if(i<cw.length&&!RUNNER_OWN.has(cw[i]))add(cw[i]);
+ }
+ if(/^python(?:\d+(?:\.\d+)?)?$/.test(n)){const m=cw.findIndex(w=>w==='-m');if(m>0&&cw[m+1])add(cw[m+1].split('.')[0]);}
+ return out;
+}
 /** The programs of DEFAULT_READ_FILES that read the file named k (the last part of a path) by its default name. */
 export const defaultReaders=k=>Object.keys(DEFAULT_READ_FILES).filter(p=>DEFAULT_READ_FILES[p].some(n=>nameIs(n,k)));
 /** Whether every name in keys (the last parts of the paths written, '*' for one not known) is a data file's. */
@@ -5459,7 +5484,16 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // to it are judged by the other guards (handTails)
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u){unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}}
   // #2674 (D, a name and its program as a pair): a program that reads by its default name a file a fetch in a frame wrote
-  if(bound.frameReaders)for(const v of [...views,...items])if(v.cw.length&&!bound.fns?.has(v.cw[0])&&bound.frameReaders.has(base(v.cw[0])))unsure(bound,WRITTEN_USE);
+  // (also by another name, a runner's shorthand or python -m: readerPrograms). A function or an alias defined in the Bash
+  // command runs a body not read here: it asks where the text of the Bash command holds the name of such a program.
+  if(bound.frameReaders)for(const v of [...views,...items]){
+   if(!v.cw.length)continue;
+   const text=bound.top??command;
+   const hit=bound.fns?.has(v.cw[0])?[...bound.frameReaders].some(p=>nameWordIn(p,text))||
+    Object.entries(DEFAULT_READ_ALIASES).some(([a,p])=>bound.frameReaders.has(p)&&nameWordIn(a,text))
+    :[...readerPrograms(v.cw)].some(p=>bound.frameReaders.has(p));
+   if(hit)unsure(bound,WRITTEN_USE);
+  }
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
   // #2674 (the coordinator's decision, PR comment): a fetch without its own output redirection in a frame whose output
