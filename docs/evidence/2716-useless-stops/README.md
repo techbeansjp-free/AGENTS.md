@@ -1,3 +1,4 @@
+<!-- evidence-summary: #2716 守る効果の無い停止（別セッションの名前・レビュー待ち・mergeの規則の関門・判定しない道具の確認）を外し、Stopを案内にする変更の棚卸し・replay（新たに止まる行0）・Claude Codeの実Host確認（systemMessageは通知で表示、続行なし）。Codexは未確認 -->
 # #2716 守る効果の無い停止を外すことの証拠
 
 対象：fix/2716-drop-useless-stops（base origin/main e229ad3b5）。数はすべて集計だけ。corpus の命令の本文はここに入れない。

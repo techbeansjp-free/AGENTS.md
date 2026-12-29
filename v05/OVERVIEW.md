@@ -20,11 +20,11 @@ Claude Codeを登録すると、`--apply`は次も既定で加える。どれも
 | `spec-check` | `PostToolUse`（`Edit\|Write\|MultiEdit`） | 仕様書の編集直後に点検（止めない） | `--no-spec-hook` |
 | `resume-context` | `SessionStart`（`startup\|compact\|clear`） | compaction・`/clear`後に現在地、起動時は委任の起票の行だけを示す | `--no-resume-hook` |
 | `secret-guard` | `UserPromptSubmit` | 秘密らしい文字列を含む入力を送信前に止める（完全ではない。貼った値は再発行する） | `--no-secret-guard-hook` |
-| `delegation-stop` | `Stop` | 委任済みの起票を利用者に委ねる応答と、未レビューのcommitを残す応答に1回案内を出す（止めない） | `--no-delegation-stop-hook` |
+| `delegation-stop` | `Stop` | 委任済みの起票を利用者に委ねる応答と、未レビューのcommitを残す応答に1回案内を出す | `--no-delegation-stop-hook` |
 | `prompt-context` | `UserPromptSubmit` | merge・許可・委譲の語を含む入力に、その規則を添える | `--no-prompt-context-hook` |
 | ASCを読む契機 | `CLAUDE.md`末尾の塊 | 該当する依頼でSkill本文を読ませる | `--no-read-trigger` |
 
-一部は`env`（個人だけなら`.claude/settings.local.json`）の`ASC_EXTERNAL_CHANGE_ASK=0`（外部変更の確認）、`ASC_SECRET_GUARD=0`（秘密の検査）、`ASC_DELEGATION_STOP=0`・`ASC_REVIEW_STOP=0`（応答の終わりの案内。`ASC_STOP_BLOCK=1`で一度止める動作に戻す）、`ASC_PROMPT_CONTEXT=0`（規則の添付）、`ASC_NOTIFY=0`（通知）、`ASC_MERGE_GUARD=0`（mergeの判定・拒否）で外せる。案内と再帰削除の判定、モデル指定の起動の拒否は残る。別セッション・独立レビューの起動は拒否しない（`ASC_SESSION_NAMING_DENY`・`ASC_REVIEW_WAIT`は効かない）。
+一部は`env`（個人だけなら`.claude/settings.local.json`）の`ASC_EXTERNAL_CHANGE_ASK=0`（外部変更の確認）、`ASC_SECRET_GUARD=0`（秘密の検査）、`ASC_DELEGATION_STOP=0`・`ASC_REVIEW_STOP=0`（応答の終わりの案内。`ASC_STOP_BLOCK=1`で止める）、`ASC_PROMPT_CONTEXT=0`（規則の添付）、`ASC_NOTIFY=0`（通知）、`ASC_MERGE_GUARD=0`（mergeの判定・拒否）で外せる。案内と再帰削除の判定、モデル指定の起動の拒否は残る。
 
 採用後に外すには、Host設定の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体は`uninstall <dir>`で確かめ、`--apply`で管理資産・Host入口と、採用を記録したhook（既定の6つのhookと通知・shimのうち）を取り除く。形が1つでも違えばhookは全部残し、消し方を示す。利用者のfile、`CLAUDE.md`の塊、手で書いた項目は残す。
 
