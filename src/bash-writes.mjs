@@ -8,7 +8,7 @@
  * setsid …) is read with the grammar of the external-change guard when the caller gives it ({launch}: launchStarts,
  * launchDirs, launchPlace and launchCodes of src/external-change-guard.mjs, which reads the LAUNCHERS table; this module
  * is below that guard, which imports its lexer, so it takes them as an argument), and the command it starts is read as
- * one written alone (#2694). Without {launch}, a launcher is read as any other program, as before. */
+ * one written alone (#2694). Without {launch}, a launcher is read like every other program, as before. */
 
 const OPS=['&&','||',';;','|&','>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','|',';','&','(',')','<','>'];
 const REDIR=new Set(['>>','>|','&>>','&>','<<<','<<-','<<','<>','>&','<&','<','>']);
@@ -886,7 +886,7 @@ function bodyAt(command,depth,ctx){
 const HOME_VAR=/^(?:\$HOME(?!\w)|\$\{HOME\})(?=\/|$)/;
 const homeForm=v=>{const m=HOME_VAR.exec(v);if(!m)return null;const rest=v.slice(m[0].length);return /[$`]/.test(rest)?null:'~'+rest;};
 // {launch}: the launcher grammar of the external-change guard (see the head of this file); without it a launcher is read
-// as any other program.
+// like every other program.
 export function readCommand(command,{launch=null}={}){return readAt(command,0,{launch,budget:launchBudget()});}
 function readAt(command,depth,ctx){
  const starts=[],writes=[],reads=[],texts=new Set();let cdBase='.';

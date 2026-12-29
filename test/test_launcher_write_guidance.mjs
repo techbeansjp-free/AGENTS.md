@@ -125,7 +125,7 @@ test('本番の変更・取り消せない削除の確認が残る：a launched 
  for(const c of ['mise exec -- rm -rf /','uv run rm -rf ~','rm -rf /','mise exec -- gh pr merge 12 --merge'])assert.equal(decide(c),'deny',c);
 });
 
-test('without the launcher grammar the static reading reads a launcher as any other program, as before (#2694)',()=>{
+test('without the launcher grammar the static reading reads a launcher like every other program, as before (#2694)',()=>{
  // the memory guard (src/memory-write.mjs) reads the writes so: its decision on a launched command stays as it was
  for(const c of ['mise exec -- rm -rf ./build','uv run touch ./x','setsid tee out'])assert.deepEqual(readBare(c).writes,[],c);
  assert.deepEqual(readBare('rm -rf ./build').writes,[{path:'./build',base:'.'}]);
