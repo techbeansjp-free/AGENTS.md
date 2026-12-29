@@ -12,7 +12,8 @@
  *    (--force-if-includes alone is not one: git-push(1) makes it a no-op without --force-with-lease)
  *  4 a push to the default branch (main, HEAD:main, :main, --all, the matching refspec :): refused. A push without a
  *    refspec, or with HEAD, has its destination read as git reads it (remote.<name>.push, remote.<name>.mirror,
- *    push.default, the current branch and its upstream).
+ *    push.default, the current branch and its upstream); so has a refspec without a colon (explicitPush: a refspec of
+ *    remote.<name>.push that matches it, else the branch's upstream with push.default upstream, by the same rule).
  *    Rows 3 and 4 hold for every git command that writes the refs of another repository, not only push: send-pack and
  *    http-push are read by their own options; one whose refs are not in its words (receive-pack, remote-<helper>, a
  *    send-pack reading them from stdin) is refused, except the send-pack a remote helper starts for an https push (it
@@ -341,7 +342,7 @@ export function impliedPush(config,{repository=null,current=null}={}){
  if(mode==='nothing')return {mirror,refspecs:[]};
  if(mode==='matching')return {mirror,refspecs:[':']};
  if(!current)return {mirror,refspecs:[]};
- const merge=value(`branch.${current}.merge`),upstream=merge?`${current}:${merge}`:null;
+ const upstream=upstreamRefspec(pairs,current);
  if(mode==='current')return {mirror,refspecs:[current]};
  if(mode==='upstream'||mode==='tracking')return {mirror,refspecs:upstream?[upstream]:[]};
  return {mirror,refspecs:[current]};
@@ -358,6 +359,7 @@ export function impliedPush(config,{repository=null,current=null}={}){
  * with the call's global options (-C, -c …) and gives {status, stdout}, or null when it could not run. Throws when the
  * configuration of a push cannot be read (a failed judgement: the caller decides on the safe side).
  */
+// git(globals, args): {status, stdout, error, signal} as spawnSync gives them, or null for a call that could not run.
 export function gitContext(args,git){
  const g=gitCall(args),names=new Set(['main','master']);
  const shape=remoteWriteShape(g.sub,g.rest);
@@ -368,9 +370,18 @@ export function gitContext(args,git){
  if(g.sub==='push'){
   out.current=text(['symbolic-ref','--quiet','--short','HEAD']);
   const listed=git(g.global,['config','-z','--list']);
-  // Unread configuration is a failed judgement: the launcher refuses the push, the hook asks.
-  if(!listed||listed.status!==0||typeof listed.stdout!=='string')throw Error('git config --list failed');
-  out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
+  // Unread configuration is a failed judgement (the launcher refuses the push; the hook reads the push by its words)
+  // only for a push whose destination comes from it alone (no refspec: push.default, remote.<name>.push and the
+  // upstream pick it). A push that names its refspecs is read from its words with the -c values (a work branch is not
+  // refused for it; one that names a default branch or forces is refused by its words). Only git ending on its own
+  // with an error (a broken config) is read that way: a call that did not end (timeout, signal, spawn error; null) is a
+  // failed judgement, since the real git may read the configuration.
+  const read=listed?configListRead(listed):'failed';
+  if(read!=='read'){
+   if(read==='failed'||!shape.refspecs.length&&!shape.all&&!shape.mirror)throw Error('git config --list failed');
+   out.config=g.config.map(configPair);
+  }
+  else out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
   remote=pushRemote(out.config,{repository:shape.repository,current:out.current});
  }
  // The urls as git resolves them, with the same global options as the push (a failed call is null: not the same).
@@ -401,6 +412,71 @@ export function hookPushShape(args,context){
  if(shape.dryRun||shape.invalid)return null;
  const row=shimShape('git',a,context??{});
  return row==='force'||row==='default'?row:null;
+}
+// The refspec that sends the branch b (a short name, or refs/heads/<b>) to its upstream (branch.<b>.merge), or null.
+// pairs: [key, value] with keys as configKey gives them, a later one winning.
+function upstreamRefspec(pairs,b,spec=b){
+ const name=b.startsWith('refs/heads/')?b.slice(11):b.startsWith('refs/')?null:b;
+ let merge;for(const [k,v] of pairs)if(name!==null&&k===`branch.${name}.merge`)merge=v;
+ return merge?`${spec}:${merge}`:null;
+}
+// The text that the * of a refspec side matched in a full ref name, or null (git expands one *, / included).
+function globPart(pattern,ref){
+ const star=pattern.indexOf('*');
+ if(star<0)return pattern===ref?'':null;
+ const head=pattern.slice(0,star),tail=pattern.slice(star+1);
+ return ref.length>=head.length+tail.length&&ref.startsWith(head)&&ref.endsWith(tail)?ref.slice(head.length,ref.length-tail.length):null;
+}
+/**
+ * The refspecs that a push given refspecs sends, as git maps a refspec without a colon (git push: ":<dst> can be
+ * omitted ... such a push will update a ref that <src> normally updates without any <refspec> on the command line"):
+ * by a refspec of remote.<remote>.push whose source matches it (its + forces this push too), else with push.default
+ * upstream or tracking by the upstream of that branch (branch.<name>.merge), else to the same name. The same rule
+ * gives the upstream of a push without refspecs (impliedPush, upstreamRefspec). HEAD, @, a negative refspec and one
+ * with a colon are kept; so is every refspec of a --delete (git deletes the name as written).
+ * Which ref a short source names is not read (git takes the first that exists of <name>, refs/<name>, refs/tags/<name>,
+ * refs/heads/<name>, refs/remotes/<name>, refs/remotes/<name>/HEAD: heads/feature is refs/heads/feature, origin/main
+ * refs/remotes/origin/main), so every one of them is read and their destinations are joined: the safe side. For each, a
+ * matching refspec of remote.<remote>.push gives its destination; one that a negative refspec (^ref) of the remote also
+ * matches gives the next rule's destination too (the safe side); a refspec of remote.<remote>.push whose source is a short
+ * name is read as matching the name as written, besides the next rule (git matches the full name only: the safe side).
+ * config: [key, value] pairs, a later one winning.
+ */
+// How a git config --list call ended: 'read', 'broken' (git ended on its own with an error: a configuration it cannot
+// read), 'failed' (it did not end: a timeout, a signal, a spawn error).
+export function configListRead(listed){
+ if(listed.error||listed.signal!=null||typeof listed.status!=='number')return 'failed';
+ return listed.status===0?'read':'broken';
+}
+export function explicitPush(refspecs,config,{repository=null,current=null,remove=false}={}){
+ if(remove)return refspecs;
+ const pairs=config.map(([k,v])=>[configKey(k),v]);
+ const remote=pushRemote(config,{repository,current});
+ let mode='simple';for(const [k,v] of pairs)if(k==='push.default'&&v!==undefined)mode=v.toLowerCase();
+ const configured=pairs.filter(([k,v])=>k===`remote.${remote}.push`&&v!==undefined).map(([,v])=>v);
+ const negative=configured.filter(c=>c.startsWith('^')).map(c=>c.slice(1));
+ const upstreamMode=mode==='upstream'||mode==='tracking';
+ return refspecs.flatMap(spec=>{
+  const plus=spec.startsWith('+'),s=plus?spec.slice(1):spec;
+  if(s.includes(':')||s===''||s==='HEAD'||s==='@'||s.startsWith('^'))return [spec];
+  const fulls=s.startsWith('refs/')?[s]:[`refs/${s}`,`refs/tags/${s}`,`refs/heads/${s}`,`refs/remotes/${s}`,`refs/remotes/${s}/HEAD`];
+  const out=new Set();
+  const next=ref=>{const r=upstreamMode&&ref.startsWith('refs/heads/')?upstreamRefspec(pairs,ref,spec):null;out.add(r??spec);};
+  for(const ref of fulls){
+   let exact=false;
+   for(const c of configured){
+    const forced=c.startsWith('+'),cs=forced?c.slice(1):c,colon=cs.lastIndexOf(':');
+    if(colon<0)continue;
+    const src=cs.slice(0,colon),dst=cs.slice(colon+1),short=!src.startsWith('refs/');
+    const m=globPart(src,short?s:ref);
+    if(m===null)continue;
+    out.add(`${plus||forced?'+':''}${s}:${dst.replace('*',m)}`);
+    if(!short)exact=true;
+   }
+   if(!exact||negative.some(n=>globPart(n,ref)!==null))next(ref);
+  }
+  return [...out];
+ });
 }
 
 /** The destinations a push names by its refspecs, as written (src:dst and :dst give dst; a name, also a glob, is its own
@@ -576,7 +652,10 @@ export function shimShape(prog,args,{defaultBranches=['main','master'],config,cu
   if(shape.stateless)return shape.force?'force':shape.stdin&&!shape.all&&!shape.refspecs.length?null:'remoteUnread';
   if(shape.stdin)return 'remoteUnread';
   let refspecs=shape.refspecs,mirror=false;
-  if(g.sub==='push'&&!refspecs.length&&!shape.all&&!shape.mirror)({mirror,refspecs}=impliedPush(config??g.config.map(configPair),{repository:shape.repository,current}));
+  const read=config??g.config.map(configPair);
+  if(g.sub==='push'&&!refspecs.length&&!shape.all&&!shape.mirror)({mirror,refspecs}=impliedPush(read,{repository:shape.repository,current}));
+  // A refspec without a colon goes where git maps it (explicitPush: remote.<name>.push, push.default upstream).
+  else if(g.sub==='push')refspecs=explicitPush(refspecs,read,{repository:shape.repository,current,remove:shape.delete});
   if(shape.force||mirror||refspecs.some(s=>s.startsWith('+')))return 'force';
   if(shape.all&&!shape.delete||shape.matching||refspecs.some(s=>s.replace(/^\+/,'')===':'))return 'default';
   // Every destination as a full ref name, a glob on either side included (writesBranch); --delete names destinations too.

@@ -179,7 +179,7 @@ function resolveGh(words){
 }
 // What the table needs to read a git call (exec-shim.mjs gitContext: the same reading as the hook's push confirmation),
 // with the real git; unread configuration of a push throws: a failed judgement, which the launcher refuses.
-const gitContext=words=>readGitContext(words,(globals,gitArgs)=>{const r=spawnSync('git',[...globals,...gitArgs],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});return {status:r.status,stdout:r.stdout};});
+const gitContext=words=>readGitContext(words,(globals,gitArgs)=>{const r=spawnSync('git',[...globals,...gitArgs],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});return {status:r.status,stdout:r.stdout,error:r.error,signal:r.signal};});
 // The default branches a gh api call or gh repo sync must not write: main, master and the HEAD of every remote of the
 // repository the call is started in (gh fills {owner}/{repo} from it; another repository named in the words may have
 // one of these names, so they are all kept: stricter, never looser).

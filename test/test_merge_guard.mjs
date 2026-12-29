@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {mergeCalls,mergeDecision,mergeGuidance,MERGE_SECTIONS,submitGuidance,reviewLaunchGuidance,stepGuidance,grantGuidance,modelGuidance,SUBMIT_SECTIONS,REVIEW_LAUNCH_SECTIONS,STEP_SECTIONS} from '../src/merge-guard.mjs';
-import {externalChangeDecision,sessionNamingDecision} from '../src/external-change-guard.mjs';
+import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {DECISIONS,editContext as rawEditContext,preToolUse as rawPreToolUse,toolDecision} from '../src/edit-context.mjs';
 import {guidanceOf,blockText,GUIDANCE_MAX_BYTES} from '../src/guidance-section.mjs';
 import {ascArgs} from '../src/bash-writes.mjs';
@@ -212,7 +212,6 @@ test('the merge sections are whole, under the cap, and given with every merge',(
 
 test('hook: a deny gives the decision alone; an ask and a passing merge carry the sections each time',t=>{
  assert.ok(DECISIONS.includes(mergeDecision));
- assert.ok(DECISIONS.indexOf(sessionNamingDecision)<DECISIONS.indexOf(mergeDecision));
  assert.ok(DECISIONS.indexOf(mergeDecision)<DECISIONS.indexOf(externalChangeDecision));
  const dir=tempDir('asc-merge-guard-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const o={stateDir:path.join(dir,'state'),decision:{env:{},evidenceDir:EVIDENCE}};
