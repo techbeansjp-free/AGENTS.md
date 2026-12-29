@@ -4037,16 +4037,22 @@ export const DEFAULT_READ_ALIASES=Object.freeze({mvnw:'mvn',mvnd:'mvn','docker-c
 const RUNNER_OWN=new Set(['add','audit','bin','cache','ci','config','create','dedupe','dlx','exec','help','i','import','info','init','install','link',
  'list','ls','outdated','pack','prune','publish','rebuild','remove','rm','root','run','run-script','set','start','store','test','unlink','update','up',
  'upgrade','version','why','workspace','workspaces','x']);
-// Whether the text holds the name n as a word of its own (not a part of a longer name: eslint in eslint-plugin)
-const nameWordIn=(n,text)=>new RegExp('(?:^|[^\\w.-])'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\w.-])').test(text);
 /** The programs of the table that the words cw (a command as read: behind a launcher already) may run: the program
  * itself (also by a path or another name), the bin a runner runs by its shorthand (yarn eslint, pnpm jest, bun run tsc),
  * and the module of python -m. */
+// Options of a runner (pnpm, yarn, bun) that always take the next word as their value (PR CodeRabbit: pnpm --dir jest mytool)
+const RUNNER_TAKES=/^(?:--filter|-F|--cwd|-C|--dir|--prefix)$/;
 function readerPrograms(cw){
- const out=new Set(),add=w=>{if(typeof w!=='string'||!w)return;const n=base(w);out.add(DEFAULT_READ_ALIASES[n]??n);};
+ // a package spec with a version (npx eslint@8, pnpm dlx eslint@8) is the package: the version is dropped, a leading @
+ // of a scope kept (@scope/tool@1 is @scope/tool)
+ const out=new Set(),add=w=>{if(typeof w!=='string'||!w)return;const n=base(w.replace(/(?!^)@[^/@]*$/,''));out.add(DEFAULT_READ_ALIASES[n]??n);};
  const n=base(cw[0]);
- // docker and podman read a compose file only for their compose subcommand
- if(/^(?:docker|podman)$/.test(n)){if(cw.includes('compose'))out.add('docker');return out;}
+ // docker and podman read a compose file only for their compose subcommand: the first word after the global options
+ // (and the values of those that take one; PR CodeRabbit: docker run alpine echo compose is not compose)
+ if(/^(?:docker|podman)$/.test(n)){
+  for(let i=1;i<cw.length;i++){const w=cw[i];if(w.startsWith('-')){if(DOCKER_VALUE.test(w))i++;continue;}if(w==='compose')out.add('docker');break;}
+  return out;
+ }
  add(cw[0]);
  if(/^(?:pnpm|yarn|bun)$/.test(n)){
   // The words before the bin are options, their values and run (x for bun), in any mix; whether an option takes a value
@@ -4059,13 +4065,57 @@ function readerPrograms(cw){
    if(p>=cw.length||seen.has(p))continue;
    seen.add(p);
    const w=cw[p];
-   if(w.startsWith('-')){todo.push(p+1);if(!w.includes('='))todo.push(p+2);continue;}
+   if(w.startsWith('-')){if(RUNNER_TAKES.test(w))todo.push(p+2);else{todo.push(p+1);if(!w.includes('='))todo.push(p+2);}continue;}
    if(w==='run'||n==='bun'&&w==='x')todo.push(p+1);
    else if(!RUNNER_OWN.has(w))add(w);
   }
  }
- if(/^python(?:\d+(?:\.\d+)?)?$/.test(n)){const m=cw.findIndex(w=>w==='-m');if(m>0&&cw[m+1])add(cw[m+1].split('.')[0]);}
+ // python: the options are read up to the one that picks what runs (-c code, -m module, a script); -m may be joined to
+ // flags before it (-Im) and to its module (-mpre_commit). -W and -X take a value (PR CodeRabbit).
+ if(/^python(?:\d+(?:\.\d+)?)?$/.test(n))py:for(let i=1;i<cw.length;i++){
+  const w=cw[i];
+  if(!w.startsWith('-')||w==='-'||w==='--'||w.startsWith('--'))break;
+  for(let j=1;j<w.length;j++){
+   const c=w[j];
+   if(c==='m'){const mod=j+1<w.length?w.slice(j+1):cw[i+1];if(mod)add(mod.split('.')[0]);break py;}
+   if(c==='c')break py;
+   if(c==='W'||c==='X'){if(j+1===w.length)i++;break;}
+  }
+ }
  return out;
+}
+/** The body text of each definition of the function or alias name in text, or null where one is not found by its words
+ * (the caller then reads the whole text). A function body ends where its braces or parentheses close (quotes skipped). */
+function fnBodies(name,text){
+ const q=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),out=[];
+ const head=new RegExp('(?:^|[\\s;&|(){}])(?:function\\s+'+q+'(?:\\s*\\(\\s*\\))?|'+q+'\\s*\\(\\s*\\))\\s*([{(])','g');
+ for(const m of text.matchAll(head)){
+  const open=m[1],close=open==='{'?'}':')';let d=0,k=m.index+m[0].length-1,quote='';
+  for(;k<text.length;k++){
+   const c=text[k];
+   if(quote){if(c===quote)quote='';else if(c==='\\'&&quote==='"')k++;continue;}
+   if(c==='\\'){k++;continue;}
+   if(c==="'"||c==='"'){quote=c;continue;}
+   if(c===open)d++;else if(c===close&&--d===0)break;
+  }
+  if(d!==0)return null;
+  out.push(text.slice(m.index+m[0].length,k));
+ }
+ const alias=new RegExp('\\balias\\s+'+q+'=','g');
+ for(const m of text.matchAll(alias)){const t=lex(text.slice(m.index+m[0].length))[0];if(t?.t!=='w')return null;out.push(t.v);}
+ return out.length?out:null;
+}
+/** Whether calling the function or alias name (defined in text) may run a program of readers: a word of its body, quotes
+ * removed, names one (or another name of one), also through another function it calls. Fail-closed: where a body is not
+ * found, any word of the whole text counts (PR CodeRabbit: an uncalled function, es'lint'). */
+function fnRuns(name,text,readers,fns,seen=new Set()){
+ if(seen.has(name))return false;
+ seen.add(name);
+ const bodies=fnBodies(name,text);
+ const words=src=>lex(src).filter(t=>t.t==='w').map(t=>t.v);
+ const named=w=>{const b=base(w.replace(/(?!^)@[^/@]*$/,''));return readers.has(DEFAULT_READ_ALIASES[b]??b);};
+ if(!bodies)return words(text).some(named);
+ return bodies.some(b=>words(b).some(w=>named(w)||fns.has(w)&&fnRuns(w,text,readers,fns,seen)));
 }
 /** The programs of DEFAULT_READ_FILES that read the file named k (the last part of a path) by its default name. */
 export const defaultReaders=k=>Object.keys(DEFAULT_READ_FILES).filter(p=>DEFAULT_READ_FILES[p].some(n=>nameIs(n,k)));
@@ -5500,8 +5550,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   if(bound.frameReaders)for(const v of [...views,...items]){
    if(!v.cw.length)continue;
    const text=bound.top??command;
-   const hit=bound.fns?.has(v.cw[0])?[...bound.frameReaders].some(p=>nameWordIn(p,text))||
-    Object.entries(DEFAULT_READ_ALIASES).some(([a,p])=>bound.frameReaders.has(p)&&nameWordIn(a,text))
+   const hit=bound.fns?.has(v.cw[0])?fnRuns(v.cw[0],text,bound.frameReaders,bound.fns)
     :[...readerPrograms(v.cw)].some(p=>bound.frameReaders.has(p));
    if(hit)unsure(bound,WRITTEN_USE);
   }
