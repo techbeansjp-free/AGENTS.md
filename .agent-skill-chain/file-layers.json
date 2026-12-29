@@ -10,6 +10,7 @@
     "src/bash-writes.mjs",
     "src/code-graph-checks.mjs",
     "src/gh-api-write.mjs",
+    "src/literal-vars.mjs",
     "src/code-graph-ontology.mjs",
     "src/delete-guard.mjs",
     "src/exec-shim.mjs",
