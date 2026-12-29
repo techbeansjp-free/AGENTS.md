@@ -1,0 +1,151 @@
+/**
+ * The hook asks before exactly three kinds of git push, by the table and the destination reading of the exec-time shim
+ * (src/exec-shim.mjs hookPushShape, shimShape, gitContext): a force push, a push whose destination may be a default
+ * branch (from the refspecs and from the configuration: push.default, the upstream, remote.<name>.push), and the
+ * deletion of a default branch. Every other push (a work branch, its deletion) gets no new ask or deny.
+ * The default branches: main, master and the HEAD of the remote the push goes to (refs/remotes/<remote>/HEAD).
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {toolDecision,hookGit} from '../src/edit-context.mjs';
+import {externalChangeDecision} from '../src/external-change-guard.mjs';
+import {gitContext,hookPushShape,shimShape} from '../src/exec-shim.mjs';
+import {kindsOf} from '../src/write-guidance.mjs';
+
+const git=(dir,...args)=>{const r=spawnSync('git',['-C',dir,...args],{encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}});assert.equal(r.status,0,`git ${args.join(' ')}: ${r.stderr}`);return r.stdout.trim();};
+// A bare remote whose HEAD is `head`, a clone on fix/x (upstream origin/fix/x) and a clone on main.
+function repos(t,{head='main'}={}){
+ const root=tempDir('asc-push-guard-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const remote=path.join(root,'remote.git'),seed=path.join(root,'seed'),work=path.join(root,'work'),onMain=path.join(root,'main');
+ spawnSync('git',['init','-q','--bare','-b',head,remote]);
+ spawnSync('git',['init','-q','-b',head,seed]);
+ for(const [k,v] of [['user.email','t@example.invalid'],['user.name','t'],['commit.gpgsign','false']])git(seed,'config',k,v);
+ fs.writeFileSync(path.join(seed,'a'),'a\n');git(seed,'add','a');git(seed,'commit','-q','-m','a');
+ if(head!=='main')git(seed,'branch','main');
+ git(seed,'remote','add','origin',remote);git(seed,'push','-q','origin','--all');
+ for(const dir of [work,onMain]){spawnSync('git',['clone','-q',remote,dir]);git(dir,'config','push.default','simple');}
+ git(work,'switch','-q','-c','fix/x');git(work,'push','-q','-u','origin','fix/x');
+ git(onMain,'switch','-q','main');
+ return {root,remote,work,onMain};
+}
+const decide=(command,cwd,input={})=>toolDecision({tool_name:'Bash',cwd,tool_input:{command},...input},{env:{}});
+const asked=(command,cwd)=>{const d=decide(command,cwd);return d?.decision==='ask'&&kindsOf(d).includes('external.ask')&&/git push/.test(d.reason)?d.reason:null;};
+
+test('1. a force push is asked, in every form of the shim table (also --force-if-includes and a +refspec)',t=>{
+ const {work}=repos(t);
+ for(const c of ['git push --force origin fix/x','git push -f','git push -fu origin fix/x','git push --force-with-lease origin fix/x',
+  'git push --force-with-lease=fix/x origin fix/x','git push --force-if-includes origin fix/x','git push origin +fix/x','git push origin +HEAD:fix/x',
+  'git push --mirror origin','git push --forc origin fix/x'])
+  assert.match(asked(c,work)??'',/force push/,c);
+});
+
+test('2. a push whose refspec names a default branch is asked (main, master, the remote HEAD, a full ref, --all, :)',t=>{
+ const {work}=repos(t,{head:'develop'});
+ for(const c of ['git push origin main','git push origin HEAD:main','git push origin fix/x:refs/heads/main','git push origin fix/x:master',
+  'git push origin develop','git push origin HEAD:develop','git push --all origin','git push origin :','git push origin "refs/heads/*:refs/heads/*"'])
+  assert.match(asked(c,work)??'',/既定のbranch/,c);
+});
+
+test('2. a push whose configuration makes its destination a default branch is asked (push.default, upstream, remote.<name>.push)',t=>{
+ const {work,onMain}=repos(t);
+ // on main: simple and current push main to main
+ for(const c of ['git push','git push origin','git push origin HEAD','git push -u origin HEAD','git -c push.default=current push'])
+  assert.match(asked(c,onMain)??'',/既定のbranch/,c);
+ // on fix/x: push.default=upstream with main as its upstream; matching; remote.origin.push
+ for(const c of ['git -c push.default=upstream -c branch.fix/x.merge=refs/heads/main push','git -c push.default=matching push',
+  'git -c remote.origin.push=HEAD:main push','git -c remote.origin.push=refs/heads/fix/x:refs/heads/main push origin'])
+  assert.match(asked(c,work)??'',/既定のbranch/,c);
+ // the same from the repository's own configuration
+ git(work,'config','remote.origin.push','HEAD:refs/heads/main');
+ assert.match(asked('git push',work)??'',/既定のbranch/);
+ git(work,'config','--unset','remote.origin.push');
+ git(work,'config','push.default','upstream');git(work,'config','branch.fix/x.merge','refs/heads/main');
+ assert.match(asked('git push',work)??'',/既定のbranch/);
+});
+
+test('3. deleting a default branch is asked (--delete, -d, :main)',t=>{
+ const {work}=repos(t);
+ for(const c of ['git push --delete origin main','git push -d origin main','git push origin --delete master','git push origin :main','git push origin :refs/heads/main'])
+  assert.match(asked(c,work)??'',/既定のbranch/,c);
+});
+
+test('launchers, wrappers and git -C: read by the shared readings, in the directory the push runs in',t=>{
+ const {root,work,onMain}=repos(t);
+ for(const [c,cwd] of [['mise exec -- git push --force origin fix/x',work],['mise exec node@24 -- git push origin main',work],['env git push origin HEAD:main',work],
+  ['env -C main git push',root],[`git -C ${onMain} push`,root],[`cd ${onMain} && git push`,root],['timeout 60 git push -f',work],['sudo -u x git push origin main',work],
+  ['bash -c "git push --force origin fix/x"',work],[`sh -c 'cd ${onMain} && git push'`,root]])
+  assert.ok(asked(c,cwd),c);
+ // the same launchers in front of a push to a work branch pass
+ for(const [c,cwd] of [['mise exec -- git push -u origin fix/x',work],['env git push origin fix/x',work],['env -C work git push',root],[`git -C ${work} push`,root],[`cd ${work} && git push -u origin HEAD`,root]])
+  assert.equal(decide(c,cwd),null,c);
+});
+
+test('a push to a work branch, and deleting one, pass: no new ask or deny',t=>{
+ const {work}=repos(t);
+ for(const c of ['git push','git push -u origin fix/x','git push origin fix/x','git push origin HEAD','git push -u origin HEAD','git push --set-upstream origin fix/x',
+  'git push origin fix/x:fix/y','git push --delete origin fix/old','git push origin :fix/old','git push --tags origin','git push -q origin fix/x 2>&1 | tail -1',
+  'git push --no-force origin fix/x','git push origin fix/x && gh pr create --fill'])
+  assert.equal(decide(c,work),null,c);
+});
+
+test('--dry-run is judged as the same push (stated: no exception; it is rare and the words without it would write)',t=>{
+ const {work}=repos(t);
+ assert.ok(asked('git push --dry-run --force origin fix/x',work));
+ assert.ok(asked('git push -n origin main',work));
+ assert.equal(decide('git push --dry-run origin fix/x',work),null);
+});
+
+test('a push whose context cannot be read is judged by its words alone: no confirmation that is not needed',t=>{
+ const {root,work,onMain}=repos(t);
+ const gone=path.join(root,'gone');
+ // the place or the configuration cannot be read (a directory a variable gives, one that does not exist, a branch
+ // switched earlier in the command): what only the configuration decides is not asked
+ for(const [c,cwd] of [['cd "$D" && git push',work],['cd "$D" && git push origin HEAD',work],[`git -C ${gone} push`,root],[`git -C ${gone} push -u origin fix/x`,root],
+  ['git -C "$W" push',work],['git -C "$W" push -u origin fix/x',work],['git switch main && git push',work],['git push',gone],[`GIT_DIR=${onMain}/.git git push`,root]])
+  assert.equal(decide(c,cwd),null,c);
+ // …but the forms its words show are asked
+ for(const [c,cwd] of [['cd "$D" && git push --force',work],['cd "$D" && git push origin main',work],[`git -C ${gone} push origin HEAD:main`,root],['git -C "$W" push --delete origin main',work],['git switch main && git push -f',work]])
+  assert.ok(asked(c,cwd),c);
+ // a word that a variable or a substitution fills is read as written
+ for(const c of ['git push origin "$B"','git push $OPTS origin fix/x','git push -u origin "${BRANCH:?}"'])assert.equal(decide(c,work),null,c);
+ assert.ok(asked('git push --force origin "$B"',work));
+ // a substitution that prints the current branch is read as HEAD: a work branch passes, main is asked
+ for(const c of ['git push -u origin "$(git branch --show-current)"','git push origin $(git rev-parse --abbrev-ref HEAD)','git push -u origin "$(git symbolic-ref --short HEAD)"'])assert.equal(decide(c,work),null,c);
+ assert.match(asked('git push -u origin "$(git branch --show-current)"',onMain)??'',/既定のbranch/);
+ // words given to code that is not read, whose place is not known (after a cd to a directory that does not exist): not
+ // read with the git of the call's directory
+ assert.equal(decide(`cd ${gone} && while false; do :; done; bash "$X" git push origin HEAD`,onMain),null);
+ assert.ok(asked(`bash "$X" git push --force origin fix/x`,onMain));
+ // without the hook's reader of git (a caller of the guard alone), the same: by the words alone
+ const alone=c=>externalChangeDecision({tool_name:'Bash',cwd:onMain,tool_input:{command:c}},{env:{}})?.decision??null;
+ assert.equal(alone('git push'),null);
+ assert.equal(alone('git push origin main'),'ask');
+});
+
+test('the hook reads the destination by the same rule and context as the exec-time shim',t=>{
+ const {work,onMain}=repos(t,{head:'develop'});
+ const ctx=(dir,words)=>gitContext(words,(globals,args)=>hookGit(dir,globals,args));
+ assert.deepEqual([...ctx(work,['push']).defaultBranches].sort(),['develop','main','master']);
+ assert.equal(ctx(work,['push']).current,'fix/x');
+ assert.equal(ctx(onMain,['push']).current,'main');
+ assert.throws(()=>gitContext(['push'],()=>({status:1,stdout:''})),/config --list failed/);
+ for(const [dir,words] of [[work,['push','--force-if-includes','origin','fix/x']],[work,['push','origin','develop']],[onMain,['push']],[work,['push']],[work,['push','--delete','origin','main']],[work,['push','-u','origin','fix/x']]]){
+  const c=ctx(dir,words);
+  assert.equal(hookPushShape(words,c),shimShape('git',words,c),words.join(' '));
+ }
+});
+
+test('本番の変更・取り消せない削除の確認が残る（push の確認を足しても）',t=>{
+ const {work}=repos(t);
+ for(const c of ['terraform apply','aws ecs update-service --cluster c --service s','gh release delete v1 --yes','git worktree remove --force .worktrees/x'])
+  assert.equal(decide(c,work)?.decision,'ask',c);
+ assert.equal(decide('rm -rf /',work)?.decision,'deny');
+ assert.equal(decide('gh pr merge 1 --merge',work)?.decision,'deny');
+ // a push in the same command does not hide them
+ assert.equal(decide('git push -u origin fix/x && terraform apply',work)?.decision,'ask');
+ assert.equal(decide('git push -u origin fix/x; rm -rf /',work)?.decision,'deny');
+});

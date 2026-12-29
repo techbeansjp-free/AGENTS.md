@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushRemote,pushesWhereFetched,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption} from './exec-shim.mjs';
+import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption,gitContext as readGitContext} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
 
 const FAILED=70;
@@ -177,33 +177,9 @@ function resolveGh(words){
  if(!split)return {words,refuse:'aliasUnread'};
  return {words:[...before,...split,...after.filter((_,k)=>!used.has(k))]};
 }
-// What the table needs to read a git call that writes the refs of another repository: the default branches of its
-// destination (main, master and refs/remotes/<remote>/HEAD of the remote a push goes to, as git picks it: its words
-// (also --repo), else pushRemote's configuration; for a URL, a path, a remote whose HEAD is not known, or one that git
-// does not resolve to the same single url to fetch and to push (pushesWhereFetched), the HEAD of every remote), and, for
-// a push, the current branch and the configuration git reads (git config --list: the files, the environment and -c).
-function gitContext(words){
- const g=gitCall(words),names=new Set(['main','master']);
- const shape=remoteWriteShape(g.sub,g.rest);
- if(!shape||shape.unread)return {defaultBranches:[...names]};
- const out={};
- let remote=null;
- if(g.sub==='push'){
-  out.current=realGit(g.global,['symbolic-ref','--quiet','--short','HEAD']);
-  const listed=spawnSync('git',[...g.global,'config','-z','--list'],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});
-  // Unread configuration is a failed judgement: the launcher refuses the push.
-  if(listed.status!==0)throw Error('git config --list failed');
-  out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
-  remote=pushRemote(out.config,{repository:shape.repository,current:out.current});
- }
- // The urls as git resolves them, with the same global options as the push (a failed call is null: not the same).
- const urls=args=>{const t=realGit(g.global,['remote','get-url',...args,'--',remote]);return t===null?null:t.split('\n').filter(Boolean);};
- const named=remote&&/^[A-Za-z0-9._-]+$/.test(remote)&&pushesWhereFetched(remote,urls(['--all']),urls(['--push','--all']));
- const head=named?realGit(g.global,['symbolic-ref','--quiet','--short',`refs/remotes/${remote}/HEAD`]):null;
- if(head?.startsWith(`${remote}/`))names.add(head.slice(remote.length+1));
- else for(const name of (realGit(g.global,['for-each-ref','--format=%(symref:lstrip=3)','refs/remotes/*/HEAD'])??'').split('\n'))if(name)names.add(name);
- return {defaultBranches:[...names],...out};
-}
+// What the table needs to read a git call (exec-shim.mjs gitContext: the same reading as the hook's push confirmation),
+// with the real git; unread configuration of a push throws: a failed judgement, which the launcher refuses.
+const gitContext=words=>readGitContext(words,(globals,gitArgs)=>{const r=spawnSync('git',[...globals,...gitArgs],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});return {status:r.status,stdout:r.stdout};});
 // The default branches a gh api call or gh repo sync must not write: main, master and the HEAD of every remote of the
 // repository the call is started in (gh fills {owner}/{repo} from it; another repository named in the words may have
 // one of these names, so they are all kept: stricter, never looser).

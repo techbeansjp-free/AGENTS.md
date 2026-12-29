@@ -8,7 +8,8 @@
  *  1 `gh pr merge` and the GraphQL `enqueuePullRequest` without a valid passed merge-check record: refused (the hook's
  *    own decision, src/merge-guard.mjs and src/merge-evidence.mjs)
  *  2 `gh pr merge --admin`: refused
- *  3 a force push (--force, -f in a cluster such as -fu, --force-with-lease, a +refspec, --mirror): refused
+ *  3 a force push (--force, -f in a cluster such as -fu, --force-with-lease, --force-if-includes, a +refspec, --mirror):
+ *    refused
  *  4 a push to the default branch (main, HEAD:main, :main, --all, the matching refspec :): refused. A push without a
  *    refspec, or with HEAD, has its destination read as git reads it (remote.<name>.push, remote.<name>.mirror,
  *    push.default, the current branch and its upstream).
@@ -81,7 +82,7 @@ export function gitCall(args){
 // prefix of, so an ambiguous prefix (which git itself rejects) is read on the safe side.
 const PUSH_LONG={verbose:{},quiet:{},repo:{value:true},all:{stop:'all'},branches:{stop:'all'},mirror:{stop:'mirror'},
  delete:{stop:'delete'},tags:{},'dry-run':{},porcelain:{},force:{stop:'force'},'force-with-lease':{stop:'force'},
- 'force-if-includes':{},'recurse-submodules':{value:true},thin:{},'receive-pack':{value:true},exec:{value:true},
+ 'force-if-includes':{stop:'force'},'recurse-submodules':{value:true},thin:{},'receive-pack':{value:true},exec:{value:true},
  'set-upstream':{},progress:{},prune:{},'no-verify':{},verify:{},'follow-tags':{},signed:{},atomic:{},
  'push-option':{value:true},ipv4:{},ipv6:{}};
 /** The git push long options a word names: [] for a negation (--no-force) or a word that names none. */
@@ -257,6 +258,57 @@ export function impliedPush(config,{repository=null,current=null}={}){
  if(mode==='current')return {mirror,refspecs:[current]};
  if(mode==='upstream'||mode==='tracking')return {mirror,refspecs:upstream?[upstream]:[]};
  return {mirror,refspecs:[current,...upstream?[upstream]:[]]};
+}
+
+/**
+ * What the table needs to read a git call that writes the refs of another repository (shimShape's options): the default
+ * branches of its destination (main, master and refs/remotes/<remote>/HEAD of the remote a push goes to, as git picks
+ * it: its words (also --repo), else pushRemote's configuration; for a URL, a path, a remote whose HEAD is not known, or
+ * one that git does not resolve to the same single url to fetch and to push (pushesWhereFetched), the HEAD of every
+ * remote), and, for a push, the current branch and the configuration git reads (git config --list: the files, the
+ * environment and -c). The one reading of the exec-time judge (src/exec-shim-judge.mjs) and of the hook's push
+ * confirmation (src/external-change-guard.mjs), so both read the same destination. git(globals, args): runs the real git
+ * with the call's global options (-C, -c …) and gives {status, stdout}, or null when it could not run. Throws when the
+ * configuration of a push cannot be read (a failed judgement: the caller decides on the safe side).
+ */
+export function gitContext(args,git){
+ const g=gitCall(args),names=new Set(['main','master']);
+ const shape=remoteWriteShape(g.sub,g.rest);
+ if(!shape||shape.unread)return {defaultBranches:[...names]};
+ const text=(more)=>{const r=git(g.global,more);return r&&r.status===0&&typeof r.stdout==='string'?r.stdout.trim():null;};
+ const out={};
+ let remote=null;
+ if(g.sub==='push'){
+  out.current=text(['symbolic-ref','--quiet','--short','HEAD']);
+  const listed=git(g.global,['config','-z','--list']);
+  // Unread configuration is a failed judgement: the launcher refuses the push, the hook asks.
+  if(!listed||listed.status!==0||typeof listed.stdout!=='string')throw Error('git config --list failed');
+  out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
+  remote=pushRemote(out.config,{repository:shape.repository,current:out.current});
+ }
+ // The urls as git resolves them, with the same global options as the push (a failed call is null: not the same).
+ const urls=more=>{const t=text(['remote','get-url',...more,'--',remote]);return t===null?null:t.split('\n').filter(Boolean);};
+ const named=remote&&/^[A-Za-z0-9._-]+$/.test(remote)&&pushesWhereFetched(remote,urls(['--all']),urls(['--push','--all']));
+ const head=named?text(['symbolic-ref','--quiet','--short',`refs/remotes/${remote}/HEAD`]):null;
+ if(head?.startsWith(`${remote}/`))names.add(head.slice(remote.length+1));
+ else for(const name of (text(['for-each-ref','--format=%(symref:lstrip=3)','refs/remotes/*/HEAD'])??'').split('\n'))if(name)names.add(name);
+ return {defaultBranches:[...names],...out};
+}
+/**
+ * The hook's reading of a git push (the words after git, launchers and wrappers taken off): 'force' or 'default' by
+ * shimShape's rows 3 and 4 (the same table as the exec-time shim, on the same context: gitContext), else null (a push to
+ * a work branch, git push --delete of a work branch, every other git command). Only these forms are asked: a force
+ * push, a push whose destination is a default branch (from its refspecs and from its configuration), and the deletion
+ * of a default branch. context: gitContext's answer, or null when it could not be read: then the push is read by its
+ * words alone (its own -c values, main and master, no current branch), so what only the configuration decides (a push
+ * without refspecs, HEAD) is not asked: the hook asks only for what it reads as one of the three forms (the owner's
+ * condition: no confirmation that is not needed); the exec-time shim judges such a push with what git reads when it runs.
+ */
+export function hookPushShape(args,context){
+ const a=words(args),g=gitCall(a);
+ if(g.sub!=='push')return null;
+ const row=shimShape('git',a,context??{});
+ return row==='force'||row==='default'?row:null;
 }
 
 /** The destinations a push names by its refspecs, as written (src:dst and :dst give dst; a name, also a glob, is its own

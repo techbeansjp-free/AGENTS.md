@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted,expansionsOf,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
+import {gitCall,gitContext,hookPushShape} from './exec-shim.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -705,6 +706,30 @@ function gitRoot(dir){
  }
 }
 const hasWorktrees=root=>{try{return fs.readdirSync(P.join(root,'.git','worktrees')).length>0;}catch{return false;}};
+// The ask of a git push (cw: git and its words), or null. Its context (exec-shim.mjs gitContext) is read by bound.gitRun
+// (the hook's reader of the real git, given by toolDecision: (dir, globals, args) => {status, stdout}) in the directory
+// the push starts in. A place not known (a directory that a variable gives, GIT_DIR or GIT_WORK_TREE, a branch switched
+// earlier in the command), no reader, or a failed reading is no context: hookPushShape then reads the push by its words
+// alone. A word that a variable or a substitution fills is read as written (a name that is not main); a substitution
+// that prints the current branch (git branch --show-current, git rev-parse --abbrev-ref HEAD, git symbolic-ref --short
+// HEAD) is read as HEAD, whose destination the context gives. (A push that xargs or parallel appends its input to is code
+// that is not read: the class 'unread', which passes here as other code not read does.)
+const PUSH_WHY={
+ force:'git push のforce push（`--force`・`-f`・`--force-with-lease`・`--force-if-includes`・`+`の付いたrefspec・`--mirror`。remoteの履歴を書き換える。作業用のbranchへ新しいcommitを足して普通にpushする）',
+ default:'既定のbranchを行き先にするか消すgit push（refspecの行き先、`--delete`・`:<branch>`、または設定（push.default・upstream・remote.<name>.push）から決まる行き先が既定のbranch。作業用のbranchへpushし、PRとmergeの手順を通す）',
+};
+const CURRENT_BRANCH=/^\$\(\s*git\s+(?:branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+(?:(?:-q|--quiet)\s+)?--short\s+HEAD)\s*\)$/;
+function pushWhy(cw,{at,tok,bound,command}){
+ const current=i=>!!tok(i+1)?.expand&&CURRENT_BRANCH.test(tok(i+1).v);
+ const words=cw.slice(1).map((w,i)=>current(i)?'HEAD':w);
+ const g=gitCall(words);
+ if(g.sub!=='push')return null;
+ let context=null;
+ const place=bound.switched||bound.gitPlace||GIT_PLACE.test(bound.top??command)||typeof at!=='string'||g.global.some((_,i)=>!!tok(i+1)?.expand)?null:at;
+ if(place!==null&&typeof bound.gitRun==='function'){try{context=gitContext(words,(globals,args)=>bound.gitRun(place,globals,args));}catch{context=null;}}
+ const row=hookPushShape(words,context);
+ return row?PUSH_WHY[row]:null;
+}
 // Why a git reset --hard in dir (null: not known) is asked, or null for the session's own checkout.
 function resetWhy(dir,cwd){
  if(dir===null||cwd===null)return 'git reset --hard の作業場所が静的に決まらない';
@@ -5526,6 +5551,13 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     // git at another repository: the place of the reset is not known
     if(sub==='reset'&&args.includes('--hard')||shifted){const why=resetWhy(shifted||bound.gitPlace||GIT_PLACE.test(bound.top??command)?null:d,ctx.cwd);if(why)return why;}
     if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
+    // A git push: only a force push, a push whose destination may be a default branch and the deletion of a default
+    // branch are asked, by the table and the reading of its destination that the exec-time shim uses (exec-shim.mjs
+    // hookPushShape, gitContext), read where the push runs (cd, env -C, a launcher's directory, git -C, -c).
+    const push=cw.includes('push')?pushWhy(cw,{at,tok,bound,command}):null;
+    if(push)return push;
+    // a branch switched before a push in the same command: the current branch the push reads is not the one read now
+    if(sub==='checkout'||sub==='switch')bound.switched=true;
    }
   }
   // M4: a word of a listed program that a variable or the input fills may name a listed operation (chosen: above)
@@ -5688,7 +5720,7 @@ export function externalChangeDecision(input,options={}){
  const env=options.env??process.env;
  if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const fresh=(moved,out)=>({left:READ_LIMIT,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0)});
+ const fresh=(moved,out)=>({left:READ_LIMIT,gitRun:typeof options.gitRun==='function'?options.gitRun:undefined,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0)});
  let bound=fresh(false,false),op=checkExternal(command,{cwd},0,bound);
  // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
  // loop or a function): the Bash command is decided again with the streams moved from the start

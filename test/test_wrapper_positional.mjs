@@ -176,7 +176,7 @@ test('a forwarding command after an assignment, a cd or a literal shift is judge
  for(const c of ['bash a3.sh x merge 1','bash s2.sh a b pr merge 1','bash cs.sh pr merge 1','bash cs.sh -v pr merge 1','bash as.sh pr merge 1','bash as.sh -- pr merge 1']){const d=decide(c,dir);assert.equal(d?.decision,merge.decision,c);assert(d.reason.includes(merge.reason),c);}
  // what the command written directly passes, the wrapper passes: git push, git merge, a file named merge, and plain wrappers
  put('rl.sh','#!/bin/bash\ncd "$(dirname "$0")"; RUST_LOG="$L" cargo "$@"\n');put('es.sh','#!/bin/bash\nshift; eslint "$@"\n');put('cc.sh','#!/bin/bash\n[ "$1" = -- ] && shift; cargo "$@"\n');
- for(const [c,direct] of [['bash git.sh push','git push'],['bash git.sh -C x push --force','git -C x push --force'],['bash git.sh merge f','git merge f'],['bash c.sh test merge','cargo test merge'],
+ for(const [c,direct] of [['bash git.sh push','git push'],['bash git.sh -C x push origin topic','git -C x push origin topic'],['bash git.sh merge f','git merge f'],['bash c.sh test merge','cargo test merge'],
   ['bash es.sh x merge','eslint merge'],['bash es.sh x src/merge-guard.mjs','eslint src/merge-guard.mjs'],['bash rl.sh test','cargo test'],['bash c.sh test','cargo test'],['bash g.sh pr view 1','gh pr view 1'],['bash cc.sh -- test','cargo test'],['bash cc.sh test','cargo test']]){
   assert.equal(decide(direct,dir),null,direct);assert.equal(decide(c,dir),null,c);
  }
