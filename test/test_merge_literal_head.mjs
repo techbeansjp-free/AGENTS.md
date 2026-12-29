@@ -162,6 +162,12 @@ test('#2719 review 001 (H1-H3): a word that only looks like an assignment, a nam
   `H=${H}; vared "$N"; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; sysread "$N"; gh pr merge 12 --match-head-commit "$H"`,
   `H=${H}; : \${(P)N::=x}; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; "eval" "$X"; gh pr merge 12 --match-head-commit "$H"`,
   // names the shell sets itself
+  // review 002 (H4): a name built by a brace range, a pattern or a glob; any builtin outside the allow-list
+  `H=${H}; unset {G..I}; gh pr merge 12 --merge --match-head-commit "$H"`,`H=${H}; read {G..I} </dev/null; gh pr merge 12 --match-head-commit=$H`,
+  `H=${H}; unset -m '[G-I]'; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; unset ?; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; read -a "x" y; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; set -A G x; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; exec 3>f; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; {e,}val "$X"; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; zstat -A G f; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; private G; gh pr merge 12 --match-head-commit "$H"`,
   `_=${H}; gh pr merge 12 --match-head-commit "$_"`,`for PWD in ${H}; do gh pr merge 12 --match-head-commit $PWD; done`,`OPTARG=${H}; gh pr merge 12 --match-head-commit "$OPTARG"`,
  ]){
   assert.equal(merge(c)?.decision,'deny',c);
