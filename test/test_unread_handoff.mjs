@@ -6,8 +6,8 @@
 //   that is not read, and as words given to code that is not read (an unreadable or touched script, a script whose place
 //   is not known, code or a command name from a variable): code not read may run its arguments, so they are judged as a
 //   command written directly (the coordinator's decision B under the owner's approval).
-// force push, a push to the default branch and git push --delete are not stopped by this hook (they pass written
-// directly too): the opt-in exec shim, GitHub's rules and the Host's deny settings stop them.
+// force push and a push to the default branch are asked by the external-change guard's git push confirmation, written
+// directly or as words given to code that is not read; git push --delete of a work branch is not stopped.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -162,9 +162,10 @@ test('#2681: code that is not read given more words than are judged is refused, 
  assert.deepEqual(kinds(decide(`bash -c "$X" _ ${'あ'.repeat(50000)}`,dir)),['external.tails']);
 });
 
-test('#2681: force push, a push to the default branch and git push --delete are not stopped by this hook, wrapped or not (as before when written directly)',t=>{
+test('force push and a push to the default branch are asked (the git push confirmation), wrapped or not; git push --delete of a work branch is not stopped',t=>{
  const dir=fixture(t);
- for(const c of ['git push --force origin main','git push origin main','git push --delete origin topic',
-  'bash -c "$X"; git push --force origin main','bash -c "$X" _ git push --delete origin topic'])
+ for(const c of ['git push --force origin main','git push origin main','bash -c "$X"; git push --force origin main','bash -c "$X" _ git push --force origin main'])
+  assert.equal(decide(c,dir)?.decision,'ask',c);
+ for(const c of ['git push --delete origin topic','bash -c "$X" _ git push --delete origin topic'])
   assert.equal(decide(c,dir),null,c);
 });

@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,expansionsOf,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
+import {gitCall,gitContext,hookPushShape,pushShape} from './exec-shim.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -706,6 +707,40 @@ function gitRoot(dir){
  }
 }
 const hasWorktrees=root=>{try{return fs.readdirSync(P.join(root,'.git','worktrees')).length>0;}catch{return false;}};
+// The ask of a git push (cw: git and its words), or null. Its context (exec-shim.mjs gitContext) is read by bound.gitRun
+// (the hook's reader of the real git, given by toolDecision: (dir, globals, args) => {status, stdout}) in the directory
+// the push starts in. A place not known (a directory that a variable gives, GIT_DIR or GIT_WORK_TREE, a branch switched
+// earlier in the command), no reader, or a failed reading is no context: hookPushShape then reads the push by its words
+// alone. A word that a variable or a substitution fills is read as written (a name that is not main); a substitution
+// that prints the current branch (git branch --show-current, git rev-parse --abbrev-ref HEAD, git symbolic-ref --short
+// HEAD) is read as HEAD, whose destination the context gives. (A push that xargs or parallel appends its input to is code
+// that is not read: the class 'unread', which passes here as other code not read does.)
+const PUSH_WHY={
+ force:'git push のforce push（`--force`・`-f`・`--force-with-lease`・`+`の付いたrefspec・`--mirror`。remoteの履歴を書き換える。作業用のbranchへ新しいcommitを足して普通にpushする）',
+ default:'既定のbranchを行き先にするか消すgit push（refspecの行き先、`--delete`・`:<branch>`、または設定（push.default・upstream・remote.<name>.push）から決まる行き先が既定のbranch。作業用のbranchへpushし、PRとmergeの手順を通す）',
+};
+// The git commands that may change the current branch or the configuration a later push reads: every checkout,
+// switch, config, remote, symbolic-ref and worktree, and a branch with an option that renames, copies or sets an
+// upstream (the forms that only read them, git branch --show-current, git config --get, git remote -v, still count:
+// the safe side here is the one that does not ask).
+const BRANCH_WRITERS=new Set(['checkout','switch','config','remote','symbolic-ref','worktree']);
+const movesBranch=(sub,args)=>BRANCH_WRITERS.has(sub)||sub==='branch'&&args.some(v=>/^-(?:[a-zA-Z]*[mMcCu]|-(?:move|copy|set-upstream-to|unset-upstream|track|no-track|edit-description))/.test(v));
+const CURRENT_BRANCH=/^\$\(\s*git\s+(?:branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+(?:(?:-q|--quiet)\s+)?--short\s+HEAD)\s*\)$/;
+function pushWhy(cw,{at,tok,bound,command}){
+ const current=i=>!!tok(i+1)?.expand&&CURRENT_BRANCH.test(tok(i+1).v);
+ const words=cw.slice(1).map((w,i)=>current(i)?'HEAD':w);
+ const g=gitCall(words);
+ if(g.sub!=='push')return null;
+ let context=null;
+ const place=bound.switched||bound.gitPlace||GIT_PLACE.test(bound.top??command)||typeof at!=='string'||g.global.some((_,i)=>!!tok(i+1)?.expand)?null:at;
+ if(place!==null&&typeof bound.gitRun==='function'){try{context=gitContext(words,(globals,args)=>bound.gitRun(place,globals,args));}catch{context=null;}}
+ const row=hookPushShape(words,context);
+ // a push with -u (--set-upstream, or a unique prefix such as --set, as git reads it) sets the upstream of the current
+ // branch: a later push reads another configuration (a dry run, or a word git stops at, sets nothing)
+ const shape=pushShape(g.rest);
+ if(shape.setUpstream&&!shape.dryRun&&!shape.invalid)bound.switched=true;
+ return row?PUSH_WHY[row]:null;
+}
 // Why a git reset --hard in dir (null: not known) is asked, or null for the session's own checkout.
 function resetWhy(dir,cwd){
  if(dir===null||cwd===null)return 'git reset --hard の作業場所が静的に決まらない';
@@ -5871,6 +5906,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    // npx, pnpx and bunx: the command they run, read as npm exec, pnpm dlx and bun x (review 2 M1).
    for(const s of runs)op||=externalOperation(s,r,true);
    if(op)return op;
+   if(n==='gh'&&positionals(cw.slice(1))[0]==='pr'&&positionals(cw.slice(1))[1]==='checkout')bound.switched=true;
    if(n==='gh'&&/^(?:issue|pr)$/.test(positionals(cw.slice(1))[0]??'')&&positionals(cw.slice(1))[1]==='close'&&(inLoop||item||words.includes('xargs')))
     return `gh ${positionals(cw.slice(1))[0]} close の繰返し（一括のclose）`;
    if(n==='git'){
@@ -5888,6 +5924,16 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
     // git at another repository: the place of the reset is not known
     if(sub==='reset'&&args.includes('--hard')||shifted){const why=resetWhy(shifted||bound.gitPlace||GIT_PLACE.test(bound.top??command)?null:d,ctx.cwd);if(why)return why;}
     if(sub==='worktree'&&args[0]==='remove'&&args.some(v=>v==='--force'||/^-[a-zA-Z]*f/.test(v)))return 'git worktree remove --force（未commitの変更ごと消す）';
+    // A git push: only a force push, a push whose destination may be a default branch and the deletion of a default
+    // branch are asked, by the table and the reading of its destination that the exec-time shim uses (exec-shim.mjs
+    // hookPushShape, gitContext), read where the push runs (cd, env -C, a launcher's directory, git -C, -c).
+    const push=cw.includes('push')?pushWhy(cw,{at,tok,bound,command}):null;
+    if(push)return push;
+    // a command before a push in the same command that may change the current branch or the configuration a push reads
+    // (checkout, switch, branch -m/-u/…, config, remote, symbolic-ref, worktree, gh pr checkout below): the branch and
+    // the configuration read now are not the push's, so it is judged by its words alone
+    // (read by the shared gitCall, which knows git's global options with a value: git --namespace ns switch x)
+    {const gc=gitCall(cw.slice(1));if(movesBranch(gc.sub,gc.rest))bound.switched=true;}
    }
   }
   // M4: a word of a listed program that a variable or the input fills may name a listed operation (chosen: above)
@@ -6142,7 +6188,7 @@ export function externalChangeDecision(input,options={}){
  const off=switchedOff(env.ASC_EXTERNAL_CHANGE_ASK),scripts=Array.isArray(options.scripts)?options.scripts:null;
  if(off&&!scripts)return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const fresh=(moved,out)=>({left:READ_LIMIT,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null});
+ const fresh=(moved,out)=>({left:READ_LIMIT,gitRun:typeof options.gitRun==='function'?options.gitRun:undefined,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null});
  // One reading of the Bash command: the walk (decided again with the streams moved from the start when an exec moves them),
  // its class, and the operation chosen in a later command.
  const readOnce=literal=>{
