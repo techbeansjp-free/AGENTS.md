@@ -136,7 +136,7 @@ export function parseOptions(table,args){
   const o=aliasTarget(table,opt);
   if(unset&&value!==undefined)return false;
   if(unset&&o.noneg)return false;
-  if(o.type==='bit'){if(value!==undefined)return false;for(const b of o.bits)unset?bits.delete(b):bits.add(b);return true;}
+  if(o.type==='bit'){if(value!==undefined)return false;for(const b of o.bits){if(unset)bits.delete(b);else bits.add(b);}return true;}
   if(o.type==='bool'||o.type==='flag'){if(value!==undefined)return false;if(o.key)values[o.key]=!unset;return true;}
   if(o.type==='optarg'){values[o.key]=unset?false:(value??true);return true;}
   if(o.type==='string'){
@@ -427,6 +427,12 @@ function globPart(pattern,ref){
  const head=pattern.slice(0,star),tail=pattern.slice(star+1);
  return ref.length>=head.length+tail.length&&ref.startsWith(head)&&ref.endsWith(tail)?ref.slice(head.length,ref.length-tail.length):null;
 }
+// How a git config --list call ended: 'read', 'broken' (git ended on its own with an error: a configuration it cannot
+// read), 'failed' (it did not end: a timeout, a signal, a spawn error).
+export function configListRead(listed){
+ if(listed.error||listed.signal!=null||typeof listed.status!=='number')return 'failed';
+ return listed.status===0?'read':'broken';
+}
 /**
  * The refspecs that a push given refspecs sends, as git maps a refspec without a colon (git push: ":<dst> can be
  * omitted ... such a push will update a ref that <src> normally updates without any <refspec> on the command line"):
@@ -442,12 +448,6 @@ function globPart(pattern,ref){
  * name is read as matching the name as written, besides the next rule (git matches the full name only: the safe side).
  * config: [key, value] pairs, a later one winning.
  */
-// How a git config --list call ended: 'read', 'broken' (git ended on its own with an error: a configuration it cannot
-// read), 'failed' (it did not end: a timeout, a signal, a spawn error).
-export function configListRead(listed){
- if(listed.error||listed.signal!=null||typeof listed.status!=='number')return 'failed';
- return listed.status===0?'read':'broken';
-}
 export function explicitPush(refspecs,config,{repository=null,current=null,remove=false}={}){
  if(remove)return refspecs;
  const pairs=config.map(([k,v])=>[configKey(k),v]);
