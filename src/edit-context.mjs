@@ -34,6 +34,7 @@ import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
+import {literalVariants} from './literal-vars.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode,launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
 // #2694: the launcher grammar of the external-change guard, given to the static reading of a Bash command
 // (src/bash-writes.mjs readCommand, commandBody) so that a launched command gets the guidance of the same command alone.
@@ -1199,7 +1200,7 @@ export function toolDecision(input,options={}){
    // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
    // #2678: the project's exemptions apply only to the Bash command of the hook (options.exemptions), not to the
    // commands a wrapper's "$@" runs (depth > 0), the exec shim's calls or the commands ASC starts itself
-   const d=decide(input,decide===externalChangeDecision?{...options,positional,exempt:options.exemptions&&depth===0?options.exemptions:undefined}:options);
+   const d=decide(input,decide===externalChangeDecision?{...options,positional,exempt:options.exemptions&&depth===0?options.exemptions:undefined,literal:literalVariants}:options);
    // #2640 (step 2): where the external-change guard refuses a wrapper whose "$@" makes commands, those commands are
    // judged first, so a refusal of one of them is given as the command written directly gives it (bash w.sh merge 1 with
    // gh `true` pr "$@": the merge guard's merge.chosen, as for gh `true` pr merge 1); else the guard's own refusal

@@ -5229,6 +5229,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // after it are not known
  if(dialectIn(toks))return UNKNOWN_CODE('二重引用符の中の `${…}` の `\'`・`$\'` で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違う');
  const list=commands(toks);
+ // #2730: at the top, a variable that the text of the Bash command surely sets to fixed text (bound.literal: the reader
+ // given by the caller, src/literal-vars.mjs) is read as that text in the words and redirection targets of the commands
+ // that use it (R=/abs; cd "$R" && bash x.sh: the script is read where it is). Where any other place may set it (read,
+ // printf -v, eval, a function, a subshell, ${R:=…}, …), or a loop gives it more than one value, the command stays as
+ // written (the gate of code not read decides it as before).
+ if(depth===0&&bound.literal)for(let i=0;i<list.length;i++){const v=bound.literal.variantsOf(i);if(v.length===1)list[i]=v[0];}
  // H2: the standard input that the commands get from outside their own redirections: the redirections that close a
  // frame (closing), an exec without a command (shellIn; execFds: one of another descriptor), and that of the command
  // whose code this is (ctx.stdin)
@@ -5620,21 +5626,61 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
 // #2730: the spans of the program, subcommand and option names of a judged command of a listed program (LISTED_PROGRAM:
 // terraform, aws, kubectl …, npm, docker, gh, git …), as written unquoted in the Bash command; a word written another way
 // (quoted, escaped) is not masked. The subcommand words are masked only where they are known names: git's subcommand
-// (GIT_SUBS) and the next word of a git subcommand that has its own (GIT_GROUPS: worktree list), gh's command group
-// (GH_GROUPS, and gh api, gh status …) and the word after a group. Operands are kept (git grep terraform | bash).
-const PLAIN_SUB=/^[a-z][a-z-]*$/;
+// (GIT_SUBS), gh's command group (GH_GROUPS, and gh api, gh status …), and the word after a git subcommand or a gh group
+// only where it is one of that group's own subcommands (GROUP_SUBS: git worktree list, gh pr view). Any other word is
+// kept, also one after a group (git reflog terraform | bash: reflog takes a ref there). Operands are kept (git grep
+// terraform | bash).
 const GIT_SUBS=new Set(('add am apply archive bisect blame branch bundle checkout cherry cherry-pick clean clone commit config count-objects describe diff '+
  'difftool fetch format-patch fsck gc grep init log ls-files ls-remote ls-tree merge merge-base mv notes pull push range-diff rebase reflog remote '+
  'repack replace reset restore rev-list rev-parse revert rm shortlog show show-ref sparse-checkout stash status submodule switch tag worktree '+
  'cat-file check-ignore for-each-ref hash-object name-rev symbolic-ref update-index update-ref var verify-commit maintenance').split(' '));
-const GIT_GROUPS=new Set('worktree stash remote submodule notes bisect sparse-checkout maintenance reflog bundle'.split(' '));
+// The subcommands of each git subcommand and gh group that has its own (as git and gh document them). A group not here
+// (gh copilot, gh preview) masks no word after it.
+const GROUP_SUBS=new Map(Object.entries({
+ 'git worktree':'add list lock move prune remove repair unlock',
+ 'git stash':'list show drop pop apply branch push save clear create store',
+ 'git remote':'add rename remove rm set-head set-branches get-url set-url show prune update',
+ 'git submodule':'add status init deinit update set-branch set-url summary foreach sync absorbgitdirs',
+ 'git notes':'list add copy append edit show merge remove prune get-ref',
+ 'git bisect':'start bad good new old terms skip reset visualize view replay log run',
+ 'git sparse-checkout':'init list set add reapply disable check-rules',
+ 'git maintenance':'run start stop register unregister',
+ 'git reflog':'show expire delete exists list',
+ 'git bundle':'create verify list-heads unbundle',
+ 'gh pr':'checkout checks close comment create diff edit list lock merge ready reopen revert review status unlock update-branch view',
+ 'gh issue':'close comment create delete develop edit list lock pin reopen status transfer unlock unpin view',
+ 'gh repo':'archive autolink clone create delete deploy-key edit fork gitignore license list rename set-default sync unarchive view',
+ 'gh release':'create delete delete-asset download edit list upload verify verify-asset view',
+ 'gh run':'cancel delete download list rerun view watch',
+ 'gh workflow':'disable enable list run view',
+ 'gh gist':'clone create delete edit list rename view',
+ 'gh label':'clone create delete edit list',
+ 'gh secret':'delete list set',
+ 'gh variable':'delete get list set',
+ 'gh cache':'delete list',
+ 'gh codespace':'code cp create delete edit jupyter list logs ports rebuild ssh stop view',
+ 'gh project':'close copy create delete edit field-create field-delete field-list item-add item-archive item-create item-delete item-edit item-list link list mark-template unlink view',
+ 'gh ruleset':'check list view',
+ 'gh auth':'login logout refresh setup-git status switch token',
+ 'gh config':'clear-cache get list set',
+ 'gh extension':'browse create exec install list remove search upgrade',
+ 'gh ext':'browse create exec install list remove search upgrade',
+ 'gh gpg-key':'add delete list',
+ 'gh ssh-key':'add delete list',
+ 'gh alias':'delete import list set',
+ 'gh attestation':'download trusted-root verify',
+ 'gh org':'list',
+ 'gh search':'code commits issues prs repos',
+ 'gh agent-task':'create list view',
+}).map(([k,v])=>[k,new Set(v.split(' '))]));
+const groupSub=(n,group,word)=>GROUP_SUBS.get(`${n} ${group}`)?.has(word??'')===true;
 const GH_TOP=new Set('api status browse search completion help version'.split(' '));
 function signMask(v,notRead,bound,command){
  const {cw}=v,n=cw[0];
  if(notRead||!LISTED_PROGRAM.test(n??'')||bound.fns?.has(n))return;
  const subs=new Set();
- if(n==='git'){const k=gitSettings(cw).sub;if(GIT_SUBS.has(cw[k]??'')){subs.add(k);if(GIT_GROUPS.has(cw[k])&&PLAIN_SUB.test(cw[k+1]??''))subs.add(k+1);}}
- else if(n==='gh'){if(GH_GROUPS.has(cw[1]??'')){subs.add(1);if(PLAIN_SUB.test(cw[2]??''))subs.add(2);}else if(GH_TOP.has(cw[1]??''))subs.add(1);}
+ if(n==='git'){const k=gitSettings(cw).sub;if(GIT_SUBS.has(cw[k]??'')){subs.add(k);if(groupSub('git',cw[k],cw[k+1]))subs.add(k+1);}}
+ else if(n==='gh'){if(GH_GROUPS.has(cw[1]??'')){subs.add(1);if(groupSub('gh',cw[1],cw[2]))subs.add(2);}else if(GH_TOP.has(cw[1]??''))subs.add(1);}
  for(let i=0;i<cw.length;i++){
   const t=v.tok(i);
   if(!Number.isInteger(t?.start)||!Number.isInteger(t?.adjacent))continue;
@@ -5759,10 +5805,14 @@ export function externalChangeDecision(input,options={}){
  if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
  const fresh=(moved,out)=>({left:READ_LIMIT,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0)});
- let bound=fresh(false,false),op=checkExternal(command,{cwd},0,bound);
+ // #2730: options.literal, the reader of the variables that the text sets to fixed text (src/literal-vars.mjs:
+ // literalVariants, given by the caller: that module reads commands with this one)
+ let literal;try{literal=typeof options.literal==='function'?options.literal(command):undefined;}catch{literal=undefined;}
+ const withLiteral=b=>{if(literal)b.literal=literal;return b;};
+ let bound=withLiteral(fresh(false,false)),op=checkExternal(command,{cwd},0,bound);
  // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
  // loop or a function): the Bash command is decided again with the streams moved from the start
- if(bound.streamsMoved){if(tracing){tracing.length=0;traceWrote=false;}bound=fresh(true,bound.outMoved===true);op=checkExternal(command,{cwd},0,bound);}
+ if(bound.streamsMoved){if(tracing){tracing.length=0;traceWrote=false;}bound=withLiteral(fresh(true,bound.outMoved===true));op=checkExternal(command,{cwd},0,bound);}
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)

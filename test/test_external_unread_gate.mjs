@@ -10,6 +10,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
+import {literalVariants} from '../src/literal-vars.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {tempDir} from './helpers/temp-dir.mjs';
 
 const CWD='/r/repo';
 const ENV={HOME:'/home/user'};
@@ -72,6 +76,10 @@ const ASK=[
  ['git grep terraform | bash','an operand of git is not masked'],
  ['gh api terraform; bash "$X"','an operand of gh api is not masked'],
  ['git terraform; bash "$X"','a word that is no git subcommand is not masked'],
+ ['git reflog terraform | bash','a word after a git group that is not one of its subcommands is an operand, not masked'],
+ ['git stash terraform; bash "$X"','the same for git stash'],
+ ['gh pr terraform; bash "$X"','the same after a gh group'],
+ ['gh copilot terraform; bash "$X"','a gh group without known subcommands masks no word after it'],
  ['gh extension install o/gh-x; bash "$X"','a fetch that may put code on disk counts'],
  ['gh repo fork o/r --clone; bash "$X"','the same with a clone'],
  ['gh release download v1; bash "$X"','the same with a download'],
@@ -104,4 +112,44 @@ test('#2730 gh api reads with a quoted variable or substitution in the path pass
   assert.equal(tool(c),'pass',c);
  assert.equal(tool('id=$(gh run list -L1 --json databaseId -q ".[0].databaseId"); gh api repos/o/r/actions/runs/$id/jobs'),'deny');
  assert.equal(tool('gh api -X DELETE "repos/o/r/git/refs/heads/$B"'),'deny');
+});
+
+// #2730 (the coordinator's decision on H1): a variable that the text surely sets to fixed text is read as that text in
+// the words and redirection targets of the commands that use it (src/literal-vars.mjs, given to the guard by
+// toolDecision). Any other place that may set it leaves the command as written (the gate of code not read, as before).
+test('#2730 a variable set to fixed text is read as its value: the script it names is read where it is',()=>{
+ const D=tempDir('asc2730-');
+ try{
+  fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');fs.writeFileSync(path.join(D,'bad.sh'),'terraform apply\n');
+  const t=c=>tool(c.replaceAll('@D',D));
+  // read and judged: no listed operation in it, so the sign elsewhere is no reason to ask
+  assert.equal(t('R=@D; cd "$R" && bash ok.sh; echo terraform apply'),'pass');
+  assert.equal(t('S=@D; bash "$S/ok.sh"; echo terraform apply'),'pass');
+  // read and judged: the listed operation in the script asks (it passed as code not read without a sign before)
+  assert.equal(t('S=@D; bash "$S/bad.sh"'),'ask');
+  assert.equal(t('S=@D; bash $S/bad.sh'),'ask');
+  assert.equal(t('R=@D; cd "$R" && bash bad.sh'),'ask');
+  assert.equal(t('export R=@D && cd "$R" && bash bad.sh'),'ask');
+  // a write to a redirection target named by such a variable is the write to that file
+  assert.equal(t('S=@D; echo "terraform apply" > "$S/w.sh"; bash "$S/w.sh"'),'ask');
+  // astra's counterexample: a later write of the variable (here printf -v after command --) leaves it as written
+  assert.equal(t('A=@D/ok.sh; command -- printf -v A /dev/stdin; gh api /foo | bash "$A"'),'ask');
+  // each other way to set it leaves it not resolved: the same command asks as it does on main (script not located)
+  for(const w of ['command -- printf -v R /dev/stdin','printf -v R %s /x','read R','mapfile R </dev/null','readarray R </dev/null',
+   'declare R=$(cat f)','typeset R=$(cat f)','local R=$(cat f)','for R in $(cat f); do :; done','getopts ab R','eval "R=/x"',
+   'f(){ R=/x; }; f','(( R=1 ))',': ${R:=/x}','(R=/x)','R=/x | true','R=/x &','R=/x','R+=/x','unset R','declare -n R=Q'])
+   assert.equal(t(`R=@D; ${w}; cd "$R" && bash ok.sh; echo terraform apply`),'ask',w);
+ }finally{fs.rmSync(D,{recursive:true,force:true});}
+});
+
+test('#2730 literalVariants reads the redirection targets of a command with the fixed values',()=>{
+ const L=literalVariants('S=/tmp/d; cat > "$S/f" <<EOF\nx\nEOF\nbash "$S/f"');
+ const [w]=L.variantsOf(1);
+ assert.equal(w.redirs[0].target.v,'/tmp/d/f');
+ assert.equal(w.redirs[0].target.expand,false);
+ const [r]=L.variantsOf(2);
+ assert.deepEqual(r.words.map(x=>x.v),['bash','/tmp/d/f']);
+ // a later write of the name: nothing is replaced
+ const N=literalVariants('S=/tmp/d; read S; cat > "$S/f" </dev/null');
+ assert.equal(N.variantsOf(2)[0].redirs[0].target.v,'$S/f');
 });
