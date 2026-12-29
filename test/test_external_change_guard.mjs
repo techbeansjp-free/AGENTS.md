@@ -1667,7 +1667,7 @@ test('a call through a value, a command named after a path or as shell code, and
   unread(c,UNKNOWN);
  }
  for(const c of [`python3 -c 'import os,sys; print(sys.argv[1:])'`,`python3 -c 'import os,sys; print(sys.argv[-1])'`,
-  `python3 -c 'import os\nfor d in ["a","b"]: print(os.path.isdir(d))'`,`python3 -c 'import os,socket; s=socket.socket(); s.send(b"x")'`,
+  `python3 -c 'import os\nfor d in ["a","b"]: print(os.path.isdir(d))'`,`python3 -c 'import os,socket; print(socket.gethostname()); conn.send(b"x")'`,
   `ruby -e 'include Math; puts sqrt(4)'`,`python3 -c 'import os; return_value=[1,2]; print(os.sep, [x for x in [1,2]])'`,
   'ionice -c3 -p "$pid"','systemd-run --unit "$u" make','op run --env-file "$f" -- make','doppler run --project "$p" -- make',
   'prlimit --pid "$pid" --nofile=1024','numactl --membind "$n" make',

@@ -1249,7 +1249,8 @@ export function toolDecision(input,options={}){
  // (bash w.sh gh pr merge 1 as gh pr merge 1), so reading the wrapper's "$@" does not let a merge or deletion through
  for(const x of positional){
   // #2681: the words given to code that is not read (x.unread), which may run them
-  const at=x.unread?`読み切れないcodeに渡す語が実行し得る命令（${x.command}）`:`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
+  // #2708: x.via names where the command comes from (the interpreter code that starts it or deletes recursively)
+  const at=x.via?`${x.via}（${x.command}）`:x.unread?`読み切れないcodeに渡す語が実行し得る命令（${x.command}）`:`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
   // more words than are judged: one not judged may start a merge or a deletion (the refusing side)
   // #2730 (review 012 M1): a command only the reading with the fixed values read (x.fromValues) is asked where it would
   // be refused: the first reading asked there, and the values add no refusal
