@@ -2290,6 +2290,36 @@ test('#2432: merge-check accepts a carried earlier chain across a base advance, 
  const leak=checked(leaked,leakedHead);assert.equal(leak.status,'fail',leak.detail);assert.match(leak.detail,/recorded merge base/);
 });
 
+// A PR branch merged another PR's branch tip as a side parent, and the base later merged a descendant of it, so the
+// earlier reviewed HEAD and the PR's merge base share two merge bases. The carried new first review from that merge base
+// passes; the same graph with the branch's own commit in the base is refused.
+test('merge-check accepts a carried earlier chain when another branch the PR took in also reached the base (two merge bases)',t=>{
+ const repo=tempDir('asc-mc-two-merge-bases-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ const git=(...args)=>{const result=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
+ git('init','-q','-b','feature');git('config','user.name','t');git('config','user.email','t@example.com');git('remote','add','origin',`https://github.com/${REPO}.git`);
+ let n=0;const change=(...parents)=>{const file=`f${++n}.txt`;fs.writeFileSync(path.join(repo,file),file);git('add',file);const tree=git('write-tree');return git('commit-tree',tree,...parents.flatMap(parent=>['-p',parent]),'-m',file);};
+ const root=change();git('reset','-q','--hard',root);
+ const other=change(root),otherLater=change(other);git('reset','-q','--hard',root);
+ const scope=change(root),work=change(scope),own=change(work),oldHead=change(own,other);
+ const advanced=change(scope),start=change(advanced,otherLater),leaked=change(change(advanced,own),otherLater);
+ const head=change(oldHead,start),leakedHead=change(oldHead,leaked);
+ assert.equal(git('merge-base','--all',oldHead,start).split('\n').length,2,'two merge bases');
+ const common=path.join(repo,'.git'),oldDir=path.join(repo,'old-review');fs.mkdirSync(oldDir);git('reset','-q','--hard',head);
+ const [original]=reviewChain([{head:oldHead,mergeBase:scope,branch:'feature',target:repo,gitCommonDir:common,high:1}]);
+ const oldStatus=path.join(oldDir,'status.json');fs.writeFileSync(oldStatus,JSON.stringify(original.status));fs.writeFileSync(path.join(oldDir,'result.txt'),original.result);
+ const owed=sha256(fs.readFileSync(oldStatus)),old={dir:oldDir,files:[oldStatus],statusSha256:[owed],high:1,medium:0,branch:'feature',scopeBase:scope,targetHead:oldHead,committedOnly:true};
+ const checked=(base,reviewed)=>{
+  const changed=git('diff','--name-only',base,reviewed).split('\n').filter(Boolean);
+  const entries=reviewChain([{head:reviewed,branch:'feature',target:repo,gitCommonDir:common,mergeBase:base,paths:changed,covered:changed,changedPaths:changed.length}]);
+  entries[0].status.review.carried={statusSha256:[owed],high:1,medium:0};
+  const w=world();w.pr.headRefOid=reviewed;w.pr.baseRefOid=base;w.commits=[{sha:reviewed,commit:{message:'feat: x'}}];w.compare[`main...${reviewed}`]={status:'ahead',files:[],merge_base_commit:{sha:base}};
+  const result=mergeCheck({repo:REPO,pr:7,head:reviewed,base:'main',reviewStatus:entries},{runner:runner(w),sleep:()=>{},readOpen:()=>({...old,entries:[old]})});
+  return result.items.find(item=>item.name==='reviewEvidence');
+ };
+ const passed=checked(start,head);assert.equal(passed.status,'pass',passed.detail);
+ const leak=checked(leaked,leakedHead);assert.equal(leak.status,'fail',leak.detail);assert.match(leak.detail,/left High 1 and Medium 0 open/);
+});
+
 // #2432 review M1: the receipt of that pass attests the merge base, so settlement retires the earlier open record, and a
 // later read keeps it retired only while the receipt is there.
 test('#2432: settlement after a base-advance pass retires the earlier record only with the merge-check receipt',async t=>{
