@@ -225,6 +225,11 @@ function ghForms(cw,tokens,code){
  }
  return forms.map(f=>({...f,code:more}));
 }
+// The words that choose the operation, as gh's, are api or repo sync (review 012 and 013 N3).
+function literalWrite(cw){
+ const end=ghOperationEnd(cw);
+ return cw[end]==='api'||cw[end-1]==='repo'&&cw[end]==='sync';
+}
 function globMatches(pattern,name){
  let re='';
  for(let i=0;i<pattern.length;i++){
@@ -552,9 +557,10 @@ function ghVisit(command,depth,judge,clue,first){
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
    const {rds,reads,nested,itemsCut,runnerUnread,programUnread}=callReadings(cmd,code);
    if((rds.cut||itemsCut||runnerUnread)&&mayHold())out.push(DEEP);
-   else if(programUnread.some(({cw,tokens,lead})=>literalOperation(cw,tokens,code)&&ghForms(cw,tokens,code).some(f=>{const r=judge(f.cw,f.tokens,f.code,lead);return r&&(r.row!=='unread'||f.cw[ghOperationEnd(f.cw)]==='api');})))out.push(CHOSEN);
-   // (a write the table cannot read counts where the operation is the word api: $G api -X DELETE "$EP" is refused as gh
-   // api is; elsewhere, its refusal of words it cannot read is for gh: $F -i *.mp4 read as gh repo sync's ANY passes)
+   else if(programUnread.some(({cw,tokens,lead})=>literalOperation(cw,tokens,code)&&ghForms(cw,tokens,code).some(f=>{const r=judge(f.cw,f.tokens,f.code,lead);return r&&(r.row!=='unread'||literalWrite(f.cw));})))out.push(CHOSEN);
+   // (a write the table cannot read counts where the operation is the words api or repo sync: $G api -X DELETE "$EP" and
+   // $G repo sync $B are refused as gh's are; elsewhere, its refusal of words it cannot read is for gh: $F -i *.mp4 read
+   // as gh repo sync's ANY passes)
    // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
    // holds), then the code inside it.
    // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
