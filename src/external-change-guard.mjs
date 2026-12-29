@@ -4933,6 +4933,32 @@ function positionalArgs(cw,tok,from){
  return out;
 }
 const shellWord=w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w.replaceAll("'","'\\''")}'`;
+// #2756 (the coordinator's decision (b), PR comment): the Bash command with the values that the text fixes written in
+// (variants: src/literal-vars.mjs, given by the caller): each word and redirection target the values resolve is replaced
+// by its value (quoted), the rest of the text (separators, quotes, here-documents) is kept as written, so a reading of it
+// reads every script as the direct form does (the writes, chmods, redirections, pipes and cd before it). One text for each
+// k-th variant (loop values), bounded by the variants; none where nothing is resolved.
+// (review 009 L1) a word written as an assignment (NAME="$T") keeps its NAME= unquoted, so it stays an assignment
+function valueWord(w,text){
+ const m=/^[A-Za-z_]\w*\+?=/.exec(text.slice(w.start,w.adjacent));
+ return m&&w.v.startsWith(m[0])?m[0]+(w.v.length>m[0].length?shellWord(w.v.slice(m[0].length)):''):shellWord(w.v);
+}
+function valueTexts(text,variants){
+ const lists=[];
+ for(let i=0;i<4096;i++){const l=variants.variantsOf(i);if(!l.length)break;lists.push(l);}
+ const most=Math.max(0,...lists.map(l=>l.length)),out=[];
+ for(let k=0;k<most;k++){
+  const spans=[];
+  // (review 009 H3) the scope entries of a subshell or a function body, ( and ), have no words and nothing to resolve
+  for(const l of lists){const c=l[Math.min(k,l.length-1)];if(!Array.isArray(c?.words))continue;for(const w of [...c.words,...(c.redirs??[]).map(r=>r.target).filter(Boolean)])if(w.resolved){if(!Number.isInteger(w.start)||!Number.isInteger(w.adjacent)||w.adjacent<=w.start)return [];spans.push(w);}}
+  if(!spans.length)continue;
+  spans.sort((a,b)=>b.start-a.start);
+  let t=text,end=Infinity,ok=true;
+  for(const w of spans){if(w.adjacent>end){ok=false;break;}t=t.slice(0,w.start)+valueWord(w,text)+t.slice(w.adjacent);end=w.start;}
+  if(ok&&t!==text&&!out.includes(t))out.push(t);
+ }
+ return out;
+}
 // #2681 (item 5; coordinator's decision B under the owner's approval 2026-12-28): code that is not read passes, so the
 // words given to it are judged by the other guards (merge, delete, gh api) as commands written directly, as the "$@" of
 // a wrapper read is (#2609): code not read may run its arguments ($RUN rm -rf /, sh -c "$X" sh gh pr merge 1, bash
@@ -6261,7 +6287,19 @@ export function externalChangeDecision(input,options={}){
  // under its own name is read the same way
  if(input?.tool_name!=='Bash'&&input?.tool_name!=='Monitor')return null;
  const command=input.tool_input?.command;
- if(typeof command!=='string'||!hinted(command)&&!RUNS_CODE.test(command))return null;
+ if(typeof command!=='string')return null;
+ // #2756 (the coordinator's decision (b)): the Bash command with the values the text fixes written in (valueTexts) is
+ // given to the caller (options.positional), also where this guard's list is turned off or the command as written names
+ // no script (S=./m.sh; chmod +x m.sh; "$S"): the caller reads it whole for the scripts and the "$@" commands that this
+ // guard reads in it, judged by the merge, delete and gh api guards only (guardsOnly); not again inside that reading
+ // (options.guardsOnly)
+ const valueEntries=[],given=new Set(),once=x=>{const k=JSON.stringify(x);if(given.has(k))return false;given.add(k);return true;};
+ if(Array.isArray(options.positional)&&options.guardsOnly!==true&&typeof options.literal==='function'&&command.includes('$')){
+  // a failure only leaves the values not read (review 009 H3): it adds no confirmation
+  let texts;try{const v=options.literal(command);texts=v?valueTexts(command,v):[];}catch{texts=[];}
+  for(const t of texts)if((hinted(t)||RUNS_CODE.test(t))&&once(['v',t])){const x={command:t,guardsOnly:true};valueEntries.push(x);options.positional.push(x);}
+ }
+ if(!hinted(command)&&!RUNS_CODE.test(command))return null;
  const env=options.env??process.env;
  // the script files run are read for the merge, delete and gh api guards (options.scripts: handScript) also where the
  // list of this guard is turned off: those guards are not turned off by it
@@ -6295,6 +6333,11 @@ export function externalChangeDecision(input,options={}){
   let literal;try{literal=options.literal(command);}catch{literal=undefined;}
   if(literal){if(tracing){tracing.length=0;traceWrote=false;}const again=readOnce(literal);if(again.cls!=='operation'){op=again.op;cls=again.cls;used=again;}}
  }
+ // #2756 (review 011 M3): where the reading with the values (#2730) takes back the ask of the command as written (it
+ // allows), the caller asks for a refusal of what the values read (firstAsked), as #2730 decided (review 012 M1: the
+ // values add no refusal there); an ask the values leave as it is (a listed operation: terraform apply, gh pr create;
+ // also where the project exempts it) marks nothing, so the values are judged as written directly
+ if(used&&(!used.op||EXTERNAL_DECISION[used.cls]==='allow'))for(const x of valueEntries)x.firstAsked=true;
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
@@ -6305,7 +6348,7 @@ export function externalChangeDecision(input,options={}){
  // lets a script or a "$@" command pass that those guards would stop. (review 012 M1) One that only this reading read is
  // marked fromValues: the caller asks where those guards would refuse it, as the first reading asked (the decision: the
  // values add no confirmation and no refusal)
- const readings=used?[first,used]:[first],given=new Set(),once=x=>{const k=JSON.stringify(x);if(given.has(k))return false;given.add(k);return true;};
+ const readings=used?[first,used]:[first];
  if(scripts)for(const r of readings)for(const x of r.bound.scripts??[])if(once(['s',x]))scripts.push(r===used?{...x,fromValues:true}:x);
  if(off)return null;
  if(Array.isArray(options.positional))for(const r of readings)for(const {ifUnsure,...x} of r.bound.positional??[])if((!ifUnsure||r.bound.unsure&&!r.bound.allCovered||r.op===CUT)&&once(['p',x]))options.positional.push(r===used?{...x,fromValues:true}:x);

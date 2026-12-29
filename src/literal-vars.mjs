@@ -165,6 +165,8 @@ export function literalVariants(code,options={}){
  const bump=name=>setters.set(name,(setters.get(name)??0)+1);
  const define=(name,d)=>{if(defs.has(name))bad.add(name);else defs.set(name,d);};
  const blocks=[];let depth=0;
+ // #2756: commands run by a path that a name holds ("$S" after S=./m.sh): the name must stay fixed to paths (checked at the end)
+ const runsByName=[];
  // whether the definition d holds for the command i (after it, and joined by && from it when it follows &&)
  const holds=(d,i)=>{
   if(i<d.from||i>=d.to)return false;
@@ -190,7 +192,13 @@ export function literalVariants(code,options={}){
   const run=words[c];
   if(run){
    const r=raw(run);
-   if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
+   // #2756 (the coordinator's decision (b)): a command named only by a name fixed before it ("$S", ${S}) runs a file by
+   // a path where every value of the name holds a slash (S=./m.sh): that is no builtin, so it sets no name; it is read
+   // as such where the name stays fixed in the end (runsByName), else the text is not read, like every other command
+   // named by an expansion
+   const byName=run.expand&&r!==null?/^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/.exec(r):null;
+   if(byName){const n=byName[2]??byName[3],d=defs.get(n);if(!d||!holds(d,i)||!d.values.every(v=>v.includes('/')))return identity(list);runsByName.push({name:n,i});}
+   else if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
    // export with bare NAME or NAME=value only (it sets those names); any other builtin, also command, builtin and time
    // before it, is refused
    if(run.v==='export'){
@@ -248,6 +256,7 @@ export function literalVariants(code,options={}){
  }
  // a value built from a name that is not fixed in the end is not fixed either
  for(let changed=true;changed;){changed=false;for(const [name,d] of defs)if(d.deps?.some(n=>!defs.has(n))){defs.delete(name);changed=true;}}
+ if(runsByName.some(x=>!defs.has(x.name)||!holds(defs.get(x.name),x.i)))return identity(list);
  const memo=new Map();
  return {variantsOf(i){
   const cmd=list[i];
