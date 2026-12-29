@@ -226,9 +226,14 @@ function ghForms(cw,tokens,code){
  return forms.map(f=>({...f,code:more}));
 }
 // The words that choose the operation, as gh's, are api or repo sync (review 012 and 013 N3).
+// repo sync is read as the table's repoSync reads it: the values of -R, -b, -s and --hostname (and their long forms) and
+// the other options are skipped, and the first two words left are repo and sync as written ($G repo -b main sync $B).
+const SYNC_VALUE=new Set(['-R','--repo','-b','--branch','-s','--source','--hostname']);
 function literalWrite(cw){
- const end=ghOperationEnd(cw);
- return cw[end]==='api'||cw[end-1]==='repo'&&cw[end]==='sync';
+ if(cw[ghOperationEnd(cw)]==='api')return true;
+ const pos=[];
+ for(let i=1;i<cw.length&&pos.length<2;i++){if(SYNC_VALUE.has(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
+ return pos[0]==='repo'&&pos[1]==='sync';
 }
 function globMatches(pattern,name){
  let re='';
