@@ -337,7 +337,7 @@
     "outside"
    ],
    "role": "input",
-   "about": "for code that is not read: a sign of the list (a listed program, a program of other uses with a word of its listed operation) or of code from outside (a fetch, a URL, a network call) in the Bash command or in what is read for it (externalSign); none for the forms whose code is read",
+   "about": "for code that is not read: a sign of the list (a listed program, a program of other uses with a word of its listed operation) or of code from outside (a fetch whose output may be captured, a URL, a network call) in the Bash command or in what is read for it (externalSign; the program, subcommand and option names of a git or gh command read whole and judged are not signs); none for the forms whose code is read",
    "refs": [
     "code:src/external-change-guard.mjs#EXTERNAL_DECISION",
     "doc:v05/USAGE.md#外部を変える操作を確認つきにする"

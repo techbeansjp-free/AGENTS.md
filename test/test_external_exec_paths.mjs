@@ -7,6 +7,8 @@
 // The same shapes still ask (or are refused) where the destination is the file run or cannot be told by its words (a
 // variable, a glob, a command substitution), and where the code holds a sign (a listed operation, code fetched and run).
 // The confirmations before a change in production and an irreversible deletion stay as they were.
+// #2730: the sign after these shapes is aws s3 ls (a program of the list, read-only): gh run list, used before, is a fetch
+// whose output goes to the caller only, no longer content from outside for code not read.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,11 +36,11 @@ const H=(f,body)=>`cat > ${f} <<'EOF'\n${body}\nEOF\n`;
 const copyThenRun=dir=>[
  `cp -R tmpl ${dir}/copy && ./build/tool --check; echo https://example.com/x`,
  `cp scripts/check.sh ${dir}/c.sh && bash scripts/check.sh && gh pr view 1`,
- 'cp a.sh build/x.sh && ./build/tool; gh run list',
- 'cp a.sh out/ && ./build/tool --version; gh run list',
+ 'cp a.sh build/x.sh && ./build/tool; aws s3 ls',
+ 'cp a.sh out/ && ./build/tool --version; aws s3 ls',
  'cp -r tmpl out/t && bash scripts/check.sh; gh pr view 1',
- `mv out/a out/b && ${dir}/build/tool; gh run list`,
- 'ln -sf ../a.sh out/a && ./build/tool; gh run list',
+ `mv out/a out/b && ${dir}/build/tool; aws s3 ls`,
+ 'ln -sf ../a.sh out/a && ./build/tool; aws s3 ls',
 ];
 test('#2686 ①: a copy, then a run of a file that its words show is not the destination, passes',t=>{
  const dir=fixture(t);
@@ -46,13 +48,13 @@ test('#2686 ①: a copy, then a run of a file that its words show is not the des
 });
 test('#2686 ①: the destination that is the file run, or that its words do not decide, still asks',t=>{
  const dir=fixture(t);
- for(const c of ['cp a.sh build/tool && ./build/tool; gh run list','cp a.sh ./build/tool && build/tool --x; gh run list',
-  'cp -R tmpl build && ./build/tool; gh run list','cp a.sh build/ && ./build/tool; gh run list',
-  `cp a.sh ${dir}/build/../build/tool && ./build/tool; gh run list`,'cp -t build a.sh && ./build/tool; gh run list',
-  'cp a.sh "$D"/tool && ./build/tool; gh run list','cp a.sh $D/build/tool && ./build/tool; gh run list','cp a.sh "build/$N" && ./build/tool; gh run list',
-  'cp a.sh out/x && ./build/$T; gh run list','cp a.sh build/*&& ./build/tool; gh run list',
-  'cp a.sh $(echo build)/tool && ./build/tool; gh run list','cp a.sh out/x && ./"$T"; gh run list',
-  'cp -R tmpl "$D" && bash scripts/check.sh; gh run list']){
+ for(const c of ['cp a.sh build/tool && ./build/tool; aws s3 ls','cp a.sh ./build/tool && build/tool --x; aws s3 ls',
+  'cp -R tmpl build && ./build/tool; aws s3 ls','cp a.sh build/ && ./build/tool; aws s3 ls',
+  `cp a.sh ${dir}/build/../build/tool && ./build/tool; aws s3 ls`,'cp -t build a.sh && ./build/tool; aws s3 ls',
+  'cp a.sh "$D"/tool && ./build/tool; aws s3 ls','cp a.sh $D/build/tool && ./build/tool; aws s3 ls','cp a.sh "build/$N" && ./build/tool; aws s3 ls',
+  'cp a.sh out/x && ./build/$T; aws s3 ls','cp a.sh build/*&& ./build/tool; aws s3 ls',
+  'cp a.sh $(echo build)/tool && ./build/tool; aws s3 ls','cp a.sh out/x && ./"$T"; aws s3 ls',
+  'cp -R tmpl "$D" && bash scripts/check.sh; aws s3 ls']){
   const d=decide(c,dir);
   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
  }
@@ -176,14 +178,14 @@ test('#2686: code that loads or runs a file from outside, copies through a link 
   `gh api t > t.txt && python3 -c "import runpy;runpy.run_path('t.txt')"`,
   `gh api repos/o/r/contents/x > x.txt && node -e "require('child_process').execSync('bash x.txt')"`,
   `gh pr view 1 --json body > b.txt && node -e "const p='b.txt';console.log(require('fs').readFileSync(p,'utf8'))"`,
-  `ln -s ${dir}/build/tool out/x && cp a.sh out/x && ./build/tool; gh run list`,'ln -s build d && cp a.sh d/tool && ./build/tool; gh run list',
-  'ln -s ../build out/b && cp -R tmpl/. out && ./build/tool; gh run list','mv out/l out/x && cp a.sh out/x/tool && ./build/tool; gh run list',
-  'cp --target build a.sh && ./build/tool; gh run list','ln --target build a.sh && ./build/tool; gh run list','install --target build a.sh && ./build/tool; gh run list']){
+  `ln -s ${dir}/build/tool out/x && cp a.sh out/x && ./build/tool; aws s3 ls`,'ln -s build d && cp a.sh d/tool && ./build/tool; aws s3 ls',
+  'ln -s ../build out/b && cp -R tmpl/. out && ./build/tool; aws s3 ls','mv out/l out/x && cp a.sh out/x/tool && ./build/tool; aws s3 ls',
+  'cp --target build a.sh && ./build/tool; aws s3 ls','ln --target build a.sh && ./build/tool; aws s3 ls','install --target build a.sh && ./build/tool; aws s3 ls']){
   const d=decide(c,dir);
   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
  }
  assert.equal(copyDestinations(['cp','--target','d','a'],()=>true,'/w'),null);
- for(const c of ['cp --target-directory=out a.sh && ./build/tool; gh run list',
+ for(const c of ['cp --target-directory=out a.sh && ./build/tool; aws s3 ls',
   `gh pr view 1 --json files > f.json && python3 -c "import json;print(json.load(open('./f.json')))"`])assert.equal(decide(c,dir),null,c);
 });
 // review 2686-002: code that starts a process or loads code may run the file from outside that it reads (H1); a link
@@ -194,7 +196,7 @@ test('#2686: code that feeds a file from outside to a process, and a copy throug
  for(const c of [`gh api t > t.txt && node -e "require('fs').createReadStream('t.txt').pipe(require('child_process').spawn('sh').stdin)"`,
   `gh api t > t.txt && node -e "const fs=require('fs');require('child_process').spawn('sh').stdin.end(fs.readFileSync('t.txt'))"`,
   `gh api t > t.txt && python3 -c "import importlib.util as u;s=u.spec_from_file_location('m','t.txt');print(open('t.txt').read())"`,
-  `ln -s ${dir}/build/tool out/x && cp a.sh cur/x && ./build/tool; gh run list`,
+  `ln -s ${dir}/build/tool out/x && cp a.sh cur/x && ./build/tool; aws s3 ls`,
   // review 2686-003 N3: a reader that runs what it reads is not a reading of data
   `gh api t > t.txt && python3 -c "import pickle;print(pickle.load(open('t.txt','rb')))"`,
   `gh api c > c.yaml && python3 -c "import yaml;print(yaml.load(open('c.yaml'),Loader=yaml.Loader))"`,
@@ -244,8 +246,8 @@ test('#2686 (CodeRabbit): the ways a copy or a reading may still run what it cha
  fs.mkdirSync(path.join(dir,'actual/sub'),{recursive:true});fs.symlinkSync(path.join(dir,'actual/sub'),path.join(dir,'out/link'));
  fs.linkSync(path.join(dir,'scripts/check.sh'),path.join(dir,'out/hard'));
  fs.writeFileSync(path.join(dir,'module.txt'),'child_process\n');
- for(const c of ['cp -b a.sh out/x && bash out/x~; gh run list','cp --backup a.sh out/x && bash out/x~; gh run list','cp -S .old a.sh out/x && bash out/x.old; gh run list',
-  'cp a.sh out/link/../target && bash actual/target; gh run list','cp a.sh out/hard && bash scripts/check.sh; gh run list',
+ for(const c of ['cp -b a.sh out/x && bash out/x~; aws s3 ls','cp --backup a.sh out/x && bash out/x~; aws s3 ls','cp -S .old a.sh out/x && bash out/x.old; aws s3 ls',
+  'cp a.sh out/link/../target && bash actual/target; aws s3 ls','cp a.sh out/hard && bash scripts/check.sh; aws s3 ls',
   `gh api c > c.yaml && python3 -c "if True: import pickle\nprint(pickle.load(open('c.yaml','rb')))"`,
   `gh api c > c.yaml && python3 -c "import yaml as y;print(y.load(open('c.yaml'),Loader=y.Loader))"`,
   `gh api c > c.yaml && python3 -c "from yaml import safe_load,load as parse,Loader;print(parse(open('c.yaml'),Loader))"`,
@@ -264,9 +266,9 @@ test('#2686 (CodeRabbit): the ways a copy or a reading may still run what it cha
  // many copies to other places are read the wider way past the bound, and stay linear
  const many=Array.from({length:40},(_,i)=>`cp a.sh out/c${i}`).join(' && ');
  const t0=process.hrtime.bigint();
- decide(`${many} && ./build/tool; gh run list`,dir);
+ decide(`${many} && ./build/tool; aws s3 ls`,dir);
  assert.ok(Number(process.hrtime.bigint()-t0)/1e6<2000);
- assert.equal(decide('cp a.sh out/x && ./build/tool; gh run list',dir),null);
+ assert.equal(decide('cp a.sh out/x && ./build/tool; aws s3 ls',dir),null);
 });
 // review 2686-004 H1: code that reaches code to run without the name of an API (module._compile, a function's
 // constructor, module.constructor._load, a key read from the data, process.getBuiltinModule, a write then an import) is
@@ -406,9 +408,9 @@ test('#2686 (CodeRabbit 2): options, module files, launchers, a second run and a
  }
  for(const c of [`${T}node t.cjs fs`,`${I}node t.cjs <<< 'fs'`])assert.equal(decide(c,dir),null,c);
  // a link inside the directory copied into may write the file run
- assert.equal(decide('cp a.sh out/ && ./build/tool; gh run list',dir),null);
+ assert.equal(decide('cp a.sh out/ && ./build/tool; aws s3 ls',dir),null);
  fs.symlinkSync(path.join(dir,'build/tool'),path.join(dir,'out/a.sh'));
- const d=decide('cp a.sh out/ && ./build/tool; gh run list',dir);
+ const d=decide('cp a.sh out/ && ./build/tool; aws s3 ls',dir);
  assert.equal(d?.decision,'ask');assert.ok(kinds(d).includes('external.ask'),kinds(d).join());
 });
 // review 2686-006 M1: a copy that may leave a link, then a write that is not a copy (a redirection, tee, sed -i), may write
@@ -419,13 +421,13 @@ test('#2686: a write after a copy that may leave a link still asks for the file 
  for(const c of [`ln -s ../scripts/check.sh out/s && echo 'terraform apply' > out/s && bash scripts/check.sh`,
   `cp -l scripts/check.sh out/h && echo 'terraform apply' >> out/h && bash scripts/check.sh`,
   `ln scripts/check.sh out/h && echo 'terraform apply' | tee out/h && bash scripts/check.sh`,
-  `cp -s ${dir}/scripts/check.sh out/h && sed -i 's/check/x/' out/h && bash scripts/check.sh; gh run list`,
+  `cp -s ${dir}/scripts/check.sh out/h && sed -i 's/check/x/' out/h && bash scripts/check.sh; aws s3 ls`,
   `cp -l lib.sh out/h && echo 'terraform apply' >> out/h && source ./lib.sh`]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
  }
  // without a later write, or after a plain copy, the run elsewhere still passes
- for(const c of ['ln -sf ../a.sh out/a && ./build/tool; gh run list','cp a.sh out/x && echo x > out/y && ./build/tool; gh run list'])assert.equal(decide(c,dir),null,c);
+ for(const c of ['ln -sf ../a.sh out/a && ./build/tool; aws s3 ls','cp a.sh out/x && echo x > out/y && ./build/tool; aws s3 ls'])assert.equal(decide(c,dir),null,c);
 });
 // reviews 2686-007 N4, 008 N4 and N5: python looks first where it runs (or where its script is), and a command whose
 // writes are not followed may write a module file there (sort -o json.py, uniq t.txt json.py, base64 -o, zstd -o, xxd -r,

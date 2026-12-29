@@ -2400,7 +2400,9 @@ function unknownCode(v,cmd,io,bound,text){
    // not, so a word after an option is read too.
    // #2560: the words of for and select (for i in $(seq 1 9)) are the values of the loop variable, not a command: where
    // the body uses the variable, the command there is read as each use of a variable is (for c in $(cat f); do $c; done)
-   if(!ls&&!operandsData(n,cw)&&!((n==='for'||n==='select')&&/^[A-Za-z_]\w*$/.test(cw[1]??'')&&(cw[2]==='in'||cw.length===2))){
+   // #2730: the word of case (case "$s" in PAT) …) is matched against the patterns, never run: the reserved word case
+   // (reservedWord) with in after its word is not such a program; the commands of its branches are read as any other
+   if(!ls&&!operandsData(n,cw)&&!((n==='for'||n==='select')&&/^[A-Za-z_]\w*$/.test(cw[1]??'')&&(cw[2]==='in'||cw.length===2))&&!(n==='case'&&cw[2]==='in'&&reservedWord(cmd,cw,/^case$/))){
     const append=v.par?!cw.some(x=>x.includes('{')):v.xa&&!(v.reps??[]).length&&!cw.some(x=>x.includes('{}'));
     // the input that they read from outside the Bash command (a pipe, a stream, a file of arguments)
     if(append&&(stdin()?.unknown||cmd.words.some(t=>/^(?:-a|--arg-file(?:=|$)|::::)/.test(word(t)))))return UNKNOWN_CODE(`xargs・parallel が末尾に足す入力を ${n} が起動するcommandにし得る`);
@@ -3662,6 +3664,17 @@ function readsOnly(t,keys){
  }
  return true;
 }
+// Whether cw[0] is a reserved word of the shell (one of re) read as such: as written, unquoted, where a command starts
+// (first, or after reserved words only: do for, then case, { for; review 017 M1), with no redirection before it.
+// CodeRabbit: "for", \for, command for, A=1 for or do env done run a program of that name.
+function reservedWord(cmd,cw,re){
+ const lit=t=>t!==undefined&&t.adjacent-t.start===word(t).length,at=cmd.words.length-cw.length,w0=cmd.words[at];
+ return re.test(cw[0]??'')&&at>=0&&lit(w0)&&word(w0)===cw[0]&&
+  cmd.words.slice(0,at).every(t=>lit(t)&&/^(?:do|then|else|elif|\{|!|if|while|until|time)$/.test(word(t)))&&
+  // review 018 N1: after a redirection (>out for, do 2>&1 for) it is a command name; a redirection whose place is
+  // not known keeps it one (fail-closed)
+  cmd.redirs.every(r=>Number.isInteger(r.target?.start)&&r.target.start>w0.start);
+}
 function writtenUse(cmd,v,bound,text){
  const {cw}=v;
  if(!cw.length)return null;
@@ -3672,12 +3685,7 @@ function writtenUse(cmd,v,bound,text){
  // #2640: a reserved word of the shell that is read as a command (for, select, case, done, fi, esac) reads no file. Only
  // as written, unquoted, where a command starts: first, or after reserved words only (do for, then case, { for; review
  // 017 M1), with no redirection before it. CodeRabbit: "for", \for, command for, A=1 for or do env done run a program named for or done, judged as one.
- const lit=t=>t!==undefined&&t.adjacent-t.start===word(t).length,at=cmd.words.length-cw.length,w0=cmd.words[at];
- const reserved=/^(?:for|select|case|done|fi|esac)$/.test(cw[0])&&at>=0&&lit(w0)&&word(w0)===cw[0]&&
-  cmd.words.slice(0,at).every(t=>lit(t)&&/^(?:do|then|else|elif|\{|!|if|while|until|time)$/.test(word(t)))&&
-  // review 018 N1: after a redirection (>out for, do 2>&1 for) it is a command name; a redirection whose place is
-  // not known keeps it one (fail-closed)
-  cmd.redirs.every(r=>Number.isInteger(r.target?.start)&&r.target.start>w0.start);
+ const reserved=reservedWord(cmd,cw,/^(?:for|select|case|done|fi|esac)$/);
  // reviews 2686-007 N4, 008 N4 and N5: a write not followed after code read as data (in a loop, it may run again after it)
  if(bound.outside&&bound.dataRead&&!writesFollowed(cw))return WRITTEN_USE;
  if(bound.outside&&!reserved&&!afterWriteData(cw,bound)){if(!readsAsData(v,bound,text))return WRITTEN_USE;bound.dataRead=true;}
@@ -3925,7 +3933,8 @@ function recordTouches(vs,bound){
   if(UNPACKERS.test(n)){if(extracts(n,cw))bound.touchedAll=true;}
   // git: a subcommand that changes the files of the work tree (checkout, switch, reset, pull, merge, rebase …; review
   // M1) may change every tracked file
-  else if(n==='git'&&gitTreeChange(cw))bound.touchedAll=true;
+  // #2730: gitTouched keeps the signs of the git commands for such a script (decisionClass)
+  else if(n==='git'&&gitTreeChange(cw)){bound.touchedAll=true;bound.gitTouched=true;}
   else if(TOUCHERS.test(n)){
    // sed, perl and ruby change files only in place (-i); only the copiers copy into a directory
    if(EDITORS.test(n)&&!cw.slice(1).some(w=>/^-[A-Za-z]*i|^--in-place/.test(w)))continue;
@@ -4060,6 +4069,8 @@ function clones(n,cw){
 const UNPACKER=/^(?:(?:g|bsd)?tar|unzip|7za?|unrar|cpio|g?patch)$/;
 // The programs of a remote service (gh, aws, gcloud, az …) fetch from there too: their output and the files they write.
 const OUTBOUND=/^(?:gh|aws|gcloud|gsutil|az|kubectl|oc|helm|firebase|vercel|netlify|flyctl|fly|wrangler)$/;
+// #2730: a word that may name such a program or another that fetches (fetches), in code that checkExternal does not read
+const FETCH_WORD=/\b(?:gh|aws|gcloud|gsutil|az|kubectl|oc|helm|firebase|vercel|netlify|flyctl|fly|wrangler|ssh|scp|sftp|curl|wget|aria2c|axel|rsync|rclone|rcp|pscp|svn|clone|download)\b/;
 const OUTBOUND_WRITES=/^(?:cp|mv|sync|rsync|download|checkout|pull|get-object)$/;
 const fetches=(n,cw)=>/^(?:ssh|scp|sftp|curl|wget)$/.test(n)||OUTBOUND.test(n)&&!cw[0].includes('/')||clones(n,cw)||WRITERS.test(n)&&positionals(cw.slice(1)).some(x=>REMOTE.test(x));
 // The script files that the reading v runs: a shell's or an interpreter's file (or its < file), source, a command named
@@ -5051,7 +5062,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  // the shell (review M3).
  // N3: code read below the Bash command that may write a file (or derive one from a file written from outside) is read
  // too, so the scripts that the Bash command runs are matched against what it wrote (a path is not needed there)
- if(!hinted(command)&&!RUNS_CODE.test(command)&&!(depth>0&&(NPX.test(command)||WRITES.test(command)||bound.writtenUnknown))&&!(ctx.out&&mayHold(MOVES,command)))return null;
+ if(!hinted(command)&&!RUNS_CODE.test(command)&&!(depth>0&&(NPX.test(command)||WRITES.test(command)||bound.writtenUnknown))&&!(ctx.out&&mayHold(MOVES,command))){
+  // #2730: code below the Bash command that is not read here and may fetch (B=$(gh api /foo); eval "$B") is not followed:
+  // its output may be captured, so the Bash command keeps the signs and the reading of a fetch as before (fetchSkipped)
+  if(depth>0&&FETCH_WORD.test(command))bound.fetchSkipped=true;
+  return null;
+ }
  // Re-check N1: the command list being read (S): dir, where its next command runs on the path where all before it ran
  // and succeeded; after, where the shell is after the list; moved, a move in the list; or, a || in it; prev, where the
  // last command ran (a pipeline runs its parts there). frames: the compound commands and parentheses around it, each
@@ -5300,9 +5316,24 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // H2: a file written from outside before this command, named by its words
   // #2681 (CodeRabbit): the code of such a file is not read (awk -f p.awk after echo "$C" > p.awk), so the words given
   // to it are judged by the other guards (handTails)
-  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u){unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}}
+  const used=new Set();
+  for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u){used.add(v);unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}}
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
+  // #2730: the output of a fetch reaches other code only when it is captured: in code below the Bash command (a command
+  // or process substitution, the code of a shell), in a frame (a group, a subshell, a loop, a function's body, whose
+  // output may be piped or redirected), in a pipeline, a coprocess, by a redirection other than to the null device or a
+  // copy to the standard streams, or after the streams were moved (exec >f). Only then is it content from outside for the
+  // code not read (externalSign); a fetch whose output goes to the caller only is not (gh pr view 1; bash "$X").
+  if([...views,...items].some(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw))&&(depth>0||frames.length>0||co!==null||PIPE(cmd.start)||PIPE(cmd.end)||bound.outMoved||bound.streamsMoved||
+   cmd.redirs.some(x=>!/^<(?:<-?|<<)?$/.test(x.op)&&!SURE_REDIR(x,bound.closed))))bound.fetchCaught=true;
+  // #2730: a git or gh command at the top whose words are all literal, that is read and judged (no listed operation: the
+  // walk returns before here on one; no code not read in it) gives no sign of the list by its own program, subcommand and
+  // option names (git worktree remove .worktrees/x, gh pr view 1 --repo o/r): those words are masked in the text that
+  // externalSign tests. Its other words (an option's value, an operand) are kept: they may be code (git log --format='…'
+  // | bash).
+  // Only at the top, and only when no reading of the command is left unread.
+  if(depth===0&&cmd.words.every(t=>!t.expand)){const notRead=[...views,...items].some(v=>found.has(v)||used.has(v));for(const v of views)signMask(v,notRead,bound,command);}
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
   // are read (covered: writtenRuns); any other code not read is not read (unsure)
   for(const v of [...views,...items]){
@@ -5442,6 +5473,26 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
 // operation (#2640 step 2): a word of gh or git that chooses the operation, filled by the input of xargs and the like or by
 // a command substitution (operationChosen): refused with the way to write the operation directly (the one class that
 // refuses; #2681 item 5 lets the classes of code not read pass).
+// #2730: the spans of the program, subcommand and option names of a judged git or gh command (checkExternal), as written
+// unquoted in the Bash command; a word written another way (quoted, escaped) is not masked.
+const PLAIN_SUB=/^[a-z][a-z-]*$/;
+function signMask(v,notRead,bound,command){
+ const {cw}=v,n=cw[0];
+ if(notRead||(n!=='git'&&n!=='gh')||bound.fns?.has(n))return;
+ const subs=new Set();
+ if(n==='git'){const k=gitSettings(cw).sub;for(const i of [k,k+1])if(i<cw.length&&PLAIN_SUB.test(cw[i]))subs.add(i);if(!subs.has(k))subs.delete(k+1);}
+ else for(const i of [1,2])if(i<cw.length&&PLAIN_SUB.test(cw[i])&&(i===1||subs.has(1)))subs.add(i);
+ for(let i=0;i<cw.length;i++){
+  const t=v.tok(i);
+  if(!Number.isInteger(t?.start)||!Number.isInteger(t?.adjacent))continue;
+  const raw=command.slice(t.start,t.adjacent);
+  let len=0;
+  if(i===0||subs.has(i))len=raw===cw[i]?raw.length:0;
+  else if(/^--?[A-Za-z][\w-]*(?:=|$)/.test(cw[i])){const name=cw[i].split('=')[0];len=raw.startsWith(name)&&(raw===cw[i]||raw[name.length]==='=')?name.length:0;}
+  if(len)(bound.signMask??=[]).push([t.start,t.start+len]);
+ }
+}
+const masked=(text,spans)=>{let out=text;for(const [a,b] of spans)out=out.slice(0,a)+' '.repeat(b-a)+out.slice(b);return out;};
 export const EXTERNAL_DECISION=Object.freeze({operation:'deny','fed-read':'allow','unread-script':'allow',listed:'ask','runtime-code':'ask','unread-file':'allow','unread-outside':'ask','unread-signed':'ask',unread:'allow','cut-signed':'ask',cut:'allow'});
 function decisionClass(op,command,bound,cwd){
  if(op===OPERATION_CHOSEN.gh||op===OPERATION_CHOSEN.git)return 'operation';
@@ -5480,8 +5531,14 @@ const NETWORK_CALLS=/\b(?:curl|wget|aria2c|axel|ssh|scp|sftp|ftp|rsync|nc|ncat|n
 const NETWORK=new RegExp(`${NETWORK_CALLS.source}|${NET_IMPORT.source}`);
 const FROM_OUTSIDE=new RegExp(`${NETWORK.source}|\\w:\\/\\/`);
 function externalSign(command,bound,cut){
- if(bound.fetched||bound.outside)return 'outside';
- const top=[command];
+ // #2730: the output of a fetch counts only where it is captured (fetchCaught); content from outside written to a file
+ // (outside) always
+ if(bound.outside||bound.fetched&&(bound.fetchCaught||bound.fetchSkipped))return 'outside';
+ // a command cut at the read bound (cut, bound.left<0) is not read whole: nothing is masked. #2730: nor after a git
+ // command that changes the work tree (gitTouched): git pull may rewrite the files that the code not read runs with
+ // content from outside not seen (an open decision of the coordinator), so its signs stay as before; nor where code that
+ // may fetch was not read (fetchSkipped)
+ const top=[!cut&&!bound.gitTouched&&!bound.fetchSkipped&&bound.left>=0&&bound.signMask?masked(command,bound.signMask):command];
  for(const w of bound.written?.values()??[])top.push(...w.texts);
  const b={left:READ_LIMIT,text:TEXT_TIMES*top.reduce((n,t)=>n+t.length,0)+TEXT_BASE},texts=[];
  // past the bound: not read to the end, so a sign is not ruled out
