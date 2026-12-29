@@ -127,7 +127,7 @@ test('#2730 a variable set to fixed text is read as its value: the script it nam
   // read and judged: no listed operation in it, so the sign elsewhere is no reason to ask
   assert.equal(t('R=@D; cd "$R" && bash ok.sh; echo terraform apply'),'pass');
   assert.equal(t('S=@D; bash "$S/ok.sh"; echo terraform apply'),'pass');
-  // the values only take back an ask (completion criterion 1 as amended by the coordinator's decision on PR #2745, from
+  // the values only take back an ask (completion criterion 1 of #2730 as amended: PR #2745 comment 8180176099, from
   // the owner's constraint that no unneeded confirmation is added): a command that main passes as code not read with no
   // sign still passes, even when the script it names holds a listed operation
   for(const c of ['S=@D; bash "$S/bad.sh"','S=@D; bash $S/bad.sh','R=@D; cd "$R" && bash bad.sh','B=@D; A=$B/bad.sh; bash "$A"','A=bin/bad.mjs; cd @D && node $A'])
