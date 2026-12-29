@@ -5852,7 +5852,8 @@ const groupSub=(n,group,word)=>GROUP_SUBS.get(`${n} ${group}`)?.has(word??'')===
 // word after the program's options (positionals with its value options) and the words that may follow it (null: every
 // operand, as kubectl get pods; a RegExp: the operation of any other service). output: the values of the output option
 // that only choose a format. writes: the options that write a file, run a program or fetch more (any other value of the
-// output option counts too). pager: a pager named anywhere in the Bash command (AWS_PAGER=bash aws s3 ls) may run the
+// output option counts too; for kubectl also a joined short option, an option name written with _, and --profile other
+// than none: dashes, shorts, checked). pager: a pager named anywhere in the Bash command (AWS_PAGER=bash aws s3 ls) may run the
 // output. An operand is kept as written: a URL there (aws s3 ls s3://b/) still counts as a fetch that may write any file
 // (recordWrites, clones) and as a sign, as before. Reading the scripts run after it as not written could turn that ask
 // into a refusal by another guard (a script with gh pr merge --admin), which this change must not add. A
@@ -5872,7 +5873,14 @@ const SERVICE_READS=new Map(Object.entries({
    ['events',null],['cluster-info',new Set([''])],['auth',new Set(['can-i','whoami'])],['rollout',new Set(['status','history'])],
    ['config',new Set(['view','current-context','get-contexts','get-clusters','get-users'])]]),
   output:/^(?:json|yaml|wide|name|(?:jsonpath|jsonpath-as-json|jsonpath-file|custom-columns|custom-columns-file|go-template|go-template-file|template|templatefile)=.*)$/s,
-  writes:/^(?:-k|--(?:kustomize|log-file|log-dir|profile-output|cache-dir|output-directory))(?:=|$)/,
+  writes:/^--(?:kustomize|log-file|log-dir|profile-output|cache-dir|output-directory)(?:=|$)/,
+  // kubectl and oc read _ in an option name as - (--log_file is --log-file)
+  dashes:true,
+  // short options may be joined (-k./dir, -Ak dir): k gives a kustomization to build (it may fetch); the letters that
+  // take a value end the word (-nkube-system, -ojsonpath={.kind})
+  shorts:{writes:'k',values:'nlfcsoLv'},
+  // --profile cpu writes profile.pprof without --profile-output
+  checked:[[/^--profile(?:=(.*))?$/s,/^none$/]],
  },
 }));
 SERVICE_READS.set('oc',SERVICE_READS.get('kubectl'));
@@ -5881,12 +5889,19 @@ function serviceRead(cw,text){
  if(!t||t.pager?.test(text??''))return false;
  const ws=cw.slice(1);
  for(let i=0;i<ws.length;i++){
-  if(t.writes.test(ws[i]))return false;
-  const o=/^(?:-o|--output)(?:=(.*))?$/s.exec(ws[i])??(n==='aws'?null:/^-o(.+)$/s.exec(ws[i]));
-  if(!o)continue;
-  const val=o[1]??ws[i+1];
-  if(val===undefined||!t.output.test(val))return false;
-  if(o[1]===undefined)i++;
+  const w=t.dashes?ws[i].replace(/^--[^=]*/,m=>m.replaceAll('_','-')):ws[i];
+  if(t.writes.test(w))return false;
+  if(t.shorts&&/^-[^-]/.test(w))for(const ch of w.slice(1)){if(t.shorts.writes.includes(ch))return false;if(t.shorts.values.includes(ch))break;}
+  const checks=[[/^(?:-o|--output)(?:=(.*))?$/s,t.output],...(t.checked??[])];
+  if(n!=='aws')checks.push([/^-o(.+)$/s,t.output]);
+  for(const [re,ok] of checks){
+   const o=re.exec(w);
+   if(!o)continue;
+   const val=o[1]??ws[i+1];
+   if(val===undefined||!ok.test(val))return false;
+   if(o[1]===undefined)i++;
+   break;
+  }
  }
  const [a1='',a2='']=positionals(ws,VALUE_OPTIONS.get(n));
  const subs=t.reads.has(a1)?t.reads.get(a1):n==='aws'&&/^[a-z0-9-]+$/.test(a1)?t.reads.get('*'):undefined;

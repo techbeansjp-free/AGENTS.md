@@ -209,6 +209,9 @@ const SERVICE_PASS=[
  ['kubectl auth can-i get pods; bash "$X"','kubectl auth can-i'],
  ['kubectl rollout status deploy/web; bash "$X"','kubectl rollout status'],
  ['kubectl config current-context; bash "$X"','kubectl config current-context'],
+ ['kubectl get pods -o json; bash "$X"','an output format'],
+ ['kubectl get pods --profile none; bash "$X"','--profile none writes nothing'],
+ ['kubectl get pods -nkube-system -ojsonpath={.kind}; bash "$X"','a joined value that holds k'],
 ];
 for(const [c,why] of SERVICE_PASS)test(`#2730 G passes (${why}): ${c}`,()=>{assert.equal(ext(c),'pass',c);assert.equal(tool(c),'pass',c);});
 
@@ -236,6 +239,13 @@ const SERVICE_ASK=[
  ['kubectl exec web-1 -- cat /x; bash "$X"','kubectl exec runs in the pod'],
  ['kubectl get pods --log-file l.sh; bash "$X"','an option that writes a file'],
  ['kubectl get pods -o l.sh; bash "$X"','an output not known'],
+ ['kubectl get -k./overlays/prod; bash "$X"','a joined -k (CodeRabbit)'],
+ ['kubectl get -k ./overlays/prod; bash "$X"','-k builds a kustomization'],
+ ['kubectl get -Ak d; bash "$X"','-k joined after another short option'],
+ ['kubectl get pods --profile cpu; bash "$X"','--profile writes profile.pprof (CodeRabbit)'],
+ ['kubectl get pods --profile=heap; bash "$X"','the same with ='],
+ ['kubectl get pods --logtostderr=false --log_file=l.sh; bash "$X"','an option name with _ (CodeRabbit)'],
+ ['kubectl get pods --cache_dir d; bash "$X"','the same for --cache-dir'],
  ['kubectl cluster-info dump --output-directory d; bash "$X"','cluster-info dump writes files'],
  ['kubectl port-forward web-1 8080:80; bash "$X"','not in the table'],
  ['kubectl get pods; kubectl apply -f x.yaml; bash "$X"','a production change after a read'],
