@@ -32,6 +32,7 @@ import {preCommitState} from './review-record.mjs';
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs,DEVICE} from './bash-writes.mjs';
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
+import {inlineFunctions} from './shell-functions.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
 import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode} from './external-change-guard.mjs';
@@ -1182,6 +1183,13 @@ function malformedInput(input){
  if(tool==='Agent'||tool==='Task')return !plainObject(t)||!optional(t.prompt,'string')||!optional(t.subagent_type,'string')||!optional(t.run_in_background,'boolean');
  return false;
 }
+// #2673: a Bash call whose command defines shell functions, with their calls read (inlineFunctions), or the call itself
+// (no definition, or a part not read exactly). The rule gate of the hook (preToolUse) reads the same command.
+function withFunctionsInlined(input){
+ if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string')return input;
+ let inlined=null;try{inlined=inlineFunctions(input.tool_input.command);}catch{inlined=null;}
+ return inlined===null?input:{...input,tool_input:{...input.tool_input,command:inlined}};
+}
 // #2609 (C): how deep the commands that wrappers' "$@" run (bash w.sh bash w.sh …) are judged; deeper ones are refused.
 const POSITIONAL_DEPTH=4;
 export function toolDecision(input,options={}){
@@ -1189,6 +1197,9 @@ export function toolDecision(input,options={}){
  // a wrong stop there leaves the user unable to implement at all.
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{if(malformedInput(input))return FAILED_CHECK;}catch{return FAILED_CHECK;}
+ // #2673: the calls of shell functions that the command defines, with literal words, are judged by every guard as the
+ // commands they run (f(){ gh "$@"; }; f pr merge 1 as gh pr merge 1); a part not read exactly keeps the command as written
+ if(!options.inlined){const inlined=withFunctionsInlined(input);if(inlined!==input)return toolDecision(inlined,{...options,inlined:true});}
  const asks=[],positional=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
  let refused=null;
  for(const decide of DECISIONS){
@@ -1215,7 +1226,7 @@ export function toolDecision(input,options={}){
   if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
-  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1});
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,inlined:false,positionalDepth:depth+1});
   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }
@@ -1487,7 +1498,7 @@ export function preToolUse(input,options={}){
  });
  // #2678: the hook reads the project's exemptions from the merge target (options.decision.exemptions replaces the reader)
  const d0=toolDecision(input,{exemptions:externalExemption,...options.decision});
- const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(input,options);
+ const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(withFunctionsInlined(input),options);
  const d=gate?guided(d0?.decision==='deny'?'deny':gate.decision,[...kindsOf(d0),...kindsOf(gate)],d0?`${d0.reason}\n\n${gate.reason}`:gate.reason,d0?.agentHint?{agentHint:d0.agentHint}:{}):d0;
  if(d?.decision==='deny')return permissionOutput(d);
  try{

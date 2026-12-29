@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted,expansionsOf,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
+import {inlineFunctions} from './shell-functions.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -4299,6 +4300,10 @@ function writtenRuns(bound,ctx){
    const tailsAt=(mode=true)=>handTails(bound,r.tails,typeof r.dir==='string'?r.dir:undefined,mode);
    if(r.touchedAll||r.touched)tailsAt();
    let t=scriptFile(r,ctx,bound,r.kind==='interp'?readInterp:read);
+   // #2673: the functions a shell script defines are read with their calls (f(){ gh "$@"; }; f "$@" as gh "$@"), so its
+   // "$@" is read for each call as in a script without them; not in a file that source or . runs (its functions stay
+   // defined in the shell after it)
+   if(typeof t==='string'&&r.kind!=='interp'&&r.n!=='source'&&r.n!=='.'){const inl=inlineFunctions(t,{passThrough:true});if(inl!==null)t=inl;}
    // #2681 (CodeRabbit): a later call of a script read already (scriptFile gives null) gives its own words as the first
    // call did: a script not read (bash big.sh echo ok; bash big.sh rm -rf /), one read that uses its arguments
    // (keyed as the read sets are: a shell's and a program's run of one path share it, an interpreter's has its own)

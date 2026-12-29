@@ -8,6 +8,7 @@
     "src/approval.mjs",
     "src/authz-line.mjs",
     "src/bash-writes.mjs",
+    "src/shell-functions.mjs",
     "src/code-graph-checks.mjs",
     "src/gh-api-write.mjs",
     "src/code-graph-ontology.mjs",
@@ -312,6 +313,7 @@
    "means": "道具の呼び出しの前後で止める・案内する判定と、hook の受け口",
    "files": [
     "src/bash-writes.mjs",
+    "src/shell-functions.mjs",
     "src/codex-hook.mjs",
     "src/delegation-*.mjs",
     "src/delete-guard.mjs",
