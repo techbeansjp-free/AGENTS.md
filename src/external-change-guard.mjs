@@ -4301,21 +4301,30 @@ const ranBefore=(a,b)=>{
  return a.length<b.length;
 };
 // the commands of a script read for the run r run at its place (nextSeq)
+const replay=bound=>(bound.replays=(bound.replays??0)+1)<=SCRIPT_FILES;
 function readAt(bound,r,f){const saved=bound.seqBase;bound.seqBase=r.seq??saved;try{return f();}finally{bound.seqBase=saved;}}
 const globRe=g=>new RegExp(`^${g.replace(/[.+^${}()|\\]/g,'\\$&').replace(/\*/g,'[^/]*').replace(/\?/g,'[^/]').replace(/\[!/g,'[^')}$`);
 const ADDS_X=m=>/^[0-7]{1,4}$/.test(m)?(parseInt(m,8)&0o111)!==0:m.split(',').some(c=>/^[ugoa]*(?:[+=][rwxXst]*)*[+=][rwst]*[xX]/.test(c));
+// the options of chmod read (others, as --reference=f, leave its mode not known: each operand is counted, on the safe side)
+const CHMOD_OPTIONS=/^(?:-[RcfvHLP]+|--(?:recursive|changes|silent|quiet|verbose|no-preserve-root|preserve-root))$/;
+const MODE_FORM=/^(?:[0-7]{1,4}|[ugoa]*(?:[-+=](?:[rwxXst]*|[ugo]))+(?:,[ugoa]*(?:[-+=](?:[rwxXst]*|[ugo]))+)*)$/;
 function recordChmod(cw,v,bound,at,lit){
- let i=1,recursive=false;
+ let i=1,recursive=false,unknownOption=false,reference=false;
  for(;i<cw.length&&cw[i].startsWith('-')&&!/^-[rwxXst]+$/.test(cw[i]);i++){
   if(cw[i]==='--'){i++;break;}
   if(cw[i]==='--recursive'||/^-[^-]*R/.test(cw[i]))recursive=true;
+  if(cw[i]==='--reference'){reference=true;i++;continue;}
+  if(cw[i].startsWith('--reference=')){reference=true;continue;}
+  if(!CHMOD_OPTIONS.test(cw[i]))unknownOption=true;
  }
- const mode=cw[i];
- if(mode===undefined)return;
- const known=!v.tok?.(i)?.expand&&!(v.reps??[]).some(x=>x&&mode.includes(x));
+ // --reference gives the mode of another file: no mode word, and the mode is not known
+ const mode=reference?undefined:cw[i];
+ if(!reference&&mode===undefined)return;
+ const known=!reference&&!unknownOption&&!v.tok?.(i)?.expand&&!(v.reps??[]).some(x=>x&&mode.includes(x))&&MODE_FORM.test(mode);
+ // not counted only where the mode is read and does not add the execute bit (644, 600, -x)
  if(known&&!ADDS_X(mode))return;
  const seq=nextSeq(bound),all=bound.chmods??=[];
- for(let j=i+1;j<cw.length;j++){
+ for(let j=reference?i:i+1;j<cw.length;j++){
   const w=cw[j],expands=v.tok?.(j)?.expand||(v.reps??[]).some(x=>x&&w.includes(x));
   const p=!expands&&w!=='-'?placeOfRun(w,at,bound):null;
   if(!p){all.push({seq,any:true});continue;}
@@ -4508,7 +4517,14 @@ function writtenRuns(bound,ctx){
    // the command reads them again: CodeRabbit PR #2695)
    if(r.kind!=='interp'&&argUseOf(w))handTails(bound,r.tails,dir,'unsure');
    const done=given.get(id)??0;
-   if(done>=w.texts.size)continue;
+   // a later run of a file written here runs its commands again at its own place (as a script read already: replay)
+   if(done>=w.texts.size){
+    if(r.kind!=='interp'&&replay(bound))for(const t of w.texts){
+     const d=readAt(bound,r,()=>runText(r.kind==='exec'?shebangRun(r,t):r,t,bound,ctx,'同じBash commandの中で書いたfile',()=>handTails(bound,r.tails,dir)));
+     if(d){if(!bound.handScripts)return d;first??=d;}
+    }
+    continue;
+   }
    given.set(id,w.texts.size);
    let i=0;
    for(const t of w.texts){
@@ -4546,6 +4562,13 @@ function writtenRuns(bound,ctx){
    if(t===null&&r.resolved&&r.kind!=='interp'&&bound.handScripts&&!bound.handed?.has(r.resolved)&&bound.rawScripts?.has(r.resolved)&&runnable(r,bound)){
     const k=bound.rawScripts.get(r.resolved);
     handScript(bound,r.kind==='exec'?shebangRun(r,k):r,k,r.dir,r.path,false,r.kind==='exec');
+   }
+   // a later call of a script read already runs its commands again where it is called: its runs and chmods are recorded
+   // again at this call's place from the text kept (bash run.sh; chmod +x m.sh; bash run.sh runs ./m.sh after the chmod);
+   // the file is not read again (at most SCRIPT_FILES such readings of texts kept, so a script that calls itself ends)
+   if(t===null&&r.resolved&&r.kind!=='interp'&&bound.rawScripts?.has(r.resolved)&&!bound.expandedScripts?.has(r.resolved)&&replay(bound)){
+    const k=bound.rawScripts.get(r.resolved),run=r.kind==='exec'?shebangRun(r,k):r;
+    if(run.kind!=='interp'){const d=readAt(bound,r,()=>runText(run,k,bound,ctx,`script file ${r.path}`));if(d){if(!bound.handScripts)return d;first??=d;}}
    }
    if(t===null&&r.resolved&&bound.expandedScripts?.has(r.resolved))t=bound.rawScripts.get(r.resolved);
    else if(typeof t==='string'&&r.resolved&&r.kind!=='interp')(bound.rawScripts??=new Map()).set(r.resolved,t);

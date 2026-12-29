@@ -228,3 +228,21 @@ test('a chmod counts by the order in which it runs (also in a script read), and 
    assert.equal(decide(c,dir,env),null,`${c} (${code})`);
  }
 });
+
+test('a later call of a script read already runs its commands at its own place; a chmod whose mode is not read counts for its operands',t=>{
+ const {dir}=fixture(t);
+ const file=(n,s,mode=0o644)=>{fs.mkdirSync(path.dirname(path.join(dir,n)),{recursive:true});fs.writeFileSync(path.join(dir,n),s);fs.chmodSync(path.join(dir,n),mode);};
+ const env={HOME:os.homedir()};
+ file('x.sh','true\n',0o755);file('run.sh','./m.sh\n');
+ file('a.sh','bash b.sh\n');file('b.sh','bash a.sh\n');
+ assert.equal(decide('bash a.sh',dir,env),null,'a script that calls itself ends');
+ for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
+  file('m.sh',`${code}\n`);
+  for(const c of ['bash run.sh; chmod +x m.sh; bash run.sh',"printf './m.sh\\n' > w.sh; bash w.sh; chmod +x m.sh; bash w.sh",
+   'chmod --reference=x.sh m.sh && ./m.sh','chmod --reference x.sh m.sh && ./m.sh','chmod -v +x m.sh && ./m.sh','chmod zz m.sh && ./m.sh']){
+   const d=decide(c,dir,env);assert.equal(d?.decision,'deny',`${c} (${code})`);assert.ok(kindsOf(d).includes(kind),`${c} (${code}): ${kindsOf(d)}`);
+  }
+  for(const c of ['bash run.sh; chmod +x m.sh','chmod --reference=x.sh other.sh && ./m.sh','chmod -x m.sh && ./m.sh','chmod 600 m.sh && ./m.sh','./run.sh; ./run.sh'])
+   assert.equal(decide(c,dir,env),null,`${c} (${code})`);
+ }
+});
