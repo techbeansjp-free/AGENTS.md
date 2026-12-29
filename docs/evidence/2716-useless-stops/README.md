@@ -1,4 +1,4 @@
-<!-- evidence-summary: #2716 守る効果の無い停止（別セッションの名前・レビュー待ち・mergeの規則の関門・判定しない道具の確認）を外し、Stopを案内にする変更の棚卸し・replay（新たに止まる行0）・Claude Codeの実Host確認（systemMessageは通知で表示、続行なし）・Codexの隔離した実Host確認（systemMessageを受け入れ、続行なし。execでは本文を表示しない。ASC_STOP_BLOCK=1で続行） -->
+<!-- evidence-summary: #2716 守る効果の無い停止（別セッションの名前・レビュー待ち・mergeの規則の関門・判定しない道具の確認）を外し、Stopを案内にする変更の棚卸し・replay（新たに止まる行0）・Claude Codeの実Host確認（systemMessageは通知で表示、続行なし）・Codexの隔離した実Host確認（systemMessageを受け入れ、続行なし。execでは本文を表示しない。ASC_STOP_BLOCK=1で続行）。このためCodexの既定はblockのまま（ASC_STOP_BLOCK=0で案内だけ。調停者の決定） -->
 # #2716 守る効果の無い停止を外すことの証拠
 
 対象：fix/2716-drop-useless-stops（base origin/main e229ad3b5）。数はすべて集計だけ。corpus の命令の本文はここに入れない。
@@ -15,7 +15,7 @@
 | ruleGate model-selection | 規則を届けていない最初のモデル指定の起動 | 1,179 | 起動前に規則が届くこと | 残す |
 | FAILED_CHECK | 形の壊れた入力・壊れた `agent_id` | Bash 以外は未測定。Bash は全行で変化 0 | 読む道具を読めないまま通すこと | 何も読まない道具は通す。Bash・Monitor・Agent・Task と、道具名が読めない入力は確認のまま |
 | OVERSIZED_CHECK | 1 MiB を超える入力 | 未測定 | 読めない部分の命令を通すこと | 同上 |
-| Stop（review・起票） | 未レビューの commit を残した終わり、起票を委ねた終わり | review の stop mark 15 件（2 session）、起票 0 件。記録は 137 session 分 | レビューの証拠は merge-check が確かめる | 既定は `systemMessage` で 1 回案内する。`ASC_STOP_BLOCK=1` で block に戻す |
+| Stop（review・起票） | 未レビューの commit を残した終わり、起票を委ねた終わり | review の stop mark 15 件（2 session）、起票 0 件。記録は 137 session 分 | レビューの証拠は merge-check が確かめる | Claude Code の既定は `systemMessage` で 1 回案内し、`ASC_STOP_BLOCK=1` で block に戻す。Codex は本文を表示しないため既定は block のまま、`ASC_STOP_BLOCK=0` で案内だけ |
 | merge.head・merge.evidence・`--admin`・削除・外部変更・commit・gh write・memory | 取り消せない・本番に効く操作 | merge.evidence 497・merge.head 494・merge.queue.unreadable 166・ghapi.unread 141・commit.* 105・delete.* 48・external.ask 1,912・external.operation 1 | 誤った merge・削除・本番変更 | 変更なし（head も同数） |
 
 ## 2. replay（完了の基準 3：新たに止まる行は 0）

@@ -236,7 +236,7 @@ try {
   secret-guard --hook
       Claude CodeのUserPromptSubmit hook（既定で登録）用。入力に秘密らしい文字列があれば送信前に止め、種類だけを示す（値は出さない・失敗時は止めない）
   delegation-stop --hook
-      Claude CodeのStop hook（既定で登録）用。このsessionのworktreeに独立レビューもlightの判定も無いcommitを残して終える応答に、review-runの命令を一度示す（ASC_REVIEW_STOP=0で外す）。委任の記録が許可した起票を利用者に委ねて終える応答に、delegation-checkがAUTHORIZEDのときだけ一度示す（止めない。ASC_STOP_BLOCK=1で一度止める。起票しない）
+      Claude CodeのStop hook（既定で登録）用。このsessionのworktreeに独立レビューもlightの判定も無いcommitを残して終える応答に、review-runの命令を一度示す（ASC_REVIEW_STOP=0で外す）。委任の記録が許可した起票を利用者に委ねて終える応答に、delegation-checkがAUTHORIZEDのときだけ一度示す（Claude Codeでは止めない。ASC_STOP_BLOCK=1で一度止める。Codexは案内を表示しないため既定で止め、ASC_STOP_BLOCK=0で止めない。起票しない）
   prompt-context --hook
       Claude CodeのUserPromptSubmit hook（既定で登録）用。merge・許可・委譲に触れる入力に、入口では短い文だけにしたASCの規則（許可の段階と範囲・サブエージェントのモデル選択）の全文をsessionで1回添える（止めない・失敗時は何も出さない）
   spec-check <specs-directory> [--table <guide.md>]
