@@ -23,7 +23,7 @@
  * without a listed word, a word that may run such code, a quote or a backslash gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted,expansionsOf,dialectIn} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,expansionsOf,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
 
 const P=path.posix;
@@ -5583,74 +5583,6 @@ export function replayTrace(input,options={}){
 // standard input, its code word, or the path of its code. A word that a split expansion fills is not one (review 006 M1:
 // cat f | bash -s $X may run bash -c with code from outside)
 const FED_CODE=/標準入力からcodeを読む|のcodeが変数・コマンド置換・入力で決まる|の内容が変数・コマンド置換・入力で決まる|標準入力・process substitution・変数で決まるpathのcodeを読む/;
-// #2098: a separate session that an Agent starts from Bash (a review, a deliberation, a probe) is listed with the
-// person's own sessions unless it is named `自動: …` (renamed `済: 自動: …` when it completed; skills/asc/references/
-// host-session.md) or is not kept. host-session starts its Hosts as child processes, not through the Bash tool, so it is
-// never checked here.
-const SESSION_HINT=/\b(?:claude|codex)\b/;
-const AUTO_NAME=/^(?:済: )?自動: \S/;
-// Options of codex exec that take the next word.
-const OPTION_VALUE=/^(?:-[mcsCpio]|--(?:model|config|sandbox|cd|profile|image|output-last-message|output-schema|color|add-dir|local-provider|enable|disable))$/;
-const HELP=v=>v==='-h'||v==='--help'||v==='-v'||v==='--version';
-/** 'claude' for `claude -p`/`--print` without -n/--name '自動: …' (or '済: 自動: …') or --no-session-persistence,
- * 'codex' for `codex exec` (alias e) without --ephemeral, else null. A resumed session (claude --resume/--continue
- * without --fork-session, codex exec resume) is not a new one and keeps its name. cw: the command words (also through
- * npm exec, pnpm dlx and the like, and npx with the package names). */
-export function unnamedSession(cw){
- let n=cw.length?base(cw[0]):'';
- const rest0=cw.slice(1);
- if(['npm','pnpm','yarn','bun'].includes(n)&&['exec','dlx','x'].includes(positionals(rest0)[0])){const i=rest0.indexOf(positionals(rest0)[0]);for(const {cw:c} of commandReadings(rest0.slice(i+1).filter(v=>v!=='--'))){const s=unnamedSession(c);if(s)return s;}return null;}
- if(n==='claude-code')n='claude';
- if(n==='claude'){
-  const end=cw.indexOf('--',1),a=cw.slice(1,end<0?undefined:end);
-  if(!a.some(v=>v==='-p'||v==='--print')||a.some(HELP)||a.includes('--no-session-persistence'))return null;
-  if(a.some(v=>/^(?:-r|--resume|-c|--continue)(?:=|$)/.test(v))&&!a.includes('--fork-session'))return null;
-  for(let i=0;i<a.length;i++){const name=a[i]==='-n'||a[i]==='--name'?a[i+1]:/^--name=/.test(a[i])?a[i].slice(7):undefined;if(name!==undefined&&AUTO_NAME.test(name))return null;}
-  return 'claude';
- }
- if(n==='codex'){
-  // The subcommand: the first word that is neither an option nor the value of the option before it.
-  const a=cw.slice(1);let k=0;
-  for(;k<a.length&&a[k].startsWith('-');k++)if(!a[k].includes('=')&&a[k+1]!==undefined&&!a[k+1].startsWith('-')&&!['exec','e'].includes(a[k+1]))k++;
-  if(a[k]!=='exec'&&a[k]!=='e')return null;
-  const rest=a.slice(k+1),end=rest.indexOf('--'),opts=end<0?rest:rest.slice(0,end);
-  // The first positional after the options of exec and their values (codex exec -C /w resume --last).
-  let j=0;for(;j<opts.length&&opts[j].startsWith('-');j++)if(!opts[j].includes('=')&&opts[j+1]!==undefined&&!opts[j+1].startsWith('-')&&opts[j+1]!=='resume'&&OPTION_VALUE.test(opts[j]))j++;
-  if(opts.includes('--ephemeral')||opts.some(HELP)||opts[j]==='resume')return null;
-  return 'codex';
- }
- return null;
-}
-function checkSession(command,depth){
- for(const cmd of commands(lex(command))){
-  if(cmd.scope)continue;
-  const words=cmd.words.map(word);
-  // #2186 (review M1): each reading of the wrappers' options (the code they share is read once)
-  const rds=commandReadings(words[0]==='do'?words.slice(1):words),codes=new Set(rds.flatMap(({cw})=>nestedCode(cmd,cw)));
-  // #2332: the code below INNER_DEPTH is not read as commands. It passed (four levels of $(…), eval or sh -c around
-  // claude -p gave no deny). If its text with quotes and backslashes removed (unquoted, src/bash-writes.mjs, as the delete
-  // and merge guards: #2186, #2330) holds claude or codex, the command is refused (a shallower rewrite always exists).
-  if(depth>=INNER_DEPTH){if([...codes].some(c=>SESSION_HINT.test(unquoted(c))))return 'deep';}
-  else for(const code of codes){const s=checkSession(code,depth+1);if(s)return s;}
-  for(const {cw} of rds){const s=unnamedSession(cw);if(s)return s;}
- }
- return null;
-}
-const SESSION_REASON={
- claude:`ASCの別セッションの命名：名前の無い\`claude -p\`は、Claude Codeが付けた題名で利用者のセッション一覧に人のセッションとして並ぶ（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも\`$(…)\`とbacktickは実行される。${howOf('session.claude')}`,
- deep:`ASCの別セッションの命名：\`claude\`・\`codex\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、名前の無い\`claude -p\`・\`--ephemeral\`の無い\`codex exec\`かを確かめられない（skills/asc/references/host-session.md）。${howOf('session.deep')}`,
- codex:`ASCの別セッションの命名：\`--ephemeral\`の無い\`codex exec\`は、名前の無いセッションをCodexの一覧に残す（skills/asc/references/host-session.md）。書き直して続ける。二重引用符の中でも\`$(…)\`とbacktickは実行される。${howOf('session.codex')}`,
-};
-/** The hook decision on a tool call: a deny for a Bash command that starts an unnamed separate session (unnamedSession),
- * else null. The reason says how to rewrite it, so the Agent goes on. options.env: the environment (default
- * process.env); off by default since #2186; ASC_SESSION_NAMING_DENY=1 (or on, true, yes) turns it on. */
-export function sessionNamingDecision(input,options={}){
- if(input?.tool_name!=='Bash')return null;
- const command=input.tool_input?.command;
- // #2186: a text with a quote or a backslash is always lexed (mayHold), so the lexed words decide.
- if(typeof command!=='string'||!mayHold(SESSION_HINT,command))return null;
- // #2186: off by default (it guarded only how the session list looks, and stopped users' own `claude -p`); ASC_SESSION_NAMING_DENY=1 turns it on.
- if(!switchedOn((options.env??process.env).ASC_SESSION_NAMING_DENY))return null;
- const s=checkSession(command,0);
- return s?guided('deny',`session.${s}`,SESSION_REASON[s]):null;
-}
+// #2716: the refusal of an unnamed separate session (`claude -p` without a name, `codex exec` without --ephemeral;
+// sessionNamingDecision, off by default since #2186, ASC_SESSION_NAMING_DENY=1 turned it on) is gone: it guarded only how
+// the session list looks. host-session names its sessions itself (skills/asc/references/host-session.md).

@@ -18,7 +18,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {WRITE_GUIDANCE,GUIDANCE_GROUPS,howOf,guided,kindsOf,askGuidance,writeGuidanceIndex} from '../../../src/write-guidance.mjs';
-import {toolDecision,preToolUse,commitRuleDecision,commitChainDecision,commitRecordDecision,reviewWaitDecision,FAILED_CHECK,OVERSIZED_CHECK} from '../../../src/edit-context.mjs';
+import {toolDecision,preToolUse,commitRuleDecision,commitChainDecision,commitRecordDecision,FAILED_CHECK,OVERSIZED_CHECK} from '../../../src/edit-context.mjs';
 import {recordOrigin} from '../../../src/review-run.mjs';
 import {setup} from '../../helpers/review-run-fixtures.mjs';
 import {mergeDecision,ruleGate} from '../../../src/merge-guard.mjs';
@@ -31,7 +31,7 @@ import {tempDir} from '../../helpers/temp-dir.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(__origUrl)),'..');
 const SHA='a'.repeat(40);
 const bash=(command,cwd)=>({tool_name:'Bash',cwd,tool_input:{command}});
-const ENV={ASC_SESSION_NAMING_DENY:'1',ASC_REVIEW_WAIT:'1'};
+const ENV={};
 const q=s=>`'${s.replaceAll("'","'\\''")}'`;
 // code four levels of sh -c deep: past the depth the guards read (3)
 const nest=c=>[1,2,3,4].reduce(x=>`sh -c ${q(x)}`,c);
@@ -50,9 +50,6 @@ function examples(dir,ctx){
   'delete.rewrite':()=>t('rm -rf "$X"'),
   'delete.root':()=>t('rm -rf /'),
   'delete.ask':()=>t(`find -L ${dir}/x -delete`),
-  'session.claude':()=>t('claude -p hi'),
-  'session.codex':()=>t('codex exec hi'),
-  'session.deep':()=>t(nest('claude -p x')),
   'merge.head':()=>t('gh pr merge 1 --merge'),
   'merge.deep':()=>mergeDecision(bash(nest('gh pr merge 12 --merge'),dir),{env:{}}),
   'merge.chosen':()=>mergeDecision(bash('echo pr | xargs -I{} gh {} merge 12',dir),{env:{}}),
@@ -68,9 +65,8 @@ function examples(dir,ctx){
   'ghapi.repo':()=>t('gh api -X DELETE repos/o/r'),
   'ghapi.refs':()=>t("gh api graphql -f query='mutation{deleteRef(input:{refId:\"R\"}){clientMutationId}}'"),
   'ghapi.unread':()=>t('gh api -X "$M" repos/o/r/git/refs/heads/x'),
-  'gate.merge-grant':()=>ruleGate({...bash(`gh pr merge 1 --merge --match-head-commit ${SHA}`,dir),...ids},{once,env:{}}),
   'gate.model-selection':()=>ruleGate({tool_name:'Agent',tool_input:{model:'opus',prompt:'x'},...ids},{once,env:{}}),
-  'gate.unconfirmed':()=>ruleGate(bash(`gh pr merge 1 --merge --match-head-commit ${SHA}`,dir),{once,env:{}}),
+  'gate.unconfirmed':()=>ruleGate({tool_name:'Agent',tool_input:{model:'opus',prompt:'x'}},{once,env:{}}),
   'commit.chain':()=>t(`node /pkg/bin/asc-v05.mjs review-run ${dir} --pre-commit && git add -A && git commit -m x`),
   'commit.operators':()=>commitChainDecision(bash(`${rr} --pre-commit; ${tail}`,'/r/repo'),{commitRules}),
   'commit.between':()=>commitChainDecision(bash(`${rr} --pre-commit && touch ${WT}/f && ${tail}`,'/r/repo'),{commitRules}),
@@ -81,8 +77,6 @@ function examples(dir,ctx){
    return commitRecordDecision({...bash(`git -C ${f.repo} commit -am x`,f.root),session_id:'s'});
   },
   'commit.rule':()=>commitRuleDecision(dir,dir,{files:[settings]}),
-  'review.wait':()=>reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x'}},{env:ENV}),
-  'review.prepare':()=>reviewWaitDecision({tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'x',run_in_background:false}},{env:ENV}),
   'external.ask':()=>t('npm publish'),
   'external.operation':()=>t('echo push | xargs -I{} git {} --force origin main'),
   // #2681: a wrapper whose "$@" runs a wrapper, past the depth that is read (the deny that stays for wrappers)

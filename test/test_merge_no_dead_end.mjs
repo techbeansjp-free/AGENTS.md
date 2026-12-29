@@ -75,8 +75,7 @@ const ROWS=[
 
 test('every kind of refusal at a merge has a row, and following its guidance passes or gives a command that judges again',t=>{
  const kinds=Object.entries(WRITE_GUIDANCE).filter(([,v])=>v.group==='merge').map(([k])=>k);
- // gate.merge-grant (the rule gate) is checked below through the whole hook: refused once, the same call then runs.
- const covered=new Set([...ROWS.map(r=>r.kind),'gate.merge-grant']);
+ const covered=new Set(ROWS.map(r=>r.kind));
  assert.deepEqual(kinds.filter(k=>!covered.has(k)),[],'a kind of the merge group without a row');
  for(const row of ROWS){
   const root=checkout(t);
@@ -97,7 +96,7 @@ test('every kind of refusal at a merge has a row, and following its guidance pas
  }
 });
 
-test('the merge rule gate refuses the first merge of a session once, and the same call then runs',t=>{
+test('#2716: the first bound merge of a session with a passed merge-check runs through the whole hook (no rule gate)',t=>{
  const root=checkout(t);pass(root,Date.now());
  const state=tempDir('asc-no-dead-end-state-');t.after(()=>fs.rmSync(state,{recursive:true,force:true}));
  const transcript=path.join(state,'t.jsonl');fs.writeFileSync(transcript,'');
@@ -106,9 +105,8 @@ test('the merge rule gate refuses the first merge of a session once, and the sam
   const s=preToolUse(input,{stateDir:path.join(state,'s'),decision:{env:{}}}),out=s?JSON.parse(s).hookSpecificOutput:{};
   fs.appendFileSync(transcript,JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:input.tool_use_id,content:[out.permissionDecisionReason,out.additionalContext].filter(Boolean).join('\n')}]}})+'\n');
   return out;};
- const first=run();
- assert.equal(first.permissionDecision,'deny');assert.match(first.permissionDecisionReason,/再実行/);
- assert.equal(run().permissionDecision,undefined,'the same call, run again as the reason says, is not refused');
+ assert.equal(run().permissionDecision,undefined,'the first merge is not refused');
+ assert.equal(run().permissionDecision,undefined);
 });
 
 test('ASC_MERGE_EVIDENCE=0 turns off only the pass-evidence check',t=>{

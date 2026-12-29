@@ -88,7 +88,7 @@
           "machine": [{"file": "src/host-session.mjs", "export": "runHostSession", "does": "読取り専用の別セッションを起動する"}],
           "reference": ["skills/asc/references/review.md#独立レビューの経路を選ぶ", "skills/asc/references/review-request.md#依頼文と提出"]},
         {"id": "session-naming", "summary": "別セッションはhost-sessionで命名して起動する", "delivery": [{"cli": "risk-check", "field": "review", "holds": "--name '<Issue> 独立レビュー'"}],
-          "machine": [{"file": "src/external-change-guard.mjs", "export": "sessionNamingDecision", "does": "名前の無い別セッションの起動を拒否する"}],
+          "machine": [{"file": "src/host-session.mjs", "export": "runHostSession", "does": "別セッションを「自動: 」の名前で起動し、正常終了の後に「済: 自動: 」へ改名する"}],
           "reference": ["skills/asc/references/host-session.md", "skills/asc/references/host-session-details.md"]},
         {"id": "review-tool-restriction", "summary": "ツール制限は起動設定で満たし、プロンプトで代用しない", "delivery": [{"cli": "risk-check", "field": "review", "holds": "読取りの制限は`host-session`が起動設定で付ける（依頼文の「読取り専用」で代えない）"}],
           "machine": [{"file": "src/host-session.mjs", "export": "claudeReviewArguments", "does": "読取りツールへの限定を付けて起動する"}],
