@@ -39,7 +39,7 @@ test('1. a force push is asked, in every form of the shim table (also a +refspec
  const {work}=repos(t);
  for(const c of ['git push --force origin fix/x','git push -f','git push -fu origin fix/x','git push --force-with-lease origin fix/x',
   'git push --force-with-lease=fix/x origin fix/x','git push --force-with-lease --force-if-includes origin fix/x','git push origin +fix/x','git push origin +HEAD:fix/x',
-  'git push --mirror origin','git push --forc origin fix/x'])
+  'git push --mirror origin','git push --force-w origin fix/x'])
   assert.match(asked(c,work)??'',/force push/,c);
  // git-push(1): --force-if-includes is a no-op without --force-with-lease
  assert.equal(decide('git push --force-if-includes origin fix/x',work),null);
@@ -121,9 +121,25 @@ test('a command before the push that may change the branch or its configuration:
   assert.equal(asked(c,onMain),null,c);
  for(const c of ['gh pr checkout 12 && git push -f','gh pr checkout 12 && git push origin main'])assert.ok(asked(c,onMain),c);
  // a push with -u sets the upstream of the current branch: a later push reads another configuration
- for(const c of ['git push -u origin HEAD:fix/z && git push','git push --set-upstream origin HEAD:fix/z; git push'])assert.equal(asked(c,onMain),null,c);
+ for(const c of ['git push -u origin HEAD:fix/z && git push','git push --set-upstream origin HEAD:fix/z; git push',
+  // git takes a unique prefix of --set-upstream (--set, --se), as it takes every long option (#2716 L2)
+  'git push --set origin HEAD:fix/z && git push','git push --se origin HEAD:fix/z && git push','git push -vu origin HEAD:fix/z && git push'])
+  assert.equal(asked(c,onMain),null,c);
+ // --no-set-upstream after it turns it off again: the later push still reads main's configuration
+ assert.ok(asked('git push --set --no-set origin HEAD:fix/z && git push',onMain));
  // a command that only reads, before the push, keeps the context: on main, git push is asked
  for(const c of ['git status && git push','git log -1 && git push origin HEAD'])assert.ok(asked(c,onMain),c);
+});
+
+test('an ambiguous option prefix stops git push before it pushes (git: "ambiguous option"): it is not asked; a unique prefix is read',t=>{
+ const {work,onMain}=repos(t);
+ // --fo: --force-if-includes or --follow-tags; --f: also --force…; --no-d: --no-delete or --no-dry-run; --s: --set-upstream or --signed
+ for(const c of ['git push --fo origin fix/x','git push --f origin fix/x','git push --forc origin fix/x','git push --s origin main','git push -n --no-d --force origin main','git push --no-v origin main'])
+  assert.equal(decide(c,work),null,c);
+ for(const c of ['git push --force-w origin fix/x','git push --force-wi=fix/x origin fix/x'])assert.match(asked(c,work)??'',/force push/,c);
+ assert.match(asked('git push --se origin main',work)??'',/既定のbranch/);
+ assert.match(asked('git push --no-verify origin main',work)??'',/既定のbranch/);
+ assert.ok(asked('git push',onMain));
 });
 
 test('a push whose context cannot be read is judged by its words alone: no confirmation that is not needed',t=>{

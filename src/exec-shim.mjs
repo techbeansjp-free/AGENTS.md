@@ -92,14 +92,27 @@ export function pushLongOptions(word){
  if(name.startsWith('no-')||name==='')return [];
  return Object.keys(PUSH_LONG).filter(o=>o.startsWith(name));
 }
+/** The git push options a negation (--no-<prefix>) turns off: as git's parse-options reads it, the options whose name
+ * the prefix starts (and --no-verify, which is an option of its own), so more than one is an ambiguous word. */
+function pushNegations(word){
+ const name=word.slice(2).split('=')[0];
+ if(Object.hasOwn(PUSH_LONG,name))return [name];
+ const neg=name.slice(3);
+ if(neg==='')return [];
+ return [...Object.keys(PUSH_LONG).filter(o=>!o.startsWith('no-')&&o.startsWith(neg)),
+  ...Object.keys(PUSH_LONG).filter(o=>o.startsWith('no-')&&o.startsWith(name))];
+}
 // Short options of git push without a value that may share one word with f (-fu, -uf, -nfv).
 const PUSH_SHORT=/^-[fudnqv46]+$/;
 
-/** Reads a git push's words after `push`. Returns {force, all, mirror, delete, dryRun, repository, refspecs}. The repository is
+/** Reads a git push's words after `push`. Returns {force, all, mirror, delete, dryRun, setUpstream, ambiguous, repository,
+ * refspecs}. ambiguous: a long option word is the prefix of more than one option (git push then stops with "ambiguous
+ * option" and pushes nothing). setUpstream: -u, --set-upstream or a unique prefix of it (--set, --se). The repository is
  * the first positional word, or, without one, the value of --repo (git push: "equivalent to the <repository>
  * argument; if both are specified, the command-line argument takes precedence"; the last --repo wins). */
 export function pushShape(rest){
- const out={force:false,all:false,mirror:false,delete:false,dryRun:false,repository:null,refspecs:[]},positional=[];
+ const out={force:false,all:false,mirror:false,delete:false,dryRun:false,setUpstream:false,ambiguous:false,repository:null,
+  refspecs:[]},positional=[];
  const r=words(rest);
  let end=false,repo=null;
  for(let i=0;i<r.length;i++){
@@ -108,10 +121,17 @@ export function pushShape(rest){
   if(end||!w.startsWith('-')||w==='-'){positional.push(w);continue;}
   if(w==='-o'){i++;continue;}
   if(w.startsWith('--')){
-   // --no-dry-run (or a prefix of it) turns the dry run off again: the last of them wins, as git reads it
-   const neg=w.startsWith('--no-')?w.slice(5).split('=')[0]:'';
-   if(neg&&'dry-run'.startsWith(neg))out.dryRun=false;
+   // --no-dry-run (or a unique prefix of it) turns the dry run off again: the last of them wins, as git reads it
+   if(w.startsWith('--no-')){
+    const off=pushNegations(w);
+    if(off.length>1)out.ambiguous=true;
+    else if(off[0]==='dry-run')out.dryRun=false;
+    else if(off[0]==='set-upstream')out.setUpstream=false;
+    if(off.length!==1||!off[0].startsWith('no-'))continue;
+   }
    const names=pushLongOptions(w);
+   if(names.length>1)out.ambiguous=true;
+   if(names.length===1&&names[0]==='set-upstream')out.setUpstream=true;
    for(const name of names){
     const stop=PUSH_LONG[name].stop;
     if(stop==='force')out.force=true;
@@ -131,6 +151,7 @@ export function pushShape(rest){
   if(flags.includes('f'))out.force=true;
   if(flags.includes('d'))out.delete=true;
   if(flags.includes('n'))out.dryRun=true;
+  if(flags.includes('u'))out.setUpstream=true;
   if(o>=0&&o===w.length-1)i++;
   else if(o<0&&!PUSH_SHORT.test(w))continue;
  }
@@ -306,7 +327,8 @@ export function gitContext(args,git){
  * shimShape's rows 3 and 4 (the same table as the exec-time shim, on the same context: gitContext), else null (a push to
  * a work branch, git push --delete of a work branch, every other git command). Only these forms are asked: a force
  * push, a push whose destination is a default branch (from its refspecs and from its configuration), and the deletion
- * of a default branch; a dry run (--dry-run, -n) writes nothing and is not asked. context: gitContext's answer, or null when it could not be read: then the push is read by its
+ * of a default branch; a dry run (--dry-run, -n) writes nothing and a push with an ambiguous option prefix stops in git:
+ * neither is asked. context: gitContext's answer, or null when it could not be read: then the push is read by its
  * words alone (its own -c values, main and master, no current branch), so what only the configuration decides (a push
  * without refspecs, HEAD) is not asked: the hook asks only for what it reads as one of the three forms (the owner's
  * condition: no confirmation that is not needed); the exec-time shim judges such a push with what git reads when it runs.
@@ -314,8 +336,10 @@ export function gitContext(args,git){
 export function hookPushShape(args,context){
  const a=words(args),g=gitCall(a);
  if(g.sub!=='push')return null;
- // A dry run (--dry-run, -n) writes nothing: it is not asked (the shim, which reads no such exception, judges it).
- if(pushShape(g.rest).dryRun)return null;
+ // A dry run (--dry-run, -n) writes nothing, and git stops at an ambiguous option prefix (--fo: --force-if-includes or
+ // --follow-tags) before it pushes: neither is asked (the shim, which reads no such exception, judges it).
+ const shape=pushShape(g.rest);
+ if(shape.dryRun||shape.ambiguous)return null;
  const row=shimShape('git',a,context??{});
  return row==='force'||row==='default'?row:null;
 }

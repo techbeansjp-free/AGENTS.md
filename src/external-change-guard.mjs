@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,unquoted,expansionsOf,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
-import {gitCall,gitContext,hookPushShape} from './exec-shim.mjs';
+import {gitCall,gitContext,hookPushShape,pushShape} from './exec-shim.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -734,8 +734,9 @@ function pushWhy(cw,{at,tok,bound,command}){
  const place=bound.switched||bound.gitPlace||GIT_PLACE.test(bound.top??command)||typeof at!=='string'||g.global.some((_,i)=>!!tok(i+1)?.expand)?null:at;
  if(place!==null&&typeof bound.gitRun==='function'){try{context=gitContext(words,(globals,args)=>bound.gitRun(place,globals,args));}catch{context=null;}}
  const row=hookPushShape(words,context);
- // a push with -u (--set-upstream) sets the upstream of the current branch: a later push reads another configuration
- if(g.rest.some(v=>v==='--set-upstream'||/^--set-u/.test(v)||/^-[a-zA-Z]*u/.test(v)&&!v.startsWith('--')))bound.switched=true;
+ // a push with -u (--set-upstream, or a unique prefix such as --set, as git reads it) sets the upstream of the current
+ // branch: a later push reads another configuration
+ if(pushShape(g.rest).setUpstream)bound.switched=true;
  return row?PUSH_WHY[row]:null;
 }
 // Why a git reset --hard in dir (null: not known) is asked, or null for the session's own checkout.
