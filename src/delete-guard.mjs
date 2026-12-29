@@ -573,7 +573,7 @@ function parallelCommand(cw){
  if(!cmd.length||cmd.some(a=>a.v.includes('{'))||!(name(cmd[0])==='rm'||isTool(cmd[0])))return {hidden:true,cmd,items:end>=0};
  // without -q parallel joins its words and runs them as shell code: only words that the shell keeps as they are (no
  // space, quote, expansion, ~, glob or operator) are read as written (review 002 N1)
- if(!args.slice(0,i).some(a=>/^(?:-q|--quote)$/.test(a.v))&&[...cmd,...items].some(a=>!/^[\w@%+=:,.\/-]+$/.test(a.v)))return {hidden:true};
+ if(!args.slice(0,i).some(a=>/^(?:-q|--quote)$/.test(a.v))&&[...cmd,...items].some(a=>!/^[\w@%+=:,./-]+$/.test(a.v)))return {hidden:true};
  return {words:[...cmd,...items.filter(a=>!PARALLEL_ITEMS.has(a.v))]};
 }
 // the words of parallel's command (after its options, to ::: or ::::), for the fed mode of a script run
@@ -630,9 +630,9 @@ function deletion(cw,data=false){
    if(!RUNS.test(t))return null;
    // the script is named in the command itself (scriptRun reads a name there, not a bare install), and no item may
    // become an option of the manager (parallel npm test ::: --prefix=sub: review 004 M1)
-   let run=null;try{run=!c.unknown&&!c.empty&&c.cmd?scriptRun(c.cmd,'/',''):null;}catch{run=null;}
+   let run;try{run=!c.unknown&&!c.empty&&c.cmd?scriptRun(c.cmd,'/',''):null;}catch{run=null;}
    const items=cw.slice(cw.findIndex((a,j)=>j>0&&PARALLEL_ITEMS.has(a.v))+1);
-   const named=run&&typeof run.main==='string'&&run.main!==''&&c.cmd.every(a=>/^[\w@%+=:,.\/-]+$/.test(a.v))&&!items.some(a=>a.v.startsWith('-'));
+   const named=run&&typeof run.main==='string'&&run.main!==''&&c.cmd.every(a=>/^[\w@%+=:,./-]+$/.test(a.v))&&!items.some(a=>a.v.startsWith('-'));
    return named?null:{hidden:PARALLEL_HIDDEN};
   }
   return deletion(c.words,data);
