@@ -1828,6 +1828,10 @@ const asWrittenOperands=(spec,before)=>{
 // wait for it; flock waits for the program and returns its exit status). The -w is read only there (the chain); a
 // separate commit reads the option-less forms only.
 const WAIT_OPTIONS={setsid:new Set(['-w','--wait'])};
+// The options of a launcher read as written that, in the chain, make it end without the program's exit status: flock's
+// -E (--conflict-exit-code) sets the exit status of a lock it did not get (with -n, or after -w), so with -E 0 (or 256, or
+// a variable) the && after it runs without the commit. Any -E, alone, glued (-nE0) or with =, is not read in the chain.
+const CHAIN_UNREAD={flock:/^(?:-[A-Za-z]*E|--conflict-exit-code(?:=|$))/};
 // For the commit guard: the package runners (runner:true, read by the delete guard only) are not its launchers.
 export const launcherNamed=n=>!!launcher(n);
 export function launchedCommand(cw,{waits=false}={}){
@@ -1844,6 +1848,7 @@ export function launchedCommand(cw,{waits=false}={}){
  if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
  const k=Math.min(...ls.starts),dashed=cw[k-1]==='--',before=cw.slice(1,dashed?k-1:k);
  if(k<1||!ls.plain(dashed?k-1:k)||spec.tools&&!dashed||launchDirs(cw,k).length)return null;
+ if(waits&&CHAIN_UNREAD[n]&&before.some(w=>CHAIN_UNREAD[n].test(w)))return null;
  if(spec.skip)return AS_WRITTEN.has(n)&&asWrittenOperands(spec,before)?k:null;
  if(before.some(w=>w.startsWith('-')))return null;
  const [sub,...rest]=spec.sub?before:[undefined,...before];
