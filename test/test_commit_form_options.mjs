@@ -19,7 +19,8 @@ process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-commit-form-config-');
 const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
 const call=(command,cwd)=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
 const decide=(c,cwd)=>commitRecordDecision(call(c,cwd),{commitRules:RULES});
-const LAUNCHERS=['','mise exec -- ','setsid '];
+// #2714: flock (its lock file and options) is read as written too
+const LAUNCHERS=['','mise exec -- ','setsid ','flock /tmp/l ','flock -nw 5 /tmp/l '];
 function ascRepo(t){
  const f=setup(t,{testCommand:true});
  recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
@@ -104,10 +105,14 @@ test('git add -A then -a records the whole tree: an untracked file added after t
  assert.equal(decide(`${add} && git -C ${f.repo} commit -am x`,f.root),null);
 });
 
-test('a git commit that another program starts (flock, script, nice flock) is refused as one whose place is not read',async t=>{
+test('a git commit that another program starts (script, sudo flock, flock not read whole) is refused as one whose place is not read',async t=>{
  const f=ascRepo(t),inside=path.join(f.repo,'lib');
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
- for(const c of ['flock /tmp/l git commit -am x','flock -w 5 /tmp/l git commit -am x','flock -n /tmp/l git -C . commit -m x','nice flock /tmp/l git commit -am x','sudo flock /tmp/l git commit -am x','script -q /dev/null git commit -am x']){
+ // #2714: flock with its lock file and options is a launcher read as written: the commit is judged as written alone
+ for(const [c,alone] of [['flock /tmp/l git commit -am x','git commit -am x'],['flock -w 5 /tmp/l git commit -am x','git commit -am x'],['flock --timeout=5 -E 3 /tmp/l git commit -am x','git commit -am x'],
+  ['flock -n /tmp/l git -C . commit -m x','git -C . commit -m x'],['flock -x /tmp/l git commit -p -m x','git commit -p -m x']])assert.deepEqual(decide(c,inside),decide(alone,inside),c);
+ assert.equal(decide('flock /tmp/l git commit -am x',inside),null);
+ for(const c of ['flock /tmp/l /tmp/m git commit -am x','flock -Z /tmp/l git commit -am x','flock "$L" git commit -am x','sudo flock /tmp/l git commit -am x','nice flock /tmp/l git commit -am x','script -q /dev/null git commit -am x']){
   const d=decide(c,inside);
   assert.equal(d?.decision,'deny',c);assert.match(d.reason,/どのworktreeでcommitするかを読めない/,c);
  }

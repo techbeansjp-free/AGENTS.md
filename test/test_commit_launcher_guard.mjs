@@ -224,3 +224,20 @@ test('util-linux setsid without -w does not wait under job control; setsid -w do
  assert.deepEqual(run('setsid'),['NEXT','END','CHILD']);
  assert.deepEqual(run('setsid -w'),['CHILD','END']);
 });
+
+// #2714 (review 004 M1): flock waits for the commit and returns its exit status, so it is read in the chain; with -E
+// (--conflict-exit-code) it may end with 0 without running the commit when the lock is busy, so the chain refuses it
+test('the chain: flock is read as the commit written alone; flock with -E or --conflict-exit-code is refused',()=>{
+ const WT='/r/repo/.worktrees/20261228_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`;
+ const decide=c=>commitChainDecision(call(c,'/r/repo'),{commitRules:RULES});
+ const chain=l=>[`${rr} --pre-commit && git -C ${WT} add -A && ${l}git -C ${WT} commit -F /tmp/m && ${rr}`,`${rr} --pre-commit && ${l}git -C ${WT} commit -am x && ${rr}`];
+ for(const l of ['flock /tmp/l ','flock -w 5 /tmp/l ','flock -n /tmp/l ','flock -x -n /tmp/l ','setsid -w flock /tmp/l ','flock /tmp/l -- '])
+  for(const c of chain(l))assert.equal(decide(c),decide(c.replace(l,'')),c);
+ for(const l of ['flock -n -E 0 /tmp/l ','flock -nE0 /tmp/l ','flock -E0 -n /tmp/l ','flock --conflict-exit-code=0 -w 1 /tmp/l ',
+  'flock --conflict-exit-code 0 -n /tmp/l ','flock -n -E 256 /tmp/l ','flock -n -E 3 /tmp/l '])
+  for(const c of chain(l))assert.equal(decide(c)?.decision,'deny',c);
+ // a separate commit reads -E as before (the lock's exit status is not read by anything after it)
+ assert.equal(launchedCommand(['flock','-E','3','/tmp/l','git','commit']),4);
+ assert.equal(launchedCommand(['flock','-n','-E','0','/tmp/l','git','commit'],{waits:true}),null);
+ assert.equal(launchedCommand(['flock','-w','5','/tmp/l','git','commit'],{waits:true}),4);
+});

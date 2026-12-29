@@ -1003,6 +1003,13 @@ const ASSIGNMENT=/^[A-Za-z_][A-Za-z0-9_]*=/;
 const WRAPPERS=new Set(['command','builtin','exec','env','nice','nohup','time','sudo','doas','xargs','noglob','timeout','chronic','npx']);
 const SHELLS=new Set(['sh','bash','zsh','dash','ksh']);
 const isGit=w=>!w.expand&&(w.v==='git'||/\/git$/.test(w.v));
+// #2714: a launcher whose words are read whole, with one place where its command starts (flock /tmp/l echo git commit:
+// echo), is not refused for a git or commit among its words: the command it starts is read below (startsCommit)
+const launchReadWhole=own=>{
+ if(own.some(w=>w.expand))return false;
+ const ls=launchStarts(own.map(w=>w.v));
+ return !!ls&&!ls.cut&&!ls.join&&ls.starts.length===1&&ls.plain(ls.starts[0]);
+};
 // review M6: code that comes from an expansion (eval, a shell's -c, a command name that expands) is refused as a whole
 // (the call's text names commit: commitRecordDecision's prefilter), not read for the words it might hold.
 function hiddenCommit(own){
@@ -1011,7 +1018,7 @@ function hiddenCommit(own){
  if(SHELLS.has(name)&&own.some(w=>/^-[a-z]*c/.test(w.v)))return true;
  if(isGit(own[0]))return own.some(w=>w.v==='commit');
  // a word that expands may be git too (uv run --directory /x $G commit), and a shell -c or eval it runs may hold the commit
- if((WRAPPERS.has(name)||launcherNamed(name))&&(own.some(w=>w.expand||isGit(w))&&own.some(w=>w.v==='commit')||own.slice(1).some((w,i)=>w.v==='eval'||SHELLS.has(path.basename(w.v))&&own.slice(i+2).some(x=>/^-[a-z]*c/.test(x.v)))))return true;
+ if((WRAPPERS.has(name)||launcherNamed(name)&&!launchReadWhole(own))&&(own.some(w=>w.expand||isGit(w))&&own.some(w=>w.v==='commit')||own.slice(1).some((w,i)=>w.v==='eval'||SHELLS.has(path.basename(w.v))&&own.slice(i+2).some(x=>/^-[a-z]*c/.test(x.v)))))return true;
  return startsCommit(own);
 }
 // #2693: a git commit that another program starts from its arguments (flock f git commit, script f git commit, nice
