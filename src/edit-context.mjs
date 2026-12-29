@@ -1215,9 +1215,11 @@ export function toolDecision(input,options={}){
  let refused=null;
  // #2756: a command judged for the merge, delete and gh api guards only (options.guardsOnly): those guards, and the
  // external-change guard only for the scripts and "$@" commands it reads (its own decision is not used); a decision that
- // only says a form was not read (UNREAD_KINDS) adds nothing, as for the scripts
+ // only says a form was not read (UNREAD_KINDS) adds nothing, as for the scripts. The Bash command with the values
+ // written in itself (options.valuesTop; the coordinator's decision (b)) is read only by the external-change guard: the
+ // values add no decision of the guards on the command as written, only those on its scripts and "$@" commands
  const guardsOnly=options.guardsOnly===true;
- for(const decide of guardsOnly?[...SCRIPT_DECISIONS,externalChangeDecision]:DECISIONS){
+ for(const decide of guardsOnly?options.valuesTop===true?[externalChangeDecision]:[...SCRIPT_DECISIONS,externalChangeDecision]:DECISIONS){
   try{
    if(guardsOnly){
     const d=decide(input,decide===externalChangeDecision?{...options,positional,scripts,exempt:undefined,literal:LITERAL}:options);
@@ -1246,18 +1248,16 @@ export function toolDecision(input,options={}){
   // #2730 (review 012 M1): a command only the reading with the fixed values read (x.fromValues) is asked where it would
   // be refused: the first reading asked there, and the values add no refusal
   const stop=(decision,kinds,reason)=>{if(decision==='deny'&&!x.fromValues)return guided('deny',kinds,reason);asks.push(guided('ask',kinds,decision==='deny'?valuesAsk(reason):reason));return null;};
-  // #2756 (review 006 M3, the coordinator's decision: option 1): placeUnknown marks only the value command itself (read
-  // from a directory not known, as the direct form reads the script it runs); a command a wrapper's "$@" makes is read
-  // where the direct form reads it (the hook's cwd), so it is not passed on
-  // #2756: the command with the values written in that runs a script by a path a fixed variable names (x.guardsOnly:
-  // R=<dir>; bash "$R/w.sh" gh pr merge 1 as bash <dir>/w.sh gh pr merge 1) is judged by the merge, delete and gh api
-  // guards only, through the same readings of its scripts and "$@" (guardsOnly): the values add no confirmation of the
-  // other guards and none for a form not read; past the depth it is not judged (no refusal for that only)
+  // #2756 (the coordinator's decision (b)): the Bash command with the values the text fixes written in (x.guardsOnly:
+  // R=<dir>; bash "$R/w.sh" gh pr merge 1 as R=<dir>; bash <dir>/w.sh gh pr merge 1) is read whole where the hook's
+  // command runs, so its scripts are read as the direct form reads them (the writes, chmods, redirections, pipes and cd
+  // before them); its scripts and "$@" commands are judged by the merge, delete and gh api guards only (guardsOnly): the
+  // values add no confirmation of the other guards and none for a form not read; past the depth it is not judged
   if(x.guardsOnly){
-   // (review 007 M1) it stands for the command it was made from, so it is judged at that command's depth: the commands its
-   // "$@" makes are as deep as in the direct form (value commands are made only from the hook's own text, so this ends)
+   // (review 007 M1) it stands for the hook's command, so it is judged at that depth: the commands its "$@" makes are as
+   // deep as in the direct form (it is made only from the hook's own command, not inside its own reading, so this ends)
    if(depth>=POSITIONAL_DEPTH)continue;
-   const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth,guardsOnly:true,placeUnknown:!x.cwd&&x.placeUnknown===true});
+   const d=toolDecision({...input,tool_name:'Bash',tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth,guardsOnly:true,valuesTop:true});
    const why=`変数を字句の値として読んだ命令（${x.command}）`;
    if(d?.decision==='deny')return guided('deny',kindsOf(d),`${why}：${d.reason}`);
    if(d)asks.push(guided(d.decision,kindsOf(d),`${why}：${d.reason}`));
@@ -1269,7 +1269,7 @@ export function toolDecision(input,options={}){
   if(depth+1>=POSITIONAL_DEPTH){const r=stop('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);if(r)return r;continue;}
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
-  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,placeUnknown:false,...x.unread?{unreadTail:true}:{}});
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,valuesTop:false,...x.unread?{unreadTail:true}:{}});
   if(d?.decision==='deny'){const r=stop('deny',kindsOf(d),`${at}：${d.reason}`);if(r)return r;continue;}
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }

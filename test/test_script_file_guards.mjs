@@ -16,6 +16,7 @@ import os from 'node:os';
 import {toolDecision} from '../src/edit-context.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
 import {mergeDecision} from '../src/merge-guard.mjs';
+import {literalVariants} from '../src/literal-vars.mjs';
 
 const MERGE='gh pr merge 1 --admin',DELETE='rm -rf /',HOME_DELETE='rm -rf ~',API='gh api -X DELETE repos/o/r',API_MERGE='gh api -X PUT repos/o/r/pulls/1/merge';
 const fixture=t=>{
@@ -326,4 +327,27 @@ test('a script whose path is written with a variable the text fixes is judged as
  for(const c of [`R=$(pwd); bash "$R/w.sh" ${MERGE}`,`R=x; R=${dir}; bash "$R/w.sh" ${MERGE}`,`bash "$X/w.sh" ${MERGE}`,`bash "$X/w.sh" ${NO}`])assert.equal(decide(c,dir),null,c);
  // a word of the call not fixed stays a value not known in the script: the external-change guard asks for it, as before
  assert.equal(decide('bash g.sh pr "$X" 1',dir)?.decision,'ask');
+});
+
+test('the command with the values written in is read whole: the writes, chmods, redirections and pipes before a script named by a value count as written directly',t=>{
+ const {dir,put}=fixture(t);
+ put('ok.sh','echo ok\n');put('m.sh',`${MERGE}\n`);fs.chmodSync(path.join(dir,'m.sh'),0o644);
+ const pairs=[];
+ for(const pre of [`echo 'echo ok' > m.sh`,`echo 'echo ok' | tee m.sh`,'cp ok.sh m.sh','mv ok.sh m.sh',`cat > m.sh <<'E'\necho ok\nE`,`echo 'gh pr merge 2 --admin' > m.sh`,'chmod +x m.sh','']){
+  const then=pre?`${pre}; `:'';
+  pairs.push([`S=m.sh; ${then}bash "$S"`,`${then}bash m.sh`],[`S=./m.sh; ${then}"$S"`,`${then}./m.sh`]);
+ }
+ pairs.push(['S=m.sh; bash < "$S"','bash < m.sh'],['S=m.sh; cat "$S" | bash','cat m.sh | bash']);
+ for(const [written,direct] of pairs){
+  // each run gets the file as the fixture made it (mv moves ok.sh away only in the reading, not on disk)
+  assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
+ }
+ // the five of the coordinator's decision: two pass as written directly (what the script holds then is echo ok), three refuse
+ for(const c of [`S=m.sh; echo 'echo ok' > m.sh; bash "$S"`,`S=m.sh; echo 'echo ok' | tee m.sh; bash "$S"`])assert.equal(decide(c,dir),null,c);
+ for(const c of ['S=./m.sh; chmod +x m.sh; "$S"','S=m.sh; bash < "$S"','S=m.sh; cat "$S" | bash'])assert.equal(decide(c,dir)?.decision,'deny',c);
+ // a command named by a name that holds no path, or not fixed in the end, is not read as a path: as before
+ // (src/literal-vars.mjs: the whole text keeps its words as written there)
+ const resolved=c=>{const v=literalVariants(c,{chain:true,targets:true}),out=[];for(let i=0;v.variantsOf(i).length;i++)for(const k of v.variantsOf(i))out.push(...k.words.filter(w=>w.resolved).map(w=>w.v));return out;};
+ assert.deepEqual(resolved('S=./m.sh; "$S" a; bash "$S"'),['./m.sh','./m.sh']);
+ for(const c of ['S=read; "$S" X; bash "$S"','S=./m.sh; S=read; "$S" X','S=./m.sh; "$S" X; S=read','S=./m.sh; for f in a; do "${S}x"; done'])assert.deepEqual(resolved(c),[],c);
 });
