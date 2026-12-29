@@ -121,6 +121,8 @@ test('#2730 a variable set to fixed text is read as its value: the script it nam
  const D=tempDir('asc2730-');
  try{
   fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');fs.writeFileSync(path.join(D,'bad.sh'),'terraform apply\n');
+  fs.mkdirSync(path.join(D,'bin'));fs.writeFileSync(path.join(D,'bin/x.mjs'),'console.log(1);\n');
+  fs.writeFileSync(path.join(D,'bin/bad.mjs'),"require('child_process').execSync('terraform apply');\n");
   const t=c=>tool(c.replaceAll('@D',D));
   // read and judged: no listed operation in it, so the sign elsewhere is no reason to ask
   assert.equal(t('R=@D; cd "$R" && bash ok.sh; echo terraform apply'),'pass');
@@ -132,6 +134,21 @@ test('#2730 a variable set to fixed text is read as its value: the script it nam
   assert.equal(t('export R=@D && cd "$R" && bash bad.sh'),'ask');
   // a write to a redirection target named by such a variable is the write to that file
   assert.equal(t('S=@D; echo "terraform apply" > "$S/w.sh"; bash "$S/w.sh"'),'ask');
+  // a value built only from such names (initial review 003 H1)
+  assert.equal(t('B=@D; A=$B/bad.sh; bash "$A"'),'ask');
+  assert.equal(t('B=@D; A=$B; cd "$A" && bash ok.sh; echo terraform apply'),'pass');
+  assert.equal(t('B=@D && A="$B/bad.sh" && bash "$A"'),'ask');
+  // ... but not when the name it is built from is not fixed: as written (asks as main does, script not located)
+  for(const c of ['A=$(pwd)/x; B=$A; cd "$B" && bash ok.sh; echo terraform apply','B=@D; B=/x; A=$B; cd "$A" && bash ok.sh; echo terraform apply',
+   'if true; then B=@D; fi; A=$B; cd "$A" && bash ok.sh; echo terraform apply','B=@D A=$B; cd "$A" && bash ok.sh; echo terraform apply',
+   'B=@D; read B; A=$B; cd "$A" && bash ok.sh; echo terraform apply'])
+   assert.equal(t(c),'ask',c);
+  // an interpreter's script named by such a variable is read too
+  assert.equal(t('A=bin/x.mjs; cd @D && node $A; echo terraform apply'),'pass');
+  assert.equal(t('A=bin/bad.mjs; cd @D && node $A'),'ask');
+  // an unquoted redirection target and a here-document
+  assert.equal(t("S=@D; cat > $S/w.sh <<'EOF'\nterraform apply\nEOF\nbash $S/w.sh"),'ask');
+  assert.equal(t("S=@D; cat > $S/w.sh <<'EOF'\necho hi\nEOF\nbash $S/w.sh; git worktree list"),'pass');
   // astra's counterexample: a later write of the variable (here printf -v after command --) leaves it as written
   assert.equal(t('A=@D/ok.sh; command -- printf -v A /dev/stdin; gh api /foo | bash "$A"'),'ask');
   // each other way to set it leaves it not resolved: the same command asks as it does on main (script not located)
