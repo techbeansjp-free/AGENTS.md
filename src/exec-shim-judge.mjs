@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,configPair,gitCall,ghCall,pushRemote,pushesWhereFetched,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption} from './exec-shim.mjs';
+import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,configPair,configListRead,gitCall,ghCall,pushRemote,pushesWhereFetched,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
 
 const FAILED=70;
@@ -195,8 +195,11 @@ function gitContext(words){
   // from it alone (no refspec: push.default, remote.<name>.push and the upstream pick it). A push that names its refspecs
   // is read from its words with the -c values (a work branch is not refused for it; one that names a default branch
   // or forces is refused by its words).
-  if(listed.status!==0){
-   if(!shape.refspecs.length&&!shape.all&&!shape.mirror)throw Error('git config --list failed');
+  // Only git ending on its own with an error (a broken config) is read that way: a call that did not end (timeout,
+  // signal, spawn error) is a failed judgement, since the real git may read the configuration.
+  const read=configListRead(listed);
+  if(read!=='read'){
+   if(read==='failed'||!shape.refspecs.length&&!shape.all&&!shape.mirror)throw Error('git config --list failed');
    out.config=g.config.map(configPair);
   }
   else out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});

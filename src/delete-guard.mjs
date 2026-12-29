@@ -776,8 +776,29 @@ function runCode(cmd,cw){
  const n=cw.length?name(cw[0]):'';
  if(SHELL.test(n))return shellCode(cw.map(w=>w.v),cmd.redirs);
  if(n==='eval')return [cw.slice(1).map(w=>w.v).join(' ')];
- if(runsString(n))return runnerCode(cw.map(w=>w.v)).filter(c=>c!==null);
+ if(runsString(n)){
+  const vs=cw.map(w=>w.v),code=runnerCode(vs).filter(c=>c!==null);
+  return code.length||!OTHER_USER.test(n)?code:userArgs(vs);
+ }
  return [];
+}
+// su and runuser without -c: runuser -u user [--] command runs the command; the words after -- of su (and runuser
+// without -u) are the arguments of the user's shell (su - root -- -c CODE). Read as that code, run as that user.
+function userArgs(vs){
+ let user=false,i=1;
+ for(;i<vs.length;i++){
+  const v=vs[i];
+  if(v==='--'){i++;break;}
+  if(/^-[A-Za-z]*u$/.test(v)||v==='--user')user=true;
+  if(/^-[A-Za-z]*[sgGwu]$/.test(v)||/^--(?:shell|group|supp-group|whitelist-environment|user)$/.test(v)){i++;continue;}
+  if(/^--user=/.test(v)){user=true;continue;}
+  if(v.startsWith('-')&&v!=='-')continue;
+  // a positional word: the command of runuser -u; the user (and a dash) of su
+  if(user)break;
+ }
+ const rest=vs.slice(i);
+ if(!rest.length||!user&&!vs.slice(1,i).includes('--'))return [];
+ return user?[rest.join(' ')]:shellCode(['sh',...rest],[]);
 }
 // su and runuser run their code as another user (su - and -l in that user's home): where it runs is not read
 // (guess). trap runs its code later (at a signal or the exit): it is judged where it is written and again at the end
@@ -1022,14 +1043,32 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
  if(typeof command!=='string'||!mayHold(HINT,command)&&!mayHold(RUNS,command)&&!(depth&&LINKS.test(command)))return null;
  // launched: the launcher whose unknown directory base is (ctx.launcher: this is the code it runs), until a cd moves it
  let ask=null,base=ctx.cwd,deep=false,launched=ctx.cwd===null?ctx.launcher:undefined,traps;const scopes=[];
+ // the worse judgement of trap codes run now, in base and launched, with the variables now except those its word
+ // expanded when it ran
+ const laterTraps=list=>{
+  let worst=null;
+  if(depth<INNER_DEPTH)for(const t of list){
+   const end=new Map(vars);for(const n of t.now){if(t.vars.has(n))end.set(n,t.vars.get(n));else end.delete(n);}
+   const r=checkDelete(t.code,{...ctx,cwd:base,launcher:launched},depth+1,end,links);
+   if(r?.decision==='deny')return r;
+   worst??=r;
+  }
+  return worst;
+ };
  const toks=lex(command);
  // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash hides the commands
  // after it from one of the readings: refused, named by what the code may hold (dialectRefusal, #2700)
  if(dialectIn(toks))return dialectRefusal(command);
  const list=commands(toks,links);
  for(const cmd of list){
-  if(cmd.scope==='('){scopes.push([base,launched]);continue;}
-  if(cmd.scope===')'){if(scopes.length)[base,launched]=scopes.pop();continue;}
+  if(cmd.scope==='('){scopes.push([base,launched,traps?.length??0]);continue;}
+  // A trap set in a subshell runs when that subshell ends: judged in its directory before the scope closes.
+  if(cmd.scope===')'){
+   if(!scopes.length)continue;
+   const [b,l,n]=scopes.pop(),r=laterTraps(traps?.splice(n)??[]);
+   if(r?.decision==='deny')return r;
+   ask??=r;[base,launched]=[b,l];continue;
+  }
   const seen={},cw=commandWords(cmd.words,links,seen);
   if(seen.unread&&launchDeletes(seen))return deny(UNREAD_LAUNCH(seen),'rewrite');
   // the other readings of a wrapper whose option is not known (sudo --x y rm -rf ~): refused where one of them is
@@ -1165,12 +1204,9 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
  }
  // The code of a trap runs later: judged again in the directory and with the variables at the end of the command (the
  // variables that trap's word expanded when it ran keep those values).
- if(depth<INNER_DEPTH)for(const t of traps??[]){
-  const end=new Map(vars);for(const n of t.now){if(t.vars.has(n))end.set(n,t.vars.get(n));else end.delete(n);}
-  const r=checkDelete(t.code,{...ctx,cwd:base,launcher:launched},depth+1,end,links);
-  if(r?.decision==='deny')return r;
-  ask??=r;
- }
+ const last=laterTraps(traps??[]);
+ if(last?.decision==='deny')return last;
+ ask??=last;
  if(deep)return deny(DEEP,'rewrite');
  if(links.targets&&links.explicit)ask??=guided('ask','delete.ask','ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。');
  // Recheck across nested code once all destinations are known, including later loop iterations.

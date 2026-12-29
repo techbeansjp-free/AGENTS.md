@@ -288,6 +288,12 @@ function globPart(pattern,ref){
  * name is read as matching the name as written, besides the next rule (git matches the full name only: the safe side).
  * config: [key, value] pairs, a later one winning.
  */
+// How a git config --list call ended: 'read', 'broken' (git ended on its own with an error: a configuration it cannot
+// read), 'failed' (it did not end: a timeout, a signal, a spawn error).
+export function configListRead(listed){
+ if(listed.error||listed.signal!=null||typeof listed.status!=='number')return 'failed';
+ return listed.status===0?'read':'broken';
+}
 export function explicitPush(refspecs,config,{repository=null,current=null,remove=false}={}){
  if(remove)return refspecs;
  const pairs=config.map(([k,v])=>[configKey(k),v]);

@@ -86,6 +86,11 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
   assert.equal(decide(`${r} 'rm -rf .'`),'deny',r);
  }
  assert.equal(decide("su --command='rm -rf /'"),'deny');
+ // su and runuser without -c: runuser -u runs the command after its user, the words after su's -- go to the user's
+ // shell; judged as that code run as that user (review 002 N2)
+ for(const c of ['runuser -u root -- rm -rf /','runuser -u root rm -rf ~','runuser --user=root -- rm -rf /',"su - root -- -c 'rm -rf /'",
+  "su root -- -c 'rm -rf ~'","runuser -l root -- -c 'rm -rf /'"])assert.equal(decide(c),'deny',c);
+ for(const c of ['runuser -u root -- ls','runuser -u root -- rm -rf build',"su - root -- -c 'make test'",'su root','su -'])assert.equal(decide(c),'pass',c);
  // trap runs its code later: it is judged where it is written and as written at the end of the command (the worse of
  // the two), with the values that trap's word expanded when it ran
  const RANK={pass:0,ask:1,deny:2},worse=(...cs)=>cs.map(c=>decide(c)).sort((x,y)=>RANK[y]-RANK[x])[0];
@@ -102,6 +107,10 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
   assert.equal(decide(c),worse(now,end),c);
  for(const [c,want] of [["trap 'rm -rf build' EXIT; cd ~/other",'ask'],["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; D=~",'deny'],
   ["trap -- 'rm -rf ~' INT TERM",'deny'],['T=$(mktemp -d); trap "rm -rf $T" EXIT','pass'],["trap 'echo done' EXIT; rm -rf ./build",'pass']])assert.equal(decide(c),want,c);
+ // a trap set in a subshell runs when the subshell ends, in its directory (review 002 N1)
+ for(const [c,want] of [["( trap 'rm -rf build' EXIT; cd ~/other )",decide('cd ~/other; rm -rf build')],["( trap 'rm -rf .' EXIT; cd / ); make",'deny'],
+  ["( trap 'rm -rf build' EXIT; make ); cd ~/other",'pass'],["( cd /tmp/asc-x; trap 'rm -rf build' EXIT )",'pass']])assert.equal(decide(c),want,c);
+ assert.equal(decide("( trap 'rm -rf build' EXIT; cd ~/other )"),'ask');
 });
 
 test('the same readings hold in nested code, in find -exec and after another wrapper',()=>{
