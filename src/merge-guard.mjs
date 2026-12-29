@@ -173,7 +173,7 @@ function literalHead(cw,tokens){
  *   the code that a program running a string runs: runnerCode below).
  * - runnerUnread (#2709): such a program runs code that is not read from the text (below); the caller refuses it where
  *   the command may hold the call, as readings that are cut. */
-function callReadings(cmd){
+function callReadings(cmd,code){
  const words=cmd.words.map(w=>w.v);
  const rds=commandReadings(words[0]==='do'?words.slice(1):words);
  if(!rds.cut&&!launchReadings(rds))rds.cut=true;
@@ -182,8 +182,8 @@ function callReadings(cmd){
   return {rd,tokens:cmd.words.slice(pre),lead,xa:isXargs(lead),items:itemReadings(rd.cw,rd.reps)};
  });
  const runner={unread:false};
- const nested=new Set(reads.flatMap(({rd,lead,items,tokens})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner,tokens,rd.reps),
-  ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner,tokens.slice(x.at),[...rd.reps??[],...x.reps??[]])])]]));
+ const nested=new Set(reads.flatMap(({rd,lead,items,tokens})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner,tokens,rd.reps,code),
+  ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner,tokens.slice(x.at),[...rd.reps??[],...x.reps??[]],code)])]]));
  for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
  return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread};
 }
@@ -210,19 +210,26 @@ function namedAtRun(code){
 // code that expands there (su -c "echo $C": its text as written is not what runs), a word holding a replacement string
 // that xargs fills (xargs -I@ flock f -c @), a here-string that expands, and a here-document whose delimiter is not
 // quoted that holds $ or a backquote. Only the standard input (fd 0) is the shell's input (su u 3<<< x reads a pipe).
-function runnerCodes(cmd,cw,runner,tokens=[],reps=[]){
+// Review 008: the outer shell changes a code word whenever shellOf (the word as written in the code read, src) finds
+// an expansion, a brace expansion, a glob or a first character that it may change (a tilde, zsh's =): su u -c
+// {"gh pr merge 12",} runs gh pr merge 12. And the input is the last redirection of fd 0, as the shell applies them in
+// order (su u <<<x </tmp/m reads /tmp/m): only a here-document or a here-string there is read.
+const FD0_INPUT=new Set(['<','<&','<>','<<','<<-','<<<']);
+function runnerCodes(cmd,cw,runner,tokens=[],reps=[],src){
  const out=[],codes=runnerCode(cw);
  if(codes.unread){runner.unread=true;return out;}
  for(const code of codes){
   if(code===null){
-   const input=cmd.redirs.filter(r=>r.fd===null||r.fd===undefined||r.fd===0)
-    .flatMap(r=>r.heredoc!==undefined?[{v:r.heredoc,changes:!r.quoted&&/[$`]/.test(r.heredoc)}]:r.op==='<<<'&&r.target?[{v:r.target.v,changes:!!r.target.expand}]:[]);
-   if(!input.length)runner.unread=true;
-   for(const x of input){out.push(x.v);if(x.changes||namedAtRun(x.v))runner.unread=true;}
+   const r=cmd.redirs.filter(r=>r.fd===0||(r.fd===null||r.fd===undefined)&&FD0_INPUT.has(r.op)).at(-1);
+   const x=r?.heredoc!==undefined?{v:r.heredoc,changes:!r.quoted&&/[$`]/.test(r.heredoc)}:r?.op==='<<<'&&r.target?{v:r.target.v,changes:!!r.target.expand}:null;
+   if(!x){runner.unread=true;continue;}
+   out.push(x.v);
+   if(x.changes||namedAtRun(x.v))runner.unread=true;
    continue;
   }
   out.push(code);
-  if(namedAtRun(code)||(codes.at??[]).some(k=>tokens[k]?.expand||reps.some(r=>r&&cw[k]?.includes(r))))runner.unread=true;
+  const changes=k=>{if(!tokens[k])return true;const w=shellOf(tokens[k],src);return w.expand||w.brace||w.glob||w.lead;};
+  if(namedAtRun(code)||(codes.at??[]).some(k=>changes(k)||reps.some(r=>r&&cw[k]?.includes(r))))runner.unread=true;
  }
  return out;
 }
@@ -266,7 +273,7 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   if(!dialect&&dialectIn(toks)){dialect=true;merges.push({dialect:true});}
   for(const cmd of commands(toks)){
    if(cmd.scope)continue;
-   const {words,rds,reads,nested,itemsCut,runnerUnread}=callReadings(cmd);
+   const {words,rds,reads,nested,itemsCut,runnerUnread}=callReadings(cmd,code);
    if((rds.cut||runnerUnread)&&mayMerge())merges.push({cut:true});
    // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
    // the Bash command may merge, or where a gh among their words may take its operation from the input (parallel … gh <
@@ -442,7 +449,7 @@ function ghVisit(command,depth,judge,clue,first){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
-   const {rds,reads,nested,itemsCut,runnerUnread}=callReadings(cmd);
+   const {rds,reads,nested,itemsCut,runnerUnread}=callReadings(cmd,code);
    if((rds.cut||itemsCut||runnerUnread)&&mayHold())out.push(DEEP);
    // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
    // holds), then the code inside it.
