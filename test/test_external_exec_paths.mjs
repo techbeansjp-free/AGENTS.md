@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {toolDecision} from '../src/edit-context.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
-import {copyDestinations,destinationHit,dataNames} from '../src/external-change-guard.mjs';
+import {copyDestinations,destinationHit,frameDataNames} from '../src/external-change-guard.mjs';
 
 const fixture=t=>{
  const dir=tempDir('asc-exec-paths-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -546,11 +546,14 @@ test('#2674 (D): a fetch into a default-named build or config file of a frame, t
  for(const c of [`{ gh issue view 1 --json body -q .body; git log -1; node -e 1; } > review.md; wc -c review.md`,
   `{ gh pr view 1 --json body -q .body; git diff --stat; } > review.txt; cat review.txt`,`{ curl -s ${U}; date; } > notes.txt`,`{ curl -s ${U}; cat log.md; } > log.md`])
   assert.equal(decide(c,dir),null,c);
- // review 001 Q1: one meaning of a data name, also for an interpreter whose own code is read (readsAsData): a
- // default-named file is not data there either, whatever its case or its family of names
- for(const k of ['tsconfig.json','TSCONFIG.JSON','tsconfig.base.json','compose.override.yaml','CMakeLists.txt','package.json'])assert.equal(dataNames(new Set([k])),false,k);
- for(const k of ['data.json','review.md','notes.txt','config.yaml','report.xml'])assert.equal(dataNames(new Set([k])),true,k);
- assert.equal(dataNames(new Set(['review.md','pom.xml'])),false);
+ // review 001 Q1 (measured after re-check 2): only the output of a frame reads a default-named file as not data
+ // (frameDataNames). Code read as data that parses such a file still passes, as on main; package.json still asks there.
+ for(const k of ['tsconfig.json','TSCONFIG.JSON','tsconfig.base.json','compose.override.yaml','CMakeLists.txt','package.json'])assert.equal(frameDataNames(new Set([k])),false,k);
+ for(const k of ['data.json','review.md','notes.txt','config.yaml','report.xml'])assert.equal(frameDataNames(new Set([k])),true,k);
+ assert.equal(frameDataNames(new Set(['review.md','pom.xml'])),false);
+ for(const f of ['tsconfig.json','project.json','app.yaml','CMakeLists.txt'])
+  assert.equal(decide(`gh pr view 1 --json files > ${f} && python3 -c "import json;print(len(json.load(open('${f}'))['files']))"`,dir),null,f);
+ assert.equal(decide(`gh pr view 1 --json files > package.json && python3 -c "import json;print(len(json.load(open('package.json'))['files']))"`,dir)?.decision,'ask');
 });
 // review 2697-001: a link left where the words do not decide (M1), a data name that leads to another file (M2), >& and
 // N<> to a file (M3) and a fetch that sends its output to another descriptor of the frame (Q1)

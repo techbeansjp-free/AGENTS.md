@@ -4009,9 +4009,11 @@ const DATA_NAME=/^[^/]+\.(?:json|jsonl|ndjson|txt|md|markdown|log|out|err|csv|ts
  * commands or load code (a build, package, test, task, hook or deploy tool and its configuration): program -> names (a
  * string, or a RegExp for a family of names: Taskfile.dist.yml, compose.override.yaml, tsconfig.base.json). A name is
  * matched by the last part of the path and without case (a case-insensitive file system, macOS or Windows, opens
- * CMakeLists.txt for cmakelists.txt). #2674: such a file is never data by its name (dataNames), even with a data
- * extension. The programs are kept beside their names for the readings of default-named files that need them; dataNames
- * uses the names only. A closed list: a default-named file of a program not in it is data by its extension. */
+ * CMakeLists.txt for cmakelists.txt). #2674: where the output of a frame goes to such a file, it is not data by its name
+ * (frameDataNames), even with a data extension: a command after the fetch in the frame may be its tool. Code read as
+ * data (readsAsData) still reads it by dataNames: the code is read, and a JSON it parses is not run. The programs are kept
+ * beside their names for the readings that need them; frameDataNames uses the names only. A closed list: a default-named
+ * file of a program not in it is data by its extension. */
 export const DEFAULT_READ_FILES=Object.freeze({
  make:['Makefile','makefile','GNUmakefile'],cmake:['CMakeLists.txt',/^CMake(?:User)?Presets\.json$/i],ant:['build.xml'],mvn:['pom.xml','extensions.xml'],
  npm:['package.json','package-lock.json','npm-shrinkwrap.json'],pnpm:['pnpm-workspace.yaml'],yarn:['.yarnrc.yml'],
@@ -4028,9 +4030,10 @@ export const DEFAULT_READ_FILES=Object.freeze({
 });
 const DEFAULT_READ=Object.values(DEFAULT_READ_FILES).flat();
 export const defaultReadName=k=>DEFAULT_READ.some(n=>typeof n==='string'?n.toLowerCase()===k.toLowerCase():n.test(k));
-/** Whether every name in keys (the last parts of the paths written, '*' for one not known) is a data file's: a data
- * extension and not a default-named file of a program (DEFAULT_READ_FILES). */
-export const dataNames=keys=>keys instanceof Set&&keys.size>0&&[...keys].every(k=>k!=='*'&&!defaultReadName(k)&&DATA_NAME.test(k));
+/** Whether every name in keys (the last parts of the paths written, '*' for one not known) is a data file's. */
+export const dataNames=keys=>keys instanceof Set&&keys.size>0&&[...keys].every(k=>k!=='*'&&k!=='package.json'&&DATA_NAME.test(k));
+/** dataNames for the files that the output of a frame goes to: not a default-named file of a program (DEFAULT_READ_FILES). */
+export const frameDataNames=keys=>dataNames(keys)&&[...keys].every(k=>!defaultReadName(k));
 // #2686 (①): whether a script run by the literal path p, from the directory d, may be changed by a copy, a move, a link or
 // an unpack before it in the Bash command ({touched, touchedAll}). A path with a / and a known place is matched against the
 // destinations the copiers' words give (destinationHit); a bare name (looked up in PATH too) or a place not known keeps
@@ -5459,12 +5462,12 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // #2674 (the coordinator's decision, PR comment): a fetch without its own output redirection in a frame whose output
   // goes to a file writes what it fetched there, as curl … > M does; a command after it (in the frame too: { curl -s U;
   // make; } > M) that may load the file asks as after that redirection (writtenUse). Where every such file is data by
-  // its name (a prompt.md, a log.txt: dataNames), the commands in the frame after the fetch ask only where they name one
+  // its name (a prompt.md, a log.txt, not a default-named file of a tool: frameDataNames), the commands in the frame after the fetch ask only where they name one
   // by a word or an option value, as for content not known that is not from a fetch (writtenName); after the frame, the
   // write of its closing redirection reaches the later commands as before
   const frameTo=frames.at(-1)?.outs??[];
   if(frameTo.length&&!cmd.redirs.some(outFile)&&[...views,...items].some(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw))){
-   if(dataNames(reachedNames(bound,frameTo))){const was=bound.fetched;bound.fetched=false;for(const t of frameTo)wroteAt(bound,t.v);bound.fetched=was;}
+   if(frameDataNames(reachedNames(bound,frameTo))){const was=bound.fetched;bound.fetched=false;for(const t of frameTo)wroteAt(bound,t.v);bound.fetched=was;}
    else for(const t of frameTo)wroteAt(bound,t.v);
   }
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
