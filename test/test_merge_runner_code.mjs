@@ -186,14 +186,16 @@ test('gh whose command or subcommand the shell changes by a glob or a brace expa
   assert.deepEqual(mergeCalls(c).map(x=>x.head),['chosen'],c);
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
- for(const c of ['{gh,} api -X DELETE repos/o/r','g[h] api -X PUT repos/o/r/pulls/1/merge','$G api graphql -f query=x','{gh,} repo delete o/r --yes']){
+ for(const c of ['{gh,} api -X DELETE repos/o/r','g[h] api -X PUT repos/o/r/pulls/1/merge',`$G api graphql -f query='mutation{deleteRef(input:{refId:"R"}){clientMutationId}}'`]){
   assert.ok(writeCalls(c).some(w=>w.what==='chosen'),c);
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
+ // gh repo delete is not a call of the write table: the program the shell changes gets what gh itself gets
+ assert.deepEqual(kindsOf(decide(root,'{gh,} repo delete o/r --yes')),kindsOf(decide(root,'gh repo delete o/r --yes')));
  // the queue guard names the program name the shell changes (not the depth of nesting), and so does the write guard
- assert.deepEqual(queueCalls('g[h] api graphql -f query=x'),[{problem:'chosen'}]);
- assert.deepEqual(kindsOf(decide(root,'$G api graphql -f query=x')),['merge.queue.chosen']);
- assert.doesNotMatch(JSON.stringify(decide(root,'$G api graphql -f query=x')),/入れ子/);
+ assert.deepEqual(queueCalls('g[h] api graphql --input q.json'),[{problem:'chosen'}]);
+ assert.deepEqual(kindsOf(decide(root,'$G api graphql --input q.json')),['merge.queue.chosen']);
+ assert.doesNotMatch(JSON.stringify(decide(root,'$G api graphql --input q.json')),/入れ子/);
  assert.doesNotMatch(JSON.stringify(decide(root,'{gh,} api -X DELETE repos/o/r')),/入れ子/);
  // a reading that starts with gh later in the command reads only its own words: the words before it, of the program
  // that may be gh, stay unread (the coordinator's decision on PR #2711, option 1)
@@ -203,13 +205,20 @@ test('gh whose command or subcommand the shell changes by a glob or a brace expa
  }
  assert.ok(writeCalls('$G api -X DELETE repos/o/r --jq gh').some(w=>w.what==='chosen'));
  assert.ok(kindsOf(decide(root,'$G api -X DELETE repos/o/r --jq gh')).length);
- assert.deepEqual(queueCalls('$G api graphql -f query=x --jq gh'),[{problem:'chosen'}]);
+ assert.deepEqual(queueCalls('$G api graphql --input q.json --jq gh'),[{problem:'chosen'}]);
+ for(const c of ['$G ap[i] -X DELETE repos/o/r','$G {api,} -X DELETE repos/o/r','$G -R o/r api -X DELETE repos/o/r','$G pr merg[e] 12','$G p? merge 12','$G ap? graphql --input q.json'])assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  // a launcher named by a variable in front of gh keeps the judgment of gh's own words
  assert.deepEqual(mergeCalls('$RUN gh pr merge 12').map(x=>x.head),['missing']);
  assert.deepEqual(kindsOf(decide(root,'"$(which env)" gh api -X DELETE repos/o/r')),['ghapi.repo']);
  // a program whose literal last segment or glob cannot be gh, and an expansion without the words, pass
  for(const c of ['./bin/merge-*.sh','"$HOME/bin/tool" merge','$HOME/bin/tool merge x','"$PYTHON" scripts/merge.py','$EDITOR merge.txt','m[e]rge.sh x',
-  'cd $D && git merge --ff-only origin/main','ls *.txt | grep merge','"$G" pr view 1'])
+  'cd $D && git merge --ff-only origin/main','ls *.txt | grep merge','"$G" pr view 1',
+  // the words read as gh's are no call of the guards (the owner's condition: no needless confirmation)
+  '"$GIT" merge origin/main','$GIT merge --ff-only origin/main','"$GIT" -C "$W" merge origin/main','"$GIT" repo x','$TOOL api repos/o/r','$G api graphql -f query=x',
+  // words whose operation gh could not read either are not judged as gh's: gh's refusal of them is for gh
+  '"$CMD" "$@"','"$PY" -m $MOD','"$CMD" -X DELETE x',
+  // the test builtin, and a glob that can be no word of the calls (the corpus: an ffmpeg by a variable over *.mp4)
+  'until pgrep -f merge-seq.sh >/dev/null; [ $? -ne 0 ]; do sleep 20; done','$F -i *.mp4 2>&1 | grep -E "a|b"','$EDITOR *'])
   assert.equal(decide(root,c),null,`${c}: hook passes`);
  // the words after the operation, gh api's endpoint and quoted words are read as before
  for(const c of ["gh pr list --json number --jq '.[0]'",'gh pr view 1 --jq .x[0]','gh api repos/o/r/issues?state=open','gh api repos/{owner}/{repo}/pulls',

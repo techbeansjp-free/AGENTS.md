@@ -61,7 +61,7 @@ function examples(dir,ctx){
   'merge.queue.unreadable':()=>t('gh api graphql --input q.json'),
   'merge.queue.unbound':()=>t("gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:\"P\"}){clientMutationId}}'"),
   'merge.queue.deep':()=>mergeDecision(bash(nest('gh api graphql -f query=x'),dir),{env:{}}),
-  'merge.queue.chosen':()=>mergeDecision(bash('$G api graphql -f query=x',dir),{env:{}}),
+  'merge.queue.chosen':()=>mergeDecision(bash('$G api graphql --input q.json',dir),{env:{}}),
   'merge.evidence':()=>t(`gh pr merge 1 --merge --match-head-commit ${SHA}`),
   'ghapi.merge':()=>t('gh api -X PUT repos/o/r/pulls/1/merge'),
   'ghapi.force':()=>t('gh api -X PATCH repos/o/r/git/refs/heads/feature-x -F sha=abc -F force=true'),
