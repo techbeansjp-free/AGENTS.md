@@ -9,10 +9,6 @@ import assert from 'node:assert/strict';
 import {mergeCalls,mergeDecision} from '../src/merge-guard.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {literalVariants,BUILTINS,PARAMETERS} from '../src/literal-vars.mjs';
-import {commands} from '../src/external-change-guard.mjs';
-import {lex} from '../src/bash-writes.mjs';
-// the resolver is given the commands of the text as the guards read them
-const lv=c=>literalVariants(c,commands(lex(c))),variantsOfText=lv;
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -112,16 +108,16 @@ test('#2719: a value the text does not fix, or an assignment that may not run be
 });
 
 test('#2719: literalVariants gives the words of a command with each reference it can fix replaced; any other word stays as written',()=>{
- const v=lv(`A=x; for n in 1 2; do echo "$A-$n" $n; done`);
+ const v=literalVariants(`A=x; for n in 1 2; do echo "$A-$n" $n; done`);
  const words=v.variantsOf(2).map(c=>c.words.map(w=>w.v));
  assert.deepEqual(words,[['do','echo','x-1','1'],['do','echo','x-2','2']]);
  // an unquoted value with white space or a glob character would split or name files: not resolved
- const s=lv(`A='a b'; echo $A "$A"; B='*'; echo $B`);
+ const s=literalVariants(`A='a b'; echo $A "$A"; B='*'; echo $B`);
  assert.deepEqual(s.variantsOf(1).map(c=>c.words.map(w=>w.v)),[['echo','$A','a b']]);
- assert.deepEqual(lv(`A='a b'; echo "$A"`).variantsOf(1).map(c=>c.words.map(w=>w.v)),[['echo','a b']]);
+ assert.deepEqual(literalVariants(`A='a b'; echo "$A"`).variantsOf(1).map(c=>c.words.map(w=>w.v)),[['echo','a b']]);
  assert.deepEqual(s.variantsOf(3).map(c=>c.words.map(w=>w.v)),[['echo','$B']]);
  // more combinations than the bound: the command as written
- const many=lv(`for a in 1 2 3 4 5; do for b in 1 2 3 4 5; do echo $a$b; done; done`);
+ const many=literalVariants(`for a in 1 2 3 4 5; do for b in 1 2 3 4 5; do echo $a$b; done; done`);
  assert.equal(many.variantsOf(2).length,1);
  assert.equal(many.variantsOf(2)[0].words[2].v,'$a$b');
 });
@@ -258,14 +254,14 @@ test('#2719 PR #2732: the builtins and parameters of the installed bash and zsh 
 // leaves it unfixed (printf -v, read, mapfile/readarray, declare/typeset/local, for, getopts, eval, a function,
 // arithmetic, ${A:=…}, a subshell or a pipeline), also behind command --; a redirection target is never replaced.
 test('#2719 astra: a later write that is not a literal assignment leaves the variable unfixed',()=>{
- const resolved=c=>{const lv=variantsOfText(c);let n=0;for(let i=0;i<64;i++)for(const v of lv.variantsOf(i))if(v.words?.some(w=>w.resolved))n++;return n;};
+ const resolved=c=>{const lv=literalVariants(c);let n=0;for(let i=0;i<64;i++)for(const v of lv.variantsOf(i))if(v.words?.some(w=>w.resolved))n++;return n;};
  for(const c of ['A=good.sh; command -- printf -v A /dev/stdin; gh api /foo | bash "$A"','A=x; printf -v A y; gh api repos/$A','A=x; read A; gh api repos/$A',
   'A=x; mapfile A; gh api repos/$A','A=x; readarray A; gh api repos/$A','A=x; declare A=$B; gh api repos/$A','A=x; typeset A; gh api repos/$A',
   'A=x; local A=$B; gh api repos/$A','A=x; for A in $(ls); do :; done; gh api repos/$A','A=x; getopts a A; gh api repos/$A','A=x; eval "A=y"; gh api repos/$A',
   'A=x; f(){ A=y; }; f; gh api repos/$A','A=x; ((A=2)); gh api repos/$A','A=x; : $((A=2)); gh api repos/$A','A=x; : ${A:=y}; gh api repos/$A',
   'A=x; (A=y); gh api repos/$A','A=x; echo | A=y; gh api repos/$A','A=x; A=y | cat; gh api repos/$A'])
   assert.equal(resolved(c),0,c);
- const lv=variantsOfText('A=x; gh api repos/$A > $A.out');
+ const lv=literalVariants('A=x; gh api repos/$A > $A.out');
  const cmd=lv.variantsOf(1)[0];
  assert.equal(cmd.words.map(w=>w.v).join(' '),'gh api repos/x');
  assert.ok(cmd.redirs.every(r=>!r.resolved),'a redirection target stays as written');
