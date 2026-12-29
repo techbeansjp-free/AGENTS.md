@@ -42,7 +42,47 @@ const HIDDEN=/\(\(|\$\[|\$\{!|\$\{\(|\$'|\bIFS\b|\{[A-Za-z_]\w*\}\s*[<>]/;
 // substitution (a subshell) or a special parameter; and no ( is attached to a word (a glob qualifier, an extglob, a
 // process substitution). Anything else leaves every reference as written. A function or an alias that shadows a
 // program is not read (as everywhere in the hook).
-const BUILTINS=new Set(['alias','bg','bind','break','builtin','caller','cd','command','compgen','complete','compopt','continue','declare',
+// The builtins, reserved words and parameters of the shells, as they print them (bash 3.2 and 5 by compgen -b, -k and
+// -v in an empty environment; zsh 5.9 by ${(k)builtins}, ${(k)reswords} and ${(k)parameters} with every module loaded),
+// and test/test_merge_literal_head.mjs checks that the shells installed where it runs print nothing outside them.
+const SHELL_BUILTINS=[
+ '!','-','.',':','[','[[',']]','alias','autoload','bg','bind','bindkey','break','builtin','bye','caller','cap','case',
+ 'cd','chdir','chgrp','chmod','chown','clone','command','compadd','comparguments','compcall','compctl','compdescribe',
+ 'compfiles','compgen','compgroups','complete','compopt','compquote','compset','comptags','comptry','compvalues',
+ 'continue','coproc','declare','dirs','disable','disown','do','done','echo','echotc','echoti','elif','else','emulate',
+ 'enable','end','esac','eval','example','exec','exit','export','false','fc','fg','fi','float','for','foreach',
+ 'function','functions','getcap','getln','getopts','hash','help','history','if','in','integer','jobs','kill','let',
+ 'limit','ln','local','log','logout','mapfile','mkdir','mv','nocorrect','noglob','pcre_compile','pcre_match',
+ 'pcre_study','popd','print','printf','private','pushd','pushln','pwd','r','read','readarray','readonly','rehash',
+ 'repeat','return','rm','rmdir','sched','select','set','setcap','setopt','shift','shopt','source','stat','strftime',
+ 'suspend','sync','syserror','sysopen','sysread','sysseek','syswrite','test','then','time','times','trap','true',
+ 'ttyctl','type','typeset','ulimit','umask','unalias','unfunction','unhash','unlimit','unset','unsetopt','until',
+ 'vared','wait','whence','where','which','while','zcompile','zcurses','zdelattr','zf_chgrp','zf_chmod','zf_chown',
+ 'zf_ln','zf_mkdir','zf_mv','zf_rm','zf_rmdir','zf_sync','zformat','zftp','zgetattr','zle','zlistattr','zmodload',
+ 'zparseopts','zprof','zpty','zregexparse','zselect','zsetattr','zsocket','zstat','zstyle','zsystem','ztcp','{','}',
+];
+const SHELL_PARAMETERS=[
+ 'ARGC','BASH','BASHOPTS','BASHPID','BASH_ALIASES','BASH_ARGC','BASH_ARGV','BASH_ARGV0','BASH_CMDS','BASH_COMMAND',
+ 'BASH_EXECUTION_STRING','BASH_LINENO','BASH_LOADABLES_PATH','BASH_MONOSECONDS','BASH_SOURCE','BASH_SUBSHELL',
+ 'BASH_VERSINFO','BASH_VERSION','CDPATH','COLUMNS','COMP_WORDBREAKS','CPUTYPE','DIRSTACK','EGID','EPOCHREALTIME',
+ 'EPOCHSECONDS','EUID','FIGNORE','FPATH','FUNCNEST','GID','GROUPS','HISTCHARS','HISTCMD','HISTSIZE','HOME','HOST',
+ 'HOSTNAME','HOSTTYPE','IFS','KEYBOARD_HACK','KEYTIMEOUT','LINENO','LINES','LISTMAX','LOGCHECK','LOGNAME','MACHTYPE',
+ 'MAILCHECK','MAILPATH','MANPATH','MODULE_PATH','NULLCMD','OLDPWD','OPTARG','OPTERR','OPTIND','OSTYPE','PATH','PPID',
+ 'PROMPT','PROMPT2','PROMPT3','PROMPT4','PS1','PS2','PS3','PS4','PSVAR','PWD','RANDOM','READNULLCMD','SAVEHIST',
+ 'SECONDS','SHELL','SHELLOPTS','SHLVL','SPROMPT','SRANDOM','TERM','TIMEFMT','TMPPREFIX','TRY_BLOCK_ERROR',
+ 'TRY_BLOCK_INTERRUPT','TTY','TTYIDLE','UID','USERNAME','VENDOR','WATCH','WATCHFMT','WORDCHARS','ZCURSES_COLORS',
+ 'ZCURSES_COLOR_PAIRS','ZFTP_PREFS','ZFTP_SESSION','ZFTP_TMOUT','ZFTP_VERBOSE','ZSH_ARGZERO','ZSH_EVAL_CONTEXT',
+ 'ZSH_EXECUTION_STRING','ZSH_NAME','ZSH_PATCHLEVEL','ZSH_SUBSHELL','ZSH_VERSION','_','aliases','argv','builtins',
+ 'cdpath','commands','dirstack','dis_aliases','dis_builtins','dis_functions','dis_functions_source','dis_galiases',
+ 'dis_patchars','dis_reswords','dis_saliases','epochtime','errnos','exarr','exint','exstr','fignore','fpath',
+ 'funcfiletrace','funcsourcetrace','funcstack','functions','functions_source','functrace','galiases','histchars',
+ 'history','historywords','jobdirs','jobstates','jobtexts','keymaps','langinfo','mailpath','manpath','mapfile',
+ 'module_path','modules','nameddirs','options','parameters','patchars','path','pipestatus','prompt','psvar',
+ 'reswords','saliases','signals','status','sysparams','termcap','terminfo','userdirs','usergroups','watch','widgets',
+ 'zcurses_attrs','zcurses_colors','zcurses_keycodes','zcurses_windows','zle_bracketed_paste','zsh_eval_context',
+ 'zsh_scheduled_events',
+];
+const MORE_BUILTINS=['alias','bg','bind','break','builtin','caller','cd','command','compgen','complete','compopt','continue','declare',
  'dirs','disown','echo','enable','eval','exec','exit','export','false','fc','fg','getopts','hash','help','history','jobs','kill','let','local',
  'logout','mapfile','popd','printf','pushd','pwd','read','readarray','readonly','return','set','shift','shopt','source','suspend','test',
  'times','trap','true','type','typeset','ulimit','umask','unalias','unset','wait','.',':','[','[[','function','coproc','case','select','time',
@@ -52,24 +92,32 @@ const BUILTINS=new Set(['alias','bg','bind','break','builtin','caller','cd','com
  'integer','limit','log','noglob','print','private','pushln','r','rehash','sched','setcap','setopt','stat','strftime','sysread','syswrite',
  'syserror','sysopen','sysseek','ttyctl','unfunction','unhash','unlimit','unsetopt','vared','whence','where','which','zcompile','zformat',
  'zftp','zle','zmodload','zparseopts','zprof','zpty','zregexparse','zsocket','zstyle','ztcp','zselect','zsystem','pcre_compile','pcre_match',
- 'pcre_study','zcurses','zgdbm_open','zgdbm_get','zgdbm_set','repeat','foreach','nocorrect','zstat','zmathfunc','zargs','zcalc','zed','zmv','-']);
+ 'pcre_study','zcurses','zgdbm_open','zgdbm_get','zgdbm_set','repeat','foreach','nocorrect','zstat','zmathfunc','zargs','zcalc','zed','zmv','-','ztie','zuntie','zgdbmpath'];
+// The words this file reads as the structure of the text (not as a command that runs), and the builtins of zsh's
+// zsh/files module (rm, mkdir, …: loaded only on request, and they set no variable).
+const STRUCTURE=new Set(['for','in','do','done','if','then','else','elif','fi','while','until','{','}','!']);
+const ZSH_FILES=new Set(['chgrp','chmod','chown','ln','mkdir','mv','rm','rmdir','sync']);
+export const BUILTINS=new Set([...SHELL_BUILTINS,...MORE_BUILTINS].filter(w=>!STRUCTURE.has(w)&&!ZSH_FILES.has(w)));
+// Names the shells set themselves or tie to other state (a value read from them may not be the one assigned): never fixed.
+export const PARAMETERS=new Set(SHELL_PARAMETERS);
 const FIXED_BUILTINS=new Set(['echo','cd','pwd','true','false',':']);
 // A $ that is not one of these (an operator form ${X:…}, ${X=…}, ${#…}, $((…)), $[…], zsh's $=X, $~X, $^X, $+X, a
 // subscript $X[…]) leaves every reference as written.
 const PLAIN_DOLLAR=/^\$(?:[A-Za-z_]\w*(?![\w[])|\{[A-Za-z_]\w*(?::\?)?\}|\((?!\()|[?$#!@*0-9-]|["\s)|;&]|$)/;
 const ATTACHED_PAREN=/[^\s$(|&;`]\(/;
 // The parts of code the parent shell may expand ($: outside single quotes) and may read as a pattern or a word's (
-// (outside any quote). Text in single quotes is passed as written (a program or a subshell reads it, not this shell).
+// (outside any quote: quoted text is a placeholder of the same length that is no space, so "/"( stays attached to
+// its word). Text in single quotes is passed as written (a program or a subshell reads it, not this shell).
 // With a here-document or a comment (a quote in either is not one) the whole text is used.
 function shellParts(code){
  if(/<<|(?:^|[\s;&|(])#/.test(code))return {expands:code,bare:code};
  let expands='',bare='',q=null;
  for(let i=0;i<code.length;i++){
   const c=code[i];
-  if(q==="'"){if(c==="'")q=null;expands+=' ';bare+=' ';continue;}
-  if(c==='\\'){const n=code[i+1]??'';expands+=c+n;bare+=q?'  ':c+n;i++;continue;}
-  if(q==='"'){if(c==='"')q=null;expands+=c;bare+=' ';continue;}
-  if(c==="'"||c==='"'){q=c;expands+=' ';bare+=' ';continue;}
+  if(q==="'"){if(c==="'")q=null;expands+=' ';bare+='q';continue;}
+  if(c==='\\'){const n=code[i+1]??'';expands+=c+n;bare+=q?'qq':c+n;i++;continue;}
+  if(q==='"'){if(c==='"')q=null;expands+=c;bare+='q';continue;}
+  if(c==="'"||c==='"'){q=c;expands+=' ';bare+='q';continue;}
   expands+=c;bare+=c;
  }
  return q?{expands:code,bare:code}:{expands,bare};
@@ -133,7 +181,7 @@ export function literalVariants(code){
    if((head==='for'||head==='select')&&words[k+1])bump(words[k+1].v);
    if((head==='for'||head==='select')&&bare(words[k+2]??{})==='in'&&NAME.test(name??'')){
     const values=words.slice(k+3).map(w=>!w.expand&&raw(w)!==null&&!/[*?[\]{}~]/.test(raw(w))?w.v:null);
-    if(head==='for'&&values.length&&!values.includes(null)&&!SPECIAL.test(name))define(name,b.loop={at:words[k+1].start,from:i+1,to:list.length,values});
+    if(head==='for'&&values.length&&!values.includes(null)&&!SPECIAL.test(name)&&!PARAMETERS.has(name))define(name,b.loop={at:words[k+1].start,from:i+1,to:list.length,values});
     else bad.add(name);
    }
    blocks.push(b);
@@ -145,7 +193,7 @@ export function literalVariants(code){
   const plain=k===0&&!blocks.length&&!depth&&!cmd.redirs.length&&[undefined,';','\n','&&'].includes(cmd.start)&&!['|','&','|&'].includes(cmd.end);
   for(const w of assigns){
    const name=assignment(w);
-   if(!plain||w.expand||SPECIAL.test(name)){bad.add(name);continue;}
+   if(!plain||w.expand||SPECIAL.test(name)||PARAMETERS.has(name)){bad.add(name);continue;}
    define(name,{at:w.start,from:i+1,to:list.length,values:[w.v.slice(name.length+1)],chain:cmd.start==='&&'?i:null});
   }
  }

@@ -8,7 +8,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mergeCalls,mergeDecision} from '../src/merge-guard.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
-import {literalVariants} from '../src/literal-vars.mjs';
+import {literalVariants,BUILTINS,PARAMETERS} from '../src/literal-vars.mjs';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
@@ -208,4 +209,43 @@ test('#2719: a word that only holds the name sets nothing; a word that may set i
   `H=${H}; H[1]=x; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; export H; gh pr merge 12 --match-head-commit "$H"`,
   `H=${H}; exec {H}>f; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; : {H}>f; gh pr merge 12 --match-head-commit "$H"`])
   assert.equal(merge(c)?.decision,'deny',c);
+});
+
+// PR #2732 (after the strict grammar): a quoted word before a zsh glob qualifier is still attached to it; names the
+// shells tie to other state (zsh's PROMPT and PS1, mailpath and MAILPATH, psvar and PSVAR; bash's GROUPS) are never fixed.
+test('#2719 PR #2732: a quoted word before a glob qualifier and the tied names of the shells keep every reference as written',()=>{
+ for(const c of [`F=--help; : "/"(e:"F=1":); gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,`F=--help; : '/'(e:'F=1':); gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,
+  `PROMPT=--help; PS1=12; gh pr merge "$PROMPT" --match-head-commit ${'f'.repeat(40)}`,`MAILPATH=--help; mailpath=(12); gh pr merge "$MAILPATH" --match-head-commit ${'f'.repeat(40)}`,
+  `psvar=--help; gh pr merge "$psvar" --match-head-commit ${'f'.repeat(40)}`,`GROUPS=--help; gh pr merge "$GROUPS" --match-head-commit ${'f'.repeat(40)}`]){
+  const calls=mergeCalls(c,0,{detail:true});
+  assert.equal(calls.length,1,c);
+  assert.match(calls[0].cw[3],/^\$/,c);
+ }
+ for(const n of ['PROMPT','PS1','prompt','MAILPATH','mailpath','PSVAR','psvar','GROUPS','DIRSTACK','EPOCHSECONDS','SRANDOM','BASH_ARGV0'])assert.ok(PARAMETERS.has(n),n);
+});
+
+// The second layer: a value only lets a merge be read, never removes one. A merge call as written whose variant with the
+// values is none (gh pr merge --help) is judged as written (its PR word goes to the evidence check).
+test('#2719 PR #2732: a value that would make a merge call none leaves the call as written',()=>{
+ for(const c of [`F=--help; gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,`for p in 1 --help; do gh pr merge $p --match-head-commit ${H}; done`]){
+  const calls=mergeCalls(c,0,{detail:true});
+  assert.ok(calls.some(x=>x.cw?.some(w=>w.startsWith('$'))),c);
+ }
+ // a value that keeps the call adds nothing as written
+ assert.deepEqual(mergeCalls(`for p in 1 2; do gh pr merge $p --match-head-commit ${H}; done`,0,{detail:true}).map(x=>x.cw[3]),['1','2']);
+ assert.deepEqual(mergeCalls(`H=${H}; gh pr merge 12 --match-head-commit "$H"`,0,{detail:true}).map(x=>x.sha),[H]);
+});
+
+// The lists are the shells' own: the builtins, reserved words and parameters of the bash and zsh installed here (when
+// there is one) are all in them, so a new one is not read as a program or a fixed name unnoticed.
+test('#2719 PR #2732: the builtins and parameters of the installed bash and zsh are in the lists',t=>{
+ const run=(sh,args)=>{const r=spawnSync(sh,args,{encoding:'utf8',env:{},timeout:10000});return r.status===0?r.stdout.split('\n').filter(Boolean):null;};
+ const structure=new Set(['for','in','do','done','if','then','else','elif','fi','while','until','{','}','!','chgrp','chmod','chown','ln','mkdir','mv','rm','rmdir','sync']);
+ const bash=run('bash',['--norc','--noprofile','-c','compgen -b; compgen -k']);
+ const bashVars=run('bash',['--norc','--noprofile','-c','compgen -v']);
+ const zsh=run('zsh',['-f','-c','for d in $module_path; do for f in $d/zsh/**/*.so(N); do m=${f#$d/}; m=${m%.so}; zmodload $m >/dev/null 2>&1; done; done; print -l ${(k)builtins} ${(k)reswords}']);
+ const zshVars=run('zsh',['-f','-c','for d in $module_path; do for f in $d/zsh/**/*.so(N); do m=${f#$d/}; m=${m%.so}; zmodload $m >/dev/null 2>&1; done; done; print -l ${(k)parameters}']);
+ if(!bash&&!zsh){t.skip('no bash or zsh');return;}
+ for(const w of [...bash??[],...zsh??[]])if(!structure.has(w))assert.ok(BUILTINS.has(w),w);
+ for(const n of [...bashVars??[],...zshVars??[]])if(/^[A-Za-z_]\w*$/.test(n)&&!['d','f','m'].includes(n))assert.ok(PARAMETERS.has(n),n);
 });
