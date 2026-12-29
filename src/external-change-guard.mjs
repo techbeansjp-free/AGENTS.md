@@ -5984,7 +5984,7 @@ export function externalChangeDecision(input,options={}){
   return {bound,op,cls};
  };
  const first=readOnce(undefined);
- let {op,cls}=first;
+ let {op,cls}=first,used=null;
  // #2730: a variable that the text surely sets to fixed text (options.literal: src/literal-vars.mjs, given by the caller,
  // as that module reads commands with this one) is read as that text only to take back an ask that came from not reading
  // it (R=/abs; cd "$R" && bash ok.sh): the Bash command is read again with the values, and that reading is used when it
@@ -5992,18 +5992,20 @@ export function externalChangeDecision(input,options={}){
  // a refusal is never taken back.
  if(!off&&op&&cls!=='operation'&&EXTERNAL_DECISION[cls]!=='allow'&&typeof options.literal==='function'){
   let literal;try{literal=options.literal(command);}catch{literal=undefined;}
-  if(literal){if(tracing){tracing.length=0;traceWrote=false;}const again=readOnce(literal);if(again.cls!=='operation'){op=again.op;cls=again.cls;}}
+  if(literal){if(tracing){tracing.length=0;traceWrote=false;}const again=readOnce(literal);if(again.cls!=='operation'){op=again.op;cls=again.cls;used=again;}}
  }
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
  // CodeRabbit (#2681): only code not read (bound.unsure, not all of it covered by the files read: fed-read) keeps them; a
  // listed operation elsewhere (bash -c 'echo "$@"' _ rm -rf /; terraform apply) does not
- // (#2730: from the first reading only, so the values read add no command to judge)
- const bound=first.bound;
- if(scripts)scripts.push(...bound.scripts??[]);
+ // #2730 (review 011 N1): when the reading with the values is used, the scripts and the wrapper commands that it read are
+ // given too (with those of the first reading), so the merge, delete and gh api guards judge each as written directly: an
+ // ask taken back never lets a script or a "$@" command pass that those guards would refuse
+ const readings=used?[first,used]:[first],given=new Set(),once=x=>{const k=JSON.stringify(x);if(given.has(k))return false;given.add(k);return true;};
+ if(scripts)for(const r of readings)for(const x of r.bound.scripts??[])if(once(['s',x]))scripts.push(x);
  if(off)return null;
- if(Array.isArray(options.positional))for(const {ifUnsure,...x} of bound.positional??[])if(!ifUnsure||bound.unsure&&!bound.allCovered||first.op===CUT)options.positional.push(x);
+ if(Array.isArray(options.positional))for(const r of readings)for(const {ifUnsure,...x} of r.bound.positional??[])if((!ifUnsure||r.bound.unsure&&!r.bound.allCovered||r.op===CUT)&&once(['p',x]))options.positional.push(x);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
  const to=EXTERNAL_DECISION[cls];

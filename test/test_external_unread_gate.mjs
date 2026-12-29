@@ -176,3 +176,17 @@ test('#2730 literalVariants reads the redirection targets of a command with the 
  assert.deepEqual(literalVariants('B=/tmp/d; A=$B/x; bash "$A"',{chain:true}).variantsOf(2)[0].words.map(x=>x.v),['bash','/tmp/d/x']);
  assert.equal(N.variantsOf(2)[0].redirs[0].target.v,'$S/f');
 });
+
+test('#2730 (review 011 N1) a script read only with the values is still judged by the merge and delete guards',()=>{
+ const D=tempDir('asc2730-n1-');
+ try{
+  fs.writeFileSync(path.join(D,'m.sh'),'gh pr merge 1 --admin\n');fs.writeFileSync(path.join(D,'r.sh'),'rm -rf /\n');
+  fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');
+  const t=c=>tool(c.replaceAll('@D',D));
+  // main asks (the place is not known and git worktree is a sign); taking back that ask must not let the script run
+  // unjudged: refused as the same command written directly is
+  for(const s of ['m.sh','r.sh'])assert.equal(t(`R=@D; git -C "$R" worktree list; cd "$R" && bash ${s}`),'deny',s);
+  // a harmless script read with the values still passes
+  assert.equal(t('R=@D; git -C "$R" worktree list; cd "$R" && bash ok.sh'),'pass');
+ }finally{fs.rmSync(D,{recursive:true,force:true});}
+});
