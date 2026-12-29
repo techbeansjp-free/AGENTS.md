@@ -30,7 +30,9 @@ test('a command without a deletion or gh in this form is refused without the del
 });
 
 test('a command that may hold gh in this form gets the merge way, not the deletion guidance',()=>{
- for(const c of [`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,`echo "\${X:-'}"; gh $S 1; echo "'}"`,`echo "\${X:-'}"; g\\h pr merge 1; echo "'}"`]){
+ for(const c of [`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,`echo "\${X:-'}"; gh $S 1; echo "'}"`,`echo "\${X:-'}"; g\\h pr merge 1; echo "'}"`,
+  // review M1: the form's own $' paired by one reading with the next ' (g$'h' is gh in the other reading)
+  `echo "\${X:-$'}"; g$'h' pr merge 1; echo "'}"`,`echo "\${X:-$'}"; g$'\\x68' pr merge 1; echo "'}"`,`echo "\${X:-$'}"; $'\\147\\150' pr merge 1; echo "'}"`]){
   const d=decide(c);
   assert.equal(d?.decision,'deny',c);
   assert.deepEqual(kindsOf(d),['merge.dialect'],c);
@@ -41,7 +43,7 @@ test('a command that may hold gh in this form gets the merge way, not the deleti
 });
 
 test('a deletion in this form stays a deletion refusal, with the merge way when gh is there too',()=>{
- for(const c of [`echo "\${X:-'}"; rm -rf ~; echo "'}"`,`echo "\${X:-$'}"; rm -rf /tmp; echo "'}"`,`echo "\${X:-'}"; find . -delete; echo "'}"`]){
+ for(const c of [`echo "\${X:-$'}"; r$'m' -rf ~; echo "'}"`,`echo "\${X:-'}"; rm -rf ~; echo "'}"`,`echo "\${X:-$'}"; rm -rf /tmp; echo "'}"`,`echo "\${X:-'}"; find . -delete; echo "'}"`]){
   const d=decide(c);
   assert.equal(d?.decision,'deny',c);assert.deepEqual(kindsOf(d),['delete.rewrite'],c);assert.match(d.reason,/ASCの削除の拒否/,c);
  }
@@ -64,4 +66,10 @@ test('the whole hook output for a command without gh in this form gives no merge
   assert.equal(out.permissionDecision,'deny',c);
   assert.doesNotMatch(`${out.permissionDecisionReason}\n${out.additionalContext??''}`,/merge|削除|rm -rf/,c);
  }
+});
+
+test('more ANSI-C strings than are read: every guidance is given (the words are not known)',()=>{
+ const c=`echo "\${X:-$'}"; ${Array.from({length:17},()=>"echo $'a'").join('; ')}; echo "'}"`;
+ const d=decide(c);
+ assert.equal(d?.decision,'deny');assert.deepEqual(kindsOf(d),['delete.rewrite','merge.dialect']);
 });

@@ -81,6 +81,18 @@ function skipDouble(s,i,posix=false){return scanEnd(s,i,{k:'dq'},posix);}
 // expansionsIn, the one reading of the expansions in a text.
 // Whether a word of the tokens ends elsewhere in bash than in zsh, dash and bash in POSIX mode (#2640 step 2, re-check N4).
 export const dialectIn=tokens=>tokens.some(t=>t.dialect===true);
+// #2700 (review M1): the texts a code in that form may hold, for the delete and merge guards to name its refusal by the
+// words in it (never to pass it). unquoted pairs each $' with the next ', and a $' that one reading takes as a character
+// (the form's own ${X:-$'}) pairs every later $'…' wrongly (g$'h' was read g$h). So the text is also read from just after
+// each $', as if that $' were characters. More than DIALECT_STARTS of them: null (not known: the callers take every word).
+const DIALECT_STARTS=16;
+export function dialectTexts(code){
+ const starts=[];for(let i=code.indexOf("$'");i>=0;i=code.indexOf("$'",i+2))starts.push(i+2);
+ if(starts.length>DIALECT_STARTS)return null;
+ return [unquoted(code),...starts.map(i=>unquoted(code.slice(i)))];
+}
+/** Whether a code in that form may hold a word of re in one of its texts (true when the texts are not known). */
+export const dialectHolds=(code,re)=>{const texts=dialectTexts(code);return texts===null||texts.some(t=>re.test(t));};
 export const substitutionsIn=(raw,quotes=false)=>expansionsIn(raw,{quoted:!quotes}).exps.filter(x=>x.kind==='cmd').map(x=>x.code);
 // Whether the $( at i, whose ) is at e, is arithmetic $((…)): its inner ( closes just before e. bash runs $((echo a) ) as
 // a command substitution of a subshell.
