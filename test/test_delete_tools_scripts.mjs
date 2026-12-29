@@ -107,3 +107,23 @@ test('install, ci, rebuild, pack, publish and restart run the lifecycle scripts 
  const ok=decider(safe);
  for(const c of ['npm install','npm ci','yarn','pnpm install','bun install','npm pack','npm restart'])assert.equal(ok(c,safe),'pass',c);
 });
+
+// re-check 1 (M1, N1, N2, L1)
+test('find -execdir/-okdir, a shell that find or xargs start, xargs -i/-l/-e; --ignore-scripts and -g; npm restart',()=>{
+ const repo=fixture(),decide=decider(repo);
+ for(const c of ['find . -maxdepth 0 -execdir npm run nuke \\;','find . -maxdepth 0 -okdir npm run nuke \\;',"ls | xargs sh -c 'npm run nuke'","find . -exec sh -c 'npm run nuke' \\;",
+  "ls | xargs bash -c 'eval npm run nuke'",'ls | xargs -i npm run nuke {}','ls | xargs -i rimraf {}','ls | xargs -l del','ls | xargs -i shx rm -rf {}','ls | xargs -e rimraf',
+  'ls | xargs -iX rimraf X','ls | xargs --replace rimraf {}'])assert.equal(decide(c),'deny',c);
+ for(const c of ['ls | xargs -i grep rimraf {}','ls | xargs -l echo del',"ls | xargs sh -c 'npm run lint'","find . -exec sh -c 'echo npm run nuke' \\;"])assert.equal(decide(c),'pass',c);
+ const root=tempDir('asc-delete-life2-'),life=path.join(root,'repo'),r2=path.join(root,'r2');
+ for(const d of [life,r2])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
+ fs.writeFileSync(path.join(life,'package.json'),JSON.stringify({scripts:{postinstall:'rm -rf ~',prebuild:'rm -rf ~',build:'tsc'}}));
+ // npm restart runs stop and start only without a restart script
+ fs.writeFileSync(path.join(r2,'package.json'),JSON.stringify({scripts:{restart:'node r.js',stop:'rm -rf ~'}}));
+ const d=decider(life);
+ for(const c of ['npm ci --ignore-scripts','npm install --ignore-scripts','pnpm install --ignore-scripts','yarn install --ignore-scripts','npm install -g x','npm i --global x',
+  'npm run build --ignore-scripts','npm --ignore-scripts run build'])assert.equal(d(c),'pass',c);
+ for(const c of ['npm ci','npm run build','npm install x'])assert.equal(d(c),'deny',c);
+ assert.equal(decider(r2)('npm restart',r2),'pass','restart script present: stop is not run');
+ assert.equal(decide('npm restart'),'pass','the fixture has no stop or start that deletes');
+});
