@@ -47,11 +47,11 @@ ASCでは次の契約を維持する。
 
 ## 判断者の決定の参考
 
-新しい初回の依頼file（`review-run`が書く`restart-<NNN>.md`と、上限の後に`review-run`が自分で起動した初回の依頼）の末尾には、`review-run`がGitHubから読んだPR本文と判断者の設計の決定を、出所付きの参考として入れる。元要求とは見出しを分け、Reviewerは確定した決定や許可の証明として扱わない（GitHubは判断者本人と、同じ認証で動くAgentを区別しない）。
+再確認の依頼fileと新しい初回の依頼file（`review-run`が書く`restart-<NNN>.md`と、上限の後に`review-run`が自分で起動した初回の依頼）の末尾には、`review-run`がGitHubから読んだPR本文と判断者の設計の決定を、読んだ時刻と出所を付けた参考として入れる。これらの依頼は作るたびに書き直し、前の依頼の参考を使い回さない。元要求の原文にIssueの本文の見出し（`### Issue #N`）がちょうど1つあれば、そのIssueの本文も読み直して入れ替える。元要求とは見出しを分け、Reviewerは確定した決定や許可の証明として扱わない（GitHubは判断者本人と、同じ認証で動くAgentを区別しない）。
 
 - 判断者の設計の決定は、作業のbranchのopenなPRのcommentに`asc-design-decision`の行を1行書き、同じcommentに判断者の発言の原文を`>`の引用で添える。Agentがこの行を書くのは、判断者が現在の会話で設計を決めた場合だけとする。
-- 決定として入るのは、`asc-question-decision`と同じ照合（`author_association`がOWNER・MEMBER・COLLABORATOR、利用者と日時を読める）を通り、そのPRのcommentで、引用があり、指摘を残したレビューが終わった後に作られ、後から編集されていないcommentだけである。他の利用者のcomment、引用の無いcomment、それより前のcomment、別のPRのcomment、編集したcommentは、本文を入れずに理由だけを挙げる。
-- GitHubを読めない場合は、その旨を書いて続ける（起動は止めない）。後の新しい初回は、前の依頼にあった参考を引き継がず、改めて読む。
+- 決定として入るのは、`asc-question-decision`と同じ照合（`author_association`がOWNER・MEMBER・COLLABORATOR、利用者と日時を読める）を通り、そのPRのcommentで、引用があり、この作業の最初のレビューを起動した後に作られ、後から編集されていないcommentだけである（途中の鎖で記録した決定は、新しい初回の後も入るので貼り直さない）。他の利用者のcomment、引用の無いcomment、`asc-design-decision:`のように印の直後がコロンのcomment、それより前のcomment、別のPRのcomment、編集したcommentは、本文を入れずに理由だけを挙げる。
+- GitHubを読めない場合は、項目（Issueの本文・PRの本文・決定）ごとにその旨を書いて続ける（起動は止めない）。読めなかった項目は前の依頼の内容を「前の版（読み直せなかった）」として載せ、ほかの項目は読み直す。
 
 ## 質問の処置
 

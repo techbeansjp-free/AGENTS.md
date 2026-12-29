@@ -495,31 +495,43 @@ export function inScopeReasons(gh,repo,branch,ids){
  * owner's words quoted with ">"), for the request of a new first review: a reference with its source, never a proof of
  * consent (GitHub cannot tell the owner from an Agent with the owner's account). A comment is taken as a decision only
  * when the same checks as asc-question-decision hold (an OWNER, MEMBER or COLLABORATOR with a valid identity, a dated
- * comment), it is a comment of this PR, it quotes the owner, it was made after `since` (the end of the review that left
- * the findings: an older comment predates the design review), and it was not edited after (a corrected quote is not the
- * words first quoted). The others are listed with why, so they are not read as decided. Never throws: what is not read
- * is a note. {pr, url, body, bodyAt, decisions: [{id, by, at, url, text}], skipped: [{id, why}], note}.
+ * comment), it is a comment of this PR, it quotes the owner, it was made after `since` (#2753: when the first review of
+ * this work was started: a decision made during the work stays in force for its later re-checks and new first reviews;
+ * an older comment predates the work), and it was not edited after (a corrected quote is not the words first quoted).
+ * The others are listed with why, so they are not read as decided. Never throws: what is not read is a note.
+ * {pr, url, body, bodyAt, decisions: [{id, by, at, url, text}], skipped: [{id, why}], note, decisionsNote}.
+ * #2753 (4): the PR body and the comments fail apart: PR not read (or none open) is pr null with `note`; the PR read and
+ * its comments not is the body with `decisionsNote` (the decisions are then not known, not none).
  */
 export const DESIGN_DECISION_LINE='asc-design-decision';
-const REFERENCE_TEXT_MAX=4000;
-const capped=text=>text.length>REFERENCE_TEXT_MAX?`${text.slice(0,REFERENCE_TEXT_MAX)}\n…(cut at ${REFERENCE_TEXT_MAX} characters)`:text;
+const DECISION_COLON=/^asc-design-decision\s*[:：]/;
+/** #2611 (1), #2753 (7): the limit of a text read from GitHub for a request (the PR body, a decision, an Issue body re-read). */
+export const REFERENCE_TEXT_MAX=4000;
+export const capped=text=>text.length>REFERENCE_TEXT_MAX?`${text.slice(0,REFERENCE_TEXT_MAX)}\n…(cut at ${REFERENCE_TEXT_MAX} characters)`:text;
 export function designDecisionReference(gh,repo,branch,{since=null}={}){
  const none=note=>({pr:null,decisions:[],skipped:[],note});
+ const reason=error=>String(error?.message??error).slice(0,200);
+ let found;
+ try{found=openPullsOf(gh,repo,branch);}catch(error){return none(`the PR was not read: ${reason(error)}`);}
+ if(found.length!==1)return none(found.length?`${found.length} open PRs of ${branch} in ${repo}`:`no open PR of ${branch} in ${repo} yet`);
+ const pr=found[0],body=typeof pr.body==='string'?pr.body:'';
+ const read={pr:pr.number,url:typeof pr.html_url==='string'?pr.html_url:null,body:capped(body),bodyAt:typeof pr.updated_at==='string'?pr.updated_at:null,decisions:[],skipped:[],note:null};
+ const decisions=[],skipped=[],after=reviewTimestamp(since);
  try{
-  const found=openPullsOf(gh,repo,branch);
-  if(found.length!==1)return none(found.length?`${found.length} open PRs of ${branch} in ${repo}`:`no open PR of ${branch} in ${repo} yet`);
-  const pr=found[0],body=typeof pr.body==='string'?pr.body:'';
-  const decisions=[],skipped=[],after=reviewTimestamp(since);
   for(const c of prComments(gh,repo,pr.number,{})){
-   if(!commentLines(c.body,DESIGN_DECISION_LINE).length&&!questionRecordLines(c.body).some(line=>line===DESIGN_DECISION_LINE))continue;
+   if(!commentLines(c.body,DESIGN_DECISION_LINE).length&&!questionRecordLines(c.body).some(line=>line===DESIGN_DECISION_LINE)){
+    // #2753 (5): a line with a colon after the mark is no decision line; it is named with why (the text is not given).
+    if(questionRecordLines(c.body).some(line=>DECISION_COLON.test(line)))skipped.push({id:c.id,why:`the line has a colon after ${DESIGN_DECISION_LINE} (a decision line is "${DESIGN_DECISION_LINE}" alone or followed by a space)`});
+    continue;
+   }
    const who=decider(c),id=c.id;
    if(who.why){skipped.push({id,why:who.why});continue;}
    if(typeof c.issue_url!=='string'||!c.issue_url.toLowerCase().endsWith(`/repos/${repo}/issues/${pr.number}`.toLowerCase()))skipped.push({id,why:`not a comment of PR #${pr.number}`});
    else if(!quotesOwner(c.body))skipped.push({id,why:'the comment quotes no words of the decision owner (a ">" line)'});
-   else if(!Number.isFinite(after)||!(who.created>after))skipped.push({id,why:'the comment could not be dated after the review that left the findings'});
+   else if(!Number.isFinite(after)||!(who.created>after))skipped.push({id,why:'the comment could not be dated after the first review of this work was started'});
    else if(who.updated!==who.created)skipped.push({id,why:'the comment was edited after it was made (a corrected quote is not taken)'});
    else decisions.push({id,by:who.login,at:new Date(who.created).toISOString(),url:typeof c.html_url==='string'?c.html_url:null,text:capped(c.body)});
   }
-  return {pr:pr.number,url:typeof pr.html_url==='string'?pr.html_url:null,body:capped(body),bodyAt:typeof pr.updated_at==='string'?pr.updated_at:null,decisions,skipped,note:null};
- }catch(error){return none(`the PR was not read: ${String(error?.message??error).slice(0,200)}`);}
+ }catch(error){return {...read,decisionsNote:`the comments of PR #${pr.number} were not read: ${reason(error)}`};}
+ return {...read,decisions,skipped};
 }
