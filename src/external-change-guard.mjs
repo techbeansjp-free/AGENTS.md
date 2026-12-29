@@ -4385,7 +4385,7 @@ function writtenRuns(bound,ctx){
  const given=new Map();
  // review 006 recheck M1 (A before B): a script that cannot be read does not stop the runs after it being read (bash
  // big.sh; python3 s.py asks for s.py as python3 s.py; bash big.sh does); it is given after them
- let late=null;
+ let late=null,first=null;
  for(let k=0;k<bound.runs.length;k++){
   const r=bound.runs[k];
   // #2681 (CodeRabbit): a script whose path is not known (bash "$S"), or written here from text not known, is code not
@@ -4406,7 +4406,12 @@ function writtenRuns(bound,ctx){
    if(done>=w.texts.size)continue;
    given.set(id,w.texts.size);
    let i=0;
-   for(const t of w.texts){if(i++<done)continue;const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',()=>handTails(bound,r.tails,dir));if(d)return d;}
+   for(const t of w.texts){
+    if(i++<done)continue;
+    handScript(bound,r.kind==='exec'?shebangRun(r,t):r,t,dir,key==='*'?r.path:key,true);
+    const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',()=>handTails(bound,r.tails,dir));
+    if(d){if(!bound.handScripts)return d;first??=d;}
+   }
   }
   // #2548 (A1): a script file not written in the Bash command is read from disk where it can be (scriptFile)
   if(!any&&r.path!==undefined){
@@ -4466,12 +4471,23 @@ function writtenRuns(bound,ctx){
      if(before!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=before;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
     }
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
+    handScript(bound,run,t,r.dir,r.path);
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
-    if(d)return d;
+    if(d){if(!bound.handScripts)return d;first??=d;}
    }
   }
  }
- return late;
+ return first??late;
+}
+// The shell code of a script file that a shell runs (bash m.sh, sh m.sh, ./m.sh with no #! line or a shell's), read from
+// disk (scriptFile, with the literal words of its call in its "$@") or written in the Bash command, is given to the caller
+// (toolDecision: options.scripts), which judges it by the merge, delete and gh api guards as the same code written directly
+// where it runs: moving a merge or a deletion into a script file does not let it through. A script not read (not there,
+// too large, its place or text not known) gives nothing: its decision stays as before. While they are given, a script
+// whose code asks here does not stop the reading of the scripts after it (bash t.sh; bash m.sh): the first answer is kept.
+function handScript(bound,run,t,dir,path,written=false){
+ if(!bound.handScripts||run.kind!=='shell'||!SHELL.test(run.n))return;
+ (bound.scripts??=[]).push({command:t,path,...written?{written:true}:{},...typeof dir==='string'?{cwd:dir}:{}});
 }
 // #2609 (C): the words after a script that a shell runs (bash w.sh cargo test) or that is run by its path (./w.sh cargo
 // test), when each is a literal (no variable, substitution, glob, brace or tilde): what "$@" in the script is. undefined:
@@ -5672,9 +5688,12 @@ export function externalChangeDecision(input,options={}){
  const command=input.tool_input?.command;
  if(typeof command!=='string'||!hinted(command)&&!RUNS_CODE.test(command))return null;
  const env=options.env??process.env;
- if(switchedOff(env.ASC_EXTERNAL_CHANGE_ASK))return null;
+ // the script files run are read for the merge, delete and gh api guards (options.scripts: handScript) also where the
+ // list of this guard is turned off: those guards are not turned off by it
+ const off=switchedOff(env.ASC_EXTERNAL_CHANGE_ASK),scripts=Array.isArray(options.scripts)?options.scripts:null;
+ if(off&&!scripts)return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const fresh=(moved,out)=>({left:READ_LIMIT,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0)});
+ const fresh=(moved,out)=>({left:READ_LIMIT,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null});
  let bound=fresh(false,false),op=checkExternal(command,{cwd},0,bound);
  // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
  // loop or a function): the Bash command is decided again with the streams moved from the start
@@ -5684,6 +5703,8 @@ export function externalChangeDecision(input,options={}){
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
  // CodeRabbit (#2681): only code not read (bound.unsure, not all of it covered by the files read: fed-read) keeps them; a
  // listed operation elsewhere (bash -c 'echo "$@"' _ rm -rf /; terraform apply) does not
+ if(scripts)scripts.push(...bound.scripts??[]);
+ if(off)return null;
  if(Array.isArray(options.positional))for(const {ifUnsure,...x} of bound.positional??[])if(!ifUnsure||bound.unsure&&!bound.allCovered||op===CUT)options.positional.push(x);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
