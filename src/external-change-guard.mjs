@@ -1795,11 +1795,22 @@ export function launchDirs(cw,k){
 // read, as for a git without a launcher under direnv.
 // setsid and stdbuf only start the program in a new session or with other buffers, in the same directory and environment
 const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf']);
+// The one option of a launcher in AS_WRITTEN that is read: setsid's -w (--wait) only makes it wait for the program.
+// util-linux setsid without it forks when it is a process group's leader (a shell with job control on: set -m, an rc or
+// BASH_ENV that turns it on, the shell's own last command) and exits 0 at once, without the program's end or exit status.
+// waits (the commit chain): only a launcher that waits for the program's end and returns its exit status is read, so an
+// && after it runs after the program, and only when it succeeded: setsid with -w, stdbuf and mise exec (they exec it or
+// wait for it).
+const WAIT_OPTIONS={setsid:new Set(['-w','--wait'])};
 // For the commit guard: the package runners (runner:true, read by the delete guard only) are not its launchers.
 export const launcherNamed=n=>!!launcher(n);
-export function launchedCommand(cw){
+export function launchedCommand(cw,{waits=false}={}){
  const n=cw.length?base(cw[0]):'',spec=launcher(n);
  if(!spec)return null;
+ // the wait option before the other words (setsid -w git commit, setsid -w -w …) is read as the same launch without it
+ const wait=WAIT_OPTIONS[n];
+ if(wait?.has(cw[1])){const k=launchedCommand([cw[0],...cw.slice(2)]);return k===null?null:k+1;}
+ if(waits&&wait)return null;
  const ls=launchStarts(cw);
  if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
  const k=Math.min(...ls.starts),dashed=cw[k-1]==='--',before=cw.slice(1,dashed?k-1:k);

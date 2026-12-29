@@ -18,7 +18,11 @@ import {recordOrigin} from '../src/review-run.mjs';
 process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-commit-launcher-config-');
 const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
 const call=(command,cwd)=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
-const LAUNCHED=['mise exec --','mise exec node@24 --','mise x --','mise x node@24 --','setsid','stdbuf','setsid --','mise exec -- setsid'];
+const LAUNCHED=['mise exec --','mise exec node@24 --','mise x --','mise x node@24 --','setsid','stdbuf','setsid --','mise exec -- setsid','setsid -w','setsid --wait','setsid -w --','mise exec -- setsid -w'];
+// In the chain, only the launchers that wait for the commit's end and exit status: util-linux setsid without -w forks and
+// returns 0 at once when it is a process group's leader (a shell with job control on), so the review after it would run
+// before the commit ends, and after a commit that failed.
+const CHAIN_LAUNCHED=LAUNCHED.filter(l=>!/setsid(?: --)?$/.test(l));
 function ascRepo(t){
  const f=setup(t,{testCommand:true});
  recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
@@ -33,7 +37,12 @@ test('launchedCommand reads the command a launcher starts with the grammar of LA
  assert.equal(at('mise exec -- git commit -am x'),3);
  assert.equal(at('setsid git commit -am x'),1);assert.equal(at('stdbuf git commit'),1);
  assert.equal(at('mise exec node@24 -- git commit'),4);
- for(const s of ['git commit','uv run git commit','uv run -- git commit','mise exec node@24 git commit','mise exec --unknown -- git commit','uv run --unknown git commit','mise exec -C d -- git commit','mise -C d exec -- git commit','uv run --directory d git commit','pnpm -C d exec git commit','pnpm dlx git commit','uvx git commit','uv tool run git commit','uv run --python 3.12 git commit','uv run --env-file ./e git commit','op run --env-file ./e -- git commit','doppler run -- git commit','ssh h git commit','chroot d git commit','systemd-run git commit','setsid -f git commit','stdbuf -oL git commit','pixi run git commit','pdm run git commit','pipenv run git commit','poetry run git commit'])assert.equal(at(s),null,s);
+ assert.equal(at('setsid -w git commit'),2);assert.equal(at('setsid --wait -- git commit'),3);
+ // waits: only a launcher that waits for the command's end and exit status (setsid with -w; stdbuf and mise exec do)
+ const waits=s=>launchedCommand(s.split(' '),{waits:true});
+ assert.equal(waits('setsid git commit'),null);assert.equal(waits('setsid -- git commit'),null);
+ assert.equal(waits('setsid -w git commit'),2);assert.equal(waits('setsid --wait git commit'),2);assert.equal(waits('stdbuf git commit'),1);assert.equal(waits('mise exec -- git commit'),3);
+ for(const s of ['git commit','uv run git commit','uv run -- git commit','mise exec node@24 git commit','mise exec --unknown -- git commit','uv run --unknown git commit','mise exec -C d -- git commit','mise -C d exec -- git commit','uv run --directory d git commit','pnpm -C d exec git commit','pnpm dlx git commit','uvx git commit','uv tool run git commit','uv run --python 3.12 git commit','uv run --env-file ./e git commit','op run --env-file ./e -- git commit','doppler run -- git commit','ssh h git commit','chroot d git commit','systemd-run git commit','setsid -f git commit','setsid -w -f git commit','setsid -wf git commit','setsid -c git commit','setsid --ctty git commit','stdbuf -oL git commit','pixi run git commit','pdm run git commit','pipenv run git commit','poetry run git commit'])assert.equal(at(s),null,s);
 });
 
 test('a separate git commit behind a launcher is judged as git commit: passes after a pass, the same refusal after a failure',async t=>{
@@ -83,10 +92,28 @@ test('a launcher not read whole, a git that names another place, and a variable,
  assert.equal(commitRecordDecision(call('mise exec -E GIT_DIR=/x/.git -- git commit -am x',inside))?.decision,'deny');
 });
 
+test('the chain: setsid without -w is refused with the forms that wait; setsid -w and no setsid pass',()=>{
+ const WT='/r/repo/.worktrees/20261228_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`;
+ const decide=c=>commitChainDecision(call(c,'/r/repo'),{commitRules:RULES});
+ for(const l of ['setsid','setsid --','mise exec -- setsid','stdbuf setsid','setsid -- setsid -w'])for(const c of [
+  `${rr} --pre-commit && git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m && ${rr}`,
+  `${rr} --pre-commit && ${l} git -C ${WT} commit -am x && ${rr}`,
+ ]){
+  const d=decide(c);assert.equal(d?.decision,'deny',c);
+  assert.match(d.reason,/setsid -w/,c);assert.match(d.reason,/待たない/,c);
+ }
+ // after a command that is not the check or git (set, a pipe's reader) no launcher is read at all: refused as before
+ assert.equal(decide(`set -o pipefail; ${rr} --pre-commit | tail -3 && git -C ${WT} add -A && setsid git -C ${WT} commit -F /tmp/m && ${rr}`)?.decision,'deny');
+ // the stage behind setsid is the same: its end is not waited for, so the commit may record the index before it
+ assert.equal(decide(`${rr} --pre-commit && setsid git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`)?.decision,'deny');
+ for(const l of ['','setsid -w','setsid --wait','setsid -w --','mise exec -- setsid -w','setsid -w stdbuf'])
+  assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && ${l?`${l} `:''}git -C ${WT} commit -F /tmp/m && ${rr}`),null,l);
+});
+
 test('the chain: a launcher before git commit is read only where nothing but the check and git came before it',()=>{
  const WT='/r/repo/.worktrees/20261228_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`;
  const decide=c=>commitChainDecision(call(c,'/r/repo'),{commitRules:RULES});
- for(const l of LAUNCHED){
+ for(const l of CHAIN_LAUNCHED){
   assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m && ${rr}`),null,l);
   assert.equal(decide(`${rr} --pre-commit && ${l} git -C ${WT} commit -am x && ${rr}`),null,l);
   assert.equal(kind(decide(`${rr} --pre-commit && git add -A && ${l} git commit -F /tmp/m`)),kind(decide(`${rr} --pre-commit && git add -A && git commit -F /tmp/m`)),l);
