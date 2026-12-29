@@ -108,12 +108,13 @@ export function stagedTree(worktree,index,{stage=['-A'],timeout=120000,deadline=
  }catch{return null;}finally{if(dir)try{fs.rmSync(dir,{recursive:true,force:true});}catch{/* left in the temporary directory */}}
 }
 export const addAllTree=(worktree,index,options={})=>stagedTree(worktree,index,{...options,stage:['-A']});
-/** The trees of the commit forms (commitForm of src/edit-context.mjs): index, `-a`, `git add -A` before the commit. */
+/** The trees of the commit forms (readCommitForm of src/edit-context.mjs): index, `-a`, `git add -A` before the commit. */
 const STAGES={index:[],tracked:['-u'],all:['-A']};
 /**
  * What the record says of the tree a commit in `worktree` would record now (`form`: 'index' for `git commit` and
  * `--amend`, 'tracked' for `git commit -a`, 'all' after a `git add -A` of the same worktree in the call, 'unknown'
- * for a pathspec, -i or -o): 'passed' (the last check passed on this tree), 'unchanged' (the tree is HEAD's: a
+ * for a form whose tree is not read: -p, --interactive, a pathspec, -i, -o, an option not listed; HEAD's tree only when
+ * both the index and the whole working tree are HEAD's): 'passed' (the last check passed on this tree), 'unchanged' (the tree is HEAD's: a
  * message-only amend, or nothing to commit), or the reason it has no pass: 'failed' (the last check stopped), 'changed'
  * (it passed on another tree, or the form's tree cannot be told), 'missing' (no check recorded), or 'unreadable' (the
  * tree could not be read in time). `stateDir` is `<git-dir>/asc-review`, `index` the worktree's index file.
@@ -131,7 +132,14 @@ export function preCommitState({worktree,stateDir,index,form='index',budget=7000
  const left=deadline-clock();
  const head=left>0?spawn('git',['-C',worktree,'rev-parse','--verify','--quiet','HEAD^{tree}'],{encoding:'utf8',timeout:left,env:gitEnv()}):null;
  if(!head)return 'unreadable';
- if(head.status===0&&String(head.stdout).trim()===tree)return 'unchanged';
+ // #2693 (review M1): a form whose tree is not computed (-p, --interactive, -i, a pathspec) records the index with some
+ // of the working tree: it records HEAD's tree only when the index and the whole working tree are both HEAD's.
+ if(head.status===0&&String(head.stdout).trim()===tree){
+  if(STAGES[form])return 'unchanged';
+  const own=stagedTree(worktree,index,{stage:STAGES.index,deadline,clock,spawn});
+  if(!own)return 'unreadable';
+  if(own===tree)return 'unchanged';
+ }
  if(!STAGES[form])return 'changed';
  if(!record)return 'missing';
  // A record without a status is the pass of an earlier version (it was written only on a pass, with its test).

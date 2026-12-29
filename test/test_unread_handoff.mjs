@@ -63,7 +63,7 @@ test('#2681: words given to code that is not read are judged as the command writ
   [`bash ${big} gh pr merge 1 --admin`,merge],[`cd "$D" && bash w.sh gh pr merge 1 --admin`,merge],[`cp ${dir}/w.sh ${dir}/w2.sh && bash ${dir}/w2.sh gh pr merge 1 --admin`,merge],
   ['bash $S gh pr merge 1 --admin',merge],['sh -c "$X" sh gh pr merge 1 --admin',merge],
   [`bash ${big} rm -rf /`,del],['$RUN rm -rf /','delete.root'],['bash -c "$X" _ rm -rf /',del],[`tar xf a.tar && bash ok.sh rm -rf /`,del],
-  [`bash ${dir}/sh2.sh a b rm -rf /`,del],[`bash ${big} gh api -X DELETE repos/o/r`,api],['"$(which env)" gh api -X DELETE repos/o/r',api],
+  [`bash ${dir}/sh2.sh a b rm -rf /`,del],[`bash ${big} gh api -X DELETE repos/o/r`,api],
   // shell code written in the command that runs its own arguments ($@, $0, $1)
   // a script an interpreter runs, and code given to a shell or an interpreter from a file it prints (fed): the place not
   // known, the file too large to read
@@ -82,6 +82,10 @@ test('#2681: words given to code that is not read are judged as the command writ
  // the merge guard reads them itself as the external-change guard does: refused with the merge's own reason
  const d=decide('$RUN gh pr merge "$N" --admin',dir);
  assert.equal(d?.decision,'deny');assert.ok(kinds(d).some(k=>merge.test(k)),kinds(d).join());
+ // #2702 (1): gh api is read behind such a command the same way (one reading for gh pr merge, gh api and the merge
+ // queue): refused with the table's own reason
+ const w=decide('"$(which env)" gh api -X DELETE repos/o/r',dir);
+ assert.equal(w?.decision,'deny');assert.ok(kinds(w).includes('ghapi.repo'),kinds(w).join());
 });
 
 test('#2681: code that is not read passes when it is given nothing a guard stops, and the words written to a script that is read as before',t=>{

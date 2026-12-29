@@ -1028,7 +1028,7 @@ export const findingQuestion=fullId=>{const local=FINDING_FULL_ID.exec(String(fu
  */
 export function openFindingsOf(item){return openFindingsDetail(item).ids;}
 const OPEN_LINE_SHOWN=160;
-const WAY_ON=`run that review again so that each open High or Medium starts with its id ("- H<n>: ..." or "- M<n>: ...", as the request asks) and each reached question it leaves open is answered "- <id>: unresolved (<file:line>, <why>)", and the verdict line counts exactly these (with a re-check left: the same re-check, host-session ... --previous-review <the review before it>; with ${MAX_RECHECKS} done: a new first review of the whole PR, host-session --diff-base <base> without --previous-review, which carries this one). A decision is bound only to a finding identified so: to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question, to an H<n>/M<n> finding by an asc-question-finding line (review.md「質問の処置」)`;
+const WAY_ON=`run that review again so that each open High or Medium starts with its id ("- H<n>: ..." or "- M<n>: ...", as the request asks) and each reached question it leaves open is answered "- <id>: unresolved (<file:line>, <why>)", and the verdict line counts exactly these (with a re-check left: the same re-check, host-session ... --previous-review <the review before it>; with ${MAX_RECHECKS} done: a new first review of the whole PR, host-session --diff-base <base> without --previous-review, which carries this one). A decision is bound only to a finding identified so: to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question, to an H<n>/M<n> finding by an asc-question-finding line, or by the decision owner's direct asc-finding-decision <finding id> 対象内 / 対象外 #<Issue> / 保留 #<Issue> line on its full id (f-<status sha256>-<id>; 対象外 and 保留 do not settle an over-permission finding) (review.md「質問の処置」)`;
 /**
  * openFindingsOf with the reason when nothing is identified: {ids, why}. why names what the verdict line counts, what the
  * open lines name, the open lines that name High or Medium without an id, and the ways on (WAY_ON); null when ids is a list.
@@ -1138,9 +1138,14 @@ export const overPermissionMarked=value=>value!==undefined&&value!==false;
 /**
  * The local ids (H1, M2, ...) of one review's High and Medium findings that the Reviewer marks as authorization
  * over-permission: "overPermission": true in the catalogue (a first review, a re-check of later commits, a check of base
- * merge resolutions), or the mark in the open line (a remediation re-check). Empty when the result marks none.
+ * merge resolutions), or the mark in the open line (a remediation re-check). Empty when the result marks none, and when
+ * it has no High or Medium. null (the marks are unknown) when its High and Medium cannot be told exactly (openFindingsDetail:
+ * no verdict counts, an inventory that cannot be read or does not match them): the caller then counts every High and
+ * Medium of it as marked (fail closed), so a decision owner's 対象外 does not settle one whose mark was never read.
  */
-export function overPermissionIds({status,result}){
+export function overPermissionIds(item){
+ const {status,result}=item;
+ if(openFindingsDetail(item).ids===null)return null;
  if(status?.review?.kind!=='remediation')return new Set((findingsCatalogue(result)??[]).filter(f=>overPermissionMarked(f.overPermission)&&['High','Medium'].includes(f.severity)&&typeof f.id==='string').map(f=>f.id));
  const lines=recheckLines(result);
  const ids=new Set((lines?.open??[]).filter(line=>line.includes(OVER_PERMISSION_MARK)).map(line=>/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1]).filter(Boolean));
@@ -1322,7 +1327,10 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,delta
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
   ...(carried?{carried:{statusSha256:carried.statusSha256,files:carried.files,high:carried.high,medium:carried.medium}}:{}),
   // #2510: the earlier findings this request gave as settled by the decision owner; merge-check verifies each again.
-  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,raisedAt:f.raisedAt??null,...(overPermissionMarked(f.overPermission)?{overPermission:true}:{})}))}:{}),
+  // The over-permission mark is written either way (true or false): the list it comes from (chainFindingList) marks every
+  // finding whose mark it could not read, so false is a mark read as "no". A record without the field (older ones) is read
+  // as unknown where the review that raised the finding is not at hand (question-decisions.mjs).
+  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,raisedAt:f.raisedAt??null,overPermission:overPermissionMarked(f.overPermission)}))}:{}),
   // #2179 independent review M1: the questions this re-check was asked to confirm, by the review that raised them (the
   // hash of its status.json) and their number there; merge-check matches them. Only when given: no field otherwise.
   // #2400: with the alias its request showed for an id that carries a hash (questionAliases).

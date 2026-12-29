@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
+import {launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
 
 const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
@@ -53,7 +54,12 @@ function plainCommand(command){
   // An assignment before a command (X=/rm unset TMPDIR) is not plain: its word is never read as the command name.
   const assigns=cmd.words.filter(w=>/^[A-Za-z_]\w*=/.test(w.v)).length;
   if(assigns===cmd.words.length)continue;
-  if(assigns||!PLAIN.has(name(cmd.words[0])))return false;
+  // A launcher read whole (mise exec -- rm, uv run rm) is followed to the command it starts: the shell expands the
+  // words before the launcher runs, so the inherited values are the same as without it.
+  let at=0,n=0;for(let l;!assigns&&n<LAUNCH_DEPTH&&(l=launch(cmd.words.slice(at)))?.k&&!l.code;n++)at+=l.k;
+  if(n>=LAUNCH_DEPTH)return false;
+  // (a launcher that only runs the code of its option, npx -c CODE, starts no command: not plain)
+  if(assigns||!cmd.words[at]||!PLAIN.has(name(cmd.words[at])))return false;
  }
  return true;
 }
@@ -354,8 +360,12 @@ function assign(cw,words,vars,ctx){
 // quoted keyword (a command named if) run a program; command and time run the builtin in some shells only (bash's
 // `command cd` moves, zsh's does not; time is a keyword in bash and zsh, /usr/bin/time in sh), and so do noglob,
 // nocorrect and - (zsh's cd; bash finds no such command).
+// At most LAUNCH_DEPTH launchers in a row are read (setsid setsid … rm): past them the words are kept as not read whole
+// (seen.unread: refused when they name a deletion), so the reading stays linear in the words.
+const LAUNCH_DEPTH=16;
+const pastDepth=w=>{const p=launchPlace([w.v]);return p&&{k:0,join:false,place:null,label:p.label};};
 function commandWords(words,links,seen={}){
- let k=0;
+ let k=0,launches=0;
  for(;;){
   while(k<words.length&&/^[A-Za-z_]\w*=/.test(words[k].v))k++;
   const w=words[k];if(!w)return [];
@@ -368,13 +378,78 @@ function commandWords(words,links,seen={}){
   }
   // #2295: a wrapper named by its path (/usr/bin/sudo, /usr/bin/env) is that wrapper, as in src/external-change-guard.mjs.
   const v=w.v.includes('/')&&!KEYWORDS.has(name(w))?name(w):w.v;
-  if(!WRAPPERS.has(v))return words.slice(k);
+  if(!WRAPPERS.has(v)){
+   // A launcher (mise exec --, uv run, setsid …: LAUNCHERS of src/external-change-guard.mjs) is read with that grammar
+   // and its command is judged as one written alone. It runs the command as a program (a cd there does not move this
+   // shell), in the directory of its option (seen.dirs), or as shell code joined from its words (ssh, sg: seen.code).
+   // One whose words are not read whole (an option not known, more than one place where the command may start) or that
+   // runs it under another root, host or user (place 'root') is kept as the command, and its words are given in
+   // seen.unread (the caller refuses one that names a deletion). One that runs it in a directory not surely the shell's
+   // (place 'cwd': pnpm exec, npx) or whose directory option is not known (mise exec --cd "$D") gives seen.unknownAt.
+   const l=launches<LAUNCH_DEPTH?launch(words.slice(k)):pastDepth(words[k]);
+   if(!l)return words.slice(k);
+   launches++;
+   seen.program=true;
+   if(!l.k){seen.unread=words.slice(k);seen.unreadJoin=l.join;seen.unreadAt=l;return words.slice(k);}
+   // the values of the launcher's own options that it runs as shell code (mise exec -c CODE, doppler run --command CODE,
+   // npm exec -c CODE: launchCodes, as the external-change guard reads them)
+   (seen.code??=[]).push(...l.opts);
+   if(l.place==='cwd'||l.dirs?.includes('$'))seen.unknownAt={by:l.label,dir:l.place!=='cwd'};
+   if(l.code){seen.code.push(l.code);return words.slice(k);}
+   (seen.dirs??=[]).push(...l.dirs);
+   k+=l.k;
+   // Each word that the launcher starts is read as shell code too (yarn exec 'rm -rf ~' runs its word in a shell; which
+   // launcher does so is not known for all of them): a word of several words that may hold a deletion is judged as code
+   // in the launcher's directory (a quoted message that holds rm -rf / behind a launcher is refused)
+   seen.code.push(...words.slice(k).map(x=>x.v).filter(v=>/\s/.test(v)&&mayHold(HINT,v)));
+   continue;
+  }
   if(!(w.v==='builtin'||KEYWORDS.has(w.v)&&w.adjacent-w.start===w.v.length))seen.program=true;
   const arg=OPTION_ARG[v];k++;
   while(words[k]&&(words[k].v.startsWith('-')&&words[k].v.length>1||v==='env'&&/^[A-Za-z_]\w*=/.test(words[k].v))){if(words[k].v==='--'){k++;break;}if(arg?.test(words[k].v))k++;k++;}
   if(v==='timeout')k++;
  }
 }
+// The command that a launcher in words[0] starts, read with the external-change guard's grammar (launchStarts, the
+// package runners included): {k} the index where it starts (the end of the words where it starts none but runs the code
+// of an option: npx -c CODE), with {dirs} (launchDirs: '$' not known; ['$'] for place 'cwd') or {code} (join: its words
+// as shell code), {opts} (launchCodes) and {place, label} (launchPlace); {k: 0} where its words are not read whole (cut,
+// not one place to start, or plain fails) or it runs the command under another root, host or user (place 'root':
+// chroot, nsenter, ssh, systemd-run, pkexec, firejail); null for a program that is not a launcher.
+function launch(words){
+ const cw=words.map(w=>w.v),ls=launchStarts(cw,[],{runners:true,one:j=>oneWord(words[j])});
+ if(!ls)return null;
+ const {place,label}=launchPlace(cw);
+ const k=ls.cut||ls.starts.length>1||place==='root'?0:ls.starts[0]??(ls.plain(cw.length)&&launchCodes(cw,cw.length).length?cw.length:0);
+ if(k<1||!ls.plain(cw[k-1]==='--'?k-1:k))return {k:0,join:ls.join===true,place,label};
+ const opts=launchCodes(cw,k),dirs=place==='cwd'?['$']:launchDirs(cw,k);
+ return ls.join?{k,opts,code:cw.slice(k).join(' '),place,label}:{k,opts,dirs,place,label};
+}
+// Whether the lexed word is one word as the shell gives it: no unquoted expansion that splits, no "$@" or "${a[@]}" (zero
+// or more words: many), no glob, brace or ~ (a quoted "$D", 'rm -rf x').
+// A token of the lexer that is not a word as written (<(…), (( … )), [[ … ]]: no globs or exps) is not one.
+const oneWord=w=>!!w&&Array.isArray(w.globs)&&Array.isArray(w.exps)&&w.globs.length===0&&w.exps.every(e=>!e.split&&!e.many)&&!/[{}]/.test(w.v)&&!w.v.startsWith('~');
+// Whether the words of a launcher not read whole (seen.unread) name a deletion after it (the command it starts is not
+// known, so each of them may be it): a word naming rm, find or xargs; a word that deletes when it is run as shell code
+// (the value of an option of the launcher may be code: mise exec -c 'rm -rf /', pnpm exec -c 'rm -rf ~', bun exec
+// 'rm -rf /'; which option takes code is not known for such a launcher, so every word is read so: a quoted message that
+// holds a recursive deletion, git commit -m "drop rm -rf old", is refused too); the code that a shell or eval among
+// them runs (sh -c 'rm -rf x'); and the words of a launcher that joins them as code (ssh h 'rm -rf x').
+function launchDeletes(seen){
+ const ws=seen.unread,code=i=>codeDeletes(ws.slice(i).map(w=>w.v).join(' '),1,false);
+ return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs)$/.test(name(w))||codeDeletes(w.v,1,false)||(SHELL.test(name(w))||name(w)==='eval')&&code(i)))||seen.unreadJoin===true&&code(1);
+}
+// The refusals behind a launcher. The way they name passes at once: the command without the launcher (written in the
+// shell's directory), or its targets as absolute paths in the working areas; dropping only an option (pnpm -r, --filter,
+// -C) would change what is deleted, so it is not named.
+const UNREAD_LAUNCH=seen=>seen.unreadAt?.place==='root'
+ ?`起動役 ${seen.unreadAt.label} は命令を別のroot・host・利用者で動かすため、後ろの削除の対象を確かめられない（起動役を外し、このshellの命令として、作業場所の中の絶対pathで書く）`
+ :`起動役 ${seen.unreadAt?.label??seen.unread[0].v} の語を読み切れない（知らないoption・静的に読めない語・命令の始まりが1つに決まらない）ため、後ろの削除の命令を読めない（起動役を外し、このshellの命令として、対象を作業場所の中の絶対pathで書く。複数のdir・packageで動かす形なら、それぞれの対象を並べる）`;
+// A relative target behind a launcher whose directory is not known (u: seen.unknownAt, or ctx.launcher for the code it
+// runs; direct: the command without the launcher, as written).
+const UNKNOWN_AT=(t,u)=>u.dir
+ ?`起動役 ${u.by} のdirの指定が静的に決まらないため、相対path ${t} の場所が分からない（作業場所の中の絶対pathで書く）`
+ :`起動役 ${u.by} は命令を動かすdirを確かめられないため、相対path ${t} の場所が分からない（起動役を外して \`${u.direct}\` と書くか、作業場所の中の絶対pathで書く）`;
 // The index of the last word that the find primary at j takes as its operands (its -exec command to the terminator, the
 // value of a test), or j for a primary without them. Without a terminator find fails, so nothing is skipped.
 function skipOperands(args,j){
@@ -399,7 +474,18 @@ function deletion(cw,data=false){
  }
  if(n==='find'){
   // The command of -exec after its wrappers (-exec sudo rm …).
-  const execs=args.flatMap((a,i)=>['-exec','-execdir','-ok','-okdir'].includes(a.v)?[commandWords(args.slice(i+1))]:[]).filter(c=>c.length);
+  // Each action reads its own words, to its terminator (; or {} +; without one find fails: the rest), with its own record
+  // of the launchers (one action's launcher is not another's).
+  const acts=args.flatMap((a,i)=>{
+   if(!['-exec','-execdir','-ok','-okdir'].includes(a.v))return [];
+   const end=skipOperands(args,i),seen={};
+   return [{c:commandWords(args.slice(i+1,end>i?end:args.length),null,seen),seen}];
+  });
+  const execs=acts.map(a=>a.c).filter(c=>c.length),unread=acts.find(a=>a.seen.unread&&launchDeletes(a.seen));
+  if(unread)return {hidden:UNREAD_LAUNCH(unread.seen)};
+  if(acts.some(a=>a.seen.code?.some(c=>codeDeletes(c,1,data))))return {hidden:'find -execの起動役がshellに渡す対象はcommandの文字から分からない'};
+  // a launcher that moves the command (mise exec --cd d, pnpm exec) reads the paths that find gives in another directory
+  if(acts.some(a=>a.seen.dirs?.length&&a.c.length&&deletion(a.c,data)))return {hidden:'find -execの起動役が命令を動かすdirは、findが渡すpathのdirと違い得る'};
   if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data)))return {hidden:'find -execのshellに渡す対象はcommandの文字から分からない'};
   // #2186 (review H1): a find run by -exec (find . -exec find / -delete \;; the words after -exec are not this find's
   // primaries) deletes from where the text does not show.
@@ -549,7 +635,8 @@ function codeDeletes(code,depth,data){
  if(!mayHold(HINT,code))return false;
  return commands(lex(code)).some(cmd=>{
   if(cmd.scope)return false;
-  const cw=commandWords(cmd.words);
+  const seen={},cw=commandWords(cmd.words,null,seen);
+  if(seen.unread&&launchDeletes(seen))return true;
   // printsOnly (src/bash-writes.mjs): a bare echo or printf as the first word (a wrapper's option may take a value that
   // looks like one: time -o echo rm -rf x)
   const k=(depth===1||data)&&printsOnly(cmd.words)?1:cmd.words.length;
@@ -567,20 +654,23 @@ function codeDeletes(code,depth,data){
   // they run in turn): its targets come from find or the input, so the text does not show them. It passed when only rm
   // was looked for (find . -exec sh -c 'find / -delete' \;).
   if(cw.length&&deletion(cw,data))return true;
-  const inner=innerCode(cmd,cw);
+  const inner=[...innerCode(cmd,cw),...seen.code??[]];
   return depth>=INNER_DEPTH?unread(inner,HINT):inner.some(c=>codeDeletes(c,depth+1,data));
  });
 }
 
 // Inspect the same substitutions and embedded shell commands for both link creation and deletion.
 // #2186: the code is collected at every depth; the callers read it as commands only above INNER_DEPTH (unread below).
-function innerCode(cmd,cw){
- const inner=[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
-  ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
+const innerCode=(cmd,cw)=>[...substitutionCode(cmd),...runCode(cmd,cw)];
+// The substitutions of the words, redirection targets and unquoted here-documents (run by this shell).
+const substitutionCode=cmd=>[...[...cmd.words,...cmd.redirs.map(r=>r.target).filter(Boolean)].flatMap(w=>w.subs??[]),
+ ...cmd.redirs.filter(r=>r.heredoc!==undefined&&!r.quoted).flatMap(r=>substitutionsIn(r.heredoc))];
+// The code that the command runs: a shell's code, or eval's words.
+function runCode(cmd,cw){
  const n=cw.length?name(cw[0]):'';
- if(SHELL.test(n))inner.push(...shellCode(cw.map(w=>w.v),cmd.redirs));
- if(n==='eval')inner.push(cw.slice(1).map(w=>w.v).join(' '));
- return inner;
+ if(SHELL.test(n))return shellCode(cw.map(w=>w.v),cmd.redirs);
+ if(n==='eval')return [cw.slice(1).map(w=>w.v).join(' ')];
+ return [];
 }
 
 // Link options apply to the whole command. Other copies/moves matter only where paths overlap.
@@ -649,32 +739,49 @@ function recordCopy(cw,base,ctx,links){
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
 export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
  if(typeof command!=='string'||!mayHold(HINT,command)&&!(depth&&LINKS.test(command)))return null;
- let ask=null,base=ctx.cwd,deep=false;const scopes=[];
+ // launched: the launcher whose unknown directory base is (ctx.launcher: this is the code it runs), until a cd moves it
+ let ask=null,base=ctx.cwd,deep=false,launched=ctx.cwd===null?ctx.launcher:undefined;const scopes=[];
  const toks=lex(command);
  // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash hides the commands
  // after it from one of the readings: code that may delete is refused
  if(dialectIn(toks))return deny(DIALECT,'rewrite');
  const list=commands(toks,links);
  for(const cmd of list){
-  if(cmd.scope==='('){scopes.push(base);continue;}
-  if(cmd.scope===')'){if(scopes.length)base=scopes.pop();continue;}
-  const seen={},cw=commandWords(cmd.words,links,seen),inner=innerCode(cmd,cw);
+  if(cmd.scope==='('){scopes.push([base,launched]);continue;}
+  if(cmd.scope===')'){if(scopes.length)[base,launched]=scopes.pop();continue;}
+  const seen={},cw=commandWords(cmd.words,links,seen);
+  if(seen.unread&&launchDeletes(seen))return deny(UNREAD_LAUNCH(seen),'rewrite');
+  // the command without its launcher, as written (named by a refusal of a relative target behind it)
+  const direct=cw.length?command.slice(cw[0].start,cw.at(-1).adjacent):'';
+  // The directory of this command: a launcher's option moves it (mise exec --cd d, uv run --directory d); one not known
+  // ('$') or more than one is not known.
+  const d=seen.dirs??[],at=!d.length?base:d.length>1||d[0]==='$'||base===null&&!P.isAbsolute(d[0])?null:absolute(d[0],base);
+  // The substitutions in the command's words, redirections and here-documents run in this shell (base); the code that the
+  // started program runs (a shell's code, a launcher's joined words) runs in its directory (at).
+  // A launcher whose directory is not known (seen.unknownAt) is named by a refusal in that code too, with the code
+  // without the launcher (a shell's command as written, or the code it is given). Where the shell's own directory is not
+  // known either (after cd "$X"), the form without the launcher would not pass: only the launcher that made it unknown
+  // (launched) is named, else none.
+  const by=direct=>at!==null?undefined:base!==null&&seen.unknownAt?{...seen.unknownAt,direct}:base===null?launched:undefined;
+  const inner=[...substitutionCode(cmd).map(code=>[code,base,base===null?launched:undefined]),...runCode(cmd,cw).map(code=>[code,at,by(direct)]),
+   ...(seen.code??[]).map(code=>[code,at,by(code)])];
   // #2186: below the bound the code is not read; one that may delete refuses the command once the rest is read.
-  if(depth>=INNER_DEPTH){if(unread(inner,HINT))deep=true;}
-  else for(const code of inner){
-   const d=checkDelete(code,{...ctx,cwd:base,roots:ctx.roots},depth+1,new Map(vars),links);
-   if(d?.decision==='deny')return d;
-   ask??=d;
+  if(depth>=INNER_DEPTH){if(unread(inner.map(([c])=>c),HINT))deep=true;}
+  else for(const [code,cwd,launcher] of inner){
+   const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,launcher},depth+1,new Map(vars),links);
+   if(r?.decision==='deny')return r;
+   ask??=r;
   }
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
   const n=name(cw[0]);
   if(n==='ln')links.explicit=true;
-  if(n==='cp'||n==='mv')recordCopy(cw,base,ctx,links);
+  if(n==='cp'||n==='mv')recordCopy(cw,at,ctx,links);
   if(n==='cd'||n==='pushd'){
    // A cd run as a program (env cd, /usr/bin/cd, sudo cd) does not move this shell; after command or time it may or may
    // not. Either way the directory is read as not known (#2295 H1): keeping the old one would let `env cd /etc; rm -rf x`,
    // asked so far, pass.
+   launched=undefined;
    if(seen.program||cw[0].v.includes('/')){base=null;continue;}
    const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
    // Without an argument cd goes to $HOME: the value the command assigned, if any.
@@ -685,7 +792,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    base=r.unknown||r.home||r.values.length!==1||(!P.isAbsolute(r.values[0])&&base===null)?null:absolute(r.values[0],base);
    continue;
   }
-  if(n==='popd'){base=null;continue;}
+  if(n==='popd'){base=null;launched=undefined;continue;}
   const del=deletion(cw,ctx.data);
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
@@ -702,13 +809,16 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    const variable=t.expand&&t.globs?.length===0&&/^\$(?:\{(\w+)\}|(\w+))$/.exec(t.v);
    const quotedAssignment=variable&&vars.get(variable[1]??variable[2])?.fixed;
    for(const v of r.values){
-    if(!P.isAbsolute(v)&&base===null)return deny(`対象 ${t.v} は、静的に決まらないcdの後の相対pathである`,'rewrite');
-    const raw=absolute(v,base),abs=strip(P.normalize(raw));
+    if(!P.isAbsolute(v)&&at===null){
+     const u=by(direct);
+     return deny(u?UNKNOWN_AT(t.v,u):`対象 ${t.v} は、静的に決まらないcd（起動役のdirの指定を含む）の後の相対pathである`,'rewrite');
+    }
+    const raw=absolute(v,at),abs=strip(P.normalize(raw));
     // From an inherited $HOME: home itself, an entry right under it or a path outside it stays refused as before (#2186);
     // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
     if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
     // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
-    const patterns=!P.isAbsolute(v)&&GLOB.test(base)?undefined:pathPatterns(t);
+    const patterns=!P.isAbsolute(v)&&GLOB.test(at)?undefined:pathPatterns(t);
     const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t),patterns);
     if(!resolved)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');
     let j=resolved.why?{level:'ask',why:resolved.why}:null;
