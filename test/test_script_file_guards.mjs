@@ -346,6 +346,13 @@ test('the command with the values written in is read whole: the writes, chmods, 
  for(const c of [`S=m.sh; echo 'echo ok' > m.sh; bash "$S"`,`S=m.sh; echo 'echo ok' | tee m.sh; bash "$S"`])assert.equal(decide(c,dir),null,c);
  for(const c of ['S=./m.sh; chmod +x m.sh; "$S"','S=m.sh; bash < "$S"','S=m.sh; cat "$S" | bash'])assert.equal(decide(c,dir)?.decision,'deny',c);
  // a command named by a name that holds no path, or not fixed in the end, is not read as a path: as before
+ // (review 009 H3) a subshell or a function body with a value adds nothing; one that runs a script named by a value is read
+ for(const c of ['(cd "$D" && ls)','X=1; (echo "$X")','f() { echo "$1"; }; f a','S=m.sh; (cd sub 2>/dev/null; echo "$S")'])assert.equal(decide(c,dir),null,c);
+ put('w.sh','"$@"\n');
+ assert.deepEqual(shape(decide(`R=${dir}; (bash "$R/w.sh" ${MERGE})`,dir)),shape(decide(`(bash ${dir}/w.sh ${MERGE})`,dir)));
+ assert.equal(decide(`R=${dir}; (bash "$R/w.sh" ${MERGE})`,dir)?.decision,'deny');
+ // (review 009 L1) an assignment word keeps its NAME= unquoted (T="a b"; GH_TOKEN="$T" bash … as GH_TOKEN='a b' bash …)
+ assert.deepEqual(shape(decide(`T="a b"; R=${dir}; GH_TOKEN="$T" bash "$R/w.sh" ${MERGE}`,dir)),shape(decide(`GH_TOKEN='a b' bash ${dir}/w.sh ${MERGE}`,dir)));
  // (src/literal-vars.mjs: the whole text keeps its words as written there)
  const resolved=c=>{const v=literalVariants(c,{chain:true,targets:true}),out=[];for(let i=0;v.variantsOf(i).length;i++)for(const k of v.variantsOf(i))out.push(...k.words.filter(w=>w.resolved).map(w=>w.v));return out;};
  assert.deepEqual(resolved('S=./m.sh; "$S" a; bash "$S"'),['./m.sh','./m.sh']);

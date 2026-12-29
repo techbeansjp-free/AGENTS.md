@@ -4675,17 +4675,23 @@ const shellWord=w=>/^[\w@%+=:,./-]+$/.test(w)?w:`'${w.replaceAll("'","'\\''")}'`
 // by its value (quoted), the rest of the text (separators, quotes, here-documents) is kept as written, so a reading of it
 // reads every script as the direct form does (the writes, chmods, redirections, pipes and cd before it). One text for each
 // k-th variant (loop values), bounded by the variants; none where nothing is resolved.
+// (review 009 L1) a word written as an assignment (NAME="$T") keeps its NAME= unquoted, so it stays an assignment
+function valueWord(w,text){
+ const m=/^[A-Za-z_]\w*\+?=/.exec(text.slice(w.start,w.adjacent));
+ return m&&w.v.startsWith(m[0])?m[0]+(w.v.length>m[0].length?shellWord(w.v.slice(m[0].length)):''):shellWord(w.v);
+}
 function valueTexts(text,variants){
  const lists=[];
  for(let i=0;i<4096;i++){const l=variants.variantsOf(i);if(!l.length)break;lists.push(l);}
  const most=Math.max(0,...lists.map(l=>l.length)),out=[];
  for(let k=0;k<most;k++){
   const spans=[];
-  for(const l of lists){const c=l[Math.min(k,l.length-1)];for(const w of [...c.words,...(c.redirs??[]).map(r=>r.target).filter(Boolean)])if(w.resolved){if(!Number.isInteger(w.start)||!Number.isInteger(w.adjacent)||w.adjacent<=w.start)return [];spans.push(w);}}
+  // (review 009 H3) the scope entries of a subshell or a function body, ( and ), have no words and nothing to resolve
+  for(const l of lists){const c=l[Math.min(k,l.length-1)];if(!Array.isArray(c?.words))continue;for(const w of [...c.words,...(c.redirs??[]).map(r=>r.target).filter(Boolean)])if(w.resolved){if(!Number.isInteger(w.start)||!Number.isInteger(w.adjacent)||w.adjacent<=w.start)return [];spans.push(w);}}
   if(!spans.length)continue;
   spans.sort((a,b)=>b.start-a.start);
   let t=text,end=Infinity,ok=true;
-  for(const w of spans){if(w.adjacent>end){ok=false;break;}t=t.slice(0,w.start)+shellWord(w.v)+t.slice(w.adjacent);end=w.start;}
+  for(const w of spans){if(w.adjacent>end){ok=false;break;}t=t.slice(0,w.start)+valueWord(w,text)+t.slice(w.adjacent);end=w.start;}
   if(ok&&t!==text&&!out.includes(t))out.push(t);
  }
  return out;
@@ -6000,8 +6006,9 @@ export function externalChangeDecision(input,options={}){
  // (options.guardsOnly)
  const given=new Set(),once=x=>{const k=JSON.stringify(x);if(given.has(k))return false;given.add(k);return true;};
  if(Array.isArray(options.positional)&&options.guardsOnly!==true&&typeof options.literal==='function'&&command.includes('$')){
-  let v=null;try{v=options.literal(command);}catch{v=null;}
-  if(v)for(const t of valueTexts(command,v))if((hinted(t)||RUNS_CODE.test(t))&&once(['v',t]))options.positional.push({command:t,guardsOnly:true});
+  // a failure only leaves the values not read (review 009 H3): it adds no confirmation
+  let texts=[];try{const v=options.literal(command);texts=v?valueTexts(command,v):[];}catch{texts=[];}
+  for(const t of texts)if((hinted(t)||RUNS_CODE.test(t))&&once(['v',t]))options.positional.push({command:t,guardsOnly:true});
  }
  if(!hinted(command)&&!RUNS_CODE.test(command))return null;
  const env=options.env??process.env;
