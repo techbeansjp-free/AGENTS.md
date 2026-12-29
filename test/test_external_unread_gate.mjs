@@ -296,6 +296,21 @@ test('#2730 G production changes after a service read still ask and irreversible
  assert.equal(tool('kubectl get pods; gh pr merge 1 --merge'),'deny');
 });
 
+// #2730 G (Issue comment 8198012563): after #2756 (the values read again), a script run with cd "$R" after a service read
+// is judged by the merge and delete guards as when it is written directly: refused (main asks: aws and kubectl are a sign)
+test('#2730 G a service read before cd "$R" && bash r.sh keeps the refusal of the script, and a harmless one passes',()=>{
+ const D=tempDir('asc2730g-cd-');
+ try{
+  fs.writeFileSync(path.join(D,'r.sh'),'rm -rf /\n');fs.writeFileSync(path.join(D,'m.sh'),'gh pr merge 1 --admin\n');
+  fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');
+  for(const pre of ['aws s3 ls','aws sts get-caller-identity','kubectl get pods','kubectl -n prod get pods -o yaml','oc get pods'])
+   for(const sep of ['; ',' && ']){
+    for(const s of ['r.sh','m.sh'])assert.equal(tool(`R=${D}; ${pre}${sep}cd "$R" && bash ${s}`),'deny',`${pre}${sep}${s}`);
+    assert.equal(tool(`R=${D}; ${pre}${sep}cd "$R" && bash ok.sh`),'pass',`${pre}${sep}ok.sh`);
+   }
+ }finally{fs.rmSync(D,{recursive:true,force:true});}
+});
+
 test('#2756 (L2 of PR #2745) a command a wrapper\'s "$@" makes that only the reading with the values read is asked, and the reason says it asks',()=>{
  const D=tempDir('asc2756-l2-');
  try{
