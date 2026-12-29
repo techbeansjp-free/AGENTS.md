@@ -616,17 +616,26 @@ export function originalCheck(original,identified,session){
 // …"; "# " before it where node:test passes a child's stderr on), and the hint line Node prints right after it. Neither
 // says why a test failed; on Node 22 node:sqlite prints one, after or before the reason as the run happens to order them.
 const NODE_WARNING=/^(?:# )?\(node:\d+\) (?:\[[A-Z0-9_]+\] )?\S*Warning: /,NODE_WARNING_HINT=/^(?:# )?\(Use `node --trace-(?:warnings|deprecation)\b/;
-/** The lines of a test log without colours, trimmed, without Node's warning lines (a hint only right after a warning). */
-function testLogLines(log){
- const lines=[];let warned=false;
- for(const l of String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim())){
-  const hint=warned&&NODE_WARNING_HINT.test(l);warned=NODE_WARNING.test(l);
-  if(!warned&&!hint)lines.push(l);
+/**
+ * The lines of a test log without colours and without Node's warning lines (a hint only right after a warning), each as
+ * {raw, line}: raw keeps its indentation (#2759: a TAP block's own keys are read at its indentation), line is trimmed.
+ */
+function testLogEntries(log){
+ const entries=[];let warned=false;
+ for(const raw of String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,''))){
+  const l=raw.trim(),hint=warned&&NODE_WARNING_HINT.test(l);warned=NODE_WARNING.test(l);
+  if(!warned&&!hint)entries.push({raw,line:l});
  }
- return lines;
+ return entries;
 }
-/** Every line of a test log that names a failure (node:test, TAP, jest, vitest, pytest, go), whole and once each. */
-const failedLines=log=>[...new Set(testLogLines(log).filter(l=>/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&!/^✖ failing tests:?$/.test(l)))];
+/** The lines of a test log without colours, trimmed, without Node's warning lines (a hint only right after a warning). */
+const testLogLines=log=>testLogEntries(log).map(e=>e.line);
+/**
+ * Every line of a test log that names a failure (node:test, TAP, jest, vitest, pytest, go), whole and once each.
+ * `skip`: positions in testLogLines that are not failures (#2759: the files a time-out cut, by position, so the same text
+ * at another position, a test that failed by itself, is still named).
+ */
+const failedLines=(log,skip=new Set())=>[...new Set(testLogLines(log).filter((l,i)=>!skip.has(i)&&/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&!/^✖ failing tests:?$/.test(l)))];
 /** Lines of a test log that name a failure, at most 5; the last 2 lines if none (Node's warning lines are never shown). */
 export function failedTests(log){
  const hits=failedLines(log);
@@ -983,18 +992,21 @@ export function interruptedTests(log){
  return [...new Set(names)];
 }
 /**
- * #2759: the tests a TAP log (node:test's reporter off a TTY below Node 24, which prints no "Interrupted while running:")
- * reports as stopped by the cut and not as failed by themselves: a `not ok` whose block names the cut's signal
- * (`signal: 'SIGTERM'`: the file's process ended on it before the runner did) or `failureType: 'cancelledByParent'` (the
- * runner cancelled it as it stopped). Each as {name, line}: the name TAP escapes unescaped (`\#`, `\\`), and the whole
- * `not ok` line as failedLines reads it. A test that ended with an exit code of its own is not among them.
+ * #2759: the files a TAP log (node:test's reporter off a TTY below Node 24, which prints no "Interrupted while running:")
+ * reports as ended by the cut and not as failed by themselves: a `not ok` at the top level whose own closed block (its
+ * keys at two spaces: a line of an error text or of a nested test is not one) names the cut's signal, `signal: 'SIGTERM'`
+ * (the file's process ended on the group's SIGTERM before the runner did; Node 22.13's own output). Each as {index, name}:
+ * its position in testLogLines, and the name TAP escapes unescaped (`\#`, `\\`). Any other form is not read as cut and
+ * stays a failed test: an exit code of its own, `cancelledByParent` (node:test reports a file whose event loop emptied
+ * with a promise pending in the same words as one its runner cancelled), a `not ok` without a block or with one the
+ * log ends in (the runner writes the line and the block apart, and may stop between them), and a nested test.
  */
 export function cutTapTests(log){
- const lines=testLogLines(log),cut=[];
- for(const [i,line] of lines.entries()){
-  const m=/^not ok \d+ - (.*?)(?: # .*)?$/.exec(line);if(!m||lines[i+1]!=='---')continue;
-  const end=lines.indexOf('...',i+2),block=lines.slice(i+2,end<0?undefined:end);
-  if(block.some(l=>l==="signal: 'SIGTERM'"||l==="failureType: 'cancelledByParent'"))cut.push({name:m[1].replace(/\\([\\#])/g,'$1'),line});
+ const entries=testLogEntries(log),cut=[];
+ for(const [i,{raw}] of entries.entries()){
+  const m=/^not ok \d+ - (.*?)(?: # .*)?$/.exec(raw);if(!m||entries[i+1]?.raw!=='  ---')continue;
+  const end=entries.findIndex((e,j)=>j>i+1&&e.raw==='  ...');if(end<0)continue;
+  if(entries.slice(i+2,end).some(e=>e.raw==="  signal: 'SIGTERM'"))cut.push({index:i,name:m[1].replace(/\\([\\#])/g,'$1')});
  }
  return cut;
 }
@@ -1013,8 +1025,8 @@ function testFailure(x,then){
   // failed tests either.
   const tapCut=cutTapTests(x.log),running=[...new Set([...interruptedTests(x.log),...tapCut.map(c=>c.name)])],limit=x.timeoutMs??TEST_TIMEOUT_MS;
   // A longer limit is named only while one can be declared: at the maximum, a larger value is refused (testTimeout).
-  const cut=l=>{if(tapCut.some(c=>c.line===l))return true;const rest=l.replace(/^✖\s+/,'');return running.some(n=>rest===n||rest.startsWith(`${n} (`));};
-  const failed=failedLines(x.log).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
+  const cut=l=>{const rest=l.replace(/^✖\s+/,'');return running.some(n=>rest===n||rest.startsWith(`${n} (`));};
+  const failed=failedLines(x.log,new Set(tapCut.map(c=>c.index))).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
   const shownRunning=running.slice(0,5).map(n=>oneLine(n,150)).join(' / ')+(running.length>5?` ほか${running.length-5}件`:'');
   // Only a way this state takes is named (A declared testCommand runs before --test-command (runVerification), so the way
   // to narrow it is the declaration; the convention test is the base's testConventionCommand, which neither of them
