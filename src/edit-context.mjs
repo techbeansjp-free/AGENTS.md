@@ -1259,6 +1259,10 @@ export function toolDecision(input,options={}){
    if(depth>=POSITIONAL_DEPTH)continue;
    const d=toolDecision({...input,tool_name:'Bash',tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth,guardsOnly:true,valuesTop:true});
    const why=`変数を字句の値として読んだ命令（${x.command}）`;
+   // where the command as written asks already (x.firstAsked: the external-change guard's first reading; #2730 reads it
+   // with the values to take back that ask), a refusal of what the values read is asked, as #2730 decided (review 012 M1:
+   // the values add no refusal there)
+   if(d?.decision==='deny'&&x.firstAsked===true){asks.push(guided('ask',kindsOf(d),valuesAsk(`${why}：${d.reason}`)));continue;}
    if(d?.decision==='deny')return guided('deny',kindsOf(d),`${why}：${d.reason}`);
    if(d)asks.push(guided(d.decision,kindsOf(d),`${why}：${d.reason}`));
    continue;

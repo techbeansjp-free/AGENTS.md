@@ -6004,11 +6004,11 @@ export function externalChangeDecision(input,options={}){
  // no script (S=./m.sh; chmod +x m.sh; "$S"): the caller reads it whole for the scripts and the "$@" commands that this
  // guard reads in it, judged by the merge, delete and gh api guards only (guardsOnly); not again inside that reading
  // (options.guardsOnly)
- const given=new Set(),once=x=>{const k=JSON.stringify(x);if(given.has(k))return false;given.add(k);return true;};
+ const valueEntries=[],given=new Set(),once=x=>{const k=JSON.stringify(x);if(given.has(k))return false;given.add(k);return true;};
  if(Array.isArray(options.positional)&&options.guardsOnly!==true&&typeof options.literal==='function'&&command.includes('$')){
   // a failure only leaves the values not read (review 009 H3): it adds no confirmation
   let texts=[];try{const v=options.literal(command);texts=v?valueTexts(command,v):[];}catch{texts=[];}
-  for(const t of texts)if((hinted(t)||RUNS_CODE.test(t))&&once(['v',t]))options.positional.push({command:t,guardsOnly:true});
+  for(const t of texts)if((hinted(t)||RUNS_CODE.test(t))&&once(['v',t])){const x={command:t,guardsOnly:true};valueEntries.push(x);options.positional.push(x);}
  }
  if(!hinted(command)&&!RUNS_CODE.test(command))return null;
  const env=options.env??process.env;
@@ -6035,6 +6035,9 @@ export function externalChangeDecision(input,options={}){
  };
  const first=readOnce(undefined);
  let {op,cls}=first,used=null;
+ // #2756: where the command as written asks (first reading), the caller asks for a refusal of what the values read
+ // (firstAsked), as #2730 decided for its reading with the values (review 012 M1: the values add no refusal there)
+ if(!off&&op&&cls!=='operation'&&EXTERNAL_DECISION[cls]!=='allow')for(const x of valueEntries)x.firstAsked=true;
  // #2730: a variable that the text surely sets to fixed text (options.literal: src/literal-vars.mjs, given by the caller,
  // as that module reads commands with this one) is read as that text only to take back an ask that came from not reading
  // it (R=/abs; cd "$R" && bash ok.sh): the Bash command is read again with the values, and that reading is used when it

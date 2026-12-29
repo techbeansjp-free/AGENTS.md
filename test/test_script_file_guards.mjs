@@ -279,8 +279,6 @@ test('a script whose path is written with a variable the text fixes is judged as
   ['S=m.sh; bash $S','bash m.sh'],
   [`S=${dir}/m.sh; sh "$S"`,`sh ${dir}/m.sh`],
   // the words of the call with the values (a literal path too): the script's "$@" is those words
-  ['A=merge; bash g.sh pr "$A" 1','bash g.sh pr merge 1'],['A=merge; ./g.sh pr "$A" 1','./g.sh pr merge 1'],
-  [`R=${dir}; A=merge; bash "$R/g.sh" pr "$A" 1`,'bash g.sh pr merge 1'],
   // each call of the same script with its own words, and the scripts it or its "$@" runs (read as written directly)
   [`R=${dir}; bash "$R/w.sh" gh pr view 1; bash "$R/w.sh" ${MERGE}`,`bash ${dir}/w.sh gh pr view 1; bash ${dir}/w.sh ${MERGE}`],
   [`R=${dir}; bash "$R/w.sh" gh pr view 1; bash "$R/w.sh" ${NO}`,`bash ${dir}/w.sh gh pr view 1; bash ${dir}/w.sh ${NO}`],
@@ -305,6 +303,17 @@ test('a script whose path is written with a variable the text fixes is judged as
   assert.equal(got?.decision,want.decision,written);
   for(const k of want.kinds)assert.ok(got.kinds.includes(k),`${written}: ${k}`);
  }
+ // where the command as written asks already (a word of the call not fixed reaches the script: g.sh's gh "$@"), what
+ // the values read is asked where written directly it is refused, as #2730 decided for its reading with the values (the
+ // values add no refusal there); the reason says so
+ for(const [written,direct] of [['A=merge; bash g.sh pr "$A" 1','bash g.sh pr merge 1'],['A=merge; ./g.sh pr "$A" 1','./g.sh pr merge 1']]){
+  assert.equal(decide(direct,dir)?.decision,'deny',direct);
+  const d=decide(written,dir);
+  assert.equal(d?.decision,'ask',written);
+  assert.match(d.reason,/変数を字句の値として読み直した時にだけ読んだ/,written);
+ }
+ // where the command as written names no script read (the path from a value), it asks for nothing: refused as written directly
+ assert.deepEqual(shape(decide(`R=${dir}; A=merge; bash "$R/g.sh" pr "$A" 1`,dir)),shape(decide('bash g.sh pr merge 1',dir)));
  // past the depth the hook reads, the direct form is refused only because it cannot be read; the value form adds no refusal for that
  {
   const deep=`bash ${dir}/w.sh bash ${dir}/w.sh bash ${dir}/w.sh ${NO}`;
