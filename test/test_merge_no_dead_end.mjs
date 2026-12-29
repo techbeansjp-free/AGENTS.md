@@ -56,10 +56,10 @@ const ROWS=[
  {kind:'merge.chosen',why:'an operation from xargs',refused:'cat f | xargs gh',follow:merge,pass:true},
  {kind:'merge.chosen',why:'an operation from an unquoted variable',refused:'gh $S 12',follow:merge,pass:true},
  // a ${…} whose end bash and zsh/dash read differently; the guidance: no quote in it, the merge written directly. The
- // delete guard refuses this form first in the whole hook (delete.rewrite), with the same way on (whole: its reason);
- // the merge guard's own refusal is read alone (guard).
+ // whole hook gives this refusal (#2700: named by the gh in the text, not by the first guard of DECISIONS), and so does
+ // the merge guard read alone (guard)
  {kind:'merge.dialect',why:'a quote in a quoted ${…}',refused:`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,guard:mergeDecision,
-  whole:/`'`・`\$'`をそこに置かない/,follow:merge,pass:true},
+  whole:'merge.dialect',follow:merge,pass:true},
  {kind:'merge.admin',decision:'ask',why:'--admin',setup:root=>pass(root),refused:`gh pr merge 12 --admin --match-head-commit ${H}`,follow:merge,pass:true},
  {kind:'merge.queue.unreadable',why:'a query from a file',refused:'gh api graphql --input q.json',follow:enqueue,pass:true},
  {kind:'merge.queue.unbound',why:'enqueue without expectedHeadOid',refused:`gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:"${ID}"}){clientMutationId}}'`,follow:enqueue,pass:true},
@@ -82,7 +82,7 @@ test('every kind of refusal at a merge has a row, and following its guidance pas
   const root=checkout(t);
   row.setup?.(root);
   const refused=row.guard?row.guard({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:row.refused}},{env:{}}):decide(root,row.refused);
-  if(row.whole){const d=decide(root,row.refused);assert.equal(d?.decision,'deny',row.why);assert.match(d.reason,row.whole,row.why);}
+  if(row.whole){const d=decide(root,row.refused);assert.equal(d?.decision,'deny',row.why);assert(d.kinds.includes(row.whole),`${row.why}: ${d.kinds}`);assert(d.reason.includes(WRITE_GUIDANCE[row.whole].how),row.why);assert.doesNotMatch(d.reason,/削除|rm -rf/,row.why);}
   assert.equal(refused?.decision,row.decision??'deny',`${row.why}: ${row.refused}`);
   assert(refused.kinds.includes(row.kind),`${row.why}: ${refused.kinds}`);
   if(row.rerun){
