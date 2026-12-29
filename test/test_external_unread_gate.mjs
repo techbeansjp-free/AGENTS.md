@@ -197,7 +197,6 @@ test('#2730 (review 011 N1) a script read only with the values is still judged b
 // nothing there; their output that goes to the caller only is not content from outside for the code not read after them.
 const SERVICE_PASS=[
  ['aws s3 ls; bash "$X"','aws s3 ls'],
- ['aws s3 ls s3://b/k/ --recursive; bash "$X"','aws s3 ls of a bucket: its URL operand is the read, not a fetch for the code'],
  ['aws sts get-caller-identity && bash "$X"','aws sts get-caller-identity'],
  ['aws --region us-east-1 ec2 describe-instances --output json; bash "$X"','a describe operation with a global option'],
  ['aws ecs list-clusters --profile p; node "$A"','a list operation'],
@@ -243,12 +242,27 @@ const SERVICE_ASK=[
  ['aws s3 ls "s3://$B/"; bash "$X"','a word filled at run time is not masked (aws stays a sign)'],
  ['/opt/x/aws s3 ls; bash "$X"','a program named by a path'],
  ['aws logs tail /aws/lambda/f; bash "$X"','an operand that names a listed program is not masked'],
- ['aws s3 ls s3://b/ | bash','a masked bucket operand does not hide a capture'],
- ['aws s3 ls "s3://terraform/"; bash "$X"','a quoted operand is not masked'],
+ ['aws s3 ls s3://b/ | bash','piped into a shell'],
+ ['aws s3 ls s3://b/k/ --recursive; bash "$X"','a URL operand still counts as a fetch that may write files, as before'],
  ['kubectl get pods | grep x; bash "$X"','a pipe counts as a capture, as for gh (the same rule)'],
  ['echo $AWS_PAGER; aws s3 ls; bash "$X"','a pager named anywhere'],
 ];
 for(const [c,why] of SERVICE_ASK)test(`#2730 G asks (${why}): ${c}`,()=>{assert.equal(ext(c),'ask',c);});
+
+// review r0-Q1: a script run after aws s3 ls s3://b/ is still taken as possibly written from outside, so the ask of main
+// stays an ask (reading it as not written would let the merge guard refuse it: ask -> deny is not added)
+test('#2730 G (review r0-Q1) a URL operand of a service read keeps the ask of main, not a refusal',()=>{
+ const D=tempDir('asc2730g-q1-');
+ try{
+  fs.writeFileSync(path.join(D,'m.sh'),'gh pr merge 1 --admin\n');fs.writeFileSync(path.join(D,'r.sh'),'rm -rf /\n');
+  for(const s of ['m.sh','r.sh']){
+   assert.equal(tool(`aws s3 ls s3://b/ && bash ${D}/${s}`),'ask',s);
+   assert.equal(tool(`cd ${D} && aws s3 ls s3://b/ && bash ${s}`),'ask',s);
+   // without the URL operand, the same refusal as with no fetch before it (main refuses these too)
+   assert.equal(tool(`kubectl get pods; bash ${D}/${s}`),'deny',s);
+  }
+ }finally{fs.rmSync(D,{recursive:true,force:true});}
+});
 
 // 本番の変更・取り消せない削除の確認が残ることの試験
 test('#2730 G production changes after a service read still ask and irreversible deletions still deny',()=>{

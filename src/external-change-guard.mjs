@@ -4214,8 +4214,6 @@ function recordWrites(cmd,vs,bound,text,piped){
   const {cw}=v;
   if(!cw.length)continue;
   const n=base(cw[0]);
-  // #2730 G: a read of a remote service's program writes no file (aws s3 ls s3://b/ names what it lists)
-  if(!cw[0].includes('/')&&SERVICE_READS.has(n)&&serviceRead(cw,text))continue;
   if(clones(n,cw)){
    bound.cloning=true;wrote(bound,'*');bound.cloning=false;
    if(cw.some(x=>GIT_PATH.test(x)))bound.gitRead=true;
@@ -5855,7 +5853,9 @@ const groupSub=(n,group,word)=>GROUP_SUBS.get(`${n} ${group}`)?.has(word??'')===
 // operand, as kubectl get pods; a RegExp: the operation of any other service). output: the values of the output option
 // that only choose a format. writes: the options that write a file, run a program or fetch more (any other value of the
 // output option counts too). pager: a pager named anywhere in the Bash command (AWS_PAGER=bash aws s3 ls) may run the
-// output. Only the s3:// operands of aws s3 ls, written unquoted, are masked as signs (signMask): any other operand is kept. A
+// output. An operand is kept as written: a URL there (aws s3 ls s3://b/) still counts as a fetch that may write any file
+// (recordWrites, clones) and as a sign, as before. Reading the scripts run after it as not written could turn that ask
+// into a refusal by another guard (a script with gh pr merge --admin), which this change must not add. A
 // subcommand not here is no read: its fetch counts as content from outside, as before.
 const SERVICE_READS=new Map(Object.entries({
  aws:{
@@ -5899,8 +5899,6 @@ function signMask(v,notRead,bound,command){
  const subs=new Set();
  if(n==='git'){const k=gitSettings(cw).sub;if(GIT_SUBS.has(cw[k]??'')){subs.add(k);if(groupSub('git',cw[k],cw[k+1]))subs.add(k+1);}}
  else if(n==='gh'){if(GH_GROUPS.has(cw[1]??'')){subs.add(1);if(groupSub('gh',cw[1],cw[2]))subs.add(2);}else if(GH_TOP.has(cw[1]??''))subs.add(1);}
- // #2730 G: the bucket that aws s3 ls lists (s3://b/k/) is what it reads, not a URL for other code
- const listed=n==='aws'&&serviceRead(cw,command);
  for(let i=0;i<cw.length;i++){
   const t=v.tok(i);
   if(!Number.isInteger(t?.start)||!Number.isInteger(t?.adjacent))continue;
@@ -5908,7 +5906,6 @@ function signMask(v,notRead,bound,command){
   let len=0;
   if(i===0||subs.has(i))len=raw===cw[i]?raw.length:0;
   else if(/^--?[A-Za-z][\w-]*(?:=|$)/.test(cw[i])){const name=cw[i].split('=')[0];len=raw.startsWith(name)&&(raw===cw[i]||raw[name.length]==='=')?name.length:0;}
-  else if(listed&&/^s3:\/\/\S*$/.test(cw[i]))len=raw===cw[i]?raw.length:0;
   if(len)(bound.signMask??=[]).push([t.start,t.start+len]);
  }
 }
