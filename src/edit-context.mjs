@@ -1169,6 +1169,14 @@ export function commitRuleDecision(cwd,worktree,options={}){
 // #2603: commitRecordDecision refuses a git commit in an ASC worktree whose tree the last --pre-commit did not pass.
 // #2593: memoryWriteDecision refuses a Bash write into the Claude Code memory with the Write/Edit guidance (src/memory-write.mjs).
 export const DECISIONS=[deleteDecision,memoryWriteDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision,commitChainDecision,commitRecordDecision,externalChangeDecision];
+// the guards that judge the code of a script file run as written directly (toolDecision): merge, delete and gh api
+const SCRIPT_DECISIONS=[deleteDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision];
+// the kinds of a decision given only because a value or a form in the code is not read (a deletion target from a variable
+// not known, an operation chosen by a value, nesting too deep, a dialect): in a script file they keep the decision the
+// Bash command had without the script's code (the owner's decision: code that only cannot be read is not refused), so a
+// script that deletes its own "$D/slot$i" or runs gh "$@" with words not known is not newly stopped. A merge, a deletion
+// of a root, home or a place outside the worktree, and a gh api write read as such keep their decision.
+const UNREAD_KINDS=new Set(['delete.rewrite','merge.chosen','merge.deep','merge.dialect','merge.queue.unreadable','merge.queue.deep','ghapi.unread','shell.dialect']);
 export const FAILED_CHECK=guided('ask','check.failed','ASCの安全判定ができなかった。操作を確かめてから許可する');
 // #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
 // before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).
@@ -1199,18 +1207,18 @@ export function toolDecision(input,options={}){
  // a wrong stop there leaves the user unable to implement at all.
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{if(malformedInput(input))return FAILED_CHECK;}catch{return FAILED_CHECK;}
- const asks=[],positional=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
+ const asks=[],positional=[],scripts=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
  let refused=null;
  for(const decide of DECISIONS){
   try{
    // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
    // #2678: the project's exemptions apply only to the Bash command of the hook (options.exemptions), not to the
    // commands a wrapper's "$@" runs (depth > 0), the exec shim's calls or the commands ASC starts itself
-   const d=decide(input,decide===externalChangeDecision?{...options,positional,exempt:options.exemptions&&depth===0?options.exemptions:undefined,literal:LITERAL}:options);
+   const d=decide(input,decide===externalChangeDecision?{...options,positional,scripts,exempt:options.exemptions&&depth===0?options.exemptions:undefined,literal:LITERAL}:options);
    // #2640 (step 2): where the external-change guard refuses a wrapper whose "$@" makes commands, those commands are
    // judged first, so a refusal of one of them is given as the command written directly gives it (bash w.sh merge 1 with
    // gh `true` pr "$@": the merge guard's merge.chosen, as for gh `true` pr merge 1); else the guard's own refusal
-   if(d?.decision==='deny'&&decide===externalChangeDecision&&positional.length){refused=d;break;}
+   if(d?.decision==='deny'&&decide===externalChangeDecision&&(positional.length||scripts.length)){refused=d;break;}
    if(d?.decision==='deny')return d;
    if(d)asks.push(d);
   }catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);}
@@ -1225,9 +1233,27 @@ export function toolDecision(input,options={}){
   if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
-  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1});
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,...x.unread?{unreadTail:true}:{}});
   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
+ }
+ // the code of each shell script file run (read by the external-change guard: from disk, or written in the Bash command)
+ // is judged by the merge, delete and gh api guards as the same code written directly where it runs (bash m.sh holding
+ // gh pr merge 1 --admin as gh pr merge 1 --admin), after the commands a wrapper's "$@" runs (their own reason first);
+ // a script not read gives nothing, so its decision stays as before
+ for(const x of scripts){
+  // a command made of words given to code not read: which word starts a command there is not known (a document named as
+  // such a word, v05/USAGE.md, is not a script that runs); only a file run by its path that may be executed is judged
+  if(options.unreadTail&&!x.exec)continue;
+  const at=`${x.written?'同じBash commandの中で書いて実行するfile':'実行するscript file'}（${x.path}）の中の命令`;
+  for(const decide of SCRIPT_DECISIONS){
+   let d;
+   try{d=decide({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,script:{args:x.args}});}
+   catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);continue;}
+   if(!d||kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
+   if(d.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
+   asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
+  }
  }
  if(refused)return refused;
  // #2678: the hint for the Agent of an ask (agentHint: how a project's exemption applies) is kept when asks are joined
