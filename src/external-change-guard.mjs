@@ -6440,6 +6440,9 @@ function frameIn(redirs,pipe){
  * bound: the bound of the reading left (see reading). */
 export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
  if(typeof command!=='string')return null;
+ // review 014 H1: the depth of the call that made this bound (a launch or a file judged alone has its own, at depth 1):
+ // that call gives the reason of a code that asks surely (bound.sureFirst), as the Bash command's does
+ bound.root??=depth;
  // Review M2: the code read below the Bash command (and the npm_config_call values) is paid for by its characters.
  if(depth===0){bound.text??=TEXT_TIMES*command.length+TEXT_BASE;bound.cwd0??=ctx.cwd;}
  else if(!spendText(bound,command.length))return CUT;
@@ -6845,6 +6848,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   for(const c of bound.covered)if(!c.runs.every(r=>r.read))unsure(bound,c.u);
   if(!bound.unsure){bound.unsure=bound.covered[0].u;bound.allCovered=true;}
  }
+ if(depth===bound.root&&bound.sureFirst)return bound.sureFirst;
  // #2548: a command that is only not read (unsure) gives its first reason, marked for externalChangeDecision
  if(depth===0&&bound.unsure){bound.unsureOnly=true;return bound.unsure;}
  return null;

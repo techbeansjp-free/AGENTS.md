@@ -502,3 +502,16 @@ test('review 013 M1: a code that asks does not keep the launches and deletes of 
  const few=Array.from({length:5},(_,i)=>`os.system('echo ${i}')`).join('; ');
  assert.equal(decide(`python3 -c "import os; ${few}"`),'pass');
 });
+test('review 014 H1: a code that asks surely inside a launch or a file judged alone still asks',()=>{
+ const d=tempDir('asc-sinks-014-');fs.mkdirSync(path.join(d,'.git'));
+ // a launch of an interpreter whose code asks
+ assert.match(decide(`python3 -c "import subprocess; subprocess.run(['python3','-c','import os; os.system(\\"terraform apply\\")'])"`,d),/^ask:/);
+ // the same code in an interpreter's script file
+ fs.writeFileSync(path.join(d,'s.py'),`import subprocess\nsubprocess.run(['python3','-c','import os; os.system("terraform apply")'])\n`);
+ assert.match(decide(`python3 s.py`,d),/^ask:/);
+ // a shell script file holding an interpreter code that asks
+ fs.writeFileSync(path.join(d,'s.sh'),`python3 -c "import os; os.system('terraform apply')"\n`);
+ assert.match(decide(`bash s.sh`,d),/^ask:/);
+ // a launch whose code only reads passes as before
+ assert.equal(decide(`python3 -c "import subprocess; subprocess.run(['python3','-c','print(1)'])"`,d),'pass');
+});
