@@ -42,7 +42,7 @@ import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {distributedAssetDigests} from './project-assets.mjs';
-import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection} from './code-graph-diff.mjs';
+import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection,codeGraphUnconfirmed} from './code-graph-diff.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA,addAllTree,BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
 import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
@@ -2377,6 +2377,8 @@ export async function runReviewRun(args,deps={}){
  // ask the code graph itself. Nothing without a configuration; a reason, never "no difference", when it cannot be made.
  const codeGraph=await (deps.codeGraphDiff??codeGraphDiffSection)({worktree,base:r.mergeBase,head:r.head,decide,
   heading:recheck?`${CODE_GRAPH_RECHECK_HEADING}（merge-base ${r.mergeBase} と今のHEAD ${r.head}。ASCがプロジェクトの抽出器で作り、比べた。止めない）`:undefined});
+ // Said here too, not only in the request: an unknown difference is not "no difference".
+ if(codeGraphUnconfirmed(codeGraph))stdout.push('ASC review-run: コードグラフの差は未確認（差が無いのではなく、分からない。理由は依頼の「コードグラフの差」の節）。止めない。');
  if(recheck&&(o.uncertain.length||additions.length||verification||design.length||codeGraph.length)){
   const round=(last.status.review.round??0)+1;
   const notes=`\n\n## 再確認${round}の前の親の記載（データ。Reviewerが判定する）\n`
