@@ -2,7 +2,8 @@
  * (src/bash-writes.mjs lexing; `&&` chains, wrappers such as env and sudo, sh -c and eval are read): no Git, no network.
  * - Without `--match-head-commit <full commit ID>` it refuses (deny): the reason says how to re-run it bound to the
  *   checked HEAD, so the Agent goes on at once.
- * - Command substitutions can return an empty value. Only a 40- or 64-digit SHA or a checked variable is accepted. The variable
+ * - Command substitutions can return an empty value. Only a 40- or 64-digit SHA or a checked variable is accepted (#2719: a
+ *   variable the text fixes to a SHA, H=<sha>; … $H, is read as that SHA: src/literal-vars.mjs). The variable
  *   must stop the shell if unset or empty (`${HEAD:?}`) and requires a command without remote reads. `--disable-auto` is not a merge.
  * - #2314: a bound merge without the evidence of a passed merge-check is refused after this (src/merge-evidence.mjs),
  *   and so is a variable HEAD (`${HEAD:?}`), which that check cannot compare.
@@ -42,6 +43,7 @@ import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,graphqlTokens
 // #2671: a query read from a file (-F query=@<path>) is read as gh will send it, and xargs in replace mode is read.
 import {queryFromFiles,xargsFilled} from './gh-api-write.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
+import {literalVariants} from './literal-vars.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -223,8 +225,29 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   // deep code), holds gh (dialectHolds: also read from after each $'): with no gh there it holds no merge, and the hook refuses the form apart (the delete guard's
   // shell.dialect), so a merge's rules and refusal are not given for a command without one
   if(!dialect&&dialectIn(toks)&&dialectHolds(code,/\bgh\b/)){dialect=true;merges.push({dialect:true});}
-  for(const cmd of commands(toks)){
-   if(cmd.scope)continue;
+  // #2719 (#2681 item 9): in the text the hook was given (not the code of another shell, which does not inherit them),
+  // a reference to a variable the text fixes (H=<sha>; … $H) is read as its value, each value of a literal for list as
+  // a variant of the command (src/literal-vars.mjs); the readings below then judge the value as if written
+  const fixed=level===depth&&code===command?literalVariants(code):null;
+  const list=commands(toks);
+  // A second layer (#2719 PR #2732): a value only lets a merge be read (its HEAD, its PR); it never removes one. When the
+  // command as written is a merge call (or may be one) and a variant with the values is not (F=--help; gh pr merge "$F"),
+  // the command as written is judged too.
+  // (a merge call is one the reading below keeps: gh pr merge --help is none)
+  const isMerge=m=>m.chosen||Boolean(m.flags&&mergeCall(m.cw,m.tokens,live,m.code,m.flags));
+  for(let i=0;i<list.length;i++){
+   const variants=fixed?fixed.variantsOf(i):[list[i]];
+   const start=merges.length;
+   const counts=variants.map(cmd=>{const at=merges.length;scan(cmd);return merges.slice(at).filter(isMerge).length;});
+   if(variants.length===1&&variants[0]===list[i])continue;
+   const saved={live,deep},at=merges.length;
+   scan(list[i]);
+   const written=merges.splice(at);
+   if(written.filter(isMerge).length>Math.min(...counts))merges.splice(start,0,...written);
+   else ({live,deep}=saved);
+  }
+  function scan(cmd){
+   if(cmd.scope)return;
    const {words,rds,reads,nested,itemsCut}=callReadings(cmd);
    if(rds.cut&&mayMerge())merges.push({cut:true});
    // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
@@ -369,17 +392,19 @@ function queueCall(cw,tokens,code,lead,query){
 /** Every enqueuePullRequest a Bash command may run through `gh api`, in order (also inside sh -c, eval and
  * substitutions, to INNER_DEPTH levels; below it, or where its readings are cut, code that may hold `gh … api` is one
  * {problem:'deep'}). Each is {problem: 'unreadable'|'unbound'|'deep'} or {id (the PR node id), sha (expectedHeadOid)}. */
-export function queueCalls(command,depth=0,{cwd}={}){
+export function queueCalls(command,depth=0,{cwd,count}={}){
  if(typeof command!=='string'||!API_HINT.test(command))return [];
  // #2671: options.cwd: the directory the command runs in (the hook's cwd), where a relative query file is read.
  const query=queryFileReader(command,cwd);
- return ghVisit(command,depth,(cw,tokens,code,lead)=>queueCall(cw,tokens,code,lead,query),API_WORD,GH_API).map(q=>q===DEEP?{problem:'deep'}:q);
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>queueCall(cw,tokens,code,lead,query),API_WORD,GH_API,count).map(q=>q===DEEP?{problem:'deep'}:q);
 }
 const DEEP=Symbol('deep');
 /* The gh calls of a Bash command judged one by one (judge(cw, tokens, code): a value, or null), in order, also inside
  * sh -c, eval and substitutions, to INNER_DEPTH levels. Below it, or where its readings are cut, code whose words may
  * hold gh and a word of clue (or the words gh … word as written, first) is one DEEP: it may hold such a call. */
-function ghVisit(command,depth,judge,clue,first){
+/* count (#2738, optional, only observed): count.visits gains one for each code read (lexed) and count.judged one for each
+ * gh call judged, so a test bounds the work by them instead of by the time taken; the calls given back do not depend on it. */
+function ghVisit(command,depth,judge,clue,first,count){
  const out=[];
  let cut,deep=false;
  const mayHold=()=>{
@@ -397,6 +422,7 @@ function ghVisit(command,depth,judge,clue,first){
   const key=`${level}\0${code}`;
   if(seen.has(key))return;
   seen.add(key);
+  if(count)count.visits=(count.visits??0)+1;
   for(const cmd of commands(lex(code))){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
@@ -411,6 +437,7 @@ function ghVisit(command,depth,judge,clue,first){
     const key=`${level}\0${code}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
     if(judged.has(key))return;
     judged.add(key);
+    if(count)count.judged=(count.judged??0)+1;
     const q=judge(cw,tokens,code,lead);if(q)out.push(q);
    };
    for(const {rd,tokens,lead,items} of reads){
@@ -432,10 +459,10 @@ function ghVisit(command,depth,judge,clue,first){
  * (shellOf) as the enqueue above. Each is {row, what} (a key of WRITE_ROWS); code below the depth or whose readings are
  * cut, holding gh and a word of a call of the table, is {row:'unread', what:'deep'}. */
 const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&(WRITE_WORD.test(s)||/\brepo\b/.test(s))};
-export function writeCalls(command,depth=0,{cwd}={}){
+export function writeCalls(command,depth=0,{cwd,count}={}){
  if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
  const query=queryFileReader(command,cwd);
- return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE,count).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
 }
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
  * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's
@@ -470,7 +497,7 @@ const CHOSEN_REASON=`ASCのmergeの期待HEAD拘束：\`gh\`のcommand・subcomm
 // #2640 (step 2, re-check N4): a word whose end differs between shells; the variable note does not apply to it.
 const DIALECT_REASON=`ASCのmergeの期待HEAD拘束：二重引用符の中の\`\${…}\`にある\`'\`・\`$'\`で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない。\`gh pr merge\`を含み得るので、期待HEADの拘束とmerge-checkの記録を確かめられず、実行しない。${howOf('merge.dialect')}${SECTION_NOTE}。`;
 // #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
-const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。`;
+const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。値を命令の文字から決められる変数は読む：同じBashの命令の前の、字句の完全なSHAだけの代入（\`H=<SHA>; … --match-head-commit "$H"\`。命令が program・代入・字句の for・echo・cd 等だけの時に限る。条件の後・pipe・\`( )\`・ifやloopの中の代入、ほかの builtin・算術・\`${'$'}{H:…}\` 等の形がある時は読まない）は、そのSHAとして照合する。`;
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with
@@ -545,7 +572,8 @@ export function modelNamedLaunch(cw){
 // the value of an earlier command of the same code that only assigns (also `export`) fixed text: no $ or ` in it, else the
 // name is dropped, as by `unset`. Not resolved: a variable from outside or from a substitution, a prefix assignment of the
 // same command (the shell expands the old value), one inside ( … ), and a bare reference whose value would split or glob.
-// Used only for guidance (the launch, model, step and merge-grant rules); a decision (mergeCalls) never reads it.
+// Used only for guidance (the launch, model, step and merge-grant rules); a decision (mergeCalls) never reads it: it reads
+// the stricter resolution of src/literal-vars.mjs (#2719).
 const ASSIGNED=/^([A-Za-z_]\w*)=/,REFERENCE=/^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/;
 function assign(known,cmd){
  const v=cmd.words.map(w=>w.v);

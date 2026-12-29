@@ -1,5 +1,5 @@
 {
- "#": "編集中の速い確認（scripts/affected-tests.mjs）の設定。always は、変更によらず毎回選ぶ integration・e2e の試験の file。配布する package を利用者と同じに作って動かす試験と、CI が OS ごとに別の job で流す、実の Host・process・worktree を動かす試験（.github/workflows の ci.yml・native-verification.yml・worktree-execution.yml が file を名指しし、file の全体を流すもの。--test-name-pattern で file の中の 1 件だけを流す test_controller.mjs・test_risk_check.mjs は含めない。その file の大部分は別の試験で、変更が届くかはグラフで選ぶ）。どの glob も、npm test が流す試験の file に 1 つ以上当たらなければ、選び方は全部の試験に倒す。misses は選び漏れの記録で、全部を流した CI で落ちたのに選ばなかった試験の file（audit が書く）。1 件でもあれば、選び方は全部の試験に倒す。原因を直してから、記録を消す変更をレビューに出す。この確認の合格は記録せず、証拠にならない。配布しない。",
+ "#": "変更が届く試験だけを流す確認（scripts/affected-tests.mjs。編集中と、この repo の commit の前）の設定。always は、変更によらず毎回選ぶ integration・e2e の試験の file。配布する package を利用者と同じに作って動かす試験と、CI が OS ごとに別の job で流す、実の Host・process・worktree を動かす試験（.github/workflows の ci.yml・native-verification.yml・worktree-execution.yml が file を名指しし、file の全体を流すもの。--test-name-pattern で file の中の 1 件だけを流す test_controller.mjs・test_risk_check.mjs は含めない。その file の大部分は別の試験で、変更が届くかはグラフで選ぶ）。どの glob も、npm test が流す試験の file に 1 つ以上当たらなければ、選び方は全部の試験に倒す。misses は選び漏れの記録で、全部を流した CI で落ちたのに選ばなかった試験の file（audit が書く）。1 件でもあれば、選び方は全部の試験に倒す。原因を直してから、記録を消す変更をレビューに出す。この確認の合格は全部の試験の合格ではない（merge の前は CI が全部を流す）。配布しない。",
  "schema": "affected-tests/v1",
  "always": [
   {

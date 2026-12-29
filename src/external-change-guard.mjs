@@ -1607,6 +1607,13 @@ const MISE={sub:/^(?:exec|x)$/,tools:true,dir:/^(?:-C|--cd)$/,dirGlued:/^(?:--cd
 // other option may take the next word (npm reads abbreviations and --no-<name>), so it is not read whole.
 const NPM_LAUNCH={place:'cwd',runner:true,value:/^(?:-[wCpc]|--(?:workspace|prefix|registry|otp|tag|package|call))$/,
  flag:/^(?:-ws|-[ysq]|--(?:workspaces|yes|include-workspace-root|silent|quiet))$/,code:/^(?:-c|--call)$/};
+// flock(1) (util-linux): flock [options] file|dir command [arguments], or flock [options] file|dir -c|--command code; it
+// runs the command where the shell is, after it takes the lock (skip: the lock file). Its options (flock --help:
+// -s -e -x -n -u -o -F --verbose take no value; -w/--timeout/--wait and -E/--conflict-exit-code take one) are all known:
+// an unknown one makes flock fail, so nothing runs. -c/--command after the lock file runs its value as shell code (code;
+// also read before the file, where flock refuses it: the refusing side).
+const FLOCK={skip:1,value:/^(?:-[wEc]|--(?:timeout|wait|conflict-exit-code|command))$/,code:/^(?:-c|--command)$/,
+ flag:/^(?:-[sexnouFhV]+|-[sexnouF]+[wE]|-[sexnouF]*[wE]\d+(?:\.\d+)?|--(?:shared|exclusive|unlock|nonblock|nb|close|no-fork|verbose|help|version))$/};
 const LAUNCHERS=new Map([
  ...'setsid stdbuf caffeinate unbuffer unshare proxychains proxychains4 torsocks tsocks ltrace valgrind xvfb-run dbus-run-session setpriv catchsegv entr chpst'.split(' ').map(n=>[n,{}]),
  ['pkexec',{place:'root'}],
@@ -1631,7 +1638,7 @@ const LAUNCHERS=new Map([
  ['direnv',{sub:/^exec$/,skip:1,place:'cwd'}],['aws-vault',{sub:/^exec$/,skip:1}],['pnpm',{sub:/^(?:exec|dlx|x)$/,place:'cwd',dir:/^(?:-C|--dir)$/,dirGlued:/^(?:--dir=|-C)(.+)$/s}],
  ...'yarn bun'.split(' ').map(n=>[n,{sub:/^(?:exec|dlx|x)$/,place:'cwd',dir:/^--cwd$/,dirGlued:/^--cwd=(.+)$/s}]),
  ['npm',{...NPM_LAUNCH,sub:/^(?:exec|exe|x)$/}],['npx',NPM_LAUNCH],['bunx',{place:'cwd',runner:true,value:/^(?:-p|--package)$/}],
- ['pnpx',{place:'cwd',runner:true,value:/^--package$/}],
+ ['pnpx',{place:'cwd',runner:true,value:/^--package$/}],['flock',FLOCK],
 ]);
 // The entry of LAUNCHERS for the program n, for this guard (runners: also npm, npx, bunx and pnpx, which it reads with its
 // own grammar of the package runners).
@@ -1795,14 +1802,37 @@ export function launchDirs(cw,k){
 // files put on PATH or in the environment (mise.toml [env] and _.path) is not
 // read, as for a git without a launcher under direnv.
 // setsid and stdbuf only start the program in a new session or with other buffers, in the same directory and environment
-const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf']);
+// flock only takes a lock before it starts the program in the same directory and environment: its options (all known,
+// none of them moves the command or loads an environment) and its lock file are read too
+const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf','flock']);
+// The words before the command of an AS_WRITTEN launcher that takes operands (flock): its options, their values and spec.skip
+// operands; false where they are not exactly so
+const asWrittenOperands=(spec,before)=>{
+ let n=0;
+ for(let i=0;i<before.length;i++){
+  const w=before[i];
+  const e=w.indexOf('=');
+  if(spec.code?.test(e>0?w.slice(0,e):w))return false;
+  if(e>0){if(!spec.value?.test(w.slice(0,e)))return false;continue;}
+  if(spec.value?.test(w)){i++;continue;}
+  if(/^-[A-Za-z]+$/.test(w)&&[...w.slice(1)].some((c,j,a)=>j===a.length-1&&spec.value?.test(`-${c}`))){i++;continue;}
+  if(w.startsWith('-')){if(!spec.flag?.test(w))return false;continue;}
+  n++;
+ }
+ return n===spec.skip;
+};
 // The one option of a launcher in AS_WRITTEN that is read: setsid's -w (--wait) only makes it wait for the program.
 // util-linux setsid without it forks when it is a process group's leader (a shell with job control on: set -m, an rc or
 // BASH_ENV that turns it on, the shell's own last command) and exits 0 at once, without the program's end or exit status.
 // waits (the commit chain): only a launcher that waits for the program's end and returns its exit status is read, so an
 // && after it runs after the program, and only when it succeeded: setsid with -w, stdbuf and mise exec (they exec it or
-// wait for it). The -w is read only there (the chain); a separate commit reads the option-less forms only.
+// wait for it; flock waits for the program and returns its exit status). The -w is read only there (the chain); a
+// separate commit reads the option-less forms only.
 const WAIT_OPTIONS={setsid:new Set(['-w','--wait'])};
+// The options of a launcher read as written that, in the chain, make it end without the program's exit status: flock's
+// -E (--conflict-exit-code) sets the exit status of a lock it did not get (with -n, or after -w), so with -E 0 (or 256, or
+// a variable) the && after it runs without the commit. Any -E, alone, glued (-nE0) or with =, is not read in the chain.
+const CHAIN_UNREAD={flock:/^(?:-[A-Za-z]*E|--conflict-exit-code(?:=|$))/};
 // For the commit guard: the package runners (runner:true, read by the delete guard only) are not its launchers.
 export const launcherNamed=n=>!!launcher(n);
 export function launchedCommand(cw,{waits=false}={}){
@@ -1819,6 +1849,8 @@ export function launchedCommand(cw,{waits=false}={}){
  if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
  const k=Math.min(...ls.starts),dashed=cw[k-1]==='--',before=cw.slice(1,dashed?k-1:k);
  if(k<1||!ls.plain(dashed?k-1:k)||spec.tools&&!dashed||launchDirs(cw,k).length)return null;
+ if(waits&&CHAIN_UNREAD[n]&&before.some(w=>CHAIN_UNREAD[n].test(w)))return null;
+ if(spec.skip)return AS_WRITTEN.has(n)&&asWrittenOperands(spec,before)?k:null;
  if(before.some(w=>w.startsWith('-')))return null;
  const [sub,...rest]=spec.sub?before:[undefined,...before];
  if(!AS_WRITTEN.has(spec.sub?`${n} ${sub}`:n))return null;
@@ -1828,8 +1860,8 @@ function launchAt(cw,reps=[]){
  if(!cw.length)return [];
  const n=base(cw[0]),ls=launchStarts(cw,reps);
  if(ls)return ls.cut?CUT_STARTS:ls.join?[]:ls.starts;
- // flock file command, BSD script file command: the command after the file (L1: its arguments are read as its own)
- if(n==='flock'||n==='script'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
+ // BSD script file command: the command after the file (L1: its arguments are read as its own); flock is a launcher
+ if(n==='script'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
  if(launches(cw[0])||DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||n==='.')return [];
  for(let k=1;k<cw.length;k++)if(launches(cw[k]))return [k];
  return [];
