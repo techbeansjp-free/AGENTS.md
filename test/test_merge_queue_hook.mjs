@@ -72,6 +72,9 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   `gh api graphql -f query="${MUTATION.replaceAll('$','\\$')}" -f id="${ID}" -f h="${H}"`,
   // An ANSI-C quote without a backslash is a quote.
   `gh api graphql -f $'query=mutation{enqueuePullRequest(input:{pullRequestId:"${ID}",expectedHeadOid:"${H}"}){clientMutationId}}'`,
+  // #2720 (#2681 item 8): a query or a value in a variable the same command fixes by a literal assignment is read as written
+  `Q='${MUTATION}'; gh api graphql -f query="$Q" -f id=${ID} -f h=${H}`,
+  `S=${H}; gh api graphql -f query='${MUTATION}' -f id=${ID} -f h=$S`,
  ]){
   assert.deepEqual(queueCalls(command),[{id:ID,sha:H}],command);
   assert.equal(decide(root,command),null,command);
@@ -81,9 +84,7 @@ test('other spellings of the same enqueue are read or refused, never passed unch
  for(const command of [
   'gh api graphql --input q.json','gh api graphql --input - < q.json',`gh api graphql -F query=@q.graphql -f id=${ID} -f h=${H}`,
   `gh api graphql -F query=@- -f id=${ID} -f h=${H} <<'EOF'\n${MUTATION}\nEOF`,
-  `Q='${MUTATION}'; gh api graphql -f query="$Q" -f id=${ID} -f h=${H}`,
   `gh api graphql -f query="$(cat q.graphql)" -f id=${ID} -f h=${H}`,
-  `H=${H}; gh api graphql -f query='${MUTATION}' -f id=${ID} -f h=$H`,
   `gh api graphql -f query='${MUTATION}' -f id=${ID} -F h=@head.txt`,
   `gh api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H} -f "$EXTRA"`,
   `gh api graphql --unknown-option x -f query='${MUTATION}' -f id=${ID} -f h=${H}`,

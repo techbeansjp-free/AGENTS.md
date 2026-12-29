@@ -1,0 +1,77 @@
+/**
+ * #2720 (#2681 item 8): a `gh api` call whose words refer to a variable the same Bash command fixes (a literal
+ * assignment, a literal for list: src/literal-vars.mjs) is judged as the call with the value written in it: a read
+ * passes (no ghapi.unread), a write row and an enqueuePullRequest are judged as written. A value the text does not
+ * fix, and an unquoted value that may split, stay unread.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {writeCalls,queueCalls,ghWriteDecision} from '../src/merge-guard.mjs';
+import {toolDecision} from '../src/edit-context.mjs';
+
+const H='0123456789abcdef0123456789abcdef01234567',ID='PR_kwDOtest7';
+const call=command=>({session_id:'s',cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
+const write=command=>ghWriteDecision(call(command),{env:{}});
+const whole=command=>toolDecision(call(command),{env:{}});
+const MUTATION='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){clientMutationId}}';
+
+const READS=[
+ 'for id in 101 102; do gh api repos/o/r/actions/runs/$id/jobs --jq \'.jobs[].name\'; done',
+ 'for id in 101 102; do gh api repos/o/r/actions/runs/${id}/jobs; done',
+ 'P=12; gh api repos/o/r/pulls/$P/reviews -q \'.[].state\'',
+ 'J=55; gh api repos/o/r/check-runs/$J/annotations',
+ 'for p in 12 13; do gh api repos/o/r/issues/$p/comments --paginate -q \'.[].body\'; done',
+ // GraphQL whose query holds a fixed value
+ 'for t in PRRT_a PRRT_b; do gh api graphql -f query="{node(id:\\"$t\\"){id}}" --jq .data; done',
+ 'N=12; gh api graphql -f query="query{repository(owner:\\"o\\",name:\\"r\\"){pullRequest(number:$N){reviewThreads(first:50){nodes{isResolved}}}}}"',
+ // a GraphQL mutation that is no merge route, with a fixed thread id
+ 'T=PRRT_a; gh api graphql -f query="mutation{resolveReviewThread(input:{threadId:\\"$T\\"}){thread{isResolved}}}"',
+];
+
+test('#2720: a gh api read whose words refer to a fixed variable is read with the value (no ghapi.unread, no queue refusal)',()=>{
+ for(const c of READS){
+  assert.deepEqual(writeCalls(c),[],c);
+  assert.deepEqual(queueCalls(c),[],c);
+  assert.equal(write(c),null,c);
+  assert.equal(whole(c),null,c);
+ }
+});
+
+test('#2720: a value that makes a write row or an enqueue is judged as written',()=>{
+ // the merge route, a forced ref, a default branch: refused as if written
+ for(const [c,kind] of [
+  ['P=12; gh api -X PUT repos/o/r/pulls/$P/merge','ghapi.merge'],
+  ['for p in 12; do gh api -X PUT repos/o/r/pulls/$p/merge; done','ghapi.merge'],
+  ['B=main; gh api -X PATCH repos/o/r/git/refs/heads/$B -f sha=x -F force=true','ghapi.force'],
+  ['EP=repos/o/r/pulls/12/merge; gh api -X PUT $EP','ghapi.merge'],
+ ]){
+  const d=write(c);
+  assert.equal(d?.decision,'deny',c);
+  assert.deepEqual([...d.kinds],[kind],c);
+ }
+ // one value of a literal for list that writes refuses the command
+ assert.equal(write('for e in repos/o/r/pulls/12/comments repos/o/r/pulls/12/merge; do gh api -X PUT $e; done')?.decision,'deny');
+ // an enqueue whose ids are fixed is read and bound (compared with the evidence by the merge hook)
+ assert.deepEqual(queueCalls(`I=${ID}; S=${H}; gh api graphql -f query='${MUTATION}' -f id=$I -f h=$S`),[{id:ID,sha:H}]);
+ assert.deepEqual(queueCalls(`Q='${MUTATION}'; gh api graphql -f query="$Q" -f id=${ID} -f h=${H}`),[{id:ID,sha:H}]);
+});
+
+test('#2720: a value the text does not fix, or an unquoted value that may split or glob, stays unread',()=>{
+ for(const c of [
+  'for id in $(gh run list --json databaseId -q \'.[].databaseId\'); do gh api repos/o/r/actions/runs/$id/jobs; done',
+  'id=$(gh run list -L1 --json databaseId -q \'.[0].databaseId\'); gh api repos/o/r/actions/runs/$id/jobs',
+  'gh run list | while read id; do gh api repos/o/r/actions/runs/$id/jobs; done',
+  'R=\'o/r -X DELETE\'; gh api repos/$R/pulls/1/comments',
+  'R=\'o/*\'; gh api repos/$R/pulls/1/comments',
+  'test -f x && P=12; gh api repos/o/r/pulls/$P/reviews',
+  'P=12; read P; gh api repos/o/r/pulls/$P/reviews',
+  'P=12; bash -c \'gh api repos/o/r/pulls/$P/reviews\'',
+ ])assert.equal(write(c)?.decision,'deny',c);
+ for(const c of [
+  'for t in $(cat ids); do gh api graphql -f query="{node(id:\\"$t\\"){id}}"; done',
+  'T=$(gh api graphql -f query=\'{viewer{login}}\' -q .data); gh api graphql -f query="{node(id:\\"$T\\"){id}}"',
+ ]){
+  assert.deepEqual(queueCalls(c).map(q=>q.problem),['unreadable'],c);
+  assert.equal(whole(c)?.decision,'deny',c);
+ }
+});
