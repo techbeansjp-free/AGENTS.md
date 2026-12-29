@@ -447,3 +447,28 @@ test('a call whose callee is not a name or name.member asks next to git, a funct
  assert.equal(decide(`python3 -c "s=open('docs/refs/api.md').read(); open('docs/refs/api.md','w').write(s.replace('x','terraform apply'))"; git status`),'pass');
  assert.equal(decide(`node -e "(async()=>{const fs=require('fs');const s=fs.readFileSync('a.md','utf8');fs.writeFileSync('a.md',s.replace('terraform apply','x'))})()"; git diff`),'pass');
 });
+test('the CodeRabbit forms of the write-target rule: a link already there, unpacked or annotated names, escapes, a module open, git with an output option, and the sinks handed after a reason',()=>{
+ // a document name that is already a link to .git/config writes there
+ const d=tempDir('asc-sinks-link-');fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'.git','config'),'');fs.symlinkSync('.git/config',path.join(d,'notes.md'));fs.writeFileSync(path.join(d,'plain.md'),'x');
+ assert.match(decide(`python3 -c "open('notes.md','a').write('terraform apply')"; git status`,d),/^ask:/);
+ assert.equal(decide(`python3 -c "open('plain.md','a').write('terraform apply')"; git status`,d),'pass');
+ // names assigned by unpacking or with an annotation are not known
+ assert.match(decide(`python3 -c "p='notes.md'; p, = ['.git/config']; open(p,'a').write('terraform apply')"; git status`),/^ask:/);
+ assert.match(decide(`python3 -c "p='notes.md'; p: str='.git/config'; open(p,'a').write('terraform apply')"; git status`),/^ask:/);
+ assert.match(decide(`python3 -c "p='notes.md'\nif (p := '.git/config'): open(p,'a').write('terraform apply')"; git status`),/^ask:/);
+ // a path with an escape is not read as written
+ assert.match(decide(`python3 -c "open('\\x2egit/\\x63onfig','a').write('terraform apply')"; git status`),/^ask:/);
+ // a module's open takes its first argument
+ assert.equal(decide(`python3 -c "import io; io.open('notes.md','w').write('terraform apply')"; git status`),'pass');
+ assert.match(decide(`python3 -c "import io; io.open('.git/config','a').write('terraform apply')"; git status`),/^ask:/);
+ // git log --output writes a file
+ assert.match(decide(`python3 -c "import subprocess; subprocess.run(['git','log','-1','--format=[core]%nfsmonitor = terraform apply','--output=.git/config'])"; git status`),/^ask:/);
+ // a reason found at a launch does not stop the deletes from reaching the delete guard
+ assert.match(decide(`python3 -c "import os,shutil; os.system('terraform apply'); shutil.rmtree('/home')"`),/^deny:delete/);
+ // chdir is relative to the one before it
+ assert.match(decide(`python3 -c "import os,shutil; os.chdir('/tmp'); os.chdir('..'); shutil.rmtree('home')"`),/^deny:delete/);
+ // a computed key of the delete options is read as recursive
+ assert.match(decide(`node -e "require('fs').rmSync('/home/user',{['recursive']:true,force:true})"`),/^ask:delete/);
+ // a string with characters past the BMP does not shift the mask
+ assert.match(decide(`ruby -e "require 'socket';puts '😀😀😀😀😀😀😀😀😀😀😀😀';TCPSocket.new('example.com',80)"`),/^ask:/);
+});
