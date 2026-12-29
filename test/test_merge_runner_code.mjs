@@ -92,6 +92,12 @@ test('the gh calls in the code of a program that runs a string are read as writt
 
 test('watch with the command as its words is read as the shell code it joins them into (新しく止まる)',()=>{
  assert.deepEqual(mergeCalls('watch gh pr merge 12').map(c=>c.head),['missing']);
+ // watch -x (--exec, main #2718) runs its words as a command and its arguments: read as the command, as flock file
+ // command is (review 019 Q1)
+ assert.deepEqual(mergeCalls('watch -x gh pr merge 1').map(c=>c.head),['missing']);
+ assert.deepEqual(mergeCalls('watch -n 5 -x gh pr merge 12 --merge --match-head-commit 0123456789abcdef0123456789abcdef01234567').map(c=>c.head),['ok']);
+ assert.deepEqual(writeCalls('watch --exec gh api -X PUT repos/o/r/pulls/1/merge').map(w=>w.row),['merge']);
+ assert.deepEqual(mergeCalls('watch -x gh pr view 1'),[]);
  assert.deepEqual(mergeCalls('watch -n 5 gh pr merge 12').map(c=>c.head),['missing']);
  assert.deepEqual(writeCalls('watch -n 5 gh api -X PUT repos/o/r/pulls/1/merge').map(w=>w.row),['merge']);
  assert.deepEqual(writeCalls('watch gh api -X DELETE repos/o/r').map(w=>w.row),['repoDelete']);
