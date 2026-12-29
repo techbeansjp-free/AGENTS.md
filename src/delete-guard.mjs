@@ -778,7 +778,7 @@ function affected(target,moves){
 }
 function recordCopy(cw,base,ctx,links){
  const {link,dest,source}=copyOperands(cw);
- if(link){links.explicit=true;links.version=(links.version??0)+1;return;}
+ if(link){links.explicit=true;return;}
  const raw=staticPath(dest,base,ctx),src=name(cw[0])==='mv'&&staticPath(source,base,ctx);
  let ordinary=false;
  if(src&&!affected(strip(P.normalize(src)),links.moves)){
@@ -787,8 +787,10 @@ function recordCopy(cw,base,ctx,links){
  // Compare both spellings, as for the deletion (a parent may already be a symlink).
  const paths=raw?[strip(P.normalize(raw)),resolvedTarget(raw,true)?.real]:[null];
  for(const p of paths)if(p!==undefined)links.moves.set(p,ordinary&&links.moves.get(p)!==false);
- links.version=(links.version??0)+1;
 }
+// The state of the links (cp, mv and ln recorded so far): a script is read again only when it changed. It changes a
+// finite number of times (explicit only turns on, a path of moves only turns to false, and the paths come from the text).
+const linkState=links=>`${links.explicit?1:0}\0${[...links.moves].map(([p,o])=>`${p}=${o}`).sort().join('\0')}`;
 
 // A script of package.json that a package manager runs (npm run NAME, npm test, pnpm run NAME, pnpm NAME, yarn NAME,
 // yarn run NAME, bun run NAME, bun NAME, and the lifecycle scripts of npm install, ci, pack, publish…): {main, names,
@@ -887,11 +889,14 @@ function scriptRun(cw,at,command){
 // names a package manager is refused unread): the scripts read from the directory where the code runs (at).
 const DEEP_SHELLS=16;
 // The scripts that a script runs in turn are followed too, once each (seen).
-function deepScriptDeletes(code,at,level=0,seen=new Set()){
+function deepScriptDeletes(code,at,ctx,level=0,seen=new Set()){
  if(!mayHold(RUNS,code))return false;
  if(level>=DEEP_SHELLS)return true;
- return commands(lex(code)).some(cmd=>{
-  if(cmd.scope)return false;
+ // the directory moves as above the bound: cd and pushd (changedDir), popd to one not known, ( ) restores it
+ const vars=new Map(),scopes=[];
+ for(const cmd of commands(lex(code))){
+  if(cmd.scope==='('){scopes.push(at);continue;}
+  if(cmd.scope===')'){if(scopes.length)at=scopes.pop();continue;}
   const found={},cw=commandWords(cmd.words,null,found);
   // a launcher's directory option moves the command (one static directory is followed, any other is not known)
   const d=found.dirs??[],here=at===null||!d.length?at:d.length>1||d[0]==='$'?null:absolute(d[0],at);
@@ -900,14 +905,20 @@ function deepScriptDeletes(code,at,level=0,seen=new Set()){
    const key=`${dir}\0${c}`;
    if(seen.has(key))return false;
    seen.add(key);
-   return codeDeletes(c,1,false)||deepScriptDeletes(c,dir,level,seen);
+   return codeDeletes(c,1,false)||deepScriptDeletes(c,dir,ctx,level,seen);
   }))return true;
   // the nested code, collected as the reading above the bound collects it (nestedCode: substitutions, here-documents,
   // a shell's or eval's code, a launcher's code)
   // (substitutions run in this shell's directory, the code the command runs in its own)
   const subs=new Set(substitutionCode(cmd));
-  return nestedCode(cmd,cw,found).some(c=>deepScriptDeletes(c,subs.has(c)?at:here,level+1,seen));
- });
+  if(nestedCode(cmd,cw,found).some(c=>deepScriptDeletes(c,subs.has(c)?at:here,ctx,level+1,seen)))return true;
+  assign(cw,cmd.words,vars,ctx);
+  if(!cw.length)continue;
+  const n=name(cw[0]);
+  if(n==='cd'||n==='pushd')at=changedDir(cw,found,at,vars,ctx);
+  else if(n==='popd')at=null;
+ }
+ return false;
 }
 // The scripts that a script run runs, from the nearest package.json: [[code, dir]] (the arguments after the script that
 // is named), [] where none is read (no package.json, not JSON, none of those scripts).
@@ -924,6 +935,18 @@ function scriptCodes(run){
   }
   if(d==='/'||P.dirname(d)===d)return [];
  }
+}
+
+// The directory after a cd or pushd (cw, its launcher's marks in seen) run in base: null when it is not known.
+function changedDir(cw,seen,base,vars,ctx){
+ if(seen.program||cw[0].v.includes('/'))return null;
+ const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
+ // Without an argument cd goes to $HOME: the value the command assigned, if any.
+ if(!a){const h=vars.get('HOME');return !h?ctx.home:h.unknown||h.values.length!==1?null:absolute(tilde(h.values[0],ctx),base??'/');}
+ const r=a.v==='-'?{unknown:true}:expand(a,vars,ctx);
+ // A cd into the inherited $HOME (or a path from it) leaves the directory unknown, as before #2186: relative targets
+ // after it would escape the home checks.
+ return r.unknown||r.home||r.values.length!==1||(!P.isAbsolute(r.values[0])&&base===null)?null:absolute(r.values[0],base);
 }
 
 /** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
@@ -958,7 +981,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    ...(seen.code??[]).map(code=>[code,at,by(code)])];
   // #2186: below the bound the code is not read; one that may delete refuses the command once the rest is read.
   // (code there that runs a script of package.json whose code deletes refuses it too: deepScriptDeletes)
-  if(depth>=INNER_DEPTH){if(unread(inner.map(([c])=>c),HINT)||inner.some(([c,cwd])=>deepScriptDeletes(c,cwd)))deep=true;}
+  if(depth>=INNER_DEPTH){if(unread(inner.map(([c])=>c),HINT)||inner.some(([c,cwd])=>deepScriptDeletes(c,cwd,ctx)))deep=true;}
   else for(const [code,cwd,launcher] of inner){
    const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,launcher},depth+1,new Map(vars),links);
    if(r?.decision==='deny')return r;
@@ -967,21 +990,14 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
   const n=name(cw[0]);
-  if(n==='ln'){links.explicit=true;links.version=(links.version??0)+1;}
+  if(n==='ln')links.explicit=true;
   if(n==='cp'||n==='mv')recordCopy(cw,at,ctx,links);
   if(n==='cd'||n==='pushd'){
    // A cd run as a program (env cd, /usr/bin/cd, sudo cd) does not move this shell; after command or time it may or may
    // not. Either way the directory is read as not known (#2295 H1): keeping the old one would let `env cd /etc; rm -rf x`,
    // asked so far, pass.
    launched=undefined;
-   if(seen.program||cw[0].v.includes('/')){base=null;continue;}
-   const a=cw.slice(1).find(w=>!w.v.startsWith('-')||w.v==='-');
-   // Without an argument cd goes to $HOME: the value the command assigned, if any.
-   if(!a){const h=vars.get('HOME');base=!h?ctx.home:h.unknown||h.values.length!==1?null:absolute(tilde(h.values[0],ctx),base??'/');continue;}
-   const r=a.v==='-'?{unknown:true}:expand(a,vars,ctx);
-   // A cd into the inherited $HOME (or a path from it) leaves the directory unknown, as before #2186: relative targets
-   // after it would escape the home checks.
-   base=r.unknown||r.home||r.values.length!==1||(!P.isAbsolute(r.values[0])&&base===null)?null:absolute(r.values[0],base);
+   base=changedDir(cw,seen,base,vars,ctx);
    continue;
   }
   if(n==='popd'){base=null;launched=undefined;continue;}
@@ -1013,8 +1029,8 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   if(run)for(const [code,dir] of scriptCodes(run)){
    // A script is a file, not code nested in the command: a script that another one runs is read at the same depth, once
    // for each package directory, name and arguments (ctx.scripts: the chain of scripts ends, a loop a: npm run a too),
-   // and again after a cp, mv or ln has changed the links (links.version: a later run may delete through them)
-   const key=`${dir}\0${code}\0${links.version??0}`;
+   // and again after a cp, mv or ln has changed the links (linkState: a later run may delete through them)
+   const key=`${dir}\0${code}\0${linkState(links)}`;
    if((ctx.scripts??=new Set()).has(key))continue;
    ctx.scripts.add(key);
    const r=checkDelete(code,{...ctx,cwd:dir,launcher:undefined,inherited:plainCommand(code)?ctx.inherited:new Map()},depth,new Map(),links);

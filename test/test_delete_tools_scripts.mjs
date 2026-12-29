@@ -189,3 +189,22 @@ test('past the bound: a script run in a substitution, a here-document or a launc
  assert.equal(decide(`rm -rf dist; mv ${link} dist; rm -rf dist`),'ask');
  assert.equal(decide('npm run clean && npm run clean'),'pass');
 });
+
+// re-check of the new initial review 007 (N4, N5): below the bound a cd, pushd or ( ) moves the directory as above it,
+// and a script is read again only when the links changed (a self-running script with a cp ends)
+test('past the bound: a cd moves the package read; a script that runs itself after a cp ends',()=>{
+ const root=tempDir('asc-delete-deepcd-'),repo=path.join(root,'repo');
+ fs.mkdirSync(path.join(repo,'.git'),{recursive:true});fs.mkdirSync(path.join(repo,'sub'));
+ fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{nuke:'echo none',lint:'eslint .',
+  s:'cp a b && npm run s',t:'ln -s a b && npm run t',u:'cp -s a b && npm run u',
+  a:'cp x y && npm run b && npm run b && npm run clean',b:'cp x y && npm run c && npm run c',c:'cp x y && npm run d && npm run d',
+  d:'cp x y && npm run e && npm run e',e:'cp x y && echo e',clean:'rm -rf dist'}}));
+ fs.writeFileSync(path.join(repo,'sub','package.json'),JSON.stringify({scripts:{nuke:'rm -rf ~',lint:'eslint .'}}));
+ const decide=decider(repo);
+ const nest=(c,n)=>{let s=c;for(let i=0;i<n;i++)s=`sh -c '${s.replaceAll("'","'\\''")}'`;return s;};
+ for(const c of ['cd sub && npm run nuke','(cd sub; npm run nuke)','pushd sub; npm run nuke','D=sub; cd $D && npm run nuke'])
+  for(const n of [0,4])assert.equal(decide(nest(c,n)),'deny',`${n}: ${c}`);
+ for(const c of ['cd sub && npm run lint','(cd sub; true); npm run nuke','cd sub; cd ..; npm run nuke'])
+  for(const n of [0,4])assert.equal(decide(nest(c,n)),'pass',`${n}: ${c}`);
+ for(const c of ['npm run s','npm run t','npm run u','npm run a',nest('npm run s',4)])assert.equal(decide(c),'pass',c);
+});
