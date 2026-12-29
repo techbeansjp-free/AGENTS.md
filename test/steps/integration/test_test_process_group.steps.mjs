@@ -98,7 +98,7 @@ console.log(JSON.stringify({code:r.error?.code??null,pid,alive}));`;
  // The driver and its helper share the driver's group; the test command leads a group of its own.
  process.kill(-child.pid,'SIGTERM');
  await closed;
- const result=JSON.parse(out.trim());g.pid('pid');
+ g.pid('pid');const result=JSON.parse(out.trim());
  assert.equal(result.code,'ASC_TEST_GROUP',out);
  assert.equal(result.alive,false,`the member (${result.pid}) must be gone when the helper ends`);
 },{mayskip:true}));
@@ -253,7 +253,8 @@ groupSpawnSync(process.execPath,['tidy.cjs'],{cwd:${JSON.stringify(g.dir)},stdio
  assert(elapsed<STOP_GRACE_MS,`a test that ends on SIGTERM does not wait for the grace period (${elapsed} ms)`);
 },{mayskip:true}));
 
-// #2782: a second signal during the grace does not wait it out: what is still in the group gets SIGKILL at once.
+// #2782: a second signal during the grace does not wait it out: what is still in the group gets SIGKILL at once, and
+// the helper still ends as on the first signal.
 Then(...nodeTest('a second signal during the grace sends SIGKILL at once',{...posix,timeout:60000},async t=>{
  const g=setup(t);
  const {spawn}=await import('node:child_process');
@@ -261,18 +262,20 @@ Then(...nodeTest('a second signal during the grace sends SIGKILL at once',{...po
  const driver=`process.on('SIGTERM',()=>{});process.on('SIGINT',()=>{});const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
 const r=groupSpawnSync(${JSON.stringify(`${node} stubborn.cjs pid & wait`)},{cwd:${JSON.stringify(g.dir)},stdio:'ignore',shell:true,timeout:60000});
 const pid=Number(require('node:fs').readFileSync(${JSON.stringify(path.join(g.dir,'pid'))},'utf8'));const alive=(${running})(require('node:fs'),pid);
-console.log(JSON.stringify({code:r.error?.code??null,pid,alive}));`;
+console.log(JSON.stringify({code:r.error?.code??null,message:r.error?.message??'',pid,alive}));`;
  const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','pipe','inherit']});
  let out='';child.stdout.on('data',d=>{out+=d;});
  const closed=new Promise(resolve=>child.on('close',resolve));
  await waitForFile(path.join(g.dir,'pid'),{what:'the stubborn member started',peer:child,bound:30000,interval:50});
  const started=Date.now();
- process.kill(-child.pid,'SIGTERM');
- await new Promise(resolve=>setTimeout(resolve,200));
  process.kill(-child.pid,'SIGINT');
+ await new Promise(resolve=>setTimeout(resolve,200));
+ process.kill(-child.pid,'SIGTERM');
  await closed;
  const elapsed=Date.now()-started;
- const result=JSON.parse(out.trim());g.pid('pid');
+ g.pid('pid');const result=JSON.parse(out.trim());
  assert.equal(result.alive,false,`the member (${result.pid}) must be gone when the helper ends`);
+ // The helper's status names the first signal (SIGINT: 130), not the second (CodeRabbit on #2785).
+ assert.match(result.message,/exit 130/,out);
  assert(elapsed<STOP_GRACE_MS,`the second signal does not wait for the grace period (${elapsed} ms)`);
 },{mayskip:true}));

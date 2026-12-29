@@ -104,7 +104,7 @@ function main(){
  catch(error){report({status:null,signal:null,error:{code:error.code,message:error.message}});return;}
  // A group number must name the child's own group: never 0, 1 or a negative value, which would reach other processes.
  const pgid=Number.isSafeInteger(child.pid)&&child.pid>1?child.pid:null;
- let exit=null,timedOut=false,finished=false,stopping=false,killing=false,gone=false;const timers=new Set();
+ let exit=null,timedOut=false,finished=false,stopping=false,killing=false,gone=false,stopSignal=null;const timers=new Set();
  const later=(ms,fn)=>{const t=setTimeout(()=>{timers.delete(t);fn();},ms);timers.add(t);};
  // Once the group is seen empty (ESRCH) it is never signalled again: its number may then be reused by another group.
  const signalGroup=signal=>{if(pgid&&!gone)try{process.kill(-pgid,signal);}catch(error){if(error.code==='ESRCH')gone=true;}};
@@ -117,7 +117,9 @@ function main(){
  // (a child in a group of its own is out of the helper's reach), then SIGKILL to what is still there after a short grace.
  // A second signal during the grace sends SIGKILL at once.
  const onSignal=signal=>{
-  const leave=()=>process.exit(signal==='SIGINT'?130:signal==='SIGHUP'?129:143);
+  // The exit status names the first signal: a second one only hastens SIGKILL (CodeRabbit on #2785).
+  stopSignal??=signal;
+  const leave=()=>process.exit(stopSignal==='SIGINT'?130:stopSignal==='SIGHUP'?129:143);
   if(stopping){if(!killing){killing=true;for(const t of timers)clearTimeout(t);timers.clear();signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,leave);}return;}
   stopping=true;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);timers.clear();
   signalGroup('SIGTERM');
