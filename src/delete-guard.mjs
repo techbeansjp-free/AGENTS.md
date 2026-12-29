@@ -388,6 +388,13 @@ function commandWords(words,links,seen={}){
   }
   // #2295: a wrapper named by its path (/usr/bin/sudo, /usr/bin/env) is that wrapper, as in src/external-change-guard.mjs.
   const v=w.v.includes('/')&&!KEYWORDS.has(name(w))?name(w):w.v;
+  // #2762: busybox and toybox run their applet (busybox rm -rf ~), chronic runs its command, and gtimeout is GNU timeout
+  if(APPLET_RUNNERS.has(v)&&words[k+1]){
+   let j=k+1;
+   if(v==='chronic')while(words[j]&&CHRONIC_OPTION.test(words[j].v))j++;
+   if(words[j]&&!words[j].v.startsWith('-')){seen.program=true;k=j;continue;}
+  }
+  if(v==='gtimeout'){words=[...words];words[k]={...w,v:'timeout'};continue;}
   if(!WRAPPERS.has(v)){
    // A launcher (mise exec --, uv run, setsid …: LAUNCHERS of src/external-change-guard.mjs) is read with that grammar
    // and its command is judged as one written alone. It runs the command as a program (a cd there does not move this
@@ -541,8 +548,101 @@ function xargsCommand(args){
 const globbed=w=>w.expand?w:{...w,globs:[...w.v].flatMap((c,i)=>/[*?[]/.test(c)?[i]:[])};
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
 // data: the arguments of echo and printf below a shell's code are data (codeDeletes).
+// #2762: GNU parallel runs its command with each item after ::: (parallel rm -rf ::: ~ is rm -rf ~). Only the plain form
+// is read whole: known options, a command that is a deletion tool named first, items after ::: written in the text, and
+// no replacement string ({}, {//} …) in the command. Any other form whose words may hold a deletion (a wrapper or a
+// shell as its command, no command, an option not known, items from a file (::::, -a) or from the input, a replacement
+// string) is refused as one whose targets the text does not show, as xargs is. fd -x and -X run their command on each
+// path found, as find -exec does; fd's pattern is a regular expression, so only -e (an extension) narrows what it finds.
+const APPLET_RUNNERS=new Set(['busybox','toybox','chronic']),CHRONIC_OPTION=/^-[ev]+$/;
+const PARALLELS=new Set(['parallel','sem','env_parallel']),PARALLEL_ITEMS=new Set([':::',':::+']),PARALLEL_FILES=new Set(['::::','::::+']);
+const PARALLEL_VALUE=new Set(['-j','-P','-N','-n','-L','--jobs','--max-args','--max-lines']),PARALLEL_FLAG=new Set(['-k','--keep-order','-q','--quote','--will-cite','--bar','--progress','--eta','-v','--verbose','--line-buffer','--group','-u','--ungroup','--dry-run','--no-notice']);
+const PARALLEL_HIDDEN='parallelで動かす命令の対象はcommandの文字から分からない';
+function parallelCommand(cw){
+ const args=cw.slice(1);let i=0;
+ while(i<args.length&&args[i].v.startsWith('-')&&!PARALLEL_ITEMS.has(args[i].v)&&!PARALLEL_FILES.has(args[i].v)){
+  const a=args[i].v;
+  if(PARALLEL_VALUE.has(a)){i+=2;continue;}
+  if(PARALLEL_FLAG.has(a)||/^(?:-[jPNnL]\d+|--(?:jobs|max-args|max-lines)=\S+)$/.test(a)){i++;continue;}
+  return {hidden:true,unknown:true};
+ }
+ const end=args.findIndex((a,j)=>j>=i&&(PARALLEL_ITEMS.has(a.v)||PARALLEL_FILES.has(a.v)));
+ const cmd=args.slice(i,end<0?args.length:end),items=end<0?[]:args.slice(end+1);
+ if(!cmd.length)return {hidden:true,empty:true};
+ if(end<0||PARALLEL_FILES.has(args[end].v)||items.some(a=>PARALLEL_FILES.has(a.v)))return {hidden:true};
+ if(!cmd.length||cmd.some(a=>a.v.includes('{'))||!(name(cmd[0])==='rm'||isTool(cmd[0])))return {hidden:true,cmd,items:end>=0};
+ // without -q parallel joins its words and runs them as shell code: only words that the shell keeps as they are (no
+ // space, quote, expansion, ~, glob or operator) are read as written (review 002 N1)
+ if(!args.slice(0,i).some(a=>/^(?:-q|--quote)$/.test(a.v))&&[...cmd,...items].some(a=>!/^[\w@%+=:,./-]+$/.test(a.v)))return {hidden:true};
+ return {words:[...cmd,...items.filter(a=>!PARALLEL_ITEMS.has(a.v))]};
+}
+// the words of parallel's command (after its options, to ::: or ::::), for the fed mode of a script run
+function parallelRange(cw){
+ let from=1;while(from<cw.length&&cw[from].v.startsWith('-')&&!PARALLEL_ITEMS.has(cw[from].v)&&!PARALLEL_FILES.has(cw[from].v))from+=PARALLEL_VALUE.has(cw[from].v)?2:1;
+ let to=from;while(to<cw.length&&!PARALLEL_ITEMS.has(cw[to].v)&&!PARALLEL_FILES.has(cw[to].v))to++;
+ return {from,to};
+}
+const FD_NAMES=new Set(['fd','fdfind']),FD_EXEC=new Set(['-x','-X','--exec','--exec-batch']);
+const FD_VALUE=new Set(['-e','--extension','-t','--type','-E','--exclude','-d','--max-depth','--min-depth','--exact-depth','-S','--size','-j','--threads','--changed-within','--changed-before','--owner','--max-results','--ignore-file','--base-directory','--search-path','--batch-size','-c','--color']);
+const FD_FLAG=/^(?:-[HIuisgFaLp0lq1]+|--(?:hidden|no-ignore|no-ignore-vcs|unrestricted|case-sensitive|ignore-case|glob|regex|fixed-strings|absolute-path|follow|full-path|print0|list-details|quiet|one-file-system|show-errors|prune))$/;
+function fdExec(cw){
+ const x=cw.findIndex((a,i)=>i>0&&FD_EXEC.has(a.v));
+ if(x<0)return null;
+ let e=x+1;while(e<cw.length&&cw[e].v!==';')e++;
+ return {x,e};
+}
+function fdAsFind(cw){
+ const ex=fdExec(cw);
+ if(!ex)return null;
+ const pos=[],paths=[],names=[];
+ // the words after the terminator ; are fd's too (fd -x rm -rf ';' . ~ searches ~: review 002 N3)
+ for(let i=1;i<cw.length;i++){
+  if(i===ex.x){i=ex.e;continue;}
+  const a=cw[i].v;
+  if(/^--(?:search-path|base-directory)$/.test(a)&&cw[i+1]){paths.push(cw[++i]);continue;}
+  if(/^--(?:search-path|base-directory)=/.test(a)){paths.push({...cw[i],v:a.slice(a.indexOf('=')+1)});continue;}
+  if(/^(?:-e|--extension)$/.test(a)&&cw[i+1]){names.push('*.'+cw[++i].v.replace(/^\./,''));continue;}
+  if(FD_VALUE.has(a)){i++;continue;}
+  if(/^--[\w-]+=/.test(a)&&FD_VALUE.has(a.slice(0,a.indexOf('='))))continue;
+  if(FD_FLAG.test(a))continue;
+  if(a.startsWith('-'))return {hidden:true};
+  pos.push(cw[i]);
+ }
+ const cmd=cw.slice(ex.x+1,ex.e);
+ if(!cmd.length)return null;
+ const at=paths.length?paths:pos.slice(1);
+ const mk=v=>({...cw[0],v});
+ const tests=names.length===1?[mk('-name'),mk(names[0])]:[];
+ return {words:[mk('find'),...(at.length?at:[mk('.')]),...tests,mk('-exec'),...cmd,mk('{}'),mk(';')]};
+}
 function deletion(cw,data=false){
  const n=name(cw[0]),args=cw.slice(1);
+ if(PARALLELS.has(n)){
+  const c=parallelCommand(cw);
+  // without a command its items are the commands: a package runner there may run a script that deletes
+  // (parallel ::: 'npm run clean': review 002 N2; a command that is one is read in fed mode, as xargs's is)
+  // A package runner is read in fed mode (its script by name) only where the options are all known and the command
+  // names the script itself (parallel npm test ::: a); one whose script name may come from the items (parallel npm run
+  // ::: clean) or after an option not known (parallel --retries 3 npm run clean ::: a) is refused (review 003 N2).
+  if(c.hidden){
+   const t=cw.slice(1).map(a=>a.v).join(' ');
+   if(mayHold(HINT,t))return {hidden:PARALLEL_HIDDEN};
+   if(!RUNS.test(t))return null;
+   // the script is named in the command itself (scriptRun reads a name there, not a bare install), and no item may
+   // become an option of the manager (parallel npm test ::: --prefix=sub: review 004 M1)
+   let run;try{run=!c.unknown&&!c.empty&&c.cmd?scriptRun(c.cmd,'/',''):null;}catch{run=null;}
+   const items=cw.slice(cw.findIndex((a,j)=>j>0&&PARALLEL_ITEMS.has(a.v))+1);
+   const named=run&&typeof run.main==='string'&&run.main!==''&&c.cmd.every(a=>/^[\w@%+=:,./-]+$/.test(a.v))&&!items.some(a=>a.v.startsWith('-'));
+   return named?null:{hidden:PARALLEL_HIDDEN};
+  }
+  return deletion(c.words,data);
+ }
+ if(FD_NAMES.has(n)){
+  const c=fdAsFind(cw);
+  if(!c)return null;
+  if(c.hidden)return mayHold(HINT,cw.slice(1).map(a=>a.v).join(' '))?{hidden:'fd -xで動かす命令の対象はcommandの文字から分からない'}:null;
+  return deletion(c.words,data);
+ }
  if(isTool(cw[0])){
   const targets=[];let end=false;
   for(const a of args){
@@ -1139,8 +1239,9 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   // that code), and one whose script deletes is refused, for its targets come from find or the input (deletions written
   // there are judged by deletion() of find and xargs as before). -execdir and -okdir run it in the directory of each
   // entry found, which the text does not show (cwd null: a script run there is refused, as its package is not known).
-  if(n==='find'||n==='xargs'){
-   const acts=n==='xargs'?[{c:xargsCommand(cw.slice(1)),dir:false}]:cw.slice(1).flatMap((a,i)=>{
+  if(n==='find'||n==='xargs'||FD_NAMES.has(n)||PARALLELS.has(n)){
+   const fx=FD_NAMES.has(n)?fdExec(cw):null,pc=PARALLELS.has(n)?parallelRange(cw):null;
+   const acts=pc?[{c:cw.slice(pc.from,pc.to),dir:false}]:FD_NAMES.has(n)?(fx?[{c:cw.slice(fx.x+1,fx.e),dir:false}]:[]):n==='xargs'?[{c:xargsCommand(cw.slice(1)),dir:false}]:cw.slice(1).flatMap((a,i)=>{
     if(!['-exec','-execdir','-ok','-okdir'].includes(a.v))return [];
     const end=skipOperands(cw.slice(1),i);
     return [{c:cw.slice(i+2,end>i?end+1:cw.length),dir:a.v.endsWith('dir')}];
