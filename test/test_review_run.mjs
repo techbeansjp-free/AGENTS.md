@@ -244,7 +244,9 @@ test('#2301 M12: earlier questions remain visible when a later review has zero n
  // #2471: the re-check names r0-Q1 未確認 (its reach not found); the same-HEAD replay below needs no flag.
  const second=await f.run(['--unreached-question','r0-Q1']);assert.equal(second.exitCode,0,second.stdout);
  const before=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,before);
- for(const result of [second,replay]){assert.match(result.stdout,/各1回だけ到達を確かめる/);assert.match(result.stdout,/asc-question <id> 未確認 探した場所/);assert.match(result.stdout,/毎回の報告の先頭/);assert.match(result.stdout,/質問 r0-Q1: 処置または再確認が必要/);assert(result.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(result.stdout,/次: 指摘なし|これ以上の検証・再実行は不要/);assert(!result.stderr.includes('merge-check'));}
+ for(const result of [second,replay]){assert.match(result.stdout,/各1回だけ到達を確かめる/);assert.match(result.stdout,/asc-question <id> 未確認 探した場所/);assert.match(result.stdout,/毎回の報告の先頭/);assert.match(result.stdout,/質問 r0-Q1: 処置が必要（届かない仕様の質問は仮の決定で進める）/);
+  // The guidance does not end the work on a question to the user: a provisional decision, reported with how to change it.
+  assert.match(result.stdout,/仮の決定: <内容>/);assert.match(result.stdout,/決定を求める問いで終えない/);assert.match(result.stdout,/commit・PRの提出・完了の報告は待たない/);assert(result.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(result.stdout,/次: 指摘なし|これ以上の検証・再実行は不要/);assert(!result.stderr.includes('merge-check'));}
 });
 test('#2301 M1: a failed prelaunch test preserves a second reached question and the exact retry command',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');
@@ -332,7 +334,7 @@ test('question guidance combines safe Low fixes only with needed remediation and
  const zero={source:'b'.repeat(64),count:1,result:'## ASC questions\n0 件。\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:null};
  const real={source:'c'.repeat(64),count:1,result:'## ASC questions\nDoes another caller reach this?\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:null};
  assert.equal(reviewRunModule.nextStep(carrying([zero])),reviewRunModule.nextStep(carrying([])));
- assert.match(reviewRunModule.nextStep(carrying([zero,real])),/証跡鎖の質問を確認し/);
+ assert.match(reviewRunModule.nextStep(carrying([zero,real])),/証跡鎖の質問を確認し/);assert.match(reviewRunModule.nextStep(carrying([zero,real])),/PRが無ければ報告.*届かない仕様の質問は仮の決定で進め、決定を求めて止まらない/);
 });
 
 // #2422: a review of round 0 that is not a first one (delta, merge-resolution) ends with Low only as a re-check does:
