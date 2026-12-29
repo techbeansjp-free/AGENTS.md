@@ -2462,7 +2462,8 @@ function unknownCode(v,cmd,io,bound,text){
   if(texts.some(t=>signs(t,bound))){
    (bound.signedSeqs??=new Set()).add(bound.seq);if((bound.nonData??[]).some(s=>s!==bound.seq))return SIGNED_USE;
    // review 008 H2: code that writes files, next to a program that reads default-named files (in either order)
-   if(texts.some(t=>writesFiles(n,t))){(bound.signedWriteSeqs??=new Set()).add(bound.seq);if((bound.loaders??[]).some(s=>s!==bound.seq))return SIGNED_USE;}
+   const risk=Math.max(0,...texts.map(t=>writeRisk(n,t)));
+   if(risk){(bound.signedWrites??=[]).push({seq:bound.seq,risk});if((bound.loaders??[]).some(l=>l.seq!==bound.seq&&risk>=l.need))return SIGNED_USE;}
   }
   return null;
  };
@@ -2973,33 +2974,222 @@ function maskWord(s,w){
  }
 }
 const READ_ONLY=/^(?:cat|head|tail|ls|grep|egrep|fgrep|wc|jq|diff|cmp|stat|file|echo|printf|pwd|which|date|uname|whoami|id|true|false|test|\[|basename|dirname|realpath|readlink)$/;
-function writesFiles(n,t){
+// review (owner's constraint after 009: no unnecessary confirmation): the risk of what signed code writes, by its targets.
+// 0 nothing written; 1 only documents (README.md, a draft .txt: no program loads them as code); 2 other files (a script,
+// a Makefile, package.json: make, npm, pytest and a git hook may run them); 3 a target not known (a value, a program
+// that writes, a call not read) or a file git reads as its configuration or hooks (.git/…, a gitconfig, a hooks directory,
+// .husky, .pre-commit-config.yaml). A loader asks from its need: git with a subcommand that only reads (status, diff,
+// log: no hook runs, only its configuration) from 3; git with any other subcommand (commit runs hooks) and the other
+// loaders from 2.
+const DOC_TARGET=/\.(?:md|markdown|mdx|txt|rst|adoc|asciidoc|org|csv|tsv|log|html?|svg|png|jpe?g|gif|webp|pdf|diff|patch)$/i;
+function pathRisk(p){
+ const segs=p.split(/[\\/]+/),b=segs.at(-1)??'';
+ // (names compared without case: the file system of macOS and Windows does not tell .GIT from .git)
+ if(segs.some(s=>/^\.git$|hook|^\.husky$/i.test(s))||/gitconfig$|^\.gitmodules$|^\.pre-commit-config\.ya?ml$/i.test(b)||/(?:^|\/)git\/(?:config|attributes)$/i.test(p))return 3;
+ // pytest collects test*.txt as doctests by default
+ return DOC_TARGET.test(b)&&!/^test.*\.txt$/i.test(b)?1:2;
+}
+function loaderNeed(cw){
+ if(base(cw[0]??'')!=='git')return 2;
+ // an option that names the configuration, the repository or the programs (-c, --git-dir=…, --exec-path) may read any file
+ let i=1;while(/^-/.test(cw[i]??'')){if(!/^(?:-C|--no-pager|-P|--no-optional-locks|--paginate|-p|--no-replace-objects|--literal-pathspecs)$/.test(cw[i]))return 2;i+=cw[i]==='-C'?2:1;}
+ return GIT_READS.test(cw[i]??'')?3:2;
+}
+// the arguments of the call whose ( is at o: arrays of tokens at depth 0
+function callArgs(toks,o){
+ const e=callEnd(toks,o);if(e<0)return null;
+ const out=[];let d=0,s=o+1;
+ for(let y=o+1;y<=e;y++){const v=toks[y].v;if(y===e||!d&&v===','){if(y>s)out.push(toks.slice(s,y));s=y+1;continue;}if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;}
+ return out;
+}
+// The literal paths an expression of the code may name (each value of a name assigned more than once: p = 'a.md' … p =
+// 'b.md'): a plain string, a name assigned to them, os.path.join, path.join, Path(…), their / and +; null when one is not
+// known (a value, a parameter, a loop's name, a compound assignment p += …), at most 16 paths
+// the arrow => of JavaScript (two tokens, = and >, side by side)
+const arrowAt=(toks,y)=>toks[y]?.v==='='&&toks[y+1]?.v==='>'&&toks[y+1].s===toks[y].s+1;
+function writeTargetResolver(toks){
+ const assigned=new Map(),bound=new Set();
+ for(let x=1;x<toks.length;x++){
+  const a=toks[x-1];
+  if(a.k!=='w')continue;
+  // p += 'x', p |= …: not known
+  if(/^[-+*/%|&^.]=?=?$/.test(toks[x].v)&&toks[x].v.endsWith('=')&&toks[x].v.length>1||/^[-+*/%|&^.]$/.test(toks[x].v)&&toks[x+1]?.v==='='&&toks[x].s+1===toks[x+1].s){bound.add(a.v);continue;}
+  if(toks[x].v!=='='||toks[x+1]?.v==='='||arrowAt(toks,x))continue;
+  const prev=toks[x-2];
+  if(prev&&!(prev.k==='nl'||prev.v===';'||/^(?:const|let|var|my|our|local)$/.test(prev.v))){bound.add(a.v);continue;}
+  let y=x+1,d=0;const ex=[];
+  for(;y<toks.length;y++){const v=toks[y].v;if(!d&&(toks[y].k==='nl'||v===';'||v===','))break;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;ex.push(toks[y]);}
+  (assigned.get(a.v)??assigned.set(a.v,[]).get(a.v)).push(ex);
+ }
+ // a name bound another way (for p in …, with … as p) is not known
+ for(let x=0;x<toks.length;x++){const a=toks[x];if(a.k==='w'&&/^(?:for|as|foreach)$/.test(a.v)&&toks[x+1]?.k==='w')bound.add(toks[x+1].v);}
+ // the parameters of the functions the code defines (def r(f, …), function r(f, …), const r = (f, …) => …): a parameter
+ // takes the arguments at its place in every call of that function (none when the code does not call it); a function used
+ // other than by a call, exported (export …), decorated (@…, which may call it) or a method (python's class body, a
+ // __name__: called by the language) is not known. A parameter's name used outside its function's body is not known
+ const params=new Map(),fnNames=new Map(),opaque=new Set(),spans=new Map();
+ const col=y=>{let l=y;while(l>0&&toks[l-1].k!=='nl')l--;return l>0?toks[y].s-toks[l-1].s-1:toks[y].s;};
+ const hasClass=toks.some(b=>b.k==='w'&&b.v==='class');
+ for(let x=0;x<toks.length;x++){
+  const a=toks[x];let name=null,o=-1;
+  if(a.k==='w'&&/^(?:def|function)$/.test(a.v)&&toks[x+1]?.k==='w'&&toks[x+2]?.v==='('){name=toks[x+1].v;o=x+2;}
+  else if(a.k==='w'&&/^(?:const|let|var)$/.test(a.v)&&toks[x+1]?.k==='w'&&toks[x+2]?.v==='='&&toks[x+3]?.v==='('){
+   const e=callEnd(toks,x+3);if(e>0&&arrowAt(toks,e+1)){name=toks[x+1].v;o=x+3;}
+  }
+  else if(a.k==='w'&&/^(?:const|let|var)$/.test(a.v)&&toks[x+1]?.k==='w'&&toks[x+2]?.v==='='&&toks[x+3]?.v==='function'&&toks[x+4]?.v==='('){name=toks[x+1].v;o=x+4;}
+  if(name===null)continue;
+  const ps=callArgs(toks,o)??[];
+  fnNames.set(name,o);
+  // the function's body: python's lines indented deeper than the def, JavaScript's braces (or an arrow's expression)
+  const pe=callEnd(toks,o);let end;
+  if(a.v==='def'){const c0=col(x);end=toks.length-1;for(let y=pe+1;y<toks.length;y++)if(toks[y].k!=='nl'&&toks[y-1]?.k==='nl'&&col(y)<=c0){end=y-1;break;}}
+  else{let b=pe+1;if(arrowAt(toks,b))b+=2;if(toks[b]?.v==='{')end=callEnd(toks,b);else{let d=0;for(end=b;end<toks.length;end++){const v=toks[end].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}'){if(--d<0)break;}else if(!d&&(v===';'||toks[end].k==='nl'))break;}end--;}}
+  if(pe<0||end<0)opaque.add(name);
+  if(a.v==='def'&&(hasClass&&col(x)>0||/^__\w+__$/.test(name)))opaque.add(name);
+  for(const p of ps)if(p.length===1&&p[0].k==='w')(spans.get(p[0].v)??spans.set(p[0].v,[]).get(p[0].v)).push([o,end<0?o:end]);
+  let s=x;while(s>0&&toks[s-1].k==='nl')s--;
+  if(toks[x-1]?.v==='export'||toks[x-1]?.v==='async'&&toks[x-2]?.v==='export')opaque.add(name);
+  else if(s>0){let l=s-1;while(l>0&&toks[l-1].k!=='nl')l--;if(toks[l]?.v?.startsWith('@'))opaque.add(name);}
+  for(const [i,p] of ps.entries()){if(p.length===1&&p[0].k==='w')(params.get(p[0].v)??params.set(p[0].v,[]).get(p[0].v)).push({name,i});else for(const b of p)if(b.k==='w')bound.add(b.v);}
+ }
+ const callsOf=new Map();
+ for(const [name,o] of fnNames){
+  const cs=[];let other=false;
+  for(let x=0;x<toks.length;x++){
+   const a=toks[x];if(a.k!=='w'||a.v!==name||x+1===o)continue;
+   if(toks[x+1]?.v==='('&&toks[x-1]?.v!=='.')cs.push(callArgs(toks,x+1));
+   else if(!/^(?:def|function|const|let|var)$/.test(toks[x-1]?.v??''))other=true;
+  }
+  callsOf.set(name,other||opaque.has(name)?null:cs);
+ }
+ for(const [v,ss] of spans)for(let x=0;x<toks.length;x++)if(toks[x].k==='w'&&toks[x].v===v&&toks[x-1]?.v!=='.'&&!ss.some(([p,q])=>x>=p&&x<=q)){bound.add(v);break;}
+ const MAX=16;
+ const all=ps=>ps.every(p=>p!==null)?ps:null;
+ const product=(lists,sep)=>{let out=[''];for(const [i,l] of lists.entries()){const next=[];for(const a of out)for(const b of l)next.push(i?a+sep+b:b);if(next.length>MAX)return null;out=next;}return out;};
+ const ex=(ts,depth)=>{
+  if(depth>3||!ts?.length)return null;
+  if(ts.length===1&&litStr(ts[0])&&!/\$\{|#\{/.test(ts[0].body??''))return [ts[0].body];
+  if(ts.length===1&&ts[0].k==='w'){
+   const v=ts[0].v;if(bound.has(v))return null;
+   const as=[...(assigned.get(v)??[])];
+   for(const {name,i} of params.get(v)??[]){const cs=callsOf.get(name);if(!cs)return null;for(const c of cs){if(!c?.[i])return null;as.push(c[i]);}}
+   // a parameter of a function the code never calls takes no value
+   if(!as.length)return params.has(v)&&!assigned.has(v)?[]:null;
+   const vs=all(as.map(a=>ex(a,depth+1)));return vs&&vs.flat().length<=MAX?vs.flat():null;
+  }
+  // a + b, a / b (pathlib): each part known
+  for(const op of ['+','/']){
+   let d=0;const parts=[];let s=0;
+   for(let y=0;y<ts.length;y++){const v=ts[y].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;else if(!d&&v===op){parts.push(ts.slice(s,y));s=y+1;}}
+   if(parts.length){parts.push(ts.slice(s));const ps=all(parts.map(p=>ex(p,depth+1)));return ps&&product(ps,op==='/'?'/':'');}
+  }
+  // os.path.join(…), path.join(…), Path(…), pathlib.Path(…), path.resolve(…)
+  const o=ts.findIndex(b=>b.v==='(');
+  if(o>0&&ts.at(-1).v===')'&&/^(?:join|resolve|Path|PurePath|PurePosixPath)$/.test(ts[o-1].v)){
+   const as=callArgs(ts,o);if(!as?.length)return null;
+   const ps=all(as.map(p=>ex(p,depth+1)));return ps&&product(ps,'/');
+  }
+  return null;
+ };
+ return ts=>ex(ts,0);
+}
+// A write found by writeRisk (writeTarget): its target is added (true), or it is not known (false). The handle methods (f.write,
+// f.writelines) write where their open did (judged at the open).
+const TARGET_ARG={open:0,openSync:0,fopen:0,writeFileSync:0,appendFileSync:0,writeFile:0,appendFile:0,createWriteStream:0,file_put_contents:0,
+ copyFileSync:1,copyFile:1,cpSync:1,cp:1,renameSync:1,rename:1,replace:1,copy:1,copy2:1,copyfile:1,move:1,copytree:1,symlink:1,symlinkSync:1,link:1,linkSync:1};
+function writeTarget(toks,x,recv,name,targets,resolve,isModule){
+ // (a module's write, fs.write(fd, …) and File.write(p, …), is not a handle's)
+ if(/^(?:write|writelines|flush|close|truncate|end)$/.test(name)&&recv&&!isModule(recv.v))return true;
+ // a method of a path (Path('x').write_text(…), p.write_text(…), Path('x').open('w')): the path is its receiver
+ if(/^(?:write_text|write_bytes|touch|open|mkdir)$/.test(name)&&recv){
+  let recvToks;
+  if(recv.v===')'){let d=0,y=x-2;for(;y>=0;y--){const v=toks[y].v;if(v===')')d++;else if(v==='('&&--d===0)break;}let s=y-1;while(s>0&&(toks[s-1].v==='.'||toks[s].v==='.'))s--;recvToks=toks.slice(Math.max(0,s),x-1);}
+  else recvToks=[recv];
+  const p=resolve(recvToks);if(p===null)return false;targets.push(...p);return true;
+ }
+ const i=TARGET_ARG[name];if(i===undefined)return false;
+ const as=callArgs(toks,x+1);if(!as?.[i])return false;
+ const p=resolve(as[i]);if(p===null)return false;targets.push(...p);return true;
+}
+function writeRisk(n,t){
  const kind=interpKind(n),toks=codeTokens(kind==='perl'?perlCode(t):t,kind);
- if(!toks)return true;
+ if(!toks)return 3;
  const spans=[];
  for(const c of literalLaunches(kind,t,spans)){
-  if(/[>|;&`$(]/.test(c))return true;
+  if(/[>|;&`$(]/.test(c))return 3;
   const ws=c.trim().split(/\s+/).map(w=>w.replace(/^'|'$/g,'')),b=base(ws[0]??'');
-  if(!(b==='git'?GIT_READS.test(ws[1]??''):READ_ONLY.test(b)))return true;
+  if(!(b==='git'?GIT_READS.test(ws[1]??''):READ_ONLY.test(b)))return 3;
  }
- // the functions the code defines (def f, function f, sub f, const f = …, f = lambda …): their bodies are read here too
+ // the functions the code defines (def f, function f, sub f, const f = (…) => …): their bodies are read here too. A name
+ // bound to a value (const w = fs.writeSync) is not one
  const defined=new Set();
- for(let x=0;x<toks.length;x++){const a=toks[x];if(a.k==='w'&&/^(?:def|function|sub|class|const|let|var)$/.test(a.v)&&toks[x+1]?.k==='w')defined.add(toks[x+1].v);}
+ const stmtEnd=x=>{let y=x;while(y<toks.length&&toks[y].k!=='nl'&&toks[y].v!==';')y++;return y;};
+ for(let x=0;x<toks.length;x++){
+  const a=toks[x];if(a.k!=='w'||toks[x+1]?.k!=='w')continue;
+  if(/^(?:def|function|sub|class)$/.test(a.v))defined.add(toks[x+1].v);
+  else if(/^(?:const|let|var)$/.test(a.v)&&toks[x+2]?.v==='='&&toks.slice(x+3,stmtEnd(x)).some((b,y)=>arrowAt(toks,x+3+y)||b.v==='function'))defined.add(toks[x+1].v);
+ }
+ // review (new first 010 H4): the names that hold a file module (import shutil as sh, const f = require('fs'), import *
+ // as f from 'fs') and the names imported from one (from shutil import copy, const {writeSync: w} = require('fs')),
+ // with the name each stands for: a call of one is read as the module's (copy is shutil.copy, not a list's copy)
+ const modAlias=new Set(),fromFile=new Map();
+ const FILE_SPEC=/^(?:node:)?(?:fs|fs\/promises|fs-extra|graceful-fs|os|shutil|pathlib|io|codecs|tempfile|fileutils|pathname)$/;
+ for(let x=0;x<toks.length;x++){
+  const a=toks[x];if(a.k!=='w')continue;
+  if(a.v==='import'&&kind==='python'){
+   // import shutil as sh, import os, pathlib as p
+   for(let y=x+1,e=stmtEnd(x);y<e;y++)if(toks[y].v==='as'&&toks[y+1]?.k==='w'&&FILE_MODULES.test(toks[y-1]?.v??''))modAlias.add(toks[y+1].v);
+   continue;
+  }
+  if(a.v==='from'&&kind==='python'&&FILE_MODULES.test(toks[x+1]?.v??'')){
+   // from shutil import copy, move as mv; from os import replace
+   const e=stmtEnd(x);
+   for(let y=x+2;y<e;y++){const b=toks[y];if(b.k!=='w'||b.v==='import'||b.v==='as')continue;if(toks[y-1]?.v==='as')continue;const as=toks[y+1]?.v==='as'?toks[y+2]?.v:b.v;fromFile.set(as,b.v);}
+   continue;
+  }
+  if(JS_KINDS.has(kind)&&(a.v==='require'||a.v==='import'||a.v==='from')){
+   const e=stmtEnd(x),strTok=toks.slice(x,Math.min(e,x+4)).find(b=>b.k==='str');
+   if(!strTok||!FILE_SPEC.test(strTok.body??''))continue;
+   // the statement's start to here: const f = require('fs'), const {a, b: c} = require('fs'), import f, {a as c} from 'fs'
+   let s=x;while(s>0&&toks[s-1].k!=='nl'&&toks[s-1].v!==';')s--;
+   const head=toks.slice(s,x);let inBraces=false;
+   for(let y=0;y<head.length;y++){
+    const b=head[y];
+    if(b.v==='{'){inBraces=true;continue;}if(b.v==='}'){inBraces=false;continue;}
+    if(b.k!=='w'||/^(?:const|let|var|import|as|from|require)$/.test(b.v))continue;
+    if(inBraces){if(head[y+1]?.v===':'||head[y+1]?.v==='as')continue;const orig=head[y-1]?.v===':'||head[y-1]?.v==='as'?head[y-2]?.v:b.v;fromFile.set(b.v,orig);}
+    else modAlias.add(b.v);
+   }
+  }
+ }
+ const isModule=v=>FILE_MODULES.test(v??'')||modAlias.has(v);
+ const targets=[],resolve=writeTargetResolver(toks);
+ // the words that start a statement or join one in ruby, perl and php, not a call without parentheses
+ const NOT_CALL=/^(?:if|elsif|elif|else|unless|while|until|for|foreach|do|end|and|or|not|then|return|my|our|local|use|no|require|include|sub|def|class|module|begin|rescue|ensure|when|case|in|qw|q|qq|eq|ne|lt|gt|le|ge|cmp|x|undef|nil|true|false|self|new|lambda|proc|yield|next|last|redo|break)$/;
  for(let x=0;x<toks.length;x++){
   const a=toks[x];
-  if(a.k!=='w'||toks[x+1]?.v!=='(')continue;
+  if(a.k!=='w')continue;
+  const paren=toks[x+1]?.v==='(';
+  // review (new first 010 H4): ruby, perl and php call without parentheses (File.write p, s; open F, '>…'): a name
+  // followed by an argument is a call too
+  const bare=!paren&&/^(?:ruby|irb|perl|php)$/.test(kind)&&!NOT_CALL.test(a.v)&&toks[x-1]?.v!=='->'&&(toks[x+1]?.k==='str'||toks[x+1]?.k==='num'||toks[x+1]?.k==='w'&&!NOT_CALL.test(toks[x+1].v)||/^[$@%\\[{]/.test(toks[x+1]?.v??''));
+  if(!paren&&!bare)continue;
   // a process launch read above (subprocess.run(['git','status'])) is judged by its program
   if(spans.some(([p,q])=>a.s>=p&&a.s<q))continue;
   // a definition (def f(…), function f(…)) is not a call
   if(/^(?:def|function|sub|class)$/.test(toks[x-1]?.v??''))continue;
-  if(/^(?:open|fopen|sysopen|openSync)$/.test(a.v)){if(!openReads(toks,x,kind))return true;continue;}
-  const recv=toks[x-1]?.v==='.'?toks[x-2]:null;
-  if(recv&&FILE_MODULES.test(recv.v??'')){if(!READ_FILE_CALLS.test(a.v))return true;continue;}
+  const recv=toks[x-1]?.v==='.'||toks[x-1]?.v==='::'?toks[x-2]:null;
+  const write=name=>{if(bare||!writeTarget(toks,x,recv,name,targets,resolve,isModule))return 3;return 0;};
+  if(/^(?:open|fopen|sysopen|openSync)$/.test(a.v)){if(!bare&&openReads(toks,x,kind))continue;if(write(a.v))return 3;continue;}
+  if(recv&&isModule(recv.v)){if(!READ_FILE_CALLS.test(a.v)&&write(a.v))return 3;continue;}
+  if(!recv&&fromFile.has(a.v)){if(!READ_FILE_CALLS.test(fromFile.get(a.v))&&write(fromFile.get(a.v)))return 3;continue;}
   if(/^(?:if|elif|while|for|return|not|and|or|in|is|lambda|with|switch|catch|typeof|await|yield|unless|until|super|self|this)$/.test(a.v))continue;
+  // a file function's name that is also a string's, a list's or a dict's method (copy, replace) only as a method
+  if(!recv&&/^(?:copy|replace|move|link|rename|remove|touch)$/.test(a.v)){if(write(a.v))return 3;continue;}
   if(SAFE_CALLS.test(a.v)||READ_FILE_CALLS.test(a.v)&&!recv||defined.has(a.v))continue;
-  return true;
+  if(write(a.v))return 3;
  }
- return false;
+ return targets.length?Math.max(...targets.map(pathRisk)):0;
 }
 // #2708 (review M1): the programs known to take no command, code or program from their arguments (a closed list: a
 // launcher such as ssh or setsid, sort --compress-program, rg --pre, awk and sed with a value script, find -exec are not
@@ -3381,7 +3571,7 @@ function skippedUse(code,bound){
   bound.seq=(bound.seq??0)+1;
   const n=base(ws[0]);
   if(!afterWriteData(ws,bound)){(bound.nonData??=[]).push(bound.seq);if((bound.signedSeqs??new Set()).size)return SIGNED_USE;}
-  if(DEFAULT_LOADERS.test(n)){(bound.loaders??=[]).push(bound.seq);if((bound.signedWriteSeqs??new Set()).size)return SIGNED_USE;}
+  if(DEFAULT_LOADERS.test(n)){const need=loaderNeed(ws);(bound.loaders??=[]).push({seq:bound.seq,need});if((bound.signedWrites??[]).some(w=>w.risk>=need))return SIGNED_USE;}
  }
  return null;
 }
@@ -4018,7 +4208,7 @@ function writtenUse(cmd,v,bound,text){
  }
  // review 008 H2 (the decision on option 1, narrowed): a program that may read a default-named config, hook or build file
  // (DEFAULT_LOADERS: git with any subcommand, make, npm …) is not a data program next to signed code that writes files
- if(!reserved&&!fn&&DEFAULT_LOADERS.test(n)){(bound.loaders??=[]).push(bound.seq);if([...(bound.signedWriteSeqs??[])].some(s=>s!==bound.seq))return SIGNED_USE;}
+ if(!reserved&&!fn&&DEFAULT_LOADERS.test(n)){const need=loaderNeed(cw);(bound.loaders??=[]).push({seq:bound.seq,need});if((bound.signedWrites??[]).some(w=>w.seq!==bound.seq&&w.risk>=need))return SIGNED_USE;}
  // reviews 2686-007 N4, 008 N4 and N5: a write not followed after code read as data (in a loop, it may run again after it)
  if(bound.outside&&bound.dataRead&&!writesFollowed(cw))return WRITTEN_USE;
   if(bound.outside&&!reserved&&!afterWriteData(cw,bound)){if(!readsAsData(v,bound,text))return WRITTEN_USE;bound.dataRead=true;}
@@ -5042,7 +5232,7 @@ function codeSinks(n,t,bound,dir,depth=0){
   // (make and Makefile, npm run and package.json, pytest and conftest.py, git commit and its hooks): as a command after
   // the code in the same Bash command (writtenUse), it asks where the code has a sign (git with a subcommand that reads
   // and the data programs pass). The words of the launches themselves are not the sign (execvp('kubectl', …) is judged)
-  else if(signed()){const ws=c.split(/\s+/).map(w=>w.replace(/^'|'$/g,''));const b=base(ws[0]??'');if(ws[0]&&((b==='git'?!GIT_READS.test(ws[1]??''):!afterWriteData(ws,bound))||DEFAULT_LOADERS.test(b)&&writesFiles(n,t)))why??=`codeの文字列が一覧の操作を含み、dataとして読むだけと分からないprogram（${b}）を起動する（codeが書いたfileを既定の名前で読み込み得る）`;}
+  else if(signed()){const ws=c.split(/\s+/).map(w=>w.replace(/^'|'$/g,''));const b=base(ws[0]??'');if(ws[0]&&((b==='git'?!GIT_READS.test(ws[1]??''):!afterWriteData(ws,bound))||DEFAULT_LOADERS.test(b)&&writeRisk(n,t)>=loaderNeed(ws)))why??=`codeの文字列が一覧の操作を含み、dataとして読むだけと分からないprogram（${b}）を起動する（codeが書いたfileを既定の名前で読み込み得る）`;}
  }
  const net=networkUse(kind,toks,t);
  if(net)why??=`外部へ書き込み得る通信（${net}）をする`;
@@ -5447,7 +5637,7 @@ function shapeAsks(n,cw,filled,at,stdin,texts){
 function runText(r,t,bound,ctx,what,given){
  if(r.kind!=='interp'){const d=checkExternal(t,{cwd:ctx.cwd,dir:r.dir??null},1,bound);if(d)return d;}
  // #2708: an interpreter's code is judged by its sinks (codeSinks); a program read both ways by the signs as before
- if(r.kind==='interp'){const x=codeSinks(r.n,t,bound,r.dir);if(x)return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが${x}`);if(signs(t,bound)&&((bound.nonData??[]).some(s=>s!==r.seq)||writesFiles(r.n,t)&&(bound.loaders??[]).some(s=>s!==r.seq)))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を名指し、同じBash commandの他のcommandがcodeの書いたfileを実行・読込みし得る`);}
+ if(r.kind==='interp'){const x=codeSinks(r.n,t,bound,r.dir);if(x)return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが${x}`);if(signs(t,bound)&&((bound.nonData??[]).some(s=>s!==r.seq)||(risk=>risk>0&&(bound.loaders??[]).some(l=>l.seq!==r.seq&&risk>=l.need))(writeRisk(r.n,t))))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を名指し、同じBash commandの他のcommandがcodeの書いたfileを実行・読込みし得る`);}
  else if(r.kind!=='shell'&&signs(t,bound))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を起動し得る`);
  if(r.kind!=='shell'&&runsCode(r.n,t)){
   const u=UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが字句の定数でないcode・processを評価・起動し得る`);

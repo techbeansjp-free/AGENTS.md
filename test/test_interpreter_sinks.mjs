@@ -352,12 +352,71 @@ test('signed code writes a file unless every call is known to read: an unlisted 
   `python3 -c "import sys; f=open('.git/config', sys.argv[1]); f.write('terraform apply')" a; git status`,
   `python3 -c "import subprocess; subprocess.run(['sed','-i','\\$a x: ; terraform apply','Makefile']); subprocess.run(['make','x'])"`,
   `python3 -c "import subprocess; subprocess.run(['cat','x: ; terraform apply']); subprocess.run(['make','x'])"`,
+  // review (new first 010 H4): a call without parentheses (ruby, perl), a file function imported or held under another name
+  `perl -e "open F, '>>.git/config'; print F qq([core]\\n\\tfsmonitor = terraform apply\\n)"; git status`,
+  `ruby -e "File.write '.git/config', %q([core]\\n\\tfsmonitor = terraform apply\\n)"; git status`,
+  `python3 -c "from shutil import copy; copy('x','.git/config'); print('terraform apply')"; git status`,
+  `python3 -c "import shutil as sh; sh.copy('x','.git/config'); print('terraform apply')"; git status`,
+  `python3 -c "from os import replace; replace('x','.git/config'); print('terraform apply')"; git status`,
+  `node -e "const w=require('fs').writeFileSync; w('.git/config','terraform apply')"; git status`,
+  "cat > a.rb <<'EOF'\nFile.write '.git/config', 'fsmonitor = terraform apply'\nEOF\nruby a.rb; git status",
  ])assert.match(decide(c),/^ask:/,c);
  for(const c of [
   `python3 -c "import json,re,os; t=open('draft.md').read(); d=json.loads('{}'); print(re.sub('a','b',t), os.path.join('a','b'), len(t), 'terraform apply')"; git status`,
   `node -e "const fs=require('fs'); const t=fs.readFileSync('draft.md','utf8'); console.log(t.split(' ').map(l=>l.trim()).join(' '), 'terraform apply')"; git status`,
   `perl -e "open(F,'<','draft.md'); print 'terraform apply'"; git status`,
   `python3 -c "import pathlib; print(pathlib.Path('draft.md').open().read(), 'terraform apply')"; git status`,
+  `python3 -c "print(open('draft.md').read().replace('a','b'), 'terraform apply')"; git status`,
+  `ruby -e "puts File.read('draft.md'); puts 'terraform apply'"; git status`,
+  `python3 -c "from os.path import join; print(join('a','b'), 'terraform apply')"; git status`,
+  `node -e "const {readFileSync}=require('fs'); console.log(readFileSync('draft.md','utf8'), 'terraform apply')"; git status`,
   `python3 -c "import os; os.execvp('kubectl',['kubectl','get','pods'])"`,
  ])assert.equal(decide(c),'pass',c);
+});
+test('signed code that edits only documents, or files git does not read, passes next to git: no unnecessary confirmation',()=>{
+ // the owner's constraint (2026-12-29): no unnecessary confirmation. A target known by its literal path is judged by what
+ // loads it: git status, diff and log run only git's configuration (.git/…, a gitconfig, hooks); git commit's hooks, make,
+ // npm and pytest may run any file but a document
+ for(const c of [
+  `python3 -c "p='docs/PR.md'; s=open(p).read(); open(p,'w').write(s.replace('x','terraform apply'))"; git diff`,
+  `python3 -c "p='docs/PR.md'; s=open(p).read(); open(p,'w').write(s.replace('x','terraform apply'))"; git add docs/PR.md && git commit -m doc && git push`,
+  `node -e "const fs=require('fs');const p='src/a.mjs';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('x','terraform apply'))"; git diff`,
+  `python3 -c "import os; p=os.path.join('docs','a.md'); open(p,'w').write('npm publish')"; git log -1`,
+ ])assert.equal(decide(c),'pass',c);
+ for(const c of [
+  `node -e "const fs=require('fs');const p='src/a.mjs';fs.writeFileSync(p,'terraform apply')"; git commit -am x`,
+  `python3 -c "p='Makefile'; open(p,'w').write('x: ; terraform apply')"; make x`,
+  `python3 -c "import sys; open(sys.argv[1],'w').write('terraform apply')" docs/a.md; git diff`,
+  `python3 -c "p='.git/hooks/pre-commit'; open(p,'w').write('terraform apply')"; git commit -m x`,
+  `python3 -c "open('.husky/pre-commit','w').write('terraform apply')"; git commit -m x`,
+ ])assert.match(decide(c),/^ask:/,c);
+});
+test('a write target named by a name assigned more than once is judged by each value; a compound assignment is not known',()=>{
+ assert.equal(decide(`python3 -c "p='a.md'; open(p,'w').write('terraform apply'); p='b.md'; open(p,'w').write('x')"; git diff`),'pass');
+ assert.match(decide(`python3 -c "p='a.md'; open(p,'w').write('terraform apply'); p='.git/config'; open(p,'a').write('x')"; git diff`),/^ask:/);
+ assert.match(decide(`python3 -c "p='.git'; p+='/config'; open(p,'a').write('terraform apply')"; git diff`),/^ask:/);
+});
+test('a write target that is a parameter of a function the code defines takes the arguments of every call; a function passed as a value is not known',()=>{
+ const js=(calls)=>`node -e "const fs=require('fs');const rep=(f,a,b)=>{const s=fs.readFileSync(f,'utf8');fs.writeFileSync(f,s.split(a).join(b))};${calls}" ; git status`;
+ assert.equal(decide(js(`rep('docs/a.md','terraform apply','x');rep('README.md','a','b')`)),'pass');
+ assert.match(decide(js(`rep('docs/a.md','terraform apply','x');rep('.git/config','a','b')`)),/^ask:/);
+ assert.match(decide(js(`rep(process.argv[1],'terraform apply','x')`)),/^ask:/);
+ assert.match(decide(js(`const t='terraform apply';['a.md'].forEach(rep)`)),/^ask:/);
+ // a helper the code never calls writes nothing; one exported or decorated may be called by others
+ assert.equal(decide(js(`const t='terraform apply';fs.writeFileSync('docs/a.md',t)`)),'pass');
+ assert.match(decide(`node -e "const fs=require('fs');export const rep=(f)=>{fs.writeFileSync(f,'terraform apply')}"; git status`),/^ask:/);
+ assert.match(decide(`python3 -c "import atexit\n@atexit.register\ndef rep(f):\n    open(f,'a').write('terraform apply')"; git status`),/^ask:/);
+ assert.equal(decide(`python3 -c "def rep(f, a, b):\n    open(f,'w').write(open(f).read().replace(a,b))\nrep('docs/a.md','terraform apply','x')"; git diff`),'pass');
+ assert.match(decide(`python3 -c "def rep(f, a, b):\n    open(f,'w').write(open(f).read().replace(a,b))\nrep('.husky/pre-commit','terraform apply','x')"; git commit -m x`),/^ask:/);
+});
+test('a parameter name used outside its function, a method, a case-changed .git, test*.txt next to pytest and git with a config option ask',()=>{
+ assert.match(decide(`python3 -c "class W:\n    def __init__(self, p):\n        open(p,'a').write('terraform apply')\nW('.git/config')"; git status`),/^ask:/);
+ assert.match(decide(`node -e "const fs=require('fs');const h=(p)=>{};process.argv.slice(2).forEach(p=>fs.writeFileSync(p,'terraform apply'))"; git status`),/^ask:/);
+ assert.match(decide(`node -e "const fs=require('fs');const rep=(f)=>{fs.writeFileSync(f,'x')};rep('a.md');for(const f of process.argv.slice(2))fs.writeFileSync(f,'terraform apply')"; git commit -m x`),/^ask:/);
+ assert.match(decide(`python3 -c "open('test_notes.txt','w').write('terraform apply')"; pytest`),/^ask:/);
+ assert.match(decide(`python3 -c "open('.GIT/config','a').write('terraform apply')"; git status`),/^ask:/);
+ assert.match(decide(`python3 -c "open('g/config','a').write('terraform apply')"; git --git-dir=g status`),/^ask:/);
+ assert.match(decide(`python3 -c "open('w.mjs','w').write('terraform apply')"; git -c core.fsmonitor=./w.mjs status`),/^ask:/);
+ // the same helper whose parameter is used only in its body passes
+ assert.equal(decide(`python3 -c "def rep(f):\n    s=open(f).read()\n    open(f,'w').write(s.replace('terraform apply','x'))\nrep('docs/a.md')"; git -C . status`),'pass');
 });
