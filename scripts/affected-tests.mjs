@@ -4,10 +4,13 @@
  * and source (scripts/fn-test-graph.mjs) and, when given, a measurement of it (scripts/fn-test-graph-measure.mjs).
  * Development only: scripts/ is not distributed.
  *
- * It is not the check before a commit. `review-run --pre-commit` runs every test, and its pass is reused as evidence by
- * the review and merge-check. This check records nothing, its pass is evidence of nothing, and its selection is never
- * the command given to `review-run --test-command`. Every output says how many of all were chosen and that the whole
- * suite has not run.
+ * #2599 (#2681 item 10, Fable and Astra agreed 2026-12-29): in this repository it is also the check before a commit:
+ * `review-run <wt> --pre-commit --test-command 'node scripts/affected-tests.mjs --run'` (the command itself, never a
+ * list of the files it chose). The review gets the command and its counts, not "every test passed"; the pass is reused
+ * only for the same tree and the same command; before the merge the required CI runs every test file. It is not
+ * declared as testCommand in light-path.json (that would make merge-check, local-check and the re-check gate run it),
+ * and it is not distributed: a project without a required check passes merge-check on the recorded command alone.
+ * Every output says how many of all were chosen, and whether the whole suite has run; a selection of none runs all.
  *
  * What it chooses (the test files `npm test` runs; the working tree against the base of the change, not HEAD):
  * - the test files whose tests or helpers reach a changed unit by the static edges (calls, may_reach, covers), or whose
@@ -325,8 +328,8 @@ export function select(root,{measurement=null,env=process.env}={}){
 }
 
 /** The line every output carries. */
-export const countLine=result=>`選んだ ${result.selected.length} 件 / 全 ${result.all.length||'?'} 件、全部は未実行`;
-const NOT_EVIDENCE='この確認の合格は記録せず、証拠にならない。commit の前は review-run --pre-commit が全部の試験を流す。選んだ file を review-run の --test-command に渡さない';
+export const countLine=result=>result.all.length&&result.selected.length===result.all.length?`選んだ ${result.all.length} 件 / 全 ${result.all.length} 件（全部）`:`選んだ ${result.selected.length} 件 / 全 ${result.all.length||'?'} 件、全部は未実行`;
+const NOT_EVIDENCE='この確認は全部の試験の合格ではない。review-run --pre-commit の --test-command には、選んだ file の一覧でなく、この命令（node scripts/affected-tests.mjs --run）を渡す。merge の前は CI が全部の試験を流す';
 
 export function report(result){
  const lines=[];
@@ -414,13 +417,15 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
  // No list of every test file (npm test unreadable, no Git): nothing can be chosen or run, which is no pass.
  if(!result.all.length){stderr.write(`affected-tests: 全部の試験を決められないので、選べない・流せない（${result.fallback.join(' / ')}）\n`);return 1;}
  if(!o.run)return 0;
- const files=result.selected.map(s=>s.file);
- if(!files.length){stdout.write(`流す試験が無い。${countLine(result)}\n`);return 0;}
+ // #2599: a selection that chooses nothing passes no test: it runs every test file (this command is the --test-command of
+ // review-run --pre-commit in this repository, whose pass must come from tests that ran).
+ const none=!result.selected.length;
+ const files=none?result.all:result.selected.map(s=>s.file);
  const t0=performance.now();
  // NODE_TEST_CONTEXT marks a process the test runner started: node --test under it reports to that runner, not here.
  const runEnv={...env};delete runEnv.NODE_TEST_CONTEXT;
  const p=spawnSync(process.execPath,['--test',...(o.jobs?[`--test-concurrency=${o.jobs}`]:[]),...files],{cwd:o.root,stdio:'inherit',env:runEnv});
- stdout.write(`${countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}）\n${NOT_EVIDENCE}\n`);
+ stdout.write(`${none?`選んだ試験が無いので、全部の試験（${files.length} 件）を流した`:countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}）\n${NOT_EVIDENCE}\n`);
  return p.status===0?0:1;
 }
 

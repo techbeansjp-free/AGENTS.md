@@ -1,7 +1,7 @@
 /**
- * The fast check while editing (scripts/affected-tests.mjs): only the test files the change reaches, by the union of
+ * The check of the tests a change reaches (scripts/affected-tests.mjs; while editing, and before a commit in this repository): only the test files the change reaches, by the union of
  * the static edges and a measurement of the function-level graph; every test file whenever it cannot narrow safely.
- * Its output always says how many of all it chose and that the whole suite has not run, and it is no evidence.
+ * Its output always says how many of all it chose and whether the whole suite has run; a selection of none runs all (#2599).
  * A selection miss found in a CI run of everything (audit) is recorded, and from then on it stops narrowing.
  */
 import {test} from 'node:test';
@@ -63,8 +63,8 @@ test('a function body changed: only the tests that reach it, the always list and
  assert.equal(countLine(r),'選んだ 3 件 / 全 5 件、全部は未実行');
  const text=report(r);
  assert.match(text,/選んだ 3 件 \/ 全 5 件、全部は未実行/);
- assert.match(text,/証拠にならない/);
- assert.match(text,/--test-command に渡さない/);
+ assert.match(text,/全部の試験の合格ではない/);
+ assert.match(text,/選んだ file の一覧でなく、この命令（node scripts\/affected-tests\.mjs --run）を渡す/);
 });
 
 test('a change outside the functions (a constant) makes the whole file changed: its importers are chosen too',t=>{
@@ -115,7 +115,7 @@ test('falls back to every test file, saying why, whenever it cannot narrow safel
   const r=select(root,{env});
   assert.match(r.fallback.join('\n'),reason,name);
   assert.deepEqual(chosen(r),ALL,name);
-  assert.equal(countLine(r),'選んだ 5 件 / 全 5 件、全部は未実行',name);
+  assert.equal(countLine(r),'選んだ 5 件 / 全 5 件（全部）',name);
   assert.match(report(r),/全部の試験に倒した/,name);
  }
  // A failure to judge: no base, an unreadable configuration.
@@ -396,4 +396,29 @@ test('a step definition that reads the repository is run through its runner: fro
  const {root,env}=repo(t,files);
  write(root,'src/b.mjs',files['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
  assert.match(select(root,{env}).fallback.join(),/npm test が直接流さない試験の file（test\/steps\/read\.mjs）/);
+});
+
+// #2599 (#2681 item 10): this repository gives `node scripts/affected-tests.mjs --run` to review-run --pre-commit as
+// --test-command, so a selection that chooses nothing never passes without running a test (it runs every test file),
+// and a selection of every file says so (not 「全部は未実行」).
+test('--run with an empty selection runs every test file; a selection of every file says it is all of them',t=>{
+ const files={...FILES,[CONFIG_FILE]:JSON.stringify({...CONFIG,always:[]})};
+ delete files['test/test_spawn.mjs'];
+ const {root,base}=repo(t,files);
+ write(root,'src/lonely.mjs','export function lonely(){return 1;}\n');
+ const env={...process.env,ASC_FN_TEST_BASE:base};
+ const run=args=>spawnSync(process.execPath,[SCRIPT,'--root',root,...args],{encoding:'utf8',env});
+ const listed=run([]);
+ assert.equal(listed.status,0,listed.stderr);
+ assert.match(listed.stdout,/選んだ 0 件 \/ 全 4 件、全部は未実行/);
+ const r=run(['--run','--jobs','1']);
+ assert.equal(r.status,0,r.stdout+r.stderr);
+ assert.match(r.stdout,/ℹ tests 4\b|# tests 4\b/,'every test file ran');
+ assert.match(r.stdout,/選んだ試験が無いので、全部の試験（4 件）を流した/);
+ assert.doesNotMatch(r.stdout,/流す試験が無い/);
+ // a fallback chooses every file: the count says it is all of them
+ write(root,'docs/x.md','# y\n');
+ const all=run([]);
+ assert.match(all.stdout,/選んだ 4 件 \/ 全 4 件（全部）/);
+ assert.doesNotMatch(all.stdout,/選んだ 4 件 \/ 全 4 件、全部は未実行/);
 });
