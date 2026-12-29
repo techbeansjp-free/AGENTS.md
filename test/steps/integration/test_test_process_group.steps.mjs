@@ -61,13 +61,15 @@ Then(...nodeTest('at the limit the whole group gets SIGTERM, then SIGKILL after 
  assert(elapsed>=3500,`SIGKILL comes only after the grace period (${elapsed} ms)`);
  // #2759: the size of the log when the group got SIGTERM; what a member writes after it (here 200 ms after) is past it.
  // late.cjs writes its marker once its handler is set, and the shell prints ready only after it; a run cut before ready
- // (a loaded machine) is run again with a longer limit, so the result is decided on those events and not on the time.
+ // (a loaded machine) is run again with a longer limit, and so is one where after was already written when the helper
+ // read the size (the helper held for 200 ms between the signal and the read: the whole log is then before the cut). The
+ // result is decided on those events and not on the time; a helper that reads the size late on every run still fails.
  fs.writeFileSync(path.join(g.dir,'late.cjs'),"process.on('SIGTERM',()=>setTimeout(()=>{process.stdout.write('after\\n');process.exit(0);},200));require('fs').writeFileSync(process.argv[2],'');setInterval(()=>{},1000);");
  let late,text='';
  for(const [i,limit] of [3000,15000,60000].entries()){
   const log=path.join(g.dir,`late-${i}.log`),fd=fs.openSync(log,'w');
   try{late=groupSpawnSync(`${node} late.cjs late-ready-${i} & while [ ! -f late-ready-${i} ]; do sleep 0.05; done; echo ready; wait`,{cwd:g.dir,stdio:['ignore',fd,fd],shell:true,timeout:limit,graceMs:2000});}finally{fs.closeSync(fd);}
-  text=fs.readFileSync(log,'utf8');if(text.startsWith('ready\n'))break;
+  text=fs.readFileSync(log,'utf8');if(text.startsWith('ready\n')&&late.cutOutputBytes!==Buffer.byteLength(text))break;
  }
  assert.equal(late.error?.code,'ETIMEDOUT',JSON.stringify(late));
  assert.equal(text,'ready\nafter\n');assert.equal(late.cutOutputBytes,'ready\n'.length,JSON.stringify(late));
