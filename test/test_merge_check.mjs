@@ -4064,7 +4064,14 @@ test('--small accepts a first review without High and the commits after it only 
   return w;
  };
  const check=(w,specs,options={})=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain(specs),...options},{runner:runner(w),sleep:()=>{}});
- const first=[{head:REVIEWED,medium:1}];
+ const catalogue=over=>`- M1 Medium src/util.mjs:1: x\n\n\`\`\`asc-findings\n[{"id":"M1","severity":"Medium","where":"src/util.mjs:1","overPermission":${over}}]\n\`\`\`\nASC-REVIEW high=0 medium=1 low=0\n`;
+ const first=[{head:REVIEWED,result:catalogue(false)}];
+ // A Medium that allows too much keeps its re-check; a PR HEAD still at the reviewed HEAD fixed nothing.
+ const over=check(smallWorld([['src/util.mjs']]),[{head:REVIEWED,result:catalogue(true)}],{small:true});
+ assert.equal(status(over,'reviewEvidence'),'fail');assert.doesNotMatch(detail(over,'reviewEvidence'),/small tier/);
+ const same=smallWorld([['src/util.mjs']]);same.compare[`main...${REVIEWED}`]={...same.compare[`main...${HEAD}`]};
+ const unfixed=mergeCheck({repo:REPO,pr:7,head:REVIEWED,base:'main',reviewStatus:reviewChain(first),small:true},{runner:runner(Object.assign(same,{pr:{...same.pr,headRefOid:REVIEWED}})),sleep:()=>{}});
+ assert.doesNotMatch(detail(unfixed,'reviewEvidence'),/small tier/);
  const ok=check(smallWorld([['src/util.mjs'],['test/test_util.mjs']]),first,{small:true});
  assert.equal(status(ok,'riskTier'),'pass',detail(ok,'riskTier'));
  assert.equal(status(ok,'reviewEvidence'),'pass',detail(ok,'reviewEvidence'));assert.match(detail(ok,'reviewEvidence'),/small tier: the first review's 1 Medium/);

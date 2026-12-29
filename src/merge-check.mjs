@@ -593,7 +593,11 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // #2778: a chain that is a first review alone, without High (Medium and Low may be open: the implementer fixes them and the
  // required checks run on the PR HEAD); merge-check --small accepts it without a re-check when the tier at the HEAD is small.
  const firstOnly=chain.groups.length===1&&chain.groups[0].kind==='initial'&&chain.counts.high===0;
- const settlement=smallTier&&firstOnly&&!chain.counts.high?{note:`small tier: the first review's ${chain.counts.medium} Medium finding(s) are fixed without a re-check (the tier at the PR HEAD is small and the review reported no High)`}:findingSettlement(chain,entries,settle);
+ // The Medium are left to the commits after the review (a PR HEAD at the reviewed HEAD fixed nothing), and only when each
+ // can be read and none allows too much (an over-permission finding keeps its re-check, as ASC never waives one).
+ const smallMedium=()=>{if(!chain.counts.medium)return true;const list=chainFindingList(chain.last.items,entries);return !list.unread.length&&!list.malformed.length&&list.findings.length>0&&!list.findings.some(f=>f.overPermission);};
+ const smallOk=smallTier&&firstOnly&&(chain.counts.medium===0||head!==chain.reviewed)&&smallMedium();
+ const settlement=smallOk?{note:`small tier: the first review's ${chain.counts.medium} Medium finding(s) are fixed by the commits after it without a re-check (the tier at the PR HEAD is small, and the review reported no High and no over-permission)`}:findingSettlement(chain,entries,settle);
  if(settlement.problem)return {evidence:item('reviewEvidence','fail',settlement.problem+(firstOnly&&!small?SMALL_HINT:'')),reviewed:null};
  // #2510: with the open findings settled, a review that answered a question resolved confirms it as a review without High
  // or Medium does (the questions are read from this chain).
