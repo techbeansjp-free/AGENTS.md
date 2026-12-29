@@ -66,6 +66,13 @@ test('#2720: a value the text does not fix, or an unquoted value that may split 
   'test -f x && P=12; gh api repos/o/r/pulls/$P/reviews',
   'P=12; read P; gh api repos/o/r/pulls/$P/reviews',
   'P=12; bash -c \'gh api repos/o/r/pulls/$P/reviews\'',
+  // names the shells tie to other state (zsh: PROMPT and PS1, psvar and PSVAR), arithmetic, printf %n and a glob
+  // qualifier after a quoted word (#2732) leave the value unfixed
+  'PROMPT=GET; PS1=DELETE; gh api -X $PROMPT repos/o/r/pulls/1',
+  'psvar=GET; PSVAR=DELETE; gh api -X $psvar repos/o/r/pulls/1',
+  'M=GET; X=abc; : "${X:M=1}"; gh api -X $M repos/o/r/pulls/1',
+  'M=GET; printf \'%n\' M; gh api -X $M repos/o/r/pulls/1',
+  'M=GET; : "/"(e:"M=DELETE":); gh api -X $M repos/o/r/pulls/1',
  ])assert.equal(write(c)?.decision,'deny',c);
  for(const c of [
   'for t in $(cat ids); do gh api graphql -f query="{node(id:\\"$t\\"){id}}"; done',
