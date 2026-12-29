@@ -719,7 +719,8 @@ const innerRead=r=>/^[/~]/.test(r.path)||r.base==='.'?r.path:`${r.base}/${r.path
 // directory is not known (more than one, an expansion) or the launcher runs in one not surely the shell's (place 'cwd':
 // pnpm exec, pixi run), a relative path is not static (a write gives null, a read is not given). One that runs the
 // command under another root, host or user (place 'root': ssh, chroot) writes no file of this checkout as written:
-// nothing. Too many places to read, launchers nested past LAUNCH_DEPTH, or more than LAUNCH_READS places read in one
+// nothing. Too many places to read, launchers nested past LAUNCH_DEPTH (counted apart from the shell's depth of sh -c),
+// or more than LAUNCH_READS places read in one
 // command (each place of each launcher counts: nested launchers that each may start at many words stay linear): one
 // write that is not static. The package runners (npm exec, npx, bunx, pnpx: runner) are read too, in a directory not
 // surely the shell's (their place is 'cwd'), as the delete guard reads them. A cd there runs
@@ -732,12 +733,16 @@ function launchedReading(cw,redirs,depth,ctx){
  const v=cw.map(w=>w.v),ls=launchStarts(v,[],{runners:true});
  if(!ls)return null;
  const out={writes:[],reads:[],starts:[],texts:[]};
- if(ls.cut||depth>=LAUNCH_DEPTH||(budget.left-=Math.max(ls.starts.length,1))<0){out.writes.push(null);return out;}
+ const ldepth=ctx.ldepth??0;
+ if(ls.cut||ldepth>=LAUNCH_DEPTH||(budget.left-=Math.max(ls.starts.length,1))<0){out.writes.push(null);return out;}
  const {place}=launchPlace(v);
  if(place==='root')return out;
  const input=redirs.filter(r=>r.heredoc!==undefined||r.op==='<<<');
+ // the launcher's own code options: up to its -- (also after the tools of mise exec, whose options may follow them:
+ // mise x node@24 -c CODE), read once; the words after the -- are the command's
+ const codes=launchCodes(v,v.length),sub={...ctx,ldepth:ldepth+1};
  const ks=ls.starts.length?ls.starts:[v.length];
- for(const k of ks){
+ for(const [n,k] of ks.entries()){
   const dirs=place==='cwd'?['$']:launchDirs(v,k);
   const at=p=>/^[/~]/.test(p)||!dirs.length?p:dirs.length>1||dirs[0]==='$'?null:`${dirs[0]}/${p}`;
   const add=r=>{
@@ -746,11 +751,12 @@ function launchedReading(cw,redirs,depth,ctx){
    for(const s of r.starts)out.starts.push(s.dir===null?s:{...s,dir:at(s.dir)});
    out.texts.push(...r.texts);
   };
-  const code=c=>{const inner=readAt(c,depth+1,ctx);add({writes:inner.writes.map(innerWrite),lwrites:[],reads:inner.reads.map(innerRead),starts:inner.starts.map(s=>s.base==='.'||s.dir===null||/^[/~]/.test(s.dir)?s:{...s,dir:s.base===null?null:`${s.base}/${s.dir}`}),texts:inner.texts});};
-  for(const c of launchCodes(v,k))code(c);
+  const code=c=>{const inner=readAt(c,depth+1,sub);add({writes:inner.writes.map(innerWrite),lwrites:[],reads:inner.reads.map(innerRead),starts:inner.starts.map(s=>s.base==='.'||s.dir===null||/^[/~]/.test(s.dir)?s:{...s,dir:s.base===null?null:`${s.base}/${s.dir}`}),texts:inner.texts});};
+  if(n===0)for(const c of codes)code(c);
   if(k>=v.length)continue;
   if(ls.join)code(v.slice(k).join(' '));
-  else add(analyse({words:cw.slice(k),redirs:input},depth+1,ctx));
+  // the shell's depth (sh -c in sh -c) is not used up by launchers: they are counted apart (ldepth)
+  else add(analyse({words:cw.slice(k),redirs:input},depth,sub));
  }
  // the places a launcher may start its command at can give the same command (setsid mise exec -- …: mise, and exec):
  // each write, read, start and text once
@@ -811,28 +817,47 @@ function bodyAt(command,depth,ctx){
  for(const cmd of simpleCommands(lex(String(command)))){
   const keep=[],nested=[];
   const other=w=>{if(!isPathWord(w.v))keep.push(w.v);};
-  const read=(cw)=>{
+  // cx: ctx, with the launchers nested so far (ldepth) where read is reading the command a launcher starts
+  const read=(cw,cx=ctx)=>{
    if(!cw.length)return null;
    const name=base(cw[0]),args=cw.slice(1);
    other(cw[0]);
+   // #2694: the command a launcher starts (mise exec -- python -c CODE, bun x python -c CODE: before the interpreters) is
+   // read as the same command written alone (launchedReading reads its writes so). The launcher's own words (its
+   // options and their values: uv run --directory tax) are not kept, as they are not in the command alone; its code
+   // options (up to its --) and the words of one that joins them (sg) are read as shell code, and each place where the
+   // command may start is read. Within LAUNCH_READS places for the whole command, the code nested in it included
+   // (budget), and LAUNCH_DEPTH launchers nested (counted apart from the shell's depth).
+   const v=cw.map(w=>w.v),ls=cx.launch?.launchStarts(v,[],{runners:true});
+   if(ls&&!ls.cut&&(cx.ldepth??0)<LAUNCH_DEPTH&&(cx.budget.left-=Math.max(ls.starts.length,1))>=0){
+    const sub={...cx,ldepth:(cx.ldepth??0)+1};
+    const codes=cx.launch.launchCodes(v,v.length);
+    for(const c of codes)nested.push(bodyAt(c,depth+1,sub));
+    const first=ls.starts.length?Math.min(...ls.starts):v.length;
+    if(ls.join){if(first<v.length)nested.push(bodyAt(v.slice(first).join(' '),depth+1,sub));return null;}
+    let kind=null;
+    // a code value read above is not kept again as a word of a place where the command may start (mise x node@24 -c CODE)
+    for(const k of ls.starts){const from=cw.slice(k).filter(w=>!codes.includes(w.v)),words=commandWords(from);for(const w of from.slice(0,from.length-words.length))other(w);kind=read(words,sub)??kind;}
+    return kind;
+   }
    if(name==='cd'||name==='pushd'||name==='dd')return null;
    if(name==='echo'||name==='printf'){for(const a of args)keep.push(a.v);return null;}
    if(name==='sed'||name==='gsed'){const files=new Set(sedFiles(args).files);for(const a of args)if(!files.has(a))keep.push(a.v);return null;}
    if(READER_OPTIONS[name]?.first){const files=new Set(readerFiles(name,args));for(const a of args)if(!files.has(a))keep.push(a.v);return null;}
    if(PATH_OPERANDS.has(name)){for(const a of args)if(a.v.startsWith('-'))other(a);return null;}
-   if(name==='xargs'){let k=0;while(args[k]?.v.startsWith('-'))k+=XARGS_VALUE.has(args[k].v)?2:1;return read(args.slice(k));}
+   if(name==='xargs'){let k=0;while(args[k]?.v.startsWith('-'))k+=XARGS_VALUE.has(args[k].v)?2:1;return read(args.slice(k),cx);}
    if(name==='find'){
     for(let j=0;j<args.length;j++){
      if(!/^-(?:exec|execdir|ok|okdir)$/.test(args[j].v)){other(args[j]);continue;}
      let e=j+1;while(e<args.length&&args[e].v!==';'&&args[e].v!=='+')e++;
-     read(args.slice(j+1,e).filter(a=>a.v!=='{}'));j=e;
+     read(args.slice(j+1,e).filter(a=>a.v!=='{}'),cx);j=e;
     }
     return null;
    }
    if(name==='git'){for(let j=0;j<args.length;j++){if(GIT_DIR_OPTION.has(args[j].v)){j++;continue;}other(args[j]);}return null;}
    if(/^(?:ba|z|da|k)?sh$/.test(name)){
     const codes=depth<3?shellCode(cw.map(w=>w.v),cmd.redirs):[];
-    for(const a of args){if(codes.includes(a.v))nested.push(bodyAt(a.v,depth+1,ctx));else other(a);}
+    for(const a of args){if(codes.includes(a.v))nested.push(bodyAt(a.v,depth+1,cx));else other(a);}
     return {shell:codes};
    }
    const lang=langOf(name);
@@ -846,21 +871,6 @@ function bodyAt(command,depth,ctx){
      other(args[j]);
     }
     return {lang};
-   }
-   // #2694: the command a launcher starts (mise exec -- python -c CODE) is read as the same command written alone
-   // (launchedReading reads its writes so): its own words are kept, each place where the command may start is read, its
-   // code options and the words of one that joins them (sg) are read as shell code. Within LAUNCH_READS places for the
-   // whole command, the code nested in it included (budget).
-   const v=cw.map(w=>w.v),ls=ctx.launch?.launchStarts(v,[],{runners:true});
-   if(ls&&!ls.cut&&(ctx.budget.left-=Math.max(ls.starts.length,1))>=0&&depth<LAUNCH_DEPTH){
-    const first=ls.starts.length?Math.min(...ls.starts):v.length;
-    const codes=ctx.launch.launchCodes(v,first);
-    for(const a of cw.slice(1,first))if(!codes.includes(a.v))other(a);
-    for(const c of codes)nested.push(bodyAt(c,depth+1,ctx));
-    if(ls.join){if(first<v.length)nested.push(bodyAt(v.slice(first).join(' '),depth+1,ctx));return null;}
-    let kind=null;
-    for(const k of ls.starts){const own=commandWords(cw.slice(k));for(const w of cw.slice(k,cw.length-own.length))other(w);kind=read(own)??kind;}
-    return kind;
    }
    for(const a of args)other(a);
    return null;

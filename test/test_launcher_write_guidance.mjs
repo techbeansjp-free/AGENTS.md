@@ -131,3 +131,26 @@ test('without the launcher grammar the static reading reads a launcher like ever
  assert.deepEqual(readBare('rm -rf ./build').writes,[{path:'./build',base:'.'}]);
  assert.equal(commandBody("uv run python -c \"open('src/price.py','w')\""),"uv run python -c open('src/price.py','w')");
 });
+
+test('CodeRabbit: code options after the tools, launchers do not use up the shell depth, bun x before the interpreter, the launcher words are not in the body (#2694)',t=>{
+ // mise's own options may follow its tools; after its -- they are the command's
+ assert.deepEqual(paths('mise x node@24 python@3.13 -c "touch src/a.mjs"'),[{path:'src/a.mjs',base:'.'}]);
+ assert.deepEqual(paths('mise x -c "touch src/a.mjs" node@24'),[{path:'src/a.mjs',base:'.'}]);
+ assert.deepEqual(paths('mise exec -- python -c "open(\'src/a.py\',\'w\')"'),[{path:'src/a.py',base:'.'}]);
+ // three launchers before sh -c: the shell's own depth is not used up
+ for(const c of ["setsid sh -c 'touch src/a.mjs'","setsid setsid setsid sh -c 'touch src/a.mjs'","setsid setsid setsid setsid setsid sh -c 'touch src/a.mjs'"])assert.deepEqual(paths(c),[{path:'src/a.mjs',base:'.'}],c);
+ // the body that chooses the sections: the same as the command alone
+ const dir=tempDir('asc-launch-body-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const give=(sid,command)=>editContext({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command}},{stateDir:path.join(dir,sid),probe:NO_FACTS});
+ const same=[
+  ['bun x python -c "open(\'/w/src/price.py\',\'w\').write(str(2*3))"','python -c "open(\'/w/src/price.py\',\'w\').write(str(2*3))"'],
+  ["mise exec --command='cp a /w/src/price.py; echo $((2*3))'","sh -c 'cp a /w/src/price.py; echo $((2*3))'"],
+  ["npm exec --call='cp a /w/src/price.py; echo $((2*3))'","sh -c 'cp a /w/src/price.py; echo $((2*3))'"],
+  ['uv run --directory tax touch /w/src/a.mjs','touch /w/src/a.mjs'],
+  ['uv run --directory migrate touch /w/src/a.mjs','touch /w/src/a.mjs'],
+ ];
+ for(const [i,[l,alone]] of same.entries()){
+  const a=give(`ca${i}`,alone),b=give(`cl${i}`,l);
+  assert.equal(b.section,a.section,l);assert.equal(b.output,a.output,l);
+ }
+});
