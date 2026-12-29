@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {readCommand} from '../src/bash-writes.mjs';
+import {readCommand,commandBody as commandBodyOf} from '../src/bash-writes.mjs';
 import {hookTargets,editContext,toolDecision} from '../src/edit-context.mjs';
 import {memoryWriteDecision} from '../src/memory-write.mjs';
 
@@ -30,6 +30,11 @@ const PAIRS=[
  ['setsid mise exec -- uv run touch src/e.mjs','touch src/e.mjs'],
  ['sudo mise exec -- rm -f /w/src/f.mjs','sudo rm -f /w/src/f.mjs'],
  ['mise exec -- git commit -m x','git commit -m x'],
+ // the sections chosen by the text the command writes (money, stored data, a decision) are read from the same body
+ ['uv run python -c "open(\'src/price.py\',\'w\').write(str(2*3))"','python -c "open(\'src/price.py\',\'w\').write(str(2*3))"'],
+ ['uv run python - <<EOF\nopen("src/price.py","w").write(str(2*3))\nEOF','python - <<EOF\nopen("src/price.py","w").write(str(2*3))\nEOF'],
+ ["mise exec -- sh -c 'cp a src/price.py; echo $((2*3))'","sh -c 'cp a src/price.py; echo $((2*3))'"],
+ ["mise exec -c 'cp a src/price.py; echo $((2*3))'","sh -c 'cp a src/price.py; echo $((2*3))'"],
 ];
 
 test('a launched command writes, reads and texts what the same command written alone does (#2694)',()=>{
@@ -77,8 +82,23 @@ test('where a launcher runs the command: its directory option, another directory
  // an ASC command through a launcher is read as the ASC start (once)
  assert.deepEqual(readCommand('mise exec -- node bin/asc-v05.mjs start . --path src/a.mjs').starts.map(s=>s.paths),[['src/a.mjs']]);
  assert.equal(readCommand('pnpm exec asc-v05 start . --path src/a.mjs').starts.length,1);
+ // the package runners (npm exec, npx, bunx, pnpx) run their command in a directory not surely the shell's
+ for(const c of ['npm exec -- rm -rf ./build','npx touch ./x','bunx touch ./x','pnpx touch ./x'])assert.deepEqual(paths(c),[{path:null,base:'.'}],c);
+ assert.deepEqual(paths('npx touch /abs/x'),[{path:'/abs/x',base:'.'}]);
+ assert.deepEqual(readCommand('npx tsc -p .').writes,[]);
  // launchers nested past the bound: one write that is not static
  assert.deepEqual(paths(`${'setsid '.repeat(20)}touch a`),[{path:null,base:'.'}]);
+});
+
+test('nested launchers that each may start at many words are read within a bound (#2694)',()=>{
+ // each operand of mise exec without -- may start the command, and each of them is a launcher again: without a bound
+ // the places to read grow as a power of the words
+ for(const c of [`${'mise exec '.repeat(30)}touch a`,`${'setsid mise exec '.repeat(12)}touch a`,`${'uv run -x '.repeat(20)}touch a`]){
+  const t0=performance.now(),r=readCommand(c),body=commandBodyOf(c),ms=performance.now()-t0;
+  assert(ms<500,`${c.slice(0,30)}…: read in ${ms.toFixed(0)} ms`);
+  assert(r.writes.some(w=>w.path===null||w.path==='a'),'a write is still given (not static when the bound is reached)');
+  assert.equal(typeof body,'string');
+ }
 });
 
 test('the decisions stay: a launched write into the memory is not newly refused; ordinary launched commands pass (#2694)',t=>{
