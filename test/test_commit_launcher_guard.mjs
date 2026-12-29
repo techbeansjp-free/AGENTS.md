@@ -210,3 +210,13 @@ test('a Host rule that denies or asks for git commit gives a separate launcher c
  settings({ask:['Bash(git commit:*)']});
  assert.equal(decide(`mise exec -- git commit -am x; git -C ${f.repo} commit -am y >out`)?.decision,'deny');
 });
+
+// #2699: why the chain reads setsid with -w only, on a Linux host with util-linux setsid (skipped elsewhere): with job
+// control on (set -m), the && after a plain setsid runs before the program ends and gets 0 for a program that failed;
+// with -w it waits and gets the program's status.
+const utilSetsid=process.platform==='linux'&&/util-linux/.test(spawnSync('setsid',['--version'],{encoding:'utf8'}).stdout??'');
+test('util-linux setsid without -w does not wait under job control; setsid -w does',{skip:!utilSetsid&&'util-linux setsid on Linux only'},()=>{
+ const run=s=>spawnSync('bash',['-c',`set -m; ${s} sh -c 'sleep 1; echo CHILD; exit 3' && echo NEXT; echo END; sleep 2`],{encoding:'utf8'}).stdout.trim().split('\n');
+ assert.deepEqual(run('setsid'),['NEXT','END','CHILD']);
+ assert.deepEqual(run('setsid -w'),['CHILD','END']);
+});
