@@ -27,7 +27,7 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 
 - `docs`：上の軽い道（独立レビューを省く）。
 - `small`：test以外が少数のfile・行（既定5 file・100行。設定の`small.maxFiles`・`small.maxLines`）のコード・testの変更で、保護path（上の一覧と、hook・merge・削除を名に含むpath、`protectedPaths`）に触れず（testのfile・文書も、pathで保護pathに当たれば`normal`）、file の削除・rename・binary・modeの変更・symlink、testの削除・skip化が無い。testの変更・追加は含めてよい。mergeでdeployが起動する構成でも段は変わらない（レビューとCIは残る）。
-- `table`：`small`のうち、保護pathのfileの変更が、baseの設定が宣言した表（`small.tables`：`{"path": "<file>", "name": "<変数名>", "effect": "narrow"}`）へliteral（文字列・数・正規表現・`${`の無いtemplate、それらの配列）を足すだけのもの。表の外の行の変更、表の項目を消す・変える変更、読めない形は`normal`。宣言するのは、どの項目を足しても止める・確かめる範囲が広がるだけで、許可が増えることの無い表だけにする（例：削除の道具の名前の表。足した名前の引数を削除の対象として判定する）。項目によって許可が増え得る表（後ろの語を命令として読み替えるwrapperの表等）や、許可を広げる表は宣言しない（足す変更は`normal`のまま）。
+- `table`：`small`のうち、保護pathのfileの変更が、baseの設定が宣言した表（`small.tables`：`{"path": "<file>", "name": "<変数名>", "effect": "narrow"}`）へliteral（文字列・数・正規表現・`${`の無いtemplate、それらの配列）を足すだけのもの。表の外の行の変更、表の項目を消す・変える変更、読めない形は`normal`。宣言するのは、項目が照合にだけ使われ、命令の読み方（どの分岐で判定するか）を選ばない表で、どの項目を足しても止める・確かめる範囲が広がるだけだとprojectが示せたものだけにする。項目によって判定の分岐が変わる表（wrapperの表、削除の道具の表等。既にある命令の名前を足すと、その命令が弱い分岐に移り得る）や、許可を広げる表は宣言しない（足す変更は`normal`のまま）。
 - `normal`：それ以外。`small`・`table`の条件の理由は`tierReasons`に出る。
 
 `small`・`table`の段では、初回の独立レビューを1回行い、Highが無ければ、MediumとLowは直してCIを通し、再確認をしない。Highが1つでもあれば通常どおり再確認する。mergeでは`merge-check ... --small --review-status <初回のstatus.json>`とする。`merge-check`はPRのHEADとmerge baseの差分とbaseの設定で段を計算し直し（Agentの申告は使わない）、段が`small`・`table`のどちらか（初回のHEADでの段と同じである必要はない）で初回にHighが無いときだけ、残ったMediumと初回の後の是正のcommitを受け付ける。段が`normal`なら`--small`は何も変えず、通常の規則で判定する。設定の`"small": false`か`enabled: false`で段を止める。Agentが通常の道へ上げるには`--small`を付けない。
