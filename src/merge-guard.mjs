@@ -29,7 +29,7 @@
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
-import {commands,commandReadings,launchReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,itemReadings,isXargs,envSplitCode,runnerCode} from './external-change-guard.mjs';
+import {commands,commandReadings,launchReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,ghOperationEnd,itemReadings,isXargs,envSplitCode,runnerCode} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,7 +59,12 @@ const after=(first,then)=>s=>{const m=first.exec(s);if(!m)return false;then.last
 const GH_MERGE=after(/\bgh\b/,/\bmerge\b/g);
 // #2640 (step 2): gh with xargs, find, fd, parallel, env or an expansion may be gh pr merge without the words in the text
 // (cat f | xargs gh, gh pr $SUB 1, fd x -X gh)
-const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)||/\bgh\b/.test(s)&&/[$`]|\b(?:xargs|find|fd|fdfind|parallel|sem|env_parallel|env)\b/.test(s)};
+// #2709: gh with a glob or a brace in the text may be a call whose operation the shell chooses (gh pr merg[e] 12): read
+// by each gh guard (ghGlobbed)
+const GLOB_HINT={test:s=>/\bgh\b/.test(s)&&/[*?[{]/.test(s)};
+// #2709: a program name that the shell changes ({gh,} pr merge 12, g[h] …, $G …) with the words of the call in the text
+const PROGRAM_HINT=clue=>({test:s=>/[*?[{$`~=]/.test(s)&&clue.test(s)}),MERGE_PROGRAM=PROGRAM_HINT(/\bmerge\b/),WRITE_PROGRAM=new Set(['api','repo']),QUEUE_PROGRAM=new Set(['api']);
+const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)||GLOB_HINT.test(s)||MERGE_PROGRAM.test(s)||/\bgh\b/.test(s)&&/[$`]|\b(?:xargs|find|fd|fdfind|parallel|sem|env_parallel|env)\b/.test(s)};
 const GH=/\bgh\b/,MERGE=/\bmerge\b/;
 const OFF=/^(?:0|off|false|no)$/i;
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
@@ -173,6 +178,44 @@ function literalHead(cw,tokens){
  *   the code that a program running a string runs: runnerCode below).
  * - runnerUnread (#2709): such a program runs code that is not read from the text (below); the caller refuses it where
  *   the command may hold the call, as readings that are cut. */
+/* #2709 (the coordinator's decision on PR #2711): gh whose words that choose the operation (ghOperationEnd: command,
+ * subcommand and the options before them) hold an unquoted glob or brace expansion (shellOf, from the word as written:
+ * gh pr merg[e] 12 with a file merge, gh pr merg{e,} 12) runs an operation the text does not show: a call not read,
+ * refused by the merge guard (chosen) and the guards of gh api and the merge queue (DEEP), whatever the words read. */
+function ghGlobbed(cw,tokens,code){
+ if(!cw.length||base(cw[0])!=='gh')return false;
+ for(let i=1,end=ghOperationEnd(cw);i<=end;i++){const w=shellOf(tokens[i],code);if(w.brace||w.glob)return true;}
+ return false;
+}
+/* #2709 (the coordinator's decision on PR #2711): a program name that the shell changes before it runs (shellOf: an
+ * expansion, a brace expansion, a glob or a first character it may change: {gh,} pr merge 12, g[h] pr merge 12, $G pr
+ * merge 12) may be gh, unless the last segment of its path is written literally and is not gh (scripts/$X/run.sh), or
+ * its glob cannot match gh (merge-*.sh). Such a call is not read; the callers refuse it where the text holds the words
+ * of their call as a word of the same command (merge; api or repo for the writes; api for the queue): programUnread
+ * lists the words of each such command. */
+function globMatches(pattern,name){
+ let re='';
+ for(let i=0;i<pattern.length;i++){
+  const c=pattern[i];
+  if(c==='*')re+='.*';else if(c==='?')re+='.';
+  else if(c==='['){const e=pattern.indexOf(']',i+2);if(e<0){re+='\\[';continue;}re+='['+pattern.slice(i+1,e).replace(/^!/,'^').replace(/\\/g,'\\\\')+']';i=e;}
+  else re+=c.replace(/[.+^$(){}|\\/]/g,'\\$&');
+ }
+ try{return new RegExp('^'+re+'$').test(name);}catch{return true;}
+}
+function programMayBeGh(token,code){
+ if(!token)return false;
+ const w=shellOf(token,code);
+ if(!(w.expand||w.brace||w.glob||w.lead))return false;
+ const raw=typeof code==='string'&&Number.isInteger(token.start)&&Number.isInteger(token.adjacent)?code.slice(token.start,token.adjacent):null;
+ if(raw!==null&&!w.brace){
+  const last=raw.split('/').at(-1),name=token.v.split('/').at(-1);
+  // the last segment of the path, written without expansions, globs or braces (quotes aside), is the name itself
+  if(raw.includes('/')&&!/[$`*?[{}\\]/.test(last))return name==='gh';
+  if(!w.expand&&!w.lead&&w.glob&&!/['"\\]/.test(raw))return globMatches(last,'gh');
+ }
+ return true;
+}
 function callReadings(cmd,code){
  const words=cmd.words.map(w=>w.v);
  const rds=commandReadings(words[0]==='do'?words.slice(1):words);
@@ -185,7 +228,12 @@ function callReadings(cmd,code){
  const nested=new Set(reads.flatMap(({rd,lead,items,tokens})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner,tokens,rd.reps,code),
   ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner,tokens.slice(x.at),[...rd.reps??[],...x.reps??[]],code)])]]));
  for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
- return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread};
+ // a reading of the command that starts with gh ("$(which env)" gh api …, $RUN gh pr merge …: a launcher named by a variable)
+ // is judged by its own words, so the program before it is not read as one that may be gh
+ const ghRead=x=>x.cw.length&&base(x.cw[0])==='gh';
+ const programUnread=reads.some(({rd,items})=>ghRead(rd)||!items.cut&&items.some(ghRead))?[]:reads.flatMap(({rd,tokens,items})=>[...rd.cw.length&&programMayBeGh(tokens[0],code)?[rd.cw]:[],
+  ...items.cut?[]:items.filter(x=>x.cw.length&&programMayBeGh(tokens[x.at],code)).map(x=>x.cw)]);
+ return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread,programUnread};
 }
 /* #2709: the code that a program running a string runs (flock -c, script -c, su -c, runuser -c, watch, trap), read with
  * the external-change guard's reading of them (runnerCode, the one the commit guard takes too), so that gh pr merge, gh
@@ -212,19 +260,26 @@ function namedAtRun(code){
 // quoted that holds $ or a backquote. Only the standard input (fd 0) is the shell's input (su u 3<<< x reads a pipe).
 // Review 008: the outer shell changes a code word whenever shellOf (the word as written in the code read, src) finds
 // an expansion, a brace expansion, a glob or a first character that it may change (a tilde, zsh's =): su u -c
-// {"gh pr merge 12",} runs gh pr merge 12. And the input is the last redirection of fd 0, as the shell applies them in
-// order (su u <<<x </tmp/m reads /tmp/m): only a here-document or a here-string there is read.
+// {"gh pr merge 12",} runs gh pr merge 12. Re-check 009 N1 (the coordinator's decision on PR #2711: the union of both
+// dialects): bash reads the last redirection of fd 0 and zsh (MULTIOS) joins them all, so every here-document and
+// here-string of fd 0 is read, and a redirection of fd 0 from a file or a dup (su u <<<x </tmp/m), or a pipe into the
+// command, is input not read.
 const FD0_INPUT=new Set(['<','<&','<>','<<','<<-','<<<']);
 function runnerCodes(cmd,cw,runner,tokens=[],reps=[],src){
  const out=[],codes=runnerCode(cw);
  if(codes.unread){runner.unread=true;return out;}
  for(const code of codes){
   if(code===null){
-   const r=cmd.redirs.filter(r=>r.fd===0||(r.fd===null||r.fd===undefined)&&FD0_INPUT.has(r.op)).at(-1);
-   const x=r?.heredoc!==undefined?{v:r.heredoc,changes:!r.quoted&&/[$`]/.test(r.heredoc)}:r?.op==='<<<'&&r.target?{v:r.target.v,changes:!!r.target.expand}:null;
-   if(!x){runner.unread=true;continue;}
-   out.push(x.v);
-   if(x.changes||namedAtRun(x.v))runner.unread=true;
+   const fd0=cmd.redirs.filter(r=>r.fd===0||(r.fd===null||r.fd===undefined)&&FD0_INPUT.has(r.op));
+   // zsh's MULTIOS joins a pipe into the command with its redirections of fd 0 (echo x | su u <<<y gives x and y): an
+   // input not written in the command, as a pipe with none is
+   if(!fd0.length||cmd.start==='|'||cmd.start==='|&')runner.unread=true;
+   for(const r of fd0){
+    const x=r.heredoc!==undefined?{v:r.heredoc,changes:!r.quoted&&/[$`]/.test(r.heredoc)}:r.op==='<<<'&&r.target?{v:r.target.v,changes:!!r.target.expand}:null;
+    if(!x){runner.unread=true;continue;}
+    out.push(x.v);
+    if(x.changes||namedAtRun(x.v))runner.unread=true;
+   }
    continue;
   }
   out.push(code);
@@ -273,8 +328,9 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   if(!dialect&&dialectIn(toks)){dialect=true;merges.push({dialect:true});}
   for(const cmd of commands(toks)){
    if(cmd.scope)continue;
-   const {words,rds,reads,nested,itemsCut,runnerUnread}=callReadings(cmd,code);
+   const {words,rds,reads,nested,itemsCut,runnerUnread,programUnread}=callReadings(cmd,code);
    if((rds.cut||runnerUnread)&&mayMerge())merges.push({cut:true});
+   if(programUnread.some(cw=>cw.includes('merge')))merges.push({chosen:true});
    // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
    // the Bash command may merge, or where a gh among their words may take its operation from the input (parallel … gh <
    // tasks)
@@ -292,7 +348,7 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
     // #2640 (step 2): gh whose command, subcommand or an option before them the input of xargs, find or parallel, a
     // substitution or a variable fills may be gh pr merge (operationChosen, shared with the external-change guard):
     // refused as a merge whose words are not read
-    else if(cw.length&&base(cw[0])==='gh'&&ghMayMerge({cw,tok:k=>tokens[k],...reading}))merges.push({chosen:true});
+    else if(cw.length&&base(cw[0])==='gh'&&(ghMayMerge({cw,tok:k=>tokens[k],...reading})||ghGlobbed(cw,tokens,code)))merges.push({chosen:true});
     else if(readsRemote(cw))live=true;
    };
    for(const {rd,tokens,xa,items} of reads){
@@ -327,7 +383,7 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  *   calls and GraphQL queries written literally are untouched; so is a literal document without the name.
  * Not read, as for gh pr merge: an alias, a script file, a command built at run time and other clients (curl). The REST
  * merge route and the mutations mergePullRequest and enablePullRequestAutoMerge are refused by ghWriteDecision (#2663). */
-const API_WORD=/\bapi\b|graphql|enqueuePullRequest|--input\b|(?:^|\s)-[fF]/,GH_API=after(GH,/\bapi\b/g),API_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&API_WORD.test(s)};
+const API_WORD=/\bapi\b|graphql|enqueuePullRequest|--input\b|(?:^|\s)-[fF]/,GH_API=after(GH,/\bapi\b/g),API_HINT={test:s=>QUOTED.test(s)||GLOB_HINT.test(s)||PROGRAM_HINT(/\bapi\b/).test(s)||GH.test(s)&&API_WORD.test(s)};
 const NODE_ID=/^[A-Za-z0-9_=-]+$/;
 // What the shell may still do to a word, from its text as written (code.slice(start, adjacent)): expand (a $ or `
 // outside single quotes and not escaped: lex marks a double-quoted escaped \$ as an expansion too, though its value is
@@ -421,13 +477,13 @@ export function queueCalls(command,depth=0,{cwd}={}){
  if(typeof command!=='string'||!API_HINT.test(command))return [];
  // #2671: options.cwd: the directory the command runs in (the hook's cwd), where a relative query file is read.
  const query=queryFileReader(command,cwd);
- return ghVisit(command,depth,(cw,tokens,code,lead)=>queueCall(cw,tokens,code,lead,query),API_WORD,GH_API).map(q=>q===DEEP?{problem:'deep'}:q);
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>queueCall(cw,tokens,code,lead,query),API_WORD,GH_API,QUEUE_PROGRAM).map(q=>q===DEEP?{problem:'deep'}:q);
 }
 const DEEP=Symbol('deep');
 /* The gh calls of a Bash command judged one by one (judge(cw, tokens, code): a value, or null), in order, also inside
  * sh -c, eval and substitutions, to INNER_DEPTH levels. Below it, or where its readings are cut, code whose words may
  * hold gh and a word of clue (or the words gh … word as written, first) is one DEEP: it may hold such a call. */
-function ghVisit(command,depth,judge,clue,first){
+function ghVisit(command,depth,judge,clue,first,program){
  const out=[];
  let cut,deep=false;
  const mayHold=()=>{
@@ -449,8 +505,8 @@ function ghVisit(command,depth,judge,clue,first){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
-   const {rds,reads,nested,itemsCut,runnerUnread}=callReadings(cmd,code);
-   if((rds.cut||itemsCut||runnerUnread)&&mayHold())out.push(DEEP);
+   const {rds,reads,nested,itemsCut,runnerUnread,programUnread}=callReadings(cmd,code);
+   if((rds.cut||itemsCut||runnerUnread)&&mayHold()||programUnread.some(cw=>cw.some(w=>program?.has(w))))out.push(DEEP);
    // The command as written first (a refusal of words it does not read, xargs … gh, env -S, comes before what its code
    // holds), then the code inside it.
    // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
@@ -460,6 +516,7 @@ function ghVisit(command,depth,judge,clue,first){
     if(judged.has(key))return;
     judged.add(key);
     const q=judge(cw,tokens,code,lead);if(q)out.push(q);
+    else if(ghGlobbed(cw,tokens,code))out.push(DEEP);
    };
    for(const {rd,tokens,lead,items} of reads){
     once(rd.cw,tokens,lead);
@@ -479,11 +536,11 @@ function ghVisit(command,depth,judge,clue,first){
  * src/gh-api-write.mjs, which the exec-time shim imports too), read with the same lexing, nesting and shell reading
  * (shellOf) as the enqueue above. Each is {row, what} (a key of WRITE_ROWS); code below the depth or whose readings are
  * cut, holding gh and a word of a call of the table, is {row:'unread', what:'deep'}. */
-const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GH.test(s)&&(WRITE_WORD.test(s)||/\brepo\b/.test(s))};
+const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GLOB_HINT.test(s)||PROGRAM_HINT(/\b(?:api|repo)\b/).test(s)||GH.test(s)&&(WRITE_WORD.test(s)||/\brepo\b/.test(s))};
 export function writeCalls(command,depth=0,{cwd}={}){
  if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
  const query=queryFileReader(command,cwd);
- return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE,WRITE_PROGRAM).map(w=>w===DEEP?{row:'unread',what:'deep'}:w);
 }
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
  * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's
@@ -514,7 +571,7 @@ const DENY_REASON={
 // #2330: a merge in code below the depth read; the variable note does not apply to it.
 const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。${howOf('merge.deep')}${SECTION_NOTE}。`;
 // #2640 (step 2): gh whose command or subcommand is filled at run time; the variable note does not apply to it.
-const CHOSEN_REASON=`ASCのmergeの期待HEAD拘束：\`gh\`のcommand・subcommand・その前のoptionの語が、xargs・find・parallelの入力、コマンド置換か変数で実行時に決まり、\`gh pr merge\`になり得る。期待HEADの拘束とmerge-checkの記録を確かめられないため、実行しない。${howOf('merge.chosen')}${SECTION_NOTE}。`;
+const CHOSEN_REASON=`ASCのmergeの期待HEAD拘束：\`gh\`のcommand・subcommand・その前のoptionの語が、xargs・find・parallelの入力、コマンド置換か変数で実行時に決まり、\`gh pr merge\`になり得る（引用していないglob・中括弧の展開でshellが語を変える場合と、命令の名前の語をshellが変える場合も同じ）。期待HEADの拘束とmerge-checkの記録を確かめられないため、実行しない。${howOf('merge.chosen')}${SECTION_NOTE}。`;
 // #2640 (step 2, re-check N4): a word whose end differs between shells; the variable note does not apply to it.
 const DIALECT_REASON=`ASCのmergeの期待HEAD拘束：二重引用符の中の\`\${…}\`にある\`'\`・\`$'\`で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない。\`gh pr merge\`を含み得るので、期待HEADの拘束とmerge-checkの記録を確かめられず、実行しない。${howOf('merge.dialect')}${SECTION_NOTE}。`;
 // #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.

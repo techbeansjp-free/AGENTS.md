@@ -128,11 +128,15 @@ test('code that is not read from the command text is refused where the command m
   'C="x; gh pr merge 12"; su u <<< "echo $C"','C="x; gh pr merge 12"; su u <<EOF\necho $C\nEOF',
   'C="gh pr merge 12"; su u <<EOF\n$C\nEOF',"C=\"gh pr merge 12\"; su u <<'EOF'\n$C\nEOF",'C="gh pr merge 12"; su u <<< "$C"','C="gh pr merge 12"; script -q <<EOF\nnice $C\nEOF',
   // review 008 M1: a code word that the outer shell changes by brace expansion, a glob or its first character
-  'su u -c {"gh pr merge 12",}','flock /tmp/l -c {"gh pr merge 12",}','watch {gh,} pr merge 12','runuser -u u -c {"gh pr merge 12",}',
-  "script -q -c {'gh pr merge 12',} /dev/null","trap {'gh pr merge 12',} EXIT",'watch =gh pr merge 12',
+  'su u -c {"gh pr merge 12",}','flock /tmp/l -c {"gh pr merge 12",}','runuser -u u -c {"gh pr merge 12",}',
+  "script -q -c {'gh pr merge 12',} /dev/null","trap {'gh pr merge 12',} EXIT",
   // review 008 M2: the last redirection of fd 0 is the input (a file or a dup after a here-string or here-document)
   "echo 'gh pr merge 12' >/tmp/m; su u <<<true </tmp/m","echo 'gh pr merge 12' | su u 3<&0 <<<true 0<&3",
-  "echo 'gh pr merge 12' >/tmp/m; script -q <<<true </tmp/m","echo 'gh pr merge 12' >/tmp/m; su u <<EOF </tmp/m\ntrue\nEOF"];
+  "echo 'gh pr merge 12' >/tmp/m; script -q <<<true </tmp/m","echo 'gh pr merge 12' >/tmp/m; su u <<EOF </tmp/m\ntrue\nEOF",
+  // re-check 009 N1 (the union of bash and zsh's MULTIOS): every fd 0 here-string is read, and a file before one is input
+  "echo 'gh pr merge 12' >/tmp/m; su u </tmp/m <<<true","echo 'gh pr merge 12' >/tmp/m; script -q </tmp/m <<<true",
+  // zsh's MULTIOS joins the pipe with a here-string (echo x | cat <<<y prints x and y)
+  "echo 'gh pr merge 12' | su u <<<true","echo 'gh pr merge 12' |& su u <<<true","echo 'gh pr merge 12' | script -q /dev/null <<<true"];
  for(const c of refused){
   assert.deepEqual(mergeCalls(c).map(x=>x.head),['live'],c);
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
@@ -140,13 +144,61 @@ test('code that is not read from the command text is refused where the command m
  for(const c of ['C="gh api -X DELETE repos/o/r"; flock /tmp/l -c "$C"','echo "gh api -X DELETE repos/o/r" | su u',
   'su u -c {"gh api -X PUT repos/o/r/pulls/1/merge",}','flock /tmp/l -c {"gh api -X PUT repos/o/r/pulls/1/merge",}','watch {gh,} api -X PUT repos/o/r/pulls/1/merge',
   "echo 'gh api -X DELETE repos/o/r' >/tmp/m; su u <<<true </tmp/m"]){
-  assert.deepEqual(writeCalls(c).map(w=>w.what),['deep'],c);
+  const w=writeCalls(c).map(x=>x.what);
+  assert.ok(w.length&&w.every(x=>x==='deep'),`${c}: ${w}`);
   assert.ok(kindsOf(decide(root,c)).includes('ghapi.deep')||kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
  assert.deepEqual(queueCalls('C="gh api graphql -f query=x"; flock /tmp/l -c "$C"'),[{problem:'deep'}]);
+ // re-check 009 N1: every here-document and here-string of fd 0 is read (bash reads the last, zsh all): the merge in an
+ // earlier one is read, without its HEAD
+ for(const c of ["su u <<<'gh pr merge 12' <<<true","su u <<'EOF' <<<true\ngh pr merge 12\nEOF"]){
+  assert.deepEqual(mergeCalls(c).map(x=>x.head),['missing'],c);
+  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+ }
  // review 008 M1: a glob in the code word is refused as unread too (the merge read in it, HEAD missing, besides)
  assert.deepEqual(mergeCalls('watch gh pr merge 1?').map(x=>x.head),['live','missing']);
+ // and a brace in the program name of the code: unread code (live), and the program may be gh (chosen)
+ assert.deepEqual(mergeCalls('watch {gh,} pr merge 12').map(x=>x.head),['live','chosen']);
+ assert.deepEqual(mergeCalls('watch =gh pr merge 12').map(x=>x.head),['live','chosen']);
+ assert.ok(kindsOf(decide(root,'watch {gh,} pr merge 12')).length);
  assert.ok(kindsOf(decide(root,'watch gh pr merge 1?')).length);
+});
+
+test('gh whose command or subcommand the shell changes by a glob or a brace expansion is a call not read (新しく止まる)',t=>{
+ const root=repo(t);
+ // the coordinator's decision on PR #2711: the same class as the code of a runner (the outer shell changes the word)
+ for(const c of ['gh pr merg[e] 12','gh pr merg{e,} 12','gh p? merge 12','gh {pr,} merge 12','gh -R o/r pr mer* 12','flock /tmp/l gh pr merg[e] 12',
+  "su -c 'gh pr merg[e] 12' u",'gh repo deploy-key delet[e] 1']){
+  assert.deepEqual(mergeCalls(c).map(x=>x.head),['chosen'],c);
+  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+ }
+ // gh api whose command is globbed was refused before too (its table reads it as a call not read); it stays refused
+ for(const c of ['gh ap[i] -X DELETE repos/o/r','gh {api,} -X PUT repos/o/r/pulls/1/merge','gh ap? graphql -f query=x',
+  // new: a globbed command of the write table other than api
+  'gh repo delet[e] o/r --yes']){
+  assert.ok(writeCalls(c).length,c);
+  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+ }
+ // the program name the shell changes (a glob, a brace, an expansion or zsh's =) may be gh: refused with the word merge
+ // in the same command (the coordinator's decision on PR #2711), and with api or repo for the writes
+ for(const c of ['{gh,} pr merge 12','g[h] pr merge 12','g? pr merge 12','$G pr merge 12','"$G" pr merge 12','`which gh` pr merge 12','=gh pr merge 12',
+  'flock /tmp/l g[h] pr merge 12','sudo {gh,} pr merge 12']){
+  assert.deepEqual(mergeCalls(c).map(x=>x.head),['chosen'],c);
+  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+ }
+ for(const c of ['{gh,} api -X DELETE repos/o/r','g[h] api -X PUT repos/o/r/pulls/1/merge','$G api graphql -f query=x','{gh,} repo delete o/r --yes']){
+  assert.ok(writeCalls(c).some(w=>w.what==='deep'),c);
+  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+ }
+ assert.deepEqual(queueCalls('g[h] api graphql -f query=x'),[{problem:'deep'}]);
+ // a program whose literal last segment or glob cannot be gh, and an expansion without the words, pass
+ for(const c of ['./bin/merge-*.sh','"$HOME/bin/tool" merge','$HOME/bin/tool merge x','"$PYTHON" scripts/merge.py','$EDITOR merge.txt','m[e]rge.sh x',
+  'cd $D && git merge --ff-only origin/main','ls *.txt | grep merge','"$G" pr view 1'])
+  assert.equal(decide(root,c),null,`${c}: hook passes`);
+ // the words after the operation, gh api's endpoint and quoted words are read as before
+ for(const c of ["gh pr list --json number --jq '.[0]'",'gh pr view 1 --jq .x[0]','gh api repos/o/r/issues?state=open','gh api repos/{owner}/{repo}/pulls',
+  "gh pr 'merg[e]' 12 --help",'ls *.md && gh pr view 1','gh pr checks 12 --watch -i 5 | grep -E "fail|pass"','gh issue list --label "bug,ui"'])
+  assert.equal(decide(root,c),null,`${c}: hook passes`);
 });
 
 test('ordinary commands in such a program pass (no new asks or denials)',t=>{
@@ -167,7 +219,7 @@ test('ordinary commands in such a program pass (no new asks or denials)',t=>{
   "C='x; gh pr merge 12'; su -c 'echo $C' u","su u <<'EOF'\necho $C gh pr view 1\nEOF","su -c 'gh pr merge 12' -c true u","script -c 'gh pr merge 12' -c true /dev/null","watch -Z 'gh pr list'","flock /tmp/l --comm 'npm test'",
   // review 008: the same forms without gh and merge in the text, and a here-document that is the last input
   "su u </tmp/m <<'EOF'\nnpm test\nEOF","su u </tmp/m <<'EOF'\ngh pr view 1\nEOF",'su u <<<true </tmp/m','flock /tmp/l -c {"npm test",}','watch ls *.log',
-  "su u 2>/dev/null <<'EOF'\ngh pr view 1\nEOF"];
+  "su u 2>/dev/null <<'EOF'\ngh pr view 1\nEOF",'echo hi | su u <<<true'];
  for(const c of pass){
   assert.deepEqual(mergeCalls(c).filter(x=>x.head!=='ok'),[],`${c}: mergeCalls`);
   assert.deepEqual(writeCalls(c),[],`${c}: writeCalls`);

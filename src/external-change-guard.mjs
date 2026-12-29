@@ -2836,6 +2836,21 @@ const GH_TRIES=()=>[...GH_GROUPS,'merge',...OPERATION_WORDS];
 // the first two positional words of gh's words cw (the values of its root options skipped), and whether they are pr merge
 const ghPositionals=cw=>{const p=[];for(let i=1;i<cw.length&&p.length<2;i++){if(GH_ROOT_VALUE.test(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))p.push(cw[i]);}return p;};
 const ghMerge=cw=>{const p=ghPositionals(cw);return p[0]==='pr'&&p[1]==='merge';};
+// #2709 (the coordinator's decision on PR #2711): the index of the last word of gh's words cw that chooses its operation
+// (its command, the subcommand of a group of GH_GROUPS, the third level of GH_THIRD, and the options and root values before them), or 0. For the
+// merge guard, which refuses a call whose such words the outer shell changes by a glob or a brace expansion.
+export function ghOperationEnd(cw){
+ const p=[];let end=0;
+ for(let i=1;i<cw.length;i++){
+  if(GH_ROOT_VALUE.test(cw[i])){end=Math.min(i+1,cw.length-1);i++;continue;}
+  end=i;
+  if(cw[i].startsWith('-'))continue;
+  p.push(cw[i]);
+  // a command without subcommands (gh api, gh browse) ends there: gh api's endpoint is a value
+  if(p.length===1&&!GH_GROUPS.has(p[0])||p.length===3||p.length===2&&!GH_THIRD.has(p.join(' ')))break;
+ }
+ return end;
+}
 // The readings of gh's variable word u (operationWords) as one word, or null where it may be any words (unquoted, "$@"
 // and "${a[@]}" (a word per item), or another word not read among the operation's: gh "$X" "$Y" 1).
 function ghTries(v,u){
