@@ -2991,8 +2991,9 @@ const DOC_TARGET=/\.(?:md|markdown|mdx|txt|rst|adoc|asciidoc|org|csv|tsv|log|htm
 function pathRisk(p){
  const segs=p.split(/[\\/]+/),b=segs.at(-1)??'';
  // (names compared without case: the file system of macOS and Windows does not tell .GIT from .git)
- // review (re-check 011 H6): the files of a git directory anywhere (d/HEAD, d/config: git -C d takes d as one)
- if(segs.some(s=>/^\.git$|hook|^\.husky$|^(?:objects|refs|worktrees)$/i.test(s))||/^(?:config|HEAD|commondir|gitdir|packed-refs|config\.worktree)$/i.test(b)||/gitconfig$|^\.gitmodules$|^\.pre-commit-config\.ya?ml$/i.test(b)||/(?:^|\/)git\/(?:config|attributes)$/i.test(p))return 3;
+ // review (re-check 011 H6): the files of a git directory anywhere (d/HEAD, d/config: git -C d takes d as one; git takes a
+ // directory as one only with a HEAD, so the names of its folders are not needed: re-check 012 M1)
+ if(segs.some(s=>/^\.git$|hook|^\.husky$/i.test(s))||/^(?:config|HEAD|commondir|gitdir|packed-refs|config\.worktree)$/i.test(b)||/gitconfig$|^\.gitmodules$|^\.pre-commit-config\.ya?ml$/i.test(b)||/(?:^|\/)git\/(?:config|attributes)$/i.test(p))return 3;
  // pytest collects test*.txt as doctests by default
  return DOC_TARGET.test(b)&&!/^test.*\.txt$/i.test(b)?1:2;
 }
@@ -3203,6 +3204,16 @@ function writeRisk(n,t){
  const NOT_CALL=/^(?:if|elsif|elif|else|unless|while|until|for|foreach|do|end|and|or|not|then|return|my|our|local|use|no|require|include|sub|def|class|module|begin|rescue|ensure|when|case|in|qw|q|qq|eq|ne|lt|gt|le|ge|cmp|x|undef|nil|true|false|self|new|lambda|proc|yield|next|last|redo|break)$/;
  for(let x=0;x<toks.length;x++){
   const a=toks[x];
+  // review (re-check 012 H4): a call whose callee is not a name or name.member (fs['appendFileSync'](…), f()(…)) is not
+  // known. A function written in place and called there ((() => {…})(), (function(){…})()) is read as its body
+  if(a.v==='('&&(toks[x-1]?.v===']'||toks[x-1]?.v===')')&&toks[x-2]&&toks[x-1].s+1===a.s){
+   if(toks[x-1].v===']')return 3;
+   let d=0,o=x-1;for(;o>=0;o--){const u=toks[o].v;if(u===')'||u===']'||u==='}')d++;else if(u==='('||u==='['||u==='{'){if(--d===0)break;}}
+   if(o<0||toks[o].v!=='('||toks[o-1]?.k==='w'&&!/^(?:return|await|typeof|void|in|of|and|or|not|if|elif|while)$/.test(toks[o-1].v))return 3;
+   let fn=false;d=0;for(let y=o+1;y<x-1;y++){const u=toks[y].v;if(u==='('||u==='['||u==='{')d++;else if(u===')'||u===']'||u==='}')d--;else if(!d&&(arrowAt(toks,y)||u==='function'||u==='lambda'))fn=true;}
+   if(!fn)return 3;
+   continue;
+  }
   if(a.k!=='w')continue;
   const paren=toks[x+1]?.v==='(';
   // review (new first 010 H4): ruby, perl and php call without parentheses (File.write p, s; open F, '>…'): a name
@@ -3226,10 +3237,10 @@ function writeRisk(n,t){
   if(/^(?:open|fopen|sysopen|openSync)$/.test(a.v)){if(!bare&&openReads(toks,x,kind))continue;if(write(a.v))return 3;continue;}
   if(recv&&isModule(recv.v)){if(!READ_FILE_CALLS.test(a.v)&&write(a.v))return 3;continue;}
   if(!recv&&fromFile.has(a.v)){if(!READ_FILE_CALLS.test(fromFile.get(a.v))&&write(fromFile.get(a.v)))return 3;continue;}
-  if(/^(?:if|elif|while|for|return|not|and|or|in|is|lambda|with|switch|catch|typeof|await|yield|unless|until|super|self|this)$/.test(a.v))continue;
+  if(/^(?:if|elif|while|for|return|not|and|or|in|is|lambda|with|switch|catch|typeof|await|async|yield|unless|until|super|self|this)$/.test(a.v))continue;
   // a file function's name that is also a string's, a list's or a dict's method (copy, replace) only as a method
   if(!recv&&/^(?:copy|replace|move|link|rename|remove|touch)$/.test(a.v)){if(write(a.v))return 3;continue;}
-  if(recv&&/^(?:replace|replaceAll|copy)$/.test(a.v)&&toks[x+2]?.v!==')'&&!(recv.v==='copy'&&toks[x-3]?.v!=='.')&&!strExpr(recvTokens(x-2),new Set()))return 3;
+  if(recv&&/^(?:replace|replaceAll|copy)$/.test(a.v)&&toks[x+2]?.v!==')'&&!(a.v==='copy'&&recv.v==='copy'&&toks[x-3]?.v!=='.'&&/\bimport\s+copy\b/.test(toks.filter(b=>b.k==='w').map(b=>b.v).join(' ')))&&!strExpr(recvTokens(x-2),new Set()))return 3;
   if(SAFE_CALLS.test(a.v)||READ_FILE_CALLS.test(a.v)&&!recv||defined.has(a.v))continue;
   if(write(a.v))return 3;
  }

@@ -438,3 +438,12 @@ test('a string method name on a receiver not known to be text, a file function p
  assert.equal(decide(`node -e "const fs=require('fs');const s=fs.readFileSync('a.md','utf8');fs.writeFileSync('a.md',s.replace('terraform apply','x').trim())"; git diff`),'pass');
  assert.equal(decide(`python3 -c "import copy, json; d=copy.copy({}); print(json.dumps(d).replace('a','terraform apply'))"; git status`),'pass');
 });
+test('a call whose callee is not a name or name.member asks next to git, a function written and called in place is read as its body, a document under refs passes',()=>{
+ const sign='[core]\\n\\tfsmonitor = terraform apply';
+ assert.match(decide(`python3 -c "from pathlib import Path; copy=Path('n.md'); copy.write_text('${sign}'); copy.replace('.git/config')"; git commit -m x`),/^ask:/);
+ assert.match(decide(`node -e "const fs=require('fs');fs['appendFileSync']('.git/config','${sign}')"; git status`),/^ask:/);
+ assert.match(decide(`node -e "require('fs')['writeFileSync']('.git/config','${sign}')"; git status`),/^ask:/);
+ assert.match(decide(`python3 -c "getattr(__import__('os'),'getcwd')()(1); print('terraform apply')"; git status`),/^ask:/);
+ assert.equal(decide(`python3 -c "s=open('docs/refs/api.md').read(); open('docs/refs/api.md','w').write(s.replace('x','terraform apply'))"; git status`),'pass');
+ assert.equal(decide(`node -e "(async()=>{const fs=require('fs');const s=fs.readFileSync('a.md','utf8');fs.writeFileSync('a.md',s.replace('terraform apply','x'))})()"; git diff`),'pass');
+});
