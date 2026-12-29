@@ -601,8 +601,17 @@ test('#2674 (D): a fetch into a default-named file of a frame asks before its ow
  }
  for(const c of [`{ curl -s ${U}; docker run --rm alpine echo compose; } > compose.yaml`,`{ curl -s ${U}; pnpm --dir jest mytool; } > jest.config.json`,
   `{ curl -s ${U}; python3 -c 'print(1)' -m mkdocs; } > mkdocs.yml`,`{ curl -s ${U}; python3 x.py -m mkdocs; } > mkdocs.yml`,
-  `f(){ date; }; g(){ eslint .; }; { curl -s ${U}; f; } > .eslintrc.json`])
+  `f(){ date; }; g(){ eslint .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  // PR CodeRabbit (b832b33b0): a version is dropped only from a package spec after npx, bunx, pnpx, dlx, npm exec or bun x
+  `{ curl -s ${U}; eslint@8 .; } > .eslintrc.json`,`f(){ eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `{ curl -s ${U}; npm test; } > .eslintrc.json`,`{ curl -s ${U}; npm run eslint; } > .eslintrc.json`,`{ curl -s ${U}; npm exec mytool; } > .eslintrc.json`])
   assert.equal(decide(c,dir),null,c);
+ for(const c of [`{ curl -s ${U}; } > .eslintrc.json; pnpm dlx eslint@8 .`,`{ curl -s ${U}; bunx eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; npm exec eslint@8 .; } > .eslintrc.json`,
+  `{ curl -s ${U}; npm exec eslint .; } > .eslintrc.json`,`{ curl -s ${U}; yarn dlx eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; bun x eslint@8 .; } > .eslintrc.json`,
+  `f(){ npx eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
+ }
  // names: without case, and the families of names
  for(const [k,p] of [['TSCONFIG.JSON','tsc'],['tsconfig.base.json','tsc'],['compose.override.yaml','docker'],['cmakelists.txt','cmake']])assert.ok(defaultReaders(k).includes(p),k);
  for(const k of ['data.json','review.md','notes.txt','config.yaml','report.xml'])assert.deepEqual(defaultReaders(k),[],k);

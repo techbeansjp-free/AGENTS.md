@@ -4042,10 +4042,21 @@ const RUNNER_OWN=new Set(['add','audit','bin','cache','ci','config','create','de
  * and the module of python -m. */
 // Options of a runner (pnpm, yarn, bun) that always take the next word as their value (PR CodeRabbit: pnpm --dir jest mytool)
 const RUNNER_TAKES=/^(?:--filter|-F|--cwd|-C|--dir|--prefix)$/;
-function readerPrograms(cw){
- // a package spec with a version (npx eslint@8, pnpm dlx eslint@8) is the package: the version is dropped, a leading @
- // of a scope kept (@scope/tool@1 is @scope/tool)
- const out=new Set(),add=w=>{if(typeof w!=='string'||!w)return;const n=base(w.replace(/(?!^)@[^/@]*$/,''));out.add(DEFAULT_READ_ALIASES[n]??n);};
+// A package spec with a version (eslint@8, @scope/tool@1) names the package without it (a leading @ of a scope kept)
+const unversioned=w=>w.replace(/(?!^)@[^/@]*$/,'');
+// Whether the words lead (before the command) end in a launcher that takes a package spec: npx, bunx, pnpx, and dlx,
+// npm exec, bun x after their runner. Only there is eslint@8 the package eslint (PR CodeRabbit: not a binary of that name).
+const PACKAGE_LAUNCHER=/^(?:npx|bunx|pnpx)$/;
+function specAfter(lead){
+ const w=lead.filter(x=>typeof x==='string'&&!x.startsWith('-')).map(x=>base(x));
+ for(let i=w.length-1;i>=0;i--){
+  if(PACKAGE_LAUNCHER.test(w[i])||w[i]==='dlx'&&/^(?:pnpm|yarn)$/.test(w[i-1]??''))return true;
+  if(w[i]==='exec'&&w[i-1]==='npm'||w[i]==='x'&&/^(?:bun|npm)$/.test(w[i-1]??''))return true;
+ }
+ return false;
+}
+function readerPrograms(cw,lead=[]){
+ const out=new Set(),add=(w,spec)=>{if(typeof w!=='string'||!w)return;const n=base(spec?unversioned(w):w);out.add(DEFAULT_READ_ALIASES[n]??n);};
  const n=base(cw[0]);
  // docker and podman read a compose file only for their compose subcommand: the first word after the global options
  // (and the values of those that take one; PR CodeRabbit: docker run alpine echo compose is not compose)
@@ -4062,21 +4073,25 @@ function readerPrograms(cw){
   }
   return out;
  }
- add(cw[0]);
- if(/^(?:pnpm|yarn|bun)$/.test(n)){
+ add(cw[0],specAfter(lead));
+ if(/^(?:pnpm|yarn|bun|npm)$/.test(n)){
   // The words before the bin are options, their values and run (x for bun), in any mix; whether an option takes a value
   // is not known for sure (pnpm -w is a flag, -C takes one). So every split is read: from an option without =, both the
   // next word (a flag) and the one after it (a value); a word that is not an option is a candidate bin, and after run or
   // x the words go on. Fail-closed, and only a program of the table matches, so no other command asks.
-  const seen=new Set(),todo=[1];
+  // after dlx (bun: x; npm: exec, x) the next word is a package spec (pnpm dlx eslint@8). npm runs a bin only there
+  // (npm test, npm run build run scripts: their words are not read)
+  const seen=new Set(),todo=[[1,false]];
   while(todo.length){
-   const p=todo.pop();
-   if(p>=cw.length||seen.has(p))continue;
-   seen.add(p);
+   const [p,spec]=todo.pop();
+   if(p>=cw.length||seen.has(p+':'+spec))continue;
+   seen.add(p+':'+spec);
    const w=cw[p];
-   if(w.startsWith('-')){if(RUNNER_TAKES.test(w))todo.push(p+2);else{todo.push(p+1);if(!w.includes('='))todo.push(p+2);}continue;}
-   if(w==='run'||n==='bun'&&w==='x')todo.push(p+1);
-   else if(!RUNNER_OWN.has(w))add(w);
+   if(w.startsWith('-')){if(RUNNER_TAKES.test(w))todo.push([p+2,spec]);else{todo.push([p+1,spec]);if(!w.includes('='))todo.push([p+2,spec]);}continue;}
+   if(!spec&&(n==='npm'?w==='exec'||w==='x':w==='dlx'&&n!=='bun'||n==='bun'&&w==='x'))todo.push([p+1,true]);
+   else if(n==='npm'&&!spec)continue;
+   else if(!spec&&w==='run')todo.push([p+1,false]);
+   else if(spec||!RUNNER_OWN.has(w))add(w,spec);
   }
  }
  // python: the options are read up to the one that picks what runs (-c code, -m module, a script); -m may be joined to
@@ -4123,9 +4138,10 @@ function fnRuns(name,text,readers,fns,seen=new Set()){
  seen.add(name);
  const bodies=fnBodies(name,text);
  const words=src=>lex(src).filter(t=>t.t==='w').map(t=>t.v);
- const named=w=>{const b=base(w.replace(/(?!^)@[^/@]*$/,''));return readers.has(DEFAULT_READ_ALIASES[b]??b);};
+ // a word after npx (and the like) is a package spec: its version is dropped there only
+ const named=(w,i,ws)=>{const b=base(specAfter(ws.slice(0,i))?unversioned(w):w);return readers.has(DEFAULT_READ_ALIASES[b]??b);};
  if(!bodies)return words(text).some(named);
- return bodies.some(b=>words(b).some(w=>named(w)||fns.has(w)&&fnRuns(w,text,readers,fns,seen)));
+ return bodies.some(b=>words(b).some((w,i,ws)=>named(w,i,ws)||fns.has(w)&&fnRuns(w,text,readers,fns,seen)));
 }
 /** The programs of DEFAULT_READ_FILES that read the file named k (the last part of a path) by its default name. */
 export const defaultReaders=k=>Object.keys(DEFAULT_READ_FILES).filter(p=>DEFAULT_READ_FILES[p].some(n=>nameIs(n,k)));
@@ -5561,7 +5577,7 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    if(!v.cw.length)continue;
    const text=bound.top??command;
    const hit=bound.fns?.has(v.cw[0])?fnRuns(v.cw[0],text,bound.frameReaders,bound.fns)
-    :[...readerPrograms(v.cw)].some(p=>bound.frameReaders.has(p));
+    :[...readerPrograms(v.cw,v.lead??[])].some(p=>bound.frameReaders.has(p));
    if(hit)unsure(bound,WRITTEN_USE);
   }
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
