@@ -582,7 +582,9 @@ test('#2674 (D): a fetch into a default-named file of a frame asks before its ow
   // not related: docker and podman without compose, a runner's own subcommand, another module, a function without the program
   `{ curl -s ${U}; docker run x; } > compose.yaml`,`{ curl -s ${U}; podman run x; } > compose.yaml`,`{ curl -s ${U}; yarn install; } > .eslintrc.json`,
   `{ curl -s ${U}; pnpm mytool; } > jest.config.json`,`{ curl -s ${U}; python3 -m json.tool a.json; } > mkdocs.yml`,`f(){ date; }; { curl -s ${U}; f; } > .eslintrc.json`,
-  `f(){ eslint-x .; }; { curl -s ${U}; f; } > .eslintrc.json`])
+  `f(){ eslint-x .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  // re-check 009 L1: options before a word that is not in the table, or before a runner's own subcommand
+  `{ curl -s ${U}; pnpm -C . --silent mytool; } > jest.config.json`,`{ curl -s ${U}; yarn --cwd . install; } > .eslintrc.json`])
   assert.equal(decide(c,dir),null,c);
  // names: without case, and the families of names
  for(const [k,p] of [['TSCONFIG.JSON','tsc'],['tsconfig.base.json','tsc'],['compose.override.yaml','docker'],['cmakelists.txt','cmake']])assert.ok(defaultReaders(k).includes(p),k);
