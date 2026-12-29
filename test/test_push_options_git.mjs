@@ -4,7 +4,7 @@
  * the negation, a prefix, an ambiguous prefix and combinations, on a push of a diverged branch to a local bare remote.
  * What git does is observed from the remote and the configuration after the push: the branch forced or rejected, a
  * branch deleted (--delete, --mirror), a branch only the clone has created (--all, --mirror), nothing written (a dry
- * run), the upstream set (-u), and exit status 129 (git stops at the word before it pushes).
+ * run), the upstream set (-u), and git stopping at a word before it pushes (exit 129, or its usage for -h).
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,7 +46,9 @@ function observe(tpl,i,words,positional){
  const refs=Object.fromEntries(git(remote,'for-each-ref','--format=%(refname:short) %(objectname)','refs/heads').split('\n').filter(Boolean).map(l=>l.split(' ')));
  const config=fs.readFileSync(path.join(local,'.git','config'),'utf8');
  fs.rmSync(dir,{recursive:true,force:true});
- return {stopped:r.status===129,tUpdated:!!refs.t&&refs.t!==before,tDeleted:!refs.t,goneDeleted:!refs.gone,onlylocalCreated:!!refs.onlylocal,
+ // git stops before it pushes: exit 129 (a word it does not take), or the usage it prints for -h, --help and --help-all
+ // (exit 129 in git 2.50.1; 0 in git 2.56.1, the CI runner's)
+ return {stopped:r.status===129||/^usage: git push/m.test(`${r.stdout}${r.stderr}`),tUpdated:!!refs.t&&refs.t!==before,tDeleted:!refs.t,goneDeleted:!refs.gone,onlylocalCreated:!!refs.onlylocal,
   upstream:/\[branch "t"\][^[]*merge\s*=/.test(config),status:r.status,stderr:r.stderr};
 }
 // What git does by pushShape's reading (and the FORCE bit of the same reading: pushShape counts a mirror push as a
