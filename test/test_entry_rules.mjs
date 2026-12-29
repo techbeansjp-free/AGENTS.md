@@ -359,5 +359,7 @@ test('the entry and the question rule proceed on a spec question with a provisio
  const review=fs.readFileSync(path.join(root,'skills/asc/references/review.md'),'utf8');
  assert.match(review,/仮の決定: <内容>/);
  assert.match(review,/決定を求める問いで終えない/);
- assert.match(review,/判断者の記録が要るのは`merge-check`の前で、commit・PRの提出・作業の完了は待たない/);
+ // The completion, the Issue close and the merge still wait for the owner's record (SKILL.md, owner decisions).
+ assert.match(review,/判断者の記録が要るのは`merge-check`の前で、commit・PRの提出・報告は待たない（完了の判断・Issueのclose・mergeは判断者の記録を待つ）/);
+ assert.match(skill,/回答のない仮置きに依存する採否の結論・完了の判断・Issueのclose・mergeは、判断者が答えるまで行わない/);
 });
