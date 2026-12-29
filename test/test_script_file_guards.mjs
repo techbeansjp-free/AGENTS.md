@@ -161,6 +161,10 @@ test('a script file made executable in the same command and run by its path is r
  for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
   fs.writeFileSync(path.join(dir,'x.sh'),`${code}\n`,{mode:0o644});fs.chmodSync(path.join(dir,'x.sh'),0o644);
   const d=decide('chmod +x x.sh && ./x.sh',dir);assert.equal(d?.decision,'deny',code);assert.ok(kindsOf(d).includes(kind),`${code}: ${kindsOf(d)}`);
+  // a script that makes its own inner file executable and runs it by its path: the inner file is read too
+  fs.writeFileSync(path.join(dir,'in.sh'),`${code}\n`,{mode:0o644});fs.chmodSync(path.join(dir,'in.sh'),0o644);
+  fs.writeFileSync(path.join(dir,'outer.sh'),'chmod +x in.sh\n./in.sh\n',{mode:0o644});
+  const o=decide('bash outer.sh',dir);assert.equal(o?.decision,'deny',`outer ${code}`);assert.ok(kindsOf(o).includes(kind),`outer ${code}: ${kindsOf(o)}`);
  }
 });
 
@@ -182,4 +186,30 @@ test('reading the scripts after one whose code asks judges what they are given a
   const d=decide(c,dir);assert.equal(d?.decision,'deny',c.slice(0,60));assert.ok(kindsOf(d).includes(kind),`${c.slice(0,60)}: ${kindsOf(d)}`);
   const alone=decide(c.slice('bash t.sh; '.length),dir);assert.ok(kindsOf(alone).includes(kind));
  }
+});
+
+test('a file run by its path is judged only where it may be executed: its mode now, or a chmod read before it that names it',t=>{
+ const {dir}=fixture(t);
+ const file=(n,s,mode=0o644)=>{fs.mkdirSync(path.dirname(path.join(dir,n)),{recursive:true});fs.writeFileSync(path.join(dir,n),s);fs.chmodSync(path.join(dir,n),mode);};
+ const M='gh pr merge 1 --merge';
+ file('in.sh',`${M}\n`);file('b.sh',`${M}\n`);file('x',`${M}\n`);file('ex.sh',`${M}\n`,0o755);
+ // a document that holds the word chmod and a deletion is not code that runs by its path, nor made so by its own text
+ file('v05/USAGE.md','chmod +x v05/USAGE.md\nrm -rf "$HOME"\n');
+ file('self.sh',`chmod +x self.sh\n${M}\n`);
+ file('q.sh',"echo 'chmod +x b.sh'\n");
+ file('big.sh',`${'# pad\n'.repeat(60000)}echo\n`);
+ const env={HOME:os.homedir()};
+ for(const c of ['./v05/USAGE.md','./b.sh','./self.sh','chmod 600 b.sh && ./b.sh','chmod 644 b.sh; ./b.sh',"echo 'chmod +x b.sh'; ./b.sh",'echo chmod +x b.sh; ./b.sh',
+  'bash q.sh; ./b.sh','chmod +x in.sh && ./b.sh','./b.sh; chmod +x b.sh',
+  // words given to code not read (big.sh is too large to read): only a file there that may be executed is judged
+  'bash big.sh ./v05/USAGE.md','bash big.sh ./b.sh','bash big.sh bash b.sh'])
+  assert.equal(decide(c,dir,env),null,c);
+ for(const c of ['chmod +x in.sh && ./in.sh','chmod u+x,go-w b.sh; ./b.sh','chmod 755 b.sh; ./b.sh','chmod a=rwx b.sh; ./b.sh',
+  // the reading of a file once is apart from whether it is judged: a shell given it after (./x; bash x) still is
+  './x; bash x','./x; sh x','bash x','source ./x','. ./x','./ex.sh','bash big.sh ./ex.sh']){
+  const d=decide(c,dir,env);assert.equal(d?.decision,'deny',c);assert.ok(kindsOf(d).includes('merge.head'),`${c}: ${kindsOf(d)}`);
+ }
+ // a script that makes its own inner file executable and runs it by its path
+ file('outer.sh','chmod +x in.sh\n./in.sh\n');
+ assert.equal(decide('bash outer.sh',dir,env)?.decision,'deny');
 });

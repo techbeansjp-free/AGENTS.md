@@ -1231,7 +1231,7 @@ export function toolDecision(input,options={}){
   if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
-  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1});
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth+1,...x.unread?{unreadTail:true}:{}});
   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
   if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
  }
@@ -1240,6 +1240,9 @@ export function toolDecision(input,options={}){
  // gh pr merge 1 --admin as gh pr merge 1 --admin), after the commands a wrapper's "$@" runs (their own reason first);
  // a script not read gives nothing, so its decision stays as before
  for(const x of scripts){
+  // a command made of words given to code not read: which word starts a command there is not known (a document named as
+  // such a word, v05/USAGE.md, is not a script that runs); only a file run by its path that may be executed is judged
+  if(options.unreadTail&&!x.exec)continue;
   const at=`${x.written?'同じBash commandの中で書いて実行するfile':'実行するscript file'}（${x.path}）の中の命令`;
   for(const decide of SCRIPT_DECISIONS){
    let d;

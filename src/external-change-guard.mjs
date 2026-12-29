@@ -4224,7 +4224,7 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  // Only for a caller that judges the commands they make (bound.expandArgs: toolDecision), and not for words that the
  // input of xargs, find or parallel fills or adds to (they are not in the command).
  const argsAt=(i,p)=>bound.expandArgs&&p&&lit(i,p)&&base(cw[0])!=='source'&&base(cw[0])!=='.'&&!v.xa&&!v.par&&!v.item&&!(v.reps??[]).length?positionalArgs(cw,v.tok,i+1):undefined;
- const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,...{argAt:i>=0&&!fed?i:0},...i>=0&&(cw.slice(i+1).some((x,j)=>v.tok?.(i+1+j)?.expand||(v.reps??[]).some(r=>r&&x.includes(r)))||v.xa||v.par)||kind==='interp'&&stdinCode(cmd,piped)?.unknown?{outsideArgs:true}:{},...fed?{fed}:{},...p&&lit(i,p)?{path:p,...runTouch(bound,p,d)}:{},...args?{args}:{}});};
+ const n=base(cw[0]),runs=(bound.runs??=[]),add=(p,kind,i,fed,d=fed?dir:filledPath(p)?null:at)=>{const args=kind!=='interp'&&i>=0?argsAt(i,p):undefined;runs.push({key:pathKey(p),kind,n,dir:d,seq:nextSeq(bound),...{argAt:i>=0&&!fed?i:0},...i>=0&&(cw.slice(i+1).some((x,j)=>v.tok?.(i+1+j)?.expand||(v.reps??[]).some(r=>r&&x.includes(r)))||v.xa||v.par)||kind==='interp'&&stdinCode(cmd,piped)?.unknown?{outsideArgs:true}:{},...fed?{fed}:{},...p&&lit(i,p)?{path:p,...runTouch(bound,p,d)}:{},...args?{args}:{}});};
  // CodeRabbit (PR #2695, c3dd2ae31): the words that xargs, find or parallel fills or adds (v.reps, v.xa, v.par) come from
  // outside the command too (outsideArgs)
  // #2548 (decision 2): the files that cat gives to a shell as its code (cat f | sh, <(cat f), "$(cat f)", "$(<f)") are
@@ -4245,6 +4245,38 @@ function recordRunsOf(cmd,v,bound,dir,piped){
  }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined){if(PROC_SUB.test(cw[i]))fed(cw[i].slice(2,-1));else add(cw[i],'shell',i);}}
  else if(n==='eval'&&cw.length===2)fed(substituted(cw[1]));
  else if(cw[0].includes('/'))add(cw[0],'exec',0);
+ else if(n==='chmod')recordChmod(cw,v,bound,at,lit);
+}
+// A file run by its path (./x) runs only where it may be executed (runnable): one that has the mode now, or one that a
+// chmod read before it (in the Bash command or in a script read in it) names by the same resolved path with a mode that
+// adds the execute bit (+x, u+x, a=rwx, 755). Only a chmod read as a command counts: the word chmod in a document, in a
+// quote or in an echo does not, nor one after the run (a file's own text does not make itself run), nor chmod 600.
+// (Commands that change a file's mode and text together, cp -p, install -m, tar, git checkout, and the code not read,
+// fs.chmodSync, are not followed: a file they make executable is not read where it runs by its path.)
+const nextSeq=bound=>(bound.seq=(bound.seq??0)+1);
+const ADDS_X=m=>/^[0-7]{1,4}$/.test(m)?(parseInt(m,8)&0o111)!==0:m.split(',').some(c=>/^[ugoa]*(?:[+=][rwxXst]*)*[+=][rwst]*[xX]/.test(c));
+function recordChmod(cw,v,bound,at,lit){
+ let i=1;
+ for(;i<cw.length&&cw[i].startsWith('-')&&!/^-[rwxXst]+$/.test(cw[i]);i++)if(cw[i]==='--'){i++;break;}
+ const mode=cw[i];
+ if(mode===undefined||v.tok?.(i)?.expand||!ADDS_X(mode))return;
+ const seq=nextSeq(bound);
+ for(let j=i+1;j<cw.length;j++){
+  const p=lit(j,cw[j])?placeOfRun(cw[j],at,bound):null;
+  if(p)(bound.chmods??=[]).push({seq,path:p});
+ }
+}
+function placeOfRun(p,dir,bound){
+ if(typeof p!=='string')return null;
+ if(p.startsWith('~/')){if(!bound.home)return null;p=P.join(bound.home,p.slice(2));}
+ else if(!P.isAbsolute(p)){if(typeof dir!=='string')return null;p=P.join(dir,p);}
+ return P.normalize(p);
+}
+function runnable(r,bound,p=r.resolved){
+ if(r.kind!=='exec')return true;
+ if(!p)return false;
+ if(executable(p))return true;
+ return (bound.chmods??[]).some(c=>c.path===p&&c.seq<(r.seq??Infinity));
 }
 // #2548 (review 004 M2, owner: 読む場所ごとに分ける): what each place in a command reads a file named there as (out.data,
 // out.code; operandFiles reads a file as data only when no place reads it as code: noteWords). Data: the operands of a
@@ -4422,7 +4454,7 @@ function writtenRuns(bound,ctx){
    let i=0;
    for(const t of w.texts){
     if(i++<done)continue;
-    handScript(bound,r.kind==='exec'?shebangRun(r,t):r,t,dir,key==='*'?r.path:key,true);
+    if(runnable(r,bound,placeOfRun(r.path,r.dir,bound)))handScript(bound,r.kind==='exec'?shebangRun(r,t):r,t,dir,key==='*'?r.path:key,true,r.kind==='exec');
     const d=runText(r,t,bound,ctx,'同じBash commandの中で書いたfile',()=>handTails(bound,r.tails,dir));
     if(d){if(!bound.handScripts)return d;first??=d;}
    }
@@ -4450,6 +4482,12 @@ function writtenRuns(bound,ctx){
    if(seen&&typeof t==='string'&&r.kind!=='interp'&&ARG_USE.test(t))(bound.argScripts??=new Set()).add(seen);
    // #2609 (C): a wrapper whose "$@" an earlier call expanded is read again for each later call (bash w.sh a; bash w.sh
    // b; bash w.sh "$X"): what it runs is that call's words, and a call not expanded keeps "$@" not known
+   // the reading of a file once (read) is apart from whether it is given to the other guards: a run of a file read
+   // already that was not given (./x not executable, then bash x) gives its text kept
+   if(t===null&&r.resolved&&r.kind!=='interp'&&bound.handScripts&&!bound.handed?.has(r.resolved)&&bound.rawScripts?.has(r.resolved)&&runnable(r,bound)){
+    const k=bound.rawScripts.get(r.resolved);
+    handScript(bound,r.kind==='exec'?shebangRun(r,k):r,k,r.dir,r.path,false,r.kind==='exec');
+   }
    if(t===null&&r.resolved&&bound.expandedScripts?.has(r.resolved))t=bound.rawScripts.get(r.resolved);
    else if(typeof t==='string'&&r.resolved&&r.kind!=='interp')(bound.rawScripts??=new Map()).set(r.resolved,t);
    if(t===UNREADABLE){late??=UNREADABLE_SCRIPT;tailsAt();continue;}
@@ -4485,10 +4523,9 @@ function writtenRuns(bound,ctx){
      if(before!==null){(bound.expandedScripts??=new Set()).add(r.resolved);t=before;(bound.positional??=[]).push({command:r.args.map(shellWord).join(' '),cwd:r.dir});}
     }
     if(run.kind!=='interp')(bound.scriptTexts??=[]).push(t);
-    // a file run by its path (./x) runs only where it may be executed: a text file without the mode (a document named as
-    // a word given to code not read: v05/USAGE.md) is not code that runs, unless the Bash command may change the mode
-    // (chmod +x m.sh && ./m.sh)
-    if(r.kind!=='exec'||executable(r.resolved)||/\bchmod\b/.test(bound.top??''))handScript(bound,run,t,r.dir,r.path);
+    // a file run by its path (./x) is given only where it may be executed (runnable): a text file without the mode
+    // (./notes.md) is not code that runs; its text is kept (rawScripts), so a shell given it later (./x; bash x) still is
+    if(runnable(r,bound))handScript(bound,run,t,r.dir,r.path,false,r.kind==='exec');
     const d=run.kind==='interp'?launchLiterals(run,t,ctx):runText(run,t,bound,ctx,`script file ${r.path}`);
     if(d){if(!bound.handScripts)return d;first??=d;}
    }
@@ -4503,9 +4540,11 @@ function writtenRuns(bound,ctx){
 // too large, its place or text not known) gives nothing: its decision stays as before. While they are given, a script
 // whose code asks here does not stop the reading of the scripts after it (bash t.sh; bash m.sh): the first answer is kept.
 const executable=p=>{try{fs.accessSync(p,fs.constants.X_OK);return true;}catch{return false;}};
-function handScript(bound,run,t,dir,path,written=false){
- if(!bound.handScripts||run.kind!=='shell'||!SHELL.test(run.n))return;
- (bound.scripts??=[]).push({command:t,path,...written?{written:true}:{},...typeof dir==='string'?{cwd:dir}:{},...Array.isArray(run.args)?{args:run.args}:{}});
+function handScript(bound,run,t,dir,path,written=false,exec=false){
+ // (source f and . f run its code in the shell of the Bash command, as bash f runs it in a new one)
+ if(!bound.handScripts||run.kind!=='shell'||!(SHELL.test(run.n)||run.n==='source'||run.n==='.'))return;
+ const p=placeOfRun(path,dir,bound);if(p&&!written)(bound.handed??=new Set()).add(p);
+ (bound.scripts??=[]).push({command:t,path,...written?{written:true}:{},...exec?{exec:true}:{},...typeof dir==='string'?{cwd:dir}:{},...Array.isArray(run.args)?{args:run.args}:{}});
 }
 // #2609 (C): the words after a script that a shell runs (bash w.sh cargo test) or that is run by its path (./w.sh cargo
 // test), when each is a literal (no variable, substitution, glob, brace or tilde): what "$@" in the script is. undefined:
