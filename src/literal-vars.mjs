@@ -194,8 +194,8 @@ export function literalVariants(code,options={}){
    const r=raw(run);
    // #2756 (the coordinator's decision (b)): a command named only by a name fixed before it ("$S", ${S}) runs a file by
    // a path where every value of the name holds a slash (S=./m.sh): that is no builtin, so it sets no name; it is read
-   // as such where the name stays fixed in the end (runsByName), else the text is not read, as any other command named
-   // by an expansion
+   // as such where the name stays fixed in the end (runsByName), else the text is not read, like every other command
+   // named by an expansion
    const byName=run.expand&&r!==null?/^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/.exec(r):null;
    if(byName){const n=byName[2]??byName[3],d=defs.get(n);if(!d||!holds(d,i)||!d.values.every(v=>v.includes('/')))return identity(list);runsByName.push({name:n,i});}
    else if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);

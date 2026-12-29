@@ -6007,7 +6007,7 @@ export function externalChangeDecision(input,options={}){
  const valueEntries=[],given=new Set(),once=x=>{const k=JSON.stringify(x);if(given.has(k))return false;given.add(k);return true;};
  if(Array.isArray(options.positional)&&options.guardsOnly!==true&&typeof options.literal==='function'&&command.includes('$')){
   // a failure only leaves the values not read (review 009 H3): it adds no confirmation
-  let texts=[];try{const v=options.literal(command);texts=v?valueTexts(command,v):[];}catch{texts=[];}
+  let texts;try{const v=options.literal(command);texts=v?valueTexts(command,v):[];}catch{texts=[];}
   for(const t of texts)if((hinted(t)||RUNS_CODE.test(t))&&once(['v',t])){const x={command:t,guardsOnly:true};valueEntries.push(x);options.positional.push(x);}
  }
  if(!hinted(command)&&!RUNS_CODE.test(command))return null;
@@ -6035,9 +6035,6 @@ export function externalChangeDecision(input,options={}){
  };
  const first=readOnce(undefined);
  let {op,cls}=first,used=null;
- // #2756: where the command as written asks (first reading), the caller asks for a refusal of what the values read
- // (firstAsked), as #2730 decided for its reading with the values (review 012 M1: the values add no refusal there)
- if(!off&&op&&cls!=='operation'&&EXTERNAL_DECISION[cls]!=='allow')for(const x of valueEntries)x.firstAsked=true;
  // #2730: a variable that the text surely sets to fixed text (options.literal: src/literal-vars.mjs, given by the caller,
  // as that module reads commands with this one) is read as that text only to take back an ask that came from not reading
  // it (R=/abs; cd "$R" && bash ok.sh): the Bash command is read again with the values, and that reading is used when it
@@ -6047,6 +6044,11 @@ export function externalChangeDecision(input,options={}){
   let literal;try{literal=options.literal(command);}catch{literal=undefined;}
   if(literal){if(tracing){tracing.length=0;traceWrote=false;}const again=readOnce(literal);if(again.cls!=='operation'){op=again.op;cls=again.cls;used=again;}}
  }
+ // #2756 (review 011 M3): where the reading with the values (#2730) takes back the ask of the command as written (it
+ // allows), the caller asks for a refusal of what the values read (firstAsked), as #2730 decided (review 012 M1: the
+ // values add no refusal there); an ask the values leave as it is (a listed operation: terraform apply, gh pr create;
+ // also where the project exempts it) marks nothing, so the values are judged as written directly
+ if(used&&(!used.op||EXTERNAL_DECISION[used.cls]==='allow'))for(const x of valueEntries)x.firstAsked=true;
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
