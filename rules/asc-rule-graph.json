@@ -4972,6 +4972,10 @@
    "code": "code:src/delete-guard.mjs#deleteDecision"
   },
   {
+   "kind": "shell.dialect",
+   "code": "code:src/delete-guard.mjs#deleteDecision"
+  },
+  {
    "kind": "session.claude",
    "code": "code:src/external-change-guard.mjs#sessionNamingDecision"
   },

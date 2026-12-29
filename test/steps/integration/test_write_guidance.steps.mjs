@@ -57,6 +57,7 @@ function examples(dir,ctx){
   'merge.deep':()=>mergeDecision(bash(nest('gh pr merge 12 --merge'),dir),{env:{}}),
   'merge.chosen':()=>mergeDecision(bash('echo pr | xargs -I{} gh {} merge 12',dir),{env:{}}),
   'merge.dialect':()=>mergeDecision(bash(`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,dir),{env:{}}),
+  'shell.dialect':()=>t(`echo "\${X:-'}"; ls; echo "'}"`),
   'merge.admin':()=>mergeDecision(bash(`gh pr merge 1 --merge --admin --match-head-commit ${SHA}`,dir),{env:{}}),
   'merge.queue.unreadable':()=>t('gh api graphql --input q.json'),
   'merge.queue.unbound':()=>t("gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:\"P\"}){clientMutationId}}'"),
