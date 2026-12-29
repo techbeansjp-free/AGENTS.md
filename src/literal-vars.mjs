@@ -110,17 +110,29 @@ const ATTACHED_PAREN=/[^\s$(|&;`]\(/;
 // its word). Text in single quotes is passed as written (a program or a subshell reads it, not this shell).
 // With a here-document or a comment (a quote in either is not one) the whole text is used.
 function shellParts(code){
- if(/<<|(?:^|[\s;&|(])#/.test(code))return {expands:code,bare:code};
- let expands='',bare='',q=null;
+ // #2732 review 003 H1: quotes nest inside a command substitution ("$(echo "'")"): the reading follows $( … ) as a new
+ // level (its quotes are its own). With a backquote, case (its patterns end in a )), a here-document, a comment, or a
+ // reading that does not end at the top level, the whole text is used.
+ const whole={expands:code,bare:code};
+ if(/<<|(?:^|[\s;&|(])#|`|\bcase\b|\besac\b/.test(code))return whole;
+ let expands='',bare='';
+ // the stack of levels: 'u' (unquoted; the top, or the code of a $( … ) with its open parentheses), 'd' (double quotes),
+ // 's' (single quotes)
+ const stack=[{k:'u',depth:0}];
  for(let i=0;i<code.length;i++){
-  const c=code[i];
-  if(q==="'"){if(c==="'")q=null;expands+=' ';bare+='q';continue;}
-  if(c==='\\'){const n=code[i+1]??'';expands+=c+n;bare+=q?'qq':c+n;i++;continue;}
-  if(q==='"'){if(c==='"')q=null;expands+=c;bare+='q';continue;}
-  if(c==="'"||c==='"'){q=c;expands+=' ';bare+='q';continue;}
+  const c=code[i],top=stack[stack.length-1];
+  if(top.k==='s'){if(c==="'")stack.pop();expands+=' ';bare+='q';continue;}
+  if(c==='\\'){const n=code[i+1]??'';expands+=c+n;bare+=top.k==='d'?'qq':c+n;i++;continue;}
+  if(c==='$'&&code[i+1]==='('){stack.push({k:'u',depth:1,sub:true});expands+='$(';bare+='$(';i++;continue;}
+  if(top.k==='d'){if(c==='"')stack.pop();expands+=c;bare+='q';continue;}
+  // top.k==='u'
+  if(c==="'"){stack.push({k:'s'});expands+=' ';bare+='q';continue;}
+  if(c==='"'){stack.push({k:'d'});expands+=c;bare+='q';continue;}
+  if(top.sub&&c==='(')top.depth++;
+  if(top.sub&&c===')'&&--top.depth===0)stack.pop();
   expands+=c;bare+=c;
  }
- return q?{expands:code,bare:code}:{expands,bare};
+ return stack.length===1?{expands,bare}:whole;
 }
 // Names the shell itself sets or ties to other state (bash and zsh): never fixed by an assignment.
 const SPECIAL=/^(?:_.*|[A-Z_]*PWD|RANDOM|SRANDOM|SECONDS|LINENO|REPLY|reply|OPTARG|OPTIND|OPTERR|BASH\w*|ZSH\w*|PIPESTATUS|pipestatus|status|FUNCNAME|HISTCMD|EPOCH\w*|COLUMNS|LINES|PPID|UID|EUID|GID|EGID|USERNAME|MATCH|match|MBEGIN|MEND|mbegin|mend|argv|ARGC|path|PATH|cdpath|CDPATH|fpath|FPATH|manpath|MANPATH|psvar|HOME|SHLVL|PS\d|TMOUT|ERRNO|TTYIDLE|options|parameters|commands|functions|aliases|history|historywords|jobstates|jobtexts|jobdirs|modules|nameddirs|termcap|terminfo|userdirs|widgets|zsh_eval_context|signals|IFS|HISTFILE|COMP\w*|KEYMAP|BUFFER|CURSOR|LBUFFER|RBUFFER|TRY_BLOCK_\w+|LANG|LC_\w+)$/;
@@ -133,8 +145,10 @@ const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 
 /** The variants of each simple command of code (commands(lex(code)) order, with the scopes): {variantsOf(i)}, each
  * a list of the command with its references to fixed names replaced (one per combination of loop values; the command as
- * written when it holds none, or more combinations than VARIANT_BOUND). */
-export function literalVariants(code){
+ * written when it holds none, or more combinations than VARIANT_BOUND). options.chain (#2730): an assignment whose value
+ * is built only from names fixed before it (B=/abs; A=$B/x) fixes its name too; without it (the merge guards) such a name
+ * is not fixed. options.targets (#2730): the redirection targets are replaced too (cat > "$S/f"). */
+export function literalVariants(code,options={}){
  const list=typeof code==='string'?commands(lex(code)):[];
  if(typeof code!=='string'||!code.includes('$')||HIDDEN.test(code))return identity(list);
  const parts=shellParts(code);
@@ -201,9 +215,10 @@ export function literalVariants(code){
   for(const w of assigns){
    const name=assignment(w);
    if(!plain||SPECIAL.test(name)||PARAMETERS.has(name)){bad.add(name);continue;}
-   // #2730: a value built only from names fixed here (B=/abs; A=$B/x) is fixed too, as long as those names stay fixed
-   // (deps: checked after every place is counted); any other expansion leaves the name not fixed
+   // #2730 (options.chain): a value built only from names fixed here (B=/abs; A=$B/x) is fixed too, as long as those
+   // names stay fixed (deps: checked after every place is counted); any other expansion leaves the name not fixed
    let value=w.v.slice(name.length+1),deps=[];
+   if(w.expand&&options.chain!==true){bad.add(name);continue;}
    if(w.expand){
     const r=raw(w)?.slice(name.length+1)??null,vals=new Map();
     for(const m of (r??'').matchAll(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*))/g)){
@@ -238,12 +253,12 @@ export function literalVariants(code){
   // the fixed names the command refers to, and the combinations of their values
   const names=new Set();
   // #2730: the target of a redirection (cat > "$S/f") is a word of the command too
-  const targets=cmd.redirs.map(r=>r.target).filter(Boolean);
+  const targets=options.targets===true?cmd.redirs.map(r=>r.target).filter(Boolean):[];
   for(const w of [...cmd.words,...targets])if(w.expand)for(const m of (raw(w)??'').matchAll(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*))/g)){const n=m[1]??m[2];const d=defs.get(n);if(d&&holds(d,i))names.add(n);}
   let combos=[new Map()];
   for(const n of names){combos=combos.flatMap(c=>defs.get(n).values.map(v=>new Map([...c,[n,v]])));if(combos.length>VARIANT_BOUND){combos=null;break;}}
   const fix=vals=>w=>{if(!w.expand)return w;const v=resolveWord(raw(w),vals);return v===null?w:{...w,v,expand:false,resolved:true,subs:[],exps:[]};};
-  const out=!names.size||!combos?[cmd]:combos.map(vals=>({...cmd,words:cmd.words.map(fix(vals)),redirs:cmd.redirs.map(r=>r.target?{...r,target:fix(vals)(r.target)}:r)}));
+  const out=!names.size||!combos?[cmd]:combos.map(vals=>({...cmd,words:cmd.words.map(fix(vals)),redirs:options.targets===true?cmd.redirs.map(r=>r.target?{...r,target:fix(vals)(r.target)}:r):cmd.redirs}));
   memo.set(i,out);
   return out;
  }};

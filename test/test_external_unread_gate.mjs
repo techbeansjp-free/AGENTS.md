@@ -160,13 +160,17 @@ test('#2730 a variable set to fixed text is read as its value: the script it nam
 });
 
 test('#2730 literalVariants reads the redirection targets of a command with the fixed values',()=>{
- const L=literalVariants('S=/tmp/d; cat > "$S/f" <<EOF\nx\nEOF\nbash "$S/f"');
+ const L=literalVariants('S=/tmp/d; cat > "$S/f" <<EOF\nx\nEOF\nbash "$S/f"',{targets:true});
  const [w]=L.variantsOf(1);
  assert.equal(w.redirs[0].target.v,'/tmp/d/f');
  assert.equal(w.redirs[0].target.expand,false);
  const [r]=L.variantsOf(2);
  assert.deepEqual(r.words.map(x=>x.v),['bash','/tmp/d/f']);
  // a later write of the name: nothing is replaced
- const N=literalVariants('S=/tmp/d; read S; cat > "$S/f" </dev/null');
+ const N=literalVariants('S=/tmp/d; read S; cat > "$S/f" </dev/null',{targets:true});
+ // without the options (the merge guards): the targets and a value built from another name stay as written
+ assert.equal(literalVariants('S=/tmp/d; cat > "$S/f" </dev/null').variantsOf(1)[0].redirs[0].target.v,'$S/f');
+ assert.deepEqual(literalVariants('B=/tmp/d; A=$B/x; bash "$A"').variantsOf(2)[0].words.map(x=>x.v),['bash','$A']);
+ assert.deepEqual(literalVariants('B=/tmp/d; A=$B/x; bash "$A"',{chain:true}).variantsOf(2)[0].words.map(x=>x.v),['bash','/tmp/d/x']);
  assert.equal(N.variantsOf(2)[0].redirs[0].target.v,'$S/f');
 });
