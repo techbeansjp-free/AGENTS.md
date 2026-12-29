@@ -34,7 +34,10 @@ import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,howOf,kindsOf,askGuidance} from './write-guidance.mjs';
-import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode} from './external-change-guard.mjs';
+import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode,launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
+// #2694: the launcher grammar of the external-change guard, given to the static reading of a Bash command
+// (src/bash-writes.mjs readCommand, commandBody) so that a launched command gets the guidance of the same command alone.
+const LAUNCH={launchStarts,launchDirs,launchPlace,launchCodes};
 import {externalExemption} from './external-change-allow-read.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
@@ -122,7 +125,7 @@ export function hookTargets(input,{home=homeOf()}={}){
   return paths.length?{trigger:'edit',paths,unknown:false}:none;
  }
  if(tool!=='Bash'||typeof t.command!=='string'||!BASH_HINT.test(t.command))return none;
- let {starts,writes,reads,texts}=readCommand(t.command);
+ let {starts,writes,reads,texts}=readCommand(t.command,{launch:LAUNCH});
  const withTexts=r=>texts.length?{...r,texts}:r;
  const textOnly=texts.length?{trigger:'text',paths:[],unknown:false,texts}:none;
  // #2179: worktree-create marks the entry line (create); its start gives no section of the kind of work here (alone and
@@ -412,7 +415,7 @@ function editBody(input){
   if(Array.isArray(t.edits))for(const e of t.edits)texts.push(e?.old_string,e?.new_string);
   const strings=texts.filter(x=>typeof x==='string');
   if(strings.reduce((n,x)=>n+x.length,0)>EDIT_TEXT_LIMIT)return null;
-  return bash?strings.map(x=>commandBody(x)).join('\n'):strings.join('\n');
+  return bash?strings.map(x=>commandBody(x,{launch:LAUNCH})).join('\n'):strings.join('\n');
  }catch{return null;}
 }
 // Facts select guidance from this call's current project, never persisted state.
@@ -1396,7 +1399,7 @@ export function bsdSedGuidance(input,options={}){
 // taken for writes and used up the one note before the first edit).
 // The directory a Bash write lands in, when the text shows it (an absolute target, or a relative one after an absolute
 // `cd`): a `cd <worktree> && cat > f` run from the main checkout writes in the worktree, not in its cwd.
-const bashWrites=command=>{try{return readCommand(command).writes;}catch{return [];}};
+const bashWrites=command=>{try{return readCommand(command,{launch:LAUNCH}).writes;}catch{return [];}};
 // A directory the write makes may not be there yet: the nearest one that is (Git is asked from it).
 const existingDir=dir=>{for(let d=dir;;d=path.dirname(d)){try{if(fs.statSync(d).isDirectory())return d;}catch{/* not yet */}if(path.dirname(d)===d)return null;}};
 const writeDir=w=>{

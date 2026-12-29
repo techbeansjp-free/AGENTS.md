@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,mayHold,printsOnly,printData,unquoted,dialectIn,dialectHolds} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
 import {launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
 
@@ -613,7 +613,20 @@ const INNER_DEPTH=3;
 // The $ of $'…' and $"…" goes with the quotes (r$'m' is rm once read; review of the probe: it passed at 4 levels).
 // (unquoted: src/bash-writes.mjs, shared with the merge guard, #2330.)
 const unread=(codes,re)=>codes.some(c=>re.test(unquoted(c)));
-const DIALECT='削除を含み得るcodeで、二重引用符の中の`${…}`にある`\'`・`$\'`のため、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない（`\'`・`$\'`をそこに置かない）';
+// #2640 (step 2, re-check N4) and #2700: a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash hides
+// the commands after it from one of the readings, so every guard would refuse it (fail-closed), and the first of DECISIONS
+// (this guard) did, as a deletion, also for a command without one. The refusal stays (not one command of this code is
+// read), and names what the code's text may hold, as the deep code is tested (unquoted: every quote and backslash
+// removed; dialectHolds, src/bash-writes.mjs, reads it also from after each $'): a deletion's word (HINT) keeps the deletion's refusal; gh adds the merge way (merge.dialect; gh alone, as
+// the merge guard reads xargs gh or gh $S as a possible merge); neither is the shared shell.dialect, with no deletion
+// example. A wrong match only changes which way is shown, never whether the command is refused.
+const DIALECT_WHY='二重引用符の中の`${…}`にある`\'`・`$\'`のため、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない';
+function dialectRefusal(code){
+ const gh=dialectHolds(code,/\bgh\b/);
+ if(dialectHolds(code,HINT))return guided('deny',['delete.rewrite',...gh?['merge.dialect']:[]],`ASCの削除の拒否：削除を含み得るcodeで、${DIALECT_WHY}${gh?'':'（`\'`・`$\'`をそこに置かない）'}。${howOf('delete.rewrite')}`);
+ if(gh)return guided('deny','merge.dialect',`ASCのmergeの期待HEAD拘束：${DIALECT_WHY}。\`gh pr merge\`を含み得るので、期待HEADの拘束とmerge-checkの記録を確かめられず、実行しない。`);
+ return guided('deny','shell.dialect',`ASCのhookの読取り：${DIALECT_WHY}。読めない命令が何を変えるかを確かめられないので、実行しない。`);
+}
 const DEEP='削除を含み得るcodeが、入れ子（sh -c・eval・$(…)・`…`等）の読む深さ（3段）を超えて読み切れない（入れ子を浅くする）';
 const rmRecursive=s=>{
  // RM_RECURSIVE (/\brm\b[^;&|]*\s-(?:-recursive|[^-\s]*[rR])/) in time linear in s (carried from PR #2304, 1): that form
@@ -743,8 +756,8 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
  let ask=null,base=ctx.cwd,deep=false,launched=ctx.cwd===null?ctx.launcher:undefined;const scopes=[];
  const toks=lex(command);
  // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash hides the commands
- // after it from one of the readings: code that may delete is refused
- if(dialectIn(toks))return deny(DIALECT,'rewrite');
+ // after it from one of the readings: refused, named by what the code may hold (dialectRefusal, #2700)
+ if(dialectIn(toks))return dialectRefusal(command);
  const list=commands(toks,links);
  for(const cmd of list){
   if(cmd.scope==='('){scopes.push([base,launched]);continue;}

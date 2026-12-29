@@ -29,7 +29,7 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn} from './bash-writes.mjs';
+import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn,dialectHolds} from './bash-writes.mjs';
 import {commands,commandReadings,launchReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,itemReadings,isXargs,envSplitCode} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
@@ -221,8 +221,10 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash: the commands
   // after it are not known. Refused once, whenever the entry check (HINT) matched: nothing is searched for after a word not
   // read (007 M1 and re-check 1 N5: a gh found by the bash reading misses xargs gh, g\h and "g"h; the coordinator's
-  // decision on PR #2679)
-  if(!dialect&&dialectIn(toks)){dialect=true;merges.push({dialect:true});}
+  // decision on PR #2679). #2700: only where the code's text, with every quote and backslash removed (unquoted, as for the
+  // deep code), holds gh (dialectHolds: also read from after each $'): with no gh there it holds no merge, and the hook refuses the form apart (the delete guard's
+  // shell.dialect), so a merge's rules and refusal are not given for a command without one
+  if(!dialect&&dialectIn(toks)&&dialectHolds(code,/\bgh\b/)){dialect=true;merges.push({dialect:true});}
   // #2719 (#2681 item 9): in the text the hook was given (not the code of another shell, which does not inherit them),
   // a reference to a variable the text fixes (H=<sha>; … $H) is read as its value, each value of a literal for list as
   // a variant of the command (src/literal-vars.mjs); the readings below then judge the value as if written
