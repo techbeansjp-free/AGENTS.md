@@ -107,7 +107,7 @@ test('the chain: setsid without -w is refused with the forms that wait; setsid -
  assert.equal(decide(`set -o pipefail; ${rr} --pre-commit | tail -3 && git -C ${WT} add -A && setsid git -C ${WT} commit -F /tmp/m && ${rr}`)?.decision,'deny');
  // the stage behind setsid is the same: its end is not waited for, so the commit may record the index before it
  assert.equal(decide(`${rr} --pre-commit && setsid git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`)?.decision,'deny');
- for(const l of ['','setsid -w','setsid --wait','setsid -w --','mise exec -- setsid -w','setsid -w stdbuf'])
+ for(const l of ['','setsid -w','setsid --wait','setsid -w --','mise exec -- setsid -w','setsid -w stdbuf','setsid -w -w','setsid -w --wait'])
   assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && ${l?`${l} `:''}git -C ${WT} commit -F /tmp/m && ${rr}`),null,l);
 });
 

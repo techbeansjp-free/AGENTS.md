@@ -1810,8 +1810,9 @@ export function launchedCommand(cw,{waits=false}={}){
  // waits: the wait option before the other words (setsid -w git commit, setsid -w -w …) is read as the same launch
  // without it; elsewhere (a separate commit) an option of the launcher is not read, as before
  const wait=WAIT_OPTIONS[n];
- // (waits 'any': the -w and the plain form both, to tell a plain setsid in the chain from a launcher not read)
- if(waits&&wait?.has(cw[1])){const k=launchedCommand([cw[0],...cw.slice(2)],{waits:waits==='any'?'any':false});return k===null?null:k+1;}
+ // (waits 'any': the -w and the plain form both, to tell a plain setsid in the chain from a launcher not read; the rest
+ // after a -w is read so too: it waits already)
+ if(waits&&wait?.has(cw[1])){const k=launchedCommand([cw[0],...cw.slice(2)],{waits:'any'});return k===null?null:k+1;}
  if(waits===true&&wait)return null;
  const ls=launchStarts(cw);
  if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
