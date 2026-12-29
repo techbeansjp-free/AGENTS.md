@@ -108,7 +108,7 @@ function contextOf(input,options){
  // directory (/tmp, /var/tmp, a macOS user T, or below them) is used.
  const t=inherited.get('TMPDIR');
  if(t&&!(TEMP_AREAS.some(a=>t.dir===a||under(t.dir,a))||MAC_USER_TEMP.test(t.dir)))inherited.delete('TMPDIR');
- const ctx={cwd,home,temps,inherited,
+ const ctx={cwd,home,temps,inherited,...options.script?{script:{unread:null}}:{},
   // Lazily: only a recursive deletion with a target needs the repository (a few stats upwards).
   get roots(){
    if(roots===null){
@@ -971,13 +971,13 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
  const toks=lex(command);
  // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash hides the commands
  // after it from one of the readings: refused, named by what the code may hold (dialectRefusal, #2700)
- if(dialectIn(toks))return dialectRefusal(command);
+ if(dialectIn(toks)){const d=dialectRefusal(command);if(!ctx.script)return d;ctx.script.unread??=d;}
  const list=commands(toks,links);
  for(const cmd of list){
   if(cmd.scope==='('){scopes.push([base,launched]);continue;}
   if(cmd.scope===')'){if(scopes.length)[base,launched]=scopes.pop();continue;}
   const seen={},cw=commandWords(cmd.words,links,seen);
-  if(seen.unread&&launchDeletes(seen))return deny(UNREAD_LAUNCH(seen),'rewrite');
+  if(seen.unread&&launchDeletes(seen)){if(!ctx.script)return deny(UNREAD_LAUNCH(seen),'rewrite');unreadIn(ctx,UNREAD_LAUNCH(seen));continue;}
   // the command without its launcher, as written (named by a refusal of a relative target behind it)
   const direct=cw.length?command.slice(cw[0].start,cw.at(-1).adjacent):'';
   // The directory of this command: a launcher's option moves it (mise exec --cd d, uv run --directory d); one not known
@@ -1036,8 +1036,9 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   }
   const run=scriptRun(cw,at,command);
   if(ctx.fed&&scriptRun(cw,'/',command)){
-   if(run===null&&at===null)return deny(`find -execdir・xargs等が動かすpackage.jsonのscript（${direct}）は、動くdirが命令の文字から分からない`,'rewrite');
-   if(run&&scriptCodes(run).some(([code])=>codeDeletes(code,1,false)))return deny(`find -exec・xargsが動かすpackage.jsonのscript（${direct}）の削除の対象はcommandの文字から分からない`,'rewrite');
+   const u=run===null&&at===null?`find -execdir・xargs等が動かすpackage.jsonのscript（${direct}）は、動くdirが命令の文字から分からない`
+    :run&&scriptCodes(run).some(([code])=>codeDeletes(code,1,false))?`find -exec・xargsが動かすpackage.jsonのscript（${direct}）の削除の対象はcommandの文字から分からない`:null;
+   if(u){if(!ctx.script)return deny(u,'rewrite');unreadIn(ctx,u);}
   }
   if(run)for(const [code,dir] of scriptCodes(run)){
    // A script is a file, not code nested in the command: a script that another one runs is read at the same depth, once
@@ -1052,7 +1053,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   }
   const del=ctx.fed?null:deletion(cw,ctx.data);
   if(!del)continue;
-  if(del.hidden)return deny(del.hidden,'rewrite');
+  if(del.hidden){if(!ctx.script)return deny(del.hidden,'rewrite');unreadIn(ctx,del.hidden);continue;}
   if(del.root)return deny(del.root,'root');
   links.targets??=new Set();
   // -H follows only the starting point. -L and -follow can leave it via any descendant.
@@ -1060,24 +1061,26 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   for(const t of [...del.targets,...(del.extra??[])]){
    const selective=del.selective&&!del.extra?.includes(t);
    const r=expand(t,vars,ctx);
-   if(r.unknown)return deny(`対象 ${t.v} は、${r.unknown}`,'rewrite');
+   if(r.unknown){if(!ctx.script)return deny(`対象 ${t.v} は、${r.unknown}`,'rewrite');unreadIn(ctx,`対象 ${t.v} は、${r.unknown}`);continue;}
    // X='.g*'; rm -r "$X" does not expand a partial glob. Keep the original whole-directory
    // and symlink checks on the expanded value, including for quoted variables.
    const variable=t.expand&&t.globs?.length===0&&/^\$(?:\{(\w+)\}|(\w+))$/.exec(t.v);
    const quotedAssignment=variable&&vars.get(variable[1]??variable[2])?.fixed;
    for(const v of r.values){
     if(!P.isAbsolute(v)&&at===null){
-     const u=by(direct);
-     return deny(u?UNKNOWN_AT(t.v,u):`対象 ${t.v} は、静的に決まらないcd（起動役のdirの指定を含む）の後の相対pathである`,'rewrite');
+     const u=by(direct),why=u?UNKNOWN_AT(t.v,u):`対象 ${t.v} は、静的に決まらないcd（起動役のdirの指定を含む）の後の相対pathである`;
+     if(!ctx.script)return deny(why,'rewrite');
+     unreadIn(ctx,why);continue;
     }
     const raw=absolute(v,at),abs=strip(P.normalize(raw));
     // From an inherited $HOME: home itself, an entry right under it or a path outside it stays refused as before (#2186);
     // a deeper path (a cache such as $HOME/.npm/_cacache) is asked at the least.
-    if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,'rewrite');
+    // (a script's code: the same, read as home: a refusal that is not only for a value not read)
+    if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`,ctx.script?'root':'rewrite');
     // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
     const patterns=!P.isAbsolute(v)&&GLOB.test(at)?undefined:pathPatterns(t);
     const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t),patterns);
-    if(!resolved)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');
+    if(!resolved){if(!ctx.script)return deny(`対象 ${t.v} の実際のpathを解決できない`,'rewrite');unreadIn(ctx,`対象 ${t.v} の実際のpathを解決できない`);continue;}
     let j=resolved.why?{level:'ask',why:resolved.why}:null;
     for(const target of new Set([abs,resolved.real??abs])){
      // From the root of a repository (or above), a -name test also reaches into .git.
@@ -1094,7 +1097,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    }
   }
  }
- if(deep)return deny(DEEP,'rewrite');
+ if(deep){if(!ctx.script)return deny(DEEP,'rewrite');unreadIn(ctx,DEEP);}
  if(links.targets&&links.explicit)ask??=guided('ask','delete.ask','ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。');
  // Recheck across nested code once all destinations are known, including later loop iterations.
  if(!depth&&!ask&&links.unordered&&links.targets)for(const target of links.targets){
@@ -1102,6 +1105,13 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
  }
  return ask;
 }
+// A script file's code (ctx.script: toolDecision judges the code of a script file run as written directly): a form or a
+// value that is not read (a target from a variable not known, a launcher's words, a place not known, nesting too deep)
+// does not stop the reading, so a deletion read after it (rm -rf "$X"/a; rm -rf /) is still refused; it is kept as the
+// first one (ctx.script.unread, delete.rewrite) and given only where nothing else is found (the caller drops it: code that
+// only cannot be read is not refused). A target read as home, root, a system directory or the root of a repository is
+// refused (delete.root), and one outside the working places asked, as written directly.
+function unreadIn(ctx,why){ctx.script.unread??=deny(why,'rewrite');}
 function deny(why,kind){
  const k=kind==='root'?'delete.root':'delete.rewrite';
  return guided('deny',k,`ASCの削除の拒否：${why}。${howOf(k)}`);
@@ -1117,5 +1127,13 @@ export function deleteDecision(input,options={}){
  // #2295: the arguments of echo and printf below a shell's code (codeDeletes) are data only in a Bash command of the
  // permitted form whose output nothing reads (printData, src/bash-writes.mjs); any other command is read as before
  ctx.data=printData(command)?.sealed===true;
- return checkDelete(command,ctx);
+ // a script file's code: $HOME and $TMPDIR are those the script inherits (read from the hook's environment as for a plain
+ // command), so "$HOME" is read as home; the code is still read as written (its assignments, cd, functions)
+ if(ctx.script)ctx.inherited=contextOf(input,{...options,script:undefined}).inherited;
+ // a script file's code: the literal words of its call are its arguments ($1 …); one not given, or a call whose words
+ // are not literal, stays a value not known (rm -rf "$1" run with no words deletes nothing: not read as the cwd)
+ const vars=new Map();
+ if(ctx.script&&Array.isArray(options.script.args))options.script.args.slice(0,9).forEach((v,i)=>{if(v!=='')vars.set(String(i+1),{values:[v]});});
+ const d=checkDelete(command,ctx,0,vars);
+ return d??ctx.script?.unread??null;
 }
