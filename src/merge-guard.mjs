@@ -228,8 +228,24 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   // a variant of the command (src/literal-vars.mjs); the readings below then judge the value as if written
   const fixed=level===depth&&code===command?literalVariants(code):null;
   const list=commands(toks);
-  for(const cmd of list.flatMap((c,i)=>fixed?fixed.variantsOf(i):[c])){
-   if(cmd.scope)continue;
+  // A second layer (#2719 PR #2732): a value only lets a merge be read (its HEAD, its PR); it never removes one. When the
+  // command as written is a merge call (or may be one) and a variant with the values is not (F=--help; gh pr merge "$F"),
+  // the command as written is judged too.
+  // (a merge call is one the reading below keeps: gh pr merge --help is none)
+  const isMerge=m=>m.chosen||Boolean(m.flags&&mergeCall(m.cw,m.tokens,live,m.code,m.flags));
+  for(let i=0;i<list.length;i++){
+   const variants=fixed?fixed.variantsOf(i):[list[i]];
+   const start=merges.length;
+   const counts=variants.map(cmd=>{const at=merges.length;scan(cmd);return merges.slice(at).filter(isMerge).length;});
+   if(variants.length===1&&variants[0]===list[i])continue;
+   const saved={live,deep},at=merges.length;
+   scan(list[i]);
+   const written=merges.splice(at);
+   if(written.filter(isMerge).length>Math.min(...counts))merges.splice(start,0,...written);
+   else ({live,deep}=saved);
+  }
+  function scan(cmd){
+   if(cmd.scope)return;
    const {words,rds,reads,nested,itemsCut}=callReadings(cmd);
    if(rds.cut&&mayMerge())merges.push({cut:true});
    // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
