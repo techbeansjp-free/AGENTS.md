@@ -133,6 +133,8 @@ export function pushShape(rest){
     else if(off.length===1&&!off[0].startsWith('no-')){
      const stop=PUSH_LONG[off[0]].stop;
      if(stop)set[stop==='force'&&off[0]==='force-with-lease'?'lease':stop]=false;
+     // git: --mirror is the bits MIRROR|FORCE, and a negation clears every bit its option sets: --no-mirror clears -f too
+     if(stop==='mirror')set.force=false;
      if(off[0]==='set-upstream')out.setUpstream=false;
     }
     if(off.length!==1||!off[0].startsWith('no-'))continue;
@@ -144,6 +146,7 @@ export function pushShape(rest){
    for(const name of names){
     const stop=PUSH_LONG[name].stop;
     if(stop)set[stop==='force'&&name==='force-with-lease'?'lease':stop]=true;
+    if(stop==='mirror')set.force=true;
    }
    // The value of a value option is the next word, unless given with =. An ambiguous prefix is not a value option
    // (git rejects it), so its next word is still read.
