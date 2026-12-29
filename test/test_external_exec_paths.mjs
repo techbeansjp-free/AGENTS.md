@@ -522,8 +522,7 @@ test('#2674: a frame whose output goes to the null device, or a file read only a
 });
 // #2674 (the coordinator's decision D): a file that a build, package or task tool reads by its default name is not data by
 // its name, even with a data extension (CMakeLists.txt, pom.xml, tsconfig.json): the commands after the fetch in the frame
-// ask as for any other file. The names come from one table (DEFAULT_READ_FILES), also for the default-named files of a
-// shell write. The review files of the corpus (a .md, a .txt) still pass.
+// ask as for any other file. The names come from one table (DEFAULT_READ_FILES). The review files of the corpus (a .md, a .txt) still pass.
 test('#2674 (D): a fetch into a default-named build or config file of a frame, then its tool, asks',t=>{
  const dir=fixture(t),U='https://example.invalid/x';
  for(const [run,file] of [['cmake .','CMakeLists.txt'],['cmake -S . -B b','cmakelists.txt'],['ant','build.xml'],['mvn package','pom.xml'],
