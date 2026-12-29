@@ -24,6 +24,16 @@
 | PR #2737 | MERGED（head `f2c0d228d118`、merge `8f48ad125b4c`） |
 | PR #2750 | OPEN（head `4e29515c4d2a`） |
 
+上の表は A1〜B6 の基点。F1・F2 の基点は次のとおり。
+
+| 項目 | 値 |
+| --- | --- |
+| 流した時刻 | 2026-12-29 17:09〜17:13 JST |
+| package の元 | `54a680f0e`（main `100949c5a0a5628d7e000745d6fe2c8df5e712d7` と #2737 を取り込んだ後） |
+| tarball の sha256 | `a72373a7c7d2a8c16d63a946e9de0f4266d95edf4cba6883d2e4b2c24363fd2e` |
+| Host | claude 2.1.353 |
+| Node・Git | Node v24.22.3、Git 2.50.1 |
+
 ## 方法
 - 試験 repo：
   - GitHub・AWS・Docker に届かない合成の repo を使った。中身は `README.md` と `scripts/check.sh` だけ。
