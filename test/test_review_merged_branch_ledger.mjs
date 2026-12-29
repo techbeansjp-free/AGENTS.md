@@ -494,3 +494,59 @@ test('#2475 (CodeRabbit): the judgement uses the tip of the read its basis keeps
  g.findings('later-side-topic',side);fs.writeFileSync(path.join(g.common,'info','grafts'),'');
  assert.throws(()=>verifyRetainedSplitSnapshots(snapshots),/changed during validation/,'the boundary judges the changed branch in the grafted history');
 });
+
+// #2783: records of branches that are gone are each compared with this PR, but what a commit's id alone decides (a merge's
+// change against a parent, whether a merge is the one Git makes, a commit's patch-id) is computed once in the judgement:
+// the number of those Git children does not grow with the records. The judgement is the same as before.
+test('#2783: records of many deleted branches compare each merge and commit of this PR once',t=>{
+ if(process.platform==='win32')return t.skip('the Git counter is a POSIX shell script');
+ const real=spawnSync('which',['git'],{encoding:'utf8'}).stdout.split('\n')[0];
+ const run=(records,copy=false)=>{
+  const f=unpushed(t),bin=path.join(f.repo,'.git','count-bin'),log=path.join(f.repo,'.git','git.log');fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
+  const at=sha=>f.git('switch','-q','--detach',sha);
+  // This PR has commits of its own and merged the target twice (clean merges), as a long-lived PR does.
+  at(f.tip);const later=f.change('main-later.txt');
+  f.git('switch','-q','published-topic');f.change('pr1.txt');f.git('merge','-q','--no-ff','-m','update from main',f.tip);f.change('pr2.txt');
+  f.git('merge','-q','--no-ff','-m','update from main again',later);f.change('pr3.txt');
+  const reviewed=[];
+  for(let i=0;i<records;i++){
+   f.git('switch','-q','-c',`gone-${i}`,f.base);const sha=f.change(`gone-${i}.txt`);reviewed.push(sha);f.findings(`gone-${i}`,sha);
+   if(i%2)f.question(`gone-${i}`,sha);
+   f.git('switch','-q','published-topic');f.git('branch','-q','-D',`gone-${i}`);
+  }
+  f.git('branch','-q','-D','wip-topic');
+  if(copy)f.git('cherry-pick',reviewed.at(-1));
+  // Each comparison of a record also compares the merges' changes with the record's commits (the patch-id reads).
+  const head=f.git('rev-parse','HEAD');
+  const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;
+  let result;
+  try{result=f.map(head,f.base,later);}catch(error){result=error;}finally{process.env.PATH=before;}
+  const calls=fs.readFileSync(log,'utf8').split('\n').filter(Boolean);
+  const of=what=>calls.filter(line=>line.includes(what));
+  return {f,result,diffs:of(' diff-tree -p '),mergeTrees:of(' merge-tree '),patchIds:of(' patch-id ').length,logs:of(' log -p ').length};
+ };
+ const one=run(1),many=run(12);
+ assert.deepEqual(one.result.branches,['published-topic']);assert.deepEqual(many.result.branches,['published-topic']);
+ assert.ok(one.diffs.length>=2&&one.mergeTrees.length>=2&&one.patchIds>0&&one.logs>0,'the merges of this PR are compared');
+ assert.equal(many.diffs.length,one.diffs.length,many.diffs.join('\n'));
+ assert.equal(many.mergeTrees.length,one.mergeTrees.length,many.mergeTrees.join('\n'));
+ assert.equal(new Set(many.diffs).size,many.diffs.length,'each merge and parent is read once');
+ // Each record's own commit is read once (one log and one patch-id per record at most), not this PR's again.
+ assert.ok(many.logs<=one.logs+11&&many.patchIds<=one.patchIds+11,`logs ${one.logs}→${many.logs}, patch-ids ${one.patchIds}→${many.patchIds}`);
+ // The same comparison still stops a PR that carries a copy of one of the reviewed commits.
+ const copied=run(12,true);
+ assert.ok(copied.result instanceof Error&&copied.result.code==='ASC_CHAIN_UNREADABLE'&&copied.result.message.includes('(gone-11)')&&copied.result.message.includes('equivalent change'),String(copied.result?.message));
+});
+
+// #2783: a caller sees this PR's branches before the other branches' records are compared, so its own refusal (a review
+// branch that does not map to this PR, in merge-check) comes first; without one, the judgement is as before.
+test('#2783: this PR\'s branches are given to the caller before the other branches are judged',t=>{
+ const f=unpushed(t);
+ f.git('switch','-q','--detach',f.head);f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ f.findings('wip-topic',f.wip);
+ const seen=[];
+ assert.throws(()=>prReviewBranches(f.repo,'o/r','published-topic',{head,base:f.base,baseTip:f.tip,mapped:branches=>{seen.push(branches);throw Error('refused first');}}),/refused first/);
+ assert.deepEqual(seen,[['published-topic']]);
+ assert.throws(()=>prReviewBranches(f.repo,'o/r','published-topic',{head,base:f.base,baseTip:f.tip,mapped:branches=>seen.push(branches)}),f.named('equivalent change'));
+});

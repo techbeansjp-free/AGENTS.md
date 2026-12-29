@@ -995,9 +995,12 @@ function ledgerInventory(common,branches=null){
 // target's tip no longer stops an unrelated PR after its local branch is gone when it belongs to such a PR: its HEAD is
 // in that PR's head and it was recorded before that PR merged (a later reuse of the name keeps stopping). No PR, a throw,
 // or a record without its time keeps the stop (fail closed). A review question uses its raisedAt (its record time).
-export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null,deferBoundary=false}={}){
+// #2783: `mapped(branches)` sees this PR's branches before the other branches are judged, so a caller's refusal that
+// depends on them alone (a review branch that does not map to this PR) comes first, not after the long comparison.
+export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null,deferBoundary=false,mapped=null}={}){
  const mapping=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations}=mapping;
+ if(typeof mapped==='function')mapped([...selected]);
  // #2462: only the records of this PR's branch and its aliases decide it, so only they are retained. The other branches'
  // records are read to stop on one that reaches this PR, as they are at the time of the scan; their later change is
  // another session's and does not stop this check (scan holds their snapshots apart from the judgement's).
@@ -1057,6 +1060,10 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const ids=gitRun(worktree,['patch-id','--stable'],{input:patches,maxBuffer:PATCH_LOG_BYTES});
   return ids.status!==0||ids.error?null:new Set(ids.stdout.split('\n').filter(Boolean).map(line=>line.split(' ')[0]));
  };
+ // #2783: what a commit's id alone decides (its patch-id, a merge's change against a parent, whether a merge is the one
+ // Git makes) is computed once per judgement, not again for each record of a branch that is gone. A failed read is not
+ // kept, so it is asked again (and fails closed as before).
+ const commitPatchIds=new Map(),mergePatches=new Map(),cleanMerges=new Map();
  const equivalentIn=(point,other,targets)=>{
   const answer=gitRun(worktree,['--no-replace-objects','rev-list','--left-only','--cherry-mark','--no-merges',`${point}...${other}`,'--not',...targets]);
   if(answer.status!==0)return null;
@@ -1074,6 +1081,11 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   // is empty yields no patch-id.
   const inTargets=sha=>{let unknown=false;for(const target of targets){const answer=contains(sha,target);if(answer)return true;if(answer===null)unknown=true;}return unknown?null:false;};
   const cleanMerge=(merge,parents)=>{
+   const key=[merge,...parents].join(' ');
+   if(!cleanMerges.has(key)){const clean=cleanMergeOf(merge,parents);if(clean===null)return null;cleanMerges.set(key,clean);}
+   return cleanMerges.get(key);
+  };
+  const cleanMergeOf=(merge,parents)=>{
    if(parents.length!==2)return false;
    // (CodeRabbit) Isolated like host-session's recomputation: no merge driver of the user or system configuration runs.
    const merged=gitRun(worktree,[...ISOLATED_GIT_ARGS,'--no-replace-objects','merge-tree','--write-tree','--no-messages',...parents],{env:isolatedGitEnv()});
@@ -1085,24 +1097,53 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const mergeChanges=(from,into)=>{
    const list=gitRun(worktree,['--no-replace-objects','rev-list','--merges','--parents',from,'--not',into,...targets]);
    if(list.status!==0)return null;
-   const patches=patchLog();
+   // The joined size stays bounded as one patch log was (patchLog); each part's patch-id is kept with its size.
+   let bytes=0;const ids=new Set();
    for(const [merge,...parents] of list.stdout.split('\n').filter(Boolean).map(line=>line.split(' '))){
     for(const parent of parents){
      const others=parents.filter(sha=>sha!==parent).map(inTargets);
      if(others.includes(null))return null;
      if(others.every(Boolean)){const clean=cleanMerge(merge,parents);if(clean===null)return null;if(clean)continue;}
-     const diff=gitRun(worktree,['--no-replace-objects','diff-tree','-p',...DIFF,parent,merge],{maxBuffer:PATCH_LOG_BYTES});
-     if(diff.status!==0||diff.error)return null;
-     if(diff.stdout&&!patches.add(`commit ${merge}\n${diff.stdout}`))return null;
+     const key=`${merge} ${parent}`;
+     if(!mergePatches.has(key)){
+      const diff=gitRun(worktree,['--no-replace-objects','diff-tree','-p',...DIFF,parent,merge],{maxBuffer:PATCH_LOG_BYTES});
+      if(diff.status!==0||diff.error)return null;
+      const part=diff.stdout?`commit ${merge}\n${diff.stdout}`:'';
+      const id=part&&Buffer.byteLength(part)<=PATCH_LOG_BYTES?patchIdsOf(part):new Set();
+      if(id===null)return null;
+      mergePatches.set(key,{bytes:Buffer.byteLength(part),ids:[...id]});
+     }
+     const known=mergePatches.get(key);
+     if(known.bytes&&(bytes+=known.bytes)>PATCH_LOG_BYTES)return null;
+     for(const id of known.ids)ids.add(id);
     }
    }
-   return patchIdsOf(patches.text);
+   return ids;
+  };
+  // The patch-ids of the commits (not merges) of `into` outside `from` and the targets; only a commit not seen before in
+  // this judgement is read (one log for all of them, bounded as before).
+  const commitCopies=(from,into)=>{
+   const list=gitRun(worktree,['--no-replace-objects','rev-list','--no-merges',into,'--not',from,...targets]);
+   if(list.status!==0||list.error)return null;
+   const shas=list.stdout.split('\n').filter(Boolean),missing=shas.filter(sha=>!commitPatchIds.has(sha));
+   if(missing.length){
+    const log=gitRun(worktree,['--no-replace-objects','log','-p',...DIFF,'--pretty=medium','--no-merges','--no-walk=unsorted','--stdin'],{input:`${missing.join('\n')}\n`,maxBuffer:PATCH_LOG_BYTES});
+    if(log.status!==0||log.error)return null;
+    const found=new Map();
+    if(log.stdout){
+     const ids=gitRun(worktree,['patch-id','--stable'],{input:log.stdout,maxBuffer:PATCH_LOG_BYTES});
+     if(ids.status!==0||ids.error)return null;
+     for(const [id,sha] of ids.stdout.split('\n').filter(Boolean).map(line=>line.split(' ')))found.set(sha,id);
+    }
+    // A commit with no patch-id (an empty change) has none to compare.
+    for(const sha of missing)commitPatchIds.set(sha,found.get(sha)??null);
+   }
+   return new Set(shas.map(sha=>commitPatchIds.get(sha)).filter(Boolean));
   };
   const copied=(from,into)=>{
    const merges=mergeChanges(from,into);
    if(merges===null||!merges.size)return merges&&false;
-   const log=gitRun(worktree,['--no-replace-objects','log','-p',...DIFF,'--pretty=medium','--no-merges',into,'--not',from,...targets],{maxBuffer:PATCH_LOG_BYTES});
-   const copies=log.status!==0||log.error?null:patchIdsOf(log.stdout);
+   const copies=commitCopies(from,into);
    return copies===null?null:[...merges].some(id=>copies.has(id));
   };
   const branchMerge=copied(point,other);
