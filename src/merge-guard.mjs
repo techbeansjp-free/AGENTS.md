@@ -475,7 +475,7 @@ const CHOSEN_REASON=`ASCのmergeの期待HEAD拘束：\`gh\`のcommand・subcomm
 // #2640 (step 2, re-check N4): a word whose end differs between shells; the variable note does not apply to it.
 const DIALECT_REASON=`ASCのmergeの期待HEAD拘束：二重引用符の中の\`\${…}\`にある\`'\`・\`$'\`で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない。\`gh pr merge\`を含み得るので、期待HEADの拘束とmerge-checkの記録を確かめられず、実行しない。${howOf('merge.dialect')}${SECTION_NOTE}。`;
 // #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
-const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。値を命令の文字から決められる変数は読む：同じBashの命令の前の、字句の完全なSHAだけの代入（\`H=<SHA>; … --match-head-commit "$H"\`。条件の後・pipe・\`( )\`・ifやloopの中の代入と、ほかに値を変え得る書き方がある変数を除く）は、そのSHAとして照合する。`;
+const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。値を命令の文字から決められる変数は読む：同じBashの命令の前の、字句の完全なSHAだけの代入（\`H=<SHA>; … --match-head-commit "$H"\`。命令が program・代入・字句の for・echo・cd 等だけの時に限る。条件の後・pipe・\`( )\`・ifやloopの中の代入、ほかの builtin・算術・\`${'$'}{H:…}\` 等の形がある時は読まない）は、そのSHAとして照合する。`;
 const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with
