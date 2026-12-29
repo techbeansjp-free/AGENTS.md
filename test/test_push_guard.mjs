@@ -139,6 +139,12 @@ test('an ambiguous option prefix stops git push before it pushes (git: "ambiguou
  for(const c of ['git push --force-w origin fix/x','git push --force-wi=fix/x origin fix/x'])assert.match(asked(c,work)??'',/force push/,c);
  assert.match(asked('git push --se origin main',work)??'',/既定のbranch/);
  assert.match(asked('git push --no-verify origin main',work)??'',/既定のbranch/);
+ // an exact negation is no prefix (git's parse_long_opt takes the exact name first): --no-force is read, not ambiguous
+ for(const c of ['git push --no-force origin main','git push --no-force-with-lease origin HEAD:main'])assert.match(asked(c,work)??'',/既定のbranch/,c);
+ assert.match(asked('git push --no-force --force-with-lease origin fix/x',work)??'',/force push/);
+ assert.ok(asked('git push --no-force',onMain));
+ assert.equal(decide('git push --no-force origin fix/x',work),null);
+ assert.equal(decide('git push --no-f origin main',work),null);
  assert.ok(asked('git push',onMain));
 });
 

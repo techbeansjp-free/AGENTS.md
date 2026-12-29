@@ -92,13 +92,15 @@ export function pushLongOptions(word){
  if(name.startsWith('no-')||name==='')return [];
  return Object.keys(PUSH_LONG).filter(o=>o.startsWith(name));
 }
-/** The git push options a negation (--no-<prefix>) turns off: as git's parse-options reads it, the options whose name
- * the prefix starts (and --no-verify, which is an option of its own), so more than one is an ambiguous word. */
+/** The git push options a negation (--no-<prefix>) turns off: as git's parse-options reads it, an exact name first
+ * (--no-verify, an option of its own; --no-force, the negation of --force), else the options whose name the prefix
+ * starts, so more than one is an ambiguous word. */
 function pushNegations(word){
  const name=word.slice(2).split('=')[0];
  if(Object.hasOwn(PUSH_LONG,name))return [name];
  const neg=name.slice(3);
  if(neg==='')return [];
+ if(Object.hasOwn(PUSH_LONG,neg))return [neg];
  return [...Object.keys(PUSH_LONG).filter(o=>!o.startsWith('no-')&&o.startsWith(neg)),
   ...Object.keys(PUSH_LONG).filter(o=>o.startsWith('no-')&&o.startsWith(name))];
 }
