@@ -5681,12 +5681,15 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
    const from=(bound.runs??=[]).length,fed=recordRuns(cmd,v,bound,run,pipeIn),u=found.get(v);
    // #2756: where the values the text fixes make this a run of a shell script by a path (R=<dir>; bash "$R/w.sh" gh pr
    // merge 1), the command with the values written in is given to the merge, delete and gh api guards (valueCommand)
-   if(valueRuns&&views.includes(v)&&typeof run==='string')for(const vc of valueRuns.variantsOf(ci))if(vc.words.some(w=>w.resolved)){
+   // (review 004 M1) where the shell's directory is not known (cd "$R" before it), only a script named by an absolute path
+   // is given, as the direct form reads it (scriptFile), without a directory of its own
+   if(valueRuns&&views.includes(v))for(const vc of valueRuns.variantsOf(ci))if(vc.words.some(w=>w.resolved)){
     const n=bound.runs.length;
     recordRuns(cmd,{...v,cw:v.cw.map((x,i)=>vc.words[v.pre+i]?.resolved?vc.words[v.pre+i].v:x),tok:i=>vc.words[v.pre+i]},bound,run,pipeIn);
-    const named=bound.runs.splice(n).some(x=>x.path!==undefined&&x.kind!=='interp'&&!x.fed);
-    const text=named?valueCommand(vc.words.slice(cmdFrom),command):null;
-    if(text!==null)(bound.valueCommands??=[]).push({command:text,cwd:run,guardsOnly:true});
+    const named=bound.runs.splice(n).filter(x=>x.path!==undefined&&x.kind!=='interp'&&!x.fed);
+    const known=typeof run==='string';
+    const text=named.length&&(known||named.every(x=>P.isAbsolute(x.path)))?valueCommand(vc.words.slice(cmdFrom),command):null;
+    if(text!==null)(bound.valueCommands??=[]).push({command:text,...known?{cwd:run}:{},guardsOnly:true});
    }
    // #2681: the words after a script file run, kept to be given to the other guards when its code is not read (handTails)
    if(bound.tailArgs)for(const r of bound.runs.slice(from))if(r.argAt!==undefined)r.tails=argTails(v,r.argAt+1,command);

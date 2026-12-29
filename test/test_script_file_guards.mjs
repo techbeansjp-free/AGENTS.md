@@ -284,6 +284,8 @@ test('a script whose path is written with a variable the text fixes is judged as
   [`R=${dir}; bash "$R/w.sh" gh pr view 1; bash "$R/w.sh" ${MERGE}`,`bash ${dir}/w.sh gh pr view 1; bash ${dir}/w.sh ${MERGE}`],
   [`R=${dir}; bash "$R/w.sh" gh pr view 1; bash "$R/w.sh" ${NO}`,`bash ${dir}/w.sh gh pr view 1; bash ${dir}/w.sh ${NO}`],
   [`R=${dir}; bash "$R/w.sh" bash m.sh`,`bash ${dir}/w.sh bash m.sh`],[`R=${dir}; bash "$R/t2.sh"`,`bash ${dir}/t2.sh`],
+  // where the shell's directory is not known, a script named by an absolute path is read as written directly
+  [`R=${dir}; cd "$R" && bash "$R/m.sh"`,`cd ${dir} && bash ${dir}/m.sh`],[`R=${dir}; cd "$X" && bash "$R/m.sh"`,`cd "$X" && bash ${dir}/m.sh`],
  ]){
   const want=shape(decide(direct,dir));
   assert.ok(want&&want.decision!=='allow',direct);
@@ -292,7 +294,7 @@ test('a script whose path is written with a variable the text fixes is judged as
  // a script that only reads, a path to nothing and a script too large keep the decision written directly
  for(const [written,direct] of [[`R=${dir}; bash "$R/v.sh"`,'bash v.sh'],[`R=${dir}; bash "$R/w.sh" gh pr view 1`,`bash ${dir}/w.sh gh pr view 1`],
   [`R=${dir}; bash "$R/nothere.sh" echo ok`,'bash nothere.sh echo ok'],[`R=${dir}; bash "$R/big.sh" echo ok`,'bash big.sh echo ok'],
-  [`R=${dir}; bash "$R/sub" gh pr view 1`,`bash ${dir}/sub gh pr view 1`],['A=test; bash c.sh "$A"','bash c.sh test']])assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
+  [`R=${dir}; bash "$R/sub" gh pr view 1`,`bash ${dir}/sub gh pr view 1`],[`R=${dir}; cd "$X" && bash "$R/v.sh"`,`cd "$X" && bash ${dir}/v.sh`],['A=test; bash c.sh "$A"','bash c.sh test']])assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
  // the values add no confirmation of the external-change guard (the owner): a script or a "$@" command with only its
  // signs (a fetch run by a shell, npm publish, terraform apply) passes as before, though written directly they ask
  for(const c of [`R=${dir}; bash "$R/x.sh"`,`R=${dir}; bash "$R/w.sh" npm publish`,`R=${dir}; bash "$R/w.sh" terraform apply`])assert.equal(decide(c,dir),null,c);
