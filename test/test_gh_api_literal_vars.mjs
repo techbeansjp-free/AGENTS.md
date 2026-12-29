@@ -73,6 +73,16 @@ test('#2720: a value the text does not fix, or an unquoted value that may split 
   'M=GET; X=abc; : "${X:M=1}"; gh api -X $M repos/o/r/pulls/1',
   'M=GET; printf \'%n\' M; gh api -X $M repos/o/r/pulls/1',
   'M=GET; : "/"(e:"M=DELETE":); gh api -X $M repos/o/r/pulls/1',
+  // an assignment in a pipe, in ( ) or in a loop body, a prefix assignment, unset, eval, IFS= and a for list given
+  // by a variable leave the value unfixed for gh api too (the same forms the shared resolver tests via gh pr merge)
+  'echo x | P=12; gh api repos/o/r/pulls/$P/reviews',
+  '(P=12); gh api repos/o/r/pulls/$P/reviews',
+  'for x in 1; do P=12; done; gh api repos/o/r/pulls/$P/reviews',
+  'P=12 gh api repos/o/r/pulls/$P/reviews',
+  'P=12; unset P; gh api repos/o/r/pulls/$P/reviews',
+  'P=12; eval "P=1/merge"; gh api repos/o/r/pulls/$P/reviews',
+  'IFS=/; P=12; gh api repos/o/r/pulls/$P/reviews',
+  'IDS="12 13"; for id in $IDS; do gh api repos/o/r/pulls/$id/reviews; done',
  ])assert.equal(write(c)?.decision,'deny',c);
  for(const c of [
   'for t in $(cat ids); do gh api graphql -f query="{node(id:\\"$t\\"){id}}"; done',
