@@ -126,6 +126,8 @@ function expand(s,defs,passThrough,depth){
   // a command whose name expands may be a function
   if(ws[n]?.t==='w'&&tokens[ws[n].i].expand)return false;
   const name=ws[n]?.t==='w'?raw(ws[n].i):null;
+  // a name that bash expands to other words ({f,}, a glob such as ? or [f] matching a file f) may be a defined function
+  if(name!==null&&!['[','[[','}','{'].includes(name)&&/[{}*?[\]]/.test(name.replace(/\\.|'[^']*'|"(?:\\.|[^"\\])*"/gs,'_')))return false;
   // a defined name as another word (xargs f, command f, echo f) is not read
   if(ws.some((w,j)=>j!==n&&w.t==='w'&&defs.has(raw(w.i))))return false;
   if(name!==null&&TEXT_HIDES.has(name))return false;
@@ -171,6 +173,11 @@ const CALLED_BY_SHELL=/^(?:command_not_found_handler?|precmd|preexec|chpwd|perio
 // Whether a word of s (and of the code of its substitutions, to SUB_LEVELS) is one of names as the shell reads it (quotes
 // removed: "f", \f, f'' are f), or s holds a here-document (its body's substitutions are not lexed as words).
 const SUB_LEVELS=16;
+// Whether a defined name stands in the text s as a name of its own (not a part of a longer name), wherever it is: in a
+// quoted value (PS4='$(f)', x='$(f)'; : "${x@P}", x='a[$(f)]'; : $((x))), a brace (`{f,}`) or any other place. The text
+// bash may run from a value is not lexed as words, so every such place counts.
+const escapeRe=n=>n.replace(/[.*+?^${}()|[\]\\-]/g,'\\$&');
+const mentions=(s,names)=>[...names].some(n=>new RegExp(`(?<![\\w-])${escapeRe(n)}(?![\\w-])`).test(s));
 function namesAny(s,names,level=0){
  if(level>SUB_LEVELS)return true;
  for(const x of lex(s)){
@@ -184,8 +191,9 @@ function namesAny(s,names,level=0){
 
 /** The text t with the calls of the functions it defines replaced by their bodies (see above), or null where t defines
  * none or a part is not read exactly. A definition is dropped only where every way it can run is a call read here: a
- * defined name left anywhere in the result (a quoted or escaped name, an argument, a substitution's code), a
- * here-document, or a name that the shell calls by itself gives null. */
+ * defined name left anywhere in the result as a name of its own (a quoted or escaped name, an argument, a substitution's
+ * code, a quoted value that bash may run, a brace), a command name that bash expands (a brace, a glob), a here-document,
+ * or a name that the shell calls by itself gives null. */
 export function inlineFunctions(t,{passThrough=false}={}){
  if(typeof t!=='string'||!/\(\s*\)|\bfunction\b/.test(t))return null;
  const d=definitions(t);
@@ -196,5 +204,6 @@ export function inlineFunctions(t,{passThrough=false}={}){
  for(const [a,b] of d.spans){rest+=`${t.slice(at,a)}:`;at=b;}
  rest+=t.slice(at);
  const out=expand(rest,d.defs,passThrough,0);
- return out===null||namesAny(out,new Set(d.defs.keys()))?null:out;
+ const names=new Set(d.defs.keys());
+ return out===null||namesAny(out,names)||mentions(out,names)?null:out;
 }

@@ -19,6 +19,8 @@ const setupDir=t=>{
  put('hv.sh','f(){ a="$1"; gh "$@"; }; f "$@"\n');
  // review M1: a script whose words are read without replacing "$@" (gh "${@:1}"), and a call that passes "${@:1}" on
  put('s1.sh','gh "${@:1}"\n');put('s3.sh','f(){ gh "$@"; }; f "${@:1}"\n');put('s4.sh','f(){ gh "$@"; }; f "${@}"\n');
+ // re-check H1: the same forms inside a script
+ put('hx.sh','f(){ gh pr merge 1; }; {f,}\n');
  return dir;
 };
 const put2=(dir,n,s)=>fs.writeFileSync(path.join(dir,n),s,{mode:0o755});
@@ -66,8 +68,14 @@ test('review H1: a definition whose body may run other than through a call read 
  const dir=setupDir(t);
  for(const c of ['f(){ gh pr merge 1; }; "f"','f(){ gh pr merge 1; }; \\f',"f(){ gh pr merge 1; }; f''",'f(){ gh pr merge 1; }; command "f"','f(){ gh pr merge 1; }; cat <<E\n$(f)\nE',
   'f(){ gh pr merge 1; }; echo "$(f)"','f(){ gh pr merge 1; }; x=$(echo $(f))','command_not_found_handle(){ gh pr merge 1; }; nosuch','command_not_found_handler(){ gh pr merge 1; }; nosuch','TRAPEXIT(){ gh pr merge 1; }; true',
-  'f(){ gh pr merge 1; }; g(){ "f"; }; g'])
+  'f(){ gh pr merge 1; }; g(){ "f"; }; g',
+  // re-check H1: a command name that bash expands to the name (a brace, a glob over a file f), and a quoted value that bash
+  // runs (PS4 under set -x, ${x@P}, an arithmetic subscript)
+  'f(){ gh pr merge 1; }; {f,}','f(){ gh pr merge 1; }; touch f; ?','f(){ gh pr merge 1; }; [f]',"f(){ gh pr merge 1; }; PS4='$(f)'; set -x; true",
+  "f(){ gh pr merge 1; }; x='$(f)'; : \"${x@P}\"","f(){ gh pr merge 1; }; x='a[$(f)]'; : $((x))"])
   assert.equal(decide(c,dir)?.decision,'deny',c);
+ // the same form inside a script is not passed (asked as before: the merge guard does not read a script's text)
+ assert.notEqual(decide('bash hx.sh',dir),null);
 });
 
 test('criterion 3: a function or call not read exactly is not passed (asked or refused as the text written)',t=>{
