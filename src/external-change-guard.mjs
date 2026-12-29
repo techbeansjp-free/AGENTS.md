@@ -4009,14 +4009,15 @@ const DATA_NAME=/^[^/]+\.(?:json|jsonl|ndjson|txt|md|markdown|log|out|err|csv|ts
  * commands or load code (a build, package, test, task, hook or deploy tool and its configuration): program -> names (a
  * string, or a RegExp for a family of names: Taskfile.dist.yml, compose.override.yaml, tsconfig.base.json). A name is
  * matched by the last part of the path and without case (a case-insensitive file system, macOS or Windows, opens
- * CMakeLists.txt for cmakelists.txt). #2674: where the output of a frame goes to such a file, it is not data by its name
- * (frameDataNames), even with a data extension: a command after the fetch in the frame may be its tool. Code read as
- * data (readsAsData) still reads it by dataNames: the code is read, and a JSON it parses is not run. The programs are kept
- * beside their names for the readings that need them; frameDataNames uses the names only. A closed list: a default-named
- * file of a program not in it is data by its extension. */
+ * CMakeLists.txt for cmakelists.txt). #2674 (the coordinator's decision on PR #2749: a name and its program as a pair):
+ * where a fetch in a frame writes such a file, a later command asks only where it is a program that reads that name
+ * (cmake after CMakeLists.txt, tsc after tsconfig.json; behind a launcher or a runner read by its words, npx tsc, docker
+ * compose); any other command (date, jq, a tool not known, /usr/bin/true) passes as on main. Not read: a program that
+ * runs the tool for itself (npm test running tsc, ./build.sh running make), and a name not in the table. */
 export const DEFAULT_READ_FILES=Object.freeze({
  make:['Makefile','makefile','GNUmakefile'],cmake:['CMakeLists.txt',/^CMake(?:User)?Presets\.json$/i],ant:['build.xml'],mvn:['pom.xml','extensions.xml'],
- npm:['package.json','package-lock.json','npm-shrinkwrap.json'],pnpm:['pnpm-workspace.yaml'],yarn:['.yarnrc.yml'],
+ gmake:['Makefile','makefile','GNUmakefile'],npm:['package.json','package-lock.json','npm-shrinkwrap.json'],pnpm:['package.json','pnpm-workspace.yaml'],
+ yarn:['package.json','.yarnrc.yml'],bun:['package.json'],
  lerna:['lerna.json'],nx:['nx.json','project.json'],turbo:['turbo.json'],rush:['rush.json'],
  tsc:[/^[jt]sconfig(?:\.[^/]+)?\.json$/i],deno:[/^deno\.jsonc?$/i],composer:['composer.json'],
  pytest:['conftest.py','pyproject.toml'],pip:['pyproject.toml'],conda:[/^environment\.ya?ml$/i],direnv:['.envrc'],cargo:['Cargo.toml'],
@@ -4028,12 +4029,12 @@ export const DEFAULT_READ_FILES=Object.freeze({
  vercel:['vercel.json','now.json'],firebase:['firebase.json'],skaffold:[/^skaffold\.ya?ml$/i],devcontainer:[/^\.?devcontainer\.json$/i],
  serverless:[/^serverless\.(?:ya?ml|json)$/i],gcloud:[/^(?:app|cloudbuild)\.ya?ml$/i],kubectl:[/^kustomization\.ya?ml$/i],
 });
-const DEFAULT_READ=Object.values(DEFAULT_READ_FILES).flat();
-export const defaultReadName=k=>DEFAULT_READ.some(n=>typeof n==='string'?n.toLowerCase()===k.toLowerCase():n.test(k));
+const nameIs=(n,k)=>typeof n==='string'?n.toLowerCase()===k.toLowerCase():n.test(k);
+export const defaultReadName=k=>Object.values(DEFAULT_READ_FILES).some(ns=>ns.some(n=>nameIs(n,k)));
+/** The programs of DEFAULT_READ_FILES that read the file named k (the last part of a path) by its default name. */
+export const defaultReaders=k=>Object.keys(DEFAULT_READ_FILES).filter(p=>DEFAULT_READ_FILES[p].some(n=>nameIs(n,k)));
 /** Whether every name in keys (the last parts of the paths written, '*' for one not known) is a data file's. */
 export const dataNames=keys=>keys instanceof Set&&keys.size>0&&[...keys].every(k=>k!=='*'&&k!=='package.json'&&DATA_NAME.test(k));
-/** dataNames for the files that the output of a frame goes to: not a default-named file of a program (DEFAULT_READ_FILES). */
-export const frameDataNames=keys=>dataNames(keys)&&[...keys].every(k=>!defaultReadName(k));
 // #2686 (①): whether a script run by the literal path p, from the directory d, may be changed by a copy, a move, a link or
 // an unpack before it in the Bash command ({touched, touchedAll}). A path with a / and a known place is matched against the
 // destinations the copiers' words give (destinationHit); a bare name (looked up in PATH too) or a place not known keeps
@@ -5457,17 +5458,23 @@ export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
   // #2681 (CodeRabbit): the code of such a file is not read (awk -f p.awk after echo "$C" > p.awk), so the words given
   // to it are judged by the other guards (handTails)
   for(const v of [...views,...items]){const u=writtenUse(cmd,v,bound,command);if(u){unsure(bound,u);if(bound.tailArgs)handTails(bound,argTails(v,1,command),typeof v.at==='string'?v.at:undefined);}}
+  // #2674 (D, a name and its program as a pair): a program that reads by its default name a file a fetch in a frame wrote
+  if(bound.frameReaders)for(const v of [...views,...items])if(v.cw.length&&!bound.fns?.has(v.cw[0])&&bound.frameReaders.has(base(v.cw[0])))unsure(bound,WRITTEN_USE);
   // M4: the files it writes and the scripts it runs (matched when the whole Bash command is read)
   recordWrites(cmd,[...views,...items],bound,command,pipeIn);
   // #2674 (the coordinator's decision, PR comment): a fetch without its own output redirection in a frame whose output
   // goes to a file writes what it fetched there, as curl … > M does; a command after it (in the frame too: { curl -s U;
   // make; } > M) that may load the file asks as after that redirection (writtenUse). Where every such file is data by
-  // its name (a prompt.md, a log.txt, not a default-named file of a tool: frameDataNames), the commands in the frame after the fetch ask only where they name one
+  // its name (a prompt.md, a log.txt: dataNames; a default-named file only for its own program: DEFAULT_READ_FILES), the commands in the frame after the fetch ask only where they name one
   // by a word or an option value, as for content not known that is not from a fetch (writtenName); after the frame, the
   // write of its closing redirection reaches the later commands as before
   const frameTo=frames.at(-1)?.outs??[];
   if(frameTo.length&&!cmd.redirs.some(outFile)&&[...views,...items].some(v=>v.cw.length&&fetches(base(v.cw[0]),v.cw))){
-   if(frameDataNames(reachedNames(bound,frameTo))){const was=bound.fetched;bound.fetched=false;for(const t of frameTo)wroteAt(bound,t.v);bound.fetched=was;}
+   const keys=reachedNames(bound,frameTo);
+   if(dataNames(keys)){
+    const was=bound.fetched;bound.fetched=false;for(const t of frameTo)wroteAt(bound,t.v);bound.fetched=was;
+    for(const k of keys)for(const p of defaultReaders(k))(bound.frameReaders??=new Set()).add(p);
+   }
    else for(const t of frameTo)wroteAt(bound,t.v);
   }
   // #2560: code that is not read only because it is the text of files given to it (FED_CODE) is read when those files
