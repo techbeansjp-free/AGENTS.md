@@ -4276,7 +4276,8 @@ function recordRunsOf(cmd,v,bound,dir,piped){
   if(src.stdin)for(const r of cmd.redirs)if(r.op==='<'&&(r.fd==null||r.fd===0)&&r.target&&!/^[<>]\(/.test(r.target.v))add(r.target.v,shell?'shell':'interp',r.target.expand?undefined:-1,undefined,dir);
  }else if(n==='source'||n==='.'){const i=cw[1]==='--'?2:1;if(cw[i]!==undefined){if(PROC_SUB.test(cw[i]))fed(cw[i].slice(2,-1));else add(cw[i],'shell',i);}}
  else if(n==='eval'&&cw.length===2)fed(substituted(cw[1]));
- else if(cw[0].includes('/'))add(cw[0],'exec',0);
+ // (chmod by its path, /bin/chmod, is chmod too)
+ else if(cw[0].includes('/')){if(n==='chmod')recordChmod(cw,v,bound,at,lit);add(cw[0],'exec',0);}
  else if(n==='chmod')recordChmod(cw,v,bound,at,lit);
 }
 // A file run by its path (./x) runs only where it may be executed (runnable): one that has the mode now, or one that a
@@ -4304,7 +4305,8 @@ const ranBefore=(a,b)=>{
 const replay=bound=>(bound.replays=(bound.replays??0)+1)<=SCRIPT_FILES;
 function readAt(bound,r,f){const saved=bound.seqBase;bound.seqBase=r.seq??saved;try{return f();}finally{bound.seqBase=saved;}}
 const globRe=g=>new RegExp(`^${g.replace(/[.+^${}()|\\]/g,'\\$&').replace(/\*/g,'[^/]*').replace(/\?/g,'[^/]').replace(/\[!/g,'[^')}$`);
-const ADDS_X=m=>/^[0-7]{1,4}$/.test(m)?(parseInt(m,8)&0o111)!==0:m.split(',').some(c=>/^[ugoa]*(?:[+=][rwxXst]*)*[+=][rwst]*[xX]/.test(c));
+// a mode that copies the bits of u, g or o (u=g, u+o) may add the execute bit: counted
+const ADDS_X=m=>/^[0-7]{1,4}$/.test(m)?(parseInt(m,8)&0o111)!==0:m.split(',').some(c=>/^[ugoa]*(?:[+=][rwxXst]*)*[+=][rwst]*[xX]/.test(c)||/[+=][ugo]/.test(c));
 // the options of chmod read (others, as --reference=f, leave its mode not known: each operand is counted, on the safe side)
 const CHMOD_OPTIONS=/^(?:-[RcfvHLP]+|--(?:recursive|changes|silent|quiet|verbose|no-preserve-root|preserve-root))$/;
 const MODE_FORM=/^(?:[0-7]{1,4}|[ugoa]*(?:[-+=](?:[rwxXst]*|[ugo]))+(?:,[ugoa]*(?:[-+=](?:[rwxXst]*|[ugo]))+)*)$/;
@@ -4319,11 +4321,14 @@ function recordChmod(cw,v,bound,at,lit){
  }
  // --reference gives the mode of another file: no mode word, and the mode is not known
  const mode=reference?undefined:cw[i];
- if(!reference&&mode===undefined)return;
+ // words that the input of xargs, find or parallel fills or adds (v.xa, v.par, v.item, v.reps) are operands not read
+ const filled=v.xa||v.par||v.item||(v.reps??[]).length>0;
+ if(!reference&&mode===undefined){if(filled)(bound.chmods??=[]).push({seq:nextSeq(bound),any:true});return;}
  const known=!reference&&!unknownOption&&!v.tok?.(i)?.expand&&!(v.reps??[]).some(x=>x&&mode.includes(x))&&MODE_FORM.test(mode);
  // not counted only where the mode is read and does not add the execute bit (644, 600, -x)
  if(known&&!ADDS_X(mode))return;
  const seq=nextSeq(bound),all=bound.chmods??=[];
+ if(filled)all.push({seq,any:true});
  for(let j=reference?i:i+1;j<cw.length;j++){
   const w=cw[j],expands=v.tok?.(j)?.expand||(v.reps??[]).some(x=>x&&w.includes(x));
   const p=!expands&&w!=='-'?placeOfRun(w,at,bound):null;

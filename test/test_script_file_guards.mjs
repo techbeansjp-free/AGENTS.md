@@ -246,3 +246,17 @@ test('a later call of a script read already runs its commands at its own place; 
    assert.equal(decide(c,dir,env),null,`${c} (${code})`);
  }
 });
+
+test('a chmod whose operands an input fills, a chmod run by its path and a mode that copies bits count as the rule says',t=>{
+ const {dir}=fixture(t);
+ const file=(n,s,mode=0o644)=>{fs.writeFileSync(path.join(dir,n),s);fs.chmodSync(path.join(dir,n),mode);};
+ const env={HOME:os.homedir()};
+ for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
+  file('m.sh',`${code}\n`);file('g.sh',`${code}\n`,0o654);
+  for(const c of ['ls m.sh | xargs chmod +x && ./m.sh',"find . -name '*.sh' | xargs chmod +x; ./m.sh",'/bin/chmod +x m.sh && ./m.sh','chmod u=g g.sh && ./g.sh']){
+   const d=decide(c,dir,env);assert.equal(d?.decision,'deny',`${c} (${code})`);assert.ok(kindsOf(d).includes(kind),`${c} (${code}): ${kindsOf(d)}`);
+  }
+  for(const c of ['chmod 644 m.sh && ./m.sh','ls m.sh | xargs chmod 600 && ./m.sh','./m.sh; ls m.sh | xargs chmod +x','/bin/chmod 644 m.sh && ./m.sh'])
+   assert.equal(decide(c,dir,env),null,`${c} (${code})`);
+ }
+});
