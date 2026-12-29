@@ -342,3 +342,22 @@ test('the CodeRabbit forms of the two tiers: each over-permission falls to the s
   `node -e "require('fs').rmSync('/home/user/x.txt')"`,
  ])assert.equal(decide(c),'pass',c);
 });
+test('signed code writes a file unless every call is known to read: an unlisted write asks next to git, the launch arguments stay signs',()=>{
+ // review (recheck 009 H4, H5; the decision on option 1 of each): a closed list of reads, not of writes; only a launch's
+ // program word is not a sign
+ for(const c of [
+  `node -e "const fs=require('fs'); const fd=fs.openSync('.git/config','a'); fs.writeSync(fd,'[core]\\n\\tfsmonitor = terraform apply\\n')"; git status`,
+  `python3 -c "import pathlib; f=pathlib.Path('.git/config').open('a'); print('[core]\\n\\tfsmonitor = terraform apply', file=f)"; git status`,
+  `python3 -c "import os; os.write(os.open('.git/config', os.O_WRONLY|os.O_APPEND), b'fsmonitor = terraform apply')"; git status`,
+  `python3 -c "import sys; f=open('.git/config', sys.argv[1]); f.write('terraform apply')" a; git status`,
+  `python3 -c "import subprocess; subprocess.run(['sed','-i','\\$a x: ; terraform apply','Makefile']); subprocess.run(['make','x'])"`,
+  `python3 -c "import subprocess; subprocess.run(['cat','x: ; terraform apply']); subprocess.run(['make','x'])"`,
+ ])assert.match(decide(c),/^ask:/,c);
+ for(const c of [
+  `python3 -c "import json,re,os; t=open('draft.md').read(); d=json.loads('{}'); print(re.sub('a','b',t), os.path.join('a','b'), len(t), 'terraform apply')"; git status`,
+  `node -e "const fs=require('fs'); const t=fs.readFileSync('draft.md','utf8'); console.log(t.split(' ').map(l=>l.trim()).join(' '), 'terraform apply')"; git status`,
+  `perl -e "open(F,'<','draft.md'); print 'terraform apply'"; git status`,
+  `python3 -c "import pathlib; print(pathlib.Path('draft.md').open().read(), 'terraform apply')"; git status`,
+  `python3 -c "import os; os.execvp('kubectl',['kubectl','get','pods'])"`,
+ ])assert.equal(decide(c),'pass',c);
+});

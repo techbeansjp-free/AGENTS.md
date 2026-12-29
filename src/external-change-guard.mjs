@@ -2912,38 +2912,92 @@ function loadsByValue(n,t){
 // Next to interpreter code that names a listed operation and writes files, in the same Bash command and in the code, they
 // are not data programs (writtenUse, unknownCode, runText and codeSinks read this one table)
 const DEFAULT_LOADERS=/^(?:git|make|gmake|npm|npx|yarn|pnpm|cargo|pytest|py\.test|direnv)$/;
-// Whether the code may write a file: a call of a function that writes, copies, moves or links one (write, write_text,
-// writeFileSync, appendFile, createWriteStream, copyfile, rename, symlink, file_put_contents, File.write, …), or an open
-// whose mode is not a literal read mode ('r', 'rb', 'rt': open('Makefile','w'), perl's open(F, '>', …), a mode given by a
-// value). Code that only reads and prints writes nothing.
-const WRITE_CALL=/^(?:write|writelines|write_text|write_bytes|writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copy|copy2|copyfile|copyFile|copyFileSync|cp|cpSync|copytree|move|rename|renameSync|replace|symlink|symlinkSync|link|linkSync|hardlink_to|symlink_to|touch|file_put_contents|fwrite|fputs|syswrite|print_to_file|binwrite|mkfifo)$/;
-// A process the code starts writes too unless it is known to write nothing (tee, cp, a shell's redirection: review 008
-// advice): git with a subcommand that reads (GIT_READS) and READ_ONLY, with no redirection, pipe or substitution
+// Whether the code may write a file (review 009 H4, the decision on option 1: a closed list of reads, not of writes). The
+// code writes nothing only when every call in it is known not to write: an open with a literal read mode (open(p),
+// open(p, 'r'), Path(p).open(), fs.openSync(p, 'r'), perl's open(F, '<', p), fopen(p, 'r'), File.open(p)), a call of a
+// file module that only reads or names paths (READ_FILE_CALLS: os.path.*, os.listdir, fs.readFileSync, Path.read_text …),
+// another call of the closed list SAFE_CALLS (print, len, json.loads, str and list methods, re …) or of a function the
+// code defines. Any other call (an unlisted one, a write mode, a mode or a flag given by a value, os.write of a
+// descriptor, fs.writeSync), code that does not tokenize, and a process the code starts that is not known to write
+// nothing (tee, cp, a shell's redirection) may write.
+const FILE_MODULES=/^(?:os|shutil|pathlib|Path|PurePath|fs|fsp|promises|io|codecs|tempfile|File|FileUtils|IO|Dir|Pathname|glob|zipfile|tarfile|sqlite3|pickle|shelve|dbm)$/;
+const READ_FILE_CALLS=/^(?:Path|PurePath|PurePosixPath|Pathname|path|join|dirname|basename|abspath|realpath|relpath|normpath|expanduser|expandvars|exists|isfile|isdir|islink|isabs|getsize|getmtime|splitext|split|commonpath|getcwd|listdir|scandir|walk|stat|lstat|getenv|fspath|environ|cpu_count|getpid|uname|read|read_text|read_bytes|readlines|readline|is_file|is_dir|iterdir|glob|rglob|resolve|absolute|with_name|with_suffix|with_stem|relative_to|as_posix|joinpath|home|cwd|match|parts|parent|name|suffix|stem|readFileSync|readFile|readdirSync|readdir|existsSync|statSync|lstatSync|realpathSync|accessSync|access|readlinkSync|exist\?|exists\?|file\?|directory\?|readlines|foreach|basename|extname|expand_path|absolute_path|entries|children|pwd|iglob|escape)$/;
+const SAFE_CALLS=new RegExp('^(?:'+('print printf println say puts p pp echo len str int float bool list dict set tuple frozenset sorted reversed range enumerate zip map filter any all min max sum abs round repr format isinstance issubclass type hasattr callable iter next chr ord hex oct bin divmod hash id input '+
+ 'read readline readlines strip lstrip rstrip split rsplit splitlines join replace replaceAll lower upper title capitalize casefold startswith endswith find rfind index rindex count encode decode partition rpartition center ljust rjust zfill isdigit isalpha isalnum isspace isupper islower expandtabs translate maketrans format_map '+
+ 'get items keys values append extend insert pop update add setdefault discard sort clear copy group groups groupdict span start end '+
+ 'loads dumps load dump compile match search sub subn findall finditer fullmatch escape quote unquote urlparse urlencode parse_qs '+
+ 'log error warn info debug table dir parse stringify assign fromEntries entries from isArray of parseInt parseFloat isNaN isFinite String Number Boolean Array Object Map Set Date RegExp Error TypeError URL URLSearchParams TextDecoder TextEncoder Symbol BigInt '+
+ 'forEach reduce reduceRight some every findIndex findLast includes indexOf lastIndexOf slice splice push shift unshift concat trim trimStart trimEnd toLowerCase toUpperCase padStart padEnd repeat matchAll test at charAt charCodeAt codePointAt substring substr toString toFixed toISOString valueOf has delete flat flatMap fill normalize localeCompare '+
+ 'floor ceil trunc sqrt random now getTime exit cwd require resolve relative extname isAbsolute dirname basename then catch finally all allSettled race '+
+ 'gsub each each_line each_with_index chomp chop to_s to_i to_f to_a to_h to_sym downcase upcase start_with end_with length size first last empty nil include select reject collect inject each_char lines chars bytes scan freeze '+
+ 'lc uc lcfirst ucfirst sprintf substr defined exists keys values wantarray ref bless die warn local my our '+
+ 'strlen str_replace explode implode json_decode json_encode preg_match preg_replace preg_split var_dump print_r array_map array_filter array_keys array_values in_array file_get_contents trim rtrim ltrim strtolower strtoupper strpos substr_count sprintf intval').split(' ').join('|')+')$');
+const READ_MODE=/^(?:r|rb|rt|br|tr|rU|U|<|rs)$/;
+function openReads(toks,x,kind){
+ const e=callEnd(toks,x+1);if(e<0)return false;
+ const recv=toks[x-1]?.v==='.'?toks[x-2]:null;
+ // a method open of a path object (Path(p).open('a')) has no path argument: every argument is a mode or a keyword
+ const pathFirst=!recv||/^(?:File|fs|io|codecs|IO|builtins)$/.test(recv.v??'');
+ if(recv&&recv.v==='os')return false;
+ let d=0,start=x+2;const pos=[];
+ for(let y=x+2;y<=e;y++){
+  const v=toks[y].v;
+  if(y===e||!d&&v===','){if(y>start)pos.push([start,y]);start=y+1;continue;}
+  if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;
+ }
+ for(const [i,[a,b]] of pos.entries()){
+  // a keyword: only mode=, flags= with a literal read mode change what is opened; the others (encoding=) do not
+  if(toks[a].k==='w'&&toks[a+1]?.v==='='&&toks[a+2]?.v!=='='){
+   if(/^(?:mode|flags?|flag)$/.test(toks[a].v)&&!(b===a+3&&plainStr(toks,a+2)&&READ_MODE.test(toks[a+2].body)))return false;
+   continue;
+  }
+  const one=b===a+1&&plainStr(toks,a);
+  if(kind==='perl'){
+   // open(F, '<', p), open(my $fh, '<p'): the handle first; a mode or a path with no > | + after it; a value only after '<'
+   if(i===0)continue;
+   if(one){if(/^\s*(?:[>|+]|.*\|\s*$)/.test(toks[a].body))return false;continue;}
+   if(i===2&&pos[1]&&b>a&&toks[pos[1][0]].body==='<')continue;
+   return false;
+  }
+  if(i===0&&pathFirst)continue;
+  if(!one||!READ_MODE.test(toks[a].body))return false;
+ }
+ return true;
+}
+function maskWord(s,w){
+ let out='',i=0;
+ for(;;){
+  const j=s.indexOf(w,i);if(j<0)return out+s.slice(i);
+  const before=s[j-1]??' ',after=s[j+w.length]??' ';
+  out+=s.slice(i,j)+(/[\w./-]/.test(before)||/[\w./-]/.test(after)?w:' '.repeat(w.length));i=j+w.length;
+ }
+}
 const READ_ONLY=/^(?:cat|head|tail|ls|grep|egrep|fgrep|wc|jq|diff|cmp|stat|file|echo|printf|pwd|which|date|uname|whoami|id|true|false|test|\[|basename|dirname|realpath|readlink)$/;
 function writesFiles(n,t){
  const kind=interpKind(n),toks=codeTokens(kind==='perl'?perlCode(t):t,kind);
  if(!toks)return true;
- for(const c of literalLaunches(kind,t)){
+ const spans=[];
+ for(const c of literalLaunches(kind,t,spans)){
   if(/[>|;&`$(]/.test(c))return true;
   const ws=c.trim().split(/\s+/).map(w=>w.replace(/^'|'$/g,'')),b=base(ws[0]??'');
   if(!(b==='git'?GIT_READS.test(ws[1]??''):READ_ONLY.test(b)))return true;
  }
+ // the functions the code defines (def f, function f, sub f, const f = …, f = lambda …): their bodies are read here too
+ const defined=new Set();
+ for(let x=0;x<toks.length;x++){const a=toks[x];if(a.k==='w'&&/^(?:def|function|sub|class|const|let|var)$/.test(a.v)&&toks[x+1]?.k==='w')defined.add(toks[x+1].v);}
  for(let x=0;x<toks.length;x++){
   const a=toks[x];
   if(a.k!=='w'||toks[x+1]?.v!=='(')continue;
-  // replace only as a method of a path or os (s.replace('a','b') of a string is not one): a method of a name that is
-  // not a string's
-  if(a.v==='replace'){if(toks[x-1]?.v==='.'&&/^(?:os|Path|p|path|f|src|dst)$/.test(toks[x-2]?.v??''))return true;continue;}
-  if(WRITE_CALL.test(a.v))return true;
-  if(a.v==='open'||a.v==='fopen'||a.v==='sysopen'){
-   // the mode: python's second argument or mode=, perl's second, ruby's and php's second
-   const e=callEnd(toks,x+1);if(e<0)return true;
-   let d=0,k=0,mode=null;
-   for(let y=x+2;y<e;y++){const v=toks[y].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;else if(v===','&&!d)k++;else if(!d&&toks[y].k==='w'&&toks[y+1]?.v==='='&&toks[y+2]?.v!=='='){if(v==='mode')mode=y+2;y++;}else if(!d&&k===1&&mode===null)mode=y;}
-   if(mode===null)continue;
-   const m=toks[mode];
-   if(!(litStr(m)&&/^(?:r|rb|rt|<|br|tr)$/.test(m.body)))return true;
-  }
+  // a process launch read above (subprocess.run(['git','status'])) is judged by its program
+  if(spans.some(([p,q])=>a.s>=p&&a.s<q))continue;
+  // a definition (def f(…), function f(…)) is not a call
+  if(/^(?:def|function|sub|class)$/.test(toks[x-1]?.v??''))continue;
+  if(/^(?:open|fopen|sysopen|openSync)$/.test(a.v)){if(!openReads(toks,x,kind))return true;continue;}
+  const recv=toks[x-1]?.v==='.'?toks[x-2]:null;
+  if(recv&&FILE_MODULES.test(recv.v??'')){if(!READ_FILE_CALLS.test(a.v))return true;continue;}
+  if(/^(?:if|elif|while|for|return|not|and|or|in|is|lambda|with|switch|catch|typeof|await|yield|unless|until|super|self|this)$/.test(a.v))continue;
+  if(SAFE_CALLS.test(a.v)||READ_FILE_CALLS.test(a.v)&&!recv||defined.has(a.v))continue;
+  return true;
  }
  return false;
 }
@@ -4970,7 +5024,7 @@ function codeSinks(n,t,bound,dir,depth=0){
  const spans=[],launches=literalLaunches(kind,t,spans),dirs=codeLaunchDirs(toks,ctx.dir??ctx.cwd);
  // the signs of the text without the launch calls, by their place (review 008 H3: a string equal to a launch's word
  // elsewhere, written to a file, stays a sign); the calls are judged as commands above
- let signedText;const signed=()=>signedText??=signs(spans.reduceRight((s,[a,b])=>s.slice(0,a)+' '.repeat(b-a)+s.slice(b),t),bound);
+ let signedText;const signed=()=>signedText??=signs(spans.reduceRight((s,[a,b,w])=>s.slice(0,a)+maskWord(s.slice(a,b),w)+s.slice(b),t),bound);
  let why=null;
  // (a directory given by a value is read as one outside the work place: a command that changes nothing wherever it runs,
  // git log, npm test, passes; git reset --hard asks)
@@ -5676,8 +5730,10 @@ function literalLaunches(kind,t,spans){
   if(a0?.s!==undefined&&a1?.l)readings.push((argv0?[a0.s,...a1.l.slice(1)]:[a0.s,...a1.l]).map(quote).join(' '));
   const strs=[];for(const a of args){if(a.s===undefined)break;strs.push(a.s);}
   if(strs.length>1)readings.push(drop(strs).map(quote).join(' '));
-  // the place of the call (codeSinks: its strings are judged here, they are not the sign of the code; review 008 H3)
-  spans?.push([m.index,t[i]===")"?i+1:i]);
+  // the place of the call and its program word (codeSinks: only the program word, argv0 included, is not the sign of
+  // the code; the other strings of the call stay signs: review 008 H3 and 009 H5, sed -i '$a … terraform apply' Makefile)
+  const prog=(all[0]??a0?.s??'').trim().split(/\s+/)[0];
+  if(prog)spans?.push([m.index,t[i]===")"?i+1:i,prog]);
  }
  // backquotes and %x(…) of perl, ruby and php, qx; JavaScript's $`…` (zx, Bun)
  if(BACKQUOTE_KINDS.has(kind))for(const m of t.matchAll(/`([^`\n]*)`|%x\(([^)\n]*)\)|\bqx[({]([^)}\n]*)[)}]/g))if(code[m.index]===(m[0][0]==='`'?2:1))readings.push(m[1]??m[2]??m[3]);
