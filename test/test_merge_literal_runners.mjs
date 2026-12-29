@@ -214,3 +214,31 @@ test('#2739: a value read from a pipe or a file reaches the code with the text o
   assert.equal(mergeCalls(c).length>0,true,c);
  }
 });
+
+// review 002 H1: an input of the command that sets the name that the reading does not follow (process substitution,
+// a pipe from a group or subshell, a read in a loop's body) brings the whole text, as a runner's code does
+test('#2739 review 002 H1: a value given by an input not followed is judged with the whole text in each form',()=>{
+ const SET=[
+  v=>`read -r X < <(echo ${v})`,
+  v=>`{ echo ${v}; } | while read -r X; do :; done`,
+  v=>`(echo ${v}) | read -r X`,
+  v=>`while true; do read -r X || break; done <<< '${v}'`,
+ ];
+ for(const set of SET)for(const f of UNFIXED){
+  const m=`${set('gh pr merge 12')}; ${f}`;
+  assert.equal(whole(m)?.decision,'deny',m);
+  assert.equal(mergeCalls(m).length>0,true,m);
+  const w=`${set('gh api -X DELETE repos/o/r')}; ${f}`;
+  assert.equal(whole(w)?.decision,'deny',w);
+  assert.equal(writeCalls(w).length>0,true,w);
+ }
+ for(const c of [`while read -r c; do eval "$c"; done < <(echo 'gh pr merge 12')`,`{ echo gh pr merge 12; } | while read -r c; do eval "$c"; done`,`(echo gh pr merge 12) | while read -r c; do sh -c "$c"; done`,`while true; do read -r c || break; eval "$c"; done <<< 'gh pr merge 12'`]){
+  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c).length>0,true,c);
+ }
+ // the same shapes with no merge or write in the text pass
+ for(const set of SET)for(const f of UNFIXED){
+  const c=`${set('gh pr view 1')}; ${f}`;
+  assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
+ }
+});

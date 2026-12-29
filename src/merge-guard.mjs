@@ -362,40 +362,52 @@ function callReadings(cmd,code){
  * it refers to, the values of the assignments and for lists of the text (src) that set it, following the names those
  * values refer to (Y=…; X="$Y"). A command that may set the name otherwise (a word that is the name: read X, printf -v
  * X, mapfile X, declare X; or X[0]=…) brings its words, its here-documents and here-strings, and the commands piped
- * into it (gh … | while read -r X): its input as far as the text holds it (a file it reads is not). ${X=…} brings the
- * whole text. A name the text does not hold (one from the environment) brings no text. */
+ * into it (gh … | while read -r X): its input as far as the text holds it (a file it reads is not). Where that input
+ * is not followed (a redirection from a word that expands, < <(…); a pipe from a group, a subshell or a loop; a command
+ * in a compound's body, do read X; …; done <<< …), and for ${X=…}, the whole text is what may reach the code. A name the text does not hold (one from the environment) brings no text. */
 function flowText(own,cw,src){
  const whole=typeof src==='string'?src:own,parts=[own];
  if(/\$\{?[@*0-9]/.test(own))parts.push(...cw);
  const refs=t=>[...t.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map(m=>m[1]);
  const list=typeof src==='string'?commands(lex(src)):[];
  const input=c=>[...c.words.map(w=>w.v),...c.redirs.flatMap(r=>[r.heredoc,r.op==='<<<'?r.target?.v:undefined].filter(x=>typeof x==='string'))];
+ // an input the text gives in a way not followed: a redirection of fd 0 from a word that expands (< <(…), < "$F")
+ const unfollowed=c=>c.redirs.some(r=>(r.fd===0||r.fd===null||r.fd===undefined)&&['<','<&','<>'].includes(r.op)&&r.target?.expand);
  const seen=new Set(),todo=refs(own);
  while(todo.length){
   const n=todo.pop();
   if(seen.has(n))continue;
   seen.add(n);
   if(new RegExp(`\\$\\{${n}(?!\\w)[^}]*=`).test(whole))return whole;
-  list.forEach((c,i)=>{
-   if(c.scope)return;
+  for(let i=0;i<list.length;i++){
+   const c=list[i];
+   if(c.scope)continue;
    const ws=c.words.map(w=>w.v);
    ws.forEach((w,k)=>{
     const m=new RegExp(`^${n}\\+?=`).exec(w);
     if(m){parts.push(w);todo.push(...refs(w.slice(m[0].length)));}
     if((w==='for'||w==='select')&&ws[k+1]===n){const vs=ws.slice(k+2);parts.push(...vs);todo.push(...vs.flatMap(refs));}
    });
-   if(!ws.some((w,k)=>w===n&&ws[k-1]!=='for'&&ws[k-1]!=='select'||w===`-v${n}`||w.startsWith(`${n}[`)))return;
+   if(!ws.some((w,k)=>w===n&&ws[k-1]!=='for'&&ws[k-1]!=='select'||w===`-v${n}`||w.startsWith(`${n}[`)))continue;
+   // a command that may set the name otherwise: its input as far as the text holds it, or the whole text where its
+   // input is not followed (a command in a compound's body reads the compound's input: do read X; …; done <<< …)
+   if(!['while','until'].includes(ws[0])&&/^(?:do|then|else|elif|if|\{|!|\(|case|select)$/.test(ws[0]??''))return whole;
+   if(unfollowed(c))return whole;
    const text=input(c);
-   for(let j=i;j>0&&(list[j].start==='|'||list[j].start==='|&')&&!list[j-1].scope;j--)text.push(...input(list[j-1]));
+   for(let j=i;j>0&&(list[j].start==='|'||list[j].start==='|&');j--){
+    const p=list[j-1];
+    if(p.scope||/^(?:\}|done|fi|esac|\))$/.test(p.words[0]?.v??'')||unfollowed(p))return whole;
+    text.push(...input(p));
+   }
    // the condition of a while or until loop reads the loop's input: the redirections of its done (… done <<'E')
    if(ws[0]==='while'||ws[0]==='until')for(let j=i+1,d=1;j<list.length;j++){
     const h=list[j].scope?null:list[j].words[0]?.v;
     if(['while','until','for','select'].includes(h))d++;
-    if(h==='done'&&--d===0){text.push(...input(list[j]));break;}
+    if(h==='done'&&--d===0){if(unfollowed(list[j]))return whole;text.push(...input(list[j]));break;}
    }
    parts.push(...text);
    todo.push(...text.flatMap(refs));
-  });
+  }
  }
  return parts.join('\n');
 }
