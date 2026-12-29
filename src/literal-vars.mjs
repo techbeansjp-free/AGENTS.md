@@ -198,7 +198,8 @@ export function literalVariants(code,options={}){
   if(run){
    const r=raw(run);
    // #2766: a program word that is only a reference to a name (G=gh; $G pr merge 12, ${G}, "$G") is judged when the
-   // definitions are known (checkRuns below): each of its values must be a program, never a builtin or keyword
+   // definitions are known (checkRuns below): each of its values must be a program, never a builtin or keyword (#2756:
+   // a path, "$S" after S=./m.sh, is such a program: it runs a file and sets no name)
    if(run.expand&&r!==null&&REF_WORD.test(r))runs.push({i,c,eval:false});
    else if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
    // #2739: eval is read only where its code, with the values, sets no variable (checkRuns below)
