@@ -4057,7 +4057,8 @@ test('questions: a provisional decision on an 未確認 line does not settle the
 // review without High stands without a re-check (its Medium and the remediation commits after it), and nothing else changes.
 test('--small accepts a first review without High and the commits after it only when the tier at the PR HEAD is small',()=>{
  const smallWorld=(files,config={enabled:true})=>{
-  const w=lightWorld(files,config),e=evidenceWorld();
+  const w=lightWorld(files,config==='absent'?undefined:config),e=evidenceWorld();
+  if(config==='absent')w.lightConfig=undefined;
   for(const [k,v] of Object.entries(e.compare))if(k!==`main...${HEAD}`)w.compare[k]=v;
   w.commitInfo[HEAD]={...w.commitInfo[HEAD],parents:[{sha:REVIEWED}]};
   return w;
@@ -4082,8 +4083,15 @@ test('--small accepts a first review without High and the commits after it only 
   const r=check(smallWorld(files),first,{small:true});
   assert.equal(status(r,'riskTier'),'info',detail(r,'riskTier'));assert.equal(status(r,'reviewEvidence'),'fail');assert.equal(status(r,'reviewedHead'),'fail');
  }
- // Disabled on the base.
+ // Disabled on the base; and on a base without light-path.json (the distributed default) the tier is on (review M4).
  assert.equal(status(check(smallWorld([['src/util.mjs']],{enabled:false}),first,{small:true}),'riskTier'),'info');
+ const absent=check(smallWorld([['src/util.mjs']],'absent'),first,{small:true});
+ assert.equal(status(absent,'riskTier'),'pass',detail(absent,'riskTier'));assert.equal(status(absent,'reviewedHead'),'pass');
+ // Review M3: a change the tier cannot read (100 files or more) is info, not an unreadable item.
+ const many=check(smallWorld(Array.from({length:120},(_,i)=>[`src/f${i}.mjs`])),first,{small:true});
+ assert.equal(status(many,'riskTier'),'info',detail(many,'riskTier'));
+ // Review L1: with --small given and the tier normal, the stop does not name --small again.
+ assert.doesNotMatch(detail(many,'reviewEvidence'),/run merge-check with --small/);
  // A HEAD that does not descend from the first reviewed HEAD is not its remediation.
  const apart=smallWorld([['src/util.mjs']]);apart.compare[`${REVIEWED}...${HEAD}`]={status:'diverged',files:[],merge_base_commit:{sha:MB}};
  assert.equal(status(check(apart,first,{small:true}),'reviewedHead'),'fail');

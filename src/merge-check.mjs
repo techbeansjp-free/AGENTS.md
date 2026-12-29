@@ -586,7 +586,7 @@ function findingSettlement(chain,entries,settle){
 }
 /** #2778: the way the small tier takes, named where a first review without High stops the merge. */
 const SMALL_HINT='. When the change is in the small tier (risk-check tier small or table) and the first review reported no High, run merge-check with --small and the first review\'s status.json alone: merge-check recomputes the tier at the PR HEAD, and then the first review\'s Medium need no re-check (light-path.md)';
-function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Map(),settle=null,{smallTier=false}={}){
+function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Map(),settle=null,{smallTier=false,small=false}={}){
  const verify=settledFindings=>verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots,settledFindings});
  let chain=verify(null);
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
@@ -594,7 +594,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // required checks run on the PR HEAD); merge-check --small accepts it without a re-check when the tier at the HEAD is small.
  const firstOnly=chain.groups.length===1&&chain.groups[0].kind==='initial'&&chain.counts.high===0;
  const settlement=smallTier&&firstOnly&&!chain.counts.high?{note:`small tier: the first review's ${chain.counts.medium} Medium finding(s) are fixed without a re-check (the tier at the PR HEAD is small and the review reported no High)`}:findingSettlement(chain,entries,settle);
- if(settlement.problem)return {evidence:item('reviewEvidence','fail',settlement.problem+(firstOnly?SMALL_HINT:'')),reviewed:null};
+ if(settlement.problem)return {evidence:item('reviewEvidence','fail',settlement.problem+(firstOnly&&!small?SMALL_HINT:'')),reviewed:null};
  // #2510: with the open findings settled, a review that answered a question resolved confirms it as a review without High
  // or Medium does (the questions are read from this chain).
  if(settlement.findings?.length){chain=verify(new Set(settlement.findings.map(f=>f.id)));if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};}
@@ -895,7 +895,10 @@ function checkLight(gh,repo,head,base){
  * (reviewEvidence and reviewedHead); any other tier is info and changes nothing, so the normal rules decide.
  */
 function checkTier(gh,repo,head,base){
- const {files,config}=prChange(gh,repo,head,base,{small:true}),gate=riskGate(files,config);
+ let change;
+ // Review M3: a change the tier cannot read (100 files or more, an unreadable compare) is normal: info, nothing changes.
+ try{change=prChange(gh,repo,head,base,{small:true});}catch(error){return item('riskTier','info',`tier normal at ${head}: the change cannot be read for the tier (${error.message}); --small changes nothing, the normal review rules apply`,{tier:'normal',reasons:[error.message]});}
+ const {files,config}=change,gate=riskGate(files,config);
  const tier=gate.tier==='docs'?'small':gate.tier,extra={tier,reasons:gate.tierReasons??[],files:files.map(f=>f.path)};
  return ['small','table'].includes(tier)?item('riskTier','pass',`tier ${tier} at ${head}: ${files.length} file(s), ${gate.stats.nonTestLines} non-test line(s); a first review without High needs no re-check, and the required checks still pass on the PR HEAD`,extra)
   :item('riskTier','info',`tier normal at ${head} (${(gate.tierReasons??[]).slice(0,3).join('; ')}); --small changes nothing, the normal review rules apply`,extra);
@@ -1374,7 +1377,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    if(tierItem)items.push(tierItem);
    const smallTier=tierItem?.status==='pass';
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null,firstOnly=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings),{smallTier}));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null,firstOnly=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings),{smallTier,small}));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(withTipNote(evidence));
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));

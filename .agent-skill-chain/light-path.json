@@ -1,7 +1,5 @@
 {"enabled": true, "testConventionCommand": ["node", "--test", "test/test_temp_dir.mjs"], "testTimeoutMs": 3600000,
- "protectedPaths": ["^v05/", "^bin/", "^src/(review-|risk-check|literal-table|authz|question-|grant|revocation|method-check|host-session|source-limits|light)", "^scripts/(release|check_|quality-support/)", "^rules/"],
+ "protectedPaths": ["^README\\.md$", "^v05/", "^bin/", "^src/(review-|risk-check|literal-table|authz|question-|grant|revocation|method-check|host-session|source-limits|light|local-check|workflow-triggers|delegation-stop|edit-context|stall|exec-shim|project-edit)", "^scripts/(release|check_|quality-support/)", "^rules/"],
  "small": {"tables": [
-  {"path": "src/delete-guard.mjs", "name": "WRAPPERS", "effect": "narrow"},
-  {"path": "src/delete-guard.mjs", "name": "TOOLS", "effect": "narrow"},
-  {"path": "src/external-change-guard.mjs", "name": "WRAPPERS", "effect": "narrow"}
+  {"path": "src/delete-guard.mjs", "name": "TOOLS", "effect": "narrow"}
  ]}}

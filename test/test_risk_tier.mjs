@@ -27,8 +27,11 @@ test('the small tier keeps the limits and the stops of the light path that the r
  normal([file('test/a.test.mjs',{removedLines:["test('a',()=>{})"],addedLines:[]})],null,/removes a test declaration/);
  for(const p of ['.github/workflows/ci.yml','package.json','src/auth/login.mjs','.claude/settings.json','.agent-skill-chain/light-path.json','src/merge-step.mjs','src/hooks/pre.mjs','src/delete-guard.mjs','src/permission.mjs'])normal([file(p)],null,/protected path/);
  normal([file('src/util.mjs')],{protectedPaths:['^src/util']},/protected path \(config\.protectedPaths\)/);
- // A test or a plain document is not protected by its name (the review reads it; it does not run as the product).
- assert.equal(riskGate([file('test/test_delete_runners.mjs'),file('v05/USAGE.md'),file('skills/asc/references/review.md',{addedLines:['the owner grants it']})],{protectedPaths:['^v05/']}).tier,'small');
+ // Review H1: a protected path is normal whatever its kind: a test-named workflow or hook, an agent instruction file,
+ // a document under protectedPaths.
+ for(const p of ['.github/workflows/ci_test.yml','.claude/hooks/test_x.sh','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md'])normal([file(p)],null,/protected path/);
+ normal([file('v05/USAGE.md')],{protectedPaths:['^v05/']},/protected path \(config\.protectedPaths\)/);
+ assert.equal(riskGate([file('docs/notes.md'),file('src/util.mjs')],null).tier,'small');
  normal([file('src/util.mjs',{addedLines:["if(user.role==='admin')allow();"]})],null,/naming authorization/);
  // The switches of the light path turn the tier off too; reviewRequired keeps every change normal.
  normal([file('src/a.mjs')],{enabled:false},/disabled/);

@@ -166,12 +166,11 @@ export function smallTier(files,config){
   if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
   if(isTestArea(f.path)&&(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0))reasons.push(`${f.path}: removes a test declaration`);
-  // A test file or a plain document is not protected by its name here: it does not run as the product, and the first
-  // review reads it (a test that names a delete or a merge, the documents of a guard). Code and configuration are.
-  const byName=!isTest(f.path)&&!(PLAIN_DOCS.test(f.path)&&!/(^|\/)\.[^/]/.test(f.path)&&!isTestArea(f.path));
-  const hit=!byName?null:PROTECTED.find(p=>p.pattern.test(f.path))??SMALL_PROTECTED.find(p=>p.pattern.test(f.path))??(extra.some(r=>r.test(f.path))?{category:'config.protectedPaths'}:null);
+  // Every file is checked by its path, a test or a document included (review H1: a test-named workflow or hook, and the
+  // agent instruction files, are protected whatever their kind); the one exception is a declared table below.
+  const hit=PROTECTED.find(p=>p.pattern.test(f.path))??SMALL_PROTECTED.find(p=>p.pattern.test(f.path))??(extra.some(r=>r.test(f.path))?{category:'config.protectedPaths'}:null);
   const names=c.tables.filter(t=>t.path===f.path).map(t=>t.name);
-  if(hit||(byName&&changesAuthorization(f))){
+  if(hit||changesAuthorization(f)){
    if(!names.length){reasons.push(hit?`${f.path}: protected path (${hit.category})`:`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);continue;}
    const r=f.status==='modified'?tableAdditionOnly(f.oldText,f.newText,names):{ok:false,why:'a declared table file is not modified in place'};
    if(!r.ok){reasons.push(`${f.path}: ${hit?`protected path (${hit.category})`:'names authorization'}, and not only literal entries added to its declared tables: ${r.why}`);continue;}
