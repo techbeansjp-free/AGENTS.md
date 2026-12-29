@@ -2445,10 +2445,14 @@ function unknownCode(v,cmd,io,bound,text){
   // asks as before (#2686)
   if(texts.some(t=>loadsByValue(n,t))&&(v.xa||v.par||(v.reps??[]).some(x=>x&&cw.some(w=>w.includes(x)))||(src.code!==undefined&&stdin()?.unknown)||texts.some(t=>ENV_READ.test(t))))
    return evaluates(bound,UNKNOWN_CODE(`${n} のcode（shellとして読まない）が字句の定数でないcode・processを評価・起動し得る`));
+  // #2708 (CodeRabbit): the module it loads may run the words after the code (require(process.argv[1]) ./r.cjs rm -rf /):
+  // they are given to the other guards as a command, as an unread command's are
+  if(src.code!==undefined&&texts.some(t=>loadsByValue(n,t))){const tail=cw.slice(src.code+2);if(tail.length>1&&!tail.some((x,i)=>filled(src.code+2+i)))hand(bound,tail.map(sq).join(' '),v.at);}
   // review (new first review H1): code whose text names a listed operation may write it to a file that a later command
   // of the same Bash command runs (the interpreter's writes are not followed): that run is read as one it may have
   // changed (TOUCHED_SCRIPT: its text as now, and the signs of the Bash command, this code's text among them)
-  if(texts.some(t=>signs(t,bound)))bound.signedSeq??=bound.seq;
+  // review (re-check 2 H2): in either order (a loop, a function or a pipeline runs a command written before the code after it)
+  if(texts.some(t=>signs(t,bound))){(bound.signedSeqs??=new Set()).add(bound.seq);if((bound.nonData??[]).some(s=>s!==bound.seq))return SIGNED_USE;}
   return null;
  };
  if(src.ambiguous)return cw.slice(1).some((x,i)=>filled(i+1))?UNKNOWN_CODE(`${n} のcodeが変数・コマンド置換・入力で決まる`):fromStdin(n);
@@ -2547,6 +2551,9 @@ function regexStart(t,i,out){
  const a=out.at(-1);
  if(!a)return true;
  if(a.k==='w')return /^(?:return|typeof|case|in|of|void|delete|throw|new|yield|await)$/.test(a.v);
+ // #2708 (CodeRabbit): after a postfix ++ or -- (n++ / 2) the / divides
+ const b=out.at(-2),c=out.at(-3);
+ if((a.v==='+'||a.v==='-')&&b?.v===a.v&&b.s===a.s-1&&c&&(c.k==='w'||c.k==='num'||c.v===')'||c.v===']'))return false;
  return a.k==='p'&&/[(,=:[!&|?{};+\-*%<>~^]/.test(a.v);
 }
 function regexEnd(t,i){
@@ -2706,8 +2713,60 @@ function heldModules(toks){
    if(w(y)&&['require','import','__import__','import_module'].includes(toks[y].v)&&p(y+1,'(')&&toks[y+2]?.k==='str'&&HELD_MODULE.test(toks[y+2].body))held.add(toks[x].v);
   }
   if(w(x,'import')&&w(x+1)&&HELD_IMPORT.has(toks[x+1].v)&&w(x+2,'as')&&w(x+3))held.add(toks[x+3].v);
+  // #2708 (CodeRabbit): an ES module's namespace or default import (import * as cp from 'node:child_process', import cp from …)
+  if(w(x,'import')){
+   let y=x+1;if(p(y,'*')&&w(y+1,'as'))y+=2;
+   if(w(y)&&w(y+1,'from')&&toks[y+2]?.k==='str'&&HELD_MODULE.test(toks[y+2].body))held.add(toks[y].v);
+  }
  }
  return held;
+}
+// #2708 (two tiers; astra's review of the design): the reflections that reach a process or an evaluation without its
+// name: an attribute or a method named by a value or by the name of one (getattr(m, n), getattr(os, 'system'),
+// Kernel.send(n), main->can($m), call_user_func($f), $f(…)); the tables of names (globals()[k], vars(m)[k], sys.modules[k],
+// __dict__[k], globalThis[k], Reflect.*); the routes to the builtins or the loader (__builtins__, __subclasses__,
+// __globals__, .constructor(…), process.binding, process.dlopen, module._load, getBuiltinModule); modules that run code
+// they load (runpy, pickle, marshal, dill, ctypes, cffi, inspector, wasi); perl's method named by a value
+// (->$m). A literal name that names no capability on a plain value (getattr(p, 'name'), attrgetter('size')) is not one.
+const REFLECT_MODULES=/^(?:runpy|pickle|cPickle|marshal|dill|shelve|ctypes|cffi|inspector|node:inspector|wasi|node:wasi)$/;
+function reflects(kind,toks){
+ const w=(y,v)=>toks[y]?.k==='w'&&(v===undefined||toks[y].v===v),p=(y,v)=>toks[y]?.k==='p'&&toks[y].v===v;
+ const capWord=s=>CAPABLE.test(s)&&!/^os$/.test(s)||capName(s)||SINK_NAME.test(s);
+ const plainName=y=>plainStr(toks,y)&&!capWord(toks[y].body)&&(p(y+1,')')||p(y+1,','));
+ const js=JS_KINDS.has(kind),rb=kind==='ruby'||kind==='irb';
+ for(let x=0;x<toks.length;x++){
+  const a=toks[x];
+  if(a.k==='str'&&(p(x-1,'(')&&(w(x-2,'require')||w(x-2,'import')||w(x-2,'import_module')||w(x-2,'__import__'))||w(x-1,'from')&&js)&&REFLECT_MODULES.test(a.body))return true;
+  if(a.k!=='w')continue;
+  const v=a.v,dot=p(x-1,'.');
+  if(kind==='python'&&(w(x-1,'import')||w(x-1,'from'))&&REFLECT_MODULES.test(v))return true;
+  if(kind==='python'&&!dot&&/^(?:getattr|delattr|setattr)$/.test(v)&&p(x+1,'(')){
+   // the attribute (the second argument) a literal that names no capability, of an object that is not a module held
+   let y=x+2,d=0;for(;y<toks.length;y++){const u=toks[y].v;if(u==='('||u==='['||u==='{')d++;else if(u===')'||u===']'||u==='}'){if(!d)break;d--;}else if(u===','&&!d)break;}
+   if(!p(y,',')||!plainName(y+1)||/^(?:modules|__\w+)$/.test(toks[y+1].body)||toks.slice(x+2,y).some(b=>b.k==='w'&&capWord(b.v)))return true;
+   continue;
+  }
+  if(kind==='python'&&!dot&&/^(?:attrgetter|methodcaller)$/.test(v)&&p(x+1,'(')&&!plainName(x+2))return true;
+  if(kind==='python'&&!dot&&/^(?:globals|vars|locals)$/.test(v)&&p(x+1,'(')){const e=callEnd(toks,x+1);if(e<0||p(e+1,'[')||p(e+1,'.'))return true;continue;}
+  if(/^(?:__builtins__|__builtin__|builtins|__subclasses__|__globals__|__getattribute__|__dict__|__mro__|__bases__|__code__|__closure__|__loader__|__spec__)$/.test(v))return true;
+  if(kind==='python'&&v==='modules'&&dot&&w(x-2,'sys'))return true;
+  if(js&&!dot&&v==='Reflect'&&p(x+1,'.'))return true;
+  if(js&&!dot&&/^(?:globalThis|global|window|self)$/.test(v)&&(p(x+1,'[')||p(x+1,'.')&&w(x+2)&&(capWord(toks[x+2].v)||/^(?:process|require|module|Function|eval|constructor)$/.test(toks[x+2].v))))return true;
+  if(js&&dot&&/^(?:constructor|binding|_linkedBinding|dlopen|_load|_resolveFilename|_compile|mainModule|getBuiltinModule|__proto__)$/.test(v))return true;
+  if(js&&!dot&&v==='getBuiltinModule')return true;
+  if(rb&&/^(?:send|__send__|public_send|method|instance_method|public_method|const_get|instance_variable_get|define_method|eval|binding)$/.test(v)){
+   // a literal symbol or string that names no capability (obj.send(:name), send('size'))
+   const y=p(x+1,'(')?x+2:x+1;
+   const sym=p(y,':')&&w(y+1)&&!capWord(toks[y+1].v);
+   if(!(sym||plainStr(toks,y)&&!capWord(toks[y].body)))return true;
+   continue;
+  }
+  if(kind==='perl'&&(v==='can'&&(dot||p(x-1,'>'))||v==='UNIVERSAL'))return true;
+  if(kind==='php'&&!dot&&/^(?:call_user_func|call_user_func_array|create_function|forward_static_call|forward_static_call_array|array_map|array_walk|usort|preg_replace_callback)$/.test(v)&&p(x+1,'(')&&!(w(x+2)&&p(x+3,',')||plainName(x+2)))return true;
+  if(kind==='php'&&v.startsWith('$')&&p(x+1,'(')&&!p(x-1,'>'))return true;
+  if(kind==='perl'&&p(x-1,'>')&&p(x-2,'-')&&v.startsWith('$'))return true;
+ }
+ return false;
 }
 // #2686, #2708 (the narrow reading of #2686 is now the only one): node's require(x) and import(x) of a value are not
 // counted themselves, but the module they load may
@@ -2728,6 +2787,8 @@ function runsCode(n,t){
  // #2708: the names that hold a process module or an object of evaluation (const cp=require('child_process'), import
  // subprocess as sp): a subscript of them asks as one of the module's name does
  const held=heldModules(toks);
+ // #2708 (two tiers, astra): a reflection reaches a process or an evaluation without naming one; it is read in any code
+ if(reflects(kind,toks))return true;
  // a process function given another name (const {execSync:x}, from os import system as s)
  if(proc&&/\b(?:exec\w*|spawn\w*|fork)\s*:/.test(t)||/\bimport\b[^\n]*\bas\b/.test(t)&&/\b(?:system|exec\w*|spawn\w*|popen|Popen|run|call|check_output|getoutput)\s+as\b/.test(t))return true;
  const lit=a=>a.k==='num'||a.k==='str'&&a.q!=='`'&&!(INTERPOLATES.has(kind)&&a.q==='"'&&/[$@]|#\{/.test(a.body));
@@ -2810,7 +2871,7 @@ function runsCode(n,t){
    if(!paren&&depth===0&&(a.v===';'||a.v==='}'||a.v===')'||a.v==='&'||a.v==='|'||a.k==='w'&&ARGS_END.test(a.v)))break;
    if(a.v==='['||a.v==='{'){depth++;continue;}
    if(a.v===']'||a.v==='}'){if(!depth){ok=false;break;}depth--;continue;}
-   if(lit(a)){args++;continue;}
+   if(lit(a)&&(a.k!=='str'||plainStr(toks,y))){args++;continue;}
    if(a.k==='p'&&/^[,:=>+\-.]$/.test(a.v))continue;
    if(a.k==='w'){
     const b=at(y+1);
@@ -2845,6 +2906,8 @@ const ARGV_KEYS=new Set(['cwd','capture_output','text','check','encoding','error
 function argvData(toks,x,js,name){
  const o=x+1,e=callEnd(toks,o);
  if(e<0)return -1;
+ // #2708 (CodeRabbit): a value that calls (subprocess.run(['cat', eval(input())])) or a string with an escape is not data
+ for(let i=o+1;i<e;i++){const a=toks[i];if(a.k==='w'&&capName(a.v)&&!(/^(?:require|import)$/.test(a.v)&&toks[i+1]?.v==='('&&litStr(toks[i+2])&&!HELD_MODULE.test(toks[i+2].body)&&toks[i+3]?.v===')')||a.k==='str'&&!plainStr(toks,i))return -1;}
  let prog,sub,y;
  const a=toks[o+1];
  if(js&&/^(?:execFile|execFileSync|spawn|spawnSync)$/.test(name)&&litStr(a)){
@@ -3180,7 +3243,7 @@ function linkWrite(bound){
 // --x=… values and the values of git -c are (of git only the values of -c: git commit --file=m.txt reads a message). A
 // file that the command itself writes again is not loaded by it.
 const WRITTEN_USE=UNKNOWN_CODE('同じBash commandの中で外から来る内容を書いた後に、dataとして読むだけと分からないcommandを実行する');
-const SIGNED_USE=UNKNOWN_CODE('同じBash commandの中で一覧の操作を名指すinterpreterのcodeの後に、dataとして読むだけと分からないcommandを実行する（codeが書いたfileを実行・読込みし得る）');
+const SIGNED_USE=UNKNOWN_CODE('同じBash commandの中で一覧の操作を名指すinterpreterのcodeと、その前後で、dataとして読むだけと分からないcommandを実行する（codeが書いたfileを実行・読込みし得る）');
 const WRITTEN_NAME=UNKNOWN_CODE('同じBash commandの中で、変数・出力等で決まる内容を書いたfileを、後のcommandが語・optionの値で読み込み得る');
 // #2640: git (its own rule in writtenUse) and the reserved words of the shell that are read as a command (for x in …,
 // select, case x in, done, fi, esac: they read no file; the command after if, while, until or { is read as itself)
@@ -3827,7 +3890,7 @@ function writtenUse(cmd,v,bound,text){
  // place (bound.seq) for a script written in the command and run before them (runText)
  if(!reserved&&!afterWriteData(cw,bound)){
   (bound.nonData??=[]).push(bound.seq);
-  if(bound.signedSeq!==undefined&&bound.seq>bound.signedSeq)return SIGNED_USE;
+  if([...(bound.signedSeqs??[])].some(s=>s!==bound.seq))return SIGNED_USE;
  }
  // reviews 2686-007 N4, 008 N4 and N5: a write not followed after code read as data (in a loop, it may run again after it)
  if(bound.outside&&bound.dataRead&&!writesFollowed(cw))return WRITTEN_USE;
@@ -4422,7 +4485,7 @@ function writtenRuns(bound,ctx){
   if(r.key==='*'){if(bound.writtenUnknown)unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
   let any=false;
   for(const key of [r.key,'*']){
-   const w=m?.get(key),id=`${r.kind} ${r.n} ${key} ${r.outsideArgs?'outside':''}`;
+   const w=m?.get(key),id=`${r.kind} ${r.n} ${key} ${r.outsideArgs?'outside':''}${r.outsideInput?' input':''}`;
    if(!w)continue;
    any=true;
    if(w.unknown){unsure(bound,WRITTEN);handTails(bound,r.tails,dir);continue;}
@@ -4818,29 +4881,86 @@ export function expandPositional(t,args,made){
 //   merge and delete guards judge it as written directly); where a reading runs a shell or an interpreter on a script
 //   file, the code may hand it text it wrote, so the signs of the whole text are read as before;
 // - a literal string evaluated (exec('…'), eval("…"), new Function('…')): its text is read again as code of the kind;
-// - a network write (networkWrite): a request with a method other than GET or HEAD, with data, or a socket;
+// - a network use (networkUse): a request other than a GET or HEAD written in the code, with data, or a socket;
 // - a recursive delete of a literal path (shutil.rmtree, fs.rmSync with recursive): given to the delete guard as rm -rf;
 // a value that reaches a sink is runsCode's (H3, as before). Code that does not tokenize keeps the decision before (a
 // sign of the list asks where its text names a sink: #2681 item 5 does not refuse it, and it is not asked by its shape).
-const EVALS=/^(?:eval|exec|execfile|Function|compile|runInThisContext|runInNewContext|runInContext|evalFile|instance_eval|class_eval|module_eval|loadstring|load|dofile)$/;
+const EVALS=/^(?:eval|exec|execfile|Function|compileFunction|Script|createScript|compile|runInThisContext|runInNewContext|runInContext|evalFile|instance_eval|class_eval|module_eval|loadstring|load|dofile)$/;
 const SINK_DEPTH=3,SINK_HANDS=64;
 function codeSinks(n,t,bound,dir,depth=0){
  const kind=interpKind(n),src=kind==='perl'?perlCode(t):t,toks=codeTokens(src,kind);
  if(!toks)return API_TEXT.test(t)&&signs(t,bound)?'一覧の操作を起動し得る（字句に分けられないcode）':null;
  const ctx={cwd:bound.cwd0,dir:typeof dir==='string'?dir:null};
- for(const c of literalLaunches(kind,t)){
-  const d=checkExternal(c,ctx,1,{left:READ_LIMIT});
-  if(d)return `processを起動する呼出しの字句の引数で一覧の操作（${d}）を起動する`;
-  if(!hand(bound,c,dir))return `processを起動する呼出しが多く（${SINK_HANDS}個を超える）、他の確認へすべては渡さない`;
-  if(runsScript(c)&&signs(t,bound))return '書いたfileをscriptとして起動し、そのcodeの文字列が一覧の操作を含み得る';
+ // #2708 (CodeRabbit): a process started in another directory (cwd='/other', os.chdir('/other')) is judged there; one
+ // whose directory is a value is not known. Every command is handed before a reason is returned (a delete after a
+ // network write is still judged by the delete guard), the first reason found is returned
+ const launches=literalLaunches(kind,t),dirs=codeLaunchDirs(toks,ctx.dir??ctx.cwd);
+ let why=null;
+ // (a directory given by a value is read as one outside the work place: a command that changes nothing wherever it runs,
+ // git log, npm test, passes; git reset --hard asks)
+ if(dirs.includes(null)){const far=path.join(path.parse(path.resolve(ctx.cwd??'/')).root,'asc-unknown-directory');if(launches.some(c=>checkExternal(`cd ${sq(far)} && ${c}`,ctx,1,{left:READ_LIMIT})))why='processを、値で決まる作業場所で起動し、そこでは一覧の操作になり得る';}
+ for(const c of launches){
+  for(const d of [null,...dirs.filter(Boolean)]){
+   // in another directory the command is read as one run after cd to it (git reset --hard there)
+   const cc=d===null?c:`cd ${sq(d)} && ${c}`;
+   const x=checkExternal(cc,ctx,1,{left:READ_LIMIT});
+   if(x)return `processを起動する呼出しの字句の引数で一覧の操作（${x}）を起動する`;
+   if(!hand(bound,cc,dir))return `processを起動する呼出しが多く（${SINK_HANDS}個を超える）、他の確認へすべては渡さない`;
+  }
+  if(runsScript(c)&&signs(t,bound))why??='書いたfileをscriptとして起動し、そのcodeの文字列が一覧の操作を含み得る';
  }
- const net=networkWrite(kind,toks,t);
- if(net)return `外部へ書き込む通信（${net}）をする`;
+ const net=networkUse(kind,toks,t);
+ if(net)why??=`外部へ書き込み得る通信（${net}）をする`;
  for(const p of recursiveDeletes(kind,toks)){
+  if(p===null){why??='再帰の削除の対象が値で決まり、作業場所の中と分からない';continue;}
   if(!hand(bound,`rm -rf ${sq(p)}`,dir))return `再帰の削除が多く（${SINK_HANDS}個を超える）、削除の確認へすべては渡さない`;
  }
- if(depth<SINK_DEPTH)for(const body of evaluatedLiterals(toks)){const r=codeSinks(n,body,bound,dir,depth+1);if(r)return `評価する字句の文字列が${r}`;}
- return null;
+ // the code evaluated by a literal (exec("…")) and the code interpolated into a string (f'{…}', `${…}`, "#{…}") are code
+ // of their own: judged the same way, and asked for past SINK_DEPTH
+ for(const body of [...evaluatedLiterals(toks),...codeBodies(kind,toks)]){
+  if(depth>=SINK_DEPTH){why??='評価する字句の文字列・文字列へ補間するcodeが深く入れ子になり、読み切れない';break;}
+  const r=codeSinks(n,body,bound,dir,depth+1);
+  if(r){why??=`評価する字句の文字列・文字列へ補間するcodeが${r}`;continue;}
+  if(runsCode(n,body))why??='評価する字句の文字列・文字列へ補間するcodeが、字句の定数でないcode・processを評価・起動し得る';
+ }
+ return why;
+}
+// #2708 (CodeRabbit): the directories the code's processes start in: a literal cwd= or cwd: (relative to base) or a
+// literal chdir(…); null for one given by a value
+function codeLaunchDirs(toks,base){
+ const out=[];
+ for(let x=0;x<toks.length;x++){
+  const a=toks[x];
+  if(a.k!=='w')continue;
+  let v;
+  if(a.v==='cwd'&&toks[x-1]?.v!=='.'&&(toks[x+1]?.v===':'||toks[x+1]?.v==='='&&toks[x+2]?.v!=='='))v=x+2;
+  else if(a.v==='chdir'&&toks[x+1]?.v==='(')v=x+2;
+  else continue;
+  const b=toks[v],end=toks[v+1]?.v;
+  out.push(plainStr(toks,v)&&(end===','||end===')'||end==='}')?path.resolve(base??'/',b.body):null);
+ }
+ return out;
+}
+// #2708 (CodeRabbit): the code interpolated into strings: python's f-strings ({…}, not {{), JavaScript's templates (${…}),
+// ruby's and perl's "#{…}" and "@{[…]}"
+function codeBodies(kind,toks){
+ const out=[],js=JS_KINDS.has(kind);
+ for(let i=0;i<toks.length;i++){
+  const a=toks[i];
+  if(a.k!=='str')continue;
+  const b=toks[i-1];
+  const open=kind==='python'?(b?.k==='w'&&b.s+b.v.length===a.s&&/^[rRbB]?[fF][rRbB]?$/.test(b.v)?'{':null):js?(a.q==='`'?'${':null):(kind==='ruby'||kind==='irb')&&a.q!=="'"?'#{':kind==='perl'&&a.q!=="'"?'@{[':null;
+  if(!open)continue;
+  const s=a.body;
+  for(let j=s.indexOf(open);j>=0&&out.length<SINK_HANDS;j=s.indexOf(open,j+1)){
+   if(open==='{'&&(s[j+1]==='{'||s[j-1]==='{'))continue;
+   let d=0,k=j+open.length-1;
+   for(;k<s.length;k++){if(s[k]==='{'||s[k]==='[')d++;else if(s[k]==='}'||s[k]===']'){if(--d===0)break;}}
+   out.push(s.slice(j+open.length,k).replace(/\\(["'\\`])/g,'$1'));
+   j=k;
+  }
+ }
+ return out;
 }
 // A command the code runs, given to every guard (toolDecision: bound.positional) once per command and place; false past
 // SINK_HANDS different ones (they are not all judged: the caller asks)
@@ -4868,88 +4988,268 @@ function callEnd(toks,o){
  return -1;
 }
 const litStr=a=>a?.k==='str'&&a.q!=='`'&&a.q!=='/';
-// the literal string bodies given to an evaluation (exec("…"), eval('…'), Function('…')) as its whole first argument
+// #2708 (CodeRabbit): a string whose text is what it says: no escape but of a quote, a backslash, \n or \t ('terra\x66orm'
+// is not), no f-string prefix and no interpolation (${…}, #{…}, perl's and php's $ and @ in "…")
+function plainStr(toks,i){
+ const a=toks[i],b=toks[i-1];
+ if(!litStr(a)||/\\[^"'\\nt]/.test(a.body))return false;
+ if(b?.k==='w'&&b.s+b.v.length===a.s&&/^[rRbBuU]*[fF][rRbB]*$/.test(b.v))return false;
+ return !(a.q==='"'&&/\$\{|#\{/.test(a.body));
+}
+// the names of an evaluation, a process or a reflection (a value that calls one is not data: eval(input()))
+const capName=v=>API.test(v)||EVALS.test(v)||ACCESSOR.test(v)||VALUE_LIST.test(v)||/^(?:system|popen\w*|input|raw_input|readline)$/.test(v);
+// the literal string bodies given to an evaluation (exec("…"), eval('…'), Function('…')) as its whole first argument;
+// #2708 (CodeRabbit): every argument of Function and compileFunction that is a literal (new Function('x', '…body'))
 function evaluatedLiterals(toks){
  const out=[];
  for(let x=0;x<toks.length;x++){
   const a=toks[x];
   if(a.k!=='w'||!EVALS.test(a.v)||toks[x+1]?.v!=='(')continue;
-  if(toks[x-1]?.v==='.'&&!/^(?:runIn\w*Context|instance_eval|class_eval|module_eval)$/.test(a.v))continue;
-  let y=x+2;const parts=[];
-  while(litStr(toks[y])){parts.push(toks[y].body.replace(/\\(["'\\])/g,'$1').replace(/\\n/g,'\n'));y++;if(toks[y]?.v==='+'||toks[y]?.v==='.')y++;else break;}
-  if(parts.length&&(toks[y]?.v===')'||toks[y]?.v===','))out.push(parts.join(''));
+  if(toks[x-1]?.v==='.'&&!/^(?:runIn\w*Context|instance_eval|class_eval|module_eval|compileFunction|Script|createScript)$/.test(a.v))continue;
+  const every=/^(?:Function|compileFunction)$/.test(a.v);
+  for(let y=x+2;;){
+   const parts=[];
+   while(litStr(toks[y])){parts.push(toks[y].body.replace(/\\(["'\\])/g,'$1').replace(/\\n/g,'\n'));y++;if(toks[y]?.v==='+'||toks[y]?.v==='.')y++;else break;}
+   if(parts.length&&(toks[y]?.v===')'||toks[y]?.v===','))out.push(parts.join(''));
+   if(!every||toks[y]?.v!==','||!parts.length)break;
+   y++;
+  }
  }
  return out;
 }
-const NET_PY=/\b(?:requests|httpx|aiohttp|urllib3|http\.client|httplib|smtplib|ftplib|telnetlib|paramiko|socket|websockets?|pycurl)\b/;
-const NET_JS=/\b(?:axios|got|superagent|needle|undici|node-fetch|net|tls|dgram|ws|http2?|https)\b/;
-const SENDS=/^(?:smtplib|ftplib|telnetlib|paramiko|pycurl)$/;
-const READ_METHOD=/^(?:get|head|options)$/i;
-// A network write in the code: a call of post, put, patch or delete of a network library; a request (fetch, request,
-// urlopen, Request, XMLHttpRequest's open, axios) whose method is not a literal GET or HEAD, or that sends data or a
-// body; a socket connected or sent to; a library that only sends (smtplib, ftplib …). The name found, or null.
-function networkWrite(kind,toks,t){
+// #2708 (two-tier model, network): code that names a network module or a network global (python's requests, httpx,
+// urllib.request, urllib3, http.client, socket, smtplib …; node's http, https, axios, net …; fetch, XMLHttpRequest,
+// WebSocket) passes only where every use of it is read as a read: a GET or HEAD whose method and options are written
+// in the code and send no data or body. A use that is not one of the closed forms below (a value given as the options
+// (request(opts)), the module held in a value, a subscript of it, a method not in the list) is not read: the name of
+// the first write or unread use is given, or null. A module that only sends (smtplib, ftplib, a socket) is a write in
+// any use but the import and the names that read (socket.gethostname).
+const NET_PY_MODULES=/^(?:requests|httpx|urllib|urllib3|http|httplib|socket|smtplib|ftplib|telnetlib|poplib|imaplib|nntplib|paramiko|pycurl|websocket|websockets|aiohttp|xmlrpc|asyncio)$/;
+const NET_JS_MODULES=/^(?:http|https|http2|net|tls|dgram|axios|node-fetch|undici|got|superagent|needle|ws)$/;
+const NET_JS_GLOBALS=/^(?:fetch|XMLHttpRequest|WebSocket|EventSource|navigator)$/;
+const READ_METHOD=/^(?:get|head)$/i;
+// what a dotted name (the module or an object kind, then the attributes) does when it is called or used: a function
+// of the args, or 'ok' (no network: a constant, an error class, a parser), 'obj:<kind>' (an object whose uses are read in
+// turn); a name that matches none is not read
+const NET_CALLS=[
+ [/^(?:requests|httpx)\.(?:get|head)$/,'readKw'],[/^(?:requests|httpx)\.request$/,'firstGet'],
+ [/^(?:requests|httpx)\.(?:Session|session|Client)$/,'obj:sess'],
+ [/^(?:requests|httpx)\.(?:exceptions|codes|utils|status_codes|structures|compat|adapters|Timeout|codes)\b|^(?:requests|httpx)\.\w*(?:Error|Exception)$/,'ok'],
+ [/^sess\.(?:get|head)$/,'readKw'],[/^sess\.request$/,'firstGet'],
+ [/^sess\.(?:close|mount|headers|cookies|auth|verify|params|proxies|trust_env|cert|max_redirects)\b/,'ok'],
+ [/^urllib\.request\.urlopen$/,'urlopen'],[/^urllib\.request\.urlretrieve$/,'readKw'],[/^urllib\.request\.Request$/,'request'],
+ [/^urllib\.request\.(?:quote|unquote|pathname2url|url2pathname|getproxies)$/,'ok'],
+ [/^urllib\.(?:parse|error|robotparser|response)\b/,'ok'],
+ [/^urllib3\.(?:PoolManager|HTTPConnectionPool|HTTPSConnectionPool|ProxyManager|connection_from_url)$/,'obj:pool'],
+ [/^urllib3\.(?:disable_warnings|exceptions|util|Timeout|Retry)\b/,'ok'],
+ [/^pool\.(?:request|urlopen)$/,'firstGet'],[/^pool\.(?:clear|close)$/,'ok'],
+ [/^(?:http\.client|httplib)\.(?:HTTPConnection|HTTPSConnection)$/,'obj:conn'],
+ [/^(?:http\.client|httplib)\.(?:HTTPException|responses|HTTPResponse|IncompleteRead|RemoteDisconnected|\w*Error)$/,'ok'],
+ [/^conn\.request$/,'connRequest'],[/^conn\.(?:getresponse|close|set_debuglevel|set_tunnel|connect|timeout|host|port)$/,'ok'],
+ [/^http\.(?:HTTPStatus|HTTPMethod|server|cookies|cookiejar)\b/,'ok'],
+ [/^socket\.(?:gethostname|getfqdn|gethostbyname(?:_ex)?|gethostbyaddr|getaddrinfo|getnameinfo|getservbyname|getservbyport|getprotobyname|inet_\w+|hton[sl]|ntoh[sl]|if_\w+|gaierror|herror|timeout|error|has_ipv6|getdefaulttimeout|(?:AF|SOCK|SOL|SO|IPPROTO|AI|NI|MSG|SHUT)_\w+)$/,'ok'],
+ [/^asyncio\.(?!open_connection$|start_server$|open_unix_connection$)\w+/,'ok'],
+ [/^fetch$/,'fetch'],[/^(?:node-fetch|undici\.fetch|undici)$/,'fetch'],[/^undici\.request$/,'fetch'],
+ [/^(?:http|https)\.get$/,'httpGet'],[/^(?:http|https)\.request$/,'httpRequest'],
+ [/^(?:http|https)\.(?:createServer|STATUS_CODES|METHODS|Agent|globalAgent|Server|IncomingMessage|ServerResponse|validateHeaderName|validateHeaderValue|maxHeaderSize)$/,'ok'],
+ [/^req\.(?:on|once|setTimeout|setHeader|getHeader|removeHeader|destroy|abort|setNoDelay|flushHeaders)$/,'ok'],[/^req\.end$/,'noArgs'],
+ [/^(?:axios|ax)$/,'axios'],[/^(?:axios|ax)\.request$/,'axios'],[/^(?:axios|ax|got|superagent|needle)\.(?:get|head)$/,'urlCfg'],
+ [/^axios\.create$/,'obj:ax'],[/^(?:axios|ax)\.(?:isAxiosError|isCancel|defaults|interceptors|CancelToken|AxiosError)\b/,'ok'],
+ [/^got$/,'fetch'],
+ [/^net\.(?:isIP|isIPv4|isIPv6|BlockList|SocketAddress)$/,'ok'],
+ [/^XMLHttpRequest$/,'obj:xhr'],[/^xhr\.open$/,'firstGet'],[/^xhr\.send$/,'noArgs'],
+ [/^xhr\.(?:setRequestHeader|onload|onerror|onreadystatechange|responseText|addEventListener|abort|getResponseHeader|getAllResponseHeaders|status|readyState|response|responseType|timeout|withCredentials)$/,'ok'],
+ [/^EventSource$/,'ok'],[/^navigator\.(?!sendBeacon\b)/,'ok'],
+];
+function networkUse(kind,toks,t){
  const py=kind==='python',js=JS_KINDS.has(kind);
- if(!py&&!js)return null;
- const mods=py?[...t.matchAll(/\b(?:from|import)\s+([\w.]+)/g)].map(m=>m[1].split('.')[0]):[...t.matchAll(/\b(?:require|import)\s*\(?\s*["'](?:node:)?([\w./-]+)["']|\bfrom\s*["'](?:node:)?([\w./-]+)["']/g)].map(m=>(m[1]??m[2]).split('/')[0]);
- const net=mods.some(m=>(py?NET_PY:NET_JS).test(m));
- if(py&&mods.some(m=>SENDS.test(m)))return mods.find(m=>SENDS.test(m));
- // the value of a key or keyword method (method='POST', method:"put") in the tokens from..to: 'read', 'write' or null
- const methodIn=(from,to)=>{
-  let m=null;
-  for(let y=from;y<to;y++){
-   const a=toks[y];
-   if(a.k==='w'&&/^(?:data|body|json|files|form)$/.test(a.v)&&(toks[y+1]?.v===':'||toks[y+1]?.v==='='&&toks[y+2]?.v!=='='))return 'write';
-   if((a.k==='w'&&a.v==='method'||litStr(a)&&a.body==='method')&&(toks[y+1]?.v===':'||toks[y+1]?.v==='=')){const b=toks[y+2];m=litStr(b)&&READ_METHOD.test(b.body)?'read':'write';}
-  }
-  return m;
- };
- const args=o=>{const e=callEnd(toks,o);if(e<0)return null;let n=0,d=0;for(let y=o+1;y<e;y++){const v=toks[y].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;else if(v===','&&!d)n++;}return {e,n:e>o+1?n+1:0};};
+ if(!py&&!js){
+  if((kind==='ruby'||kind==='irb')&&/\b(?:TCPSocket|UDPSocket|Socket|Net::(?:SMTP|FTP|Telnet))\b|\bNet::HTTP\b[\s\S]*?\.(?:post|put|patch|delete|start|new|request|post_form)\b/.test(t))return 'Net::HTTP・socket';
+  if(kind==='perl'&&/\b(?:LWP|HTTP::Tiny|IO::Socket|Net::SMTP)\b/.test(t)&&/->\s*(?:post|put|patch|delete|request|post_form|send|connect)\b|\bIO::Socket|\bNet::SMTP/.test(t))return 'LWP・socket';
+  if(kind==='php'&&/\b(?:fsockopen|stream_socket_client|curl_exec|curl_multi_exec|mail|socket_connect)\s*\(/.test(t))return 'curl・socket';
+  return null;
+ }
+ const w=(y,v)=>toks[y]?.k==='w'&&(v===undefined||toks[y].v===v),p=(y,v)=>toks[y]?.k==='p'&&toks[y].v===v;
+ // the names that hold a network module or one of its attributes: name -> dotted path
+ const names=new Map(),skip=new Set();
+ const modOf=m=>{m=m.replace(/^node:/,'');const top=m.split(/[./]/)[0];return py?(NET_PY_MODULES.test(top)?m:null):(NET_JS_MODULES.test(m)?m:null);};
  for(let x=0;x<toks.length;x++){
-  const a=toks[x];
-  if(a.k!=='w'||toks[x+1]?.v!=='(')continue;
-  const name=a.v,method=toks[x-1]?.v==='.',o=x+1;
-  if(!/^(?:post|put|patch|delete|fetch|request|urlopen|Request|axios|open|connect|create_connection|createConnection|send|sendall|sendto)$/.test(name))continue;
-  const c=args(o);
-  if(!c)continue;
-  if(net&&method&&/^(?:post|put|patch|delete)$/.test(name))return name;
-  if(name==='fetch'&&js&&!method||name==='request'&&net&&method){
-   const m=methodIn(o+1,c.e);
-   if(m==='write')return name;
-   // fetch(url, opts) with options that are not written there (a value): not known to read
-   if(js&&c.n>=2&&toks[callStartOfArg(toks,o,1)]?.v!=='{'&&m===null)return name;
-   // python's request(method, url): the method is the first argument
-   if(py&&name==='request'&&!(litStr(toks[o+1])&&READ_METHOD.test(toks[o+1].body)))return name;
-   continue;
+  if(py&&w(x,'import')&&!w(x-1)){
+   // import a.b as c, d (the statement up to a line end or ;)
+   for(let y=x+1;y<toks.length&&toks[y].k!=='nl'&&!p(y,';');){
+    let m=toks[y].v,z=y+1;while(p(z,'.')&&w(z+1)){m+='.'+toks[z+1].v;z+=2;}
+    const mod=modOf(m);
+    if(w(z,'as')&&w(z+1)){if(mod)names.set(toks[z+1].v,mod);z+=2;}else if(mod)names.set(m.split('.')[0],m.split('.')[0]);
+    for(let i=y;i<z;i++)skip.add(i);
+    if(!p(z,','))break;
+    y=z+1;
+   }
   }
-  if(py&&(name==='urlopen'||name==='Request')){if(c.n>=2||methodIn(o+1,c.e)==='write')return name;continue;}
-  if(js&&name==='axios'&&!method){if(methodIn(o+1,c.e)!=='read')return name;continue;}
-  if(js&&method&&name==='open'&&toks[x-2]?.k==='w'&&/^(?:xhr|req|request|XMLHttpRequest)$/i.test(toks[x-2].v)&&!(litStr(toks[o+1])&&READ_METHOD.test(toks[o+1].body)))return name;
-  if(method&&/^(?:connect|create_connection|createConnection|send|sendall|sendto)$/.test(name)&&mods.some(m=>/^(?:socket|net|tls|dgram|websockets?|ws)$/.test(m)))return name;
-  if(py&&!method&&name==='create_connection'&&mods.includes('socket'))return name;
+  if(py&&w(x,'from')&&w(x+1)){
+   let m=toks[x+1].v,z=x+2;while(p(z,'.')&&w(z+1)){m+='.'+toks[z+1].v;z+=2;}
+   const mod=modOf(m);
+   if(!w(z,'import'))continue;
+   for(let y=z+1;y<toks.length&&toks[y].k!=='nl'&&!p(y,';');y++){
+    skip.add(y);
+    if(!w(y)||w(y,'as'))continue;
+    if(w(y+1,'as')&&w(y+2)){if(mod)names.set(toks[y+2].v,`${mod}.${toks[y].v}`);skip.add(y+2);y+=2;}
+    else if(mod)names.set(toks[y].v,`${mod}.${toks[y].v}`);
+   }
+  }
+  if(js&&(w(x,'require')||w(x,'import'))&&p(x+1,'(')&&toks[x+2]?.k==='str'&&p(x+3,')')){
+   const mod=modOf(toks[x+2].body);
+   if(!mod)continue;
+   let z=x-1;if(w(z,'await'))z--;
+   if(p(z,'=')&&w(z-1)){names.set(toks[z-1].v,mod);skip.add(z-1);continue;}
+   if(p(z,'=')&&p(z-1,'}')){
+    // const {get, request: r}=require('https')
+    let y=z-2;while(y>=0&&!p(y,'{'))y--;
+    for(let i=y+1;i<z-1;i++){skip.add(i);if(w(i)&&p(i+1,':')&&w(i+2)){names.set(toks[i+2].v,`${mod}.${toks[i].v}`);i+=2;}else if(w(i))names.set(toks[i].v,`${mod}.${toks[i].v}`);}
+    continue;
+   }
+   // require('https').get(…) is read as a use of the module
+   names.set(`\0${x}`,mod);
+  }
+  if(js&&w(x,'import')&&!p(x+1,'(')){
+   let y=x+1;while(y<toks.length&&!w(y,'from')&&toks[y].k!=='str'&&y-x<64)y++;
+   const mod=w(y,'from')&&toks[y+1]?.k==='str'?modOf(toks[y+1].body):null;
+   for(let i=x+1;i<y;i++){
+    skip.add(i);
+    if(!mod||!w(i))continue;
+    if(w(i,'as')||w(i,'from'))continue;
+    if(p(i-1,'*')||w(i-1,'as')&&p(i-2,'*'))continue;
+    if(w(i+1,'as')&&w(i+2)){const inner=p(i-1,'{')||p(i-1,',');names.set(toks[i+2].v,inner&&toks[i].v!=='default'?`${mod}.${toks[i].v}`:mod);i+=2;continue;}
+    const braced=toks.slice(x+1,i).some(a=>a.v==='{')&&!toks.slice(x+1,i).some(a=>a.v==='}');
+    names.set(toks[i].v,braced?`${mod}.${toks[i].v}`:mod);
+   }
+   if(mod&&p(x+1,'*')&&w(x+2,'as')&&w(x+3))names.set(toks[x+3].v,mod);
+  }
+ }
+ if(js)for(let x=0;x<toks.length;x++)if(w(x)&&NET_JS_GLOBALS.test(toks[x].v)&&!p(x-1,'.')&&!names.has(toks[x].v))names.set(toks[x].v,toks[x].v==='navigator'?'navigator':toks[x].v);
+ if(!names.size)return null;
+ // the arguments of the call whose ( is toks[o]: [start, end) of each, at depth 0
+ const argsOf=o=>{const e=callEnd(toks,o);if(e<0)return null;const out=[];let d=0,s=o+1;for(let y=o+1;y<e;y++){const v=toks[y].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;else if(v===','&&!d){out.push([s,y]);s=y+1;}}if(s<e)out.push([s,e]);return {e,args:out.filter(([a,b])=>b>a&&!(b===a+1&&toks[a].k==='nl'))};};
+ const one=([a,b])=>b===a+1?toks[a]:null;
+ const isNone=r=>{const a=one(r);return a?.k==='w'&&/^(?:None|null|undefined)$/.test(a.v);};
+ const getLit=r=>{const a=one(r);return a&&plainStr(toks,r[0])&&READ_METHOD.test(a.body);};
+ const kwOf=r=>py&&w(r[0])&&p(r[0]+1,'=')&&!p(r[0]+2,'=')?toks[r[0]].v:null;
+ const star=r=>p(r[0],'*');
+ // python's keywords: no data, a method only GET or HEAD
+ const readKw=(as,from=0)=>{
+  for(const r of as.slice(from)){
+   if(star(r))return 'unread';
+   const k=kwOf(r);
+   if(k&&/^(?:data|json|files|body|form|content|fields)$/.test(k)&&!isNone([r[0]+2,r[1]]))return 'write';
+   if(k==='method'&&!getLit([r[0]+2,r[1]]))return 'write';
+  }
+  return 'read';
+ };
+ // an object literal of options: its keys plain names or strings; no body or data; a method only GET or HEAD
+ const objRead=r=>{
+  if(!p(r[0],'{')||callEnd(toks,r[0])!==r[1]-1)return 'unread';
+  let d=0,key=true;
+  for(let i=r[0]+1;i<r[1]-1;i++){
+   const a=toks[i];
+   if(a.k==='nl')continue;
+   if(key&&d===0){
+    const name=a.k==='w'?a.v:litStr(a)?a.body:null;
+    if(name===null||!p(i+1,':'))return 'unread';
+    let e=i+2,dd=0;for(;e<r[1]-1;e++){const v=toks[e].v;if(v==='('||v==='['||v==='{')dd++;else if(v===')'||v===']'||v==='}')dd--;else if(v===','&&!dd)break;}
+    if(/^(?:body|data|json|form|files)$/.test(name)&&!isNone([i+2,e]))return 'write';
+    if(name==='method'&&!getLit([i+2,e]))return 'write';
+    i=e-1;key=false;continue;
+   }
+   if(a.v===','&&d===0)key=true;
+  }
+  return 'read';
+ };
+ const rule=(how,o)=>{
+  const c=argsOf(o);
+  if(!c)return {v:'unread'};
+  const as=c.args,e=c.e;
+  if(how==='ok')return {v:'ok',e};
+  if(how.startsWith('obj:'))return {v:how,e};
+  if(how==='readKw')return {v:readKw(as),e};
+  if(how==='firstGet'){if(!as.length||!getLit(as[0]))return {v:as.length&&one(as[0])&&plainStr(toks,as[0][0])?'write':'unread',e};return {v:readKw(as,1),e};}
+  if(how==='connRequest'){if(!as.length||!getLit(as[0]))return {v:'write',e};return {v:as.length>2&&!isNone(as[2])||readKw(as,1)!=='read'?'write':'read',e};}
+  if(how==='urlopen'){const pos=as.filter(r=>!kwOf(r));if(pos.length>1&&!isNone(pos[1]))return {v:'write',e};return {v:readKw(as),e};}
+  if(how==='request'){const pos=as.filter(r=>!kwOf(r));if(pos.length>1&&!isNone(pos[1]))return {v:'write',e};return {v:readKw(as),e};}
+  if(how==='noArgs')return {v:as.length===0||as.length===1&&isNone(as[0])?'ok':'write',e};
+  if(how==='fetch'){if(as.length<=1)return {v:'read',e};return {v:as.length>2?'unread':objRead(as[1]),e};}
+  if(how==='axios'){if(!as.length)return {v:'unread',e};if(p(as[0][0],'{'))return {v:as.length>1?'unread':objRead(as[0]),e};return {v:as.length<2?'read':as.length>2?'unread':objRead(as[1]),e};}
+  if(how==='urlCfg'){if(as.length<=1)return {v:'read',e};return {v:as.length>2?'unread':objRead(as[1]),e};}
+  if(how==='httpGet'||how==='httpRequest'){
+   // (url[, options][, callback]) or (options[, callback]): the options written as an object; http.request's result is
+   // a request whose write and end with data send a body
+   for(const r of as){
+    if(one(r)&&plainStr(toks,r[0]))continue;
+    if(p(r[0],'{')){const v=objRead(r);if(v!=='read')return {v,e};continue;}
+    if(w(r[0],'function')||as.indexOf(r)===as.length-1&&toks.slice(r[0],r[1]).some(a=>a.v==='>'&&toks[toks.indexOf(a)-1]?.v==='='))continue;
+    if(w(r[0],'new')&&w(r[0]+1,'URL'))continue;
+    return {v:'unread',e};
+   }
+   return {v:how==='httpRequest'?'obj:req':'read',e};
+  }
+  return {v:'unread',e};
+ };
+ const how=full=>{for(const [re,h] of NET_CALLS)if(re.test(full))return h;return null;};
+ const objs=new Map();
+ // a use from toks[x] (a name that holds a module, an object or a module's attribute): its verdict
+ const use=(x,start)=>{
+  let full=start,y=x+1,last=null;
+  for(let n=0;n<16;n++){
+   if(p(y,'.')&&w(y+1)){full+='.'+toks[y+1].v;y+=2;continue;}
+   if(p(y,'(')){
+    const h=how(full);
+    if(!h)return {v:'unread',full};
+    const r=rule(h,y);
+    if(r.v==='write'||r.v==='unread')return {v:r.v,full};
+    if(r.v.startsWith('obj:')){full=r.v.slice(4);last=full;y=r.e+1;continue;}
+    // a read's result (requests.get(u).json()) holds no network module
+    return {v:r.v,full,obj:null};
+   }
+   if(p(y,'['))return {v:'unread',full};
+   break;
+  }
+  if(last&&full===last)return {v:'ok',full,obj:last};
+  const h=how(full);
+  // a module, object or function named without a call (passed, held in another name) is not read
+  return h==='ok'?{v:'ok',full}:{v:'unread',full};
+ };
+ const target=x=>{let z=x-1;if(w(z,'new'))z--;if(w(z,'await'))z--;return p(z,'=')&&!p(z-1,'=')&&!p(z+1,'=')&&w(z-1)&&!p(z-2,'.')?toks[z-1].v:null;};
+ for(let pass=0;pass<2;pass++){
+  for(let x=0;x<toks.length;x++){
+   if(skip.has(x))continue;
+   let start=null;
+   if(names.has(`\0${x}`)){start=names.get(`\0${x}`);x+=3;}
+   else if(w(x)&&!p(x-1,'.')&&(names.has(toks[x].v)||objs.has(toks[x].v)))start=names.get(toks[x].v)??objs.get(toks[x].v);
+   if(start===null)continue;
+   // the name assigned (a definition of it, def get(): …, a key get: …) is not a use
+   if(p(x+1,'=')&&!p(x+2,'=')||p(x+1,':')&&js||w(x-1,'def')||w(x-1,'function'))continue;
+   const r=use(x,start);
+   if(r.obj){const tg=target(x);if(tg)objs.set(tg,r.obj);else if(py){const e=toks.findIndex((a,i)=>i>x&&a.k==='w'&&a.v==='as');if(e>0&&w(e+1)&&toks.slice(x,e).every(a=>a.k!=='nl'))objs.set(toks[e+1].v,r.obj);}}
+   if(pass===1&&(r.v==='write'||r.v==='unread'))return r.full;
+  }
  }
  return null;
 }
-// the index of the first token of argument k of the call whose ( is toks[o]
-function callStartOfArg(toks,o,k){
- let d=0,n=0;
- for(let y=o+1;y<toks.length;y++){const v=toks[y].v;if(v==='('||v==='['||v==='{'){if(!d&&n===k)return y;d++;}else if(v===')'||v===']'||v==='}'){if(!d)return -1;d--;}else if(v===','&&!d){n++;if(n===k)return y+1;}else if(!d&&n===k)return y;}
- return -1;
-}
 // The literal paths of the recursive deletes in the code: python's shutil.rmtree('p'); node's rmSync, rm, rmdirSync and
-// rmdir with recursive (fs.rmSync('p',{recursive:true})). A path that is not a literal is not given (its deletion
-// is judged by runsCode where it is a process; a computed path of the code's own is local, as in a script file).
+// rmdir with recursive (fs.rmSync('p',{recursive:true})). A path that is not a literal is given as null (and
+// the code asks: a computed path is not known to be inside the work place). A process's delete is runsCode's.
 function recursiveDeletes(kind,toks){
  const out=[];
  for(let x=0;x<toks.length;x++){
   const a=toks[x];
   if(a.k!=='w'||toks[x+1]?.v!=='('||!/^(?:rmtree|rmSync|rm|rmdirSync|rmdir)$/.test(a.v))continue;
-  const p=toks[x+2];
-  if(!litStr(p))continue;
   const e=callEnd(toks,x+1);
   if(e<0)continue;
-  if(kind==='python'&&a.v==='rmtree')out.push(p.body);
-  else if(JS_KINDS.has(kind)&&/^(?:rmSync|rm|rmdirSync|rmdir)$/.test(a.v)&&toks.slice(x+3,e).some((b,i,l)=>b.v==='recursive'&&l[i+1]?.v===':'&&l[i+2]?.v==='true'))out.push(p.body);
+  const recursive=kind==='python'&&a.v==='rmtree'||JS_KINDS.has(kind)&&/^(?:rmSync|rm|rmdirSync|rmdir)$/.test(a.v)&&toks.slice(x+3,e).some((b,i,l)=>b.v==='recursive'&&l[i+1]?.v===':'&&l[i+2]?.v==='true');
+  if(!recursive)continue;
+  // #2708 (CodeRabbit, two tiers): literals joined by + are one path ('/tmp/' + 'build'); a path that is not wholly
+  // literal (a value, a literal joined to a value) is not known: null (the caller asks)
+  let y=x+2,body=null;
+  if(plainStr(toks,y)){body=toks[y].body;y++;while(toks[y]?.v==='+'&&plainStr(toks,y+1)){body+=toks[y+1].body;y+=2;}}
+  out.push(body!==null&&(toks[y]?.v===','||y===e)?body:null);
  }
  return out;
 }
@@ -4960,7 +5260,7 @@ function shapeAsks(n,cw,filled,at,stdin,texts){
 function runText(r,t,bound,ctx,what,given){
  if(r.kind!=='interp'){const d=checkExternal(t,{cwd:ctx.cwd,dir:r.dir??null},1,bound);if(d)return d;}
  // #2708: an interpreter's code is judged by its sinks (codeSinks); a program read both ways by the signs as before
- if(r.kind==='interp'){const x=codeSinks(r.n,t,bound,r.dir);if(x)return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが${x}`);if(signs(t,bound)&&(bound.nonData??[]).some(s=>s>r.seq))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を名指し、後のcommandがcodeの書いたfileを実行・読込みし得る`);}
+ if(r.kind==='interp'){const x=codeSinks(r.n,t,bound,r.dir);if(x)return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが${x}`);if(signs(t,bound)&&(bound.nonData??[]).some(s=>s!==r.seq))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を名指し、同じBash commandの他のcommandがcodeの書いたfileを実行・読込みし得る`);}
  else if(r.kind!=='shell'&&signs(t,bound))return UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが一覧の操作を起動し得る`);
  if(r.kind!=='shell'&&runsCode(r.n,t)){
   const u=UNKNOWN_CODE(`${what}を ${r.n} が実行し、そのcodeが字句の定数でないcode・processを評価・起動し得る`);
@@ -5188,7 +5488,9 @@ function literalLaunches(kind,t){
    const c=t[j];
    if(c==='"'||c==="'"||c==='`'){const x=str(j);if(!x)break;if(value&&!out.length)return [];if(prev!=='='&&prev!==':'&&!open.includes('o'))out.push(x[0]);prev='s';first=false;j=x[1];continue;}
    if(/[ \t\r\n]/.test(c)&&!(c==='\n'&&!paren&&!open.length)){j++;continue;}
-   // a value before the first string (spawnSync(process.execPath, ['-e', …])) is the program: the strings are not the command
+   // a value before the first string (spawnSync(process.execPath, ['-e', …])) is the program: the strings are not the command;
+   // #2708 (CodeRabbit): os.spawn*'s mode (os.P_WAIT) is not one
+   if(!out.length&&/[A-Za-z_]/.test(c)&&!/[\w$.]/.test(t[j-1]??'')){const id=/^(?:os\.)?P_(?:WAIT|NOWAIT|NOWAITO|DETACH|OVERLAY)\b/.exec(t.slice(j,j+20))?.[0];if(id){j+=id.length;prev='x';first=false;continue;}}
    if(!out.length&&/[A-Za-z_$]/.test(c)&&!(/[rRbBuUfF]/.test(c)&&/['"]/.test(t[j+1]??'')))value=true;
    if(c==='{')open.push(first?'b':'o');else if(c==='('||c==='[')open.push(c);
    else if(')]}'.includes(c)){if(!open.length){if(paren)break;}else open.pop();}
@@ -5258,7 +5560,7 @@ function codeMask(t,kind){
   const c=t[i];
   if(slash&&c==='/'&&t[i+1]==='/'||hash&&c==='#'&&t[i-1]!=='$'){while(i<t.length&&t[i]!=='\n')i++;continue;}
   if(slash&&c==='/'&&t[i+1]==='*'){const e=t.indexOf('*/',i+2);i=e<0?t.length:e+2;continue;}
-  if(js&&c==='/'&&(last===''||/[(,=:[!&|?{};+\-*%<>~^]/.test(last)||/\b(?:return|typeof|case|in|of|void|delete|throw|new)$/.test(t.slice(Math.max(0,i-8),i).trimEnd()))){
+  if(js&&c==='/'&&!/[\w$)\]]\s*(?:\+\+|--)\s*$/.test(t.slice(Math.max(0,i-40),i))&&(last===''||/[(,=:[!&|?{};+\-*%<>~^]/.test(last)||/\b(?:return|typeof|case|in|of|void|delete|throw|new)$/.test(t.slice(Math.max(0,i-8),i).trimEnd()))){
    let j=i+1,cls=false;
    for(;j<t.length&&t[j]!=='\n';j++){if(t[j]==='\\'){j++;continue;}if(t[j]==='[')cls=true;else if(t[j]===']')cls=false;else if(t[j]==='/'&&!cls)break;}
    if(t[j]==='/'){i=j+1;last='x';continue;}

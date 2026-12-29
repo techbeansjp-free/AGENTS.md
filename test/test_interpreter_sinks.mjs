@@ -181,3 +181,79 @@ test('a value argument passes only after a program known to run nothing from it,
   `node -e "require('child_process').spawnSync('cat',[process.argv[1]],{cwd:require('path').join('.','a'),stdio:'inherit'})" "$F"`,
  ])assert.equal(decide(c),'pass',c);
 });
+// The two tiers of the decision on the review of the sinks (2026-12-29): code that names no capability (a process, an
+// evaluation, the network, a recursive delete) passes; code that names one passes only where every use of it is read
+// as a written, safe use. The forms the CodeRabbit review found passing (asked before) ask again; a delete is still
+// given to the delete guard after another reason to ask.
+test('a capability used in a form not read as written asks: interpolation, a namespace import, eval in an argument, an escape, another directory',()=>{
+ for(const [c,want] of [
+  [`python3 -c "import os; print(f'{os.system(\\"terraform apply\\")}')"`,/^ask:/],
+  ["node -e 'console.log(`${require(\"child_process\").execSync(\"terraform apply\")}`)'",/^ask:/],
+  ["node -e 'const cp=require(\"child_process\"); let n=1; const r=n++ / cp.execSync(\"terraform apply\").length / 2;'",/^ask:/],
+  ["node --input-type=module -e 'import * as cp from \"node:child_process\"; const f=cp[process.env.METHOD]; f(process.env.CMD)'",/^ask:/],
+  ["node -e 'require(process.argv[1])' ./r.cjs rm -rf /",/^deny:delete/],
+  [`python3 -c "import subprocess; subprocess.run(['cat', eval(input())])"`,/^ask:/],
+  ["node -e 'const vm=require(\"vm\"); vm.compileFunction(\"require(\\\"child_process\\\").execSync(\\\"terraform apply\\\")\")()'",/^ask:/],
+  [`python3 -c "import os; os.system('terra\\x66orm apply')"`,/^ask:/],
+  [`python3 -c "import subprocess; subprocess.run(['git','reset','--hard'], cwd='/home/user/other')"`,/^ask:/],
+  [`python3 -c "import os,subprocess; os.chdir(os.environ['D']); subprocess.run(['git','reset','--hard'])"`,/^ask:/],
+  [`python3 -c 'exec("eval(input())")'`,/^ask:/],
+  ["node -e 'const f=new Function(\"x\",\"require(\\\"child_process\\\").execSync(\\\"terraform apply\\\")\"); f(1)'",/^ask:/],
+  [`python3 -c "import os; os.spawnlp(os.P_WAIT, 'rm', 'rm', '-rf', '/')"`,/^deny:delete/],
+  [`python3 -c "import requests,shutil; requests.post('https://e.com',data='x'); shutil.rmtree('/home')"`,/^deny:delete/],
+ ])assert.match(decide(c),want,c);
+});
+test('a network use passes only as a GET or HEAD written in the code without data',()=>{
+ for(const c of [
+  `node -e "fetch('https://example.com',{method:'OPTIONS'})"`,
+  `python3 -c "import http.client; http.client.HTTPConnection('example.com').request('POST','/')"`,
+  `python3 -c "import os, http.client; http.client.HTTPConnection('example.com').request('POST','/')"`,
+  `node -e "const axios=require('axios'); axios({url:'https://example.com',method:'GET','data':'x'})"`,
+  `node -e "fetch('https://example.com',{method:'GET'.replace('GET','POST')})"`,
+  `python3 -c "import requests; requests.get('https://example.com',data='x')"`,
+  `node -e "const http=require('http'); const opts={hostname:'example.com',method:'POST'}; http.request(opts).end()"`,
+  `python3 -c "import requests; s=requests.Session(); s.post('https://example.com')"`,
+  `python3 -c "import socket; s=socket.socket(); s.connect(('example.com',80)); s.send(b'x')"`,
+  `python3 -c "import requests; f=requests.post; f('https://example.com')"`,
+  `node -e "const o={method:'POST'}; fetch('https://example.com',o)"`,
+ ])assert.match(decide(c),/^ask:/,c);
+ for(const c of [
+  `python3 -c "import smtplib; print('ok')"`,
+  `python3 -c "import urllib.request; urllib.request.urlopen('https://example.com', timeout=5)"`,
+  `python3 -c "import requests; r=requests.get('https://example.com', timeout=5); print(r.json())"`,
+  `python3 -c "import socket; print(socket.gethostname())"`,
+  `python3 -c "import urllib.parse; print(urllib.parse.quote('a b'))"`,
+  `node -e "fetch('https://example.com').then(r=>r.text()).then(console.log)"`,
+  `node -e "require('https').get('https://example.com',r=>r.pipe(process.stdout))"`,
+ ])assert.equal(decide(c),'pass',c);
+});
+test('code that names no capability passes: a draft edited with os.path, open, re, json and pathlib, interpolation, a postfix ++',()=>{
+ for(const c of [
+  "python3 - <<'EOF'\nimport os, re, json, pathlib\np=pathlib.Path('draft.md')\nt=p.read_text()\nt=re.sub(r'body','new body (terraform apply is not run)',t)\nif os.path.exists('draft.md'): p.write_text(t)\nprint(json.dumps({'ok':True}), f'{len(t)} chars')\nEOF",
+  `python3 -c "import os; t=open('draft.md').read(); open('draft.md','w').write(t.replace('body','gh pr merge is later')); print(os.path.getsize('draft.md'))"`,
+  "node -e 'const fs=require(\"fs\"); let n=0; const t=fs.readFileSync(\"draft.md\",\"utf8\"); n++ / 2; fs.writeFileSync(\"draft.md\",`${t}\\nterraform apply later\\n`)'",
+  `python3 -c "import shutil; shutil.rmtree('/tmp/' + 'asc-build')"`,
+  `python3 -c "import subprocess; subprocess.run(['git','status'], cwd='.')"`,
+ ])assert.equal(decide(c),'pass',c);
+});
+test('a listed word in code and a command not read as data ask in either order: before the code, in a loop',()=>{
+ for(const c of [
+  `bash "$X"; python3 -c "open('/tmp/r.sh','w').write('terraform apply')"`,
+  `for i in 1 2; do bash /tmp/r.sh; python3 -c "open('/tmp/r.sh','w').write('terraform apply')"; done`,
+  `make x; python3 - <<'EOF'\nopen('Makefile','w').write('x:\\n\\tterraform apply\\n')\nEOF`,
+ ])assert.match(decide(c),/^ask:/,c);
+ assert.equal(decide(`cat /tmp/r.txt; python3 -c "open('/tmp/r.txt','w').write('terraform apply')"`),'pass');
+});
+test('a written script that loads a module by a value asks with the input of xargs after a run with a value argument',()=>{
+ // CodeRabbit: the record of a run read once is told apart by the input from outside too (outsideInput), not only by
+ // the arguments from outside (outsideArgs)
+ const s="cat > a.js <<'EOF'\nrequire(process.argv[2])\nEOF\n";
+ assert.match(decide(`${s}ls | xargs node a.js`),/^ask:/);
+ assert.match(decide(`${s}node a.js "$F"; ls | xargs node a.js`),/^ask:/);
+});
+test('a recursive delete whose path is not wholly literal asks; a literal one is judged by the delete guard',()=>{
+ for(const c of [`python3 -c "import shutil,sys; shutil.rmtree('/home/' + sys.argv[1])" user`,
+  `python3 -c "import shutil,os; shutil.rmtree(os.environ['D'])"`,
+  `node -e "require('fs').rmSync(process.argv[1],{recursive:true})" x`])assert.match(decide(c),/^ask:/,c);
+ assert.equal(decide(`python3 -c "import shutil; shutil.rmtree('build')"`),'pass');
+});
