@@ -143,9 +143,12 @@ test('#2719: code that may set a variable the text does not name keeps every ref
   `H=${H}; IFS=0; gh pr merge 12 --match-head-commit $H`,`H=${H}; while read "$N"; do :; done; gh pr merge 12 --match-head-commit $H`,
   `H=${H}; wait -p "$N"; gh pr merge 12 --match-head-commit $H`,`H=${H}; export "$N=x"; gh pr merge 12 --match-head-commit $H`])
   assert.equal(merge(c)?.decision,'deny',c);
- // words that only print or read the name do not: a quoted eval, ${H:0:9}, ${#H}, printf without -v
- for(const c of [`H=${H}; echo 'eval . let'; gh pr comment 12 --body "HEAD \${H:0:9} \${#H}"; printf '%s' "$H"; gh pr merge 12 --match-head-commit $H`])
+ // text in single quotes is passed as written (a quoted eval, ( or $ form); a program reads it, not this shell
+ for(const c of [`H=${H}; echo 'eval . let \${X:F=1} f(x)'; gh pr comment 12 --body 'HEAD'; gh pr merge 12 --match-head-commit $H`])
   assert.equal(merge(c),null,c);
+ // the operator forms (${H:0:9}, ${#H}) and printf (its format) are outside the grammar: the reference stays as written
+ for(const c of [`H=${H}; gh pr comment 12 --body "HEAD \${H:0:9} \${#H}"; gh pr merge 12 --match-head-commit $H`,`H=${H}; printf '%s' "$H"; gh pr merge 12 --match-head-commit $H`])
+  assert.equal(merge(c)?.decision,'deny',c);
 });
 
 test('#2719 review 001 (H1-H3): a word that only looks like an assignment, a name spelled by escapes and forms that assign are not read',()=>{
@@ -173,8 +176,30 @@ test('#2719 review 001 (H1-H3): a word that only looks like an assignment, a nam
   assert.equal(merge(c)?.decision,'deny',c);
   assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.head==='ok'),false,c);
  }
- // printf without -v still lets the fixed value be read
- assert.equal(merge(`H=${H}; printf '%s\\n' x; gh pr merge 12 --merge --match-head-commit "$H"`),null);
+});
+
+// PR #2732 CodeRabbit (the design escalation): the shell sets a variable in arithmetic (an offset, a subscript, the numeric
+// operands of [[ and zsh's shift), in printf's %n, and through command, builtin and time before a builtin. Reproduced in
+// bash 5 and zsh 5: each leaves every reference as written, also when the value would only remove a call (F=--help).
+test('#2719 PR #2732: arithmetic, printf %n, a wrapped builtin and a zsh glob qualifier keep every reference as written',()=>{
+ for(const c of [
+  `F=--help; X=abc; : "\${X:F=12}"; gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,`F=--help; : "\${BASH_VERSINFO[F=12]}"; gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,
+  `F=--help; test -v 'BASH_VERSINFO[F=12]'; gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,`F=--help; printf 'xxxxxxxxxxxx%n' F; gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,
+  `F=--help; [[ 1 -eq F=12 ]]; gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,`F=--help; E='F=12'; [[ 1 -eq E ]]; gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,
+  `F=--help; shift 'F=0'; gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,`F=--help; echo $A[F=1]; gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,
+  `F=--help; ls *(e:'F=1':); gh pr merge "$F" --match-head-commit ${'f'.repeat(40)}`,
+ ]){
+  // the merge call stays judged (not dropped as help): its PR word is read as written and goes to the evidence check
+  const calls=mergeCalls(c,0,{detail:true});
+  assert.equal(calls.length,1,c);
+  assert.equal(calls[0].cw[3],'$F',c);
+ }
+ for(const c of [`H=${H}; command -- read H <<<'${'f'.repeat(40)}'; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; builtin -- read H; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; command -p read H; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; time -p read H; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; read H; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; unset H; gh pr merge 12 --match-head-commit "$H"`]){
+  assert.equal(merge(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.head==='ok'),false,c);
+ }
 });
 
 test('#2719: a word that only holds the name sets nothing; a word that may set it, anywhere, keeps the name unresolved',()=>{

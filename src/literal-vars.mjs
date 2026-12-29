@@ -11,10 +11,10 @@
  *   the background; it fixes the name for the commands after it;
  * - `for NAME in <words>` whose words are fixed text without a glob, brace or tilde: the name takes each word in turn,
  *   for the commands of the loop's body only (each value is a variant of the command, at most VARIANT_BOUND).
- * Nothing is fixed in a text that may set a variable whose name the text does not show, or run code that may set one:
- * eval, source or ., a function, let, (( … )), $[ … ], ${!…}, declare/typeset/local/readonly (also -n names), IFS,
- * case (its patterns are read as parentheses), read, mapfile, readarray, getopts, unset, export or printf -v with a
- * name not written as fixed text, wait -p.
+ * Nothing is fixed unless the whole text is of a grammar that sets no other variable: every command that runs is a
+ * program, an assignment, the literal for loop, export of fixed names, or echo, cd, pwd, true, false or : (no other
+ * builtin, not command, builtin or time before one); every $ is a plain reference, a command substitution or a special
+ * parameter; no ( is attached to a word; no (( … )), $[ … ], ANSI-C quote, IFS or {fd}> (see FIXED_BUILTINS).
  * A reference is replaced only in a word whose expansions are all such references (no command substitution, backquote,
  * ANSI-C quote, other parameter form), with no glob, brace or tilde outside quotes, and, outside double quotes, only by a
  * value without white space or a glob, brace or tilde character (the shell would split it or name files), never by an
@@ -32,37 +32,52 @@ const ASSIGN=/^([A-Za-z_]\w*)=/;
 // variable by a value), an ANSI-C quote (its escapes may spell a name: read $'\x48'), IFS, a redirection that assigns
 // a file descriptor to a name ({fd}>file).
 const HIDDEN=/\(\(|\$\[|\$\{!|\$\{\(|\$'|\bIFS\b|\{[A-Za-z_]\w*\}\s*[<>]/;
-// #2719 review 002 (H4, the design escalation): which commands may set a variable is decided by an allow-list, not by
-// listing the ways a name can be hidden. Only the shell itself sets its variables: an external program cannot. So a
-// command that runs (after command, builtin and the keywords) is either a program, which is not read further, or one of
-// the builtins and keywords of bash and zsh below; of those only SAFE_BUILTINS, which set no variable by a name, and
-// read, unset and export with their names written as bare fixed names, let the text fix its variables. Any other
-// builtin (eval, source, declare, print -v, zparseopts, set -A, …) leaves every reference as written. A function or an
-// alias that shadows a program is not read (as everywhere in the hook).
+// #2719 review 002 (H4) and the CodeRabbit findings of PR #2732 (${X:F=1}, printf %n, command -- read, [[ 1 -eq F=1 ]],
+// zsh's shift 'F=0'), the design escalation: the text is read by a grammar that allows, not by listing the ways a
+// variable can be set. Only the shell itself sets its variables (an external program cannot), and it may do so in any
+// arithmetic (offsets, subscripts, the numeric operands of [[, test, shift, …), in a builtin's arguments or format, or
+// in a zsh glob qualifier. So the text fixes its variables only when every command that runs is a program (a word not
+// a builtin or keyword of bash or zsh), an assignment, the literal for loop, or one of FIXED_BUILTINS, which neither
+// set a variable nor evaluate their arguments; every $ is a plain reference ($NAME, ${NAME}, ${NAME:?}), a command
+// substitution (a subshell) or a special parameter; and no ( is attached to a word (a glob qualifier, an extglob, a
+// process substitution). Anything else leaves every reference as written. A function or an alias that shadows a
+// program is not read (as everywhere in the hook).
 const BUILTINS=new Set(['alias','bg','bind','break','builtin','caller','cd','command','compgen','complete','compopt','continue','declare',
  'dirs','disown','echo','enable','eval','exec','exit','export','false','fc','fg','getopts','hash','help','history','jobs','kill','let','local',
  'logout','mapfile','popd','printf','pushd','pwd','read','readarray','readonly','return','set','shift','shopt','source','suspend','test',
- 'times','trap','true','type','typeset','ulimit','umask','unalias','unset','wait','.',':','[','[[','function','coproc','case','select',
+ 'times','trap','true','type','typeset','ulimit','umask','unalias','unset','wait','.',':','[','[[','function','coproc','case','select','time',
  // zsh
  'autoload','bindkey','bye','cap','chdir','clone','comparguments','compcall','compctl','compdescribe','compfiles','compgroups','compquote',
  'comptags','comptry','compvalues','compadd','compset','disable','echotc','echoti','emulate','float','functions','getcap','getln','hashinfo',
  'integer','limit','log','noglob','print','private','pushln','r','rehash','sched','setcap','setopt','stat','strftime','sysread','syswrite',
  'syserror','sysopen','sysseek','ttyctl','unfunction','unhash','unlimit','unsetopt','vared','whence','where','which','zcompile','zformat',
  'zftp','zle','zmodload','zparseopts','zprof','zpty','zregexparse','zsocket','zstyle','ztcp','zselect','zsystem','pcre_compile','pcre_match',
- 'pcre_study','zcurses','zgdbm_open','zgdbm_get','zgdbm_set','repeat','foreach','nocorrect','zstat','zmathfunc','zargs','zcalc','zed','zmv']);
-const SAFE_BUILTINS=new Set(['echo','cd','pwd','true','false',':','test','[','[[','exit','return','shift','kill','jobs','umask','times',
- 'pushd','popd','dirs','break','continue','type','which','whence','ulimit','shopt','hash','help']);
-// Commands whose arguments name variables to set or unset (read, unset, export): each argument must be a bare fixed name
-// (or NAME=value for export), or one of the options here that take no value and match nothing (zsh's unset -m takes a
-// pattern). A brace range, a glob, a quote, an escape or an expansion may spell another name.
-const SETTERS={read:/^-[rs]+$/,unset:/^-[vf]$/,export:/^$/};
-// printf and print (zsh) set the variable of -v, wait (bash) that of -p, set (zsh) the array of -A: allowed only when
-// no option before the first operand may be one.
-const PRINTERS={printf:/v/,print:/v/,wait:/p/,set:/A/};
+ 'pcre_study','zcurses','zgdbm_open','zgdbm_get','zgdbm_set','repeat','foreach','nocorrect','zstat','zmathfunc','zargs','zcalc','zed','zmv','-']);
+const FIXED_BUILTINS=new Set(['echo','cd','pwd','true','false',':']);
+// A $ that is not one of these (an operator form ${X:…}, ${X=…}, ${#…}, $((…)), $[…], zsh's $=X, $~X, $^X, $+X, a
+// subscript $X[…]) leaves every reference as written.
+const PLAIN_DOLLAR=/^\$(?:[A-Za-z_]\w*(?![\w[])|\{[A-Za-z_]\w*(?::\?)?\}|\((?!\()|[?$#!@*0-9-]|["\s)|;&]|$)/;
+const ATTACHED_PAREN=/[^\s$(|&;`]\(/;
+// The parts of code the parent shell may expand ($: outside single quotes) and may read as a pattern or a word's (
+// (outside any quote). Text in single quotes is passed as written (a program or a subshell reads it, not this shell).
+// With a here-document or a comment (a quote in either is not one) the whole text is used.
+function shellParts(code){
+ if(/<<|(?:^|[\s;&|(])#/.test(code))return {expands:code,bare:code};
+ let expands='',bare='',q=null;
+ for(let i=0;i<code.length;i++){
+  const c=code[i];
+  if(q==="'"){if(c==="'")q=null;expands+=' ';bare+=' ';continue;}
+  if(c==='\\'){const n=code[i+1]??'';expands+=c+n;bare+=q?'  ':c+n;i++;continue;}
+  if(q==='"'){if(c==='"')q=null;expands+=c;bare+=' ';continue;}
+  if(c==="'"||c==='"'){q=c;expands+=' ';bare+=' ';continue;}
+  expands+=c;bare+=c;
+ }
+ return q?{expands:code,bare:code}:{expands,bare};
+}
 // Names the shell itself sets or ties to other state (bash and zsh): never fixed by an assignment.
 const SPECIAL=/^(?:_.*|[A-Z_]*PWD|RANDOM|SRANDOM|SECONDS|LINENO|REPLY|reply|OPTARG|OPTIND|OPTERR|BASH\w*|ZSH\w*|PIPESTATUS|pipestatus|status|FUNCNAME|HISTCMD|EPOCH\w*|COLUMNS|LINES|PPID|UID|EUID|GID|EGID|USERNAME|MATCH|match|MBEGIN|MEND|mbegin|mend|argv|ARGC|path|PATH|cdpath|CDPATH|fpath|FPATH|manpath|MANPATH|psvar|HOME|SHLVL|PS\d|TMOUT|ERRNO|TTYIDLE|options|parameters|commands|functions|aliases|history|historywords|jobstates|jobtexts|jobdirs|modules|nameddirs|termcap|terminfo|userdirs|widgets|zsh_eval_context|signals|IFS|HISTFILE|COMP\w*|KEYMAP|BUFFER|CURSOR|LBUFFER|RBUFFER|TRY_BLOCK_\w+|LANG|LC_\w+)$/;
-const RUN_PREFIX=new Set(['command','builtin','if','while','until','{','!','time','do','then','else','elif']);
-const KEYWORDS=new Set(['do','then','else','elif','!','time']);
+const RUN_PREFIX=new Set(['if','while','until','{','!','do','then','else','elif']);
+const KEYWORDS=new Set(['do','then','else','elif','!']);
 const OPEN={for:'done',select:'done',while:'done',until:'done',if:'fi','{':'}'};
 const CLOSE=new Set(['done','fi','}']);
 const UNQUOTED_SAFE=/^[^\s*?[\]{}~]+$/;
@@ -74,6 +89,9 @@ const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 export function literalVariants(code){
  const list=typeof code==='string'?commands(lex(code)):[];
  if(typeof code!=='string'||!code.includes('$')||HIDDEN.test(code))return identity(list);
+ const parts=shellParts(code);
+ if(ATTACHED_PAREN.test(parts.bare))return identity(list);
+ for(let j=parts.expands.indexOf('$');j>=0;j=parts.expands.indexOf('$',j+1))if(!PLAIN_DOLLAR.test(parts.expands.slice(j)))return identity(list);
  const raw=w=>Number.isInteger(w?.start)&&Number.isInteger(w?.adjacent)?code.slice(w.start,w.adjacent):null;
  // The definitions: name -> {at (the place of its word), from (the first command it holds for), to (past the last),
  // values, chain (an assignment after &&: the commands from it to the use must be joined by &&)}.
@@ -100,21 +118,12 @@ export function literalVariants(code){
   if(run){
    const r=raw(run);
    if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
-   const args=words.slice(c+1);
-   if(Object.hasOwn(SETTERS,run.v)){
-    const option=SETTERS[run.v];
-    if(!args.every(w=>{const b=bare(w);return b!==null&&(NAME.test(b)||option.test(b)||run.v==='export'&&assignment(w)&&NAME.test(assignment(w)));}))return identity(list);
-    for(const w of args)if(NAME.test(w.v))bump(w.v);
-   }else if(Object.hasOwn(PRINTERS,run.v)){
-    for(const w of args){
-     if(w.expand)return identity(list);
-     if(!w.v.startsWith('-'))break;
-     const b=bare(w);
-     if(b===null)return identity(list);
-     if(b==='--')break;
-     if(b.startsWith('--')||PRINTERS[run.v].test(b))return identity(list);
-    }
-   }else if(BUILTINS.has(run.v)&&!SAFE_BUILTINS.has(run.v))return identity(list);
+   // export with bare NAME or NAME=value only (it sets those names); any other builtin, also command, builtin and time
+   // before it, is refused
+   if(run.v==='export'){
+    if(!words.slice(c+1).every(w=>{const b=bare(w);return b!==null&&(NAME.test(b)||assignment(w)&&NAME.test(assignment(w)));}))return identity(list);
+    for(const w of words.slice(c+1))if(NAME.test(w.v))bump(w.v);
+   }else if(BUILTINS.has(run.v)&&!FIXED_BUILTINS.has(run.v))return identity(list);
   }
   if(list[i+1]?.scope==='('&&list[i+2]?.scope===')')return identity(list);
   if(CLOSE.has(head)){const b=blocks.pop();if(!b||b.close!==head)return identity(list);if(b.loop)b.loop.to=i;}
