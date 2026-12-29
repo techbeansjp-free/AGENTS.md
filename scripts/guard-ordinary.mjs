@@ -15,11 +15,31 @@
  * PROTECTED holds the operations whose stop must stay (production changes ask, irreversible deletes are denied, a
  * merge without the bound HEAD is denied); the test checks that each still stops at least as strongly as recorded.
  *
- * CORPUS records the replay of the real corpus (outside the repository) for the same ceiling, per 1,000 weighted rows,
- * with the commit of the guard replayed; whoever holds the corpus compares a change with it by
- * `node scripts/guard-replay.mjs` and the toolDecision replay. CI cannot run it.
+ * CORPUS records the replay of the real corpus (outside the repository), per 1,000 weighted rows, with the commit of the
+ * guard replayed. Whoever holds the corpus compares a change with it (CI cannot: the corpus is not in the repository):
+ *   node scripts/guard-ordinary.mjs --corpus <corpus.jsonl> [--real-fs]   (the whole hook, toolDecision)
+ *   node scripts/guard-replay.mjs --base <root> --head <root> --corpus <corpus.jsonl> [--real-fs]   (externalChangeDecision)
+ * The first prints the rates and exits 1 when ask or deny is above the recorded value of the same file system.
  */
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {installForwarders,withFs,stubFs,readCorpus,ENV,PLATFORM} from './guard-replay.mjs';
 export const CWD='/r/repo';
+// Everything the hook's decision reads from the machine is fixed (the delete guard's home, project and temporary
+// directories too), so with the stubbed file system a row decides the same on any machine.
+export const FIXED=Object.freeze({env:ENV,platform:PLATFORM,home:ENV.HOME,projectDir:CWD,tempDirs:['/tmp']});
+
+/** The decision of the whole hook (toolDecision) on a Bash row: pass, ask or deny. A throw is an ask (the hook asks
+ * then, FAILED_CHECK). With realFs the row's file system is the machine's; else the stub of scripts/guard-replay.mjs. */
+export function decideRow(toolDecision,{command,cwd=CWD},{realFs=false}={}){
+ const run=()=>{try{return toolDecision({session_id:'ceiling',tool_use_id:'t',tool_name:'Bash',tool_input:{command},cwd},{...FIXED,env:{...FIXED.env}})?.decision??'pass';}catch{return 'ask';}};
+ return realFs?run():withFs(stubFs(cwd),run);
+}
+/** toolDecision after the forwarders of the stub are installed (as the replay loads a guard). */
+export async function loadToolDecision({realFs=false}={}){
+ if(!realFs)installForwarders();
+ return (await import('../src/edit-context.mjs')).toolDecision;
+}
 
 /** The rows over the ceiling and the listed rows under it, for the decisions given (id -> decision). */
 export function overCeiling(decisions,ceiling){
@@ -161,7 +181,30 @@ export const CORPUS=Object.freeze({
  measured:'2026-12-29',
  rows:24414,
  weighted:28498,
- toolDecision:Object.freeze({fs:'real',ask:67.9,deny:50.0}),
+ toolDecision:Object.freeze({fs:'real',ask:68.5,deny:50.0}),
+ toolDecisionStub:Object.freeze({fs:'stub',ask:57.5,deny:50.5}),
  externalStub:Object.freeze({fs:'stub',ask:66.0,deny:0.04}),
  externalRealFs:Object.freeze({fs:'real',ask:78.7,deny:0.04}),
 });
+
+/** The rates per 1,000 weighted rows of the whole hook's decisions on a corpus, and whether they are above CORPUS. */
+export function corpusRates(toolDecision,rows,{realFs=false}={}){
+ const c={pass:0,ask:0,deny:0};let weighted=0;
+ for(const r of rows){const w=r.count??1;weighted+=w;c[decideRow(toolDecision,{command:r.command,cwd:r.cwd??CWD},{realFs})]+=w;}
+ const per=n=>weighted?Math.round(n*10000/weighted)/10:0;
+ const rates={rows:rows.length,weighted,ask:per(c.ask),deny:per(c.deny)};
+ const recorded=realFs?CORPUS.toolDecision:CORPUS.toolDecisionStub;
+ const above=recorded.ask===null?null:rates.ask>recorded.ask||rates.deny>recorded.deny;
+ return {...rates,fs:realFs?'real':'stub',recorded:{ask:recorded.ask,deny:recorded.deny},above};
+}
+
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ const args=process.argv.slice(2),realFs=args.includes('--real-fs'),at=args.indexOf('--corpus');
+ const files=at>=0?args.slice(at+1).filter(a=>!a.startsWith('--')):[];
+ if(!files.length||args.some(a=>a.startsWith('--')&&a!=='--real-fs'&&a!=='--corpus')){process.stderr.write('Usage: node scripts/guard-ordinary.mjs --corpus <file>... [--real-fs]\n');process.exit(2);}
+ const rows=files.flatMap(f=>readCorpus(f).filter(r=>r.tool==='Bash'));
+ const toolDecision=await loadToolDecision({realFs});
+ const r=corpusRates(toolDecision,rows,{realFs});
+ process.stdout.write(JSON.stringify(r)+'\n');
+ process.exit(r.above?1:0);
+}
