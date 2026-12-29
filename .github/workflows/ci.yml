@@ -59,16 +59,44 @@ jobs:
       - name: Confirm engines.node names this Node.js as its lower bound
         if: matrix.floor
         run: node -e "const e=require('./package.json').engines.node;if(e!=='>='+process.versions.node){console.error('engines.node '+e+' is not >='+process.versions.node);process.exit(1)}"
+      # #2779: PRでは、変更が届く試験だけを流す（scripts/affected-tests.mjs。選べない・判定できないときは全件に倒す。
+      # 選び方の命令そのものが失敗したとき（全部の試験の一覧を決められない等）も、PRで全件を流す）。
+      # merge queue（merge_group）では、今までどおり全件を流す。mergeの前の全件はこの1回で、mainはmerge queueを必須にしている。
+      # 全件のlogは、落ちたときに選び漏れを調べる（下のaudit）ために残す。
       - name: Test harness including Linux isolation
         if: ${{ !matrix.floor }}
         env:
           ASC_TEST_CGROUP: "1"
-        run: npm run quality
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && node scripts/affected-tests.mjs > "$RUNNER_TEMP/selection.txt"; then
+            cat "$RUNNER_TEMP/selection.txt"
+            npm run lint
+            node scripts/affected-tests.mjs --run
+          else
+            npm run quality 2>&1 | tee "$RUNNER_TEMP/full-tests.log"
+          fi
       - name: Test harness on the engines lower bound
         if: matrix.floor
         env:
           ASC_TEST_CGROUP: "1"
-        run: npm test
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && node scripts/affected-tests.mjs > "$RUNNER_TEMP/selection.txt"; then
+            cat "$RUNNER_TEMP/selection.txt"
+            node scripts/affected-tests.mjs --run
+          else
+            npm test 2>&1 | tee "$RUNNER_TEMP/full-tests.log"
+          fi
+      # #2779: 全件が落ちたら、PRの選び方がその試験を選んだかを調べる。選ばなかった試験（選び漏れ）があれば、
+      # .agent-skill-chain/affected-tests.jsonのmissesに足す差分を出して失敗する。その差分をPRで入れると、以後のPRは全件を流す。
+      - name: Audit the PR selection against the failed full run
+        if: ${{ failure() && github.event_name == 'merge_group' }}
+        run: |
+          test -f "$RUNNER_TEMP/full-tests.log" || { echo "全件のlogが無い（試験の前で落ちた）。選び漏れは調べない"; exit 0; }
+          node scripts/affected-tests.mjs audit --log "$RUNNER_TEMP/full-tests.log" || { status=$?; git diff -- .agent-skill-chain/affected-tests.json; exit $status; }
       - name: Inspect standard unpublished distribution
         if: ${{ !matrix.floor }}
         run: npm pack --dry-run --json
