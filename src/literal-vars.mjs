@@ -144,7 +144,7 @@ export function literalVariants(code){
  // A defined name must have no place that may set it besides its definition. Only the builtins above can set a variable
  // (a program cannot), and they name it by such a word; a word that only holds the name (o/r, a commit message) sets
  // nothing.
- for(const [name,d] of defs){
+ for(const name of [...defs.keys()]){
   // ${NAME=…}, ${NAME:=…} and zsh's ${NAME::=…} assign it: a braced form with = before its first } is refused; any
   // other form only reads it (not replaced: the word stays as written)
   const braced=[...code.matchAll(new RegExp(`\\$\\{${name}(?!\\w)`,'g'))].every(m=>!/^[^}]*=/.test(code.slice(m.index+name.length+2)));
