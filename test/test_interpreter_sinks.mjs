@@ -472,3 +472,19 @@ test('the CodeRabbit forms of the write-target rule: a link already there, unpac
  // a string with characters past the BMP does not shift the mask
  assert.match(decide(`ruby -e "require 'socket';puts '😀😀😀😀😀😀😀😀😀😀😀😀';TCPSocket.new('example.com',80)"`),/^ask:/);
 });
+test('the CodeRabbit forms on the merged HEAD: links where the interpreter runs, hard links, := right of =, a spaced call, the place of an evaluated body, chdir in a loop, Request\'s method and a key after a newline',()=>{
+ const d=tempDir('asc-sinks-link2-');fs.mkdirSync(path.join(d,'sub','.git'),{recursive:true});fs.writeFileSync(path.join(d,'sub','.git','config'),'');fs.symlinkSync('.git/config',path.join(d,'sub','notes.md'));
+ fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'.git','config'),'');fs.linkSync(path.join(d,'.git','config'),path.join(d,'hard.md'));fs.writeFileSync(path.join(d,'plain.md'),'x');
+ assert.match(decide(`env -C sub python3 -c "open('notes.md','a').write('terraform apply')"; git -C sub status`,d),/^ask:/);
+ assert.match(decide(`python3 -c "open('hard.md','a').write('terraform apply')"; git status`,d),/^ask:/);
+ assert.equal(decide(`python3 -c "open('plain.md','a').write('terraform apply')"; git status`,d),'pass');
+ assert.match(decide(`python3 -c "p='notes.md'; x=(p := '.git/config'); open(p,'a').write('terraform apply')"; git status`),/^ask:/);
+ assert.match(decide(`node -e "const fs=require('fs');fs['appendFileSync'] ('.git/config','terraform apply')"; git status`),/^ask:/);
+ assert.match(decide(`node -e "const fs=require('fs');const t='terraform apply';(fs.appendFileSync) ('.git/config',t)"; git status`),/^ask:/);
+ assert.match(decide(`python3 -c "import os; os.chdir('/'); exec('import shutil; shutil.rmtree(\\"home\\")')"`),/^deny:delete/);
+ assert.equal(decide(`python3 -c "exec('import json; print(json.dumps(1))')"`),'pass');
+ assert.match(decide(`python3 -c "import os, shutil\ntag = 'terraform apply'\nfor _ in range(2):\n    os.chdir('..')\nshutil.rmtree('home')"`),/^ask:/);
+ assert.match(decide(`python3 -c "import urllib.request; urllib.request.urlopen(urllib.request.Request('https://e.com', None, {}, None, False, 'POST'))"`),/^ask:/);
+ assert.equal(decide(`python3 -c "import urllib.request; urllib.request.urlopen(urllib.request.Request('https://e.com', None, {}, None, False, 'GET'))"`),'pass');
+ assert.match(decide(`node -e "const note = 'terraform apply';\nrequire('fs').rmSync('/home', {\n  ['recursive']: true,\n  force: true\n});"`),/^deny:delete/);
+});

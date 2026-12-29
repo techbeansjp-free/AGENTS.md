@@ -2508,7 +2508,8 @@ function unknownCode(v,cmd,io,bound,text){
   if(texts.some(t=>signs(t,bound))){
    (bound.signedSeqs??=new Set()).add(bound.seq);if((bound.nonData??[]).some(s=>s!==bound.seq))return SIGNED_USE;
    // review 008 H2: code that writes files, next to a program that reads default-named files (in either order)
-   const risk=Math.max(0,...texts.map(t=>writeRisk(n,t,bound.cwd0)));
+   // (CodeRabbit: links are looked up where the interpreter runs, env -C sub, cd sub &&; a place not known is not looked up)
+   const risk=Math.max(0,...texts.map(t=>writeRisk(n,t,typeof v.at==='string'?v.at:v.at===null?undefined:bound.cwd0)));
    if(risk){(bound.signedWrites??=[]).push({seq:bound.seq,risk});if((bound.loaders??[]).some(l=>l.seq!==bound.seq&&risk>=l.need))return SIGNED_USE;}
   }
   return null;
@@ -3034,13 +3035,16 @@ const STR_KEEP=/^(?:replace|replaceAll|strip|lstrip|rstrip|lower|upper|trim|trim
 const FILE_WRITE_NAME=/write|append|copy|move|rename|link|remove|unlink|rm|mkdir|touch|replace|truncate|chmod|chown|open|create|put|dump|save|cp$/i;
 const LINK_CALL=/^(?:symlink|symlinkSync|link|linkSync|symlink_to|hardlink_to|mklink|make_symlink|ln_s|ln|ln_sf)$/;
 const DOC_TARGET=/\.(?:md|markdown|mdx|txt|rst|adoc|asciidoc|org|csv|tsv|log|html?|svg|png|jpe?g|gif|webp|pdf|diff|patch)$/i;
+// (a place not known, cd "$W" && …, is not looked up: a place that cannot be read adds no confirmation by itself, owner
+// 2026-12-29: 不要に承認確認が増えることは許可できません)
 function linkedPath(cwd,p){
  if(!cwd)return false;
  try{
   let root;try{root=fs.realpathSync(cwd);}catch{return false;}
   for(let cur=path.resolve(root,p);;cur=path.dirname(cur)){
    let st;try{st=fs.lstatSync(cur);}catch{if(cur===path.dirname(cur))return false;continue;}
-   return st.isSymbolicLink()||fs.realpathSync(cur)!==cur;
+   // (CodeRabbit: a file with another hard link, notes.md and .git/config, writes both)
+   return st.isSymbolicLink()||st.isFile()&&st.nlink>1||fs.realpathSync(cur)!==cur;
   }
  }catch{return true;}
 }
@@ -3089,12 +3093,13 @@ function writeTargetResolver(toks){
  // top-level = that is not the name alone
  {let s=0;for(let x=0;x<=toks.length;x++){if(x<toks.length&&toks[x].k!=='nl'&&toks[x].v!==';')continue;let d=0;
   for(let y=s;y<x;y++){const v=toks[y].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;
-   if(v===':'&&toks[y+1]?.v==='='&&toks[y-1]?.k==='w')bound.add(toks[y-1].v);
    if(!d&&v==='='&&toks[y+1]?.v!=='='&&!/[=!<>+\-*/%|&^.:]/.test(toks[y-1]?.v??'')&&!arrowAt(toks,y)){
     const lhs=toks.slice(s,y).filter(b=>!(b.k==='w'&&/^(?:const|let|var|my|our|local)$/.test(b.v)));
     if(lhs.length!==1)for(const b of lhs)if(b.k==='w')bound.add(b.v);
     break;}}
   s=x+1;}}
+ // (CodeRabbit) p := … anywhere in a statement, also right of an assignment (x = (p := …))
+ for(let y=1;y<toks.length;y++)if(toks[y].v===':'&&toks[y+1]?.v==='='&&toks[y+1].s===toks[y].s+1&&toks[y-1]?.k==='w')bound.add(toks[y-1].v);
  // a name bound another way (for p in …, with … as p) is not known
  for(let x=0;x<toks.length;x++){const a=toks[x];if(a.k==='w'&&/^(?:for|as|foreach)$/.test(a.v)&&toks[x+1]?.k==='w')bound.add(toks[x+1].v);}
  // the parameters of the functions the code defines (def r(f, …), function r(f, …), const r = (f, …) => …): a parameter
@@ -3274,7 +3279,7 @@ function writeRisk(n,t,cwd){
   const a=toks[x];
   // review (re-check 012 H4): a call whose callee is not a name or name.member (fs['appendFileSync'](…), f()(…)) is not
   // known. A function written in place and called there ((() => {…})(), (function(){…})()) is read as its body
-  if(a.v==='('&&(toks[x-1]?.v===']'||toks[x-1]?.v===')')&&toks[x-2]&&toks[x-1].s+1===a.s){
+  if(a.v==='('&&(toks[x-1]?.v===']'||toks[x-1]?.v===')')&&toks[x-2]){
    if(toks[x-1].v===']')return 3;
    let d=0,o=x-1;for(;o>=0;o--){const u=toks[o].v;if(u===')'||u===']'||u==='}')d++;else if(u==='('||u==='['||u==='{'){if(--d===0)break;}}
    if(o<0||toks[o].v!=='('||toks[o-1]?.k==='w'&&!/^(?:return|await|typeof|void|in|of|and|or|not|if|elif|while)$/.test(toks[o-1].v))return 3;
@@ -5607,7 +5612,13 @@ function codeSinks(n,t,bound,dir,depth=0){
  }
  // the code evaluated by a literal (exec("…")) and the code interpolated into a string (f'{…}', `${…}`, "#{…}") are code
  // of their own: judged the same way, and asked for past SINK_DEPTH
+ // (CodeRabbit: the code evaluated after the outer code changes directory deletes there: os.chdir('/'); exec('…rmtree("home")'))
+ const outerCd=codeLaunchDirs(toks,ctx.dir??ctx.cwd,true);
  for(const body of [...evaluatedLiterals(toks),...codeBodies(kind,toks)]){
+  if(outerCd.length){const bt=codeTokens(kind==='perl'?perlCode(body):body,kind);for(const p of bt?recursiveDeletes(kind,bt):[null]){
+   if(p===null||path.isAbsolute(p))continue;
+   if(outerCd.includes(null)){why??='作業場所を値で変えた後に評価する字句の文字列が、相対pathを再帰で削除する';continue;}
+   for(const d of outerCd)if(!hand(bound,`rm -rf ${sq(path.resolve(d,p))}`,dir))return `再帰の削除が多く（${SINK_HANDS}個を超える）、削除の確認へすべては渡さない`;}}
   if(depth>=SINK_DEPTH){why??='評価する字句の文字列・文字列へ補間するcodeが深く入れ子になり、読み切れない';break;}
   const r=codeSinks(n,body,bound,dir,depth+1);
   if(r){why??=`評価する字句の文字列・文字列へ補間するcodeが${r}`;continue;}
@@ -5619,6 +5630,8 @@ function codeSinks(n,t,bound,dir,depth=0){
 // literal chdir(…); null for one given by a value
 function codeLaunchDirs(toks,base,chdirOnly=false){
  const out=[];let cur=base??'/';
+ // (CodeRabbit: a relative chdir in code with a loop or a function may run more than once: where it goes is not known)
+ const again=toks.some(b=>b.k==='w'&&/^(?:for|while|until|loop|each|map|forEach|times|def|function|lambda|sub|proc)$/.test(b.v))||toks.some((b,y)=>arrowAt(toks,y));
  for(let x=0;x<toks.length;x++){
   const a=toks[x];
   if(a.k!=='w')continue;
@@ -5628,7 +5641,7 @@ function codeLaunchDirs(toks,base,chdirOnly=false){
   else continue;
   const b=toks[v],end=toks[v+1]?.v;
   // (CodeRabbit: a chdir is relative to the one before it: chdir('/tmp'); chdir('..') is /)
-  const d=plainStr(toks,v)&&(end===','||end===')'||end==='}')&&cur!==null?path.resolve(a.v==='chdir'?cur:base??'/',b.body):null;
+  const d=plainStr(toks,v)&&(end===','||end===')'||end==='}')&&cur!==null&&!(a.v==='chdir'&&again&&!path.isAbsolute(b.body))?path.resolve(a.v==='chdir'?cur:base??'/',b.body):null;
   if(a.v==='chdir')cur=d;
   out.push(d);
  }
@@ -5871,7 +5884,8 @@ function networkUse(kind,toks,t){
   if(how==='firstGet'){if(!as.length||!getLit(as[0]))return {v:as.length&&one(as[0])&&plainStr(toks,as[0][0])?'write':'unread',e};return {v:readKw(as,1),e};}
   if(how==='connRequest'){if(!as.length||!getLit(as[0]))return {v:'write',e};return {v:as.length>2&&!isNone(as[2])||readKw(as,1)!=='read'?'write':'read',e};}
   if(how==='urlopen'){const pos=as.filter(r=>!kwOf(r));if(pos.length>1&&!isNone(pos[1]))return {v:'write',e};return {v:readKw(as),e};}
-  if(how==='request'){const pos=as.filter(r=>!kwOf(r));if(pos.length>1&&!isNone(pos[1]))return {v:'write',e};return {v:readKw(as),e};}
+  // (CodeRabbit: Request(url, data, headers, origin_req_host, unverifiable, method): the sixth is the method)
+  if(how==='request'){const pos=as.filter(r=>!kwOf(r));if(pos.length>1&&!isNone(pos[1]))return {v:'write',e};if(pos.length>5&&!isNone(pos[5])&&!getLit(pos[5]))return {v:'write',e};return {v:readKw(as),e};}
   if(how==='noArgs')return {v:as.length===0||as.length===1&&isNone(as[0])?'ok':'write',e};
   if(how==='fetch'){if(as.length<=1)return {v:'read',e};return {v:as.length>2?'unread':objRead(as[1]),e};}
   if(how==='axios'){if(!as.length)return {v:'unread',e};if(p(as[0][0],'{'))return {v:as.length>1?'unread':objRead(as[0]),e};return {v:as.length<2?'read':as.length>2?'unread':objRead(as[1]),e};}
@@ -5951,7 +5965,7 @@ function deleteOptions(toks,o,e){
  for(let z=a+1;z<c;z++){
   const v=toks[z].v;
   // (CodeRabbit: a computed key, {['recursive']: true}, is not known: recursive)
-  if(v==='['&&!d&&(toks[z-1]?.v==='{'||toks[z-1]?.v===','))return true;
+  if(v==='['&&!d&&(()=>{let q=z-1;while(toks[q]?.k==='nl')q--;return toks[q]?.v==='{'||toks[q]?.v===',';})())return true;
   if(v==='('||v==='['||v==='{'){d++;continue;}
   if(v===')'||v===']'||v==='}'){d--;continue;}
   if(d)continue;
