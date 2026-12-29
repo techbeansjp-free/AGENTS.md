@@ -302,3 +302,22 @@ test('production changes still ask and irreversible deletes are still denied, al
  }
  assert.equal(decide(root,"flock /tmp/l -c 'gh api -X DELETE repos/o/r'")?.decision,'deny');
 });
+
+// CodeRabbit (PR #2711): the readings of a program that may be gh stay bounded, each word put is read again, and a
+// local script whose program is named at run time is not newly refused for the merge queue.
+test('a program name the shell changes: bounded readings, words read after one is put, scripts not newly refused',t=>{
+ for(const c of ['$G pr'+'{,}'.repeat(18)+' merge 12','$G '+'*'.repeat(40)+'Z merge 12','$G '+'*a'.repeat(40)+'Z merge 12']){
+  const s=performance.now();mergeCalls(c);writeCalls(c);queueCalls(c);
+  assert.ok(performance.now()-s<200,`${c.slice(0,24)}: ${Math.round(performance.now()-s)} ms`);
+ }
+ assert.deepEqual(mergeCalls('$G pr'+'{,}'.repeat(18)+' merge 12').map(c=>c.head),['chosen']);
+ assert.deepEqual(mergeCalls('$G p? merg[e] 12').map(c=>c.head),['chosen']);
+ assert.deepEqual(mergeCalls('$G {pr,x} m* 12').map(c=>c.head),['chosen']);
+ assert.deepEqual(mergeCalls('$F -i *.mp4 out.mp4'),[]);
+ assert.deepEqual(mergeCalls('$G '+'*'.repeat(40)+'Z merge 12'),[]);
+ const root=repo(t);
+ fs.writeFileSync(`${root}/f.sh`,'G=echo; "$G" api graphql --input q.json\n');
+ assert.equal(decide(root,'bash f.sh'),null);
+ // the same command written in the Bash command stays refused
+ assert.deepEqual(kindsOf(decide(root,'"$G" api graphql --input q.json')),['merge.queue.chosen']);
+});

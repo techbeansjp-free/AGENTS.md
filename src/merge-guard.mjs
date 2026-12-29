@@ -212,26 +212,47 @@ function literalOperation(cw,tokens,code){
  * or a brace expansion changes is put as each word of the calls the guards read that it may become (merg[e]: merge;
  * {ap,}i: api), other words as written; a glob or a brace that can be none of them (*.mp4) is left as written. */
 const CALL_WORDS=['pr','merge','api','graphql','repo','sync'];
-function braceWords(v){
+// A brace expansion is taken apart to BRACE_LIMIT words at most (review: CodeRabbit, {,}{,}… doubles them); one with
+// more, or nested, is read as one that may be any of CALL_WORDS (null), as one not taken apart is.
+const BRACE_LIMIT=64;
+function braceWords(v,budget={left:BRACE_LIMIT}){
  const m=/^([^{}]*)\{([^{}]*)\}(.*)$/.exec(v);
  if(!m)return null;
- return m[2].split(',').flatMap(a=>{const r=braceWords(m[1]+a+m[3]);return r??[m[1]+a+m[3]];});
+ const out=[];
+ for(const a of m[2].split(',')){
+  const r=braceWords(m[1]+a+m[3],budget);
+  if(budget.left<0)return null;
+  for(const x of r??[m[1]+a+m[3]]){if(--budget.left<0)return null;out.push(x);}
+ }
+ return out;
 }
+/* The forms are read one word at a time: after a word is put, the words that choose the operation are read again from
+ * that form (gh p? merg[e]: p? put as pr makes pr a group, so merg[e] is one of its words; review: CodeRabbit), to
+ * FORM_LIMIT forms. */
+const FORM_LIMIT=64;
 function ghForms(cw,tokens,code){
  // each put word is a token of its own, written literally after the code (so shellOf reads it as written)
- let forms=[{cw,tokens}],more=typeof code==='string'?code:'';
+ let more=typeof code==='string'?code:'';
  const put=n=>{const start=more.length+1;more+=' '+n;return {v:n,start,adjacent:start+n.length};};
- for(let i=1,end=ghOperationEnd(cw);i<=end&&i<cw.length;i++){
-  const w=shellOf(tokens[i],code);
-  if(!w.brace&&!w.glob)continue;
-  const v=cw[i],alts=w.brace?braceWords(v):null;
-  // a brace expansion this does not take apart (nested) may be any of them
-  const may=CALL_WORDS.filter(n=>w.brace&&!alts||(alts??[v]).some(x=>globMatches(x,n)));
-  if(!may.length)continue;
-  const at=i,toks=may.map(n=>[n,put(n)]);
-  forms=forms.flatMap(f=>[f,...toks.map(([n,t])=>({cw:f.cw.map((x,k)=>k===at?n:x),tokens:f.tokens.map((x,k)=>k===at?t:x)}))]).slice(0,64);
+ const out=[],work=[{cw,tokens,from:1}];
+ while(work.length&&out.length+work.length<=FORM_LIMIT){
+  const f=work.shift();
+  let i=f.from,may=[];
+  for(const end=ghOperationEnd(f.cw);i<=end&&i<f.cw.length;i++){
+   const w=shellOf(f.tokens[i],code);
+   if(!w.brace&&!w.glob)continue;
+   const v=f.cw[i],alts=w.brace?braceWords(v):null;
+   // a brace expansion this does not take apart (nested, or one of more words) may be any of them
+   may=CALL_WORDS.filter(n=>w.brace&&!alts||(alts??[v]).some(x=>globMatches(x,n)));
+   if(may.length)break;
+  }
+  if(!may.length){out.push(f);continue;}
+  // the word as written (a file of another name) is read on, too
+  const at=i;
+  work.push({...f,from:at+1});
+  for(const n of may){const t=put(n);work.push({cw:f.cw.map((x,k)=>k===at?n:x),tokens:f.tokens.map((x,k)=>k===at?t:x),from:at+1});}
  }
- return forms.map(f=>({...f,code:more}));
+ return [...out,...work].slice(0,FORM_LIMIT).map(({cw,tokens})=>({cw,tokens,code:more}));
 }
 // The words that choose the operation, as gh's, are api or repo sync (review 012 and 013 N3).
 // repo sync is read as the table's repoSync reads it: the values of -R, -b, -s and --hostname (and their long forms) and
@@ -243,15 +264,40 @@ function literalWrite(cw){
  for(let i=1;i<cw.length&&pos.length<2;i++){if(SYNC_VALUE.has(cw[i])){i++;continue;}if(!cw[i].startsWith('-'))pos.push(cw[i]);}
  return pos[0]==='repo'&&pos[1]==='sync';
 }
+// pattern (*, ?, [set], [!set]) against name, without a regular expression (review: CodeRabbit, ** backtracks): the
+// positions of the pattern that may have read each prefix of the name, a set per character.
 function globMatches(pattern,name){
- let re='';
+ const parts=[];
  for(let i=0;i<pattern.length;i++){
   const c=pattern[i];
-  if(c==='*')re+='.*';else if(c==='?')re+='.';
-  else if(c==='['){const e=pattern.indexOf(']',i+2);if(e<0){re+='\\[';continue;}re+='['+pattern.slice(i+1,e).replace(/^!/,'^').replace(/\\/g,'\\\\')+']';i=e;}
-  else re+=c.replace(/[.+^$(){}|\\/]/g,'\\$&');
+  if(c==='*'){if(parts.at(-1)?.star!==true)parts.push({star:true});continue;}
+  if(c==='?'){parts.push({any:true});continue;}
+  if(c==='['){
+   const e=pattern.indexOf(']',i+2);
+   if(e>=0){
+    let body=pattern.slice(i+1,e);const not=/^[!^]/.test(body);if(not)body=body.slice(1);
+    const set=[];
+    for(let k=0;k<body.length;k++){
+     let a=body[k];if(a==='\\'&&k+1<body.length)a=body[++k];
+     if(body[k+1]==='-'&&k+2<body.length){let b=body[k+2];k+=2;if(b==='\\'&&k+1<body.length)b=body[++k];set.push([a,b]);}
+     else set.push([a,a]);
+    }
+    parts.push({set,not});i=e;continue;
+   }
+  }
+  parts.push({ch:c==='\\'&&i+1<pattern.length?pattern[++i]:c});
  }
- try{return new RegExp('^'+re+'$').test(name);}catch{return true;}
+ const fits=(q,ch)=>q.any||q.ch===ch||q.set&&q.set.some(([a,b])=>ch>=a&&ch<=b)!==q.not;
+ // close(s): the positions s holds, and those past a * (which may read no character)
+ const close=s=>{for(let j=0;j<parts.length;j++)if(s.has(j)&&parts[j].star)s.add(j+1);return s;};
+ let at=close(new Set([0]));
+ for(const ch of name){
+  const next=new Set();
+  for(const j of at){const q=parts[j];if(!q)continue;if(q.star)next.add(j);else if(fits(q,ch))next.add(j+1);}
+  at=close(next);
+  if(!at.size)return false;
+ }
+ return at.has(parts.length);
 }
 function programMayBeGh(token,code){
  // the test builtin ([ $? -ne 0 ], [[ … ]]) is no program name the shell changes, nor a word whose value the text fixes
@@ -699,7 +745,9 @@ export function mergeDecision(input,options={}){
   if(calls.some(c=>c.admin))ask=guided('ask','merge.admin',ADMIN_REASON);
  }
  // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.
- const queues=queueCalls(input.tool_input.command,0,{cwd:input.cwd}).filter(q=>q.problem);
+ // a script file's call whose program is named at run time (chosen) is not read, as merge.chosen is not (review:
+ // CodeRabbit: the local script G=echo; "$G" api graphql --input q.json is not newly refused)
+ const queues=queueCalls(input.tool_input.command,0,{cwd:input.cwd}).filter(q=>q.problem&&!(options.script&&q.problem==='chosen'));
  const queued=(options.script?queues.find(q=>q.problem==='unbound'):undefined)??queues[0];
  const q=queued?guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]):null;
  // a script file's code: a query not read (unreadable, deep) does not hide a merge read in it (--admin asks)
