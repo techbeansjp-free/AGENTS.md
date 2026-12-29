@@ -112,7 +112,7 @@ test('a git commit that another program starts (script, sudo flock, flock not re
  for(const [c,alone] of [['flock /tmp/l git commit -am x','git commit -am x'],['flock -w 5 /tmp/l git commit -am x','git commit -am x'],['flock --timeout=5 -E 3 /tmp/l git commit -am x','git commit -am x'],
   ['flock -n /tmp/l git -C . commit -m x','git -C . commit -m x'],['flock -x /tmp/l git commit -p -m x','git commit -p -m x']])assert.deepEqual(decide(c,inside),decide(alone,inside),c);
  assert.equal(decide('flock /tmp/l git commit -am x',inside),null);
- for(const c of ['flock /tmp/l /tmp/m git commit -am x','flock -Z /tmp/l git commit -am x','flock "$L" git commit -am x','sudo flock /tmp/l git commit -am x','script -q /dev/null git commit -am x']){
+ for(const c of ['flock /tmp/l /tmp/m git commit -am x','flock -Z /tmp/l git commit -am x','flock "$L" git commit -am x','sudo flock /tmp/l git commit -am x','nice flock /tmp/l git commit -am x','script -q /dev/null git commit -am x']){
   const d=decide(c,inside);
   assert.equal(d?.decision,'deny',c);assert.match(d.reason,/どのworktreeでcommitするかを読めない/,c);
  }

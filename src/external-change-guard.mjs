@@ -1839,8 +1839,8 @@ function launchAt(cw,reps=[]){
  if(!cw.length)return [];
  const n=base(cw[0]),ls=launchStarts(cw,reps);
  if(ls)return ls.cut?CUT_STARTS:ls.join?[]:ls.starts;
- // flock file command, BSD script file command: the command after the file (L1: its arguments are read as its own)
- if(n==='flock'||n==='script'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
+ // BSD script file command: the command after the file (L1: its arguments are read as its own); flock is a launcher
+ if(n==='script'){const s=stringSource(n,cw);return s?.argv&&s.code.length?[s.code[0].i]:[];}
  if(launches(cw[0])||DATA_CONSUMERS.has(n)||NAMES_ONLY.has(n)||n==='.')return [];
  for(let k=1;k<cw.length;k++)if(launches(cw[k]))return [k];
  return [];
