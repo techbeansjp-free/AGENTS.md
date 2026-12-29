@@ -196,8 +196,14 @@ function ghGlobbed(cw,tokens,code){
  * condition that the change adds no needless confirmation): programUnread lists the words of each such command. */
 // The words that choose gh's operation (ghOperationEnd) written without an expansion: an unknown program whose words
 // gh could not read either ("$CMD" "$@", "$PY" -m $MOD) is not judged as gh (gh's own refusal of such words is for gh).
+// Only the words that choose the operation (command and subcommand) need be written so; an option, and the value of an
+// option that takes one (-R "$REPO", repo -b "$BR" sync: review 015 N3), are not such words.
 function literalOperation(cw,tokens,code){
- for(let i=1,end=ghOperationEnd(cw);i<=end&&i<cw.length;i++){const w=shellOf(tokens[i],code);if(w.expand||w.lead)return false;}
+ for(let i=1,end=ghOperationEnd(cw);i<=end&&i<cw.length;i++){
+  if(SYNC_VALUE.has(cw[i])){i++;continue;}
+  if(cw[i].startsWith('-'))continue;
+  const w=shellOf(tokens[i],code);if(w.expand||w.lead)return false;
+ }
  return true;
 }
 /* The readings of the words of a program that may be gh, as gh: each word that chooses gh's operation and that a glob

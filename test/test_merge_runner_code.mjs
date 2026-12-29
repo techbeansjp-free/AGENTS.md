@@ -211,7 +211,9 @@ test('gh whose command or subcommand the shell changes by a glob or a brace expa
   // and of gh repo sync (review 013 N3)
   '$G repo sync $B','$G -R o/r repo sync $X','$G repo sync "$REPO" $FLAGS',
   // with options between repo and sync (review 014 N3)
-  '$G repo -b main sync $B','$G repo --branch main sync $B','$G repo -s o/up sync $B','$G repo --source o/up sync $X','$G repo --branch=main sync $B'])assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+  '$G repo -b main sync $B','$G repo --branch main sync $B','$G repo -s o/up sync $B','$G repo --source o/up sync $X','$G repo --branch=main sync $B',
+  // with the value of an option written by a variable (review 015 N3)
+  '$G repo -b "$BR" sync $B','$G -R "$REPO" repo sync $B','$G -R "$REPO" api -X DELETE "$EP"','$G repo --source "$UP" sync $X','$G --hostname "$H" api -X PUT "$U"'])assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  for(const c of ['$G ap[i] -X DELETE repos/o/r','$G {api,} -X DELETE repos/o/r','$G -R o/r api -X DELETE repos/o/r','$G pr merg[e] 12','$G p? merge 12','$G ap? graphql --input q.json'])assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  // a launcher named by a variable in front of gh keeps the judgment of gh's own words
  assert.deepEqual(mergeCalls('$RUN gh pr merge 12').map(x=>x.head),['missing']);
