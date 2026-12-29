@@ -4047,13 +4047,19 @@ const unversioned=w=>w.replace(/(?!^)@[^/@]*$/,'');
 // Whether the words lead (before the command) end in a launcher that takes a package spec: npx, bunx, pnpx, and dlx,
 // npm exec, bun x after their runner. Only there is eslint@8 the package eslint (PR CodeRabbit: not a binary of that name).
 const PACKAGE_LAUNCHER=/^(?:npx|bunx|pnpx)$/;
+// the subcommand of each runner that takes a package spec (npm: also its abbreviation exe, as execWord)
+const SPEC_SUB={npm:/^(?:exec|exe|x)$/,pnpm:/^dlx$/,yarn:/^dlx$/,bun:/^x$/};
 function specAfter(lead){
- const w=lead.filter(x=>typeof x==='string'&&!x.startsWith('-')).map(x=>base(x));
- for(let i=w.length-1;i>=0;i--){
-  if(PACKAGE_LAUNCHER.test(w[i])||w[i]==='dlx'&&/^(?:pnpm|yarn)$/.test(w[i-1]??''))return true;
-  if(w[i]==='exec'&&w[i-1]==='npm'||w[i]==='x'&&/^(?:bun|npm)$/.test(w[i-1]??''))return true;
+ // the runner last named, and whether a launcher of a package spec came after it (its options and their values between)
+ let r=null,spec=false;
+ for(const x of lead){
+  if(typeof x!=='string')continue;
+  const b=base(x);
+  if(PACKAGE_LAUNCHER.test(b)){spec=true;r=null;}
+  else if(Object.hasOwn(SPEC_SUB,b)){r=b;spec=false;}
+  else if(r&&SPEC_SUB[r].test(x)){spec=true;r=null;}
  }
- return false;
+ return spec;
 }
 function readerPrograms(cw,lead=[]){
  const out=new Set(),add=(w,spec)=>{if(typeof w!=='string'||!w)return;const n=base(spec?unversioned(w):w);out.add(DEFAULT_READ_ALIASES[n]??n);};
@@ -4088,7 +4094,7 @@ function readerPrograms(cw,lead=[]){
    seen.add(p+':'+spec);
    const w=cw[p];
    if(w.startsWith('-')){if(RUNNER_TAKES.test(w))todo.push([p+2,spec]);else{todo.push([p+1,spec]);if(!w.includes('='))todo.push([p+2,spec]);}continue;}
-   if(!spec&&(n==='npm'?w==='exec'||w==='x':w==='dlx'&&n!=='bun'||n==='bun'&&w==='x'))todo.push([p+1,true]);
+   if(!spec&&SPEC_SUB[n].test(w))todo.push([p+1,true]);
    else if(n==='npm'&&!spec)continue;
    else if(!spec&&w==='run')todo.push([p+1,false]);
    else if(spec||!RUNNER_OWN.has(w))add(w,spec);
@@ -4137,11 +4143,13 @@ function fnRuns(name,text,readers,fns,seen=new Set()){
  if(seen.has(name))return false;
  seen.add(name);
  const bodies=fnBodies(name,text);
- const words=src=>lex(src).filter(t=>t.t==='w').map(t=>t.v);
- // a word after npx (and the like) is a package spec: its version is dropped there only
+ // the words of each command of src (split at its operators), quotes removed
+ const commands=src=>{const out=[[]];for(const t of lex(src)){if(t.t==='w')out.at(-1).push(t.v);else if(t.t==='op')out.push([]);}return out;};
+ // a word after npx (and the like) in its command is a package spec: its version is dropped there only
  const named=(w,i,ws)=>{const b=base(specAfter(ws.slice(0,i))?unversioned(w):w);return readers.has(DEFAULT_READ_ALIASES[b]??b);};
- if(!bodies)return words(text).some(named);
- return bodies.some(b=>words(b).some((w,i,ws)=>named(w,i,ws)||fns.has(w)&&fnRuns(w,text,readers,fns,seen)));
+ const any=(src,more)=>commands(src).some(ws=>ws.some((w,i)=>named(w,i,ws)||more(w)));
+ if(!bodies)return any(text,()=>false);
+ return bodies.some(b=>any(b,w=>fns.has(w)&&fnRuns(w,text,readers,fns,seen)));
 }
 /** The programs of DEFAULT_READ_FILES that read the file named k (the last part of a path) by its default name. */
 export const defaultReaders=k=>Object.keys(DEFAULT_READ_FILES).filter(p=>DEFAULT_READ_FILES[p].some(n=>nameIs(n,k)));

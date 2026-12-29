@@ -604,11 +604,16 @@ test('#2674 (D): a fetch into a default-named file of a frame asks before its ow
   `f(){ date; }; g(){ eslint .; }; { curl -s ${U}; f; } > .eslintrc.json`,
   // PR CodeRabbit (b832b33b0): a version is dropped only from a package spec after npx, bunx, pnpx, dlx, npm exec or bun x
   `{ curl -s ${U}; eslint@8 .; } > .eslintrc.json`,`f(){ eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
-  `{ curl -s ${U}; npm test; } > .eslintrc.json`,`{ curl -s ${U}; npm run eslint; } > .eslintrc.json`,`{ curl -s ${U}; npm exec mytool; } > .eslintrc.json`])
+  `{ curl -s ${U}; npm test; } > .eslintrc.json`,`{ curl -s ${U}; npm run eslint; } > .eslintrc.json`,`{ curl -s ${U}; npm exec mytool; } > .eslintrc.json`,
+  `f(){ npm test; eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`])
   assert.equal(decide(c,dir),null,c);
  for(const c of [`{ curl -s ${U}; } > .eslintrc.json; pnpm dlx eslint@8 .`,`{ curl -s ${U}; bunx eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; npm exec eslint@8 .; } > .eslintrc.json`,
   `{ curl -s ${U}; npm exec eslint .; } > .eslintrc.json`,`{ curl -s ${U}; yarn dlx eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; bun x eslint@8 .; } > .eslintrc.json`,
-  `f(){ npx eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`]){
+  `f(){ npx eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  // re-check 014 M1: the runner's options before its subcommand, in a function too, and npm exe
+  `f(){ pnpm --dir . dlx eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,`f(){ npm --prefix d exec eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `f(){ yarn --cwd d dlx eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,`f(){ bun --cwd d x eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,`f(){ npm -w a exec eslint@8 .; }; { curl -s ${U}; f; } > .eslintrc.json`,
+  `{ curl -s ${U}; npm exe eslint .; } > .eslintrc.json`,`{ curl -s ${U}; npm exe eslint@8 .; } > .eslintrc.json`,`{ curl -s ${U}; pnpm --dir . dlx eslint@8 .; } > .eslintrc.json`]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
  }
