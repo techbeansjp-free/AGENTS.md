@@ -157,3 +157,16 @@ test('a manager by its path or through corepack is read; nested scripts and shel
   `sh -c "sh -c 'sh -c \\"sh -c npm\\\\ run\\\\ nuke\\"'"`])assert.equal(decide(c),'deny',c);
  for(const c of ['npm run ok','npm run x','corepack enable','/usr/local/bin/npm run ok'])assert.equal(decide(c),'pass',c);
 });
+
+// re-check 1 of the new initial review (N1, L1): scripts are followed by the scripts visited, not by a depth
+test('a chain of scripts is read to its end once per script (a loop ends); code past the bound is refused only for a script that deletes',()=>{
+ const root=tempDir('asc-delete-chain-'),repo=path.join(root,'repo');
+ fs.mkdirSync(path.join(repo,'.git'),{recursive:true});
+ fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{p:'npm run q',q:'npm run r',r:'npm run s',s:'npm run t',t:'tsc',
+  p2:'npm run q2',q2:'npm run r2',r2:'npm run s2',s2:'npm run t2',t2:'rm -rf ~',loop:'npm run loop',ab:'npm run ba',ba:'npm run ab && tsc',
+  all:'npm run q3',q3:'npm run r3',r3:'npm-run-all lint test',nuke:'rm -rf ~',ok:'tsc',twice:'npm run t && npm run t'}}));
+ const decide=decider(repo);
+ const nest=(c,n)=>{let s=c;for(let i=0;i<n;i++)s=`sh -c ${JSON.stringify(s)}`;return s;};
+ for(const c of ['npm run p','npm run loop','npm run ab','npm run all','npm run twice',nest('npm run ok',5),nest('echo npm',5),nest('npm run p',4)])assert.equal(decide(c),'pass',c);
+ for(const c of ['npm run p2',nest('npm run nuke',4),nest('npm run nuke',6),nest('npm run p2',5)])assert.equal(decide(c),'deny',c);
+});

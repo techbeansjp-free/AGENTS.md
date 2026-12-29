@@ -23,7 +23,7 @@ const P=path.posix;
 // The deletion tools (TOOLS below: rimraf, del, del-cli, shx rm) are named here too.
 const HINT=/\b(?:rm|find|xargs|rimraf|del|del-cli|shx)\b/,LINKS=/\b(?:ln|cp|mv)\b/;
 // A command that names a package manager may run a script of package.json (scriptRun): it is lexed too, at the entry only
-// (code below the bound that names one is not refused for that alone: its script is not known).
+// (code below the bound of the reading that names one is refused only where a script it runs deletes: deepScriptDeletes).
 const RUNS=/\b(?:npm|pnpm|yarn|bun)\b/;
 // A shell keyword is not looked up by path (/x/if is a command named if).
 const KEYWORDS=new Set(['!','{','}','do','then','else','elif','if','while','until']);
@@ -878,6 +878,29 @@ function scriptRun(cw,at,command){
  if(args.some(w=>w.start===undefined))return null;
  return {main,names,fallback:ig>=0&&!fb?undefined:pm.fallback?.[sub],dir:strip(P.normalize(dir)),args:main===null?'':args.map(w=>command.slice(w.start,w.adjacent)).join(' ')};
 }
+// Whether code below the bound of the reading (not read as commands: depth INNER_DEPTH) runs a script of package.json
+// whose code deletes, also through the code of a shell or eval in it (at most DEEP_SHELLS levels; past them, code that
+// names a package manager is refused unread): the scripts read from the directory where the code runs (at).
+const DEEP_SHELLS=16;
+// The scripts that a script runs in turn are followed too, once each (seen).
+function deepScriptDeletes(code,at,level=0,seen=new Set()){
+ if(!mayHold(RUNS,code))return false;
+ if(level>=DEEP_SHELLS)return true;
+ return commands(lex(code)).some(cmd=>{
+  if(cmd.scope)return false;
+  const cw=commandWords(cmd.words,null,{});
+  if(!cw.length)return false;
+  const r=at===null?null:scriptRun(cw,at,code);
+  if(r&&scriptCodes(r).some(([c,dir])=>{
+   const key=`${dir}\0${c}`;
+   if(seen.has(key))return false;
+   seen.add(key);
+   return codeDeletes(c,1,false)||deepScriptDeletes(c,dir,level,seen);
+  }))return true;
+  const n=name(cw[0]),inner=SHELL.test(n)?shellCode(cw.map(w=>w.v),cmd.redirs):n==='eval'?[cw.slice(1).map(w=>w.v).join(' ')]:[];
+  return inner.some(c=>deepScriptDeletes(c,at,level+1,seen));
+ });
+}
 // The scripts that a script run runs, from the nearest package.json: [[code, dir]] (the arguments after the script that
 // is named), [] where none is read (no package.json, not JSON, none of those scripts).
 function scriptCodes(run){
@@ -926,8 +949,8 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   const inner=[...substitutionCode(cmd).map(code=>[code,base,base===null?launched:undefined]),...runCode(cmd,cw).map(code=>[code,at,by(direct)]),
    ...(seen.code??[]).map(code=>[code,at,by(code)])];
   // #2186: below the bound the code is not read; one that may delete refuses the command once the rest is read.
-  // (code that may run a script of package.json, which may delete, is not read there either)
-  if(depth>=INNER_DEPTH){if(unread(inner.map(([c])=>c),HINT)||unread(inner.map(([c])=>c),RUNS))deep=true;}
+  // (code there that runs a script of package.json whose code deletes refuses it too: deepScriptDeletes)
+  if(depth>=INNER_DEPTH){if(unread(inner.map(([c])=>c),HINT)||inner.some(([c,cwd])=>deepScriptDeletes(c,cwd)))deep=true;}
   else for(const [code,cwd,launcher] of inner){
    const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,launcher},depth+1,new Map(vars),links);
    if(r?.decision==='deny')return r;
@@ -980,9 +1003,12 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    if(run&&scriptCodes(run).some(([code])=>codeDeletes(code,1,false)))return deny(`find -exec・xargsが動かすpackage.jsonのscript（${direct}）の削除の対象はcommandの文字から分からない`,'rewrite');
   }
   if(run)for(const [code,dir] of scriptCodes(run)){
-   // below the bound the script is not read: one that may delete or run another script refuses the command (DEEP)
-   if(depth>=INNER_DEPTH){if(mayHold(HINT,code)||mayHold(RUNS,code))deep=true;continue;}
-   const r=checkDelete(code,{...ctx,cwd:dir,launcher:undefined,inherited:plainCommand(code)?ctx.inherited:new Map()},depth+1,new Map(),links);
+   // A script is a file, not code nested in the command: a script that another one runs is read at the same depth, once
+   // for each package directory, name and arguments (ctx.scripts: the chain of scripts ends, a loop a: npm run a too)
+   const key=`${dir}\0${code}`;
+   if((ctx.scripts??=new Set()).has(key))continue;
+   ctx.scripts.add(key);
+   const r=checkDelete(code,{...ctx,cwd:dir,launcher:undefined,inherited:plainCommand(code)?ctx.inherited:new Map()},depth,new Map(),links);
    if(r?.decision==='deny')return r;
    ask??=r;
   }
