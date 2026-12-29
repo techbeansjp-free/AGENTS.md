@@ -2,7 +2,14 @@
 Feature: bdd_foundation
   The Gherkin suite accepts only scenarios that really ran, and the codemod moves node:test files 1:1.
 
+  @REQ-BDD-001
   Scenario: SCN-UNIT-BDD-FOUNDATION-001 A skipped scenario counts only when it declares a conditional skip
+    Given a scenario result "PASSED" with tags ""
+    Then the result counts as passing
+    Given a scenario result "FAILED" with tags "@conditional-skip"
+    Then the result is rejected as "failed"
+    Given a scenario result "PENDING" with tags ""
+    Then the result is rejected as "pending"
     Given a scenario result "SKIPPED" with tags "@conditional-skip"
     Then the result counts as passing
     Given a scenario result "SKIPPED" with tags ""
@@ -125,3 +132,53 @@ Feature: bdd_foundation
     Given the later group says unlisted node:test files are "fail"
     When the static check runs
     Then no problem mentions "every list in test/bdd-migration is empty"
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-015 The layer counts what the imported test helpers do, through helpers they import, and stops at a bound
+    Given a test file that imports only the test helper "fixtures.mjs"
+    And the helper "fixtures.mjs" imports the helper "temp-dir.mjs"
+    And the helper "temp-dir.mjs" creates a temp dir with mkdtemp
+    Then the layer of the test file is "integration"
+    Given a test file that imports only the test helper "constants.mjs"
+    And the helper "constants.mjs" exports only a number
+    Then the layer of the test file is "unit"
+    Given a test file that imports only the test helper "a.mjs"
+    And the helper "a.mjs" imports the helper "b.mjs"
+    And the helper "b.mjs" imports the helper "a.mjs"
+    Then the layer of the test file is "unit"
+    Given a test file that imports only the test helper "cli.mjs"
+    And the helper "cli.mjs" names bin/asc-v05.mjs and spawns git
+    Then the layer of the test file is "integration"
+    Given a test file that imports "../src/x.mjs" outside the test helpers
+    And the module "src/x.mjs" creates a temp dir with mkdtemp
+    Then the layer of the test file is "unit"
+    Given a test file that imports only "WAIT" from the test helper "bounds.mjs"
+    And the helper "bounds.mjs" exports the constant "WAIT" and a function that spawns a child
+    Then the layer of the test file is "unit"
+    Given a test file that imports only "WAIT" from the test helper "bounds.mjs"
+    And the helper "bounds.mjs" exports the constant "WAIT" and spawns git when it is imported
+    Then the layer of the test file is "integration"
+    Given a test file that imports only the test helper "missing.mjs"
+    Then the layer of the test file fails with "cannot read the test helper test/helpers/missing.mjs: pass --layer"
+    Given a test file whose test helpers import each other in a chain deeper than the bound
+    Then the layer of the test file fails with "pass --layer"
+    When the codemod plans its move to "test/steps/unit" with the layer "unit"
+    Then the plan has the layer "unit"
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-016 RegExp.exec is not a spawn: only a spawned ASC CLI makes a file e2e
+    Given a test file that names "/pkg/bin/asc-v05.mjs" and calls RegExp exec on a string
+    Then the layer of the test file is "unit"
+    Given a test file that spawns "bin/asc-v05.mjs" with spawnSync
+    Then the layer of the test file is "e2e"
+    Given a test file that runs ASC_BIN with execFileSync
+    Then the layer of the test file is "e2e"
+    Given a test file that runs "bin/asc-v05.mjs" with exec from node:child_process
+    Then the layer of the test file is "e2e"
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-017 The moved files keep the layer the fixed rule gives them
+    Then the layer of each moved step file under "integration" is "integration": "test_review_run_04_ledger_issue, test_review_run_04_ledger_retry, test_review_run_2432, test_review_run_2460, test_review_run_2471, test_review_run_2489, test_review_run_2493, test_review_run_2502, test_review_run_2510, test_review_run_2518, test_review_run_2532"
+    And the layer of each moved step file under "unit" is "unit": "test_default_deliberation, test_skill_size_cap"
+    And the layer of each moved step file under "e2e" is "e2e": "test_delegation_check, test_review_run_02_recheck, test_review_run_2379"
+
+  Scenario: SCN-UNIT-BDD-FOUNDATION-018 A scenario whose later step fails is failed, though its first step passed
+    Given a message stream of one scenario whose first step passed and second step failed
+    Then the scenario result is "FAILED"

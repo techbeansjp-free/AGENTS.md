@@ -853,6 +853,8 @@ test('claude-subagent: an authorization diff carries the authorization review ru
  const at=request.indexOf('## ASC authorization review');
  assert(at>0&&at<request.indexOf('## ASC review diff'),'The rules come before the diff');
  assert(request.includes('["src/access.mjs"]')&&request.includes('Medium以上・blocking'));
+ // #2661: a direct host-session review names where too (the path, the new line, the word), not the line.
+ assert(request.includes('\n- src/access.mjs +1（語: canEdit）\n'),request.slice(at,at+600));
 });
 // #2179 (M3 of the #2323 consultation): a change whose lines name no authorization, in a file whose text names it (T4:
 // return true in canDelete), gets the same detection as risk-check: the rules in the request, the paths in status.json,
@@ -871,6 +873,8 @@ test('claude-subagent: a change in a file whose text names authorization carries
  const at=open.request.indexOf('## ASC authorization review');
  assert(at>0&&at<open.request.indexOf('## ASC review diff')&&open.request.includes('["src/documents.mjs"]'),'The rules come before the diff');
  assert.deepEqual(open.state.authorizationPaths,['src/documents.mjs']);
+ // #2661: found by the file's text, which the location says (the changed line names nothing).
+ assert.match(open.request,/\n- src\/documents\.mjs: 変えた行には無く、fileの文字が「[^」]+」を含む\n/);
  const {reviewChangesAuthorization,authorizationRemediation,authorizationRemediationText}=await import('../src/authz-guidance.mjs');
  assert.equal(reviewChangesAuthorization(open.state),true,'The remediation rules use the same detection');
  assert.equal(reviewChangesAuthorization(plain.state),false);
@@ -1900,7 +1904,8 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  // (CodeRabbit 3rd on 970122229) The gate's result reaches the in-process caller (review-run records it).
  const gates=[];
  const slow=await captured(()=>f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[first.outputDir],recheckTestTimeout:300,onRecheckTest:gate=>gates.push(gate)}));
- assert.deepEqual(gates,[{ran:true,unconfirmed:'300 msで終わらない'}]);
+ // #2606: the gate also gives its test time and slot wait (no slot inside node:test).
+ assert.deepEqual(gates.map(g=>({ran:g.ran,unconfirmed:g.unconfirmed})),[{ran:true,unconfirmed:'300 msで終わらない'}]);assert.ok(gates.every(g=>Number.isInteger(g.timing?.testMs)));
  assert.equal(slow.status.status,'completed',slow.status.error);assert.equal(slow.status.review.round,1);
  assert(errors.some(line=>line.startsWith('ASC: 宣言されたtest')&&line.includes('（300 ms）で終わらず止めた')&&line.includes('経過')&&line.includes('testTimeoutMs')&&line.includes('未確認')),errors.join(''));
  // Killed at the bound after it left an untracked file: the diff and the counts are taken after the run, so it completes.
@@ -1912,7 +1917,7 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const sGates=[],wrote=boundAt(()=>s.runLines().includes('wrote'));
  const slowUntracked=await captured(()=>s.review('ok\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[sFirst.outputDir],recheckTestTimeout:300,recheckTestBound:wrote.bound,onRecheckTest:gate=>sGates.push(gate)}));
  assert(wrote.atEvent(),`the run did not leave report.out within the ${WAIT_BOUND_MS} ms bound for a stuck run (not the result under test)`);
- assert.deepEqual(sGates,[{ran:true,unconfirmed:'300 msで終わらない'}],'Killed at the bound, not ended by itself');
+ assert.deepEqual(sGates.map(g=>({ran:g.ran,unconfirmed:g.unconfirmed})),[{ran:true,unconfirmed:'300 msで終わらない'}],'Killed at the bound, not ended by itself');
  assert.equal(slowUntracked.status.status,'completed',slowUntracked.status.error);
  assert.deepEqual(slowUntracked.status.review.worktree,{tracked:0,untracked:1});
  // #2179 review M1: a command that cannot start stops (linux, darwin) with no output and no round used; on Windows (npm's
@@ -2988,6 +2993,8 @@ test('#2306: an authorization line that only the base-side diff shows still brin
  assert(!diffText.includes('doc.owner'),'The diff from the reviewed HEAD does not show the dropped line');
  assert(check.sent.includes('-  if(!doc.owner)return false;')||check.sent.includes('- if(!doc.owner)return false;'),'The base-side diff shows it');
  assert(check.sent.includes('## ASC authorization review')&&check.sent.includes('guard.mjs'),'The authorization rules come with the check');
+ // #2661: the location of the line only the base side removed is named too.
+ assert.match(check.sent,/\n- guard\.mjs −\d+[^\n]*（語: [^）]*owner[^）]*）\n/);
 });
 // #2306 (astra §5, rejection "an unreviewed caller is added"): a resolution that also adds a file of its own (a new
 // caller of the changed code) is not a clean merge: the new file is in the check, not left out as a base change.

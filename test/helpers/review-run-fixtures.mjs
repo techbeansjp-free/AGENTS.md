@@ -11,6 +11,8 @@ import {shellArg} from '../../src/guidance-section.mjs';
 import {runHostSession} from '../../src/host-session.mjs';
 import {ghIssue} from '../../src/review-run.mjs';
 import {runReviewRun,reviewStateDir,sessionEntries} from '../../src/review-run.mjs';
+import {mergeCheck} from '../../src/merge-check.mjs';
+import {loadReviewStatus as loadStatus} from '../../src/review-evidence.mjs';
 
 
 // #2421: git without the macOS xcrun shim (direct-git.mjs) for every test file that uses these fixtures.
@@ -220,4 +222,20 @@ const startOnly=(text,extra={})=>{const e=(t2,at,uuid)=>({text:t2,at,uuid});retu
 // A file mode cannot hide a file from Windows or from root.
 const unreadableSkip=process.platform==='win32'||process.getuid?.()===0;
 
-export {CLI,HELP,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,splitChain,chainOf,MESSAGE_PLACEHOLDER,chainFor,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly,unreadableSkip};
+/**
+ * merge-check's reviewEvidence for a PR of o/r at HEAD from main whose merge base is `start`, with a fake gh: `files` are
+ * the --review-status list (default: the last run's status.json alone). An `origin` remote naming o/r is added if none.
+ */
+function mergeCheckEvidence(f,{start,files=null,headRefName='app'}){
+ if(!git(f.repo,'remote'))git(f.repo,'remote','add','origin','https://github.com/o/r.git');
+ const runs=fs.readdirSync(stateOf(f)).filter(n=>/^\d+$/.test(n)&&fs.existsSync(path.join(stateOf(f),n,'review','status.json'))).sort();
+ const list=files??[path.join(stateOf(f),runs.at(-1),'review','status.json')],head=git(f.repo,'rev-parse','HEAD');
+ const pr={number:7,state:'OPEN',isDraft:false,merged:false,headRefOid:head,headRefName,headRepository:{nameWithOwner:'o/r'},baseRefName:'main',baseRefOid:start,mergeStateStatus:'CLEAN',isMergeQueueEnabled:false,isInMergeQueue:false,body:'Relates to #1',closingIssuesReferences:{totalCount:0,nodes:[]}};
+ const ok=data=>({status:0,stdout:JSON.stringify(data),stderr:''});
+ const runner=asked=>{const args=asked[0]==='api'&&asked[1]==='--hostname'?[asked[0],...asked.slice(3)]:asked;
+  if(args[1]==='graphql'&&/pullRequest\(/.test(args[3]??'')&&!/commits\(first|reviews\(first/.test(args[3]))return ok({data:{repository:{pullRequest:{...pr,reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}});
+  if(/^repos\/o\/r\/compare\/main\.\.\./.test(args[1]??''))return ok({status:'ahead',ahead_by:1,behind_by:0,files:[],merge_base_commit:{sha:start}});
+  return {status:1,stdout:'',stderr:'HTTP 404'};};
+ return mergeCheck({repo:'o/r',pr:7,head,base:'main',reviewStatus:loadStatus(list)},{runner,sleep:()=>{}}).items.find(i=>i.name==='reviewEvidence');
+}
+export {mergeCheckEvidence,CLI,HELP,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,splitChain,chainOf,MESSAGE_PLACEHOLDER,chainFor,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly,unreadableSkip};

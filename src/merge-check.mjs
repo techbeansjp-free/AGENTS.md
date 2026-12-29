@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {settles,questionOpenAt,chainFindingList} from './question-decisions.mjs';
-import {riskGate,deployWorkflows,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
+import {settles,questionOpenAt,chainFindingList,sameRepositoryName} from './question-decisions.mjs';
+import {riskGate,deployReasons,isWorkflowFile,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
@@ -12,9 +12,10 @@ import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
+import {REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
-import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_LINE,markedLines,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
+import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_LINE,markedLines,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
 
 export {defaultGhRunner,githubComGh,readOnlyGh};
 
@@ -129,7 +130,7 @@ function runIdOf(url){return /\/actions\/runs\/(\d+)/.exec(String(url??''))?.[1]
  * and kept without a test (--no-test), no test at the PR HEAD, read again here. Each pass names its route (source).
  * The failure says the ways that this state has, and only those.
  */
-function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain){
+function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem=null){
  const known=rules.settingsKnown&&SHA.test(rules.baseSha??'');
  const config=known?lightConfig(gh,repo,`?ref=${rules.baseSha}`):null;
  const declared=Boolean(config&&(config.invalid||Object.hasOwn(config,'testCommand')));
@@ -139,8 +140,21 @@ function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain){
  const none=`no required status check is configured for ${base} (rulesets and branch protection)`;
  if(!localCheck){
   if(declared)return item('requiredChecks','missing',`${none}; the base declares testCommand in ${CONFIG_FILE}: run ${at} and pass --local-check <evidence> to merge-check${github()}`);
+  // A light judgement (--light, which takes no review chain) of a docs-only change: nothing on this base runs a test (no
+  // required check, no testCommand) and a docs-only change runs no code, so the light judgement is its verification, bound
+  // to the PR HEAD and base. A light change that is not docs only is code that nothing verified: the ways are a testCommand
+  // on the base, a GitHub check, or the normal path, which gives the review chain this item reads.
+  if(lightItem){
+   // A light judgement that could not be read (a read of GitHub that failed) is not one that judged the change: the same
+   // check run again decides it.
+   if(kindOf(lightItem)===UNDETERMINED)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}; the light judgement could not be read (lightPath: ${lightItem.detail}), so whether this change is docs only is not known: run the same merge-check again`,{kind:UNDETERMINED});
+   if(lightItem.status!=='pass'||lightItem.stats?.docsOnly!==true)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}; ${lightItem.status==='pass'?'the light path judged this change, and it is not docs only':'the light path did not pass'}, so nothing verified it: declare testCommand on ${base} and run ${at} (pass --local-check <evidence>), or review it on the normal path (merge-check --review-status <status.json>... instead of --light)${github()}`);
+   if(!known)throw Error('cannot confirm the base SHA and absence of required GitHub checks');
+   if(prData.headRefOid!==head||prData.baseRefName!==base)return item('requiredChecks','fail','the light judgement is checked at the current PR HEAD and base only');
+   return item('requiredChecks','pass',`no required check on ${base} and no testCommand on ${rules.baseSha}: --light judged ${head} a docs-only change, which runs no code`,{source:'light-docs-only'});
+  }
   if(!chain)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}; pass the review chain with --review-status <status.json>... (review-run's): its recorded test is then run by ${at} --review-status <the same status.json...> (pass --local-check <evidence>), or a chain without a test (--no-test) is checked here${github()}`);
-  if(!chain.passed)return item('requiredChecks','fail',`${none} and ${base} declares no testCommand; the review chain did not pass (reviewEvidence, reviewedHead), so its verification does not count`);
+  if(!chain.passed)return item('requiredChecks','fail',`${none} and ${base} declares no testCommand; the review chain did not pass (reviewEvidence, reviewedHead), so its verification does not count${chain.undetermined?' (its evidence could not be read: run the same merge-check again)':''}`,chain.undetermined?{kind:UNDETERMINED}:{});
   const verified=chainVerification(chain.entries);
   if(verified.problem)return item('requiredChecks','fail',`${none} and ${base} declares no testCommand; ${verified.problem}${github()}`);
   if(verified.test)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand; the review chain verified with ${JSON.stringify(verified.test)}: run ${at} --review-status <the same status.json...> and pass --local-check <evidence>${github()}`);
@@ -161,32 +175,177 @@ function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain){
   :item('requiredChecks','pass',`local-check succeeded on ${head} with the command the review chain recorded (${base} ${rules.baseSha} declares no testCommand)`,{source:'local-check-review-chain',evidence:localCheck});
 }
 
-function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null){
+/**
+ * The commit statuses of one commit, read for required checks. A rule without an app takes the latest status of its name from
+ * the combined status, as before. A rule that names an app (integration_id) takes only a status that app issued: the combined
+ * status names no issuer (creator is null there), so the list of statuses is read, and each creator is bound to the app by its
+ * bot account. Only a GitHub App acts as a Bot whose login is <app slug>[bot] (a user or an organization cannot take that
+ * suffix), so the slug is read from the login and apps/<slug> gives the app id to compare. A status by a user, an organization
+ * or another app is not that check; a status whose issuer cannot be bound to an app is unverified, not passed.
+ * Nothing more than the combined status is read unless a rule with an app has a status of its name.
+ */
+const APP_SLUG=/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?$/;
+function commitStatuses(gh,repo,sha){
+ let combined,listed;const apps=new Map();
+ const all=()=>combined??=pages(gh,`repos/${repo}/commits/${sha}/status`,d=>d.statuses,d=>d.total_count);
+ const list=()=>listed??=pages(gh,`repos/${repo}/commits/${sha}/statuses`,d=>d);
+ const appId=slug=>{
+  if(!apps.has(slug)){let found;try{const id=gh(['api',`apps/${slug}`])?.id;found=Number.isSafeInteger(id)&&id>0?{id}:{error:'its answer has no app id'};}catch(error){found={error:error.message};}apps.set(slug,found);}
+  return apps.get(slug);
+ };
+ // app: the status was issued by the app the rule names; other: by someone else; unverified: by no issuer that can be bound.
+ const issuer=(creator,integrationId)=>{
+  const login=typeof creator?.login==='string'?creator.login:null;
+  // A rule whose app id is not an app's (branch protection may answer -1, "any source"): no issuer can be bound to it.
+  if(!(Number.isSafeInteger(integrationId)&&integrationId>0))return {kind:'unverified',login,reason:`the rule names the app id ${JSON.stringify(integrationId)}, which is not the id of an app, so no issuer can be bound to it`,
+   next:'name the app of the required check by its app id in the ruleset or branch protection (gh api apps/<slug> --jq .id gives it), then run merge-check again'};
+  if(!login)return {kind:'unverified',login:null,reason:'GitHub names no creator for it'};
+  if(creator.type!=='Bot')return {kind:'other',login,reason:`${login} is a ${typeof creator.type==='string'?creator.type:'account of unknown type'}, not an app`};
+  const slug=/^(.+)\[bot\]$/.exec(login)?.[1];
+  if(!slug||!APP_SLUG.test(slug))return {kind:'unverified',login,reason:`the bot account ${login} does not name an app slug (<slug>[bot])`};
+  const app=appId(slug);
+  if(app.error)return {kind:'unverified',login,slug,reason:`the app ${slug} could not be read (${app.error})`};
+  return app.id===integrationId?{kind:'app',login}:{kind:'other',login,reason:`${login} is the app ${app.id}, not ${integrationId}`};
+ };
+ return req=>{
+  const named=all().filter(s=>s?.context===req.context);
+  if(req.integrationId===null)return {status:named[0],ignored:[],unverified:[]};
+  if(!named.length)return {status:undefined,ignored:[],unverified:[]};
+  // A list that cannot be read names no issuer, and the combined status shows only the latest status of the name by anyone
+  // (another issuer's success can hide the app's failure): the state of the app's status is unknown, so it does not pass.
+  let rows;try{rows=list().filter(s=>s?.context===req.context);}
+  catch(error){return {status:undefined,ignored:[],unverified:[{login:null,state:null,reason:`the list of statuses with their creators could not be read (${error.message}), so neither the issuer nor the state of the app's status is known`}]};}
+  if(rows.some(s=>!Number.isSafeInteger(s.id)))throw Error(`a commit status of ${req.context} has no integer id, so its latest status is unknown`);
+  const byIssuer=new Map();
+  for(const s of rows){const who=issuer(s.creator,req.integrationId),key=`${who.kind}\0${who.login}`;if(!byIssuer.has(key)||byIssuer.get(key).status.id<s.id)byIssuer.set(key,{...who,status:s});}
+  const groups=[...byIssuer.values()],own=groups.filter(g=>g.kind==='app').sort((a,b)=>b.status.id-a.status.id)[0];
+  const note=g=>({login:g.login,state:g.status.state,reason:g.reason,...(g.next?{next:g.next}:g.slug?{next:`gh api apps/${g.slug} --jq .id`}:{})});
+  return {status:own?.status,ignored:groups.filter(g=>g.kind==='other').map(note),unverified:own?[]:groups.filter(g=>g.kind==='unverified').map(note)};
+ };
+}
+
+function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,lightItem=null){
  const required=rules.contexts;
- if(!required.length)return checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain);
+ if(!required.length)return checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem);
  const runs=pages(gh,`repos/${repo}/commits/${head}/check-runs`,d=>d.check_runs,d=>d.total_count);
- const statuses=pages(gh,`repos/${repo}/commits/${head}/status`,d=>d.statuses,d=>d.total_count);
+ const statusOf=commitStatuses(gh,repo,head);
  const results=required.map(req=>{
   const candidates=runs.filter(r=>r.name===req.context&&(r.head_sha===undefined||r.head_sha===head)&&(req.integrationId===null||r.app?.id===req.integrationId));
   // #2281: ids that are not integers cannot be ordered, so the latest run would be a guess.
   if(candidates.some(r=>!Number.isSafeInteger(r.id)))throw Error(`a check run of ${req.context} has no integer id, so its latest run is unknown`);
   candidates.sort((a,b)=>b.id-a.id);
   const run=candidates[0];
-  const status=req.integrationId===null?statuses.find(s=>s.context===req.context):undefined;
-  // A check run and a commit status of the same name must both succeed.
+  const {status,ignored,unverified}=statusOf(req);
+  const issuers={...(ignored.length?{ignored}:{}),...(unverified.length?{unverified}:{})};
+  const why=!unverified.length?ignored.length?` (a commit status of this name is not from the app ${req.integrationId} the rule names: ${ignored.map(u=>u.reason).join('; ')})`:''
+   :` (a commit status of this name, issued by ${unverified.map(u=>`${u.login??'an unnamed creator'}: ${u.reason}`).join('; ')}, cannot be bound to the app ${req.integrationId} the rule names, so it is not taken as passed)`;
+  // Every check run and commit status of the name from the rule's issuer must succeed. A status whose issuer cannot be bound to
+  // the app may be the app's: it never passes the check, and one that is not success keeps it from passing even beside the app's
+  // own success. A status that is known to be from someone else (a user, an organization, another app) is not the check.
+  const doubt=unverified.filter(u=>u.state!=='success');
   const found=[
+   ...(doubt.length?[{state:'unverified',conclusion:doubt[0].state??null,runId:null,url:null}]:[]),
    ...(run?[{state:run.status!=='completed'?'pending':run.conclusion==='success'?'pass':run.conclusion==='cancelled'?'cancelled':'fail',conclusion:run.conclusion??run.status,runId:runIdOf(run.details_url),url:run.details_url??null}]:[]),
    ...(status?[{state:status.state==='success'?'pass':status.state==='pending'?'pending':'fail',conclusion:status.state,runId:null,url:status.target_url??null}]:[])
   ];
-  if(!found.length)return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null};
-  const rank=['fail','cancelled','pending','pass'],worst=found.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state))[0];
-  return {context:req.context,source:req.source,...worst};
+  if(!found.length&&unverified.length)return {context:req.context,source:req.source,state:'unverified',conclusion:unverified[0].state??null,runId:null,url:null,...issuers,why};
+  if(!found.length)return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null,...issuers,...(why?{why}:{})};
+  const rank=['fail','unverified','cancelled','pending','pass'],worst=found.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state))[0];
+  return {context:req.context,source:req.source,...worst,...issuers,...(worst.state==='unverified'?{why}:{})};
  });
  const notPassing=results.filter(r=>r.state!=='pass');
- const status=!notPassing.length?'pass':notPassing.some(r=>['fail','cancelled','missing'].includes(r.state))?'fail':'pending';
+ const status=!notPassing.length?'pass':notPassing.some(r=>['fail','cancelled','missing','unverified'].includes(r.state))?'fail':'pending';
  const reruns=[...new Set(results.filter(r=>r.state==='cancelled'&&r.runId).map(r=>r.runId))].map(id=>`gh run rerun ${id} --failed --repo ${repo}`);
- const detail=status==='pass'?`${results.length} required checks succeeded on ${head}`:notPassing.map(r=>`${r.context}: ${r.state}`).join('; ');
- return item('requiredChecks',status,detail,{checks:results,...(reruns.length?{next:reruns}:{})});
+ const lookups=[...new Set(results.flatMap(r=>r.state==='unverified'?r.unverified.map(u=>u.next).filter(Boolean):[]))];
+ const verify=results.some(r=>r.state==='unverified')?[...lookups.map(c=>!c.startsWith('gh api apps/')?c:`${c} (it must print the app id the rule names; a private app is read only with a token that can see it)`),
+  'run merge-check again after the issuer can be read: until then the check is not passed and the merge is not checked']:[];
+ const next=[...reruns,...verify];
+ const detail=status==='pass'?`${results.length} required checks succeeded on ${head}`:notPassing.map(r=>`${r.context}: ${r.state}${r.why??''}`).join('; ');
+ return item('requiredChecks',status,detail,{checks:results,...(next.length?{next}:{})});
+}
+
+/**
+ * "Not met" and "cannot determine" (kind on a failing item). Not met: a condition the PR does not meet, as read (a check that
+ * failed, was cancelled or is still running, an unresolved thread, another HEAD, a finding left open, a revoked grant): it
+ * stays a failure, and the item says what to fix. Cannot determine: ASC could not read or bind what decides it (a read that
+ * failed or timed out, a required check ASC did not find or whose issuer it cannot bind to the app the rule names): the PR
+ * is held, not failed for a fault of the PR, and the check is run again from the session (result.hold). Neither kind is
+ * turned into a pass by anyone's word: only a check that reads the condition met passes.
+ */
+export const UNMET='unmet',UNDETERMINED='undetermined';
+// ASC's own records (review evidence, findings, questions): a read of them that fails is a fault of the record, to fix as
+// the detail says, unless the failure is one of GitHub's reads.
+const RECORD_ITEMS=new Set(['reviewEvidence','reviewedHead','openFindings','questions','lightPath']);
+const GH_READ_ERROR=/(?:^|[\s(;:])(?:gh api \S+ failed|gh is unavailable|GraphQL errors|returned no JSON|read \d+ of \d+ items)/;
+export function kindOf(entry){
+ if(['pass','info','not-applicable'].includes(entry?.status))return null;
+ if(entry.kind===UNMET||entry.kind===UNDETERMINED)return entry.kind;
+ if(entry.status==='unreadable')return RECORD_ITEMS.has(entry.name)&&!GH_READ_ERROR.test(String(entry.detail??''))?UNMET:UNDETERMINED;
+ if(entry.name==='requiredChecks'&&Array.isArray(entry.checks)){
+  const off=entry.checks.filter(c=>c.state!=='pass');
+  return off.length&&off.every(c=>['missing','unverified'].includes(c.state))?UNDETERMINED:UNMET;
+ }
+ return UNMET;
+}
+
+/**
+ * GitHub's own judgement of the required checks of this PR at this HEAD, read when ASC cannot determine them (a required
+ * check it found missing or whose issuer it cannot bind): the status check rollup of the HEAD commit, each context with
+ * isRequired(pullRequestNumber:) (GitHub's answer for this PR), and mergeStateStatus. mergeStateStatus alone is never
+ * taken (UNSTABLE is mergeable with a failing check that is not required; BLOCKED may be anything). It confirms only when:
+ * the PR HEAD is the HEAD checked and the rollup is of it; at least one context is required and every required context
+ * completed with SUCCESS (NEUTRAL and SKIPPED are not taken); every check the base rules name (and --require-check) has a
+ * context of its name that is required (or named by --require-check) and, for a rule that names an app, is that app's
+ * check run (a commit status, whose issuer the rollup does not name, never meets such a rule here), and every context of
+ * the name succeeded, whatever isRequired says of it (a check run of another app aside); and mergeStateStatus is CLEAN,
+ * UNSTABLE or HAS_HOOKS, or BLOCKED on a base that requires a merge queue (decided by the mergeState item).
+ * mergeStateStatus only ever refuses here: it may answer for the reader (one allowed to bypass the rules), so nothing is
+ * passed on its word. Returns {confirmed, kind, why, required}.
+ */
+const ROLLUP_OK=n=>n?.__typename==='CheckRun'?n.status==='COMPLETED'&&n.conclusion==='SUCCESS':n?.__typename==='StatusContext'&&n.state==='SUCCESS';
+const ROLLUP_WAIT=n=>n?.__typename==='CheckRun'?n.status!=='COMPLETED':n?.__typename==='StatusContext'&&['PENDING','EXPECTED'].includes(n.state);
+const rollupName=n=>n?.__typename==='CheckRun'?n.name:n?.context;
+function githubRequired(gh,repo,pr,head,rules,prData,queue,ascChecks=null){
+ const [owner,name]=repo.split('/');
+ const fields='__typename ... on CheckRun{name,status,conclusion,isRequired(pullRequestNumber:'+pr+'),checkSuite{app{databaseId}}} ... on StatusContext{context,state,isRequired(pullRequestNumber:'+pr+')}';
+ let rolled=null;
+ const nodes=connection(gh,after=>`{repository(owner:${ghq(owner)},name:${ghq(name)}){object(oid:${ghq(head)}){... on Commit{oid,statusCheckRollup{state,contexts(first:100${after?`,after:${ghq(after)}`:''}){totalCount,pageInfo{hasNextPage,endCursor},nodes{${fields}}}}}}}}`,
+  data=>{const commit=data?.data?.repository?.object;if(!commit||commit.oid!==head)throw Error(`the commit ${head} could not be read`);rolled=commit.statusCheckRollup;return rolled?.contexts??{totalCount:0,nodes:[],pageInfo:{hasNextPage:false}};});
+ const ms=prData.mergeStateStatus,gate=PASSING_MERGE_STATES.has(ms),required=nodes.filter(n=>n?.isRequired===true);
+ const shown=required.map(n=>({name:rollupName(n),type:n.__typename,...(n.__typename==='CheckRun'?{app:n.checkSuite?.app?.databaseId??null,conclusion:n.conclusion??n.status}:{state:n.state})}));
+ const result=(confirmed,kind,why)=>({confirmed,kind,why,mergeStateStatus:ms??null,required:shown});
+ if(prData.headRefOid!==head)return result(false,UNMET,`the PR HEAD is ${prData.headRefOid}, not ${head}`);
+ if(required.some(n=>!ROLLUP_OK(n)&&!ROLLUP_WAIT(n)))return result(false,UNMET,`GitHub reads a required check as not succeeded: ${required.filter(n=>!ROLLUP_OK(n)&&!ROLLUP_WAIT(n)).map(n=>`${rollupName(n)} ${n.conclusion??n.state}`).join(', ')}`);
+ if(required.some(ROLLUP_WAIT))return result(false,UNMET,`GitHub reads a required check as still running: ${required.filter(ROLLUP_WAIT).map(rollupName).join(', ')}`);
+ if(!required.length)return result(false,UNDETERMINED,'GitHub lists no required check for this PR at this HEAD, while the base rules name some');
+ const why=[];
+ for(const rule of rules.contexts){
+  // Every context of the name, whatever GitHub's isRequired says of it: a check run of another app is not the rule's, and
+  // a commit status may be anyone's (the rollup names no issuer), so one that did not succeed keeps it from passing, as
+  // in ASC's own reading. isRequired (or --require-check) only says that the rule's check is there.
+  const named=nodes.filter(n=>rollupName(n)===rule.context);
+  const own=rule.integrationId===null?named:named.filter(n=>n.__typename!=='CheckRun'||n.checkSuite?.app?.databaseId===rule.integrationId);
+  const counted=own.filter(n=>(rule.source==='--require-check'||n.isRequired===true)&&(rule.integrationId===null||n.__typename==='CheckRun'));
+  if(!own.every(ROLLUP_OK)){why.push(`${rule.context}: not every context of this name succeeded`);continue;}
+  // ASC found a commit status of the name whose issuer it cannot bind to the rule's app: the rollup names no issuer either
+  // and shows only the latest status of a name, so whether the app's own status succeeded stays unknown.
+  if(rule.integrationId!==null&&(ascChecks??[]).some(c=>c.context===rule.context&&c.state==='unverified')){why.push(`${rule.context}: a commit status of this name whose issuer neither ASC nor GitHub's rollup binds to the app ${rule.integrationId}`);continue;}
+  // A rule that names an app is met only by that app's check run: a commit status alone cannot be bound to the app here,
+  // and mergeStateStatus is not taken for it (it may answer for the reader, who may be allowed to bypass the rule).
+  if(!counted.length)why.push(`${rule.context}: GitHub lists no ${rule.source==='--require-check'?'':'required '}${rule.integrationId!==null?`check run of this name from the app ${rule.integrationId}`:'context of this name'} at this HEAD`);
+ }
+ if(!gate&&!(queue===true&&ms==='BLOCKED'))why.push(`mergeStateStatus ${ms} does not say the PR can merge`);
+ return why.length?result(false,UNDETERMINED,why.join('; ')):result(true,null,`GitHub reads every required check of PR ${pr} at ${head} as succeeded (${required.length} required, isRequired), with mergeStateStatus ${ms}`);
+}
+
+/** requiredChecks with GitHub's judgement when ASC cannot determine it (kindOf): confirmed, a pass with source
+ * github-required and ASC's reading kept; otherwise ASC's item, with GitHub's reading and the kind it gives. */
+function requiredChecksItem(gh,repo,pr,head,rules,prData,queue,read){
+ let own;try{own=read();}catch(error){own=item('requiredChecks','unreadable',error.message);}
+ if(kindOf(own)!==UNDETERMINED||!rules.contexts.length)return own;
+ let github;try{github=githubRequired(gh,repo,pr,head,rules,prData,queue,own.checks??null);}catch(error){return {...own,kind:UNDETERMINED,github:{confirmed:false,why:`GitHub's judgement could not be read either (${error.message})`}};}
+ if(github.confirmed)return item('requiredChecks','pass',`ASC could not determine the required checks (${own.detail}); ${github.why}`,{source:'github-required',checks:own.checks??null,asc:{status:own.status,detail:own.detail},github});
+ return {...own,kind:github.kind,detail:`${own.detail}; GitHub's judgement does not confirm it: ${github.why}`,github};
 }
 
 function compare(gh,repo,from,to){
@@ -398,10 +557,10 @@ function reviewLocal(entries){const dir=entries?.[0]?.status?.targetDirectory;re
 /**
  * #2510: the High and Medium findings the chain leaves open (those of its last review) and those an earlier request of the
  * chain gave its Reviewer as settled (review.decidedFindings), each settled only by the decision owner's decision on a
- * question it is bound to (asc-question-finding in a PR comment, question-decisions.mjs, as host-session and review-run
- * read it). Returns {problem} when one is not settled, else {note, findings}; nothing to settle gives {}.
+ * question it is bound to (asc-question-finding in a PR comment) or on the finding itself (asc-finding-decision: 対象外 or
+ * 保留 with the Issue that takes it), read in question-decisions.mjs as host-session and review-run read it. Returns {problem} when one is not settled, else {note, findings}; nothing to settle gives {}.
  */
-const FINDING_ASK=`a finding with the same content as a question the decision owner decided 対象外 or 保留 (or raised from it) is bound to that question by one line in a PR comment: "${FINDING_QUESTION_LINE} <finding id> <question id>", with the decision owner's words quoted on a ">" line in the same comment (the binding line first, or a blank line after the quote: a line right after a quote is part of it). An Agent writes it only for a statement of the decision owner in this conversation; a finding bound to a question decided 対象内, or to none, stays open (review.md「質問の処置」)`;
+const FINDING_ASK=`the decision owner decides a finding bound to no question with one line in a new PR comment: "${FINDING_DECISION_LINE} <finding id> 対象外 #<Issue>" (not fixed in this PR; the Issue of this repository fixes it) or "${FINDING_DECISION_LINE} <finding id> 保留 #<Issue>" (merge with the decision open in that Issue), with the decision owner's words quoted on a ">" line in the same comment (the record line first, or a blank line after the quote); "${FINDING_DECISION_LINE} <finding id> 対象内" in a newer comment revokes it. Or: a finding with the same content as a question the decision owner decided 対象外 or 保留 (or raised from it) is bound to that question by one line in a PR comment: "${FINDING_QUESTION_LINE} <finding id> <question id>", with the decision owner's words quoted on a ">" line in the same comment (the binding line first, or a blank line after the quote: a line right after a quote is part of it). An Agent writes either line only for a statement of the decision owner in this conversation, never a decision the decision owner did not state; a finding bound to a question decided 対象内, or to none, stays open (review.md「質問の処置」)`;
 function findingSettlement(chain,entries,settle){
  const open=chain.counts.high+chain.counts.medium;
  // The one list host-session and review-run bind the decisions to as well (chainFindingList).
@@ -422,8 +581,8 @@ function findingSettlement(chain,entries,settle){
   const answerAsk=answers.length?`; ${answers.map(id=>{const q=findingQuestion(id);return `${id} is the unresolved answer of the reached question ${q}: the decision owner settles it with "${QUESTION_DECISION_LINE} ${q} 対象外" or "${QUESTION_DECISION_LINE} ${q} 保留"`;}).join('; ')}, in a PR comment made after that re-check, with "${QUESTION_SOURCE_LINE} <id> <status SHA-256>" of the review that raised the question (no ${FINDING_QUESTION_LINE} line; an Agent writes it only for a statement of the decision owner in this conversation)`:'';
   return {problem:`${open?`${openLastProblem(chain.last,chain.counts)}. `:''}${left.length} High or Medium finding(s) are not settled by a decision of the decision owner (${left.join(', ')})${given.length?`; ${given.join(', ')} went to a later Reviewer as settled, and the decision is no longer in force: a later review of this chain did not check it, so fix it and run a new first review of the whole PR (host-session --diff-base <base>, without --previous-review), which carries the reviews that left it open`:''}${answerAsk}${why.length?`; lines not taken: ${why.slice(0,5).map(entry=>`${entry.where}: ${entry.why}`).join('; ')}`:''}. Otherwise ${FINDING_ASK}`};
  }
- const list=[...settled.values()].map(f=>`${f.id} -> ${f.question} ${f.decision}`),held=[...settled.values()].filter(f=>f.decision==='保留');
- return {note:`${settled.size} High or Medium finding(s) settled by the decision owner's decided questions: ${list.join('; ')}${held.length?`. ${held.length} of them 保留: the decision is still open, keep it in the PR and at the head of every report`:''}`,findings:[...settled.values()].map(({id,question,decision,by,at,where})=>({id,question,decision,by,at,where}))};
+ const list=[...settled.values()].map(f=>f.question?`${f.id} -> ${f.question} ${f.decision}`:`${f.id} ${f.decision} #${f.issue} (${FINDING_DECISION_LINE})`),held=[...settled.values()].filter(f=>f.decision==='保留');
+ return {note:`${settled.size} High or Medium finding(s) settled by the decision owner's decisions: ${list.join('; ')}${held.length?`. ${held.length} of them 保留: the decision is still open, keep it in the PR and at the head of every report`:''}`,findings:[...settled.values()].map(({id,question,issue,decision,by,at,where})=>({id,question,...(issue?{issue}:{}),decision,by,at,where}))};
 }
 function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Map(),settle=null){
  const verify=settledFindings=>verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots,settledFindings});
@@ -464,7 +623,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
   if(!first.gitDir||!first.gitCommonDir||!validBranchName(first.branch)||initial.some(status=>['targetDirectory','gitDir','gitCommonDir'].some(field=>status[field]!==first[field]))||!reviewRetirementChain(coverageCommon,entries,null,snapshots))return {evidence:item('reviewEvidence','fail','reviewed base coverage requires complete initial worktree metadata and a persistable clean review chain'),reviewed:null};
  }
  const baseCoverage=baseReviews.length?loadBaseReviewCoverage(coverageCommon,repo,baseReviews,number=>gh(['api',`repos/${repo}/pulls/${number}`]),snapshots,baseReviewSuffix,mergeBase):null;
- if(baseCoverage&&headRepo!==repo)return {evidence:item('reviewEvidence','fail','reviewed base coverage requires the same PR repository'),reviewed:null};
+ if(baseCoverage&&!sameRepositoryName(headRepo,repo))return {evidence:item('reviewEvidence','fail','reviewed base coverage requires the same PR repository'),reviewed:null};
  const scopeContains=(owed,chainBase,reviewHead)=>{
   try{
    const common=commonDirOf(chain.initial.items[0].status.targetDirectory);
@@ -652,6 +811,25 @@ function lightConfig(gh,repo,ref){
  return c?parseLightConfig(decode(c)):null;
 }
 
+/**
+ * The paths the push of the PR's merge changes, as risk-check's mergePushPaths reads them locally: both sides of a rename.
+ * None (a path filter then counts as matching) when that cannot be confirmed: no file, 1,000 commits or more (GitHub then
+ * runs the workflow whatever the paths), or a path that may land elsewhere because the base tip no longer has a changed
+ * file, or the directory of an added one (Git's rename detection can carry the change there). Read only for a change the
+ * gate takes light otherwise, so a large change costs no tree reads.
+ */
+function mergePushPaths(gh,repo,base,cmp){
+ const paths=cmp.files.flatMap(f=>[f.filename,...(f.previous_filename?[f.previous_filename]:[])]);
+ if(!paths.length||!Number.isInteger(cmp.total_commits)||cmp.total_commits>=1000)return [];
+ const tip=gh(['api',`repos/${repo}/commits/${encodeURIComponent(base)}`]).commit?.tree?.sha??null;
+ const has=(p,dir)=>{const m=treeMode(gh,repo,tip,p).mode;return dir?m==='040000':Boolean(m)&&m!=='040000';};
+ const lands=(p,added)=>added?(p.lastIndexOf('/')<0||has(p.slice(0,p.lastIndexOf('/')),true)):has(p,false);
+ for(const f of cmp.files){
+  if(!lands(f.filename,f.status==='added'||f.status==='renamed'||f.status==='copied'))return [];
+  if(f.previous_filename&&!lands(f.previous_filename,false))return [];
+ }
+ return paths;
+}
 /** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
 function checkLight(gh,repo,head,base){
  const ref=`?ref=${encodeURIComponent(base)}`;
@@ -687,12 +865,13 @@ function checkLight(gh,repo,head,base){
  const dir=contents(gh,`repos/${repo}/contents/.github/workflows${ref}`);
  if(Array.isArray(dir)){
   const entries=[];
-  for(const e of dir.filter(e=>e.type==='file')){
+  for(const e of dir.filter(e=>e.type==='file'&&isWorkflowFile(e.path))){ // the workflows GitHub runs, as risk-check lists them
    const w=contents(gh,`repos/${repo}/contents/${e.path}${ref}`);
    // Empty content (a file over 1MB, or gone) cannot be read: treated as a deploy (fail closed).
    if(!w||typeof w.content!=='string'||!w.content)reasons.push(`${e.path}: unreadable at the base (treated as deploy on merge)`);else entries.push({name:e.path,text:decode(w)});
   }
-  for(const w of deployWorkflows(entries))reasons.push(`${w}: runs on push and deploys or releases (deploy on merge)`);
+  // The same judgement as risk-check (mergePushPaths there): the PR's base branch and the paths the merge's push changes.
+  reasons.push(...deployReasons(entries,{branches:[String(base).replace(/^refs\/heads\//,'')],paths:gate.reasons.length?[]:mergePushPaths(gh,repo,base,cmp)}));
  }
  const list=files.map(f=>`${f.path} (+${f.additions}/-${f.deletions})`),extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path),fileStats:files.map(f=>({path:f.path,status:f.status,additions:f.additions,deletions:f.deletions}))};
  return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) (${gate.stats.nonTestFiles} non-test) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
@@ -877,12 +1056,12 @@ const listBinding=list=>Array.isArray(list)?{count:list.length,sha256:sha256(lis
 function readContent(repo,pr,head,prData,items){
  const found=name=>items.find(entry=>entry.name===name),checks=found('requiredChecks'),review=found('reviewEvidence');
  const sameHead=typeof prData.headRefOid==='string'&&prData.headRefOid.toLowerCase()===String(head).toLowerCase();
- const checkList=!sameHead?null:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:checks?.source==='no-test-chain'?{noTestChain:checks.chain}:null);
+ const checkList=!sameHead?null:checks?.source==='github-required'?{githubRequired:true}:checks?.source==='light-docs-only'?{lightDocsOnly:true}:checks?.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??(checks?.evidence!==undefined?{localCheck:checks.evidence}:checks?.source==='no-test-chain'?{noTestChain:checks.chain}:null);
  // #2536: the PR's node id, which the enqueuePullRequest of a merge queue names instead of the number (src/merge-evidence.mjs).
  return {repo,pr,prNodeId:typeof prData.id==='string'?prData.id:null,head:prData.headRefOid??null,base:prData.baseRefName??null,baseSha:prData.baseRefOid??null,state:prData.state??null,isDraft:prData.isDraft??null,
   mergeStateStatus:prData.mergeStateStatus??null,bodySha256:typeof prData.body==='string'?sha256(prData.body):null,comments:prData.comments?.totalCount??null,
   threads:listBinding((prData.threads??[]).map(thread=>[thread.id??null,thread.isResolved===true])),
-  checks:checkList===null?null:Array.isArray(checkList)?listBinding(checkList):checkList.noTestChain?{noTestChain:listBinding(checkList.noTestChain)}:{localCheckSha256:sha256(checkList.localCheck??null)},
+  checks:checkList===null?null:Array.isArray(checkList)?listBinding(checkList):checkList.githubRequired?{asc:listBinding(checks.checks?.map(({context,state,conclusion,runId})=>({context,state,conclusion,runId}))??null),github:listBinding(checks.github.required)}:checkList.lightDocsOnly?{lightDocsOnly:true}:checkList.noTestChain?{noTestChain:listBinding(checkList.noTestChain)}:{localCheckSha256:sha256(checkList.localCheck??null)},
   reviewStatus:listBinding(review?.statusSha256),reviewed:review?.reviewed??null};
 }
 
@@ -976,18 +1155,28 @@ function mergeCommitChecks(gh,repo,oid,base){
    .filter(r=>suite(r?.check_suite_id)&&typeof r.event==='string'&&r.event).map(r=>[r.check_suite_id,r.event]));
   const event=run=>suite(run.check_suite?.id)?eventOf.get(run.check_suite.id)??null:null;
   const stateOf=run=>!run?'missing':run.status!=='completed'?'pending':run.conclusion;
-  // A required check is matched as checkRequired matches it: by name, and by its app when the rule names one.
+  // A required check run is matched as checkRequired matches it: by name, and by its app when the rule names one.
   const matches=(run,req)=>run?.name===req.context&&(req.integrationId===null||run.app?.id===req.integrationId);
   const latest=(req,pick)=>typeof req?.context!=='string'||!req.context?undefined:runs.filter(r=>matches(r,req)&&pick(event(r))).sort((a,b)=>b.id-a.id)[0];
   const results=required.map(req=>({context:req.context,state:stateOf(latest(req,e=>e==='merge_group'))}));
   const postMerge=required.flatMap(req=>{const run=latest(req,e=>e==='push');return run?[{context:req.context,state:stateOf(run)}]:[];});
   const unattributed=required.flatMap(req=>{const run=latest(req,e=>e!=='merge_group'&&e!=='push');return run?[{context:req.context,state:stateOf(run),event:event(run)}]:[];});
+  // A required check reported as a commit status has no check suite, so it is bound to no event: it is listed apart, taken as
+  // checkRequired takes it (by name, and by its issuing app when the rule names one), and not counted.
+  // Read apart: statuses that cannot be read leave the check runs listed, and say so.
+  let statuses=[],statusError=null;
+  try{const statusOf=commitStatuses(gh,repo,oid);
+   statuses=required.flatMap(req=>{if(typeof req?.context!=='string'||!req.context)return [];const {status,unverified}=statusOf(req);
+    return status?[{context:req.context,state:status.state}]:unverified.length?[{context:req.context,state:'unverified'}]:[];});
+  }catch(error){statusError=error.message;}
   const ok=results.filter(r=>r.state==='success').length,failed=results.filter(r=>r.state!=='success');
   const list=rows=>rows.map(r=>`${r.context} ${r.state}${'event' in r?` (${r.event??'no workflow run'})`:''}`).join(', ');
   return item('mergeCommitChecks','info',`${ok} of ${results.length} required checks succeeded in the merge queue (merge_group runs) on the merge commit ${oid}`
    +(failed.length?`; not successful in the queue: ${list(failed)}`:'')
    +(postMerge.length?`; after the merge, push runs on the same commit (post-merge verification, not queue checks): ${list(postMerge)}`:'')
-   +(unattributed.length?`; runs bound to neither event (not counted): ${list(unattributed)}`:''),{checks:results,postMerge,unattributed});
+   +(unattributed.length?`; runs bound to neither event (not counted): ${list(unattributed)}`:'')
+   +(statuses.length?`; commit statuses, bound to no event (not counted): ${list(statuses)}`:'')
+   +(statusError?`; the commit statuses were not read (${statusError})`:''),{checks:results,postMerge,unattributed,...(statuses.length?{statuses}:{}),...(statusError?{statusesUnreadable:statusError}:{})});
  }catch(error){return item('mergeCommitChecks','info',`unreadable: ${error.message}; the checks on the merge commit were not read`);}
 }
 
@@ -1038,6 +1227,38 @@ function mergeGroupRuns(gh,repo,pr,head,base,group=null){
  }catch(error){return [{unreadable:error.message}];}
 }
 
+/**
+ * A read that failed for a reason of the moment (gh could not start or timed out, a connection failed, GitHub answered
+ * 5xx or a secondary rate limit) is tried again, after a short wait, at most twice for one call and RETRY_BUDGET times in
+ * one run (each call may wait up to its timeout). The last answer is returned as it came, so every reader of its error
+ * text (the plan limit, a 404 read as absent) reads the same text. Each try is counted as a gh call.
+ */
+export const RETRY_BUDGET=4;
+const TRANSIENT=/HTTP 5\d\d|\b(?:timed? ?out|timeout)\b|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|connection reset|unexpected EOF|TLS handshake|could not resolve host|i\/o timeout|secondary rate limit/i;
+const RETRY_WAIT_MS=[1000,3000];
+function retrying(runner,sleep,counter){
+ let left=RETRY_BUDGET;
+ return args=>{
+  let p=runner(args);
+  for(let attempt=0;attempt<RETRY_WAIT_MS.length&&left>0&&(p?.error||p?.status!==0&&TRANSIENT.test(String(p?.stderr??'')));attempt++){
+   left--;sleep(RETRY_WAIT_MS[attempt]);counter.calls++;p=runner(args);
+  }
+  return p;
+ };
+}
+
+/** The failing items by kind, and the hold of a check that failed only on what ASC cannot determine. */
+function verdictOf(items,passed){
+ if(passed)return {};
+ const failing=items.map(entry=>({entry,kind:kindOf(entry)})).filter(f=>f.kind);
+ for(const f of failing)f.entry.kind=f.kind;
+ const names=kind=>failing.filter(f=>f.kind===kind).map(f=>f.entry.name);
+ const unmet=names(UNMET),undetermined=names(UNDETERMINED);
+ // The owner's way out of a review item unmet (REVIEW_EXIT, as the hook gives it): not a way for the Agent.
+ return {blocking:{unmet,undetermined,...unmet.some(n=>REVIEW_ITEMS.includes(n))?{ownerExit:REVIEW_EXIT}:{}},...(!unmet.length&&undetermined.length?{hold:{items:undetermined,
+  reason:`ASC could not determine ${undetermined.join(', ')} (each item's detail says what it read), and found no condition unmet: the PR is held, not failed. Run the same merge-check again (hold.rerun, when the CLI ran it); a person's approval does not make it pass. The person may turn off only the merge hook's check of a passed merge-check (ASC_MERGE_EVIDENCE=0 in the Host settings); the HEAD binding (--match-head-commit) and the --admin confirmation stay`}}:{})};
+}
+
 export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null,testEvidence=defaultTestEvidence}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
  const snapshots=options.reviewSnapshots??new Map();
@@ -1058,7 +1279,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
  for(const s of scopes)if(!(s.kind==='repo'?REPO:OWNER).test(s.value))throw Error(`Invalid revocation scope ${s.value}`);
- const counter={calls:0},gh=readOnlyGh(runner,counter),items=[],mergedPrBranches=new Map();
+ const counter={calls:0},gh=readOnlyGh(retrying(runner,sleep,counter),counter),items=[],mergedPrBranches=new Map();
  // #2437: before the first read of this check, so a pass bound to it is ordered against a failure by when each read.
  // Date.now, the clock the merge evidence is written and judged by (src/merge-evidence.mjs).
  const readStartedAt=new Date(Date.now()).toISOString();
@@ -1069,7 +1290,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   if(!afterMerge&&typeof prData.body!=='string')throw Error('The PR body is missing or invalid');
  }catch(error){
   items.push(item('pullRequest','unreadable',error.message));
-  return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,passed:false,items,ghCalls:counter.calls,observedAt:new Date().toISOString(),authority:'Not a merge permission.'};
+  return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,passed:false,items,...(afterMerge?{}:verdictOf(items,false)),ghCalls:counter.calls,observedAt:new Date().toISOString(),authority:'Not a merge permission.'};
  }
  items.push(prData.headRefOid===head?item('head','pass',`PR HEAD is ${head}`):item('head','fail',`PR HEAD is ${prData.headRefOid}, expected ${head}`));
  items.push(prData.baseRefName===base?item('base','pass',`PR base is ${base}`):item('base','fail',`PR base is ${prData.baseRefName}, expected ${base}`));
@@ -1142,7 +1363,8 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
    const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
-   else items.push(item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
+   // The evidence could not be read (a read of GitHub that failed): the reviewed HEAD is not known, which is not a fault of the PR.
+   else items.push(evidence&&kindOf(evidence)===UNDETERMINED?item('reviewedHead','fail',`no reviewed HEAD: the review evidence could not be read (${evidence.detail}); run the same merge-check again`,{kind:UNDETERMINED}):item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
    // #2428: settled carried ids are read too, for a decision the decision owner already recorded for them.
    if(questions.length||settled.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,head,prData,questions,paths,chainEnd,settled);
@@ -1162,8 +1384,9 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    const noted=r=>rules.planLimited?{...r,detail:`${r.detail}; ${PLAN_NOTE}`,planLimited:true}:r;
    // The review chain counts for requiredChecks (a base with no required check and no testCommand) only when it passed.
    const passedItem=name=>items.find(entry=>entry.name===name)?.status==='pass';
-   const chain=reviewStatus?{entries:reviewStatus,passed:passedItem('reviewEvidence')&&passedItem('reviewedHead'),local:reviewLocal(reviewStatus)??localWorktree,testEvidence}:null;
-   items.push(noted(attempt('requiredChecks',()=>checkRequired(gh,repo,head,base,rules,localCheck,prData,chain))));
+   const chain=reviewStatus?{entries:reviewStatus,passed:passedItem('reviewEvidence')&&passedItem('reviewedHead'),undetermined:['reviewEvidence','reviewedHead'].some(name=>{const entry=items.find(e=>e.name===name);return entry&&kindOf(entry)===UNDETERMINED;}),local:reviewLocal(reviewStatus)??localWorktree,testEvidence}:null;
+   const lightItem=light?items.find(entry=>entry.name==='lightPath')??null:null;
+   items.push(noted(requiredChecksItem(gh,repo,pr,head,rules,prData,queue,()=>checkRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem))));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).
    items.push(attempt('upToDate',()=>{const c=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);const ok=['ahead','identical'].includes(c.status);
     if(ok)return item('upToDate','pass',`${head} contains ${base}`);
@@ -1188,6 +1411,6 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status)),observedAt=new Date(Date.now()).toISOString();
  // #2488: a script that merged through a merge queue tells waiting (pending: read again, bounded) from a failure (stop).
  const pending=!passed&&items.some(i=>i.status==='pending')&&items.every(i=>['pass','info','not-applicable','pending'].includes(i.status));
- return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,...(judgedTip?{baseTip:judgedTip}:{}),read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
+ return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,...(judgedTip?{baseTip:judgedTip}:{}),read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(afterMerge?{}:verdictOf(items,passed)),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }

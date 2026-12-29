@@ -17,7 +17,7 @@
  * - that every code, doc and test ref resolves (the file exists and names the declaration, heading or test).
  * - #2594, the ways to write (writeGuidance, against src/write-guidance.mjs): every kind of WRITE_GUIDANCE is listed in
  *   the graph and every kind of the graph is in it (missing, orphan); every decision of the hook has a kind: each function
- *   of DECISIONS (src/edit-context.mjs) is the code of a kind, each DENY_KINDS way of the external guard has its kind, and
+ *   of DECISIONS (src/edit-context.mjs) is the code of a kind, and
  *   each class of EXTERNAL_DECISION that asks is named by a kind (uncovered); a deny or ask is built only through guided()
  *   (literal: no `decision:'deny'|'ask'` in src/ outside src/write-guidance.mjs); each kind names a line of the index and
  *   the index is at most 10 lines (group).
@@ -372,7 +372,8 @@ function refProblem(root,{kind,file,name}){
  if(!fs.existsSync(full))return `${file} does not exist`;
  const text=fs.readFileSync(full,'utf8');
  if(kind==='doc')return docSection(root,file,name)===null?`${file} has no heading 「${name}」`:null;
- if(kind==='test')return ['\'','"','`'].some(q=>text.includes(`test(${q}${name}${q}`))?null:`${file} has no test named ${JSON.stringify(name)}`;
+ // A node:test file names its test `test('…'`; a step file moved by scripts/bdd-codemod.mjs keeps it as `nodeTest('…'`.
+ if(kind==='test')return ['\'','"','`'].some(q=>text.includes(`test(${q}${name}${q}`)||text.includes(`nodeTest(${q}${name}${q}`))?null:`${file} has no test named ${JSON.stringify(name)}`;
  const declared=new RegExp(`(?:function\\*?\\s+|(?:const|let|var|class)\\s+)${escape(name)}\\b`).test(text);
  return declared?null:`${file} declares no ${name}`;
 }
@@ -389,8 +390,8 @@ export async function guidanceSources(root){
  const load=f=>import(pathToFileURL(path.join(root,f)).href);
  const [wg,ec,ext]=await Promise.all([load('src/write-guidance.mjs'),load('src/edit-context.mjs'),load('src/external-change-guard.mjs')]);
  const srcDir=path.join(root,'src'),files=Object.fromEntries(fs.readdirSync(srcDir).filter(f=>f.endsWith('.mjs')).sort().map(f=>[`src/${f}`,fs.readFileSync(path.join(srcDir,f),'utf8')]));
- return {guidance:wg.WRITE_GUIDANCE,groups:wg.GUIDANCE_GROUPS,index:wg.writeGuidanceIndex(),unreadPrefix:wg.UNREAD_PREFIX,
-  decisions:ec.DECISIONS.map(f=>f.name),denyKinds:[...ext.DENY_KINDS],externalDecision:{...ext.EXTERNAL_DECISION},files};
+ return {guidance:wg.WRITE_GUIDANCE,groups:wg.GUIDANCE_GROUPS,index:wg.writeGuidanceIndex(),
+  decisions:ec.DECISIONS.map(f=>f.name),externalDecision:{...ext.EXTERNAL_DECISION},files};
 }
 // A comment line (// …, * … of a block comment) only describes the form.
 const COMMENT_LINE=/^\s*(?:\/\/|\/?\*)/;
@@ -401,7 +402,6 @@ function guidanceChecks(graph,src,add){
  for(const k of listed.keys())if(!Object.hasOwn(src.guidance,k))add({check:'guidance',key:`orphan:${k}`,basis:'derived',elements:[k],message:`writeGuidance ${k} has no way to write in src/write-guidance.mjs`});
  const deciders=new Set([...listed.values()].map(w=>{try{return parseRef(w.code).name;}catch{return null;}}));
  for(const f of src.decisions)if(!deciders.has(f))add({check:'guidance',key:`decider:${f}`,basis:'derived',elements:[f],message:`the hook decision ${f} (DECISIONS of src/edit-context.mjs) is the code of no kind in writeGuidance`});
- for(const k of src.denyKinds)if(!Object.hasOwn(src.guidance,src.unreadPrefix+k))add({check:'guidance',key:`unread:${k}`,basis:'derived',elements:[k],message:`the way ${k} of the external guard (DENY_KINDS) has no kind ${src.unreadPrefix}${k}`});
  const named=new Set(Object.values(src.guidance).flatMap(e=>e.classes??[]));
  for(const [cls,to] of Object.entries(src.externalDecision))if(to==='ask'&&!named.has(cls))add({check:'guidance',key:`class:${cls}`,basis:'derived',elements:[cls],message:`the external class ${cls} asks, and no kind names it (classes)`});
  for(const [k,e] of Object.entries(src.guidance))if(!Object.hasOwn(src.groups,e.group))add({check:'guidance',key:`group:${k}`,basis:'derived',elements:[k],message:`${k} names the index line ${e.group}, which is not in GUIDANCE_GROUPS`});

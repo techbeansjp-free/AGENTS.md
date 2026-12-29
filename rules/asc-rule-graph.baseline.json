@@ -21,12 +21,6 @@
    "note": "「確かめたが変更は要らない」出口が無い（#2541）"
   },
   {
-   "label": "B3",
-   "check": "gate-bypass",
-   "key": "INV-gate:pr.gh-api-merge-route",
-   "note": "merge-checkの合格を通らずにmergedへ着く経路（gh apiのmergeの経路。#2536のenqueuePullRequestは、hookが照合するので外した）"
-  },
-  {
    "label": "B2",
    "check": "has-exit",
    "key": "INV-table-exit:{\"kind\":\"remediation\",\"open\":true,\"round\":2}",
@@ -54,7 +48,7 @@
    "label": "C3",
    "check": "single-carrier",
    "key": "INV-single-record:q.disposition-record",
-   "note": "1つの処置が4種類の行・2つの場所に分かれる"
+   "note": "1つの処置が5種類の行・2つの場所に分かれる"
   },
   {
    "label": "B4",

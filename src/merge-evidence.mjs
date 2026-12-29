@@ -13,21 +13,29 @@
  *   #2536: so is an enqueuePullRequest through `gh api graphql` (src/merge-guard.mjs queueCalls): its expectedHeadOid
  *   must be the HEAD of a usable pass whose read content names the same PR node id (prNodeId, src/merge-check.mjs); a
  *   pass without it (an older merge-check) is not used for it. Other commands are not checked (#2186);
- *   ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard.
+ *   ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard. ASC_MERGE_EVIDENCE=0 turns off this check alone: the
+ *   binding to a full --match-head-commit, the --admin confirmation and the refusals of src/merge-guard.mjs stay. It is
+ *   the person's way past a merge-check that misjudges or cannot determine a PR; no word of anyone makes merge-check pass.
+ * - A failure record names what failed and how (outcome: the failing items by kind, unmet or undetermined, and the command
+ *   that runs the same check again), and a refusal of a HEAD that such a record names says it, so no refusal leaves the
+ *   session without a command to go on with.
  * - Limits: an Agent with the same rights can write the file itself. This stops a mistaken merge or a rule not read, not a
  *   forgery: that needs a check the server requires. A Host without the hook keeps only the written rule (merge-grant.md).
  *   The hook reads files only (no process, no network), so a base that moved within the expiry is not seen, nor a change
  *   on GitHub that merge-check read: a revoked merge grant, a question decision (asc-question-decision) changed, or a
- *   finding's binding to it (asc-question-finding, #2510) removed, with the HEAD unchanged. A run of merge-check after
+ *   finding's binding to it (asc-question-finding, #2510) or a decision on a finding (asc-finding-decision) removed, with
+ *   the HEAD unchanged. A run of merge-check after
  *   the change removes the pass (it fails); the expiry bounds the rest. A hook
  *   before #2437 does not read the failure records: it refuses the passes this writes (OLD_HOOK_EXPIRY below). */
 import fs from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {createHash,randomBytes} from 'node:crypto';
 import {mergeCalls,queueCalls,VALUE_OPTION} from './merge-guard.mjs';
 import {validBranchName,gitPathFile} from './source-limits.mjs';
 import {readReviewEvidenceFile} from './review-evidence.mjs';
-import {guided,howOf} from './write-guidance.mjs';
+import {guided,howOf,REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
+import {shellArg} from './guidance-section.mjs';
 
 export const EVIDENCE_SCHEMA='asc-merge-evidence/v1';
 /* #2437: a pass bound to its read has `format: FORMAT` and its expiry in `validUntil`. Its `expiresAt` is not a time, so a
@@ -166,18 +174,70 @@ function stoppingFailure(e,found){
   return !Number.isFinite(end)||!Number.isFinite(recorded)||start<=end||(theirs.some(d=>mine.includes(d))&&start<=recorded);
  })?.m??null;
 }
+/** What a failure record keeps of a failed check: the failing items by kind (src/merge-check.mjs kindOf) and the command
+ * that runs it again (the directory it ran in and its argv), within the reader's limit. Null when there is none. */
+const ITEM_NAME=/^[A-Za-z]{1,40}$/;
+function outcomeOf(o){
+ if(!o||typeof o!=='object')return null;
+ const list=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&ITEM_NAME.test(n)).slice(0,40):[];
+ const rerun=rerunProblem(o.rerun)?null:{cwd:o.rerun.cwd,argv:o.rerun.argv};
+ const unmet=list(o.unmet),undetermined=list(o.undetermined);
+ // The error is shown as data: its first line, without the marks that would make it read as a command.
+ const error=o.error?String(o.error).split('\n')[0].replace(/[`$\\「」『』]/g,'').slice(0,200):null;
+ return {unmet,undetermined,...(error?{error}:{}),...(rerun?{rerun}:{})};
+}
+/** Why a recorded command is not a merge-check run of this ASC CLI (the hook shows only such a command), or null. The
+ * records are files any process can write, so nothing that runs code is taken from them: the CLI must be this package's
+ * own bin/asc-v05.mjs (the file the CLI records, resolved from this module), the subcommand merge-check, and the program
+ * is never the recorded one (rerunCommand puts in the node that runs this module). The directory, when the hook names
+ * the shared Git directory (common), must be a checkout of that same repository. */
+const OWN_CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
+/** The PR and HEAD a recorded merge-check judges (its argv after merge-check: <owner/repo> <PR>, --head <SHA>), and whether it
+ * is the after-merge form (which writes no pass, so running it again does not let a merge on). */
+function rerunTarget(argv){
+ const words=argv.slice(3),at=words.indexOf('--head');
+ return {pr:/^\d+$/.test(words[1]??'')?Number(words[1]):null,head:at>=0&&SHA.test(words[at+1]??'')?words[at+1].toLowerCase():null,afterMerge:words.includes('--after-merge')};
+}
+const real=file=>{try{return fs.realpathSync(file);}catch{return null;}};
+function rerunProblem(r,common=null){
+ if(!r||typeof r!=='object'||typeof r.cwd!=='string'||!path.isAbsolute(r.cwd)||!Array.isArray(r.argv)||r.argv.length<4||r.argv.length>200||!r.argv.every(a=>typeof a==='string'&&a.length<=4096))return 'not a command';
+ const [,cli,sub]=r.argv,own=real(OWN_CLI);
+ if(!own||real(cli)!==own||sub!=='merge-check')return 'not a merge-check run of this ASC CLI';
+ const target=rerunTarget(r.argv);
+ if(target.afterMerge||target.pr===null||target.head===null)return 'not a merge-check before a merge of one PR and HEAD';
+ // A directory that cannot be read (a .git that is a link or too large) is not this repository's: it never throws,
+ // so a record cannot turn the refusal into the hook's failed check (an ask).
+ if(common){let at=null;try{at=commonGitDir(r.cwd);}catch{/* unreadable: not this repository */}if(at!==common)return 'the directory is not a checkout of this repository';}
+ return null;
+}
+/** The command of a failure record that runs its merge-check again, as one line for the session's shell: from the
+ * directory it ran in, by the node that runs this module, with this CLI and the recorded arguments. The session's shell
+ * is a POSIX shell on every platform (Claude Code's Bash, Git Bash on Windows), so the words are quoted for it, never
+ * with the double quotes of a Windows command line (in which $ and ` still expand). */
+export function rerunCommand(rerun,common=null){
+ if(rerunProblem(rerun,common))return null;
+ return `cd ${shellArg(rerun.cwd,'posix')} && ${[process.execPath,OWN_CLI,...rerun.argv.slice(2)].map(a=>shellArg(a,'posix')).join(' ')}`;
+}
 /** Records a failed (or erroring) merge-check of the PRs and HEADs among its raw arguments, then removes the passes it
  * stops. read: the failed result's read (src/merge-check.mjs), or null when the content is unknown. Returns the removed
  * files. Without a written record every pass they name is removed, as before #2437. */
-export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now()}={}){
+export function revokeFailed(args,{read=null,cwd=process.cwd(),now=Date.now(),outcome=null}={}){
  const dir=dirOf(cwd);if(!dir)return [];
  const binding=bindingOf(read),targets=targetsOf(args);let found;
  try{
   const at=path.join(dir,FAILURE_DIR);fs.mkdirSync(at,{recursive:true,mode:0o700});
-  const m={schema:FAILURE_SCHEMA,...targets,readFinishedAt:binding?.readFinishedAt??new Date(now).toISOString(),contentSha256:binding?.contentSha256??null,contentSha256WithoutNodeId:binding?.contentSha256WithoutNodeId??null,recordedAt:new Date(now).toISOString(),
-   note:'Written by merge-check when it failed. A pass whose read began at or before readFinishedAt, or by recordedAt with the same content, is not used.'};
+  const kept=outcomeOf(outcome);
+  const recordOf=o=>({schema:FAILURE_SCHEMA,...targets,readFinishedAt:binding?.readFinishedAt??new Date(now).toISOString(),contentSha256:binding?.contentSha256??null,contentSha256WithoutNodeId:binding?.contentSha256WithoutNodeId??null,recordedAt:new Date(now).toISOString(),
+   ...(o?{outcome:o}:{}),
+   note:'Written by merge-check when it failed. A pass whose read began at or before readFinishedAt, or by recordedAt with the same content, is not used.'});
+  // Every reader (this writer and the hook) reads at most FILE_LIMIT bytes, and a record it cannot read stops every pass:
+  // the outcome gives way first (its command, then all of it); a record still too large is not written (the catch below
+  // removes the passes it names, as before).
+  let bytes=null;
+  for(const o of [kept,kept&&kept.rerun?{...kept,rerun:undefined}:undefined,null].filter(o=>o!==undefined)){const b=JSON.stringify(recordOf(o),null,1)+'\n';if(Buffer.byteLength(b)<=FILE_LIMIT){bytes=b;break;}}
+  if(bytes===null)throw Error(`the failure record exceeds the ${FILE_LIMIT/1024} KiB its readers read`);
   const file=path.join(at,`${now}-${process.pid}-${randomBytes(6).toString('hex')}.json`),tmp=`${file}.tmp`;
-  fs.writeFileSync(tmp,JSON.stringify(m,null,1)+'\n',{flag:'wx',mode:0o600});fs.renameSync(tmp,file);
+  fs.writeFileSync(tmp,bytes,{flag:'wx',mode:0o600});fs.renameSync(tmp,file);
   // A record matters only to a pass still live; those read at most EVIDENCE_TTL_MS before passing (bindingProblem). A
   // record whose time cannot be read (not one this writes) goes too, so it does not stop the passes for ever.
   for(const {name,m:old} of failures(dir)){const recorded=time(old.recordedAt);if(!Number.isFinite(recorded)||recorded<now-3*EVIDENCE_TTL_MS)fs.rmSync(path.join(at,name),{force:true});}
@@ -310,6 +370,26 @@ function target(cw,command,env){
  else if(/^#?\d+$/.test(arg))pr=Number(arg.replace('#',''));
  return {repos,pr};
 }
+/** What the latest failure record of a HEAD says of its check: the conditions not met, or the items ASC could not determine
+ * (the PR is held), and the command that runs the check again. '' when no record names the HEAD with an outcome. */
+// The note only adds to a refusal: whatever a failure record holds, reading it never throws out of the hook (a throw is
+// the hook's failed check, an ask, where this is a deny).
+const noteOf=(sha,found,common,pr)=>{try{return failureNote(sha,found,common,pr);}catch{return '';}};
+function failureNote(sha,found,common,pr=null){
+ const head=String(sha).toLowerCase();
+ // The latest record of this HEAD (and of this PR, when the merge names it): another PR with the same HEAD is not this one.
+ const last=(found??[]).filter(({m})=>outcomeOf(m.outcome)&&m.heads.includes(head)&&(pr===null||m.prs.includes(pr))).sort((a,b)=>(time(b.m.recordedAt)||0)-(time(a.m.recordedAt)||0))[0]?.m;
+ if(!last)return '';
+ // The command is offered only when it judges this HEAD (its --head, not another SHA among its words) and this PR.
+ const o=outcomeOf(last.outcome),target=o.rerun?rerunTarget(o.rerun.argv):null;
+ const again=target&&target.head===head&&(pr===null||target.pr===pr)?rerunCommand(o.rerun,common):null,run=again?`\`${again}\``:'同じ引数のmerge-check';
+ // The owner's way out (REVIEW_EXIT) is named only for a merge that names its PR, whose record it then is: another PR
+ // with the same HEAD (an enqueue names a node id, a merge without a number the current branch) may have failed on its own
+ // findings, which are not this PR's (CodeRabbit on PR #2705). merge-check gives it in blocking.ownerExit either way.
+ if(o.unmet.length)return `。最後のmerge-check（${last.recordedAt}）では、満たされていない条件がある（${o.unmet.join('、')}${o.undetermined.length?`。確かめられない項目：${o.undetermined.join('、')}`:''}）。その出力の各項目の手順で直してから、${run}で判定し直す${pr!==null&&o.unmet.some(n=>REVIEW_ITEMS.includes(n))?`。${REVIEW_EXIT}`:''}`;
+ if(o.undetermined.length)return `。最後のmerge-check（${last.recordedAt}）は、ASCが確かめられない項目（${o.undetermined.join('、')}）だけで不合格になり、PRは保留にしてある（満たされていない条件は見つかっていない）。${run}で判定し直す。人の承認では合格にならない。判定し直しても確かめられないときは、利用者だけが、Hostの設定の\`ASC_MERGE_EVIDENCE=0\`で合格の記録の照合だけを外せる（HEADの拘束と\`--admin\`の確認は残る）`;
+ return o.error?`。最後のmerge-check（${last.recordedAt}）は実行時の誤りで終わった（記録された誤りの文：「${o.error}」）。${run}で判定し直す`:'';
+}
 const ADVICE=`${howOf('merge.evidence')}、${EVIDENCE_TTL_MS/60000}分以内に同じHEADの完全なSHAを\`--match-head-commit\`に直接書いてmergeする。exit 0以外ならmergeしない（skills/asc/references/merge-grant.mdの「許可されたmergeの直前」）。mergeの許可が無ければmergeしない。`;
 const REASON=detail=>`ASCのmergeの合格証拠：${detail}。${ADVICE}`;
 
@@ -318,7 +398,8 @@ const REASON=detail=>`ASCのmergeの合格証拠：${detail}。${ADVICE}`;
  * never sets it). Called after mergeDecision, which refuses an unbound HEAD first. */
 export function mergeEvidenceDecision(input,options={}){
  if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string')return null;
- if(OFF.test((options.env??process.env).ASC_MERGE_GUARD??''))return null;
+ const env=options.env??process.env;
+ if(OFF.test(env.ASC_MERGE_GUARD??'')||OFF.test(env.ASC_MERGE_EVIDENCE??''))return null;
  const command=input.tool_input.command;
  // Each merge or enqueue to compare: its HEAD, which passes are of its PR and repository, and how to name it.
  const targets=[];
@@ -326,11 +407,11 @@ export function mergeEvidenceDecision(input,options={}){
   if(c.head!=='ok')continue; // mergeDecision refuses it
   if(!c.sha)return guided('deny','merge.evidence',REASON('`--match-head-commit`が変数のため、merge-checkが合格したHEADと照合できない。確認済みの完全なSHAを直接書く'));
   const {repos,pr}=target(c.cw,command,options.env??process.env);
-  targets.push({sha:c.sha,of:e=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r),name:pr!==null?`（PR ${repos[0]??''}#${pr}）`:'',
+  targets.push({sha:c.sha,pr,of:e=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r),name:pr!==null?`（PR ${repos[0]??''}#${pr}）`:'',
    other:same=>`HEAD ${c.sha}のmerge-checkの合格は別のrepository・PR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）のものである`});
  }
  // #2536: the node id is in the read content, which the pass's digest binds (bindingProblem).
- for(const q of queueCalls(command))if(q.sha)targets.push({sha:q.sha,of:e=>e.content?.prNodeId===q.id,name:`（PRのnode id ${q.id}）`,
+ for(const q of queueCalls(command,0,{cwd:input.cwd}))if(q.sha)targets.push({sha:q.sha,of:e=>e.content?.prNodeId===q.id,name:`（PRのnode id ${q.id}）`,
   other:same=>`HEAD ${q.sha}のmerge-checkの合格は、\`enqueuePullRequest\`の\`pullRequestId\`（${q.id}）のPRのものと確かめられない（別のPR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）の合格か、PRのnode idを記録しない版のmerge-checkが書いた合格）`});
  if(!targets.length)return null;
  const dir=options.evidenceDir??dirOf(typeof input.cwd==='string'?input.cwd:process.cwd());
@@ -354,7 +435,7 @@ export function mergeEvidenceDecision(input,options={}){
    :bound.length?`HEAD ${c.sha}のmerge-checkの合格は期限（${bound.map(({e})=>expiryOf(e)).join('、')}）を過ぎている`
    :same.length?c.other(same)
    :`HEAD ${c.sha}${c.name}について、合格したmerge-checkの記録が無い（未実行・不合格・引数の誤り、またはその後の失敗で失効した）`;
-  return guided('deny','merge.evidence',REASON(detail));
+  return guided('deny','merge.evidence',REASON(detail+noteOf(c.sha,failed,dir?path.dirname(dir):null,c.pr??null)));
  }
  return null;
 }

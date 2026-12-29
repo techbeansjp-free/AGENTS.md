@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {REVIEW_EXIT} from '../src/write-guidance.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
@@ -11,6 +12,7 @@ import {MAX_BASE_MERGES} from '../src/base-merge.mjs';
 import {localCheck as runLocalCheck} from '../src/local-check.mjs';
 import {prReviewBranches,recordReview,readLedger,rememberQuestionHead,recordLegacyResolution,ledgerResolved,legacyResolved,detachedReviewRelevant,recordedReviewBranch,reviewRetirementChain,sameReviewRepository} from '../src/review-ledger.mjs';
 import {CASES,hunk} from './helpers/light-cases.mjs';
+import {WORKFLOW_CASES} from './helpers/workflow-forms.mjs';
 // #2179: stdout is one JSON line, so in `2>&1 | tail -n 1` it is the last line, and it says to rerun merge-check unfiltered.
 const lastRead=r=>{assert.equal(r.stdout.trim().split('\n').length,1,r.stdout);
  const read=JSON.parse(`${r.stderr}${r.stdout}`.trim().split('\n').at(-1)).rules.read;assert.equal(read,UNFILTERED);assert.match(read,/merge-checkを絞らずに実行し直して全部読む/);};
@@ -53,6 +55,8 @@ function runner(w,log=[]){
   if(w.fail?.(args))return {status:1,stdout:'',stderr:'HTTP 502'};
   if(args[1]==='graphql'&&args[3].includes('commits(first')){const nodes=w.prCommits??[{commit:{author:{user:{login:'a'}},committer:{user:{login:'a'}}}}];return ok({data:{repository:{pullRequest:{commits:{totalCount:w.prCommitsTotal??nodes.length,nodes}}}}});}
   if(args[1]==='graphql'&&args[3].includes('reviews(first')){const nodes=w.reviews??[];return ok({data:{repository:{pullRequest:{reviews:{totalCount:nodes.length,pageInfo:{hasNextPage:false,endCursor:null},nodes}}}}});}
+  // The closer of a closed Issue (a finding decision's 対象外 #N): w.closedEvents[N] is its last closed event.
+  if(args[1]==='graphql'&&args[3].includes('CLOSED_EVENT')){const n=/issue\(number:(\d+)\)/.exec(args[3])[1],i=w.issues[n]??{};return ok({data:{repository:{issue:{state:String(i.state).toUpperCase(),stateReason:i.state_reason?String(i.state_reason).toUpperCase():null,timelineItems:{nodes:w.closedEvents?.[n]?[w.closedEvents[n]]:[]}}}}});}
   if(args[1]==='graphql'){
    const after=/after:"(\d+)"/.exec(args[3])?.[1],start=after?Number(after):0;
    const nodes=w.threads.slice(start,start+w.threadPage),next=start+nodes.length<w.threads.length;
@@ -70,6 +74,10 @@ function runner(w,log=[]){
   // w.runsAt answers other runs at the SHAs it names (a check read at another HEAD reads that commit's runs).
   if((m=/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.exec(route))){const runs=w.runsAt?.[m[1]]??w.runs;return ok({total_count:runs.length,check_runs:slice(runs)});}
   if(/^repos\/o\/r\/commits\/(\w+)\/status$/.test(route))return ok({total_count:w.statuses.length,statuses:slice(w.statuses)});
+  // The list of a commit's statuses (every status, with its creator; the combined status above names none), and one GitHub App by slug
+  // (w.apps[slug] is its id; an unknown slug is a 404, as for a private app read without access).
+  if((m=/^repos\/o\/r\/commits\/(\w+)\/statuses$/.exec(route)))return ok(slice(w.statusList?.[m[1]]??w.statusList??[]));
+  if((m=/^apps\/([\w-]+)$/.exec(route)))return w.apps?.[m[1]]===undefined?{status:1,stdout:'',stderr:'Not Found (HTTP 404)'}:ok({id:w.apps[m[1]],slug:m[1]});
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
   if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:c);}
   if(route===`repos/${REPO}/pulls/7/commits`)return ok(slice(w.commits));
@@ -95,7 +103,7 @@ function runner(w,log=[]){
   if(route===`repos/${REPO}/pulls/7/files`)return ok(slice(w.prFiles??[]));
   // Contents routes answer only for ?ref=main (the base): reading the default branch must find nothing.
   const onBase=query==='ref=main';
-  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:query!==`ref=${w.configRef??'main'}`||w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
+  if(route===`repos/${REPO}/contents/.agent-skill-chain/light-path.json`)return w.lightConfigError?{status:1,stdout:'',stderr:w.lightConfigError}:![w.configRef??'main',...(w.configAlso??[])].map(r=>`ref=${r}`).includes(query)||w.lightConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(JSON.stringify(w.lightConfig)).toString('base64')});
   // The review evidence setting answers on the base like light-path.json (404 when unset).
   if(route===`repos/${REPO}/contents/.agent-skill-chain/review-evidence.json`)return w.evidenceConfigError?{status:1,stdout:'',stderr:w.evidenceConfigError}:(!onBase&&query!==`ref=${w.branch.commit?.sha}`)||w.evidenceConfig===undefined?{status:1,stdout:'',stderr:'HTTP 404'}:ok({content:Buffer.from(typeof w.evidenceConfig==='string'?w.evidenceConfig:JSON.stringify(w.evidenceConfig)).toString('base64')});
   if(route===`repos/${REPO}/contents/.github/workflows`)return onBase&&w.workflows?ok(Object.keys(w.workflows).map(n=>({type:'file',path:`.github/workflows/${n}`}))):{status:1,stdout:'',stderr:'HTTP 404'};
@@ -624,6 +632,24 @@ test('#2488 6・7・8: after merge the merge commit must merge the checked HEAD,
  // Without the runs the checks are not split, so none is counted: the item says it was not read.
  const unread=merged();unread.fail=args=>args[1].startsWith(`repos/${REPO}/actions/runs?head_sha=`);
  const u=after(unread).items.find(i=>i.name==='mergeCommitChecks');assert.equal(u.status,'info');assert.match(u.detail,/^unreadable: /);assert.equal(u.checks,undefined);
+ // A required check that an app reports as a commit status has no check suite, so no event: it is listed apart, taken by its
+ // issuing app as checkRequired takes it, and not counted. Another issuer's status of the name is not listed as that check.
+ const byStatus=merged();byStatus.rules.find(r=>r.type==='required_status_checks').parameters.required_status_checks.push({context:'CodeRabbit',integration_id:347564});
+ byStatus.apps={coderabbitai:347564};byStatus.statuses=[{context:'CodeRabbit',state:'success',creator:null}];
+ byStatus.statusList=[{id:1,context:'CodeRabbit',state:'success',creator:RABBIT}];
+ const st=after(byStatus).items.find(i=>i.name==='mergeCommitChecks');
+ assert.deepEqual(st.statuses,[{context:'CodeRabbit',state:'success'}]);assert.match(st.detail,/^2 of 3 .*; commit statuses, bound to no event \(not counted\): CodeRabbit success$/);
+ byStatus.statusList[0].creator={login:'someone',id:2,type:'User'};assert.equal(after(byStatus).items.find(i=>i.name==='mergeCommitChecks').statuses,undefined);
+ byStatus.statusList[0].creator=RABBIT;byStatus.apps={};assert.deepEqual(after(byStatus).items.find(i=>i.name==='mergeCommitChecks').statuses,[{context:'CodeRabbit',state:'unverified'}]);
+ // Statuses that cannot be read (the combined status) leave the check runs listed and say so; the item stays information.
+ // A list of statuses that cannot be read names no issuer: the check is listed as unverified.
+ const listFail=merged();listFail.rules.find(r=>r.type==='required_status_checks').parameters.required_status_checks.push({context:'CodeRabbit',integration_id:347564});
+ Object.assign(listFail,{apps:{coderabbitai:347564},statuses:[{context:'CodeRabbit',state:'success',creator:null}],fail:args=>/\/statuses(\?|$)/.test(args[1])});
+ assert.deepEqual(after(listFail).items.find(i=>i.name==='mergeCommitChecks').statuses,[{context:'CodeRabbit',state:'unverified'}]);
+ byStatus.apps={coderabbitai:347564};byStatus.fail=args=>new RegExp(`commits/${MERGE}/status(\\?|$)`).test(args[1]);
+ const sf=after(byStatus).items.find(i=>i.name==='mergeCommitChecks');
+ assert.equal(sf.status,'info');assert.deepEqual(sf.checks.slice(0,2),[{context:'linux',state:'success'},{context:'mac',state:'success'}]);
+ assert.match(sf.detail,/^2 of 3 .*; the commit statuses were not read \(.*HTTP 502.*\)$/);assert.match(sf.statusesUnreadable,/HTTP 502/);
 });
 
 // #2173: after merge, list whether the Issues a keyword or a link binds actually closed, and the body's other open Issues.
@@ -726,6 +752,9 @@ test('invalid input is rejected before any gh call',()=>{
  assert.equal(log.length,0);
  assert.throws(()=>readOnlyGh(r)(['pr','merge','7']));assert.throws(()=>readOnlyGh(r)(['api','-X','PUT','repos/o/r/pulls/7/merge']));
  assert.throws(()=>readOnlyGh(r)(['api','graphql','-f','query=mutation{x}']));assert.equal(log.length,0);
+ // One GitHub App by slug is a read (it names the app of a commit status); no other route under apps/, and no write to it.
+ for(const bad of [['api','apps/x/installations'],['api','apps/x?y'],['api','-X','POST','apps/x'],['api','apps/x','-f','a=b'],['api','app'],['api','apps/']])assert.throws(()=>readOnlyGh(r)(bad),JSON.stringify(bad));
+ assert.equal(log.length,0);const read=[];readOnlyGh(runner({apps:{coderabbitai:347564}},read))(['api','apps/coderabbitai']);assert.deepEqual(read,[['api','apps/coderabbitai']]);
 });
 
 // GH_HOST naming another host does not move merge-check's reads: every gh call it starts names github.com, as
@@ -785,6 +814,116 @@ test('a check run and a commit status of the same required name must both succee
  w.statuses[0].state='success';assert.equal(status(run(w),'requiredChecks'),'pass');
 });
 
+// A required check whose rule names an app (integration_id) and that the app reports as a commit status. The shapes are
+// GitHub's (2026-12-28, this repository's PR HEAD 187b257): the combined status names no creator, the list of statuses
+// names coderabbitai[bot] (type Bot), and apps/coderabbitai has the id 347564 that the ruleset names.
+const RABBIT={login:'coderabbitai[bot]',id:136622811,type:'Bot'};
+function rabbit(list,{apps={coderabbitai:347564},runs=[]}={}){
+ const w=world();w.rules[1].parameters.required_status_checks=[{context:'CodeRabbit',integration_id:347564}];w.runs=runs;w.apps=apps;
+ w.statusList=list.map((s,i)=>({id:i+1,context:'CodeRabbit',target_url:'https://coderabbit.ai',...s}));
+ // The combined status keeps the latest of each name, with creator null.
+ const latest=w.statusList.slice().sort((a,b)=>b.id-a.id)[0];w.statuses=latest?[{context:latest.context,state:latest.state,creator:null}]:[];
+ return w;
+}
+const checkOf=w=>run(w).items.find(i=>i.name==='requiredChecks');
+test('a required check that names an app passes on a commit status only that app issued',()=>{
+ // Before the fix this was `CodeRabbit: missing`: a rule that names an app read no commit status.
+ const ok=checkOf(rabbit([{state:'success',creator:RABBIT}]));
+ assert.equal(ok.status,'pass',ok.detail);assert.deepEqual(ok.checks.map(c=>[c.context,c.state,c.conclusion]),[['CodeRabbit','pass','success']]);
+ // failure, error and pending do not pass; nor does no status at all.
+ for(const [state,expected] of [['failure','fail'],['error','fail'],['pending','pending']])
+  assert.equal(checkOf(rabbit([{state,creator:RABBIT}])).status,expected,state);
+ const none=checkOf(rabbit([]));assert.equal(none.status,'fail');assert.equal(none.detail,'CodeRabbit: missing');
+ // The latest status of the app decides: a newer pending or failure is not covered by an older success.
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT},{state:'pending',creator:RABBIT}])).status,'pending');
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT},{state:'failure',creator:RABBIT}])).status,'fail');
+ assert.equal(checkOf(rabbit([{state:'failure',creator:RABBIT},{state:'success',creator:RABBIT}])).status,'pass');
+ // A status id that is not an integer leaves the latest unknown.
+ const loose=rabbit([{state:'success',creator:RABBIT}]);loose.statusList[0].id='x';assert.equal(checkOf(loose).status,'unreadable');
+});
+test('a commit status of the same name by a user, an organization or another app does not pass a rule that names an app',()=>{
+ const spoofers=[{login:'coderabbitai[bot]',id:1,type:'User'},{login:'coderabbitai',id:132028505,type:'Organization'},{login:'someone',id:2,type:'User'},{login:'other-app[bot]',id:3,type:'Bot'}];
+ for(const creator of spoofers){
+  const c=checkOf(rabbit([{state:'success',creator}],{apps:{coderabbitai:347564,'other-app':999}}));
+  assert.equal(c.status,'fail',creator.login);assert.match(c.detail,/^CodeRabbit: missing \(a commit status of this name is not from the app 347564 the rule names: /,creator.login);
+  assert.equal(c.checks[0].ignored[0].login,creator.login);
+ }
+ // Beside the app's own status, another issuer's later status changes nothing either way.
+ const spoof={login:'someone',id:2,type:'User'};
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT},{state:'failure',creator:spoof}])).status,'pass');
+ assert.equal(checkOf(rabbit([{state:'failure',creator:RABBIT},{state:'success',creator:spoof}])).status,'fail');
+});
+test('a commit status whose issuer cannot be bound to the app fails with the reason and the next step',()=>{
+ // The app cannot be read (a private app without access, or a failed read): unverified, not passed, and the lookup to run is given.
+ const hidden=checkOf(rabbit([{state:'success',creator:RABBIT}],{apps:{}}));
+ assert.equal(hidden.status,'fail');assert.equal(hidden.checks[0].state,'unverified');
+ assert.match(hidden.detail,/^CodeRabbit: unverified \(a commit status of this name, issued by coderabbitai\[bot\]: the app coderabbitai could not be read \(.*HTTP 404.*\), cannot be bound to the app 347564 the rule names, so it is not taken as passed\)$/);
+ assert.match(hidden.next[0],/^gh api apps\/coderabbitai --jq \.id /);assert.match(hidden.next.at(-1),/run merge-check again after the issuer can be read/);
+ // No creator, or a bot account that names no app slug: unverified too, with the step to run again.
+ for(const creator of [null,{login:'weird',id:4,type:'Bot'},{login:'a b[bot]',id:5,type:'Bot'}]){
+  const c=checkOf(rabbit([{state:'success',creator}]));assert.equal(c.status,'fail',JSON.stringify(creator));assert.equal(c.checks[0].state,'unverified');assert(c.next.length>=1);
+ }
+ // A rule whose app id is not an app's (branch protection may answer -1, any source): no status is bound to it, and the step says so.
+ const any=rabbit([{state:'success',creator:RABBIT}]);any.rules[1].parameters.required_status_checks[0].integration_id=-1;
+ const a=checkOf(any);assert.equal(a.status,'fail');assert.equal(a.checks[0].state,'unverified');
+ assert.match(a.detail,/the rule names the app id -1, which is not the id of an app/);assert.match(a.next[0],/^name the app of the required check by its app id/);
+ // Once the app's own status is found, an issuer that cannot be bound is not that app (it has another login), so it changes nothing.
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT},{state:'failure',creator:null}])).status,'pass');
+});
+test('a required check that names an app and reports a check run is judged as before, and reads no commit status issuer',()=>{
+ const log=[],w=world();run(w,{},log);
+ assert(!log.some(a=>/\/statuses$|^apps\//.test(a[1].split('?')[0])),'no list of statuses nor app read without a status of the name');
+ // A check run of the app with a same-named status of another issuer: the run decides, as before (that status is not the check).
+ const runs=[{id:1,name:'CodeRabbit',status:'completed',conclusion:'success',app:{id:347564},details_url:'https://example.test'}];
+ assert.equal(checkOf(rabbit([{state:'failure',creator:{login:'someone',id:2,type:'User'}}],{runs})).status,'pass');
+ // Every run and status of the app must succeed (GitHub requires each of them): a success run with the app's failing or pending
+ // status, or a success status with the app's failing run, does not pass.
+ assert.equal(checkOf(rabbit([{state:'failure',creator:RABBIT}],{runs})).status,'fail');
+ assert.equal(checkOf(rabbit([{state:'pending',creator:RABBIT}],{runs})).status,'pending');
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT}],{runs:[{...runs[0],conclusion:'failure'}]})).status,'fail');
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT}],{runs:[{...runs[0],status:'in_progress',conclusion:null}]})).status,'pending');
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT}],{runs})).status,'pass');
+ // A status whose issuer cannot be bound may be the app's: one that is not success keeps a success run from passing; a success one does not.
+ const doubt=checkOf(rabbit([{state:'failure',creator:RABBIT}],{runs,apps:{}}));
+ assert.equal(doubt.status,'fail');assert.equal(doubt.checks[0].state,'unverified');assert.match(doubt.detail,/cannot be bound to the app 347564/);assert.match(doubt.next[0],/^gh api apps\/coderabbitai --jq \.id /);
+ assert.equal(checkOf(rabbit([{state:'pending',creator:null}],{runs})).status,'fail');
+ assert.equal(checkOf(rabbit([{state:'success',creator:RABBIT}],{runs,apps:{}})).status,'pass');
+ // Another app's status alone is missing; no run and no status is missing.
+ assert.equal(checkOf(rabbit([{state:'success',creator:{login:'other-app[bot]',id:3,type:'Bot'}}],{apps:{coderabbitai:347564,'other-app':999}})).detail.split(' (')[0],'CodeRabbit: missing');
+ assert.equal(checkOf(rabbit([])).detail,'CodeRabbit: missing');
+ assert.equal(checkOf(rabbit([],{runs:[{...runs[0],conclusion:'failure'}]})).status,'fail');
+ // The list of statuses that cannot be read names no issuer: the app's run decides as before; without a run it is unverified, not passed.
+ const unread=rabbit([{state:'success',creator:RABBIT}],{runs});unread.fail=args=>/\/statuses(\?|$)/.test(args[1]);
+ // The combined status shows only the latest status of the name by anyone: a user's later success can hide the app's failure.
+ // Without the list neither is known, so the app's success run does not pass it either; the step is to run the check again.
+ const hiding=rabbit([{state:'failure',creator:RABBIT},{state:'success',creator:{login:'someone',id:2,type:'User'}}],{runs});hiding.fail=unread.fail;
+ assert.equal(hiding.statuses[0].state,'success');const h=checkOf(hiding);assert.equal(h.status,'fail');assert.equal(h.checks[0].state,'unverified');assert.match(h.next.at(-1),/run merge-check again/);
+ assert.equal(checkOf(unread).status,'fail');
+ hiding.fail=undefined;assert.equal(checkOf(hiding).status,'fail','with the list read, the app\'s failure is found');
+ const alone=rabbit([{state:'success',creator:RABBIT}]);alone.fail=unread.fail;const al=checkOf(alone);
+ assert.equal(al.status,'fail');assert.equal(al.checks[0].state,'unverified');assert.match(al.detail,/the list of statuses with their creators could not be read \(.*HTTP 502.*\)/);assert.match(al.next.at(-1),/run merge-check again/);
+
+});
+// The merge hook lets `gh pr merge` through only with a passed merge-check: each state of the required check above that does not
+// pass leaves no pass to write, so the hook refuses the merge; the app's own success lets it through.
+test('the merge hook refuses gh pr merge while the required check that names an app fails, waits, is missing or was issued by another',()=>{
+ const repo=tempDir('asc-merge-check-status-app-');
+ try{
+  const git=(...args)=>{const p=spawnSync('git',args,{cwd:repo,encoding:'utf8'});assert.equal(p.status,0,p.stderr);};
+  git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
+  const merge=`gh pr merge 7 --repo o/r --merge --match-head-commit ${HEAD}`;
+  const decide=()=>toolDecision({session_id:'s',cwd:repo,tool_name:'Bash',tool_input:{command:merge}},{env:{}});
+  const cases={failure:rabbit([{state:'failure',creator:RABBIT}]),pending:rabbit([{state:'pending',creator:RABBIT}]),missing:rabbit([]),
+   'another issuer':rabbit([{state:'success',creator:{login:'coderabbitai[bot]',id:1,type:'User'}}]),unverified:rabbit([{state:'success',creator:RABBIT}],{apps:{}})};
+  for(const [name,w] of Object.entries(cases)){
+   const result=run(w);assert.equal(result.passed,false,name);assert.notEqual(status(result,'requiredChecks'),'pass',name);
+   assert.equal(writeEvidence(result,{cwd:repo}).written,false,name);assert.equal(decide()?.decision,'deny',name);
+  }
+  const result=run(rabbit([{state:'success',creator:RABBIT}]));assert.equal(result.passed,true,JSON.stringify(result.items));
+  assert.equal(writeEvidence(result,{cwd:repo}).written,true);assert.equal(decide(),null);
+ }finally{fs.rmSync(repo,{recursive:true,force:true});}
+});
+
 test('a later search page that changes or is incomplete fails the revocation check',()=>{
  const scopes=[{kind:'repo',value:REPO}];
  const make=()=>{const w=world();w.search=Array.from({length:150},(_,i)=>({number:100+i,url:`u${i}`,repository_url:'https://api.github.com/repos/o/r'}));
@@ -815,7 +954,7 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
  assert.equal(exec.status,1);
 });
 
-const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},files:w.prFiles};w.lightConfig=config;w.commitInfo[HEAD]={commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};return w;};
+const lightWorld=(files,config={enabled:true,testCommand:['npm','test']})=>{const w=world();w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},total_commits:1,files:w.prFiles};w.lightConfig=config;w.commitInfo[HEAD]={commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};w.commitInfo.main={commit:{tree:{sha:'TBx'}}};return w;};
 const light=(w,options={})=>mergeCheck({...base,reviewed:null,light:true,...options},{runner:runner(w),sleep:()=>{}});
 
 test('--light passes for a small plain document when the base enables it, and reads only GET routes',()=>{
@@ -823,6 +962,35 @@ test('--light passes for a small plain document when the base enables it, and re
  assert.equal(result.passed,true,JSON.stringify(result.items));
  assert.equal(status(result,'lightPath'),'pass');assert.equal(status(result,'reviewedHead'),undefined);
  for(const args of log)assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));
+});
+
+// A base with no required check and no testCommand (a docs-only repository): a docs-only PR that passed --light has
+// nothing that runs a test, so requiredChecks passes on the light judgement, bound to the PR HEAD and base. Before this,
+// it was told to pass --review-status, which --light excludes, so no way in the session led to a pass.
+test('--light: a docs-only PR on a base with no required check and no testCommand passes requiredChecks',()=>{
+ const baseSha='f'.repeat(40),make=(files,config={enabled:true})=>{const w=lightWorld(files,config);w.rules=[];w.runs=[];w.branch={protected:false,commit:{sha:baseSha}};w.configAlso=[baseSha];return w;};
+ const r=light(make([['docs/util.md']])),checks=r.items.find(i=>i.name==='requiredChecks');
+ assert.equal(checks.status,'pass',JSON.stringify(checks));assert.equal(checks.source,'light-docs-only');assert.equal(r.passed,true,JSON.stringify(r.items));
+ // Not docs only: the light judgement is not a verification of code, so the ways named are a testCommand and local-check, a
+ // GitHub check, or the normal path (--review-status in place of --light, never beside it).
+ const code=light(make([['src/a.mjs']])).items.find(i=>i.name==='requiredChecks');
+ assert.notEqual(code.status,'pass');assert.match(code.detail,/declare testCommand[\s\S]*--review-status <status\.json>\.\.\. instead of --light/);
+ // A declared testCommand still needs its local-check evidence; another HEAD does not pass.
+ assert.notEqual(status(light(make([['docs/util.md']],{enabled:true,testCommand:['npm','test']})),'requiredChecks'),'pass');
+ const moved=make([['docs/util.md']]);moved.pr.headRefOid=MAIN;assert.notEqual(status(light(moved),'requiredChecks'),'pass');
+ // A failed light judgement does not pass requiredChecks.
+ assert.notEqual(status(light(make([['src/auth.mjs']])),'requiredChecks'),'pass');
+});
+
+// A light judgement that cannot be read (GitHub's compare fails past its retries) is not one that judged the change: the
+// PR is held and the same check runs again, not sent to a testCommand or the normal path.
+test('--light: a light judgement that cannot be read holds requiredChecks on a base with no required check and no testCommand',()=>{
+ const w=lightWorld([['docs/util.md']],{enabled:true});w.rules=[];w.runs=[];w.branch={protected:false,commit:{sha:'f'.repeat(40)}};w.configAlso=['f'.repeat(40)];
+ w.fail=args=>/\/compare\//.test(args[1]??'');
+ const r=light(w),checks=r.items.find(i=>i.name==='requiredChecks');
+ assert.equal(r.items.find(i=>i.name==='lightPath').kind,'undetermined');
+ assert.equal(checks.kind,'undetermined',JSON.stringify(checks));assert.match(checks.detail,/run the same merge-check again/);
+ assert.deepEqual(r.blocking.unmet,[],JSON.stringify(r.items.filter(i=>i.kind==='unmet')));assert(r.hold);
 });
 
 test('--light fails for a protected path, a missing config, a deploy workflow and a missing patch',()=>{
@@ -893,6 +1061,26 @@ for(const c of CASES){
   assert.equal(status(r,'lightPath'),c.expect==='light'?'pass':'fail',r.items.find(i=>i.name==='lightPath')?.detail);
  });
 }
+
+// The same workflow table as risk-check (test_risk_check): the base's workflows read against the PR's base branch and files.
+for(const c of WORKFLOW_CASES){
+ const file=c.file??'w.yml';
+ test(`--light: ${c.name} is ${c.expect} (the same decision as risk-check)`,()=>{
+  const w=lightWorld(c.paths.map(p=>[p]));w.workflows={[file]:c.workflow};
+  const r=light(w),item=r.items.find(i=>i.name==='lightPath');
+  // A change with code is normal for itself too; the workflow must still be named.
+  assert.equal(status(r,'lightPath'),c.expect==='light'?'pass':'fail',item?.detail);
+  if(c.expect==='normal')assert.match(item.detail,new RegExp(`${file.replace('.','\\.')}: can run on a merge into main .*deploy on merge`));
+ });
+}
+test('--light: path filters are not trusted when the merge may change other paths (1,000 commits, or the base tip lost the file)',()=>{
+ const deploy=`on:\n  push:\n    branches: [main]\n    paths-ignore: ['docs/**']\njobs:\n  d:\n    steps:\n      - run: ./deploy.sh\n`;
+ const ok=lightWorld([['docs/a.md']]);ok.workflows={'w.yml':deploy};assert.equal(status(light(ok),'lightPath'),'pass');
+ const many=lightWorld([['docs/a.md']]);many.workflows={'w.yml':deploy};many.compare[`main...${HEAD}`].total_commits=1000;
+ assert.match(light(many).items.find(i=>i.name==='lightPath').detail,/w\.yml: can run on a merge into main/);
+ const moved=lightWorld([['docs/a.md']]);moved.workflows={'w.yml':deploy};moved.commitInfo.main={commit:{tree:{sha:'TBx'+Buffer.from('src').toString('hex')}}};
+ assert.match(light(moved).items.find(i=>i.name==='lightPath').detail,/w\.yml: can run on a merge into main/);
+});
 
 const lightDetail=w=>{const r=light(w);assert.equal(status(r,'lightPath'),'fail');return r.items.find(i=>i.name==='lightPath').detail;};
 test('--light fails for a symlink or a submodule by Git tree mode (also a symlink to a repo file) and for a mode change',()=>{
@@ -972,7 +1160,7 @@ function reviewChain(specs,{runs=false}={}){
   // spec.follow: the entry names the entry just before it (a check of base merge resolutions, and the re-check after one).
   const before=spec.follow?entries.slice(-1):entries.filter(e=>e.round===(spec.round??index)-1);
   const covered=[...new Set(specs.filter((part,offset)=>(part.round??offset)===(spec.round??index)&&(part.head??HEAD)===(spec.head??HEAD)).flatMap(part=>part.covered??['a','b']))].sort();
-  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),...('promptFile' in spec?{promptFile:spec.promptFile}:{}),
+  const status={schema:'asc-host-session/v1',status:spec.status??'completed',targetHead:spec.head??HEAD,targetDirectory:spec.target??TARGET,finishedAt:Object.hasOwn(spec,'finishedAt')?spec.finishedAt:'2026-12-08T00:00:00Z',...('branch' in spec?{branch:spec.branch}:{}),...('gitCommonDir' in spec?{gitCommonDir:spec.gitCommonDir}:{}),...('gitDir' in spec?{gitDir:spec.gitDir}:{}),...('promptFile' in spec?{promptFile:spec.promptFile}:{}),...('promptSha256' in spec?{promptSha256:spec.promptSha256}:{}),
    diff:{mergeBase:spec.mergeBase??(index?REVIEWED:MB),paths:spec.paths??[],changedPaths:spec.changedPaths??2,changedPathsSha256:spec.changedHash??sha256(covered.join('\0')),coveredPathList:spec.covered??['a','b'],...(spec.split?{split:spec.split}:{})},
    review:{schema:'asc-review-evidence/v1',kind:spec.kind??(index?'remediation':'initial'),round:spec.round??index,base:'main',
     previous:spec.previous??before.map(e=>({outputDir:path.dirname(e.file),statusSha256:e.statusSha256,targetHead:e.status.targetHead})),
@@ -996,6 +1184,25 @@ function evidenceWorld(){
 }
 const withEvidence=(w,entries)=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:entries},{runner:runner(w),sleep:()=>{}});
 const detail=(result,name)=>result.items.find(i=>i.name===name)?.detail??'';
+
+// A review chain whose evidence cannot be read because GitHub does not answer (a compare that fails for a moment past its
+// retries) holds the PR: the reviewed HEAD is not known, which is not a condition the PR leaves unmet, so the result
+// names the same check again (hold), not a fix of the PR.
+test('a review chain that cannot be read for a GitHub read holds the PR, on a base with and without required checks',()=>{
+ const chain=reviewChain([{head:REVIEWED,medium:1},{}]);
+ for(const [why,change] of [['required checks',()=>{}],['no required check and no testCommand',w=>{w.rules=[];w.runs=[];w.branch={protected:false,commit:{sha:'f'.repeat(40)}};}]]){
+  const w=evidenceWorld();change(w);if(why==='required checks')assert.equal(withEvidence(w,chain).passed,true,`${why}: control`);
+  w.fail=args=>/\/compare\//.test(args[1]??'');
+  const r=withEvidence(w,chain),kinds=Object.fromEntries(r.items.filter(i=>i.kind).map(i=>[i.name,i.kind]));
+  assert.equal(r.passed,false,why);
+  assert.equal(kinds.reviewEvidence,'undetermined',`${why}: ${JSON.stringify(r.items.find(i=>i.name==='reviewEvidence'))}`);
+  assert.equal(kinds.reviewedHead,'undetermined',why);
+  // On the base with no required check, requiredChecks reads the chain: it cannot be read either, so it is held too.
+  if(why!=='required checks')assert.equal(kinds.requiredChecks,'undetermined',`${why}: ${JSON.stringify(r.items.find(i=>i.name==='requiredChecks'))}`);
+  assert.deepEqual(r.blocking.unmet,[],`${why}: ${JSON.stringify(r.items.filter(i=>i.kind==='unmet'))}`);
+  assert(r.hold,why);
+ }
+});
 
 test('#2340 H12: merge-check rejects an otherwise intact previous link to another output directory',()=>{
  const proof=reviewChain([{head:REVIEWED,medium:1},{}]);
@@ -3215,6 +3422,22 @@ test('reviewed base suffix never substitutes a text review for binary or gitlink
  }
 });
 
+// #2675 (4): GitHub names the PR's head repository in its own letter case; the same repository named in another case
+// is the same repository for the reviewed base coverage, and another repository is still refused.
+test('#2675: reviewed base coverage takes the head repository named in another letter case as the same repository',t=>{
+ const f=reviewedBaseFixture(t),same=/reviewed base coverage requires the same PR repository/;
+ for(const name of [REPO.toUpperCase(),REPO.replace(/^./,c=>c.toUpperCase())]){
+  // (review r0-Q1) The merged PR of the base review is read with GitHub's spelling too (review-ledger.mjs).
+  f.w.pr.headRepository={nameWithOwner:name};f.merged.base.repo.full_name=name;f.merged.head.repo.full_name=name;
+  const result=f.run(f.baseReviews);
+  assert.doesNotMatch(String(result.items.find(item=>item.name==='reviewEvidence')?.detail),same,name);
+  assert.equal(result.passed,true,`${name}: ${JSON.stringify(result.items.filter(item=>item.status!=='pass'))}`);
+ }
+ f.w.pr.headRepository={nameWithOwner:REPO};f.merged.base.repo.full_name='o/other';
+ assert.equal(f.run(f.baseReviews).passed,false,'a merged PR of another repository');
+ f.w.pr.headRepository={nameWithOwner:'o/other'};f.merged.base.repo.full_name=REPO;
+ assert.equal(f.run(f.baseReviews).passed,false,'another repository');
+});
 test('reviewed base coverage preserves old debt and accepts the two adjacent formal review shapes',t=>{
  for(const recheck of [false,true]){
   // #2432: a first-parent base advance is proved from Git history, so the proof is no longer required for this shape.
@@ -3474,7 +3697,7 @@ function settledFindingCase({medium=1,catalogue=medium,decision='対象外',bind
 test('#2510: a Medium bound to a question decided 対象外 or 保留 passes; without the binding it stops the merge as before',()=>{
  const settled=settledFindingCase();
  assert.equal(settled.evidence.status,'pass',settled.evidence.detail);assert.equal(settled.result.passed,true,JSON.stringify(settled.result.items.filter(i=>i.status!=='pass')));
- assert.match(settled.evidence.detail,new RegExp(`the last reports high=0 medium=1 .*\\n1 High or Medium finding\\(s\\) settled by the decision owner's decided questions: f-${settled.sha}-M1 -> r0-Q1 対象外`));
+ assert.match(settled.evidence.detail,new RegExp(`the last reports high=0 medium=1 .*\\n1 High or Medium finding\\(s\\) settled by the decision owner's decisions: f-${settled.sha}-M1 -> r0-Q1 対象外`));
  assert.deepEqual(settled.evidence.settledFindings.map(f=>[f.id,f.question,f.decision]),[[`f-${settled.sha}-M1`,'r0-Q1','対象外']]);
  // The comments are read once for the questions and the findings.
  assert.equal(settled.log.filter(args=>args[1].startsWith('repos/o/r/issues/7/comments')).length,1);
@@ -3491,6 +3714,80 @@ test('#2510: a binding settles nothing when the question is 対象内, the owner
  assert.equal(settledFindingCase({medium:2,bind:['M1','M2']}).evidence.status,'pass');
  // A catalogue that does not match the verdict identifies nothing, so nothing can be bound.
  const unknown=settledFindingCase({medium:1,catalogue:2});assert.equal(unknown.evidence.status,'fail');assert.match(unknown.evidence.detail,/cannot be identified/);
+});
+// #2646 (the shape of a PR whose first review left two Mediums, M1 and M2, that no question names, and the decision owner
+// decided both 対象外 to be fixed in another Issue): one PR comment records each with asc-finding-decision, quoting the
+// decision owner's words; merge-check settles them, and stops again when the record is revoked or does not hold.
+const DIRECT_RESULT=(medium,over=[])=>`## ASC questions\nNone\n\n## ASC findings\n${Array.from({length:medium},(_,i)=>`- M${i+1}: a loop is not read`).join('\n')}\n\n\`\`\`asc-findings\n${JSON.stringify(Array.from({length:medium},(_,i)=>({id:`M${i+1}`,severity:'Medium',where:'a:1',counterexample:'x -> y',...(over.includes(`M${i+1}`)?{overPermission:true}:{})})))}\n\`\`\`\nASC-REVIEW high=0 medium=${medium} low=0 question=0\n`;
+function directDecisionCase({medium=2,decide=['M1','M2'],rest='対象外 #9',quote='> はい、#9で直す扱いで承認します',as='OWNER',at='2026-12-09T00:00:00Z',more=[],issueState='open',over=[],issueReason,closer}={}){
+ const entries=reviewChain([{result:DIRECT_RESULT(medium,over)}]),sha=entries[0].statusSha256;
+ const lines=decide.map(id=>`asc-finding-decision f-${sha}-${id} ${rest}`).join('\n');
+ const comments=[...(decide.length?[comment(1,`${quote}\n\n${lines}`,as,at)]:[]),...more.map((m,i)=>comment(2+i,m(sha),'OWNER',`2026-12-1${i}T00:00:00Z`))];
+ const result=questions('Relates to #1\n',entries,w=>{withComments(...comments)(w);w.issues[9]={number:9,state:issueState,...(issueReason?{state_reason:issueReason}:{})};if(closer)w.closedEvents={9:closer};w.issues[7].number=7;w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ return {...result,evidence:result.result.items.find(i=>i.name==='reviewEvidence'),sha};
+}
+test('#2646: two Mediums no question names, decided 対象外 with an Issue in one comment, pass; revoked or not held, they stop the merge',()=>{
+ const settled=directDecisionCase();
+ assert.equal(settled.evidence.status,'pass',settled.evidence.detail);assert.equal(settled.result.passed,true,JSON.stringify(settled.result.items.filter(i=>i.status!=='pass')));
+ assert.match(settled.evidence.detail,new RegExp(`2 High or Medium finding\\(s\\) settled by the decision owner's decisions: f-${settled.sha}-M1 対象外 #9 \\(asc-finding-decision\\); f-${settled.sha}-M2 対象外 #9`));
+ assert.deepEqual(settled.evidence.settledFindings.map(f=>[f.id,f.question,f.issue,f.decision]),[[`f-${settled.sha}-M1`,null,9,'対象外'],[`f-${settled.sha}-M2`,null,9,'対象外']]);
+ assert.equal(settled.result.items.some(i=>i.name==='questions'),false,'no question, no questions item');
+ const held=directDecisionCase({rest:'保留 #9'});
+ // A closed Issue that a merged PR of this repository closed as completed is the proof of the fix: 対象外 settles. Closed
+ // as not planned, closed by hand, or by a PR not merged, is refused with the three ways on.
+ const prCloser={createdAt:'2026-12-20T00:00:00Z',stateReason:'COMPLETED',closer:{__typename:'PullRequest',number:5,merged:true,repository:{nameWithOwner:REPO}}};
+ const fixed=directDecisionCase({issueState:'closed',issueReason:'completed',closer:prCloser});assert.equal(fixed.evidence.status,'pass',fixed.evidence.detail);
+ for(const [why,spec,reason] of [['not planned',{issueState:'closed',issueReason:'not_planned',closer:{...prCloser,stateReason:'NOT_PLANNED'}},/#9 is closed as not_planned: 対象外 needs an open Issue/],
+  ['closed by hand',{issueState:'closed',issueReason:'completed',closer:{stateReason:'COMPLETED',closer:null}},/#9 is closed, closed as completed, but not by a merged pull request of this repository: 対象外 needs/],
+  ['a PR not merged',{issueState:'closed',issueReason:'completed',closer:{...prCloser,closer:{...prCloser.closer,merged:false}}},/not by a merged pull request of this repository/],
+  ['no closed event read',{issueState:'closed',issueReason:'completed'},/#9 is closed, no closed event of it names its closer: 対象外 needs/],
+  ['closed before the review raised it',{issueState:'closed',issueReason:'completed',closer:{...prCloser,createdAt:'2020-01-01T00:00:00Z'}},/#9 is closed by merged pull request #5, but before the review raised this finding, so the close is no evidence of its fix/]]){
+  const r=directDecisionCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,reason,why);assert.match(r.evidence.detail,/Reopen #9, name a new open Issue in a new record, or fix the finding in this PR/,why);
+ }
+ // (CodeRabbit, decided A) A finding the review marks as authorization over-permission is not settled by 対象外 (fix it in
+ // this PR), nor by 保留 (re-check r0-Q1: such a finding is not left by a record).
+ const over=directDecisionCase({over:['M1']});
+ assert.equal(over.evidence.status,'fail');
+ // The Agent may not merge past it; the result names the owner's way out (the owner merges on GitHub, a finding in the
+ // distributed files goes to the distributor), as the hook's refusal does.
+ assert.ok(over.result.blocking.unmet.includes('reviewEvidence'));assert.equal(over.result.blocking.ownerExit,REVIEW_EXIT);assert.match(over.evidence.detail,/marked by its review as an authorization over-permission[^\n]*Fix it in this PR/);
+ assert.match(over.evidence.detail,new RegExp(`not settled by a decision of the decision owner \\(f-${over.sha}-M1\\)`));
+ const heldOver=directDecisionCase({over:['M1'],rest:'保留 #9'});
+ assert.equal(heldOver.evidence.status,'fail');assert.match(heldOver.evidence.detail,/an authorization over-permission, which is fixed in this PR whatever its severity and not left by a record: 保留 does not settle it\. Fix it in this PR/);
+ // The unmarked M2 of the same comment still settles with 保留 (only the marked finding stops).
+ assert.match(heldOver.evidence.detail,new RegExp(`not settled by a decision of the decision owner \\(f-${heldOver.sha}-M1\\)`));
+ assert.deepEqual(heldOver.evidence.settledFindings?.map(f=>[f.id,f.decision])??null,null,'the evidence fails, so nothing is reported settled');
+ assert.match(heldOver.evidence.detail,new RegExp(`1 High or Medium finding\\(s\\) are not settled`));
+ // (r0-Q1, decided B) 保留 is no promise to fix: a closed Issue still holds it.
+ const heldClosed=directDecisionCase({rest:'保留 #9',issueState:'closed'});assert.equal(heldClosed.evidence.status,'pass',heldClosed.evidence.detail);assert.equal(held.evidence.status,'pass',held.evidence.detail);assert.match(held.evidence.detail,/2 of them 保留: the decision is still open/);
+ const none=directDecisionCase({decide:[]});
+ assert.equal(none.evidence.status,'fail');assert.match(none.evidence.detail,new RegExp(`2 High or Medium finding\\(s\\) are not settled by a decision of the decision owner \\(f-${none.sha}-M1, f-${none.sha}-M2\\)\\. Otherwise the decision owner decides a finding bound to no question with one line in a new PR comment: "asc-finding-decision <finding id> 対象外 #<Issue>"`));
+ assert.match(none.evidence.detail,/never a decision the decision owner did not state/);
+ for(const [why,spec,reason] of [['one of two',{decide:['M1']}],['no Issue',{rest:'対象外'},/names no Issue that takes it/],['the PR as the Issue',{rest:'対象外 #7'},/#7 is a pull request/],['an unknown Issue',{rest:'対象外 #8'},/#8 cannot be read as an Issue/],
+  ['no quote',{quote:'はい'},/quotes no words/],['contributor',{as:'CONTRIBUTOR'},/author association CONTRIBUTOR/],['before the review',{at:'2026-12-07T00:00:00Z'},/could not be dated after the review/],
+  ['a closed Issue as 対象外 (r0-Q1, decided B)',{issueState:'closed'},/#9 is closed as unknown: 対象外 needs an open Issue that takes the fix, or one a merged pull request closed as completed\. Reopen #9, name a new open Issue in a new record, or fix the finding in this PR/],
+  ['revoked by a newer 対象内',{more:[sha=>`> やはり直す\n\nasc-finding-decision f-${sha}-M1 対象内`]}]]){
+  const r=directDecisionCase(spec);assert.equal(r.evidence.status,'fail',why);assert.match(r.evidence.detail,/not settled by a decision of the decision owner/,why);
+  if(reason)assert.match(r.evidence.detail,reason,why);
+ }
+});
+// #2675 (3): the first review marks M1 as an authorization over-permission; its re-check leaves M1 open without writing
+// the mark again. The mark stays with the finding: neither 対象外 nor 保留 settles it, and the same chain without the mark
+// in the first review settles as before.
+function droppedMarkCase({over=['M1'],rest='対象外 #9'}={}){
+ const entries=reviewChain([{head:REVIEWED,result:DIRECT_RESULT(1,over)},{result:'## ASC findings\n- M1: a loop is not read: unresolved (a:1, still not read)\nASC-REVIEW high=0 medium=1 low=0 question=0\n',finishedAt:'2026-12-10T00:00:00Z'}]),sha=entries[1].statusSha256;
+ const comments=[comment(1,`> はい、#9で直す扱いで承認します\n\nasc-finding-decision f-${sha}-M1 ${rest}`,'OWNER','2026-12-11T00:00:00Z')];
+ const result=questions('Relates to #1\n',entries,w=>{withComments(...comments)(w);w.issues[9]={number:9,state:'open'};w.issues[7].number=7;w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
+ return {...result,evidence:result.result.items.find(i=>i.name==='reviewEvidence'),sha};
+}
+test('#2675: a mark of the first review that the re-check does not write again still stops 対象外 and 保留 at merge-check',()=>{
+ for(const rest of ['対象外 #9','保留 #9']){
+  const r=droppedMarkCase({rest});
+  assert.equal(r.evidence.status,'fail',rest);
+  assert.match(r.evidence.detail,new RegExp(`f-${r.sha}-M1 is marked by its review as an authorization over-permission`),rest);
+ }
+ const plain=droppedMarkCase({over:[]});
+ assert.equal(plain.evidence.status,'pass',plain.evidence.detail);
 });
 // #2575 (the shape of a second re-check that stopped a PR, in neutral words): the result mixes resolved lines, the
 // unresolved answer to a reached question (the one Medium of the verdict), a new Low with nested bullets and a list of
@@ -3664,17 +3961,29 @@ test('#2611: the request of a new first review is shown as review-run\'s, change
  const state=path.join(common,'asc-review');fs.mkdirSync(state,{recursive:true});
  const prompt=path.join(state,'restart-002.md'),text='元要求\n';fs.writeFileSync(prompt,text);
  fs.writeFileSync(path.join(state,'restart-002.json'),JSON.stringify({schema:'asc-review-restart-request/v1',at:null,source:'/x/request.md',requestSha256:sha256(Buffer.from(text))}));
- const check=()=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:prompt}])},{runner:runner(w),sleep:()=>{}});
+ // The review's status.json names the digest of the bytes it read (host-session's promptSha256); `read` overrides it.
+ const check=(read=sha256(Buffer.from(text)))=>mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:prompt,...(read?{promptSha256:read}:{})}])},{runner:runner(w),sleep:()=>{}});
  let r=check();assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  assert.match(detail(r,'reviewEvidence'),/新しい初回の依頼（.*restart-002\.md）の出所: review-runが書いたもの（変えていない）/);
  fs.appendFileSync(prompt,'手で足した行\n');
- r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた後に変えたもの/);
+ // The review read what review-run wrote; the file changed after it.
+ r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いたもの（変えていない）.*今: レビューが読んだ後に変わった/);
+ // The review read other bytes (the file changed before the review and was restored after): changed at use.
+ fs.writeFileSync(prompt,text);
+ r=check(sha256(Buffer.from('別の依頼\n')));assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた後に変えたもの/);
+ // A status.json of an older host-session (no digest): its own origin.
+ r=check(null);assert.match(detail(r,'reviewEvidence'),/出所: 古い版のhost-sessionの記録/);
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  fs.rmSync(path.join(state,'restart-002.json'));
  r=check();assert.match(detail(r,'reviewEvidence'),/出所: review-runが書いた記録が無い（手で作ったか、古い版のreview-runが書いた）/);
+ // #2611 (3): the origin is shown, never judged: a request without review-run's record still passes (the original request,
+ // the scope and the carried findings decide).
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
  // A first review that carried open findings, asked with a request written by hand outside the record.
  const byHand=path.join(root,'req.md');fs.writeFileSync(byHand,'手で書いた依頼\n');
  r=mergeCheck({repo:REPO,pr:7,head,base:'main',reviewStatus:reviewChain([{head,mergeBase:baseSha,branch:'feature',target:repo,gitDir:common,gitCommonDir:common,promptFile:byHand,review:{carried:{statusSha256:['a'.repeat(64)],high:0,medium:1}}}])},{runner:runner(w),sleep:()=>{}});
  assert.match(detail(r,'reviewEvidence'),/req\.md）の出所: review-runが書いた記録が無い/,detail(r,'reviewEvidence'));
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));
 });
 
 // CodeRabbit on #2507: one judgement shares the reads of a branch mapping only within one worktree. With

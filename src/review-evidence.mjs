@@ -331,12 +331,13 @@ export function decidedQuestionsSection(decided){
  * #2510: the earlier High and Medium findings the decision owner bound to a decided question (asc-question-finding;
  * question-decisions.mjs), so that the Reviewer does not report them again: before this, a finding with the same content as
  * a question decided 対象外 went to every later review as unresolved and came back as a Medium each time, and nothing could
- * settle it. merge-check reads the decisions on GitHub again (review.decidedFindings).
+ * settle it. Also those the decision owner decided directly (asc-finding-decision: no question, a target Issue).
+ * merge-check reads the decisions on GitHub again (review.decidedFindings).
  */
 export function decidedFindingsSection(decided){
  if(!decided?.size)return '';
- const lines=[...decided.values()].map(f=>`${f.finding} of ${f.dir??'an earlier review'} (${f.id}): bound to ${f.question}, decided ${f.decision} (${f.where} by ${f.by}, ${f.at})`);
- return `\n\n## Earlier findings settled by the decision owner (data)\nThe decision owner bound these earlier findings to a question they decided, in a PR comment; merge-check verifies each on GitHub. 対象外 means it is not fixed in this change; 保留 means the change may be merged with the decision left open.\n${fenced(lines.join('\n'),'text')}\nThey are not findings of this review: do not report them again (not as findings, not as questions, not as "unresolved" lines of earlier findings), and do not count them in the verdict. A finding of this HEAD that goes beyond what they say (another place, another input) is reported as usual.`;
+ const lines=[...decided.values()].map(f=>`${f.finding} of ${f.dir??'an earlier review'} (${f.id}): ${f.question?`bound to ${f.question}, decided ${f.decision}`:`decided ${f.decision}${f.issue?`, taken by Issue #${f.issue}`:''}`} (${f.where} by ${f.by}, ${f.at})`);
+ return `\n\n## Earlier findings settled by the decision owner (data)\nThe decision owner decided these earlier findings in a PR comment, directly or by binding each to a question they decided; merge-check verifies each on GitHub. 対象外 means it is not fixed in this change; 保留 means the change may be merged with the decision left open.\n${fenced(lines.join('\n'),'text')}\nThey are not findings of this review: do not report them again (not as findings, not as questions, not as "unresolved" lines of earlier findings), and do not count them in the verdict. A finding of this HEAD that goes beyond what they say (another place, another input) is reported as usual.`;
 }
 export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 /**
@@ -1027,7 +1028,7 @@ export const findingQuestion=fullId=>{const local=FINDING_FULL_ID.exec(String(fu
  */
 export function openFindingsOf(item){return openFindingsDetail(item).ids;}
 const OPEN_LINE_SHOWN=160;
-const WAY_ON=`run that review again so that each open High or Medium starts with its id ("- H<n>: ..." or "- M<n>: ...", as the request asks) and each reached question it leaves open is answered "- <id>: unresolved (<file:line>, <why>)", and the verdict line counts exactly these (with a re-check left: the same re-check, host-session ... --previous-review <the review before it>; with ${MAX_RECHECKS} done: a new first review of the whole PR, host-session --diff-base <base> without --previous-review, which carries this one). A decision is bound only to a finding identified so: to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question, to an H<n>/M<n> finding by an asc-question-finding line (review.md「質問の処置」)`;
+const WAY_ON=`run that review again so that each open High or Medium starts with its id ("- H<n>: ..." or "- M<n>: ...", as the request asks) and each reached question it leaves open is answered "- <id>: unresolved (<file:line>, <why>)", and the verdict line counts exactly these (with a re-check left: the same re-check, host-session ... --previous-review <the review before it>; with ${MAX_RECHECKS} done: a new first review of the whole PR, host-session --diff-base <base> without --previous-review, which carries this one). A decision is bound only to a finding identified so: to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question, to an H<n>/M<n> finding by an asc-question-finding line, or by the decision owner's direct asc-finding-decision <finding id> 対象内 / 対象外 #<Issue> / 保留 #<Issue> line on its full id (f-<status sha256>-<id>; 対象外 and 保留 do not settle an over-permission finding) (review.md「質問の処置」)`;
 /**
  * openFindingsOf with the reason when nothing is identified: {ids, why}. why names what the verdict line counts, what the
  * open lines name, the open lines that name High or Medium without an id, and the ways on (WAY_ON); null when ids is a list.
@@ -1124,12 +1125,45 @@ export function designEscalationGroup(items,verifiedPrevious=null){
 }
 export const designEscalationLine=outcome=>outcome?.kind==='escalate'?DESIGN_ESCALATION_REPORT:outcome?.kind==='invalid'?`ASC: 設計の見直しの記録を確かめられない（${outcome.reason}）。指摘の重要度と再確認の条件は維持する。`:null;
 
+// The mark of an authorization over-permission finding (review.md: fixed in the PR whatever its severity, so the decision
+// owner's 対象外 does not settle it): "overPermission": true in the catalogue of a first review, the word mark in the line
+// of a re-check. Only what the Reviewer marks is told; a finding without the mark is not one (records before the mark).
+export const OVER_PERMISSION_MARK='[over-permission]';
+const OVER_PERMISSION_ASK=` Add "overPermission": true only to a High or Medium that is an authorization over-permission (the change lets a caller, action or input through that the requirement or an existing authorization rule refuses); omit it for every other finding.`;
+/**
+ * A mark read fail closed: true, and any value that is not a boolean (the string "true", a number, null), mark the
+ * finding; only false and no field leave it unmarked. A mark that cannot be read as "no" does not let a decision settle it.
+ */
+export const overPermissionMarked=value=>value!==undefined&&value!==false;
+/**
+ * The local ids (H1, M2, ...) of one review's High and Medium findings that the Reviewer marks as authorization
+ * over-permission: "overPermission": true in the catalogue (a first review, a re-check of later commits, a check of base
+ * merge resolutions), or the mark in the open line (a remediation re-check). Empty when the result marks none, and when
+ * it has no High or Medium. null (the marks are unknown) when its High and Medium cannot be told exactly (openFindingsDetail:
+ * no verdict counts, an inventory that cannot be read or does not match them): the caller then counts every High and
+ * Medium of it as marked (fail closed), so a decision owner's 対象外 does not settle one whose mark was never read.
+ */
+export function overPermissionIds(item){
+ const {status,result}=item;
+ if(openFindingsDetail(item).ids===null)return null;
+ if(status?.review?.kind!=='remediation')return new Set((findingsCatalogue(result)??[]).filter(f=>overPermissionMarked(f.overPermission)&&['High','Medium'].includes(f.severity)&&typeof f.id==='string').map(f=>f.id));
+ const lines=recheckLines(result);
+ const ids=new Set((lines?.open??[]).filter(line=>line.includes(OVER_PERMISSION_MARK)).map(line=>/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1]).filter(Boolean));
+ // (re-check M3 of the new first review) The unresolved answer of a reached question is a Medium too (its id is the
+ // question's, aliases resolved as openFindingsDetail reads it): its mark is read from its answer line.
+ const asked=Array.isArray(status.review.inScopeQuestions)?status.review.inScopeQuestions.filter(entry=>typeof entry?.id==='string'&&typeof entry.statusSha256==='string'):[];
+ if(asked.length){
+  const {replies}=questionReplies(result,new Map(asked.map(entry=>[entry.id,entry.statusSha256])),{asked});
+  for(const {id} of asked){const answer=replies.get(id)??[];if(answer.length===1&&answer[0].startsWith(`- ${id}: unresolved`)&&answer[0].includes(OVER_PERMISSION_MARK))ids.add(id);}
+ }
+ return ids;
+}
 /** Severity and verdict instructions appended to every review request, last, so the verdict line is the final instruction. */
 export function verdictSection(kind,{reached=[]}={}){
  // #2179 design 2.1: a first review also lists its findings as a JSON block (ASC does not read it; see FINDINGS_BLOCK).
- const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per High, Medium or Low finding, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only","sameKind":[{"where":"<file:line>","counterexample":"<input> -> <expected>"}]} (sameKind: the other places of the same kind; [] when none). For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.`;
+ const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per High, Medium or Low finding, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only","sameKind":[{"where":"<file:line>","counterexample":"<input> -> <expected>"}]} (sameKind: the other places of the same kind; [] when none). For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.${OVER_PERMISSION_ASK}`;
  const layout=kind==='initial'?` Write every finding under one heading line ${FINDINGS_HEADING}, after any summary or list of points you confirmed.${inventory}`
-  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)",${reachedAnswers(reached)} then only the new findings, each as a top-level bullet "- <newId>: <finding title and details>" (not a heading). Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings. Do not repeat a previous question; list and count only new ones. If a new High or Medium finding is another counterexample of the same kind as a resolved previous High or Medium, keep its severity and count it in the verdict. Use a new finding ID that no preceding part used; mark that previous finding's resolved line as "- <previousId> [source <previous status SHA-256>]: resolved". After the findings write ${DESIGN_ESCALATION_HEADING} followed by one JSON line {"source":"<previous status SHA-256>","resolved":"<previousId>","newFinding":"<newId>","reason":"<why this repeats the design problem>","alternatives":["<design option>"]}. Report the design choices to the decision owner instead of asking for another patch of the same kind. Omit this section if no such finding exists.`;
+  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)",${reachedAnswers(reached)} then only the new findings, each as a top-level bullet "- <newId>: <finding title and details>" (not a heading). Write ${OVER_PERMISSION_MARK} in the line of each new or unresolved High or Medium (an unresolved answer of a reached question included) that is an authorization over-permission (the change lets a caller, action or input through that the requirement or an existing authorization rule refuses), and in no other line. Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings. Do not repeat a previous question; list and count only new ones. If a new High or Medium finding is another counterexample of the same kind as a resolved previous High or Medium, keep its severity and count it in the verdict. Use a new finding ID that no preceding part used; mark that previous finding's resolved line as "- <previousId> [source <previous status SHA-256>]: resolved". After the findings write ${DESIGN_ESCALATION_HEADING} followed by one JSON line {"source":"<previous status SHA-256>","resolved":"<previousId>","newFinding":"<newId>","reason":"<why this repeats the design problem>","alternatives":["<design option>"]}. Report the design choices to the decision owner instead of asking for another patch of the same kind. Omit this section if no such finding exists.`;
  // #2179 C3 (decision 7673143164): a severity needs a shown reach; an input without one is a Question, recorded and not
  // fixed. The changed code itself is the reach for authorization (#2161/#2217: holes there were labelled "type contract,
  // record only"), security in general, destruction or data loss, and a value from a trust boundary, at the boundary the
@@ -1293,7 +1327,10 @@ export function reviewRecord({previous,base,round,worktree,resolution=null,delta
   // (astra・Fable on 970122229) A first review that took over the open findings of an earlier chain names that chain's review.
   ...(carried?{carried:{statusSha256:carried.statusSha256,files:carried.files,high:carried.high,medium:carried.medium}}:{}),
   // #2510: the earlier findings this request gave as settled by the decision owner; merge-check verifies each again.
-  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,decision:f.decision,raisedAt:f.raisedAt??null}))}:{}),
+  // The over-permission mark is written either way (true or false): the list it comes from (chainFindingList) marks every
+  // finding whose mark it could not read, so false is a mark read as "no". A record without the field (older ones) is read
+  // as unknown where the review that raised the finding is not at hand (question-decisions.mjs).
+  ...(decidedFindings?.size?{decidedFindings:[...decidedFindings.values()].map(f=>({id:f.id,question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,raisedAt:f.raisedAt??null,overPermission:overPermissionMarked(f.overPermission)}))}:{}),
   // #2179 independent review M1: the questions this re-check was asked to confirm, by the review that raised them (the
   // hash of its status.json) and their number there; merge-check matches them. Only when given: no field otherwise.
   // #2400: with the alias its request showed for an id that carries a hash (questionAliases).

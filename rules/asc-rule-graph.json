@@ -309,7 +309,7 @@
     "over-cut"
    ],
    "role": "input",
-   "about": "the coarse syntactic form of a Bash command (#2548: code not read is decided by the sign variable; runtime-code is interpreter code written in the command that evaluates or runs a value it does not hold as a literal)",
+   "about": "the coarse syntactic form of a Bash command (#2548: code not read is decided by the sign variable; runtime-code is interpreter code written in the command that evaluates or runs a value it does not hold as a literal, except where the only forms are a module loaded by a value or a plain name indexed and none of these is found: an argument that a variable, a substitution or the input fills, a standard input not written in the command, a read of the environment; a value read from a local file is not one of them: #2686)",
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision"
    ]
@@ -1156,6 +1156,20 @@
    ]
   },
   {
+   "id": "rf.comment-finding-decision",
+   "type": "record-form",
+   "domain": "question",
+   "attrs": {
+    "line": "asc-finding-decision + \">\" quote",
+    "place": "pr-comment"
+   },
+   "label": "asc-finding-decision + \">\" quote (pr-comment)",
+   "refs": [
+    "code:src/question-decisions.mjs#FINDING_DECISION_LINE",
+    "doc:skills/asc/references/review.md#質問の処置"
+   ]
+  },
+  {
    "id": "msg.not-unconfirmed",
    "type": "message",
    "domain": "question",
@@ -1200,16 +1214,6 @@
    "domain": "external-change",
    "terminal": true,
    "label": "no question",
-   "refs": [
-    "code:src/external-change-guard.mjs#externalChangeDecision"
-   ]
-  },
-  {
-   "id": "ext.deny",
-   "type": "outcome",
-   "domain": "external-change",
-   "terminal": true,
-   "label": "refuse with guidance to the Agent (no question)",
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision"
    ]
@@ -1762,8 +1766,34 @@
    "refs": [
     "code:src/review-run.mjs#approvedRestart",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_run_02_recheck.mjs#H5: --restart is refused while the chain has a High or Medium open, whatever the environment says; a clean chain restarts, never as light"
+    "test:test/steps/e2e/test_review_run_02_recheck.steps.mjs#H5: --restart is refused while the chain has a High or Medium open, whatever the environment says; a clean chain restarts, never as light"
    ]
+  },
+  {
+   "id": "rc.limit-self-restart",
+   "from": "rc.refused.limit",
+   "to": "rc.review.initial",
+   "type": "transition",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {
+    "kind": "initial",
+    "round": 0
+   },
+   "bound": {
+    "by": "measured-progress"
+   },
+   "evaluators": [
+    "code:src/review-run.mjs#limitSelfRestart"
+   ],
+   "refs": [
+    "code:src/review-run.mjs#limitSelfRestart",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_run_self_restart.mjs##2611: given the re-check limit and a fix commit whose test passes, when --restart is given, then review-run starts the new first review itself, carries the open Medium and records the conditions, the HEAD, the test and the carried findings",
+    "test:test/test_review_run_self_restart.mjs##2611: given a chain started by such a restart that reached the limit again with as many findings open, when --restart is given again, then it is refused as no progress"
+   ],
+   "note": "--restart after the limit starts the new first review itself only when the facts it measures hold (a fix commit after the findings, the chain's test passed at that HEAD, no design escalation, no broken record, the chain's request); each such start needs strictly fewer High and Medium open than the start its chain began with, so the cycle through it ends. The owner's consent is kept by the parent Agent, not proved here."
   },
   {
    "id": "pr.merge-check",
@@ -1839,7 +1869,7 @@
   {
    "id": "pr.gh-api-merge-route",
    "from": "pr.ready",
-   "to": "pr.merged",
+   "to": "mg.deny",
    "type": "row",
    "priority": 0,
    "table": null,
@@ -1852,12 +1882,15 @@
    ],
    "set": {},
    "bound": null,
-   "evaluators": [],
-   "refs": [
-    "code:src/merge-guard.mjs#mergeCalls",
-    "test:test/test_rule_graph.mjs#the merge actions the guard does not read pass both merge hooks"
+   "evaluators": [
+    "code:src/merge-guard.mjs#ghWriteDecision"
    ],
-   "note": "the merge-guard header lists gh api calls to the merge route as not read"
+   "refs": [
+    "code:src/gh-api-write.mjs#ghWriteShape",
+    "test:test/test_gh_api_write.mjs#criterion 1: the REST, sync and GraphQL forms of a merge, force, default-branch write and repository deletion are refused",
+    "test:test/test_rule_graph.mjs#each merge action of the examples is refused by a merge hook, or passes them where the graph says it is not read"
+   ],
+   "note": "#2663: the REST merge route and the GraphQL mergePullRequest and enablePullRequestAutoMerge through gh api are refused (they cannot be bound to a passed merge-check); ASC merges with gh pr merge or the enqueuePullRequest that merge-check prints"
   },
   {
    "id": "mc.agg.fail",
@@ -3778,6 +3811,17 @@
    "bound": null
   },
   {
+   "id": "carries.rf.comment-finding-decision",
+   "from": "rf.comment-finding-decision",
+   "to": "q.disposition-record",
+   "type": "carries",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
    "id": "msg.not-unconfirmed.guards",
    "from": "msg.not-unconfirmed",
    "to": "q.raised",
@@ -4015,7 +4059,7 @@
   {
    "id": "ext.unread.no-sign",
    "from": "ext.input",
-   "to": "ext.deny",
+   "to": "ext.allow",
    "type": "row",
    "priority": 0,
    "table": null,
@@ -4041,7 +4085,7 @@
    ],
    "refs": [
     "code:src/external-change-guard.mjs#externalChangeDecision",
-    "test:test/test_external_change_guard.mjs##2560: a command that cannot be read and shows no sign is refused with guidance",
+    "test:test/test_external_change_guard.mjs##2681: a command that cannot be read and shows no sign passes, and a sign still asks",
     "test:test/test_external_change_guard.mjs##2548: code that is not read asks only with a sign of the list or of code from outside",
     "test:test/test_rule_graph.mjs#each external-change form decides as its example does in externalChangeDecision"
    ]
@@ -4546,10 +4590,10 @@
        "unknown"
       ]
      ],
-     "to": "ext.deny"
+     "to": "ext.allow"
     }
    ],
-   "about": "the hook asks exactly for the operations of the external list; code that is not read asks only with a sign of the list or of code from outside, interpreter code written in the command that evaluates or runs a value not held as a literal asks by its shape (owner, #2548 issuecomment-8085235649: うっかりを防ぐ), and code that is not read with no sign is refused with guidance to the Agent (owner, #2560: 拒否して案内する)",
+   "about": "the hook asks exactly for the operations of the external list; code that is not read asks only with a sign of the list or of code from outside, interpreter code written in the command that evaluates or runs a value not held as a literal asks by its shape (owner, #2548 issuecomment-8085235649: うっかりを防ぐ), and code that is not read with no sign passes (owner 2026-12-28, #2681 item 5: 読み切れない拒否を外して進めて; it was refused by #2560); the words given to it are judged by the merge, delete and gh api guards",
    "refs": [
     "doc:v05/USAGE.md#外部を変える操作を確認つきにする"
    ]
@@ -4653,7 +4697,7 @@
     "prAction": "gh-api-merge-route"
    },
    "command": "gh api -X PUT repos/o/r/pulls/1/merge",
-   "expect": "unchecked"
+   "expect": "checked"
   },
   {
    "node": "pr.ready",
@@ -4793,7 +4837,7 @@
     "sign": "none"
    },
    "command": "sed -i \"s/$A/b/\" f.txt",
-   "expect": "ext.deny"
+   "expect": "ext.allow"
   },
   {
    "node": "ext.input",
@@ -4813,7 +4857,7 @@
     "sign": "none"
    },
    "command": "bash -c \"$CMD\"",
-   "expect": "ext.deny"
+   "expect": "ext.allow"
   },
   {
    "node": "ext.input",
@@ -4859,7 +4903,7 @@
    "files": {
     "build.sh": "echo ok\n"
    },
-   "expect": "ext.deny"
+   "expect": "ext.allow"
   },
   {
    "node": "ext.input",
@@ -4928,6 +4972,10 @@
    "code": "code:src/delete-guard.mjs#deleteDecision"
   },
   {
+   "kind": "shell.dialect",
+   "code": "code:src/delete-guard.mjs#deleteDecision"
+  },
+  {
    "kind": "session.claude",
    "code": "code:src/external-change-guard.mjs#sessionNamingDecision"
   },
@@ -4948,6 +4996,14 @@
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },
   {
+   "kind": "merge.chosen",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "merge.dialect",
+   "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
    "kind": "merge.admin",
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },
@@ -4962,6 +5018,30 @@
   {
    "kind": "merge.queue.deep",
    "code": "code:src/merge-guard.mjs#mergeDecision"
+  },
+  {
+   "kind": "ghapi.merge",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.force",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.default",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.repo",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.refs",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
+  },
+  {
+   "kind": "ghapi.unread",
+   "code": "code:src/merge-guard.mjs#ghWriteDecision"
   },
   {
    "kind": "merge.evidence",
@@ -5012,44 +5092,16 @@
    "code": "code:src/external-change-guard.mjs#externalChangeDecision"
   },
   {
-   "kind": "external.unread.written",
+   "kind": "external.operation",
    "code": "code:src/external-change-guard.mjs#externalChangeDecision"
   },
   {
-   "kind": "external.unread.touched",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+   "kind": "external.deep",
+   "code": "code:src/edit-context.mjs#toolDecision"
   },
   {
-   "kind": "external.unread.value",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.stdin",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.input",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.cut",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.split",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.file",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.loop",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.unread.other",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
+   "kind": "external.tails",
+   "code": "code:src/edit-context.mjs#toolDecision"
   },
   {
    "kind": "memory.bash",

@@ -91,9 +91,9 @@ test('1. ordinary operations: no deny, ask or block from any distributed hook pa
  const noGit={git:()=>{throw Error('not read');},check:()=>{throw Error('not run');}};
  for(const m of ['実装とtestを終えた。PRを作成した。','レビューの指摘を直した。'])assert.equal(stopDecision({stop_hook_active:false,last_assistant_message:m,cwd:REPO},{...noGit,env:{}}),null,m);
 });
-test('1b. code nested too deep to read, with no sign, is refused with guidance and not asked (#2560)',t=>{
+test('1b. code nested too deep to read, with no sign, is neither refused nor asked (#2681)',t=>{
  const o=hookOptions(t);
- for(const c of DEEP_BASH){assert.equal(toolDecision(bash(c),decision)?.decision,'deny',c);assert.equal(permission(preToolUse(bash(c),o)),'deny',c);}
+ for(const c of DEEP_BASH){assert.equal(toolDecision(bash(c),decision),null,c);assert.equal(permission(preToolUse(bash(c),o)),null,c);}
 });
 test('1. the independent reviewer launched without a prepared request or in the background is not refused (#2186 R1)',t=>{
  const o=hookOptions(t),request=preparedRequest(o.dir);

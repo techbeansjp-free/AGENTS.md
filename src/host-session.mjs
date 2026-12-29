@@ -16,7 +16,8 @@ import {projectContext} from './project-context.mjs';
 import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {probeNotApplicable,runOnce} from './probe.mjs';
-import {localConfig,localAuthorizationPaths,hasTestCommand,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
+import {testSlotLease,slotNote} from './test-slots.mjs';
+import {localConfig,localAuthorizationHits,hasTestCommand,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -1437,17 +1438,28 @@ function earlierOpenFindings(previous,carried){
   let status;try{status=JSON.parse(text);}catch{continue;}
   items.push({status,statusSha256:carried.statusSha256[index],result:carried.results?.[index]});
  }
+ // #2675: the over-permission marks of the whole chain (chainOverPermission): a re-check that leaves a finding open
+ // without writing its mark again keeps the mark. The chain is the previous review's, else that of the reviews a new first
+ // review carries. Unread, a re-check's open findings are all marked (fail closed).
+ let chain=items;
+ const dirs=previous?.items?.length?previous.items.map(item=>item.outputDir):(carried?.files??[]).map(file=>path.dirname(file));
+ if(dirs.length)try{
+  const snapshots=new Map(),earlier=loadReviewStatus(previousReviewChainFiles(dirs,{relatedBranches:(worktree,branches)=>relatedReviewBranches(worktree,branches,snapshots),snapshots}),{snapshots});
+  const known=new Set(earlier.map(entry=>entry.statusSha256));
+  chain=[...earlier,...items.filter(item=>!known.has(item.statusSha256))];
+ }catch{/* chain stays the reviews read here */}
  // The one list review-run and merge-check bind the decisions to as well (chainFindingList). (CodeRabbit on 01513982e)
  // The findings the previous review was given as settled go on with it: each is bound again only by the decision read on
  // GitHub now (ownerDecisions), so a revoked one is not given as settled again. A review whose open findings cannot be
  // told exactly gives none: they are asked as before.
- return chainFindingList(items,previous?.items??[]).findings;
+ return chainFindingList(items,previous?.items??[],{chain}).findings;
 }
 /** The decided questions and the earlier findings bound to one decided 対象外 or 保留. */
 function ownerDecisions(target,branch,previous,carriedQuestions,findings,options){
  const none={questions:new Map(),findings:new Map()};
  // The cheap checks first: without a branch or a GitHub origin no decision can be read, so the chain is not read again.
- if(!validBranchName(branch)||!carriedQuestions.length&&!previous)return none;
+ // A finding the decision owner decided directly (asc-finding-decision) needs no question, so findings alone are read too.
+ if(!validBranchName(branch)||!carriedQuestions.length&&!previous&&!findings.length)return none;
  const found=originRepository(args=>{try{return git(target,args);}catch{return '';}});
  if(found.host!=='github.com'||!found.repo)return none;
  // The short alias (C1, ...) a first review of the chain gave a carried question, which its result answers with: a
@@ -1471,13 +1483,13 @@ function ownerDecisions(target,branch,previous,carriedQuestions,findings,options
  // A question asked again (--in-scope-question) is asked as before, not given as decided; a finding is still bound to it
  // as merge-check binds it (the questions are the same for both).
  const asked=new Set((previous?.inScope??[]).map(q=>q.id));
- if(!candidates.size)return none;
+ if(!candidates.size&&!findings.length)return none;
  const {decided:all,findings:bound,note}=settledQuestionDecisions(options.gh??readOnlyGh(githubComRunner()),found.repo,branch,[...candidates.values()],findings);
  const decided=new Map([...all].filter(([id])=>!asked.has(id)));
  if(note)process.stderr.write(`ASC: the decision owner's question decisions were not used (${note}); the earlier questions are asked as before.\n`);
  const byId=new Map(findings.map(f=>[f.id,f]));
  return {questions:new Map([...decided].map(([id,d])=>[id,aliasOf.has(id)?{...d,...aliasOf.get(id)}:d])),
-  findings:new Map([...bound].filter(([id])=>byId.has(id)).map(([id,f])=>[id,{...byId.get(id),question:f.question,decision:f.decision,by:f.by,at:f.at,where:f.where}]))};
+  findings:new Map([...bound].filter(([id])=>byId.has(id)).map(([id,f])=>[id,{...byId.get(id),question:f.question,...(f.issue?{issue:f.issue}:{}),decision:f.decision,by:f.by,at:f.at,where:f.where}]))};
 }
 /**
  * #2617: the parent's reasons for the questions this re-check is given as reached (--in-scope-question), read from its
@@ -1687,7 +1699,7 @@ const RECHECK_TEST_UNDECIDED='warn';
 const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
 /** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. bound: runOnce's
  * (the in-process option recheckTestBound, for tests only). */
-export async function recheckTestGate({targetDirectory,targetHead,base=null,timeoutMs,platform=process.platform,decide,bound}){
+export async function recheckTestGate({targetDirectory,targetHead,base=null,timeoutMs,platform=process.platform,decide,bound,slot=null}){
  let root=null,config;
  try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
  if(config===null||(!config.invalid&&(config.testCommand===undefined||config.testCommand===null)))return {ran:false};
@@ -1699,18 +1711,28 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
   if(limit.stop)throw Error(`${RECHECK_STOP}${limit.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}${RECHECK_UNUSED}`);
   timeoutMs=limit.ms;
  }
- const started=Date.now();
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
  // confirm inside this CLI) stops before anything starts.
  const guard=startedCommandDecision(config.testCommand,root,decide);
  if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  const before=state();
- const run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,...bound?{bound}:{}});
+ // #2606: the machine-wide test slot first; a wait past its limit stops as a test that cannot start does.
+ const lease=slot??testSlotLease({label:root});let run,slotInfo,started;
+ try{
+  try{slotInfo=await lease.holdAsync();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を始めていない。${error.message}${RECHECK_UNUSED}`,{cause:error});throw error;}
+  started=Date.now();
+  // The test ends with this process however it ends, SIGKILL too: the next run must not find it still running.
+  run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,endWithCaller:true,env:lease.env(),...bound?{bound}:{}});
+ }finally{lease.release();}
+ // The time the test took and its wait for the slot, apart (a record for the report; nothing decides on it).
+ const timing={testMs:Date.now()-started,slotWaitMs:slotInfo?.waitedMs??null,slots:slotInfo?.slots??null,activeAtStart:slotInfo?.active??null};
+ const note=slotNote(slotInfo);
+ process.stderr.write(`ASC: 再確認の前のtest（${shown}）: 試験${Math.round(timing.testMs/1000)}秒${note?`、${note}`:''}。\n`);
  if(run.error){
   if(platform!=='win32')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を起動できない（${run.error}）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
   process.stderr.write(`ASC: 宣言されたtest（${shown}）を起動できない（${run.error}）。Windowsではこのcommandをshellなしで起動できず、testを確かめていないまま再確認を起動する。\n`);
-  return {ran:false,unconfirmed:`起動できない（${run.error}）`};
+  return {ran:false,unconfirmed:`起動できない（${run.error}）`,timing};
  }
  const after=state();
  if(!run.timedOut&&run.code!==0){
@@ -1728,9 +1750,9 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
   if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）が${timeoutMs} msで終わらなかった。${RECHECK_UNUSED}`);
   const extend=timeoutMs<TEST_TIMEOUT_MAX_MS?`testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。`:`この上限はbaseのtestTimeoutMsで宣言できる最大（${minutesSeconds(TEST_TIMEOUT_MAX_MS)}）で、これより延ばせない。`;
   process.stderr.write(`ASC: 宣言されたtest（${shown}）が上限${minutesSeconds(timeoutMs)}（${timeoutMs} ms）で終わらず止めた（経過${minutesSeconds(Date.now()-started)}）。結果が分からないまま再確認を起動し、この検証は未確認として記録する（合格としない）。${extend}\n`);
-  return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`};
+  return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`,timing};
  }
- return {ran:true};
+ return {ran:true,timing};
 }
 
 /** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */
@@ -1818,7 +1840,8 @@ export async function runHostSession(options){
  // Claude's Reviewers have only Read, Glob and Grep: asking them to check HEAD with git made them call Bash, which the Host
  // refuses (#2193). ASC checks the HEAD and the diff itself, before and after the review.
  const headNote=rules=>host==='codex'?`Use absolute paths (or git -C targetDirectory). ${rules} Verify the target HEAD when Git is available; report a mismatch instead of reviewing another checkout.`:`Use absolute paths. ${rules} Only Read, Glob and Grep are available: do not run git or other commands. For a Git target, its HEAD and diff are given in this request, and ASC checks the HEAD again after the review.`;
- const prompt=fs.readFileSync(options.promptFile,'utf8');
+ // #2611 (5): the digest of the bytes read here is the request this review was asked with (status.json promptSha256).
+ const promptBytes=fs.readFileSync(options.promptFile),prompt=promptBytes.toString('utf8'),promptSha256=createHash('sha256').update(promptBytes).digest('hex');
  // #2179: a parent passed the null device (an empty request) as the request file.
  if(!prompt.trim())throw Error(`Empty session prompt: the request file ${JSON.stringify(options.promptFile)} is empty. Write the review request (procedure, requirement, target and independent checks) to a new file and pass it with --prompt-file`);
  // A re-check (--previous-review) continues a completed review: its diff is the remediation since that review's HEAD.
@@ -1939,8 +1962,9 @@ export async function runHostSession(options){
  // #2179 (M3 of the #2323 consultation): the paths risk-check finds by the text of the committed files at the reviewed
  // HEAD (a canDelete whose changed line names nothing), so the rules reach the Reviewer, and are recorded for the
  // remediation rules after the review. A part of a split review (--diff-path) reads its own paths only.
- const enclosedAuthorization=diff?.record.mergeBase&&targetHead?localAuthorizationPaths(targetDirectory,diff.record.mergeBase,diff.record.paths.length?diff.record.coveredPathList:undefined,targetHead):[];
- const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedAuthorization):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?.delta?deltaSection({previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff,inScope:previous.inScope,earlier:previous.earlier,inScopeReasons:reasons}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)&&!previous.delta}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial',{reached:review.inScopeQuestions??[]}):'',request=body+verdict;
+ // #2661: with how each was found, so the request names where (the path, the lines and the word), not only which.
+ const enclosedHits=diff?.record.mergeBase&&targetHead?localAuthorizationHits(targetDirectory,diff.record.mergeBase,diff.record.paths.length?diff.record.coveredPathList:undefined,targetHead):[],enclosedAuthorization=enclosedHits.map(h=>h.path);
+ const body=prompt+gateNote+reviewRules+methodNote+(diff?reviewAuthorizationSection(diff.text+(scope?.baseSideDiff?`\n${scope.baseSideDiff}`:''),undefined,enclosedHits):'')+(previous?.resolution?mergeResolutionSection({previous:previous.items,merges:previous.resolution.merges.length,base:previous.base,baseSideDiff:scope.baseSideDiff}):previous?.delta?deltaSection({previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff}):previous?recheckSection({round:previous.round,previous:previous.items,mergeNote:scope.note,baseSideDiff:scope.baseSideDiff,inScope:previous.inScope,earlier:previous.earlier,inScopeReasons:reasons}):'')+carriedText+(context?.text??'')+(diff?reviewDiffSection(diff,{recheck:Boolean(previous)&&!previous.delta}):''),verdict=review?verdictSection(review.kind==='remediation'?'remediation':'initial',{reached:review.inScopeQuestions??[]}):'',request=body+verdict;
  // #2260: the Reviewer model (opus for Claude unless a stronger alias is given; Codex uses --model).
  // The route 2 subagent's model is set by the parent in its Agent call, so ASC records none (preparedNextStep names it).
  const modelChoice=subagent?null:reviewModelChoice({host,requested:options.model});model=modelChoice?.model;
@@ -1970,7 +1994,7 @@ export async function runHostSession(options){
  // the size of its request, for the cost of splitting.
  if(part){state.split={root:part.root,index:part.index,count:part.count,name:part.name};state.requestBytes=Buffer.byteLength(request);}
  // The request file of this run, for the next re-check command in the result (remediationNote).
- if(review)state.promptFile=path.resolve(options.promptFile);
+ if(review){state.promptFile=path.resolve(options.promptFile);state.promptSha256=promptSha256;}
  // (CodeRabbit 5th on cddaf73c3) The Git directory of the reviewed worktree, so merge-check reads the record of that
  // worktree and not of another one now at the same path (a worktree moved and an empty directory of its parent left).
  if(targetHead){const gitDir=gitPathOutput(git(targetDirectory,['rev-parse','--absolute-git-dir']));try{state.gitDir=fs.realpathSync(gitDir);}catch{state.gitDir=gitDir;}}
