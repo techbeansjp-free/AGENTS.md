@@ -226,3 +226,28 @@ Then(...nodeTest('a helper whose caller is not its parent from the start ends th
  assert(Date.now()-started<40000,'it does not run to the limit');
  if(fs.existsSync(path.join(g.dir,'pid')))assert.equal(alive(g.pid('pid')),false,'the member of the test group must end');
 },{mayskip:true}));
+
+// #2782: a signal to the helper first sends SIGTERM to the test's group, so a test that runs a child in another group
+// (outside the helper's reach) can end that child before it ends. SIGKILL at once left that child behind.
+Then(...nodeTest('a signal to the helper sends SIGTERM first, so the test can end its child in another group',{...posix,timeout:60000},async t=>{
+ const g=setup(t);
+ const {spawn}=await import('node:child_process');
+ const moduleUrl=new URL('../../../src/test-process-group.mjs',import.meta.url).href;
+ // The test leads the group; its child leads a group of its own and ignores SIGTERM. On SIGTERM the test kills the child
+ // and exits once it is gone.
+ fs.writeFileSync(path.join(g.dir,'tidy.cjs'),`const {spawn}=require('node:child_process');const fs=require('node:fs');
+const c=spawn(process.execPath,['stubborn.cjs','pid'],{detached:true,stdio:'ignore'});
+process.on('SIGTERM',()=>{try{process.kill(c.pid,'SIGKILL');}catch{}c.on('exit',()=>process.exit(0));});
+setInterval(()=>{},1000);`);
+ const driver=`process.on('SIGTERM',()=>{});const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
+groupSpawnSync(process.execPath,['tidy.cjs'],{cwd:${JSON.stringify(g.dir)},stdio:'ignore',timeout:60000});`;
+ const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','ignore','inherit']});
+ const closed=new Promise(resolve=>child.on('close',resolve));
+ await waitForFile(path.join(g.dir,'pid'),{what:'the child in another group started',peer:child,bound:30000,interval:50});
+ const other=g.pid('pid');
+ const started=Date.now();
+ process.kill(-child.pid,'SIGTERM');
+ await closed;
+ assert.equal(alive(other),false,`the child in another group (${other}) must be ended by the test`);
+ assert(Date.now()-started<10000,'a test that ends on SIGTERM does not wait for the grace period');
+},{mayskip:true}));

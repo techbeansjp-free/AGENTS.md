@@ -47,3 +47,7 @@ Feature: test_test_process_group
   @conditional-skip
   Scenario: SCN-INT-TEST-PROCESS-GROUP-012 a helper whose caller is not its parent from the start ends the test group
     Then a helper whose caller is not its parent from the start ends the test group
+
+  @conditional-skip
+  Scenario: SCN-INT-TEST-PROCESS-GROUP-013 a signal to the helper sends SIGTERM first, so the test can end its child in another group
+    Then a signal to the helper sends SIGTERM first, so the test can end its child in another group
