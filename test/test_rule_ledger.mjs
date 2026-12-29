@@ -55,13 +55,15 @@ const MUST_STAY_BLOCKS={
  'principle-quality-speed':'5315b9961df9f5b6',
  // #2179 (owner decision 2026-12-15): the links to the merge and model-selection sections, which are no longer printed by
  // worktree-create, name the references instead (the link targets only; the words are unchanged).
- 'principle-min-questions':'fec4d32096fd8584',
+ // A Reviewer's question about the target's spec proceeds on a provisional decision (review.md「質問の処置」).
+ 'principle-min-questions':'1e81a5783d313700',
  'change-includes-submission':'17777e499ae0a4c3',
  'draft-undraft-merge':'17777e499ae0a4c3',
  'no-inferred-permission':'cb6b2cadec50718e',
  'approval-only-for':'de22b7dfa1aa7fd8',
- 'owner-decisions':'7ac353ecc6a3cc30',
- 'no-merge-on-unanswered-provisional':'7ac353ecc6a3cc30',
+ // The owner-decision rule points at that default for the Reviewer's spec questions; the rest is unchanged.
+ 'owner-decisions':'24f3e9ba74ea4311',
+ 'no-merge-on-unanswered-provisional':'24f3e9ba74ea4311',
  'ask-batched':'0ef93eacf99c5b05',
  'batch-answer-scope':'0ef93eacf99c5b05',
  'principle-parallel':'a0ba6a41a323048e',
