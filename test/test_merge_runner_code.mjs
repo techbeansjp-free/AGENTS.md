@@ -52,6 +52,9 @@ const RUNNERS=[
  c=>`script --c ${sq(c)} /dev/null`,c=>`script --comm=${sq(c)} /dev/null`,c=>`script --tim -c ${sq(c)} /dev/null`,c=>`flock --w 5 /tmp/l -c ${sq(c)}`,
  c=>`flock --nb /tmp/l -c ${sq(c)}`,c=>`su --c ${sq(c)} u`,c=>`su --sh /bin/sh --comm ${sq(c)}`,c=>`runuser --us u ${c}`,c=>`watch --int 2 ${sq(c)}`,
  c=>`watch -d=permanent ${sq(c)}`,
+ // review 004 N3: the last code option given is the one that runs
+ c=>`script -c true -c ${sq(c)} /dev/null`,c=>`su -c true -c ${sq(c)} u`,c=>`su -c true --session-command ${sq(c)} u`,c=>`runuser -l u -c true -c ${sq(c)}`,
+ c=>`script --command=true -c ${sq(c)} /dev/null`,
  c=>`script -Iinc.log -c ${sq(c)} /dev/null`,c=>`script -qB ioc.log -c ${sq(c)} /dev/null`,c=>`script -tt.log -c ${sq(c)} /dev/null`,
  c=>`watch ${sq(c)}`,c=>`watch -n 1 ${sq(c)}`,c=>`watch -n1 -t ${sq(c)}`,c=>`watch -- ${sq(c)}`,
  c=>`trap ${sq(c)} EXIT`,
@@ -145,7 +148,7 @@ test('ordinary commands in such a program pass (no new asks or denials)',t=>{
   // review M2: BSD script -t time file command
   'script -t 0 out.log gh pr view 1',
   // re-check 2 N2: options not read exactly, without gh and merge in the text
-  "su --s /bin/sh -c 'npm test'","watch -Z 'gh pr list'","flock /tmp/l --comm 'npm test'"];
+  "su --s /bin/sh -c 'npm test'","su -c 'gh pr merge 12' -c true u","script -c 'gh pr merge 12' -c true /dev/null","watch -Z 'gh pr list'","flock /tmp/l --comm 'npm test'"];
  for(const c of pass){
   assert.deepEqual(mergeCalls(c).filter(x=>x.head!=='ok'),[],`${c}: mergeCalls`);
   assert.deepEqual(writeCalls(c),[],`${c}: writeCalls`);

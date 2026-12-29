@@ -2001,20 +2001,21 @@ function stringSource(n,cw){
  }
  const spec=RUNNER_OPTIONS[n];
  if(!spec)return null;
- const g=getoptRead(cw,spec,1,n==='script'?2:Infinity),opt=name=>g.opts.find(o=>o.name===name);
+ // the last of the options given wins, as getopt's callers keep the last value (review 004 N3: script -c true -c CODE,
+ // su -c true --session-command CODE: both set the command)
+ const g=getoptRead(cw,spec,1,n==='script'?2:Infinity),opt=(...names)=>g.opts.findLast(o=>names.includes(o.name));
  if(g.unread)return {unread:true};
- const code=opt('command')??opt('session-command');
+ const code=opt('command','session-command');
  if(n==='watch')return g.operands.length?{code:[{i:g.operands[0],v:cw.slice(g.operands[0]).join(' ')}],argv:false,from:g.operands[0]}:null;
  if(n==='su'||n==='runuser'){
-  if(code)return {code:[code.value]};
   // runuser -u user [--] command [arguments] runs the command itself, not a shell (util-linux runuser(1)): read as flock
-  // file command is (argv, launchAt)
-  if(opt('user'))return g.operands.length?{code:words(cw,g.operands[0]),argv:true}:{stdin:true};
-  // su [options] [-] [user [argument…]]: the arguments go to the user's shell, whose -c runs code
-  const at=g.operands.find(k=>cw[k]!=='-');
-  const sh=at===undefined?null:getoptRead(cw,{short:'c:',long:{command:1},alias:{c:'command'},permute:true},at+1);
-  if(sh?.opts.length)return sh.opts[0].value?{code:[sh.opts[0].value]}:{unread:true};
-  return {stdin:true};
+  // file command is (argv, launchAt); the options end at the command
+  if(opt('user'))return code?{code:[code.value]}:g.operands.length?{code:words(cw,g.operands[0]),argv:true}:{stdin:true};
+  // su [options] [-] [user [argument…]]: GNU getopt reads su's options after the user too (su - u -c code)
+  const p=getoptRead(cw,{...spec,permute:true});
+  if(p.unread)return {unread:true};
+  const last=p.opts.findLast(o=>o.name==='command'||o.name==='session-command');
+  return last?{code:[last.value]}:{stdin:true};
  }
  // flock [options] file|fd -c|--command code, or flock [options] file command [arguments]: the word after the file is
  // compared whole, as flock does
