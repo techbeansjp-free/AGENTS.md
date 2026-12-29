@@ -18,11 +18,11 @@ import {recordOrigin} from '../src/review-run.mjs';
 process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-commit-launcher-config-');
 const RULES={env:{CLAUDE_CONFIG_DIR:process.env.CLAUDE_CONFIG_DIR},platform:'linux',managed:path.join(process.env.CLAUDE_CONFIG_DIR,'no-managed.json')};
 const call=(command,cwd)=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
-const LAUNCHED=['mise exec --','mise exec node@24 --','mise x --','mise x node@24 --','setsid','stdbuf','setsid --','mise exec -- setsid','setsid -w','setsid --wait','setsid -w --','mise exec -- setsid -w'];
+const LAUNCHED=['mise exec --','mise exec node@24 --','mise x --','mise x node@24 --','setsid','stdbuf','setsid --','mise exec -- setsid'];
 // In the chain, only the launchers that wait for the commit's end and exit status: util-linux setsid without -w forks and
 // returns 0 at once when it is a process group's leader (a shell with job control on), so the review after it would run
-// before the commit ends, and after a commit that failed.
-const CHAIN_LAUNCHED=LAUNCHED.filter(l=>!/setsid(?: --)?$/.test(l));
+// before the commit ends, and after a commit that failed. setsid -w is read in the chain only.
+const CHAIN_LAUNCHED=[...LAUNCHED.filter(l=>!/setsid(?: --)?$/.test(l)),'setsid -w','setsid --wait','setsid -w --','mise exec -- setsid -w'];
 function ascRepo(t){
  const f=setup(t,{testCommand:true});
  recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
@@ -37,7 +37,8 @@ test('launchedCommand reads the command a launcher starts with the grammar of LA
  assert.equal(at('mise exec -- git commit -am x'),3);
  assert.equal(at('setsid git commit -am x'),1);assert.equal(at('stdbuf git commit'),1);
  assert.equal(at('mise exec node@24 -- git commit'),4);
- assert.equal(at('setsid -w git commit'),2);assert.equal(at('setsid --wait -- git commit'),3);
+ // the wait option is read in the chain only (waits)
+ assert.equal(at('setsid -w git commit'),null);assert.equal(at('setsid --wait -- git commit'),null);
  // waits: only a launcher that waits for the command's end and exit status (setsid with -w; stdbuf and mise exec do)
  const waits=s=>launchedCommand(s.split(' '),{waits:true});
  assert.equal(waits('setsid git commit'),null);assert.equal(waits('setsid -- git commit'),null);
@@ -71,7 +72,7 @@ test('a launcher not read whole, a git that names another place, and a variable,
   'uv run --env-file ./e git commit -am x','uv run --env-file=./e git commit -am x','op run --env-file ./e -- git commit -am x','dotenvx run -- git commit -am x','uv run --python 3.12 git commit -am x',
   'uv tool run git commit -am x','uvx git commit -am x','pixi exec git commit -am x',
   // a launcher that looks the name up as a task or script of the project first, or runs its words as shell code
-  'uv run git commit -am x','uv run -- git commit -am x','mise exec -- uv run git commit -am x','pixi run git commit -am x','poetry run git commit -am x','bundle exec git commit -am x','setsid -f git commit -am x','stdbuf -oL git commit -am x','rtx exec -- git commit -am x','pdm run git commit -am x','pipenv run git commit -am x','hatch run git commit -am x','devbox run git commit -am x','rye run git commit -am x','bun exec git commit -am x','entr git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
+  'uv run git commit -am x','uv run -- git commit -am x','mise exec -- uv run git commit -am x','pixi run git commit -am x','poetry run git commit -am x','bundle exec git commit -am x','setsid -f git commit -am x','setsid -w git commit -am x','setsid --wait git commit -am x','stdbuf -oL git commit -am x','rtx exec -- git commit -am x','pdm run git commit -am x','pipenv run git commit -am x','hatch run git commit -am x','devbox run git commit -am x','rye run git commit -am x','bun exec git commit -am x','entr git commit -am x','pnpm dlx git commit -am x','bun x git commit -am x',
   // an environment variable that does what a refused option does, or loads another config
   'UV_ENV_FILE=./e uv run git commit -am x','UV_WORKING_DIRECTORY=/elsewhere uv run git commit -am x','MISE_ENV=x mise exec -- git commit -am x',
   // the launcher moves the command

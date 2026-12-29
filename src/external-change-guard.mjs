@@ -1800,17 +1800,19 @@ const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf']);
 // BASH_ENV that turns it on, the shell's own last command) and exits 0 at once, without the program's end or exit status.
 // waits (the commit chain): only a launcher that waits for the program's end and returns its exit status is read, so an
 // && after it runs after the program, and only when it succeeded: setsid with -w, stdbuf and mise exec (they exec it or
-// wait for it).
+// wait for it). The -w is read only there (the chain); a separate commit reads the option-less forms only.
 const WAIT_OPTIONS={setsid:new Set(['-w','--wait'])};
 // For the commit guard: the package runners (runner:true, read by the delete guard only) are not its launchers.
 export const launcherNamed=n=>!!launcher(n);
 export function launchedCommand(cw,{waits=false}={}){
  const n=cw.length?base(cw[0]):'',spec=launcher(n);
  if(!spec)return null;
- // the wait option before the other words (setsid -w git commit, setsid -w -w …) is read as the same launch without it
+ // waits: the wait option before the other words (setsid -w git commit, setsid -w -w …) is read as the same launch
+ // without it; elsewhere (a separate commit) an option of the launcher is not read, as before
  const wait=WAIT_OPTIONS[n];
- if(wait?.has(cw[1])){const k=launchedCommand([cw[0],...cw.slice(2)]);return k===null?null:k+1;}
- if(waits&&wait)return null;
+ // (waits 'any': the -w and the plain form both, to tell a plain setsid in the chain from a launcher not read)
+ if(waits&&wait?.has(cw[1])){const k=launchedCommand([cw[0],...cw.slice(2)],{waits:waits==='any'?'any':false});return k===null?null:k+1;}
+ if(waits===true&&wait)return null;
  const ls=launchStarts(cw);
  if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
  const k=Math.min(...ls.starts),dashed=cw[k-1]==='--',before=cw.slice(1,dashed?k-1:k);

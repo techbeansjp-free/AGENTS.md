@@ -686,7 +686,8 @@ const RUNS_GIT=/(?:^|[\s/;&|(`'"])git(?:$|[\s;&|)`'"])/;
 // before the command, a launcher named by a path, one launchedCommand does not read), and a launcher whose command is
 // not a literal `git commit` (mise exec -- custom-wrapper git commit, mise exec -- git add -A: a stage behind a
 // launcher may fail to start while the commit after it still runs, so only the commit is read).
-// waits (the chain): only a launcher that waits for the commit's end and exit status (launchedCommand: not setsid without -w).
+// waits (the chain): only a launcher that waits for the commit's end and exit status (launchedCommand: not setsid without -w);
+// 'any': setsid with or without -w (to name a plain setsid in the chain's refusal).
 function launched(own,waits=false){
  let run=own;
  for(let d=0;d<3&&run.length;d++){
@@ -826,7 +827,7 @@ export function commitChainDecision(input,options={}){
   const as=words.slice(k),own=leaves?as:launched(as,true);
   // #2699: util-linux setsid without -w forks and exits 0 at once when it leads a process group (job control on in the
   // shell: set -m, an rc, BASH_ENV), so the && after it runs before the commit ends, and after a commit that failed.
-  if(!leaves&&own===as&&launched(as)!==as)return chainDeny(wt,'gitの前の`setsid`に`-w`が無い（util-linuxの`setsid`は、job controlの有効なshell等でprocess groupのleaderとして動くと、子を作ってすぐ0で終わり、commitの終わりと終了値を待たない。`&&`の後のレビューがcommitの前や失敗の後に進み得る）','`setsid -w`にするか`setsid`を外して');
+  if(!leaves&&own===as&&launched(as,'any')!==as)return chainDeny(wt,'gitの前の`setsid`に`-w`が無い（util-linuxの`setsid`は、job controlの有効なshell等でprocess groupのleaderとして動くと、子を作ってすぐ0で終わり、commitの終わりと終了値を待たない。`&&`の後のレビューがcommitの前や失敗の後に進み得る）','`setsid -w`にするか`setsid`を外して');
   // #2603 (review N2): the check tested the tree as it was; a command between it and the commit (a formatter, a
   // fix-up, an output redirection) may change what is committed. Only the check's own pipeline (`| tee f`), `set`,
   // `true`/`:` and the chain's git add and commit come between.
