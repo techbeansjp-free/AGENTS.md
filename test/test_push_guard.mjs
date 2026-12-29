@@ -153,6 +153,12 @@ test('an ambiguous option prefix stops git push before it pushes (git: "ambiguou
  for(const c of ['git push --no-force --force origin fix/x','git push --force-with-lease --no-force origin fix/x','git push -f --no-force-with-lease origin fix/x',
   'git push --force --no-force origin +fix/x','git push --no-mirror --force origin fix/x','git push --mirror --no-force origin'])assert.match(asked(c,work)??'',/force push/,c);
  assert.match(asked('git push --delete --no-delete origin main',work)??'',/既定のbranch/);
+ // --end-of-options ends the options as -- does (parse_options_step): the words after it are the repository and refspecs
+ for(const c of ['git push --end-of-options origin main','git push --end-of-options origin :main','git push -- origin HEAD:main'])assert.match(asked(c,work)??'',/既定のbranch/,c);
+ assert.match(asked('git push -f --end-of-options origin fix/x',work)??'',/force push/);
+ assert.equal(decide('git push --end-of-options origin fix/x',work),null);
+ // a word git stops at: the exec-time shim still reads the words after it (git pushes nothing, so either is safe)
+ assert.equal(shimShape('git',['push','--unknown-option','origin','main'],{current:'fix/x'}),'default');
  assert.ok(asked('git push',onMain));
 });
 

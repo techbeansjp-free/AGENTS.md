@@ -96,11 +96,21 @@ const CASES=[
  [['--receive-pack'],[]],[['--porcelain=x'],T],
  // stops: unknown options, -h, --no- alone, very short prefixes
  [['--unknown-option'],T],[['-x'],T],[['-h'],T],[['--no-'],T],[['--n'],T],[['--no'],T],[['--p'],T],[['--r'],T],[['--t'],T],
- // options after the positional words, and -- ending them
- [[],['origin','t','-f']],[['--'],['origin','t']],
+ // options after the positional words, and -- or --end-of-options ending them
+ [[],['origin','t','-f']],[['--'],['origin','t']],[['--end-of-options'],['origin','t']],[['-f','--end-of-options'],['origin','t']],[['--end-of-options'],['origin','+t']],
+ [['--end-of-options'],['origin','t','-f']],
+ // a bundle that spells a long option is a typo git stops at (check_typos); a short bundle is read letter by letter
+ [['-force'],T],[['-dry'],T],[['-no-force'],T],[['-fun'],T],[['-fuv'],T],[['-fq'],T],[['--help'],T],[['--help-all'],T],
 ];
 
-test(`pushShape reads every option of git push as git ${PUSH_OPTIONS_GIT_VERSION} builtin/push.c does (installed git as the oracle)`,t=>{
+// The installed git is the oracle only from the version the table was copied from (older ones lack options such as
+// --branches): an older git skips the comparison, it is no failure of the reading.
+const gitVersion=(spawnSync('git',['--version'],{encoding:'utf8'}).stdout.match(/(\d+)\.(\d+)\.(\d+)/)??[]).slice(1).map(Number);
+const tableVersion=PUSH_OPTIONS_GIT_VERSION.slice(1).split('.').map(Number);
+const older=(a,b)=>{for(let i=0;i<3;i++){if((a[i]??0)!==(b[i]??0))return (a[i]??0)<(b[i]??0);}return false;};
+const oracle={skip:gitVersion.length!==3||older(gitVersion,tableVersion)?`installed git ${gitVersion.join('.')||'unknown'} is older than ${PUSH_OPTIONS_GIT_VERSION}`:false};
+
+test(`pushShape reads every option of git push as git ${PUSH_OPTIONS_GIT_VERSION} builtin/push.c does (installed git as the oracle)`,oracle,t=>{
  const tpl=template(t),wrong=[];
  CASES.forEach(([words,positional],i)=>{
   const got=observe(tpl,i,words,positional),want=expected(words,positional);
@@ -113,7 +123,7 @@ test(`pushShape reads every option of git push as git ${PUSH_OPTIONS_GIT_VERSION
  assert.deepEqual(wrong,[]);
 });
 
-test('-o, --push-option: the value is the rest of the word or the next word (git then refuses push options on this remote)',t=>{
+test('-o, --push-option: the value is the rest of the word or the next word (git then refuses push options on this remote)',oracle,t=>{
  const tpl=template(t);
  for(const [words,positional,stops] of [[['-o','x'],T,false],[['-ox'],T,false],[['-fox'],T,false],[['--push-option=x'],T,false],[['--push-option','x'],T,false],
   [['--no-push-option','-f'],T,false],[[],['origin','t','-o'],true],[[],['origin','t','--push-option'],true]]){

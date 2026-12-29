@@ -122,9 +122,11 @@ export const PUSH_OPTIONS=[
  * option); --no-<name> clears what <name> sets (every bit of an OPT_BIT, so --no-mirror also clears FORCE),
  * --no-no-<name> sets a negative option (--no-no-verify); a NONEG option has no --no- form; the last word wins. A
  * one-letter bundle (-fu, -ox) is read letter by letter, a letter with a value taking the rest of the word or the next
- * word. Options may come after the positional words; `--` ends them. Returns {bits:Set, values:{key:value}, positional,
+ * word; a bundle that spells a long option (-force) stops git (check_typos). Options may come after the positional
+ * words; `--` and `--end-of-options` end them. Returns {bits:Set, values:{key:value}, positional,
  * error}: error is the first word git stops at (an ambiguous prefix, an unknown option, a value given to an option that
- * takes none, a missing value, --no- of a NONEG option, -h): git then exits 129 and does nothing, else null.
+ * takes none, a missing value, --no- of a NONEG option, -h): git then exits 129 and does nothing, else null. The words
+ * after it are still read, as if git went on (the shim judges what they would do).
  */
 export function parseOptions(table,args){
  const a=words(args),bits=new Set(),values={},positional=[];
@@ -144,25 +146,33 @@ export function parseOptions(table,args){
   return false;
  };
  let error=null,end=false;
- for(let i=0;i<a.length&&error===null;i++){
+ // The first word git stops at is kept; the words after it are still read (the shim judges every word it sees).
+ const stop=v=>{if(error===null)error=v;};
+ for(let i=0;i<a.length;i++){
   const w=a[i],next=()=>i+1<a.length?a[++i]:undefined;
   if(end||!w.startsWith('-')||w==='-'){positional.push(w);continue;}
-  if(w==='--'){end=true;continue;}
+  // parse_options_step: -- and --end-of-options end the options; --help, --help-all, -h and a lone
+  // --git-completion-helper show the usage (git does nothing else)
+  if(w==='--'||w==='--end-of-options'){end=true;continue;}
+  if(w==='--help'||w==='--help-all'||w.startsWith('--git-completion-helper')){stop(w);continue;}
   if(w.startsWith('--')){
    const arg=w.slice(2),found=longOption(table,arg);
-   if(!found||!apply(found.opt,found.unset,found.value,next))error=w;
+   if(!found||!apply(found.opt,found.unset,found.value,next))stop(w);
    continue;
   }
-  if(w==='-h'){error=w;continue;}
+  if(w==='-h'){stop(w);continue;}
   for(let k=1;k<w.length;k++){
    const opt=table.find(t=>t.short===w[k]);
-   if(!opt){error=w;break;}
+   if(!opt){stop(w);break;}
    if(opt.type==='string'){
     const rest=w.slice(k+1);
-    if(!apply(opt,false,rest===''?undefined:rest,next))error=w;
+    if(!apply(opt,false,rest===''?undefined:rest,next))stop(w);
     break;
    }
-   if(!apply(opt,false,undefined,next)){error=w;break;}
+   if(!apply(opt,false,undefined,next)){stop(w);break;}
+   // check_typos: a bundle of three letters or more that begins a long option's name (-force, -dry) or no- is a long
+   // option written with one dash: git stops (exit 129)
+   if(k===1&&w.length>2&&typo(table,w.slice(1))){stop(w);break;}
   }
  }
  return {bits,values,positional,error};
@@ -189,6 +199,7 @@ function longOption(table,arg){
  if(ambiguous||!abbrev)return null;
  return {...abbrev,value};
 }
+const typo=(table,arg)=>arg.length>=3&&(arg.startsWith('no-')||table.some(o=>o.long.startsWith(arg)));
 // OPT_ALIAS: the option an alias stands for.
 const aliasTarget=(table,o)=>o.alias?table.find(t=>t.long===o.alias):o;
 
