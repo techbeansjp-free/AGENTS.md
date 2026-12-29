@@ -43,8 +43,10 @@ export const stopIdentity=(kind,...parts)=>`${kind}-${createHash('sha256').updat
 // Said in each reason: the block is not repeated, so the Agent goes on with its work and is not pushed to end.
 const ONCE_NOTE='（このhookの案内。同じ条件では再び示さない）';
 
-// The last answer can be long; a Stop input past this is not read (no output), as an unreadable input.
-const MAX_STOP_INPUT=1024*1024;
+// The last answer can be long; a Stop input past this is not read (no output), as an unreadable input. The 64 bytes over
+// 1 MiB are for the `asc_host` field src/codex-hook.mjs adds to an input it accepted at its own 1 MiB limit (#2716):
+// without them a Codex Stop near the limit was dropped here, with neither the message nor the block.
+const MAX_STOP_INPUT=1024*1024+64;
 const LOCAL_RECORD=`refs/remotes/origin/HEAD:${RECORD_PATH}`;
 // Filing words in either language: 起票, Issue化, Issueを立てる・作る, file/open/create/raise an issue.
 // The registered command's shell prefilter (src/project-assets.mjs) is a superset of these words, so they use single

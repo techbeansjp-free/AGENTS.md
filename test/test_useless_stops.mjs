@@ -128,6 +128,23 @@ test('the Codex wrapper gives delegation-stop the input with asc_host, so the Co
  assert.equal(given?.asc_host,'codex');
 });
 
+test('a Codex Stop input at the wrapper limit still reaches delegation-stop with asc_host added (CodeRabbit on src/codex-hook.mjs)',async t=>{
+ const {runCodexHook}=await import('../src/codex-hook.mjs');
+ const d=tempDir('asc-stop-limit-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));
+ const base={hook_event_name:'Stop',session_id:'big',turn_id:'t',cwd:d,stop_hook_active:false,last_assistant_message:''};
+ base.last_assistant_message=' 起票するかどうかは決めていない';
+ base.last_assistant_message='x'.repeat(1024*1024-Buffer.byteLength(JSON.stringify(base)))+base.last_assistant_message;
+ const text=JSON.stringify(base);assert.equal(Buffer.byteLength(text),1024*1024,'exactly the wrapper limit');
+ let forwarded=null;
+ const done=runCodexHook('delegation-stop',(()=>{const s=new PassThrough();s.end(text);return s;})(),()=>{},{spawn:(args,o)=>{forwarded=o.input;return {status:0,stdout:''};},env:{}});
+ await done;
+ assert.ok(forwarded&&Buffer.byteLength(forwarded)>1024*1024,'the wrapper adds asc_host past 1 MiB');
+ let out='';const stream=new PassThrough();
+ const read=runDelegationStopHook(stream,{write:s=>{out+=s;},env:{},stateDir:d,reviewStop:()=>({reason:'ASC: 未レビューのcommitがある',marks:['review-6269670000000000']}),filingStop:()=>null});
+ stream.end(forwarded);await read;
+ assert.equal(JSON.parse(out).decision,'block','the Codex default reaches the forwarded input');
+});
+
 // #2716 (CodeRabbit on src/merge-guard.mjs, accepted as a limit by the coordinator after Fable and astra): a merge-check
 // pass is bound to the repository, PR and HEAD, not to a session. Another session's pass is used as it is; what still
 // holds is the HEAD, the expiry and the grant and revocation that merge-check itself checks.
