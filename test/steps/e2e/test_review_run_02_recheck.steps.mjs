@@ -14,7 +14,7 @@ import {loadReviewStatus,carriedProblem,verifyEvidenceChain,sha256} from '../../
 import {groupSpawnSync} from '../../../src/test-process-group.mjs';
 import {spawnSync} from 'node:child_process';
 import {reviewBase} from '../../../src/session-request.mjs';
-import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,sessionRequest,originalCheck,recordOrigin,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,UNSURE_HEADING,LIGHT_FILE} from '../../../src/review-run.mjs';
+import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,sessionRequest,originalCheck,recordOrigin,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,cutPlace,UNSURE_HEADING,LIGHT_FILE} from '../../../src/review-run.mjs';
 import {nextCommand} from '../../../src/worktree-execution.mjs';
 import {toolDecision} from '../../../src/edit-context.mjs';
 import {git,setup,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,chainOf,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,splitSetup,hostReview,mergeCheckEvidence as sharedMergeEvidence} from '../../helpers/review-run-fixtures.mjs';
@@ -665,10 +665,17 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  const early=tapLog(tap(2,'a.test.mjs',signalled)),late=tap(3,'b.test.mjs',signalled);
  const selfKilled=report(tapLog(tap(2,'a.test.mjs',signalled),late),bytes(early));
  assert.match(selfKilled,/時間切れだったfile: b\.test\.mjs。打ち切りの前に失敗した試験: not ok 2 - a\.test\.mjs。/,selfKilled);
- // CodeRabbit on #2767: a byte that is not UTF-8 is read as U+FFFD (three bytes as text), so the size at the cut no longer
- // names a place in the log: nothing is read as cut there (the block stays a failed test).
- const lossy=report(Buffer.concat([Buffer.from([0xff]),Buffer.from(tapLog(tap(2,'stuck.test.mjs',signalled)))]),1+bytes(before));
- assert.match(lossy,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - stuck\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - stuck\.test\.mjs。/,lossy);
+ // CodeRabbit on #2767: the size at the cut is a place in the bytes the log was read from, whatever they hold: bytes that
+ // are not UTF-8 (each read as U+FFFD, three bytes as text: 300 of them, more than the block before the cut) and a U+FFFD the log really holds, before the cut, leave the
+ // block after it read as cut; a block before it stays failed.
+ for(const head of [Buffer.alloc(300,0xff),Buffer.from('\uFFFD\n','utf8')]){
+  const log=Buffer.concat([head,Buffer.from(before),Buffer.from(tapLog(tap(2,'early.test.mjs',signalled)).slice(before.length)),Buffer.from([tap(3,'stuck.test.mjs',signalled),''].flat().join('\n'))]);
+  const m=report(log,head.length+bytes(tapLog(tap(2,'early.test.mjs',signalled))));
+  assert.match(m,/時間切れだったfile: stuck\.test\.mjs。打ち切りの前に失敗した試験: not ok 2 - early\.test\.mjs。/,`${head.toString('hex')}\n${m}`);
+ }
+ // A character cut in two at that size counts as after it; a U+FFFD the bytes hold there is a whole character.
+ assert.equal(cutPlace(Buffer.from('aé\n','utf8'),2),1);assert.equal(cutPlace(Buffer.from('a\uFFFDb','utf8'),4),2);
+ assert.equal(cutPlace(Buffer.from([0x61,0xff,0x62]),2),2);assert.equal(cutPlace(Buffer.from('a'),undefined),null);
  const unknown=report(tapLog(tap(2,'stuck.test.mjs',signalled)),null);
  assert.match(unknown,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - stuck\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - stuck\.test\.mjs。/,unknown);
  const spec='✖ same.test.mjs (2ms)\n',sameName=report(spec+tapLog(tap(2,'same.test.mjs',signalled)),bytes(spec+before));

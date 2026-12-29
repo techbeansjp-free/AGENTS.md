@@ -972,11 +972,13 @@ function execTest({worktree,declared,command,convention=false,countPattern=null,
   // through it (as a --test-command is), so a command that cannot start there is not taken for a failing test.
   if(declared&&t.error&&['ENOENT','EINVAL'].includes(t.error.code)&&platform==='win32')t=run(declared.map(x=>/^[\w./:=@\\-]+$/.test(x)?x:`"${x.replaceAll('"','""')}"`).join(' '),{...io,shell:true});
  }finally{fs.closeSync(fd);}
- let log='';try{log=fs.readFileSync(logFile,'utf8');}catch{/* no output */}
+ // #2759: the log is read as bytes first, so the size at a cut (cutOutputBytes) is turned into a place in the text from
+ // those bytes, whatever they hold (a byte that is not UTF-8 is read as U+FFFD, one character for any number of bytes).
+ let log='',cutAt=null;try{const bytes=fs.readFileSync(logFile);log=bytes.toString('utf8');cutAt=cutPlace(bytes,t.cutOutputBytes);}catch{/* no output */}
  // A declared count pattern that does not finish on this log stops the verification (countStop), as an invalid one does.
  let counts=[],countStop=null;
  try{counts=countLines(log,{pattern:countPattern});}catch(error){if(error?.code!=='ASC_COUNT_PATTERN')throw error;countStop=`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestCountPatternを、test（${oneLine(shown,120)}）のlogに当てられない（${oneLine(error.message,120)}。同じ文字の繰返しを入れ子にした正規表現等）。検証の成功として扱わない。Reviewerを起動していない。baseの宣言を、行の先頭から決まった形を読む正規表現に直すか、宣言を消す。log: ${logFile}`;}
- return {t,log,logFile,counts,countStop,shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:Date.now()-started,timeoutMs,slot:slotInfo};
+ return {t,log,logFile,cutAt,counts,countStop,shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:Date.now()-started,timeoutMs,slot:slotInfo};
 }
 /**
  * #2421 (PR #2409: five commits in a row stopped on a test command cut at the time limit, with no failed test): the test
@@ -997,13 +999,11 @@ export function interruptedTests(log){
 /**
  * #2759: the files a TAP log (node:test's reporter off a TTY below Node 24, which prints no "Interrupted while running:")
  * reports as ended by the cut and not as failed by themselves: a `not ok` at the top level, written after the cut
- * (`cutAt`: the log's size in bytes when the group got SIGTERM, groupSpawnSync's cutOutputBytes; a file that ended on
+ * (`cutAt`: the place in the log's text when the group got SIGTERM, cutPlace of groupSpawnSync's cutOutputBytes; a file that ended on
  * SIGTERM before it, from its own test or another process, failed by itself), whose own closed block (its keys at two
  * spaces: a line of an error text or of a nested test is not one) names the cut's signal, `signal: 'SIGTERM'` (the
  * file's process ended on the group's SIGTERM before the runner did; Node 22.13's own output). Without `cutAt` (a
- * runner that does not tell it: Windows, or one given to review-run) none is read as cut, nor in a log with U+FFFD (bytes
- * that were not UTF-8 are read as it, so a byte size no longer names a place in the text; CodeRabbit on #2767). Each as
- * {index, name}:
+ * runner that does not tell it: Windows, or one given to review-run) none is read as cut. Each as {index, name}:
  * its position in testLogLines, and the name TAP escapes unescaped (`\#`, `\\`). Any other form is not read as cut and
  * stays a failed test: an exit code of its own, `cancelledByParent` (node:test reports a file whose event loop emptied
  * with a promise pending in the same words as one its runner cancelled), a `not ok` without a block or with one not
@@ -1011,11 +1011,8 @@ export function interruptedTests(log){
  * may stop between them), and a nested test.
  */
 export function cutTapTests(log,cutAt){
- const text=String(log);
- if(!Number.isSafeInteger(cutAt)||cutAt<0||text.includes('\uFFFD'))return [];
- const entries=testLogEntries(text),cut=[];
- // The byte size is read as characters of the log (a character cut in two at that size counts as after it).
- const from=Buffer.from(text,'utf8').subarray(0,cutAt).toString('utf8').replace(/\uFFFD$/,'').length;
+ if(!Number.isSafeInteger(cutAt)||cutAt<0)return [];
+ const entries=testLogEntries(log),cut=[],from=cutAt;
  for(const [i,{raw,at}] of entries.entries()){
   const m=/^not ok \d+ - (.*?)(?: # .*)?$/.exec(raw);if(at<from||!m||entries[i+1]?.raw!=='  ---')continue;
   // The block ends at its own "  ..." only: one not closed before the next line at the top level is not read further.
@@ -1024,6 +1021,18 @@ export function cutTapTests(log,cutAt){
   if(entries.slice(i+2,end).some(e=>e.raw==="  signal: 'SIGTERM'"))cut.push({index:i,name:m[1].replace(/\\([\\#])/g,'$1')});
  }
  return cut;
+}
+/**
+ * #2759: the place in the text of a log read from `bytes` (a Buffer) that its first `size` bytes end at (groupSpawnSync's
+ * cutOutputBytes), or null without a size. The first bytes are decoded as the whole is (a byte that is not UTF-8 is one
+ * U+FFFD in both; CodeRabbit on #2767), so the place is the same text; a character cut in two at that size counts as
+ * after it.
+ */
+export function cutPlace(bytes,size){
+ if(!Number.isSafeInteger(size)||size<0)return null;
+ const head=bytes.subarray(0,size).toString('utf8'),whole=bytes.toString('utf8');
+ // The decoder ends a character cut in two with U+FFFD; that character is not in the whole text there.
+ return head.endsWith('\uFFFD')&&!whole.startsWith(head)?head.length-1:head.length;
 }
 /** The last line of the log that reports a test (✔ ✖ ok not ok PASS FAIL), or null: where a cut run had got to. */
 const lastProgress=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(l=>/^(?:✔|✖|ok\b|not ok\b|PASS\b|FAIL\b)/.test(l)).at(-1)??null;
@@ -1040,7 +1049,7 @@ function testFailure(x,then){
   // failed tests either.
   // The TAP names are shown only; their lines are left out of the failures by position (CodeRabbit on #2767: a spec line
   // of the same name before them is another run's failure), and the section's names by name, as before.
-  const interrupted=interruptedTests(x.log),tapCut=cutTapTests(x.log,t.cutOutputBytes),running=[...new Set([...interrupted,...tapCut.map(c=>c.name)])],limit=x.timeoutMs??TEST_TIMEOUT_MS;
+  const interrupted=interruptedTests(x.log),tapCut=cutTapTests(x.log,x.cutAt),running=[...new Set([...interrupted,...tapCut.map(c=>c.name)])],limit=x.timeoutMs??TEST_TIMEOUT_MS;
   // A longer limit is named only while one can be declared: at the maximum, a larger value is refused (testTimeout).
   const cut=l=>{const rest=l.replace(/^✖\s+/,'');return interrupted.some(n=>rest===n||rest.startsWith(`${n} (`));};
   const failed=failedLines(x.log,new Set(tapCut.map(c=>c.index))).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
