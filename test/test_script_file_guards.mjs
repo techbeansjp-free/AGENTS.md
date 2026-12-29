@@ -3,7 +3,7 @@
 // guard's one reading of those files, and judge it as the same code written directly where it runs, by the real
 // toolDecision of the hook (the opt-in exec shim is not used):
 // - a merge, a recursive deletion and a gh api write in the script get the decision and the kinds they get written directly;
-// - a script that cannot be read (not there, too large, its path from a variable, its place not known) keeps the decision
+// - a script that cannot be read (not there, too large, its path from a variable the text does not fix, its place not known) keeps the decision
 //   it had before: it is not passed more, and not refused only for not being read;
 // - a script that only reads (gh pr view, ls) passes as before;
 // - the confirmations before a change in production and an irreversible deletion still ask, and the refusals stay.
@@ -259,4 +259,30 @@ test('a chmod whose operands an input fills, a chmod run by its path and a mode 
   for(const c of ['chmod 644 m.sh && ./m.sh','ls m.sh | xargs chmod 600 && ./m.sh','./m.sh; ls m.sh | xargs chmod +x','/bin/chmod 644 m.sh && ./m.sh'])
    assert.equal(decide(c,dir,env),null,`${c} (${code})`);
  }
+});
+
+test('a script whose path is written with a variable the text fixes is judged as with the path written directly',t=>{
+ const {dir,put}=fixture(t);
+ put('w.sh','"$@"\n');put('m.sh',`${MERGE}\n`);put('v.sh','gh pr view 1\n');put('big.sh',`${'# pad\n'.repeat(60000)}"$@"\n`);
+ const NO='rm -rf /System/AscNoSuchDir';
+ // the value the text gives the variable is the path written directly: the same decision and kinds
+ for(const [written,direct] of [
+  [`R=${dir}; bash "$R/w.sh" ${MERGE}`,`bash ${dir}/w.sh ${MERGE}`],
+  [`R=${dir}; bash "\${R}/w.sh" ${MERGE}`,`bash ${dir}/w.sh ${MERGE}`],
+  [`export R=${dir}; bash "$R/w.sh" ${MERGE}`,`bash ${dir}/w.sh ${MERGE}`],
+  [`R=${dir} && bash "$R/w.sh" ${MERGE}`,`bash ${dir}/w.sh ${MERGE}`],
+  [`for R in ${dir}; do bash "$R/w.sh" ${MERGE}; done`,`bash ${dir}/w.sh ${MERGE}`],
+  [`R=${dir}; bash "$R/w.sh" ${NO}`,`bash ${dir}/w.sh ${NO}`],
+  ['S=m.sh; bash $S','bash m.sh'],
+  [`S=${dir}/m.sh; sh "$S"`,`sh ${dir}/m.sh`],
+ ]){
+  const want=shape(decide(direct,dir));
+  assert.ok(want&&want.decision!=='allow',direct);
+  assert.deepEqual(shape(decide(written,dir)),want,written);
+ }
+ // a script that only reads, a path to nothing and a script too large keep the decision written directly
+ for(const [written,direct] of [[`R=${dir}; bash "$R/v.sh"`,'bash v.sh'],[`R=${dir}; bash "$R/w.sh" gh pr view 1`,`bash ${dir}/w.sh gh pr view 1`],
+  [`R=${dir}; bash "$R/nothere.sh" echo ok`,'bash nothere.sh echo ok'],[`R=${dir}; bash "$R/big.sh" echo ok`,'bash big.sh echo ok']])assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
+ // a value the text does not fix leaves the path as written: as before (not read, not refused for that only)
+ for(const c of [`R=$(pwd); bash "$R/w.sh" ${MERGE}`,`R=x; R=${dir}; bash "$R/w.sh" ${MERGE}`,`bash "$X/w.sh" ${MERGE}`,`bash "$X/w.sh" ${NO}`])assert.equal(decide(c,dir),null,c);
 });
