@@ -417,10 +417,13 @@ test('--run with an empty selection runs every test file; a selection of every f
  assert.match(r.stdout,/選んだ試験が無いので、--run は全部の試験（4 件）を流す/);
  assert.match(r.stdout,/選んだ 4 件 \/ 全 4 件（全部）（流すのに/);
  assert.doesNotMatch(r.stdout,/全部は未実行/,'the output never says the whole suite has not run when it ran');
+ assert.doesNotMatch(r.stdout,/全部の試験の合格ではない/,'nor that it is not the pass of every test');
  assert.doesNotMatch(r.stdout,/流す試験が無い/);
  // a fallback chooses every file: the count says it is all of them
  write(root,'docs/x.md','# y\n');
  const all=run([]);
  assert.match(all.stdout,/選んだ 4 件 \/ 全 4 件（全部）/);
  assert.doesNotMatch(all.stdout,/選んだ 4 件 \/ 全 4 件、全部は未実行/);
+ assert.doesNotMatch(all.stdout,/全部の試験の合格ではない/);
+ assert.match(all.stdout,/--test-command には、選んだ file の一覧でなく/);
 });

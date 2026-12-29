@@ -329,7 +329,8 @@ export function select(root,{measurement=null,env=process.env}={}){
 
 /** The line every output carries. */
 export const countLine=result=>result.all.length&&result.selected.length===result.all.length?`選んだ ${result.all.length} 件 / 全 ${result.all.length} 件（全部）`:`選んだ ${result.selected.length} 件 / 全 ${result.all.length||'?'} 件、全部は未実行`;
-const NOT_EVIDENCE='この確認は全部の試験の合格ではない。review-run --pre-commit の --test-command には、選んだ file の一覧でなく、この命令（node scripts/affected-tests.mjs --run）を渡す。merge の前は CI が全部の試験を流す';
+// #2599 (review L2): the first clause only when some test file was not chosen; the rest always.
+const notEvidence=result=>`${result.all.length&&result.selected.length===result.all.length?'':'この確認は全部の試験の合格ではない。'}review-run --pre-commit の --test-command には、選んだ file の一覧でなく、この命令（node scripts/affected-tests.mjs --run）を渡す。merge の前は CI が全部の試験を流す`;
 
 export function report(result){
  const lines=[];
@@ -337,7 +338,7 @@ export function report(result){
  lines.push(result.measurement?.commit?`実測: ${result.measurement.file}（commit ${result.measurement.commit}、${result.measurement.started}、使える run ${result.measurement.usable??'-'} / ${result.measurement.runs}）`:result.measurement?`実測: ${result.measurement.file}`:'実測: 無し（--measurement が無い。spawn・動的 import の試験は全部選ぶ）');
  if(result.fallback.length)lines.push('全部の試験に倒した:',...result.fallback.map(r=>`- ${r}`));
  else lines.push(...result.notes.map(n=>`- ${n}`),...result.selected.map(s=>`- ${s.file}（${s.why.join('、')}）`));
- lines.push(`${countLine(result)}（選ぶのに ${result.seconds} 秒）`,NOT_EVIDENCE);
+ lines.push(`${countLine(result)}（選ぶのに ${result.seconds} 秒）`,notEvidence(result));
  return lines.join('\n')+'\n';
 }
 
@@ -429,7 +430,7 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
  // NODE_TEST_CONTEXT marks a process the test runner started: node --test under it reports to that runner, not here.
  const runEnv={...env};delete runEnv.NODE_TEST_CONTEXT;
  const p=spawnSync(process.execPath,['--test',...(o.jobs?[`--test-concurrency=${o.jobs}`]:[]),...files],{cwd:o.root,stdio:'inherit',env:runEnv});
- stdout.write(`${countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}）\n${NOT_EVIDENCE}\n`);
+ stdout.write(`${countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}）\n${notEvidence(result)}\n`);
  return p.status===0?0:1;
 }
 
