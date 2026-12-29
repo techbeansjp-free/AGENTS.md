@@ -265,7 +265,8 @@ const SERVICE_ASK=[
 for(const [c,why] of SERVICE_ASK)test(`#2730 G asks (${why}): ${c}`,()=>{assert.equal(ext(c),'ask',c);});
 
 // review r0-Q1: a script run after aws s3 ls s3://b/ is still taken as possibly written from outside, so the ask of main
-// stays an ask (reading it as not written would let the merge guard refuse it: ask -> deny is not added)
+// stays an ask (reading it as not written would let the merge guard refuse it: ask -> deny is not added for this form;
+// the cd "$R" form below without a URL operand is refused as on main without the read: Issue comment 8198012563)
 test('#2730 G (review r0-Q1) a URL operand of a service read keeps the ask of main, not a refusal',()=>{
  const D=tempDir('asc2730g-q1-');
  try{
