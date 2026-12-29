@@ -147,3 +147,26 @@ test('#2719: code that may set a variable the text does not name keeps every ref
  for(const c of [`H=${H}; echo 'eval . let'; gh pr comment 12 --body "HEAD \${H:0:9} \${#H}"; printf '%s' "$H"; gh pr merge 12 --match-head-commit $H`])
   assert.equal(merge(c),null,c);
 });
+
+test('#2719 review 001 (H1-H3): a word that only looks like an assignment, a name spelled by escapes and forms that assign are not read',()=>{
+ for(const c of [
+  // H1: an escaped or quoted = makes a command, not an assignment; a quoted keyword is a command name
+  `H\\=${H}; gh pr merge 12 --merge --match-head-commit "$H"`,`H"="${H}; gh pr merge 12 --match-head-commit=$H`,`'H'=${H}; gh pr merge 12 --match-head-commit $H`,
+  `"for" h in ${H}; do gh pr merge 12 --match-head-commit $h; done`,
+  // H2: a name spelled by an ANSI-C quote
+  `H=${H}; unset $'\\x48'; gh pr merge 12 --merge --match-head-commit "$H"`,`H=${H}; read $'\\x48' </dev/null; gh pr merge 12 --merge --match-head-commit "$H"`,
+  // H3: zsh's ${H::=} and the builtins that set a variable by a name given at run time
+  `H=${H}; : \${H::=}; gh pr merge 12 --merge --match-head-commit "$H"`,`H=${H}; : \${H:-a=b}; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; print -v "$N" ''; gh pr merge 12 --merge --match-head-commit "$H"`,`H=${H}; print -rv N x; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; printf "$F" x; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; zparseopts -A "$N" a; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; vared "$N"; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; sysread "$N"; gh pr merge 12 --match-head-commit "$H"`,
+  `H=${H}; : \${(P)N::=x}; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; "eval" "$X"; gh pr merge 12 --match-head-commit "$H"`,
+  // names the shell sets itself
+  `_=${H}; gh pr merge 12 --match-head-commit "$_"`,`for PWD in ${H}; do gh pr merge 12 --match-head-commit $PWD; done`,`OPTARG=${H}; gh pr merge 12 --match-head-commit "$OPTARG"`,
+ ]){
+  assert.equal(merge(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.head==='ok'),false,c);
+ }
+ // printf without -v still lets the fixed value be read
+ assert.equal(merge(`H=${H}; printf '%s\\n' x; gh pr merge 12 --merge --match-head-commit "$H"`),null);
+});

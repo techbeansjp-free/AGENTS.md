@@ -28,12 +28,22 @@ export const VARIANT_BOUND=16;
 const NAME=/^[A-Za-z_]\w*$/;
 const ASSIGN=/^([A-Za-z_]\w*)=/;
 // Text that may set a variable the text does not name, or run code that may set one, wherever it is (also quoted:
-// the hook does not follow quotes into code a command may run): arithmetic, ${!…}, IFS.
-const HIDDEN=/\(\(|\$\[|\$\{!|\bIFS\b/;
-// Commands (a word in command position, also after command or builtin) that may do so.
-const HIDDEN_COMMANDS=new Set(['eval','source','.','let','declare','typeset','local','readonly','mapfile','readarray','getopts','function','coproc','case','alias','enable','trap','wait','printf']);
+// the hook does not follow quotes into code a command may run): arithmetic, ${!…}, zsh's ${(…)…} flags (P names a
+// variable by a value), an ANSI-C quote (its escapes may spell a name: read $'\x48'), IFS.
+const HIDDEN=/\(\(|\$\[|\$\{!|\$\{\(|\$'|\bIFS\b/;
+// Commands (a word in command position, also after command or builtin, quoted or not) that may set a variable whose
+// name the text does not show, define code that may, or run such code (bash and zsh builtins).
+const HIDDEN_COMMANDS=new Set(['eval','source','.','let','declare','typeset','local','readonly','integer','float','mapfile','readarray',
+ 'getopts','function','coproc','case','alias','enable','trap','zparseopts','sysread','vared','zstyle','strftime','getln','zformat',
+ 'zregexparse','pcre_match','zle','compadd','zmodload','autoload','emulate','setopt','unsetopt','zcompile','noglob','repeat','foreach']);
 // Commands whose arguments name variables to set or unset: a name not written as fixed text is a hidden one.
 const SETTERS=new Set(['read','unset','export']);
+// print (zsh) and printf set the variable of -v: refused when an option may be -v or is not written as fixed text.
+const PRINTERS=new Set(['print','printf']);
+// wait -p NAME (bash) sets it.
+const WAITERS=new Set(['wait']);
+// Names the shell itself sets or ties to other state (bash and zsh): never fixed by an assignment.
+const SPECIAL=/^(?:_.*|[A-Z_]*PWD|RANDOM|SRANDOM|SECONDS|LINENO|REPLY|reply|OPTARG|OPTIND|OPTERR|BASH\w*|ZSH\w*|PIPESTATUS|pipestatus|status|FUNCNAME|HISTCMD|EPOCH\w*|COLUMNS|LINES|PPID|UID|EUID|GID|EGID|USERNAME|MATCH|match|MBEGIN|MEND|mbegin|mend|argv|ARGC|path|PATH|cdpath|CDPATH|fpath|FPATH|manpath|MANPATH|psvar|HOME|SHLVL|PS\d|TMOUT|ERRNO|TTYIDLE|options|parameters|commands|functions|aliases|history|historywords|jobstates|jobtexts|jobdirs|modules|nameddirs|termcap|terminfo|userdirs|widgets|zsh_eval_context|signals|IFS|HISTFILE|COMP\w*|KEYMAP|BUFFER|CURSOR|LBUFFER|RBUFFER|TRY_BLOCK_\w+|LANG|LC_\w+)$/;
 const RUN_PREFIX=new Set(['command','builtin','if','while','until','{','!','time','do','then','else','elif']);
 const KEYWORDS=new Set(['do','then','else','elif','!','time']);
 const OPEN={for:'done',select:'done',while:'done',until:'done',if:'fi','{':'}'};
@@ -57,36 +67,49 @@ export function literalVariants(code){
   const cmd=list[i];
   if(cmd.scope){depth+=cmd.scope==='('?1:-1;if(depth<0)return identity(list);continue;}
   const words=cmd.words;
+  // a word as written without quotes, escapes or expansions (a quoted keyword, "for", is a command name; H\=x and
+  // H"="x are no assignments), or null
+  const bare=w=>!w.expand&&raw(w)===w.v?w.v:null;
+  const assignment=w=>{const r=raw(w);return r!==null&&ASSIGN.test(r)?ASSIGN.exec(r)[1]:null;};
   // read, unset or export (anywhere in the command: while read …) naming a variable by an expansion
   for(let j=0;j<words.length;j++){
-   if(words[j].expand||!SETTERS.has(words[j].v))continue;
-   if(words.slice(j+1).some(w=>raw(w)===null||w.expand&&!(words[j].v==='export'&&ASSIGN.test(raw(w)))))return identity(list);
+   if(!SETTERS.has(words[j].v))continue;
+   if(words[j].expand||words.slice(j+1).some(w=>raw(w)===null||w.expand&&!(words[j].v==='export'&&assignment(w))))return identity(list);
   }
-  let k=0;while(k<words.length&&KEYWORDS.has(words[k].v))k++;
-  const head=words[k]?.v;
-  // eval, source, a function (name followed by an empty ( )), …: printf only with -v, wait only with -p
-  let c=k;while(c<words.length&&(RUN_PREFIX.has(words[c].v)||ASSIGN.test(words[c].v)))c++;
+  let k=0;while(k<words.length&&KEYWORDS.has(bare(words[k])))k++;
+  const head=bare(words[k]??{});
+  // the command that runs: eval, source, a function (a name followed by an empty ( )), … refuse the whole text
+  let c=k;while(c<words.length&&(RUN_PREFIX.has(words[c].v)||assignment(words[c])))c++;
   const run=words[c];
-  if(run&&(run.expand||HIDDEN_COMMANDS.has(run.v)&&(run.v!=='printf'||words.slice(c+1).some(w=>/^-\w*v/.test(w.v)))&&(run.v!=='wait'||words.slice(c+1).some(w=>/^-\w*p/.test(w.v)))))return identity(list);
+  if(run&&(run.expand||HIDDEN_COMMANDS.has(run.v)))return identity(list);
+  if(run&&(PRINTERS.has(run.v)||WAITERS.has(run.v))){
+   // the options before the first operand: one that expands, or holds v (print, printf) or p (wait)
+   for(const w of words.slice(c+1)){
+    if(w.expand)return identity(list);
+    if(w.v==='--'||!w.v.startsWith('-'))break;
+    if(/^-[^-]*[vp]/.test(w.v)||w.v.startsWith('--'))return identity(list);
+   }
+  }
   if(list[i+1]?.scope==='('&&list[i+2]?.scope===')')return identity(list);
   if(CLOSE.has(head)){const b=blocks.pop();if(!b||b.close!==head)return identity(list);if(b.loop)b.loop.to=i;}
   if(Object.hasOwn(OPEN,head)){
    const b={close:OPEN[head]};
-   if((head==='for'||head==='select')&&words[k+2]?.v==='in'&&NAME.test(words[k+1]?.v??'')){
+   const name=bare(words[k+1]??{});
+   if((head==='for'||head==='select')&&bare(words[k+2]??{})==='in'&&NAME.test(name??'')){
     const values=words.slice(k+3).map(w=>!w.expand&&raw(w)!==null&&!/[*?[\]{}~]/.test(raw(w))?w.v:null);
-    if(head==='for'&&values.length&&!values.includes(null))define(words[k+1].v,b.loop={at:words[k+1].start,from:i+1,to:list.length,values});
-    else bad.add(words[k+1].v);
+    if(head==='for'&&values.length&&!values.includes(null)&&!SPECIAL.test(name))define(name,b.loop={at:words[k+1].start,from:i+1,to:list.length,values});
+    else bad.add(name);
    }
    blocks.push(b);
    continue;
   }
-  const exported=words[0]?.v==='export';
+  const exported=bare(words[0]??{})==='export';
   const assigns=exported?words.slice(1):words;
-  if(!assigns.length||!assigns.every(w=>ASSIGN.test(w.v)))continue;
-  const plain=k===0&&!blocks.length&&!depth&&!cmd.redirs.length&&[undefined,';','\n','&&'].includes(cmd.start)&&![ '|','&','|&'].includes(cmd.end);
+  if(!assigns.length||!assigns.every(w=>assignment(w)))continue;
+  const plain=k===0&&!blocks.length&&!depth&&!cmd.redirs.length&&[undefined,';','\n','&&'].includes(cmd.start)&&!['|','&','|&'].includes(cmd.end);
   for(const w of assigns){
-   const name=ASSIGN.exec(w.v)[1];
-   if(!plain||w.expand||raw(w)===null){bad.add(name);continue;}
+   const name=assignment(w);
+   if(!plain||w.expand||SPECIAL.test(name)){bad.add(name);continue;}
    define(name,{at:w.start,from:i+1,to:list.length,values:[w.v.slice(name.length+1)],chain:cmd.start==='&&'?i:null});
   }
  }
@@ -94,8 +117,9 @@ export function literalVariants(code){
  // Every place of a defined name in the text must be its definition or a reference $NAME, ${NAME} or ${NAME:?}.
  for(const [name,d] of defs){
   const places=[...code.matchAll(new RegExp(`(?<![\\w$]|\\$\\{|\\$\\{#)${name}(?!\\w)`,'g'))].map(m=>m.index);
-  // ${NAME=…} and ${NAME:=…} assign it; any other form only reads it (not replaced: the word stays as written)
-  const braced=[...code.matchAll(new RegExp(`\\$\\{${name}(?!\\w)`,'g'))].every(m=>!/^:?=/.test(code.slice(m.index+name.length+2)));
+  // ${NAME=…}, ${NAME:=…} and zsh's ${NAME::=…} assign it: a braced form with = before its first } is refused; any
+  // other form only reads it (not replaced: the word stays as written)
+  const braced=[...code.matchAll(new RegExp(`\\$\\{${name}(?!\\w)`,'g'))].every(m=>!/^[^}]*=/.test(code.slice(m.index+name.length+2)));
   if(bad.has(name)||places.length!==1||places[0]!==d.at||!braced)defs.delete(name);
  }
  const holds=(d,i)=>{
