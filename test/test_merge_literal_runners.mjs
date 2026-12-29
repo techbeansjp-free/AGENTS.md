@@ -247,3 +247,19 @@ test('#2739 review 002 H1: a value given by an input not followed is judged with
   assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
  }
 });
+
+// review 004 H1: positional parameters set elsewhere, and input from another descriptor or an exec, bring the whole text
+test('#2739 review 004 H1: positional parameters, exec and other descriptors bring the whole text in each form',()=>{
+ const POS=[v=>`set -- '${v}'; eval "$1"`,v=>`set -- '${v}'; sh -c "$1"`,v=>`f(){ eval "$1"; }; f '${v}'`,v=>`set -- '${v}'; eval "$@"`];
+ const FD=[v=>`exec 3<<< '${v}'; read -r X <&3`,v=>`exec 3<<< '${v}'; read -u 3 X`,v=>`exec <<< '${v}'; read -r X`,v=>`read -r X 3<<< '${v}' <&3`];
+ const cases=v=>[...POS.map(p=>p(v)),...FD.flatMap(s=>UNFIXED.map(f=>`${s(v)}; ${f}`))];
+ for(const c of cases('gh pr merge 12')){
+  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c).length>0,true,c);
+ }
+ for(const c of cases('gh api -X DELETE repos/o/r')){
+  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(writeCalls(c).length>0,true,c);
+ }
+ for(const c of cases('gh pr view 1'))assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
+});

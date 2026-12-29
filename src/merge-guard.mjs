@@ -357,10 +357,11 @@ function callReadings(cmd,code){
    ...items.cut?[]:items.filter(x=>x.cw.length&&programMayBeGh(tokens[x.at],code)).map(x=>asGh(unreadOf(x.cw,pre+x.at),tokens.slice(x.at),[...lead,...x.lead]))];});
  return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread,programUnread,flows};
 }
-/* #2739: the text that may reach code not read (own): the code as written (its substitutions are in it), where it refers
- * to a positional parameter ($1, $@: sh -c "$1" sh 'gh pr merge 12') the words of the command (cw), and for each name
- * it refers to, the values of the assignments and for lists of the text (src) that set it, following the names those
- * values refer to (Y=…; X="$Y"). A command that may set the name otherwise (a word that is the name: read X, printf -v
+/* #2739: the text that may reach code not read (own): the code as written (its substitutions are in it), and for each
+ * name it refers to, the values of the assignments and for lists of the text (src) that set it, following the names those
+ * values refer to (Y=…; X="$Y"). Where the code refers to a positional parameter ($1, $@: set --, a function's
+ * arguments may give it), or the text holds an exec with a redirection (exec 3<<< …), the whole text may reach it. A
+ * command that may set the name otherwise (a word that is the name: read X, printf -v
  * X, mapfile X, declare X; or X[0]=…) brings its words, its here-documents and here-strings, and the commands piped
  * into it (gh … | while read -r X): its input as far as the text holds it (a file it reads is not). Where that input
  * is not followed (a redirection from a word that expands, < <(…); a pipe from a group, a subshell or a loop; a command
@@ -368,12 +369,16 @@ function callReadings(cmd,code){
  * for ${X=…}, the whole text is what may reach the code. A name the text does not hold (one from the environment) brings no text. */
 function flowText(own,cw,src){
  const whole=typeof src==='string'?src:own,parts=[own];
- if(/\$\{?[@*0-9]/.test(own))parts.push(...cw);
+ // positional parameters may be set anywhere (set --, a function's arguments): the whole text
+ if(/\$\{?[@*0-9]/.test(own))return whole;
  const refs=t=>[...t.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map(m=>m[1]);
  const list=typeof src==='string'?commands(lex(src)):[];
+ // an exec with a redirection changes the shell's own input or descriptors (exec 3<<< …; read -u 3 X): the whole text
+ if(list.some(c=>!c.scope&&c.redirs.length&&c.words.some((w,k)=>w.v==='exec'&&c.words.slice(0,k).every(x=>/^(?:do|then|else|elif|!|\{)$/.test(x.v)))))return whole;
  const input=c=>[...c.words.map(w=>w.v),...c.redirs.flatMap(r=>[r.heredoc,r.op==='<<<'?r.target?.v:undefined].filter(x=>typeof x==='string'))];
  // an input the text gives in a way not followed: a redirection of fd 0 from a word that expands (< <(…), < "$F")
- const unfollowed=c=>c.redirs.some(r=>(r.fd===0||r.fd===null||r.fd===undefined)&&['<','<&','<>'].includes(r.op)&&r.target?.expand);
+ // (and an input from another descriptor: read -u 3 X, read X <&3, 3< f)
+ const unfollowed=c=>c.words.some(w=>/^-[A-Za-z]*u/.test(w.v))||c.redirs.some(r=>['<&','<>'].includes(r.op)||r.op==='<'&&(r.target?.expand||!(r.fd===0||r.fd===null||r.fd===undefined)));
  // the depth of compounds (loops, if, case, groups, subshells) around each command, before it runs: a command in a
  // compound's body reads the compound's input, which the reading below does not follow
  const depth=[];
