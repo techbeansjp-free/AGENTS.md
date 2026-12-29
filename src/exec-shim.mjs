@@ -279,10 +279,14 @@ function globPart(pattern,ref){
  * by a refspec of remote.<remote>.push whose source matches it (its + forces this push too), else with push.default
  * upstream or tracking by the upstream of that branch (branch.<name>.merge), else to the same name. The same rule
  * gives the upstream of a push without refspecs (impliedPush, upstreamRefspec). HEAD, @, a negative refspec and one
- * with a colon are kept; so is every refspec of a --delete (git deletes the name as written). A source that is not
- * under refs/ is matched as refs/heads/<name> and refs/tags/<name> (which one it is is not read: both); a refspec of
- * remote.<remote>.push whose source is a short name is read as matching it too, besides the same name (git matches the
- * full name only: the safe side). config: [key, value] pairs, a later one winning.
+ * with a colon are kept; so is every refspec of a --delete (git deletes the name as written).
+ * Which ref a short source names is not read (git takes the first that exists of <name>, refs/<name>, refs/tags/<name>,
+ * refs/heads/<name>, refs/remotes/<name>, refs/remotes/<name>/HEAD: heads/feature is refs/heads/feature, origin/main
+ * refs/remotes/origin/main), so every one of them is read and their destinations are joined: the safe side. For each, a
+ * matching refspec of remote.<remote>.push gives its destination; one that a negative refspec (^ref) of the remote also
+ * matches gives the next rule's destination too (the safe side); a refspec of remote.<remote>.push whose source is a short
+ * name is read as matching the name as written, besides the next rule (git matches the full name only: the safe side).
+ * config: [key, value] pairs, a later one winning.
  */
 export function explicitPush(refspecs,config,{repository=null,current=null,remove=false}={}){
  if(remove)return refspecs;
@@ -290,25 +294,28 @@ export function explicitPush(refspecs,config,{repository=null,current=null,remov
  const remote=pushRemote(config,{repository,current});
  let mode='simple';for(const [k,v] of pairs)if(k==='push.default'&&v!==undefined)mode=v.toLowerCase();
  const configured=pairs.filter(([k,v])=>k===`remote.${remote}.push`&&v!==undefined).map(([,v])=>v);
+ const negative=configured.filter(c=>c.startsWith('^')).map(c=>c.slice(1));
+ const upstreamMode=mode==='upstream'||mode==='tracking';
  return refspecs.flatMap(spec=>{
   const plus=spec.startsWith('+'),s=plus?spec.slice(1):spec;
   if(s.includes(':')||s===''||s==='HEAD'||s==='@'||s.startsWith('^'))return [spec];
-  const fulls=s.startsWith('refs/')?[s]:[`refs/heads/${s}`,`refs/tags/${s}`];
-  const mapped=[];let exact=false;
-  for(const c of configured){
-   const forced=c.startsWith('+'),cs=forced?c.slice(1):c,colon=cs.lastIndexOf(':');
-   if(colon<0)continue;
-   const src=cs.slice(0,colon),dst=cs.slice(colon+1),short=!src.startsWith('refs/');
-   for(const ref of short?[s]:fulls){
-    const m=globPart(src,ref);
+  const fulls=s.startsWith('refs/')?[s]:[`refs/${s}`,`refs/tags/${s}`,`refs/heads/${s}`,`refs/remotes/${s}`,`refs/remotes/${s}/HEAD`];
+  const out=new Set();
+  const next=ref=>{const r=upstreamMode&&ref.startsWith('refs/heads/')?upstreamRefspec(pairs,ref,spec):null;out.add(r??spec);};
+  for(const ref of fulls){
+   let exact=false;
+   for(const c of configured){
+    const forced=c.startsWith('+'),cs=forced?c.slice(1):c,colon=cs.lastIndexOf(':');
+    if(colon<0)continue;
+    const src=cs.slice(0,colon),dst=cs.slice(colon+1),short=!src.startsWith('refs/');
+    const m=globPart(src,short?s:ref);
     if(m===null)continue;
-    mapped.push(`${plus||forced?'+':''}${s}:${dst.replace('*',m)}`);
+    out.add(`${plus||forced?'+':''}${s}:${dst.replace('*',m)}`);
     if(!short)exact=true;
    }
+   if(!exact||negative.some(n=>globPart(n,ref)!==null))next(ref);
   }
-  if(exact)return mapped;
-  const upstream=mode==='upstream'||mode==='tracking'?upstreamRefspec(pairs,s,spec):null;
-  return [...mapped,upstream??spec];
+  return [...out];
  });
 }
 

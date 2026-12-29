@@ -724,7 +724,23 @@ function runCode(cmd,cw){
  return [];
 }
 // su and runuser run their code as another user (su - and -l in that user's home): where it runs is not read.
-const OTHER_USER=/^(?:su|runuser)$/;
+// trap runs its code later (at a signal or the exit), after the commands that follow it. Its code is read in this
+// shell's directory and with the variables as they are now only where nothing after it may change them: a cd, pushd or
+// popd after it, or a loop, function or background job (links.unordered), leaves the directory not known; a variable
+// that the rest may assign (NAME=, read, for, unset, export, ${NAME:=…}, printf -v, eval, source …) is not known. The
+// variables that the shell expands in trap's word now (trap "rm -rf $T" EXIT) keep their values.
+const OTHER_USER=/^(?:su|runuser)$/,LATER=/^trap$/;
+const MOVES=/(?:^|[^\w-])(?:cd|pushd|popd)(?![\w-])/;
+const mayAssign=(rest,n)=>/(?:^|[^\w-])(?:eval|source)(?![\w-])|(?:^|[\s;&|(])\.\s/.test(rest)
+ ||new RegExp(`(?:^|[^\\w$])${n}\\+?=|\\$\\{${n}:?[=]|(?:^|[^\\w-])(?:read|for|select|unset|mapfile|readarray|getopts|declare|typeset|local|export|readonly)(?![\\w-])[^;&|\\n]*(?:^|[^\\w$])${n}(?!\\w)|printf\\s+-v\\s*${n}(?!\\w)`).test(rest);
+function trapContext(cw,code,rest,at,vars,inherited,unordered){
+ const w=cw.find(x=>x.v===code);
+ // (a name also written where it expands later, "$T"'$T', is not one of them)
+ const names=(w?.exps??[]).map(e=>/^\$\{?([A-Za-z_]\w*)/.exec(w.v.slice(e.at??0))?.[1]).filter(Boolean);
+ const now=new Set(names.filter(n=>(w.v.match(new RegExp(`\\$\\{?${n}(?!\\w)`,'g'))??[]).length===names.filter(x=>x===n).length));
+ const keep=m=>new Map([...m].filter(([n])=>now.has(n)||!unordered&&!mayAssign(rest,n)));
+ return {cwd:unordered||MOVES.test(rest)?null:at,vars:keep(vars),inherited:keep(inherited)};
+}
 
 // Link options apply to the whole command. Other copies/moves matter only where paths overlap.
 function copyOperands(cw){
@@ -816,12 +832,18 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   // known either (after cd "$X"), the form without the launcher would not pass: only the launcher that made it unknown
   // (launched) is named, else none.
   const by=direct=>at!==null?undefined:base!==null&&seen.unknownAt?{...seen.unknownAt,direct}:base===null?launched:undefined;
-  const inner=[...substitutionCode(cmd).map(code=>[code,base,base===null?launched:undefined]),...runCode(cmd,cw).map(code=>cw.length&&OTHER_USER.test(name(cw[0]))?[code,null,{by:name(cw[0]),dir:false,direct:code}]:[code,at,by(direct)]),
+  const inner=[...substitutionCode(cmd).map(code=>[code,base,base===null?launched:undefined]),...runCode(cmd,cw).map(code=>{
+    if(!cw.length)return [code,at,by(direct)];
+    if(OTHER_USER.test(name(cw[0])))return [code,null,{by:name(cw[0]),dir:false,direct:code}];
+    if(!LATER.test(name(cw[0])))return [code,at,by(direct)];
+    const t=trapContext(cw,code,command.slice(cw.at(-1).adjacent),at,vars,ctx.inherited??new Map(),!!links.unordered);
+    return [code,t.cwd,t.cwd===null?{by:'trap',dir:false,direct:code}:by(direct),t];
+   }),
    ...(seen.code??[]).map(code=>[code,at,by(code)])];
   // #2186: below the bound the code is not read; one that may delete refuses the command once the rest is read.
   if(depth>=INNER_DEPTH){if(unread(inner.map(([c])=>c),HINT))deep=true;}
-  else for(const [code,cwd,launcher] of inner){
-   const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,launcher},depth+1,new Map(vars),links);
+  else for(const [code,cwd,launcher,later] of inner){
+   const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,launcher,...later?{inherited:later.inherited}:{}},depth+1,later?later.vars:new Map(vars),links);
    if(r?.decision==='deny')return r;
    ask??=r;
   }

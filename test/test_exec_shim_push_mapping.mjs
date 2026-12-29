@@ -34,6 +34,11 @@ test('a refspec without a colon goes where git maps it: the upstream with push.d
  assert.equal(shape(['push','origin','v1'],[['remote.origin.push','refs/tags/*:refs/heads/main']]),'default');
  // a refspec of remote.<name>.push that does not match leaves the upstream rule (git reads both, in this order)
  assert.equal(shape(['push','origin','feature'],[['remote.origin.push','refs/heads/zzz:refs/heads/q'],...UP]),'default');
+ // a short source is read as each ref git may take it for (heads/feature, origin/main), and a negative refspec of the
+ // remote that matches it leaves the next rule's destination too
+ assert.equal(shape(['push','origin','heads/feature'],UP),'default');
+ assert.equal(shape(['push','origin','origin/main'],[['remote.origin.push','refs/remotes/origin/*:refs/heads/*']]),'default');
+ assert.equal(shape(['push','origin','feature'],[['remote.origin.push','^refs/heads/feature'],['remote.origin.push','refs/heads/*:refs/heads/x/*'],...UP]),'default');
  // the remote the push goes to: its own remote.<name>.push
  assert.equal(shape(['push','up','feature'],[['remote.up.push','refs/heads/feature:refs/heads/main']]),'default');
 });
@@ -69,11 +74,11 @@ test('the shim stops exactly the pushes that the real git sends to main (git pus
  g(root,'clone','-q','--bare',work,bare);g(work,'remote','add','origin',bare);g(work,'fetch','-q','origin');
  g(work,'checkout','-q','-b','feature');g(work,'-c','commit.gpgsign=false','commit','-q','--allow-empty','-m','f');
  g(work,'branch','-q','--set-upstream-to=origin/main','feature');g(work,'tag','v1');g(work,'checkout','-q','-b','other');
- const configs=[[],[['push.default','upstream']],[['push.default','tracking']],[['push.default','simple']],[['push.default','current']],
+ const configs=[[['remote.origin.push','refs/remotes/origin/*:refs/heads/*']],[],[['push.default','upstream']],[['push.default','tracking']],[['push.default','simple']],[['push.default','current']],
   [['remote.origin.push','+refs/heads/feature:refs/heads/main']],[['remote.origin.push','refs/heads/feature:refs/heads/main']],
   [['remote.origin.push','refs/heads/*:refs/heads/x/*']],[['remote.origin.push','refs/heads/zzz:refs/heads/q'],['push.default','upstream']],
   [['remote.origin.push','refs/tags/*:refs/heads/*']]];
- for(const config of configs)for(const spec of ['feature','refs/heads/feature','HEAD','v1']){
+ for(const config of configs)for(const spec of ['feature','refs/heads/feature','heads/feature','HEAD','v1','origin/main']){
   const c=config.flatMap(([k,v])=>['-c',`${k}=${v}`]);
   const r=g(work,...c,'push','--dry-run','--porcelain','origin',spec);
   const line=r.stdout.split('\n').find(l=>/^[ *+!=-]\t/.test(l));

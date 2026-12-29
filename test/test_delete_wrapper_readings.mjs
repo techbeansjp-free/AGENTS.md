@@ -34,7 +34,7 @@ const WRAPPED=['sudo --user root','sudo --user=root','sudo -u root','sudo -uroot
 // The launcher of a file lock (LAUNCHERS) and the programs that run a string (runnerCode), for the deletion as their
 // code or the command they start.
 const RUNS=[c=>`flock /tmp/l ${c}`,c=>`flock -w 5 /tmp/l ${c}`,c=>`flock /tmp/l -c '${c}'`,c=>`flock -c '${c}' /tmp/l`,c=>`flock 9 -c '${c}'`,
- c=>`watch '${c}'`,c=>`watch -n 5 '${c}'`,c=>`watch -- ${c}`,c=>`script -q -c '${c}' /dev/null`,c=>`trap '${c}' EXIT`];
+ c=>`watch '${c}'`,c=>`watch -n 5 '${c}'`,c=>`watch -- ${c}`,c=>`script -q -c '${c}' /dev/null`];
 
 test('the reported forms are judged as the deletion written without the launcher (all listed at once)',()=>{
  const wrong=[['flock /tmp/l rm -rf ~','rm -rf ~'],["flock /tmp/l -c 'rm -rf ~'",'rm -rf ~'],["watch 'rm -rf ~'",'rm -rf ~'],["su -c 'rm -rf ~'",'rm -rf ~'],
@@ -80,6 +80,16 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
   assert.equal(decide(`${r} 'rm -rf build'`),'deny',r);
  }
  assert.equal(decide("su --command='rm -rf /'"),'deny');
+ // trap runs its code later, after the commands that follow it: where a cd or a loop after it may move the directory,
+ // a relative target is refused; a variable that the rest may assign is not known; otherwise as now
+ for(const [c,want] of [["trap 'rm -rf ~' EXIT",'deny'],["trap 'rm -rf /' EXIT",'deny'],["trap 'rm -rf /etc/ssl' EXIT",'ask'],["trap 'rm -rf /tmp/asc-x' EXIT",'pass'],
+  ["trap 'rm -rf build' EXIT",'pass'],["trap 'rm -rf build' EXIT; cd ~/other",'deny'],["trap 'rm -rf build' EXIT; pushd /etc",'deny'],
+  ["for x in a; do trap 'rm -rf build' EXIT; done",'deny'],["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; D=~",'deny'],
+  ["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; read D",'deny'],["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; export D=~",'deny'],
+  ["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; eval \"$S\"",'deny'],["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; : ${D:=~}",'deny'],
+  ["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; make test",'pass'],
+  ["trap -- 'rm -rf ~' INT TERM",'deny'],['T=$(mktemp -d); trap "rm -rf $T" EXIT','pass'],["T=$(mktemp -d); trap 'rm -rf \"$T\"' EXIT",'pass'],
+  ['T=$(mktemp -d); trap "rm -rf $T"\'$T\' EXIT; T=~','deny'],["T=$(mktemp -d); trap 'rm -rf \"$T\"' EXIT; T=/","deny"],["trap 'echo done' EXIT; rm -rf ./build",'pass']])assert.equal(decide(c),want,c);
  // the command after runuser's -- (or su's input) is not read here: refused when its words name a deletion
  for(const c of ["runuser -u root -- sh -c 'rm -rf /etc/ssl'","runuser -u root -- rm -rf /","su root -s /bin/sh -l rm -rf /"])assert.notEqual(decide(c),'pass',c);
 });
@@ -103,7 +113,7 @@ test('ordinary commands behind the same wrappers and runners gain no confirmatio
  for(const c of ['flock /tmp/l make test','sudo --user root ls','timeout --signal KILL 5 npm test','/usr/bin/time -o /tmp/t npm test',
   'env -C /etc ls','sudo -D /etc ls','watch -n 5 ls','su -c "make test"','flock /tmp/l -c "npm test"','trap "echo done" EXIT',
   'sudo --frobnicate X ls','nice -n 5 rm -rf ./build','timeout 5 rm -rf ./build','env -C /r/repo rm -rf build','env -S "npm test"',
-  'trap \'rm -rf /tmp/asc-x\' EXIT','sudo --user root rm -f /etc/x'])
+  'sudo --user root rm -f /etc/x'])
   assert.equal(decide(c),'pass',c);
 });
 
