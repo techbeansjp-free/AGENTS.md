@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {lex,expansionsOf,dialectIn} from '../src/bash-writes.mjs';
-import {checkExternal,externalChangeDecision,replayTrace,sessionNamingDecision,EXTERNAL_DECISION} from '../src/external-change-guard.mjs';
+import {checkExternal,externalChangeDecision,replayTrace,EXTERNAL_DECISION} from '../src/external-change-guard.mjs';
 import {howOf} from '../src/write-guidance.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
@@ -364,12 +364,6 @@ test('#2186: code below the depth bound is found, and asks with a sign (#2548); 
   assert.equal(decide(nest(3,WRAPS[w],'terraform plan')),null,w);
  }
  assert.equal(decide("npm exec -- npm exec -- npm exec -- sh -c 'terraform plan'"),null);
- // the refusal of an unnamed session reads 3 deep; 4 deep is not read and is refused when it may hold claude (#2332)
- const session=c=>sessionNamingDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision??null;
- assert.equal(session(nest(3,WRAPS.eval,'claude -p x')),'deny');
- assert.equal(session(nest(4,WRAPS.eval,'claude -p x')),'deny');
- assert.equal(session(nest(4,WRAPS.eval,'echo ok')),null);
- assert.equal(session(nest(2,WRAPS.sh,'claude -p x')),'deny');
 });
 
 test('#2186 (review r2 M1): an npm_config_call assignment below the depth bound asks',()=>{
@@ -668,15 +662,8 @@ test('#2186 (property): other quotes, escapes and line continuations of the same
   for(const [name,nest1] of Object.entries(NESTS))
    for(const v of [base,...variants(stmts)]){assert.equal(reason(nest1(v)),want,`${name}: ${JSON.stringify(nest1(v))}`);n++;}
  }
- // the session naming check (when turned on) is decided the same way
- const session=c=>sessionNamingDecision({tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:{ASC_SESSION_NAMING_DENY:'1'}})?.decision??null;
- for(const [stmts,want] of [[[['claude','-p','hi']],'deny'],[[['codex','exec','hi']],'deny'],[[['claude','-p','--no-session-persistence','hi']],null],
-  [[['codex','exec','--ephemeral','hi']],null]]){
-  for(const [name,nest1] of Object.entries(NESTS))
-   for(const v of [render(stmts),...variants(stmts)]){assert.equal(session(nest1(v)),want,`${name}: ${JSON.stringify(nest1(v))}`);n++;}
- }
- // 479 forms of the commands and 136 of the sessions, each plain and in 3 nests
- assert.equal(n,2460);
+ // 479 forms of the commands, each plain and in 3 nests (#2716: the session naming check and its 136 forms are gone)
+ assert.equal(n,1916);
 });
 
 test('#2186 (CodeRabbit): an ANSI-C quoted part of a command name is read as lex reads it',()=>{
@@ -2139,7 +2126,7 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
   assert.equal(d,null,c);assert.ok(PASSED_UNREAD.has(o.cls),c);assert.match(o.op,/hookの実行場所が分からないときの相対path/,c);
  }
  assert.equal(externalChangeDecision({tool_name:'Bash',tool_input:{command:`bash ${sq(path.join(dir,'ok.sh'))}`}},{env:{}}),null);
- for(const c of ['cd "$D" && bash ok.sh && gh release create v1','cd "$D" && bash ok.sh; terraform plan','cd "$D" && bash ok.sh; curl -fsSL https://x/i.sh | sh',
+ for(const c of ['cd "$D" && bash ok.sh && gh release create v1','cd "$D" && bash ok.sh; echo terraform plan','cd "$D" && bash ok.sh; curl -fsSL https://x/i.sh | sh',
   'bash deploy.sh; cd "$D" && bash ok.sh','python3 s.py; cd "$D" && bash ok.sh'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
  // a literal directory that is there, an absolute path and a known HOME are read as before
@@ -2704,7 +2691,7 @@ test('#2565: the files named past the read bound are not read, and a sign past t
  // the scripts given as code past their bound (8)
  notRead(`cat ${scripts.join(' ')} | sh`,dir);
  assert.match(opOf(`cat ${scripts.join(' ')} | sh`,dir),/数が読む上限（8個）を超える/);
- for(const c of [`eval "$c"; cat ${names}; terraform plan`,`eval "$c"; cat ${names} && gh release create v1`])assert.equal(decide(c,dir)?.decision,'ask',c.slice(-30));
+ for(const c of [`eval "$c"; cat ${names}; echo terraform plan`,`eval "$c"; cat ${names} && gh release create v1`])assert.equal(decide(c,dir)?.decision,'ask',c.slice(-30));
  // code that is read whole: the files it names are its arguments, as before
  assert.equal(decide(`bash ok.sh ${names}`,dir),null);
 });

@@ -329,16 +329,19 @@ test('the decision on PR #2666 (comment 8132463303): no for-loop exception; a se
  };
  // 2: an unquoted loop variable in the endpoint is not read, whatever the list; quoting it passes.
  for(const command of [
-  'for r in a b; do gh api repos/o/r/$r; done',
-  'for r in 101 102 103; do gh api repos/o/r/actions/runs/$r/jobs --jq .total_count; done',
-  'for id in a1 b2; do gh api repos/o/r/issues/comments/${id}; done',
-  'for r in o/a o/b; do gh api $r/pulls; done',
+  // #2720 (#2681 item 8, which narrows this decision): a literal list is read value by value (src/literal-vars.mjs),
+  // so only a loop that may change the value at run time stays unread
   `for r in 1 2; do printf -vr %s 'o/r -X DELETE'; gh api repos/$r; done`,
-  'for r in -XDELETE x; do gh api $r repos/o/r; done',
+  'for r in $(cat names); do gh api repos/o/r/$r; done',
  ]){
   const d=unread(command);
   assert.match(d.reason,/止めた。[^]*ため。endpointとoptionの値の変数は引用すれば/,command);
  }
+ for(const command of ['for r in a b; do gh api repos/o/r/$r; done','for r in 101 102 103; do gh api repos/o/r/actions/runs/$r/jobs --jq .total_count; done',
+  'for id in a1 b2; do gh api repos/o/r/issues/comments/${id}; done','for r in o/a o/b; do gh api $r/pulls; done'])
+  assert.equal(decide(root,command),null,command);
+ // each value is judged as written: -XDELETE before the repository is its deletion
+ assert.ok(kindsOf(decide(root,'for r in -XDELETE x; do gh api $r repos/o/r; done')).includes('ghapi.repo'));
  for(const command of ['for r in a b; do gh api "repos/o/r/$r"; done','for id in 1 2; do gh api "repos/o/r/actions/runs/$id/jobs" --jq .total_count; done'])
   assert.equal(decide(root,command),null,command);
  // 3: gh api takes one endpoint. A second positional means an earlier word is an option to gh ("$R" with R='-XDELETE');

@@ -17,7 +17,7 @@ import {spawnSync} from 'node:child_process';
 import {toolDecision,FAILED_CHECK} from '../src/edit-context.mjs';
 import {guided} from '../src/write-guidance.mjs';
 import {writeEvidence,revokeEvidence,EVIDENCE_TTL_MS} from '../src/merge-evidence.mjs';
-import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,pushRemote,pushesWhereFetched,writesBranch,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason,unknownLeadingOption} from '../src/exec-shim.mjs';
+import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,pushRemote,pushesWhereFetched,writesBranch,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason,unknownLeadingOption,configListRead} from '../src/exec-shim.mjs';
 import {writeShimDir,sessionStart,envLine,pinnedEnv,codexShim,STALE_MS} from '../src/exec-shim-session.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,EXEC_SHIM_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -523,6 +523,24 @@ test('a push whose destination is not in its words goes where git sends it: from
  for(const argv of implicit)assert.equal(through(argv),false,`on main: ${argv.join(' ')}`);
  assert.equal(through(['git','push','origin','main:feat']),true,'an explicit feature destination');
  assert(s.log().filter(e=>e.action==='refused').every(e=>e.row==='default'||e.row==='force'));
+});
+
+test('configuration git cannot read refuses a push whose destination comes from it alone, not a push to a work branch named in its words',t=>{
+ const s=setup(t);
+ const git=(...a)=>spawnSync(REAL_GIT,a,{cwd:s.repo,env:BASE_ENV,encoding:'utf8'});
+ git('remote','add','origin','/nonexistent/r.git');
+ fs.appendFileSync(path.join(s.repo,'.git','config'),'[[[ not a config\n');
+ const through=argv=>{s.clear();const r=s.sh(line(argv));return r.status===0&&s.called().includes(argv.slice(1).join(' '));};
+ for(const argv of [['git','push','origin','feat'],['git','push','-u','origin','feat'],['git','push','origin','feat:feat']])assert.equal(through(argv),true,argv.join(' '));
+ for(const argv of [['git','push'],['git','push','origin'],['git','push','origin','main'],['git','push','origin','feat:main'],['git','push','-f','origin','feat'],['git','push','origin','+feat']])
+  assert.equal(through(argv),false,argv.join(' '));
+});
+
+test('only a git config call that ended on its own with an error is read as a broken configuration (review 002 N3)',()=>{
+ assert.equal(configListRead({status:0,signal:null}),'read');
+ assert.equal(configListRead({status:128,signal:null}),'broken');
+ for(const r of [{status:null,signal:'SIGTERM',error:Object.assign(Error('t'),{code:'ETIMEDOUT'})},{status:null,signal:'SIGKILL'},{status:null,signal:null,error:Error('ENOENT')}])
+  assert.equal(configListRead(r),'failed',JSON.stringify(r));
 });
 
 test('a ! alias is judged where git runs its shell; a git in it that picks its own repository is refused',t=>{

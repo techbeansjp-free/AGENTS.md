@@ -166,7 +166,7 @@ async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
   const listed=kind==='resume-context'&&raw.source==='startup';
   if(listed)write(`${(await import('./write-guidance.mjs')).writeGuidanceIndex({host:'codex'})}\n`);
   const childOptions=childEnv||listed?{env:{...(childEnv?env:process.env),...(listed?{ASC_WRITE_GUIDANCE_GIVEN:'1'}:{})}}:{};
-  const child=spawn([cli,kind,'--hook'],{input:kind==='prompt-context'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024,...childOptions});
+  const child=spawn([cli,kind,'--hook'],{input:kind==='prompt-context'||kind==='delegation-stop'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024,...childOptions});
   if(child.status===0&&child.stdout)write(child.stdout);
   else if(child.status!==0)return 'error';
  }catch{

@@ -463,7 +463,7 @@ test('ordinary broader scope retirement does not read an unnecessary historical 
 
 // #2432: a new first review the decision owner allowed, after the branch took base merges in, starts at a later merge base.
 // Only an interval proven to be base progress (attested by merge-check) may be stepped over; branch work never leaks.
-test('#2432: an attested base advance after the earlier chain is stepped over, but never branch work or other history',t=>{
+test('#2432: an attested base advance after the earlier chain is stepped over, but never branch work',t=>{
  const f=fixture(t),S=f.oldBase,T=f.oldHead,tree=f.git('rev-parse',`${S}^{tree}`);
  const make=(message,...parents)=>f.git('commit-tree',tree,...parents.flatMap(parent=>['-p',parent]),'-m',message);
  // Base commits change content, so the old and new bases are not tree-equivalent (that older rule must not decide here).
@@ -500,7 +500,9 @@ test('#2432: an attested base advance after the earlier chain is stepped over, b
  const fastForward=based('base fast-forwarded onto the branch and advanced',branchA);
  assert.equal(contains(fastForward,work('merge',branchHead,fastForward),recorded(branchHead)),false,'base fast-forwarded onto a reviewed branch commit');
  const feature=work('sub-branch work',S),branchWithFeature=work('branch merges sub-branch',T,feature),baseWithFeature=based('base merges the same sub-branch',S,feature);
- assert.equal(contains(baseWithFeature,work('merge',branchWithFeature,baseWithFeature),recorded(branchWithFeature)),false,'other history shared with the branch only through a side parent');
+ // The base took that history in through its own first-parent merge, and merge-check attests the base: it is the base's
+ // content, not branch work (the branch's first-parent commits are checked apart).
+ assert.equal(contains(baseWithFeature,work('merge',branchWithFeature,baseWithFeature),recorded(branchWithFeature)),true,'other history shared with the branch only through a side parent');
  const branchMergedBase=work('branch merges m1',branchA,m1);
  assert.equal(contains(C,work('merge',branchMergedBase,C),recorded(branchMergedBase)),true,'branch work with an earlier base merge is still contained');
  // The base history must contain S on its first-parent line.
@@ -518,6 +520,41 @@ test('#2432: an attested base advance after the earlier chain is stepped over, b
  assert.equal(contains(C,merged),false,'grafted history');
  fs.rmSync(path.join(f.common,'info','grafts'));
  assert.equal(contains(C,merged),true,'unchanged after the shallow and graft markers are gone');
+});
+
+// A branch merged another branch's tip as a side parent, and the base later merged a descendant of that tip, so the
+// earlier reviewed HEAD and the attested base share two merge bases (the scope base and the other branch's tip).
+// That history is the base's own content; only the branch's own first-parent commits may never be stepped over.
+test('two merge bases: history the branch took in from another branch that later reached the base is stepped over, branch work is not',t=>{
+ const f=fixture(t),S=f.oldBase,T=f.oldHead;
+ const tree=text=>{const blob=spawnSync('git',['-C',f.repo,'hash-object','-w','--stdin'],{input:text,encoding:'utf8'}).stdout.trim();return spawnSync('git',['-C',f.repo,'mktree'],{input:`100644 blob ${blob}\tf.txt\n`,encoding:'utf8'}).stdout.trim();};
+ const commit=(text,message,...parents)=>f.git('commit-tree',tree(text),...parents.flatMap(parent=>['-p',parent]),'-m',message);
+ const recorded=head=>({...f.source(f.write(head,S)),targetHead:head,committedOnly:true});
+ const contains=(chainBase,initialHead,record,attestedBase=chainBase)=>reviewScopeContains(f.common,record,chainBase,initialHead,undefined,null,{attestedBase});
+ const mergeBases=(a,b)=>f.git('merge-base','--all',a,b).split('\n').filter(Boolean).sort();
+ // Given another branch forked before the scope base S, the PR branch merged its tip X as a side parent (oldHead), and
+ // the base advanced from S by a first-parent merge of X's descendant (C),
+ const X=commit('other branch','other branch work',f.broadBase),X2=commit('other branch later','other branch later',X);
+ const oldHead=commit('branch','branch merges the other branch',T,X);
+ const advanced=commit('base','base merge',S,commit('base side','base side',S)),C=commit('base 2','base merges the other branch',advanced,X2);
+ assert.deepEqual(mergeBases(oldHead,C),[S,X].sort(),'two merge bases, as on the real PR');
+ const record=recorded(oldHead),initialHead=commit('branch 2','branch merges the base',oldHead,C);
+ // when the new first review starts at the attested merge base C, then the earlier scope is contained.
+ assert.equal(contains(C,initialHead,record),true,'the other branch history is in the attested base');
+ assert.equal(contains(C,commit('fix','fix',initialHead),record),true,'a later first review HEAD');
+ // Without merge-check's attestation, or with another attested base, the same graph is refused.
+ assert.equal(reviewScopeContains(f.common,record,C,initialHead),false,'no attestation');
+ assert.equal(contains(C,initialHead,record,advanced),false,'attested base differs from the chain base');
+ // The new review must contain the earlier reviewed HEAD.
+ assert.equal(contains(C,commit('unrelated','merge other',f.other,C),record),false,'the new review does not contain the earlier reviewed HEAD');
+ // Branch work never leaks, also with two merge bases: the branch's own first-parent commit O reached the base too.
+ const O=commit('own','branch own work',T),ownHead=commit('own merge','branch merges the other branch',O,X);
+ const tookOwn=commit('base 3','base merges the other branch',commit('base own','base took branch work',advanced,O),X2);
+ assert.deepEqual(mergeBases(ownHead,tookOwn),[O,X].sort(),'two merge bases, one of them branch work');
+ assert.equal(contains(tookOwn,commit('branch 3','branch merges the base',ownHead,tookOwn),recorded(ownHead)),false,'a branch commit in the base');
+ // The base must still have advanced from S along its first-parent line.
+ const sideOnly=commit('base 4','S only via a side parent',commit('rewritten','rewritten base',f.broadBase),S),viaSide=commit('base 5','merge',sideOnly,X2);
+ assert.equal(contains(viaSide,commit('branch 4','merge',oldHead,viaSide),record),false,'S reachable only through a side parent');
 });
 
 // #2502: another change took the earlier reviewed HEAD into the base, and the new first review starts at the PR's merge
