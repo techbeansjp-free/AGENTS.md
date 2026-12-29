@@ -16,7 +16,6 @@
     "test/test_migration_inspect.mjs",
     "test/test_quality_contract.mjs",
     "test/test_scenario_corpus.mjs",
-    "test/test_session_naming_guard.mjs",
     "test/test_snapshot.mjs"
   ]
 }

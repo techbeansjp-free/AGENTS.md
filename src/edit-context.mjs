@@ -34,7 +34,7 @@ import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,howOf,kindsOf,askGuidance,withoutRepeats} from './write-guidance.mjs';
-import {externalChangeDecision,sessionNamingDecision,switchedOn,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode,launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
+import {externalChangeDecision,launchedCommand,launcherNamed,commandReadings,launchReadings,runnerCode,launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
 // #2694: the launcher grammar of the external-change guard, given to the static reading of a Bash command
 // (src/bash-writes.mjs readCommand, commandBody) so that a launched command gets the guidance of the same command alone.
 const LAUNCH={launchStarts,launchDirs,launchPlace,launchCodes};
@@ -594,13 +594,12 @@ export async function readStdin(stream=process.stdin,options){
  const {text,incomplete}=await readInput(stream,options);
  return incomplete?'':text;
 }
-// #2116: the distributed reviewer subagent (Agent/Task, subagent_type asc-independent-reviewer) must run in the foreground
-// (a background one is lost when a headless `claude -p` ends) on a request prepared by `host-session claude-subagent`
-// (an absolute .../request.md whose sibling status.json says prepared). Off by default since #2186; ASC_REVIEW_WAIT=1 (or on, true, yes) turns it on.
+// The distributed reviewer subagent (Agent/Task, subagent_type asc-independent-reviewer) is recognised by its prepared
+// request (an absolute .../request.md whose sibling status.json says prepared, written by `host-session claude-subagent`):
+// the model-selection gate does not stop the model host-session chose for it, and an unprepared launch gets a note.
+// #2716: the refusal of a background or unprepared launch (reviewWaitDecision, off by default since #2186,
+// ASC_REVIEW_WAIT=1 turned it on) is gone: `host-session claude-subagent --complete` holds the review to its request.
 const REVIEWER='asc-independent-reviewer',REVIEW_DOC='skills/asc/references/host-session-details.md#claude-codeのサブエージェントで行う';
-const REVIEW_WAIT_CORE='独立レビューのsubagent（asc-independent-reviewer）は`run_in_background: false`で起動する：背景で動かすと、headlessの`claude -p`は結果を待たずに終わり、結果がこのturnに戻らない。Agentツールに`run_in_background`が無い版（対話session等）ではこの条件を満たせず起動できない。その場合は設定を変えずに、利用者へ`ASC_REVIEW_WAIT`を`0`にするか未設定にするよう伝え、レビューは`host-session claude`で行う。';
-const REVIEW_WAIT_REASON=`${REVIEW_WAIT_CORE}\`run_in_background\`がある版では、同じ依頼文のまま${howOf('review.wait')}。`;
-const REVIEW_PREPARE_REASON=`独立レビューのsubagent（経路2）は、経路1（\`host-session claude\`）が\`unsupported-version\`か\`authentication\`で失敗したときだけ使い、依頼は先にASCのCLIで用意する：${howOf('review.prepare')}（再確認では\`--diff-base\`の代わりに経路1と同じ\`--previous-review <前回の出力先>\`。\`--output-dir\`は省けば新しいdirectoryを作る。導入先のCLIは\`node .agent-skill-chain/bin/asc.mjs\`。手順は${REVIEW_DOC}）。出力directoryのstatus.jsonの\`request\`のpathだけを依頼文に書いてsubagentを起動する（自作の依頼文は使わない）。pathは絶対pathをそのまま書き、空白・引用符・改行で区切る。status.jsonが\`prepared\`のときだけ通る（利用者がこの確認を止めるなら\`ASC_REVIEW_WAIT=0\`）。`;
 // A candidate is an absolute path that starts at a slash (or a drive letter, C:\ or C:/) and ends at request.md before
 // the end, a space or a closing mark (a quote, bracket, comma...; a sentence's full stop may follow), never before a
 // character a file name continues with (request.md~). Starts after the start of a line, a space or an opening mark come
@@ -632,7 +631,7 @@ export function requestCandidates(prompt){
  }
  return found;
 }
-function preparedRequest(prompt){return Boolean(preparedStatus(prompt));}
+export function preparedRequest(prompt){return Boolean(preparedStatus(prompt));}
 /** #2313: the Reviewer model host-session recorded when it prepared the request the prompt names (status.json agentModel),
  * or null (no prepared request, an older record without it, anything unreadable). */
 export function preparedReviewerModel(prompt){const m=preparedStatus(prompt)?.agentModel;return typeof m==='string'&&m.trim()?m.trim():null;}
@@ -647,20 +646,6 @@ function preparedStatus(prompt){
   }catch{/* not a prepared directory: try the next candidate */}
  }
  return null;
-}
-export function reviewWaitDecision(input,options={}){
- if(input?.tool_name!=='Agent'&&input?.tool_name!=='Task')return null;
- const t=input.tool_input;
- if(t?.subagent_type!==REVIEWER)return null;
- // #2186: off by default. In interactive sessions (fork mode, Claude Code v2.1.302+) the Agent tool has no
- // run_in_background, so the condition could not be met and every review launch was refused; the review is held to
- // its prepared request by `host-session claude-subagent --complete` instead. ASC_REVIEW_WAIT=1 turns it on.
- if(!switchedOn((options.env??process.env).ASC_REVIEW_WAIT))return null;
- // Both conditions are checked before refusing, so one refusal names every fix (real runs refused twice in a row, #2116).
- const foreground=t.run_in_background===false,prepared=preparedRequest(t.prompt);
- if(foreground&&prepared)return null;
- if(prepared)return guided('deny','review.wait',REVIEW_WAIT_REASON);
- return foreground?guided('deny','review.prepare',REVIEW_PREPARE_REASON):guided('deny',['review.wait','review.prepare'],`${REVIEW_WAIT_CORE}\n${REVIEW_PREPARE_REASON}\n\`run_in_background\`がある版では、用意した依頼のpathを書き、\`run_in_background: false\`を付けて起動する。`);
 }
 /** #2326 (commitChainDecision): the hook's check of the chain after an edit (commitChain of src/guidance-section.mjs):
  * `review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <file> && review-run <wt>`.
@@ -1179,7 +1164,7 @@ export function commitRuleDecision(cwd,worktree,options={}){
 // #2326: commitChainDecision refuses a git add or commit after review-run --pre-commit that does not name its worktree.
 // #2603: commitRecordDecision refuses a git commit in an ASC worktree whose tree the last --pre-commit did not pass.
 // #2593: memoryWriteDecision refuses a Bash write into the Claude Code memory with the Write/Edit guidance (src/memory-write.mjs).
-export const DECISIONS=[deleteDecision,memoryWriteDecision,sessionNamingDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision,reviewWaitDecision,commitChainDecision,commitRecordDecision,externalChangeDecision];
+export const DECISIONS=[deleteDecision,memoryWriteDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision,commitChainDecision,commitRecordDecision,externalChangeDecision];
 export const FAILED_CHECK=guided('ask','check.failed','ASCの安全判定ができなかった。操作を確かめてから許可する');
 // #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
 // before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).
@@ -1187,12 +1172,18 @@ export const OVERSIZED_CHECK=guided('ask','check.oversized',`ASCの安全判定�
 // #2281: the guards answer null both for a call they do not apply to and for an input they cannot read, so the shape of
 // what they read is checked here first: a wrong shape asks (FAILED_CHECK) instead of passing as "not applicable".
 // A tool name the guards do not read (Read, an MCP tool under a wider matcher) is not judged; optional fields stay optional.
+// #2716: only the tools something in the hook reads are stopped for a wrong shape or a broken agent_id (JUDGED_TOOLS:
+// Bash and Monitor for the decisions, Agent and Task for the model-selection gate of preToolUse, as oversizedUnjudged).
+// Any other tool named by a string passes, as every decision passes it. An input whose tool name cannot be read is not
+// trusted and still asks.
+export const JUDGED_TOOLS=new Set(['Bash','Monitor','Agent','Task']);
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const optional=(v,type)=>v===undefined||typeof v===type;
 function malformedInput(input){
- if(!noticeThread(input).valid)return true;
- if(!plainObject(input)||typeof input.tool_name!=='string'||!input.tool_name||!optional(input.cwd,'string'))return true;
+ if(!plainObject(input)||typeof input.tool_name!=='string'||!input.tool_name)return true;
  const tool=input.tool_name,t=input.tool_input;
+ if(!JUDGED_TOOLS.has(tool))return false;
+ if(!noticeThread(input).valid||!optional(input.cwd,'string'))return true;
  if(tool==='Bash')return !plainObject(t)||typeof t.command!=='string'||!t.command.trim()||!optional(t.run_in_background,'boolean');
  if(tool==='Agent'||tool==='Task')return !plainObject(t)||!optional(t.prompt,'string')||!optional(t.subagent_type,'string')||!optional(t.run_in_background,'boolean');
  return false;
@@ -1485,8 +1476,9 @@ function operationText(input,options,mark=true){
 function permissionOutput(d,additionalContext=''){
  return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(additionalContext?{additionalContext}:{})}});
 }
-// #2179 (owner decision 2026-12-15): the merge rule and the model-selection rule come before the first such call of a
-// session, as a refusal whose reason holds the rule (ruleGate of src/merge-guard.mjs). With another refusal of the same
+// #2179 (owner decision 2026-12-15): the model-selection rule comes before the first model-naming launch of a session,
+// as a refusal whose reason holds the rule (ruleGate of src/merge-guard.mjs; #2716: the merge rule is not gated, it comes
+// from merge-check). With another refusal of the same
 // call both reasons come at once (one retry); an ask is replaced by the refusal and comes again with the retry.
 function gateOf(input,options){
  if(EDIT_TOOLS.has(input?.tool_name))return null;
@@ -1517,10 +1509,12 @@ export function preToolUse(input,options={}){
 }
 // On overflow, timeout or read error, recognise an edit only from a complete top-level header before tool_input. A tool_name inside
 // the payload (or a string in a Bash command) must never exempt the call.
-function oversizedEdit(text){
+// #2716: the same header also lets through a tool that nothing in the hook judges (not in JUDGED_TOOLS: the
+// model-selection gate reads the model of Agent and Task, which may be in the unread part).
+function oversizedUnjudged(text){
  const at=text.search(/"tool_input"\s*:/);
  if(at<0)return false;
- try{return EDIT_TOOLS.has(JSON.parse(text.slice(0,at)+'"tool_input":null}').tool_name);}
+ try{const tool=JSON.parse(text.slice(0,at)+'"tool_input":null}').tool_name;return typeof tool==='string'&&tool!==''&&(EDIT_TOOLS.has(tool)||!JUDGED_TOOLS.has(tool));}
  catch{return false;}
 }
 // The CLI and the project launcher both exit 0, including when confirmation is needed.
@@ -1528,7 +1522,7 @@ export async function runEditContextHook(stream=process.stdin,options={},stdout=
  let output;
  try{
   const {text,incomplete,oversized}=await readInput(stream);
-  if(incomplete&&oversizedEdit(text))return;
+  if(incomplete&&oversizedUnjudged(text))return;
   const failed=oversized?OVERSIZED_CHECK:FAILED_CHECK;
   output=incomplete?permissionOutput(failed,askGuidance(failed)):preToolUse(JSON.parse(text),options);
  }catch{output=permissionOutput(FAILED_CHECK,askGuidance(FAILED_CHECK));}

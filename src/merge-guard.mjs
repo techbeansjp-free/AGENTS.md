@@ -735,26 +735,27 @@ export function modelGuidance(input,options={}){
  return giveRule('model-selection','サブエージェントの最初の起動（Agent・モデルを指定した`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
 }
 
-// --- #2179 (owner decision 2026-12-15): the rules before the call ---
+// --- #2179 (owner decision 2026-12-15): the rule before the call ---
 // The merge paragraph and the model-selection paragraph left the entry (SKILL.md keeps a pointer; worktree-create no
-// longer prints them). The guidance above reaches the model with the call's result: a `gh pr merge` that is the first
-// `gh pr` command, or a first subagent launch, in a session whose prompt held none of PROMPT_WORDS, ran before any
-// rule arrived. So that call is refused once, and the reason (which the model reads before anything runs) holds the
-// whole rule; the marker is the one the guidance and the prompt hook share, so the same call again runs and nothing is
-// given twice. A session already shown the rule (a prompt, an earlier `gh pr`, merge-check, a launch) is not refused.
-// Missing identifiers or unavailable marker storage require Host confirmation rather than repeated denial:
-// the guidance with the result stays. The merge part follows ASC_MERGE_GUARD. The binding and --admin are untouched.
+// longer prints them). The guidance above reaches the model with the call's result: a first subagent launch that names
+// its model, in a session whose prompt held none of PROMPT_WORDS, ran before the model-selection rule arrived. So that
+// call is refused once, and the reason (which the model reads before anything runs) holds the whole rule; the marker is
+// the one the guidance and the prompt hook share, so the same call again runs and nothing is given twice. A session
+// already shown the rule (a prompt, a launch) is not refused. Missing identifiers or unavailable marker storage require
+// Host confirmation rather than repeated denial: the guidance with the result stays.
+// #2716: a first `gh pr merge` is no longer refused to give the merge rule. The merge it would precede cannot run
+// without merge-check unless the user turned that check off (ASC_MERGE_GUARD=0 or ASC_MERGE_EVIDENCE=0; then the entry
+// names the Skill, hooksRegistered of src/action-rules.mjs) (mergeEvidenceDecision of src/merge-evidence.mjs refuses a merge without a passed merge-check for
+// its HEAD, and mergeDecision one not bound to a HEAD), and merge-check prints the merge rule itself (src/action-rules.mjs
+// on stderr), so the refusal only cost a retry. grantGuidance still gives it with the first `gh pr` command's result.
 const GATE={
- 'merge-grant':{moment:'`gh pr merge`の実行の前に、このsessionで1回だけ示す',
-  lead:`ASC: この\`gh pr merge\`は実行していない。mergeの許可の規則をこのsessionでまだ示していないので、先に示す。次の規則で許可（段階・範囲・取消し）を照合し、\`merge-check\`をまだ実行していなければ実行する。${howOf('gate.merge-grant')}（再実行はこの理由では止めない）。許可が無ければmergeせず、PRの提出までで止めて必要な許可を報告する。`},
  'model-selection':{moment:'モデルを指定したサブエージェントの起動（Agent・Taskの`model`、`host-session`の`--model`）の前に、このsessionで1回だけ示す',
   lead:`ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の${howOf('gate.model-selection')}（再実行はこの理由では止めない）。`},
 };
-/** The ids of the rules a call needs before it runs, in a fixed order ('merge-grant', then 'model-selection'): one Bash
- * call may need both (astra H1: `host-session --model fable && gh pr merge …`, in either order). */
+/** The ids of the rules a call needs before it runs (#2716: only 'model-selection' is left; a list, so that a rule
+ * shown earlier never lets a call past another one not shown yet: astra H1). */
 export function gatedRules(input,options={}){
  const command=bash(input),ids=[];
- if(command!==null&&!switchedOff((options.env??process.env).ASC_MERGE_GUARD)&&mergeCalls(command).length)ids.push('merge-grant');
  // An Agent or Task launch that names its model (the moment a model is chosen). One that names none is not refused
  // (#2186: ordinary subagent launches are never stopped); the rule comes with its result as before (modelGuidance).
  // #2313: the route-2 Reviewer (asc-independent-reviewer) launched with the model host-session recorded when it prepared
@@ -773,7 +774,6 @@ export const gatedRule=(input,options={})=>gatedRules(input,options)[0]??null;
 // runs the calls of one response one after another: x2179j, two Agent launches in one response, the second ran with
 // fable). It is refused too, with this short reason; the call of a later response runs.
 const SIBLING={
- 'merge-grant':`ASC: この\`gh pr merge\`は実行していない。mergeの許可の規則（skills/asc/references/merge-grant.md#許可の段階と範囲）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。その結果の規則で許可を照合し、次の応答で、${howOf('gate.merge-grant')}（再実行は止めない）。`,
  'model-selection':`ASC: このサブエージェントの起動は実行していない。モデル選択の規則（skills/asc/references/coordination.md#サブエージェントのモデル選択）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。次の応答で、その結果の${howOf('gate.model-selection')}（再実行は止めない）。`,
 };
 /** A deny ({decision, reason}) for the first call of a session that needs a rule not shown yet, or for a call of the same

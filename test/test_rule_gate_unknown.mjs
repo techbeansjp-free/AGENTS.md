@@ -20,12 +20,14 @@ test('a competing pending or delivered claim retains the existing refusal',()=>{
   assert.match(outcome.reason,/同じ応答/);
  }
 });
-test('unknown and pending rules aggregate without dropping the full unconfirmed rule',()=>{
+// #2716: the merge rule is no longer gated (merge-check gives it), so a launch and a merge in one command are gated for
+// the model rule only, and the merge rule's state is not read.
+test('a launch with a merge in one command is gated for the model rule only, with the full rule',()=>{
  const input={...agent,tool_name:'Bash',tool_input:{command:'node bin/asc-v05.mjs host-session codex /synthetic --model m --prompt-file request --output-dir result && gh pr merge 12 --merge --match-head-commit '+ 'a'.repeat(40)}};
- const outcome=ruleGate(input,{once:competing({'model-selection':'pending','merge-grant':'unknown'}),env:{}});
- assert.equal(outcome.decision,'deny');
- assert.ok(outcome.reason.includes(ruleText('merge-grant',{moment:'before operation'}).split('\n').slice(1).join('\n')));
- assert.match(outcome.reason,/同じ応答/);
+ const outcome=ruleGate(input,{once:competing({'model-selection':'unknown','merge-grant':'unknown'}),env:{}});
+ assert.equal(outcome.decision,'ask');
+ assert.ok(outcome.reason.includes(ruleText('model-selection',{moment:'before operation'}).split('\n').slice(1).join('\n')));
+ assert.ok(!outcome.reason.includes(ruleText('merge-grant',{moment:'before operation'}).split('\n').slice(1).join('\n')));
 });
 
 test('a delivered state without a bound source requires confirmation',()=>{

@@ -142,6 +142,9 @@ test('a v2 project where the hooks are not seen is told to call the Skill',async
   'disableAllHooks in the user settings':[{user:{disableAllHooks:true}}],
   'allowManagedHooksOnly in the managed settings':[{managed:{allowManagedHooksOnly:true}}],
   'the prompt hook turned off by the person':[{},o=>({...o,env:{CLAUDECODE:'1',ASC_PROMPT_CONTEXT:'0'}})],
+  // #2716: without the merge guard or its evidence check a merge may run without merge-check, which gives the merge rule
+  'the merge guard turned off by the person':[{},o=>({...o,env:{CLAUDECODE:'1',ASC_MERGE_GUARD:'0'}})],
+  'the merge-check evidence check turned off by the person':[{},o=>({...o,env:{CLAUDECODE:'1',ASC_MERGE_EVIDENCE:'off'}})],
   'a relative directory':[{},o=>o,()=>['p']],
  };
  for(const [name,[shape,change=o=>o,dirs]] of Object.entries(cases)){
