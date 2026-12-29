@@ -111,8 +111,10 @@ export function guided(decision,kinds,reason,extra={}){
  * with this) repeated the same sentence once per part (実行してよいか利用者が確かめる（…）。 after each external change). A sentence is the text up to
  * a 。 outside brackets （…）, (…) and 「…」, or up to a line end; one that the text already holds earlier is dropped, with
  * a line left empty dropped. A sentence of a few characters is kept (a 。 alone, a short label), so only a repeated
- * instruction or explanation goes. Not applied in guided(): a rule's paragraph that a refusal shows whole is found again in
- * the transcript by its whole text (src/rule-delivery.mjs), so it is never cut (review r0-Q1). */
+ * instruction or explanation goes. Not applied in guided(): a rule's paragraph that a deny shows whole is found again in
+ * the transcript by its whole text (src/rule-delivery.mjs), so a deny's paragraph is never cut (review r0-Q1). A joined
+ * ask (gate.unconfirmed with another ask) may lose a repeated sentence of its rule text: an ask's reason goes to the
+ * person and is not read back by that check. */
 export function withoutRepeats(text){
  const seen=new Set(),lines=[];
  for(const line of text.split('\n')){
