@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {performance} from 'node:perf_hooks';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {readCommand,commandBody as commandBodyOf} from '../src/bash-writes.mjs';
@@ -95,9 +96,9 @@ test('nested launchers that each may start at many words are read within a bound
  // the places to read grow as a power of the words
  // and through code: a launcher's code option whose code is such a launcher again, nested by quoting (each mise and exec
  // may start the command and reaches the same -c CODE; one bound for the whole command, the nested code included:
- // with a bound per level the body took about 1 s here)
+ // with a bound per level the body took about 1 s at 7 levels, and grows about 6 times a level)
  let nestedCode='touch a';
- for(let i=0;i<7;i++)nestedCode=`${'mise exec '.repeat(8)}-c ${JSON.stringify(nestedCode)}`;
+ for(let i=0;i<8;i++)nestedCode=`${'mise exec '.repeat(8)}-c ${JSON.stringify(nestedCode)}`;
  for(const c of [`${'mise exec '.repeat(30)}touch a`,`${'setsid mise exec '.repeat(12)}touch a`,`${'uv run -x '.repeat(20)}touch a`,nestedCode,`${'setsid '.repeat(10)}sh -c ${JSON.stringify(nestedCode)}`]){
   const t0=performance.now(),r=readCommand(c),body=commandBodyOf(c),ms=performance.now()-t0;
   assert(ms<500,`${c.slice(0,30)}…: read in ${ms.toFixed(0)} ms`);
