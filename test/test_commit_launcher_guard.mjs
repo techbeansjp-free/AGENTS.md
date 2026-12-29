@@ -96,13 +96,16 @@ test('a launcher not read whole, a git that names another place, and a variable,
 test('the chain: setsid without -w is refused with the forms that wait; setsid -w and no setsid pass',()=>{
  const WT='/r/repo/.worktrees/20261228_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`;
  const decide=c=>commitChainDecision(call(c,'/r/repo'),{commitRules:RULES});
- for(const l of ['setsid','setsid --','mise exec -- setsid','stdbuf setsid','setsid -- setsid -w'])for(const c of [
+ // nested: a plain setsid behind a setsid -w (setsid -w setsid, setsid -w stdbuf setsid) is read at its own level and refused
+ for(const l of ['setsid','setsid --','mise exec -- setsid','stdbuf setsid','setsid -- setsid -w','setsid -w setsid','setsid -w stdbuf setsid','setsid -w -- setsid','setsid --wait stdbuf setsid'])for(const c of [
   `${rr} --pre-commit && git -C ${WT} add -A && ${l} git -C ${WT} commit -F /tmp/m && ${rr}`,
   `${rr} --pre-commit && ${l} git -C ${WT} commit -am x && ${rr}`,
  ]){
   const d=decide(c);assert.equal(d?.decision,'deny',c);
   assert.match(d.reason,/setsid -w/,c);assert.match(d.reason,/待たない/,c);
  }
+ // a launcher with options before the nested setsid (stdbuf -oL) is not read: refused as before
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && setsid -w stdbuf -oL setsid git -C ${WT} commit -F /tmp/m && ${rr}`)?.decision,'deny');
  // after a command that is not the check or git (set, a pipe's reader) no launcher is read at all: refused as before
  assert.equal(decide(`set -o pipefail; ${rr} --pre-commit | tail -3 && git -C ${WT} add -A && setsid git -C ${WT} commit -F /tmp/m && ${rr}`)?.decision,'deny');
  // the stage behind setsid is the same: its end is not waited for, so the commit may record the index before it
