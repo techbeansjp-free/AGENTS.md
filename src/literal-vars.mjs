@@ -13,7 +13,10 @@
  *   for the commands of the loop's body only (each value is a variant of the command, at most VARIANT_BOUND).
  * Nothing is fixed unless the whole text is of a grammar that sets no other variable: every command that runs is a
  * program, an assignment, the literal for loop, export of fixed names, or echo, cd, pwd, true, false or : (no other
- * builtin, not command, builtin or time before one); every $ is a plain reference, a command substitution or a special
+ * builtin, not command, builtin or time before one), a program word that is only a reference to fixed names whose
+ * every value is a program (#2766: G=gh; $G pr merge 12; not X=read; $X H), or eval whose words, with the values, are
+ * only such commands with no assignment, keyword, expansion or parenthesis (#2739: C='gh pr view 1'; eval "$C"; not
+ * eval 'H=x'); every $ is a plain reference, a command substitution or a special
  * parameter (outside single quotes, read with the nesting of $( … ): shellParts); no ( is attached to a word; no
  * (( … )), $[ … ], ANSI-C quote, IFS or {fd}> (see FIXED_BUILTINS). The builtins and the names the shells set or tie
  * (PARAMETERS: never fixed) are the shells' own lists. The single resolver of literal assignments (#2730 reuses it):
@@ -22,7 +25,9 @@
  * A reference is replaced only in a word whose expansions are all such references (no command substitution, backquote,
  * ANSI-C quote, other parameter form), with no glob, brace or tilde outside quotes, and, outside double quotes, only by a
  * value without white space or a glob, brace or tilde character (the shell would split it or name files), never by an
- * empty one, and not before [ or : (zsh's subscript and modifiers). Any other word stays as written. Only the commands
+ * empty one, and not before [ or : (zsh's subscript and modifiers). #2739: a word that is only an unquoted reference
+ * ($C) to a value with white space and no glob, brace, tilde, quote, backslash or $ is read both as its split words
+ * (bash, sh) and as one word (zsh), each a variant. Any other word stays as written. Only the commands
  * of this text are read: the code of another shell (sh -c '…$H') does not inherit an unexported variable.
  */
 import {lex} from './bash-writes.mjs';
@@ -165,6 +170,8 @@ export function literalVariants(code,options={}){
  const bump=name=>setters.set(name,(setters.get(name)??0)+1);
  const define=(name,d)=>{if(defs.has(name))bad.add(name);else defs.set(name,d);};
  const blocks=[];let depth=0;
+ // the commands whose program word is a reference or eval (#2766, #2739): {i (the command), c (the place of the word), eval}
+ const runs=[];
  // whether the definition d holds for the command i (after it, and joined by && from it when it follows &&)
  const holds=(d,i)=>{
   if(i<d.from||i>=d.to)return false;
@@ -190,10 +197,15 @@ export function literalVariants(code,options={}){
   const run=words[c];
   if(run){
    const r=raw(run);
-   if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
+   // #2766: a program word that is only a reference to a name (G=gh; $G pr merge 12, ${G}, "$G") is judged when the
+   // definitions are known (checkRuns below): each of its values must be a program, never a builtin or keyword
+   if(run.expand&&r!==null&&REF_WORD.test(r))runs.push({i,c,eval:false});
+   else if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
+   // #2739: eval is read only where its code, with the values, sets no variable (checkRuns below)
+   else if(bare(run)==='eval')runs.push({i,c,eval:true});
    // export with bare NAME or NAME=value only (it sets those names); any other builtin, also command, builtin and time
    // before it, is refused
-   if(run.v==='export'){
+   else if(run.v==='export'){
     if(!words.slice(c+1).every(w=>{const b=bare(w);return b!==null&&(NAME.test(b)||assignment(w)&&NAME.test(assignment(w)));}))return identity(list);
     for(const w of words.slice(c+1))if(NAME.test(w.v))bump(w.v);
    }else if(BUILTINS.has(run.v)&&!FIXED_BUILTINS.has(run.v))return identity(list);
@@ -249,7 +261,7 @@ export function literalVariants(code,options={}){
  // a value built from a name that is not fixed in the end is not fixed either
  for(let changed=true;changed;){changed=false;for(const [name,d] of defs)if(d.deps?.some(n=>!defs.has(n))){defs.delete(name);changed=true;}}
  const memo=new Map();
- return {variantsOf(i){
+ const variantsOf=i=>{
   const cmd=list[i];
   if(!cmd)return [];
   if(cmd.scope||!defs.size)return [cmd];
@@ -261,11 +273,58 @@ export function literalVariants(code,options={}){
   for(const w of [...cmd.words,...targets])if(w.expand)for(const m of (raw(w)??'').matchAll(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*))/g)){const n=m[1]??m[2];const d=defs.get(n);if(d&&holds(d,i))names.add(n);}
   let combos=[new Map()];
   for(const n of names){combos=combos.flatMap(c=>defs.get(n).values.map(v=>new Map([...c,[n,v]])));if(combos.length>VARIANT_BOUND){combos=null;break;}}
-  const fix=vals=>w=>{if(!w.expand)return w;const v=resolveWord(raw(w),vals);return v===null?w:{...w,v,expand:false,resolved:true,subs:[],exps:[]};};
-  const out=!names.size||!combos?[cmd]:combos.map(vals=>({...cmd,words:cmd.words.map(fix(vals)),redirs:options.targets===true?cmd.redirs.map(r=>r.target?{...r,target:fix(vals)(r.target)}:r):cmd.redirs}));
+  const word=(w,v)=>({...w,v,expand:false,resolved:true,subs:[],exps:[]});
+  const fix=vals=>w=>{if(!w.expand)return w;const v=resolveWord(raw(w),vals);return v===null?w:word(w,v);};
+  // #2739: a word that is only an unquoted reference ($C) to a value with white space is read both ways: split into its
+  // words (bash, and sh: C='gh pr merge 12'; $C runs gh) and as one word (zsh without SH_WORD_SPLIT runs the program
+  // named "gh pr merge 12"). Only a value whose words hold no glob, brace, tilde, quote, backslash or $ (the shell
+  // passes them as written) is split; any other stays as written.
+  const ways=vals=>w=>{
+   const m=w.expand?SPLIT_WORD.exec(raw(w)??''):null,v=m?vals.get(m[1]??m[2]):undefined;
+   if(v===undefined||!/\s/.test(v)||!SPLITTABLE.test(v)||!v.trim())return [[fix(vals)(w)]];
+   return [v.trim().split(/\s+/).map(x=>word(w,x)),[word(w,v)]];
+  };
+  let out=[cmd];
+  if(names.size&&combos){
+   out=[];
+   for(const vals of combos){
+    let lists=[[]];
+    for(const w of cmd.words){lists=lists.flatMap(l=>ways(vals)(w).map(x=>[...l,...x]));if(lists.length>VARIANT_BOUND)break;}
+    const redirs=options.targets===true?cmd.redirs.map(r=>r.target?{...r,target:fix(vals)(r.target)}:r):cmd.redirs;
+    for(const words of lists)out.push({...cmd,words,redirs});
+    if(out.length>VARIANT_BOUND||lists.length>VARIANT_BOUND){out=[cmd];break;}
+   }
+  }
   memo.set(i,out);
   return out;
- }};
+ };
+ // #2766, #2739: a program word that is a reference, and eval, are read only where every variant holds them resolved to
+ // what sets no variable: a program word whose value is a program (not a builtin, keyword or the structure of the text:
+ // X=read; $X H would set H), and eval code that, with the values, is only commands of programs or of FIXED_BUILTINS with
+ // no assignment, expansion, keyword or parenthesis (eval 'H=x' sets H). Otherwise nothing is fixed, as before.
+ for(const {i,c,eval:ev} of runs)for(const v of variantsOf(i)){
+  const w=v.words[c];
+  if(!w||!w.resolved&&!ev)return identity(list);
+  if(!ev&&(BUILTINS.has(w.v)&&!FIXED_BUILTINS.has(w.v)||STRUCTURE.has(w.v)||RUN_PREFIX.has(w.v)))return identity(list);
+  if(ev&&!plainCode(v.words.slice(c+1)))return identity(list);
+ }
+ return {variantsOf};
+}
+
+const REF_WORD=/^(?:\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*(?::\?)?\}|"\$[A-Za-z_]\w*"|"\$\{[A-Za-z_]\w*(?::\?)?\}")$/;
+const SPLIT_WORD=/^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::\?)?\})$/;
+const SPLITTABLE=/^[^*?[\]{}~'"\\`$]+$/;
+// The words of eval (resolved or written without expansion) as code that sets no variable (see above), or false.
+function plainCode(words){
+ if(!words.length||words.some(w=>w.expand))return false;
+ const code=words.map(w=>w.v).join(' ');
+ if(/[$`()]/.test(code)||HIDDEN.test(code))return false;
+ const cmds=commands(lex(code));
+ return cmds.length>0&&cmds.every(c=>{
+  if(c.scope||!c.words.length||c.words.some(w=>w.expand||/^[A-Za-z_]\w*(?:\+?=|\[)/.test(w.v)))return false;
+  const n=c.words[0].v;
+  return !(BUILTINS.has(n)&&!FIXED_BUILTINS.has(n))&&!STRUCTURE.has(n)&&!RUN_PREFIX.has(n);
+ });
 }
 
 // The text of a word as written (raw) with its references replaced by vals, or null (a part not fixed).
