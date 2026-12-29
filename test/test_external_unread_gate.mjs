@@ -193,6 +193,125 @@ test('#2730 (review 011 N1) a script read only with the values is still judged b
  }finally{fs.rmSync(D,{recursive:true,force:true});}
 });
 
+// #2730 G: the reads of a remote service's program (SERVICE_READS: aws s3 ls, kubectl get pods …) write no file and change
+// nothing there; their output that goes to the caller only is not content from outside for the code not read after them.
+const SERVICE_PASS=[
+ ['aws s3 ls; bash "$X"','aws s3 ls'],
+ ['aws sts get-caller-identity && bash "$X"','aws sts get-caller-identity'],
+ ['aws --region us-east-1 ec2 describe-instances --output json; bash "$X"','a describe operation with a global option'],
+ ['aws ecs list-clusters --profile p; node "$A"','a list operation'],
+ ['aws logs tail app-logs --since 1h; bash "$X"','aws logs tail'],
+ ['kubectl get pods; bash "$X"','kubectl get pods'],
+ ['kubectl -n prod get pods -o yaml; bash "$X"','kubectl get with a namespace and an output format'],
+ ['kubectl get deploy/web -o jsonpath={.status} && bash "$X"','jsonpath output format'],
+ ['kubectl logs web-1 --tail 10; bash "$X"','kubectl logs'],
+ ['kubectl describe pod web-1 >/dev/null; bash "$X"','output to the null device'],
+ ['kubectl auth can-i get pods; bash "$X"','kubectl auth can-i'],
+ ['kubectl rollout status deploy/web; bash "$X"','kubectl rollout status'],
+ ['kubectl config current-context; bash "$X"','kubectl config current-context'],
+ ['kubectl get pods -o json; bash "$X"','an output format'],
+ ['kubectl --request_timeout 5s get pods; bash "$X"','a value option written with _ (review 004 M1)'],
+ ['kubectl --request-timeout 5s get pods; bash "$X"','the same written with -'],
+ ['kubectl get pods --profile none; bash "$X"','--profile none writes nothing'],
+ ['kubectl get pods -nkube-system -ojsonpath={.kind}; bash "$X"','a joined value that holds k'],
+];
+for(const [c,why] of SERVICE_PASS)test(`#2730 G passes (${why}): ${c}`,()=>{assert.equal(ext(c),'pass',c);assert.equal(tool(c),'pass',c);});
+
+// Ask as before: the output flows into code (a pipe to a shell, a substitution run, a file run), the command writes a file
+// or changes the remote state, an option or a pager may write or run, or the subcommand is not in the table.
+const SERVICE_ASK=[
+ ['aws s3 ls | bash','piped into a shell'],
+ ['kubectl get cm c -o jsonpath={.data.x} | sh','piped into a shell'],
+ ['aws s3 ls > f.sh; bash f.sh','written to a file that is run'],
+ ['kubectl get cm c -o yaml > o.txt; bash "$X"','written to a file'],
+ ['eval "$(kubectl get cm c -o jsonpath={.data.x})"','a substitution that is run'],
+ ['X=$(aws ssm get-parameter --name p); bash -c "$X"','a substitution given to a shell'],
+ ['bash <(aws s3 ls)','a process substitution'],
+ ['{ aws s3 ls; } | bash','a group whose output is piped'],
+ ['aws s3 cp s3://b/k f.sh; bash "$X"','aws s3 cp writes a file'],
+ ['aws s3 sync s3://b/ d/; bash "$X"','aws s3 sync writes files'],
+ ['aws s3api get-object --bucket b --key k o.sh; bash "$X"','get-object writes its output file'],
+ ['aws lambda invoke --function-name f o.json; bash "$X"','not a read'],
+ ['aws ec2 describe-instances --output-file o.sh; bash "$X"','an option that writes a file'],
+ ['aws ec2 describe-instances --output weird; bash "$X"','an output not known'],
+ ['AWS_PAGER=bash aws s3 ls; bash "$X"','a pager given in the command runs the output'],
+ ['export PAGER="sh -c x"; aws s3 ls; bash "$X"','the same exported'],
+ ['aws configure list-profiles; aws configure set region x; bash "$X"','aws configure is not a service read'],
+ ['kubectl cp web-1:/x f.sh; bash "$X"','kubectl cp writes a file'],
+ ['kubectl exec web-1 -- cat /x; bash "$X"','kubectl exec runs in the pod'],
+ ['kubectl get pods --log-file l.sh; bash "$X"','an option that writes a file'],
+ ['kubectl get pods -o l.sh; bash "$X"','an output not known'],
+ ['kubectl get -k./overlays/prod; bash "$X"','a joined -k (CodeRabbit)'],
+ ['kubectl get -k ./overlays/prod; bash "$X"','-k builds a kustomization'],
+ ['kubectl get -Ak d; bash "$X"','-k joined after another short option'],
+ ['kubectl get pods --profile cpu; bash "$X"','--profile writes profile.pprof (CodeRabbit)'],
+ ['kubectl get pods --profile=heap; bash "$X"','the same with ='],
+ ['kubectl get pods --logtostderr=false --log_file=l.sh; bash "$X"','an option name with _ (CodeRabbit)'],
+ ['kubectl get pods --cache_dir d; bash "$X"','the same for --cache-dir'],
+ ['kubectl --request_timeout get delete pod web; bash "$X"','a value option written with _ takes the next word (review 004 M1)'],
+ ['kubectl --as_group get delete pod web','the same: kubectl delete is listed'],
+ ['oc --as_uid get delete pod web','the same for oc'],
+ ['kubectl cluster-info dump --output-directory d; bash "$X"','cluster-info dump writes files'],
+ ['kubectl port-forward web-1 8080:80; bash "$X"','not in the table'],
+ ['kubectl get pods; kubectl apply -f x.yaml; bash "$X"','a production change after a read'],
+ ['aws s3 ls "s3://$B/"; bash "$X"','a word filled at run time is not masked (aws stays a sign)'],
+ ['/opt/x/aws s3 ls; bash "$X"','a program named by a path'],
+ ['aws logs tail /aws/lambda/f; bash "$X"','an operand that names a listed program is not masked'],
+ ['aws s3 ls s3://b/ | bash','piped into a shell'],
+ ['aws s3 ls s3://b/k/ --recursive; bash "$X"','a URL operand still counts as a fetch that may write files, as before'],
+ ['kubectl get pods | grep x; bash "$X"','a pipe counts as a capture, as for gh (the same rule)'],
+ ['echo $AWS_PAGER; aws s3 ls; bash "$X"','a pager named anywhere'],
+];
+for(const [c,why] of SERVICE_ASK)test(`#2730 G asks (${why}): ${c}`,()=>{assert.equal(ext(c),'ask',c);});
+
+// review r0-Q1: a script run after aws s3 ls s3://b/ is still taken as possibly written from outside, so the ask of main
+// stays an ask (reading it as not written would let the merge guard refuse it: ask -> deny is not added for this form;
+// the cd "$R" form below without a URL operand is refused as on main without the read: Issue comment 8198012563)
+test('#2730 G (review r0-Q1) a URL operand of a service read keeps the ask of main, not a refusal',()=>{
+ const D=tempDir('asc2730g-q1-');
+ try{
+  fs.writeFileSync(path.join(D,'m.sh'),'gh pr merge 1 --admin\n');fs.writeFileSync(path.join(D,'r.sh'),'rm -rf /\n');
+  for(const s of ['m.sh','r.sh']){
+   assert.equal(tool(`aws s3 ls s3://b/ && bash ${D}/${s}`),'ask',s);
+   assert.equal(tool(`cd ${D} && aws s3 ls s3://b/ && bash ${s}`),'ask',s);
+   // without the URL operand, the same refusal as with no fetch before it (main refuses these too)
+   assert.equal(tool(`kubectl get pods; bash ${D}/${s}`),'deny',s);
+  }
+ }finally{fs.rmSync(D,{recursive:true,force:true});}
+});
+
+// review 005 L1: kubectl and oc read _ in every option name as -, so --dry_run=client is a dry run; --no_dry_run is not
+test('#2730 G (review 005 L1) kubectl reads --dry_run=client as --dry-run=client; other names still ask',()=>{
+ assert.equal(ext('kubectl delete pod web --dry_run=client'),'pass');
+ assert.equal(ext('kubectl delete pod web --dry-run=client'),'pass');
+ assert.equal(tool('kubectl delete pod web --no_dry_run'),'ask');
+ assert.equal(tool('kubectl delete pod web'),'ask');
+});
+
+// 本番の変更・取り消せない削除の確認が残ることの試験
+test('#2730 G production changes after a service read still ask and irreversible deletions still deny',()=>{
+ for(const c of ['aws s3 ls; aws s3 rm s3://b/k','kubectl get pods; kubectl delete ns x','aws ec2 describe-instances; aws ec2 terminate-instances --instance-ids i-1',
+  'kubectl get pods && terraform apply','aws s3 ls; gh run rerun 1','kubectl get pods; git worktree remove --force wt'])
+  assert.equal(tool(c),'ask',c);
+ for(const c of ['aws s3 ls; rm -rf /','kubectl get pods && rm -rf ~'])assert.equal(tool(c),'deny',c);
+ assert.equal(tool('kubectl get pods; gh pr merge 1 --merge'),'deny');
+});
+
+// #2730 G (Issue comment 8198012563): after #2756 (the values read again), a script run with cd "$R" after a service read
+// is judged by the merge and delete guards as when it is written directly: refused (main asks: aws and kubectl are a sign)
+test('#2730 G a service read before cd "$R" && bash r.sh keeps the refusal of the script, and a harmless one passes',()=>{
+ const D=tempDir('asc2730g-cd-');
+ try{
+  fs.writeFileSync(path.join(D,'r.sh'),'rm -rf /\n');fs.writeFileSync(path.join(D,'m.sh'),'gh pr merge 1 --admin\n');
+  fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');
+  for(const pre of ['aws s3 ls','aws sts get-caller-identity','kubectl get pods','kubectl -n prod get pods -o yaml','oc get pods'])
+   for(const sep of ['; ',' && ']){
+    for(const s of ['r.sh','m.sh'])assert.equal(tool(`R=${D}; ${pre}${sep}cd "$R" && bash ${s}`),'deny',`${pre}${sep}${s}`);
+    assert.equal(tool(`R=${D}; ${pre}${sep}cd "$R" && bash ok.sh`),'pass',`${pre}${sep}ok.sh`);
+   }
+ }finally{fs.rmSync(D,{recursive:true,force:true});}
+});
+
 test('#2756 (L2 of PR #2745) a command a wrapper\'s "$@" makes that only the reading with the values read is asked, and the reason says it asks',()=>{
  const D=tempDir('asc2756-l2-');
  try{
