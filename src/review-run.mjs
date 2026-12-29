@@ -998,14 +998,17 @@ export function interruptedTests(log){
  * (the file's process ended on the group's SIGTERM before the runner did; Node 22.13's own output). Each as {index, name}:
  * its position in testLogLines, and the name TAP escapes unescaped (`\#`, `\\`). Any other form is not read as cut and
  * stays a failed test: an exit code of its own, `cancelledByParent` (node:test reports a file whose event loop emptied
- * with a promise pending in the same words as one its runner cancelled), a `not ok` without a block or with one the
- * log ends in (the runner writes the line and the block apart, and may stop between them), and a nested test.
+ * with a promise pending in the same words as one its runner cancelled), a `not ok` without a block or with one not
+ * closed before the next line at the top level or the log's end (the runner writes the line and the block apart, and
+ * may stop between them), and a nested test.
  */
 export function cutTapTests(log){
  const entries=testLogEntries(log),cut=[];
  for(const [i,{raw}] of entries.entries()){
   const m=/^not ok \d+ - (.*?)(?: # .*)?$/.exec(raw);if(!m||entries[i+1]?.raw!=='  ---')continue;
-  const end=entries.findIndex((e,j)=>j>i+1&&e.raw==='  ...');if(end<0)continue;
+  // The block ends at its own "  ..." only: one not closed before the next line at the top level is not read further.
+  let end=-1;for(let j=i+2;j<entries.length;j++){const r=entries[j].raw;if(r==='  ...'){end=j;break;}if(r&&!/^\s/.test(r))break;}
+  if(end<0)continue;
   if(entries.slice(i+2,end).some(e=>e.raw==="  signal: 'SIGTERM'"))cut.push({index:i,name:m[1].replace(/\\([\\#])/g,'$1')});
  }
  return cut;

@@ -646,6 +646,9 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
   const m=report(log);
   assert.match(m,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - broken\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - broken\.test\.mjs。/,`${why}\n${m}`);
  }
+ // A block not closed before the next file's line is not closed by that file's "  ...".
+ const unclosed=report(tapLog(tap(2,'broken.test.mjs',signalled).slice(0,-1),tap(3,'later.test.mjs',exited)));
+ assert.match(unclosed,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 3 - later\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - broken\.test\.mjs \/ not ok 3 - later\.test\.mjs。/,unclosed);
  const nested=report(tapLog(['# Subtest: outer','    # Subtest: stuck','    not ok 1 - stuck','      ---',"      signal: 'SIGTERM'",'      ...','not ok 2 - outer','  ---',...exited,'  ...']));
  assert.match(nested,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - outer）。打ち切りの前に失敗した試験: not ok 1 - stuck \/ not ok 2 - outer。/,nested);
  // The cut is read by position: the same line twice, once cut and once failed by itself, is still named as failed; a
