@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,gitCall,ghCall,pushRemote,pushesWhereFetched,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption} from './exec-shim.mjs';
+import {REFUSED,MARKER,LOG,PINNED,GIT_BUILTIN,GH_COMMANDS,ROW_REASONS,configPair,gitCall,ghCall,pushRemote,pushesWhereFetched,remoteWriteShape,shimShape,shimVerdict,envConfigWords,unknownLeadingOption} from './exec-shim.mjs';
 import {lex,simpleCommands} from './bash-writes.mjs';
 
 const FAILED=70;
@@ -191,9 +191,15 @@ function gitContext(words){
  if(g.sub==='push'){
   out.current=realGit(g.global,['symbolic-ref','--quiet','--short','HEAD']);
   const listed=spawnSync('git',[...g.global,'config','-z','--list'],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});
-  // Unread configuration is a failed judgement: the launcher refuses the push.
-  if(listed.status!==0)throw Error('git config --list failed');
-  out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
+  // Unread configuration is a failed judgement (the launcher refuses the push) only for a push whose destination comes
+  // from it alone (no refspec: push.default, remote.<name>.push and the upstream pick it). A push that names its refspecs
+  // is read from its words with the -c values (a work branch is not refused for it; one that names a default branch
+  // or forces is refused by its words).
+  if(listed.status!==0){
+   if(!shape.refspecs.length&&!shape.all&&!shape.mirror)throw Error('git config --list failed');
+   out.config=g.config.map(configPair);
+  }
+  else out.config=listed.stdout.split('\0').filter(Boolean).map(e=>{const n=e.indexOf('\n');return n<0?[e,undefined]:[e.slice(0,n),e.slice(n+1)];});
   remote=pushRemote(out.config,{repository:shape.repository,current:out.current});
  }
  // The urls as git resolves them, with the same global options as the push (a failed call is null: not the same).

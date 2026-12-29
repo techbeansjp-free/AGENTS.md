@@ -59,8 +59,13 @@ test('the place that a wrapper option moves the command to (env -C, sudo -D) res
  // a place inside the working areas: as there
  assert.equal(decide(`env -C ${REPO} rm -rf build`),decide(`rm -rf ${REPO}/build`));
  assert.equal(decide(`env -C ${REPO} rm -rf build`),'pass');
- // a place not known: a relative target is refused, an absolute one is judged as written
- for(const w of ['env -C "$D"','sudo -D "$D"','sudo -i','sudo --login','sudo -R /c'])assert.equal(decide(`${w} rm -rf build`),'deny',w);
+ // a place not read: a relative target is judged in the shell's directory, as before (no new confirmation); one that
+ // names the place itself, above it or every entry of it is refused (it may be a root, the home or the working area)
+ for(const w of ['env -C "$D"','sudo -D "$D"','sudo -i','sudo --login','sudo -R /c']){
+  assert.equal(decide(`${w} rm -rf build`),decide('rm -rf build'),w);
+  for(const t of ['.','..','../x','*','./'])assert.equal(decide(`${w} rm -rf ${t}`),'deny',`${w} ${t}`);
+  assert.equal(decide(`${w} rm -rf ~`),'deny',w);
+ }
  assert.equal(decide('env -C "$D" rm -rf /tmp/asc-x'),'pass');
  // the next command is read in the shell's directory again
  assert.equal(decide('env -C /etc true && rm -rf build'),'pass');
@@ -71,27 +76,32 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
   if(c.includes("'"))continue;
   for(const r of RUNS)assert.equal(decide(r(c)),want,r(c));
  }
- // su and runuser run the code as another user (su - and -l in that user's home): a relative target is refused, an
- // absolute one is judged as written
+ // su and runuser run the code as another user (su - and -l in that user's home): the place is not read, so a relative
+ // target is judged in the shell's directory and one that names the place itself is refused
  for(const r of ['su -c','su root -c','su - root -c','su -l root -c','su --command','runuser -l root -c']){
   assert.equal(decide(`${r} 'rm -rf ~'`),'deny',r);
   assert.equal(decide(`${r} 'rm -rf /'`),'deny',r);
   assert.equal(decide(`${r} 'rm -rf /etc/ssl'`),'ask',r);
-  assert.equal(decide(`${r} 'rm -rf build'`),'deny',r);
+  assert.equal(decide(`${r} 'rm -rf build'`),'pass',r);
+  assert.equal(decide(`${r} 'rm -rf .'`),'deny',r);
  }
  assert.equal(decide("su --command='rm -rf /'"),'deny');
- // trap runs its code later, after the commands that follow it: where a cd or a loop after it may move the directory,
- // a relative target is refused; a variable that the rest may assign is not known; otherwise as now
- for(const [c,want] of [["trap 'rm -rf ~' EXIT",'deny'],["trap 'rm -rf /' EXIT",'deny'],["trap 'rm -rf /etc/ssl' EXIT",'ask'],["trap 'rm -rf /tmp/asc-x' EXIT",'pass'],
-  ["trap 'rm -rf build' EXIT",'pass'],["trap 'rm -rf build' EXIT; cd ~/other",'deny'],["trap 'rm -rf build' EXIT; pushd /etc",'deny'],
-  ["for x in a; do trap 'rm -rf build' EXIT; done",'deny'],["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; D=~",'deny'],
-  ["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; read D",'deny'],["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; export D=~",'deny'],
-  ["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; eval \"$S\"",'deny'],["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; : ${D:=~}",'deny'],
-  ["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; make test",'pass'],
-  ["trap -- 'rm -rf ~' INT TERM",'deny'],['T=$(mktemp -d); trap "rm -rf $T" EXIT','pass'],["T=$(mktemp -d); trap 'rm -rf \"$T\"' EXIT",'pass'],
-  ['T=$(mktemp -d); trap "rm -rf $T"\'$T\' EXIT; T=~','deny'],["T=$(mktemp -d); trap 'rm -rf \"$T\"' EXIT; T=/","deny"],["trap 'echo done' EXIT; rm -rf ./build",'pass']])assert.equal(decide(c),want,c);
- // the command after runuser's -- (or su's input) is not read here: refused when its words name a deletion
- for(const c of ["runuser -u root -- sh -c 'rm -rf /etc/ssl'","runuser -u root -- rm -rf /","su root -s /bin/sh -l rm -rf /"])assert.notEqual(decide(c),'pass',c);
+ // trap runs its code later: it is judged where it is written and as written at the end of the command (the worse of
+ // the two), with the values that trap's word expanded when it ran
+ const RANK={pass:0,ask:1,deny:2},worse=(...cs)=>cs.map(c=>decide(c)).sort((x,y)=>RANK[y]-RANK[x])[0];
+ for(const [c,now,end] of [["trap 'rm -rf ~' EXIT",'rm -rf ~','rm -rf ~'],["trap 'rm -rf /etc/ssl' EXIT",'rm -rf /etc/ssl','rm -rf /etc/ssl'],
+  ["trap 'rm -rf /tmp/asc-x' EXIT",'rm -rf /tmp/asc-x','rm -rf /tmp/asc-x'],["trap 'rm -rf build' EXIT",'rm -rf build','rm -rf build'],
+  ["trap 'rm -rf build' EXIT; cd ~/other",'rm -rf build','cd ~/other; rm -rf build'],["trap 'rm -rf build' EXIT; pushd /etc",'rm -rf build','pushd /etc; rm -rf build'],
+  ["trap 'rm -rf build' EXIT; cd \"$X\"",'rm -rf build','cd "$X"; rm -rf build'],
+  ["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; D=~",'D=/tmp/asc-x; rm -rf "$D"','D=~; rm -rf "$D"'],
+  ["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; read D",'D=/tmp/asc-x; rm -rf "$D"','read D; rm -rf "$D"'],
+  ["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; make test",'D=/tmp/asc-x; rm -rf "$D"','D=/tmp/asc-x; make test; rm -rf "$D"'],
+  ['T=$(mktemp -d); trap "rm -rf $T" EXIT; T=~','T=$(mktemp -d); rm -rf "$T"','T=$(mktemp -d); rm -rf "$T"'],
+  ["T=$(mktemp -d); trap 'rm -rf \"$T\"' EXIT",'T=$(mktemp -d); rm -rf "$T"','T=$(mktemp -d); rm -rf "$T"'],
+  ["T=$(mktemp -d); trap 'rm -rf \"$T\"' EXIT; T=/",'T=$(mktemp -d); rm -rf "$T"','T=/; rm -rf "$T"']])
+  assert.equal(decide(c),worse(now,end),c);
+ for(const [c,want] of [["trap 'rm -rf build' EXIT; cd ~/other",'ask'],["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; D=~",'deny'],
+  ["trap -- 'rm -rf ~' INT TERM",'deny'],['T=$(mktemp -d); trap "rm -rf $T" EXIT','pass'],["trap 'echo done' EXIT; rm -rf ./build",'pass']])assert.equal(decide(c),want,c);
 });
 
 test('the same readings hold in nested code, in find -exec and after another wrapper',()=>{
@@ -102,18 +112,23 @@ test('the same readings hold in nested code, in find -exec and after another wra
  assert.equal(decide('find /tmp/asc-x -exec timeout --signal KILL 5 rm -rf {} \\;'),decide('find /tmp/asc-x -exec rm -rf {} \\;'));
 });
 
-test('words that may hold a recursive deletion but are not read whole are refused',()=>{
- // an option not known may take the next word or not: where the command starts is not known
- for(const c of ['sudo --frobnicate X rm -rf ./build','sudo -Z X rm -rf ./build','env --frobnicate X rm -rf ./build','timeout --frobnicate X 5 rm -rf ./build',
-  'env -S "rm -rf ~"','env --split-string="rm -rf /"'])
-  assert.equal(decide(c),'deny',c);
+test('words not read whole are refused only where a reading deletes a dangerous place; otherwise judged as before',()=>{
+ // an option not known may take the next word or not: each reading is judged, and one that deletes a root, the home or
+ // a system place refuses; the others keep the judgement of the first reading (no new confirmation)
+ for(const w of ['sudo --frobnicate X','sudo -Z X','env --frobnicate X','timeout --frobnicate X 5']){
+  for(const t of ['/','~','/etc','.git'])assert.equal(decide(`${w} rm -rf ${t}`),'deny',`${w} ${t}`);
+  assert.equal(decide(`${w} rm -rf ./build`),'pass',w);
+  assert.equal(decide(`${w} rm -rf /opt/x`),'pass',w);
+ }
+ for(const c of ['env -S "rm -rf ~"','env --split-string="rm -rf /"'])assert.equal(decide(c),'deny',c);
 });
 
 test('ordinary commands behind the same wrappers and runners gain no confirmation or refusal',()=>{
  for(const c of ['flock /tmp/l make test','sudo --user root ls','timeout --signal KILL 5 npm test','/usr/bin/time -o /tmp/t npm test',
   'env -C /etc ls','sudo -D /etc ls','watch -n 5 ls','su -c "make test"','flock /tmp/l -c "npm test"','trap "echo done" EXIT',
   'sudo --frobnicate X ls','nice -n 5 rm -rf ./build','timeout 5 rm -rf ./build','env -C /r/repo rm -rf build','env -S "npm test"',
-  'sudo --user root rm -f /etc/x'])
+  'sudo --user root rm -f /etc/x','sudo --frobnicate X rm -rf ./build','env -C "$D" rm -rf build','su -c "rm -rf build"','su root',
+  "trap 'rm -rf build' EXIT",'T=$(mktemp -d); trap \'rm -rf "$T"\' EXIT'])
   assert.equal(decide(c),'pass',c);
 });
 

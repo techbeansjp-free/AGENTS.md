@@ -400,13 +400,11 @@ function commandWords(words,links,seen={}){
    if(!l){
     // A program that runs a string (STRING_RUNNERS of src/external-change-guard.mjs): one that starts the command after
     // its file (flock file command, BSD script file command: runnerArgv) is read as a launcher in the shell's directory;
-    // one whose code is not in its words (it reads its input: su without -c, script without a command) is kept as the
-    // command with its words not read whole (refused when they name a deletion). Its code (flock -c, watch, su -c,
-    // trap) is read by runCode.
+    // one whose code is not in its words (it reads its input: su without -c) is kept as the command, as before. Its code
+    // (flock -c, watch, su -c, trap) is read by runCode.
     if(!runsString(v))return words.slice(k);
-    const ws=words.slice(k).map(x=>x.v),at=runnerArgv(ws);
+    const at=runnerArgv(words.slice(k).map(x=>x.v));
     if(at>0&&launches<LAUNCH_DEPTH){launches++;seen.program=true;k+=at;continue;}
-    if(runnerCode(ws).includes(null)){seen.program=true;seen.unread=words.slice(k);seen.unreadJoin=false;seen.unreadAt={k:0,place:null,label:v};}
     return words.slice(k);
    }
    launches++;
@@ -428,30 +426,34 @@ function commandWords(words,links,seen={}){
   if(!(w.v==='builtin'||KEYWORDS.has(w.v)&&w.adjacent-w.start===w.v.length))seen.program=true;
   if(KEYWORDS.has(w.v)){k++;continue;}
   const r=wrapperReading(words.slice(k));
-  // more than one place where the command may start (an option not known may take the next word or not), too many
-  // readings, or another root (sudo -R): its words are not read whole (refused when they name a deletion)
-  if(!r.k){seen.unread=words.slice(k);seen.unreadJoin=false;seen.unreadAt={k:0,place:r.place,label:r.label??v};return words.slice(k);}
+  // too many readings: its words are not read whole (refused when they name a deletion)
+  if(!r.k){seen.unread=words.slice(k);seen.unreadJoin=false;seen.unreadAt={k:0,place:null,label:v};return words.slice(k);}
+  // more than one place where the command may start (an option not known may take the next word or not): the first
+  // reading is the command, and each other one is judged too, for a refusal only (seen.alts: checkDelete)
+  for(const a of r.alts)(seen.alts??=[]).push(words.slice(k+a));
   (seen.code??=[]).push(...r.code);
-  if(r.dirs.length){(seen.dirs??=[]).push(...r.dirs);if(r.dirs.includes('$'))seen.unknownAt={by:v,dir:true};}
+  if(r.dirs.length)(seen.dirs??=[]).push(...r.dirs);
+  if(r.guess)seen.guessAt={by:v};
   k+=r.k;
  }
 }
 // The reading of the wrappers at words[0] (sudo, env, timeout … and those after them): {k} the index of the command
-// they start (words.length where they start none), {dirs} where it runs ('$': not known; sudo -i and --login run it in
-// the target user's home, which is not read), {code} the strings env -S runs (envSplitCode); {k: 0} where the readings
-// do not agree on where the command starts, are too many, or run it under another root (sudo -R, --chroot: place
-// 'root').
+// that the first reading starts (words.length where it starts none; the first reading is the earliest start: an
+// option not known taking no value), {alts} where the other readings start, {dirs} where it runs, {guess} the place is not read (a
+// value that is not static, sudo -i and --login: the target user's home, sudo -R and --chroot: another root, readings
+// that disagree), {code} the strings env -S runs (envSplitCode); {k: 0} where the readings are too many.
 // A place written with an expansion, a glob, braces or ~ (env -C "$D"), or empty, is not known.
 const UNKNOWN_PLACE=/[$`*?[\]{}~]|^$/;
 function wrapperReading(words){
  const cw=words.map(w=>w.v),rds=commandReadings(cw,false,{stop:OWN_READING});
- const starts=new Set(rds.map(x=>cw.length-x.cw.length));
- if(rds.cut||starts.size!==1)return {k:0,place:null};
- const k=[...starts][0],lead=cw.slice(0,k);
- if(lead.some((x,i)=>i>0&&/^(?:--chr|-[A-Za-z]*R)/.test(x))&&lead.some(x=>name({v:x})==='sudo'))return {k:0,place:'root',label:'sudo --chroot'};
- const ways=new Set(rds.map(x=>JSON.stringify(x.dirs)));
- const dirs=ways.size!==1?['$']:rds[0].dirs.map(d=>d==='~'||UNKNOWN_PLACE.test(d)?'$':d);
- return {k,dirs,code:envSplitCode(cw.slice(k),lead)};
+ if(rds.cut||!rds.length)return {k:0};
+ // the first reading: the earliest start (an option not known taking no value, as this guard read it before)
+ const starts=[...new Set(rds.map(x=>cw.length-x.cw.length))].sort((x,y)=>x-y),k=starts[0],lead=cw.slice(0,k);
+ const first=rds.filter(x=>cw.length-x.cw.length===k),ways=new Set(first.map(x=>JSON.stringify(x.dirs)));
+ const chroot=lead.some(x=>name({v:x})==='sudo')&&lead.some((x,i)=>i>0&&/^(?:--chr|-[A-Za-z]*R)/.test(x));
+ const dirs=ways.size!==1||chroot?[]:first[0].dirs;
+ const guess=ways.size!==1||chroot||dirs.some(d=>d==='~'||d==='$'||UNKNOWN_PLACE.test(d));
+ return {k,alts:starts.slice(1),dirs:guess?[]:dirs,guess,code:envSplitCode(cw.slice(k),lead)};
 }
 // The command that a launcher in words[0] starts, read with the external-change guard's grammar (launchStarts, the
 // package runners included): {k} the index where it starts (the end of the words where it starts none but runs the code
@@ -777,24 +779,20 @@ function runCode(cmd,cw){
  if(runsString(n))return runnerCode(cw.map(w=>w.v)).filter(c=>c!==null);
  return [];
 }
-// su and runuser run their code as another user (su - and -l in that user's home): where it runs is not read.
-// trap runs its code later (at a signal or the exit), after the commands that follow it. Its code is read in this
-// shell's directory and with the variables as they are now only where nothing after it may change them: a cd, pushd or
-// popd after it, or a loop, function or background job (links.unordered), leaves the directory not known; a variable
-// that the rest may assign (NAME=, read, for, unset, export, ${NAME:=…}, printf -v, eval, source …) is not known. The
-// variables that the shell expands in trap's word now (trap "rm -rf $T" EXIT) keep their values.
+// su and runuser run their code as another user (su - and -l in that user's home): where it runs is not read
+// (guess). trap runs its code later (at a signal or the exit): it is judged where it is written and again at the end
+// of the command (checkDelete: the directory and the variables after the commands that follow it), except the
+// variables that the shell expands in trap's word now (trap "rm -rf $T" EXIT: $T keeps the value it has now; a name
+// also written where it expands later, "$T"'$T', is not one of them).
 const OTHER_USER=/^(?:su|runuser)$/,LATER=/^trap$/;
-const MOVES=/(?:^|[^\w-])(?:cd|pushd|popd)(?![\w-])/;
-const mayAssign=(rest,n)=>/(?:^|[^\w-])(?:eval|source)(?![\w-])|(?:^|[\s;&|(])\.\s/.test(rest)
- ||new RegExp(`(?:^|[^\\w$])${n}\\+?=|\\$\\{${n}:?[=]|(?:^|[^\\w-])(?:read|for|select|unset|mapfile|readarray|getopts|declare|typeset|local|export|readonly)(?![\\w-])[^;&|\\n]*(?:^|[^\\w$])${n}(?!\\w)|printf\\s+-v\\s*${n}(?!\\w)`).test(rest);
-function trapContext(cw,code,rest,at,vars,inherited,unordered){
+function expandedNow(cw,code){
  const w=cw.find(x=>x.v===code);
- // (a name also written where it expands later, "$T"'$T', is not one of them)
  const names=(w?.exps??[]).map(e=>/^\$\{?([A-Za-z_]\w*)/.exec(w.v.slice(e.at??0))?.[1]).filter(Boolean);
- const now=new Set(names.filter(n=>(w.v.match(new RegExp(`\\$\\{?${n}(?!\\w)`,'g'))??[]).length===names.filter(x=>x===n).length));
- const keep=m=>new Map([...m].filter(([n])=>now.has(n)||!unordered&&!mayAssign(rest,n)));
- return {cwd:unordered||MOVES.test(rest)?null:at,vars:keep(vars),inherited:keep(inherited)};
+ return new Set(names.filter(n=>(w.v.match(new RegExp(`\\$\\{?${n}(?!\\w)`,'g'))??[]).length===names.filter(x=>x===n).length));
 }
+// A relative target that names the place itself or above it, or every entry of it (., .., ../x, *, .*): where the place
+// is not read (guess), it may be a root, the home or the working area's root.
+const PLACE_ITSELF=v=>{const n=P.normalize(v),head=n.split('/')[0];return n==='.'||head==='..'||ALL_CHARS.test(head);};
 
 // Link options apply to the whole command. Other copies/moves matter only where paths overlap.
 function copyOperands(cw){
@@ -1023,7 +1021,7 @@ function changedDir(cw,seen,base,vars,ctx){
 export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
  if(typeof command!=='string'||!mayHold(HINT,command)&&!mayHold(RUNS,command)&&!(depth&&LINKS.test(command)))return null;
  // launched: the launcher whose unknown directory base is (ctx.launcher: this is the code it runs), until a cd moves it
- let ask=null,base=ctx.cwd,deep=false,launched=ctx.cwd===null?ctx.launcher:undefined;const scopes=[];
+ let ask=null,base=ctx.cwd,deep=false,launched=ctx.cwd===null?ctx.launcher:undefined,traps;const scopes=[];
  const toks=lex(command);
  // #2640 (step 2, re-check N4): a word that ends elsewhere in bash than in zsh, dash and POSIX-mode bash hides the commands
  // after it from one of the readings: refused, named by what the code may hold (dialectRefusal, #2700)
@@ -1034,6 +1032,12 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   if(cmd.scope===')'){if(scopes.length)[base,launched]=scopes.pop();continue;}
   const seen={},cw=commandWords(cmd.words,links,seen);
   if(seen.unread&&launchDeletes(seen))return deny(UNREAD_LAUNCH(seen),'rewrite');
+  // the other readings of a wrapper whose option is not known (sudo --x y rm -rf ~): refused where one of them is
+  for(const alt of seen.alts??[]){
+   if(!alt.length||depth>=INNER_DEPTH)continue;
+   const r=checkDelete(command.slice(alt[0].start,alt.at(-1).adjacent),{...ctx,cwd:base,launcher:launched},depth+1,new Map(vars),{moves:new Map(links.moves)});
+   if(r?.decision==='deny')return r;
+  }
   // the command without its launcher, as written (named by a refusal of a relative target behind it)
   const direct=cw.length?command.slice(cw[0].start,cw.at(-1).adjacent):'';
   // The directory of this command: a launcher's option moves it (mise exec --cd d, uv run --directory d); one not known
@@ -1048,17 +1052,16 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
   const by=direct=>at!==null?undefined:base!==null&&seen.unknownAt?{...seen.unknownAt,direct}:base===null?launched:undefined;
   const inner=[...substitutionCode(cmd).map(code=>[code,base,base===null?launched:undefined]),...runCode(cmd,cw).map(code=>{
     if(!cw.length)return [code,at,by(direct)];
-    if(OTHER_USER.test(name(cw[0])))return [code,null,{by:name(cw[0]),dir:false,direct:code}];
-    if(!LATER.test(name(cw[0])))return [code,at,by(direct)];
-    const t=trapContext(cw,code,command.slice(cw.at(-1).adjacent),at,vars,ctx.inherited??new Map(),!!links.unordered);
-    return [code,t.cwd,t.cwd===null?{by:'trap',dir:false,direct:code}:by(direct),t];
+    if(OTHER_USER.test(name(cw[0])))return [code,at,by(direct),{guess:{by:name(cw[0])}}];
+    if(LATER.test(name(cw[0])))(traps??=[]).push({code,now:expandedNow(cw,code),vars:new Map(vars)});
+    return [code,at,by(direct)];
    }),
    ...(seen.code??[]).map(code=>[code,at,by(code)])];
   // #2186: below the bound the code is not read; one that may delete refuses the command once the rest is read.
   // (code there that runs a script of package.json whose code deletes refuses it too: deepScriptDeletes)
   if(depth>=INNER_DEPTH){if(unread(inner.map(([c])=>c),HINT)||inner.some(([c,cwd])=>deepScriptDeletes(c,cwd,ctx)))deep=true;}
-  else for(const [code,cwd,launcher,later] of inner){
-   const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,launcher,...later?{inherited:later.inherited}:{}},depth+1,later?later.vars:new Map(vars),links);
+  else for(const [code,cwd,launcher,extra] of inner){
+   const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,launcher,...extra},depth+1,new Map(vars),links);
    if(r?.decision==='deny')return r;
    ask??=r;
   }
@@ -1128,6 +1131,10 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    const variable=t.expand&&t.globs?.length===0&&/^\$(?:\{(\w+)\}|(\w+))$/.exec(t.v);
    const quotedAssignment=variable&&vars.get(variable[1]??variable[2])?.fixed;
    for(const v of r.values){
+    // where the place is not read (env -C "$D", sudo -i, su -c), a relative target is judged in the shell's directory,
+    // and one that names the place itself (., .., *) is refused: it may be a root, the home or the working area's root
+    const guess=seen.guessAt??ctx.guess;
+    if(guess&&!P.isAbsolute(v)&&PLACE_ITSELF(v))return deny(`${guess.by} が命令を動かすdirを確かめられないため、相対path ${t.v} がそのdir自身・上・中身全部のどこを指すか分からない（作業場所の中の絶対pathで書く）`,'rewrite');
     if(!P.isAbsolute(v)&&at===null){
      const u=by(direct);
      return deny(u?UNKNOWN_AT(t.v,u):`対象 ${t.v} は、静的に決まらないcd（起動役のdirの指定を含む）の後の相対pathである`,'rewrite');
@@ -1155,6 +1162,14 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
     if(j&&!ask)ask=guided('ask','delete.ask',`ASCの削除の確認：対象 ${t.v} は、${j.why}。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。`);
    }
   }
+ }
+ // The code of a trap runs later: judged again in the directory and with the variables at the end of the command (the
+ // variables that trap's word expanded when it ran keep those values).
+ if(depth<INNER_DEPTH)for(const t of traps??[]){
+  const end=new Map(vars);for(const n of t.now){if(t.vars.has(n))end.set(n,t.vars.get(n));else end.delete(n);}
+  const r=checkDelete(t.code,{...ctx,cwd:base,launcher:launched},depth+1,end,links);
+  if(r?.decision==='deny')return r;
+  ask??=r;
  }
  if(deep)return deny(DEEP,'rewrite');
  if(links.targets&&links.explicit)ask??=guided('ask','delete.ask','ASCの削除の確認：同じcommandのln・cpでリンクを作成・張り替える可能性がある。再帰削除してよいか利用者が確かめる（確かめられない実行では行わない）。');

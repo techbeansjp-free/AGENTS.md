@@ -525,6 +525,17 @@ test('a push whose destination is not in its words goes where git sends it: from
  assert(s.log().filter(e=>e.action==='refused').every(e=>e.row==='default'||e.row==='force'));
 });
 
+test('configuration git cannot read refuses a push whose destination comes from it alone, not a push to a work branch named in its words',t=>{
+ const s=setup(t);
+ const git=(...a)=>spawnSync(REAL_GIT,a,{cwd:s.repo,env:BASE_ENV,encoding:'utf8'});
+ git('remote','add','origin','/nonexistent/r.git');
+ fs.appendFileSync(path.join(s.repo,'.git','config'),'[[[ not a config\n');
+ const through=argv=>{s.clear();const r=s.sh(line(argv));return r.status===0&&s.called().includes(argv.slice(1).join(' '));};
+ for(const argv of [['git','push','origin','feat'],['git','push','-u','origin','feat'],['git','push','origin','feat:feat']])assert.equal(through(argv),true,argv.join(' '));
+ for(const argv of [['git','push'],['git','push','origin'],['git','push','origin','main'],['git','push','origin','feat:main'],['git','push','-f','origin','feat'],['git','push','origin','+feat']])
+  assert.equal(through(argv),false,argv.join(' '));
+});
+
 test('a ! alias is judged where git runs its shell; a git in it that picks its own repository is refused',t=>{
  const s=setup(t);
  const git=(cwd,...a)=>spawnSync(REAL_GIT,a,{cwd,env:BASE_ENV,encoding:'utf8'});
