@@ -4,8 +4,11 @@
  * root (/, home, /tmp, /var/tmp, the OS user temp directory, its contents, the repository root, .git), and asks for one
  * outside the working areas (the repository, the Claude project directory, sub-directories of /tmp, /var/tmp and the user
  * temp directory). The reasons tell the Agent how to go on. It reads the command text lexically (src/bash-writes.mjs;
- * here-document bodies and quoted words of other commands are data), locates `.git` and resolves existing symlinks:
- * no process, no network. A command without rm/find/xargs and without a quote or a backslash gives null before lexing. */
+ * here-document bodies and quoted words of other commands are data), locates `.git`, resolves existing symlinks and reads package.json:
+ * no process, no network. The deletion tools rimraf, del, del-cli and shx rm are read as rm -r (TOOLS), and a script of
+ * package.json that a package manager runs (npm run x, pnpm x, yarn x, bun run x) is read from that package.json and
+ * judged as its code (scriptRun). A command without one of these names and without a quote or a backslash gives null
+ * before lexing. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +20,11 @@ const P=path.posix;
 // A Bash command without one of these words cannot delete recursively (checked before lexing). #2295: the lexed words
 // decide; a quote or a backslash may join one (r'm', r\m, "rm", $'rm', a line continuation), so such a text is lexed
 // (mayHold, the same test as src/external-change-guard.mjs).
-const HINT=/\b(?:rm|find|xargs)\b/,LINKS=/\b(?:ln|cp|mv)\b/;
+// The deletion tools (TOOLS below: rimraf, del, del-cli, shx rm) are named here too.
+const HINT=/\b(?:rm|find|xargs|rimraf|del|del-cli|shx)\b/,LINKS=/\b(?:ln|cp|mv)\b/;
+// A command that names a package manager may run a script of package.json (scriptRun): it is lexed too, at the entry only
+// (code below the bound that names one is not refused for that alone: its script is not known).
+const RUNS=/\b(?:npm|pnpm|yarn|bun)\b/;
 // A shell keyword is not looked up by path (/x/if is a command named if).
 const KEYWORDS=new Set(['!','{','}','do','then','else','elif','if','while','until']);
 // #2295 (carried from PR #2304, 4): zsh's precommand modifiers noglob, nocorrect and - run the next word as the command
@@ -40,7 +47,7 @@ const MAC_USER_TEMP=/^(?:\/private)?\/var\/folders\/[^/]+\/[^/]+\/T$/;
 // or xargs), and there is no command or process substitution and no here-document. Anything else may change or not
 // share the values (sudo resets them; sh -c, BASH_ENV, a sourced file or a quoted name can set them), so the variables
 // stay unknown and are refused as before.
-const PLAIN=new Set(['rm','rmdir','mkdir','ls','echo','cd','pushd','popd','pwd','true','false',':','test','[','find','touch','cp','mv','cat','du','git','npm','pnpm','yarn','node','mktemp']);
+const PLAIN=new Set(['rm','rimraf','del','del-cli','shx','rmdir','mkdir','ls','echo','cd','pushd','popd','pwd','true','false',':','test','[','find','touch','cp','mv','cat','du','git','npm','pnpm','yarn','node','mktemp']);
 function plainCommand(command){
  // A function definition (name() …) can replace a listed command.
  if(/[\w:.[-]\s*\(\s*\)/.test(command))return false;
@@ -437,7 +444,7 @@ const oneWord=w=>!!w&&Array.isArray(w.globs)&&Array.isArray(w.exps)&&w.globs.len
 // them runs (sh -c 'rm -rf x'); and the words of a launcher that joins them as code (ssh h 'rm -rf x').
 function launchDeletes(seen){
  const ws=seen.unread,code=i=>codeDeletes(ws.slice(i).map(w=>w.v).join(' '),1,false);
- return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs)$/.test(name(w))||codeDeletes(w.v,1,false)||(SHELL.test(name(w))||name(w)==='eval')&&code(i)))||seen.unreadJoin===true&&code(1);
+ return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs|shx)$/.test(name(w))||isTool(w)||codeDeletes(w.v,1,false)||(SHELL.test(name(w))||name(w)==='eval')&&code(i)))||seen.unreadJoin===true&&code(1);
 }
 // The refusals behind a launcher. The way they name passes at once: the command without the launcher (written in the
 // shell's directory), or its targets as absolute paths in the working areas; dropping only an option (pnpm -r, --filter,
@@ -463,10 +470,39 @@ function skipOperands(args,j){
 }
 // The words of find's expression that are primaries, operators or starting points (not an operand of a primary).
 function findActs(args){const out=[];for(let j=0;j<args.length;j++){const n=skipOperands(args,j);if(n===j)out.push(args[j]);j=n;}return out;}
+// The deletion tools other than rm that remove their operands recursively as rm -r does (the package's own help):
+// rimraf (rimraf [options] path…; up to v3 it reads each operand as a glob, from v4 with -g/--glob), del-cli (del and
+// del-cli [options] pattern…; globs, a pattern that starts with ! excludes; --dry-run/-d deletes nothing) and shx rm (the
+// rm of ShellJS: shx [options] rm [-rf] path…, with globs). A version after the name (npx rimraf@5) is the same tool.
+// trash and trash-put move to the trash, which can be undone: not a deletion here. Every word of theirs that is not an
+// option is read as a target (an option that takes the next word, or one not known, then only adds a target to judge).
+const TOOLS=new Set(['rimraf','del','del-cli']);
+const toolName=w=>name(w).replace(/^(@[^/@]+\/)?([^@]+)@[^/]*$/,'$1$2');
+const isTool=w=>TOOLS.has(toolName(w));
+// Whether the command word removes what it is given (rm or a deletion tool; shx is read by deletion).
+const removes=w=>name(w)==='rm'||isTool(w);
+// A target of a tool that reads it as a glob: its glob characters are active even when quoted (rimraf '/*' globs).
+const globbed=w=>w.expand?w:{...w,globs:[...w.v].flatMap((c,i)=>/[*?[]/.test(c)?[i]:[])};
 // {targets: [word], selective} of a recursive deletion, {hidden: reason} or null.
 // data: the arguments of echo and printf below a shell's code are data (codeDeletes).
 function deletion(cw,data=false){
  const n=name(cw[0]),args=cw.slice(1);
+ if(isTool(cw[0])){
+  const targets=[];let end=false;
+  for(const a of args){
+   if(!end&&a.v==='--'){end=true;continue;}
+   if(!end&&a.v.startsWith('-')&&a.v.length>1){if(toolName(cw[0])!=='rimraf'&&/^(?:-[A-Za-z]*d[A-Za-z]*|--dry-run)$/.test(a.v))return null;continue;}
+   if(toolName(cw[0])!=='rimraf'&&a.v.startsWith('!'))continue;
+   targets.push(globbed(a));
+  }
+  return targets.length?{targets,selective:false}:null;
+ }
+ // shx [options] rm …: the rm after shx's own options, with globs
+ if(n==='shx'){
+  const i=args.findIndex(a=>!a.v.startsWith('-'));
+  if(i<0||args[i].v!=='rm')return null;
+  return deletion([{...args[i],v:'rm'},...args.slice(i+1).map(globbed)],data);
+ }
  if(n==='rm'){
   const targets=[];let recursive=false,end=false;
   for(const a of args){if(!end&&a.v==='--'){end=true;continue;}if(!end&&/^-[^-]/.test(a.v)){if(/[rR]/.test(a.v))recursive=true;continue;}if(!end&&a.v==='--recursive'){recursive=true;continue;}if(!end&&a.v.startsWith('--'))continue;targets.push(a);}
@@ -491,7 +527,7 @@ function deletion(cw,data=false){
   // primaries) deletes from where the text does not show.
   if(execs.some(c=>name(c[0])==='find'&&deletion(c,data)))return {hidden:'find -execで動かすfindの削除の対象はcommandの文字から分からない'};
   // #2186 (CodeRabbit): -delete as the value of a test (find /tmp -name -delete -print) is a pattern, not the action.
-  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(c=>name(c[0])==='rm');
+  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(c=>removes(c[0]));
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
@@ -516,12 +552,13 @@ function deletion(cw,data=false){
   const selective=!args.some(a=>['!','-not','-o','-or',','].includes(a.v))&&tests.some((a,i)=>a.v==='-empty'||/^-i?name$/.test(a.v)&&!ALL.test(tests[i+1]?.v??'*'));
   const names=tests.flatMap((a,i)=>/^-i?name$/.test(a.v)&&tests[i+1]?[[a.v,tests[i+1].v]]:[]);
   // Paths that -exec rm deletes besides the found ones ({}).
-  const extra=execs.filter(c=>name(c[0])==='rm').flatMap(c=>{const r=[];for(const w of c.slice(1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
+  const extra=execs.filter(c=>removes(c[0])).flatMap(c=>{const r=[];for(const w of c.slice(1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
   return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow,traverse};
  }
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');
   if(r>=0&&args.slice(r+1).some(a=>/^-[^-]*[rR]/.test(a.v)||a.v==='--recursive'))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
+  if(args.some(a=>isTool(a)||name(a)==='shx'&&deletion(args.slice(args.indexOf(a)),data)))return {hidden:'xargsで渡す対象はcommandの文字から分からない'};
   // #2186 (review H1): a find that xargs runs with its input as the starting points (echo / | xargs find -delete).
   if(args.some((a,i)=>name(a)==='find'&&deletion(args.slice(i),data)))return {hidden:'xargsで動かすfindの削除の対象はcommandの文字から分からない'};
   const sh=args.findIndex(a=>SHELL.test(name(a)));
@@ -735,10 +772,80 @@ function recordCopy(cw,base,ctx,links){
  for(const p of paths)if(p!==undefined)links.moves.set(p,ordinary&&links.moves.get(p)!==false);
 }
 
+// A script of package.json that a package manager runs (npm run NAME, npm test, pnpm run NAME, pnpm NAME, yarn NAME,
+// yarn run NAME, bun run NAME, bun NAME): {name, dir, args} or null. The manager reads the package.json nearest to the
+// directory it runs in (dir: the shell's, or its static directory option: npm --prefix, pnpm -C/--dir, yarn and bun
+// --cwd; '$' where that option's value is not static), and the words after the name are given to the script (npm run x
+// -- ~ runs "x's script ~"). A form that runs the script of a package not known from the words (a workspace selector:
+// npm -w/--workspace/--workspaces, pnpm -F/--filter/-r/--recursive/-w/--workspace-root, yarn workspace(s), bun
+// --filter), an option that is not known (it may take the next word), or a word that is not as written gives null: what
+// it runs is not read, and it is not refused for that alone (no package.json, no such script likewise).
+const SCRIPT_PM={
+ npm:{run:/^(?:run|run-script|rum|urn)$/,own:{test:'test',t:'test',tst:'test',start:'start',stop:'stop',restart:'restart'},
+  dir:/^(?:-C|--prefix)$/,select:/^(?:-w|--workspace|-ws|--workspaces)(?:=|$)/,
+  flag:/^(?:-s|-q|--silent|--quiet|--if-present|--ignore-scripts|--foreground-scripts|-d|-dd|-ddd|--loglevel=\w+)$/},
+ pnpm:{run:/^(?:run|run-script)$/,own:{test:'test',t:'test',tst:'test',start:'start'},dir:/^(?:-C|--dir)$/,
+  select:/^(?:-F|--filter|-r|--recursive|-w|--workspace-root|--filter-prod)(?:=|$)/,
+  flag:/^(?:-s|--silent|--if-present|--parallel|--stream|--sequential|--reporter=\w+|--shell-mode)$/,
+  builtin:'add install i update up upgrade remove rm uninstall un link ln unlink import rebuild rb prune fetch install-test it patch patch-commit patch-remove audit list ls outdated why licenses exec dlx create init publish pack env setup store server root bin config c cache doctor deploy approve-builds self-update help recursive multi m catalog x'},
+ yarn:{run:/^run$/,own:{test:'test',start:'start'},dir:/^--cwd$/,select:/^(?:workspace|workspaces)$/,flag:/^(?:-s|--silent)$/,
+  builtin:'add install remove up upgrade upgrade-interactive dlx exec workspace workspaces info why init pack publish npm config cache bin set plugin version link unlink node constraints dedupe explain rebuild patch patch-commit unplug search stage login logout list outdated global generate-lock-entry import licenses owner tag team check autoclean audit create policies help'},
+ bun:{run:/^run$/,own:{},dir:/^--cwd$/,select:/^(?:-F|--filter|--workspaces)(?:=|$)/,flag:/^(?:--silent|--if-present|--bun|-b)$/,
+  builtin:'install i add a remove rm update upgrade link unlink pm x exec create init build test outdated publish patch patch-commit audit info why repl run c completions help'},
+};
+function scriptRun(cw,at,command){
+ const pm=SCRIPT_PM[name(cw[0])];
+ if(!pm||cw[0].v.includes('/'))return null;
+ let dir=at,i=1;
+ const literal=w=>oneWord(w)&&!w.expand&&!w.v.startsWith('~');
+ // the manager's options before the subcommand, and before the name after run (bun run --cwd d x)
+ const options=()=>{
+  for(;i<cw.length;i++){
+   const w=cw[i];
+   if(!literal(w)||pm.select.test(w.v))return false;
+   if(pm.dir.test(w.v)){const d=cw[++i];if(!d)return false;dir=literal(d)?(dir===null&&!P.isAbsolute(d.v)?null:absolute(d.v,dir??'/')):'$';continue;}
+   const g=/^(--prefix|--dir|--cwd)=(.+)$/s.exec(w.v);
+   if(g&&pm.dir.test(g[1])){dir=dir===null&&!P.isAbsolute(g[2])?null:absolute(g[2],dir??'/');continue;}
+   if(pm.flag.test(w.v))continue;
+   if(w.v.startsWith('-'))return false;
+   return true;
+  }
+  return false;
+ };
+ if(!options())return null;
+ const sub=cw[i];
+ let script,from;
+ if(pm.run.test(sub.v)){i++;if(!options())return null;script=cw[i];from=i+1;if(!literal(script))return null;script=script.v;}
+ else if(Object.hasOwn(pm.own,sub.v)){script=pm.own[sub.v];from=i+1;}
+ else if(pm.builtin&&!pm.builtin.split(' ').includes(sub.v)&&/^[\w:.@/-]+$/.test(sub.v)){script=sub.v;from=i+1;}
+ else return null;
+ if(dir===null||dir==='$')return null;
+ // npm reads its own options after the name too, up to a -- (npm run x -w a runs the script of the workspace a)
+ const rest=cw.slice(from),dash=rest.findIndex(w=>w.v==='--');
+ if(name(cw[0])==='npm'&&(dash<0?rest:rest.slice(0,dash)).some(w=>pm.select.test(w.v)||pm.dir.test(w.v)||/^(?:--prefix|-C)=/.test(w.v)))return null;
+ const args=name(cw[0])==='npm'&&dash>=0?rest.filter((w,j)=>j!==dash):rest;
+ if(args.some(w=>w.start===undefined))return null;
+ return {name:script,dir:strip(P.normalize(dir)),args:args.map(w=>command.slice(w.start,w.adjacent)).join(' ')};
+}
+// The scripts that a script run runs, from the nearest package.json: [[code, dir]] (pre and post scripts too, without
+// the arguments), [] where none is read (no package.json, not JSON, no such script; an implicit name that is not one).
+function scriptCodes(run){
+ for(let d=run.dir;;d=P.dirname(d)){
+  let text=null;try{text=fs.readFileSync(P.join(d,'package.json'),'utf8');}catch{/* not here */}
+  if(text!==null){
+   let scripts;try{scripts=JSON.parse(text)?.scripts;}catch{return [];}
+   if(!scripts||typeof scripts!=='object'||typeof scripts[run.name]!=='string')return [];
+   return [`pre${run.name}`,run.name,`post${run.name}`].filter(k=>typeof scripts[k]==='string')
+    .map(k=>[k===run.name&&run.args?`${scripts[k]} ${run.args}`:scripts[k],d]);
+  }
+  if(d==='/'||P.dirname(d)===d)return [];
+ }
+}
+
 /** null, or {decision: 'deny'|'ask', reason} of the first refused target (deny wins over ask) in a Bash command.
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
 export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new Map()}){
- if(typeof command!=='string'||!mayHold(HINT,command)&&!(depth&&LINKS.test(command)))return null;
+ if(typeof command!=='string'||!mayHold(HINT,command)&&!mayHold(RUNS,command)&&!(depth&&LINKS.test(command)))return null;
  // launched: the launcher whose unknown directory base is (ctx.launcher: this is the code it runs), until a cd moves it
  let ask=null,base=ctx.cwd,deep=false,launched=ctx.cwd===null?ctx.launcher:undefined;const scopes=[];
  const toks=lex(command);
@@ -793,6 +900,15 @@ export function checkDelete(command,ctx,depth=0,vars=new Map(),links={moves:new 
    continue;
   }
   if(n==='popd'){base=null;launched=undefined;continue;}
+  // A script of package.json that the command runs is judged as the code written there, in the package's directory
+  // (a new shell: the variables of this command are not its own; the inherited ones only where it is plain)
+  const run=scriptRun(cw,at,command);
+  if(run)for(const [code,dir] of scriptCodes(run)){
+   if(depth>=INNER_DEPTH){if(mayHold(HINT,code))deep=true;continue;}
+   const r=checkDelete(code,{...ctx,cwd:dir,launcher:undefined,inherited:plainCommand(code)?ctx.inherited:new Map()},depth+1,new Map(),links);
+   if(r?.decision==='deny')return r;
+   ask??=r;
+  }
   const del=deletion(cw,ctx.data);
   if(!del)continue;
   if(del.hidden)return deny(del.hidden,'rewrite');
@@ -854,7 +970,7 @@ function deny(why,kind){
 export function deleteDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=input.tool_input?.command;
- if(typeof command!=='string'||!mayHold(HINT,command))return null;
+ if(typeof command!=='string'||!mayHold(HINT,command)&&!mayHold(RUNS,command))return null;
  const ctx=contextOf(input,options);
  if(!plainCommand(command))ctx.inherited=new Map();
  // #2295: the arguments of echo and printf below a shell's code (codeDeletes) are data only in a Bash command of the
