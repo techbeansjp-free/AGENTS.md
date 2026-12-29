@@ -249,3 +249,20 @@ test('#2719 PR #2732: the builtins and parameters of the installed bash and zsh 
  for(const w of [...bash??[],...zsh??[]])if(!structure.has(w))assert.ok(BUILTINS.has(w),w);
  for(const n of [...bashVars??[],...zshVars??[]])if(/^[A-Za-z_]\w*$/.test(n)&&!['d','f','m'].includes(n))assert.ok(PARAMETERS.has(n),n);
 });
+
+// astra (coordinator note, #2730 comment 8175647010): any later write to the variable that is not a literal assignment
+// leaves it unfixed (printf -v, read, mapfile/readarray, declare/typeset/local, for, getopts, eval, a function,
+// arithmetic, ${A:=…}, a subshell or a pipeline), also behind command --; a redirection target is never replaced.
+test('#2719 astra: a later write that is not a literal assignment leaves the variable unfixed',()=>{
+ const resolved=c=>{const lv=literalVariants(c);let n=0;for(let i=0;i<64;i++)for(const v of lv.variantsOf(i))if(v.words?.some(w=>w.resolved))n++;return n;};
+ for(const c of ['A=good.sh; command -- printf -v A /dev/stdin; gh api /foo | bash "$A"','A=x; printf -v A y; gh api repos/$A','A=x; read A; gh api repos/$A',
+  'A=x; mapfile A; gh api repos/$A','A=x; readarray A; gh api repos/$A','A=x; declare A=$B; gh api repos/$A','A=x; typeset A; gh api repos/$A',
+  'A=x; local A=$B; gh api repos/$A','A=x; for A in $(ls); do :; done; gh api repos/$A','A=x; getopts a A; gh api repos/$A','A=x; eval "A=y"; gh api repos/$A',
+  'A=x; f(){ A=y; }; f; gh api repos/$A','A=x; ((A=2)); gh api repos/$A','A=x; : $((A=2)); gh api repos/$A','A=x; : ${A:=y}; gh api repos/$A',
+  'A=x; (A=y); gh api repos/$A','A=x; echo | A=y; gh api repos/$A','A=x; A=y | cat; gh api repos/$A'])
+  assert.equal(resolved(c),0,c);
+ const lv=literalVariants('A=x; gh api repos/$A > $A.out');
+ const cmd=lv.variantsOf(1)[0];
+ assert.equal(cmd.words.map(w=>w.v).join(' '),'gh api repos/x');
+ assert.ok(cmd.redirs.every(r=>!r.resolved),'a redirection target stays as written');
+});
