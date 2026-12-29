@@ -4049,9 +4049,13 @@ function readerPrograms(cw){
  if(/^(?:docker|podman)$/.test(n)){if(cw.includes('compose'))out.add('docker');return out;}
  add(cw[0]);
  if(/^(?:pnpm|yarn|bun)$/.test(n)){
-  let i=1;while(i<cw.length&&cw[i].startsWith('-'))i++;
-  if(cw[i]==='run'||n==='bun'&&cw[i]==='x'){i++;while(i<cw.length&&cw[i].startsWith('-'))i++;}
-  if(i<cw.length&&!RUNNER_OWN.has(cw[i]))add(cw[i]);
+  // The options before the bin: one that takes a value (RUNNER_VALUE, shared with the reading of a runner's options)
+  // skips it (pnpm -C . jest, yarn --cwd . eslint); the word after any option is a candidate too, as it may be a value or
+  // the bin (fail-closed: only a program of the table matches, so no other command asks)
+  const skip=i=>{const c=[];while(i<cw.length&&cw[i].startsWith('-')){const w=cw[i];if(w.includes('='))i++;else{c.push(i+1);i+=RUNNER_VALUE.test(w)?2:1;}}return [i,c];};
+  let [i,c]=skip(1);
+  if(cw[i]==='run'||n==='bun'&&cw[i]==='x'){c.push(i+1);[i,c]=(([j,d])=>[j,[...c,...d]])(skip(i+1));}
+  for(const k of [i,...c])if(k<cw.length&&!RUNNER_OWN.has(cw[k]))add(cw[k]);
  }
  if(/^python(?:\d+(?:\.\d+)?)?$/.test(n)){const m=cw.findIndex(w=>w==='-m');if(m>0&&cw[m+1])add(cw[m+1].split('.')[0]);}
  return out;

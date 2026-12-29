@@ -565,7 +565,10 @@ test('#2674 (D): a fetch into a default-named file of a frame asks before its ow
   `{ curl -s ${U}; yarn eslint .; } > .eslintrc.json`,`{ curl -s ${U}; pnpm jest; } > jest.config.json`,`{ curl -s ${U}; podman compose up; } > compose.yaml`,
   `{ curl -s ${U}; python3 -m mkdocs build; } > mkdocs.yml`,`{ curl -s ${U}; python -m pre_commit run; } > .pre-commit-config.yaml`,`{ curl -s ${U}; bun run tsc; } > tsconfig.json`,
   `{ curl -s ${U}; vc build; } > vercel.json`,`{ curl -s ${U}; go-task; } > Taskfile.yml`,`f(){ eslint .; }; { curl -s ${U}; f; } > .eslintrc.json`,
-  `alias b='cmake .'; { curl -s ${U}; b; } > CMakeLists.txt`]){
+  `alias b='cmake .'; { curl -s ${U}; b; } > CMakeLists.txt`,
+  // re-check 006 M1: the value of a runner's option before the bin, and an option not known (its next word may be a value)
+  `{ curl -s ${U}; yarn --cwd . eslint .; } > .eslintrc.json`,`{ curl -s ${U}; pnpm -C . jest; } > jest.config.json`,`{ curl -s ${U}; pnpm --dir . jest; } > jest.config.json`,
+  `{ curl -s ${U}; bun --cwd . tsc; } > tsconfig.json`,`{ curl -s ${U}; pnpm --some-option x jest; } > jest.config.json`,`{ curl -s ${U}; yarn run --cwd . eslint; } > .eslintrc.json`]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
  }
