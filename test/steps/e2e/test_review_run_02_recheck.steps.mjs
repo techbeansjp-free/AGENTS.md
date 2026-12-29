@@ -665,6 +665,10 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  const early=tapLog(tap(2,'a.test.mjs',signalled)),late=tap(3,'b.test.mjs',signalled);
  const selfKilled=report(tapLog(tap(2,'a.test.mjs',signalled),late),bytes(early));
  assert.match(selfKilled,/時間切れだったfile: b\.test\.mjs。打ち切りの前に失敗した試験: not ok 2 - a\.test\.mjs。/,selfKilled);
+ // CodeRabbit on #2767: a byte that is not UTF-8 is read as U+FFFD (three bytes as text), so the size at the cut no longer
+ // names a place in the log: nothing is read as cut there (the block stays a failed test).
+ const lossy=report(Buffer.concat([Buffer.from([0xff]),Buffer.from(tapLog(tap(2,'stuck.test.mjs',signalled)))]),1+bytes(before));
+ assert.match(lossy,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - stuck\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - stuck\.test\.mjs。/,lossy);
  const unknown=report(tapLog(tap(2,'stuck.test.mjs',signalled)),null);
  assert.match(unknown,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - stuck\.test\.mjs）。打ち切りの前に失敗した試験: not ok 2 - stuck\.test\.mjs。/,unknown);
  const spec='✖ same.test.mjs (2ms)\n',sameName=report(spec+tapLog(tap(2,'same.test.mjs',signalled)),bytes(spec+before));

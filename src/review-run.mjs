@@ -1001,7 +1001,9 @@ export function interruptedTests(log){
  * SIGTERM before it, from its own test or another process, failed by itself), whose own closed block (its keys at two
  * spaces: a line of an error text or of a nested test is not one) names the cut's signal, `signal: 'SIGTERM'` (the
  * file's process ended on the group's SIGTERM before the runner did; Node 22.13's own output). Without `cutAt` (a
- * runner that does not tell it: Windows, or one given to review-run) none is read as cut. Each as {index, name}:
+ * runner that does not tell it: Windows, or one given to review-run) none is read as cut, nor in a log with U+FFFD (bytes
+ * that were not UTF-8 are read as it, so a byte size no longer names a place in the text; CodeRabbit on #2767). Each as
+ * {index, name}:
  * its position in testLogLines, and the name TAP escapes unescaped (`\#`, `\\`). Any other form is not read as cut and
  * stays a failed test: an exit code of its own, `cancelledByParent` (node:test reports a file whose event loop emptied
  * with a promise pending in the same words as one its runner cancelled), a `not ok` without a block or with one not
@@ -1009,8 +1011,9 @@ export function interruptedTests(log){
  * may stop between them), and a nested test.
  */
 export function cutTapTests(log,cutAt){
- if(!Number.isSafeInteger(cutAt)||cutAt<0)return [];
- const text=String(log),entries=testLogEntries(text),cut=[];
+ const text=String(log);
+ if(!Number.isSafeInteger(cutAt)||cutAt<0||text.includes('\uFFFD'))return [];
+ const entries=testLogEntries(text),cut=[];
  // The byte size is read as characters of the log (a character cut in two at that size counts as after it).
  const from=Buffer.from(text,'utf8').subarray(0,cutAt).toString('utf8').replace(/\uFFFD$/,'').length;
  for(const [i,{raw,at}] of entries.entries()){
