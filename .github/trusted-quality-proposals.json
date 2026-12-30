@@ -1309,6 +1309,29 @@
           "afterSha256": "0e17daca5f3e175f448bacace3bc0da47d0655a74c8dd0dc497a3afbdad95f1f"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-PR-AFFECTED-TESTS-001",
+      "status": "staged",
+      "fromVersion": 49,
+      "toVersion": 50,
+      "owner": "repository maintainer (owner request on 2026-12-30, Issue #2777: 「現状のASCを徹底的に見直して、ASC の目的（token・速さ・品質を一緒に満たす）似合った適切なシステムにして欲しい。」「すぐ治せるのにバカみたいに時間をかける意味がわからん。」。調停者の計画の項目2：PR の CI は影響する試験だけにし、全件は merge queue の 1 回にする)",
+      "rationale": "Issue #2779: PRのpushのたびにlinuxとlinux (engines floor)が全件（13〜20分）を流し、merge queueでも同じ全件をもう一度流す（15〜19分）。pull_requestのrunだけ、試験のstepをscripts/affected-tests.mjs --run（#2599。変更が届く試験だけを流し、JS以外の変更・選び方の道具の変更・判定の失敗等では全件に倒す）に替え、linuxの脚はその前にnpm run lintを流す。選び方の命令そのものが失敗したとき（package.jsonのtestを読めない・node --test <glob>の形でない・globに当たるfileが無い等で、全部の試験の一覧を決められない）は、PRでも今までどおり全件を流す。CIのcheckoutは1 commitの深さだが、affected-testsはeventのbaseをgit fetchで取り、merge baseが見つかるまで深くする。取れなければ判定の失敗として全件に倒す。merge_groupのrunは今までどおりnpm run quality・npm testの全件を流し、logを残す。全件が落ちたときだけ、affected-tests auditで、落ちた試験の中にPRの選び方が選ばなかったもの（選び漏れ）があるかを調べ、あればaffected-tests.jsonのmissesへ足す差分を出して失敗する（その差分をPRで入れると、以後のPRは全件に倒す）。mainはmerge queueを必須にしている（ruleset main-protectionのmerge_queue）ので、mergeされる木はmerge_groupの全件を通る。例外はrepositoryのadmin（rulesetのbypass）による直接のmergeだけで、そのときscripts/release.mjsはPRのHEADのcheckを再利用するが、それは絞った試験の結果である。適用のPRで、release.mjsがqueueを通らないmergeを出さない（全件の証拠が無いので止める）ようにする。check名、matrix、runner、Node版、隔離準備、権限、concurrency、checkout（数とref）、時間の上限、host-protocol job、必須checkとmerge条件は変えない。mergeの前の全件の試験は減らさず、PRの途中の確認を絞るもので、mergeされるcommitの品質検査の緩和ではない。この版は49→50である。このPRは登録だけで、適用は別のPRで行う。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、pull_requestでも全件を流す形へ戻す新規proposalを次versionとして先行登録し、同じ二段階手順で前進させる。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": ".github/workflows/ci.yml",
+          "beforeSha256": "0e78b2e22cd486de3a9a235cacdbb31fab5a3afafef7140332b04eb52dcbb461",
+          "afterSha256": "ebaac3b5d3fe152b964bdaaab6c00a0eb2d5e038724d906b298360e9ade70109"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "0e17daca5f3e175f448bacace3bc0da47d0655a74c8dd0dc497a3afbdad95f1f",
+          "afterSha256": "1a6562590ef19d1045d06c4055742d38288e9e6dcd71ccde5cee80f1d5a774eb"
+        }
+      ]
     }
   ]
 }

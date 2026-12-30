@@ -10,7 +10,8 @@
  *
  * review-run's test is synchronous, so groupSpawnSync runs this file as a short-lived Node process (spawnSync) and returns
  * what spawnSync would: {status, signal, error}, with error.code ETIMEDOUT at the limit. The helper stays in the caller's
- * own group, so a Ctrl-C reaches it and it kills the test's group (and waits, bounded, for it to be empty) before it ends.
+ * own group, so a Ctrl-C reaches it and it ends the test's group (SIGTERM, then SIGKILL after a grace of at most
+ * STOP_GRACE_MS; it waits, bounded, for the group to be empty) before it ends.
  * The helper's result goes to a file of its own in a private directory, not to its stdout: a preload in NODE_OPTIONS
  * runs in the helper too and may print there, and the command does not know the file (CodeRabbit on #2444).
  * A group still not empty KILL_WAIT_MS after SIGKILL is reported (groupLeft; after a normal exit an error), so a test whose
@@ -35,6 +36,8 @@ import {endedState,readStat} from './proc-stat.mjs';
 
 /** How long the group has after SIGTERM, before SIGKILL. */
 export const TERM_GRACE_MS=10000;
+/** On a signal to the helper (a stop asked for), the grace is at most this long (#2782). */
+export const STOP_GRACE_MS=3000;
 // After SIGKILL the group is waited on for at most this long; the members are then being reaped.
 const KILL_WAIT_MS=5000,POLL_MS=50,PARENT_POLL_MS=500;
 const SELF=fileURLToPath(import.meta.url);
@@ -42,7 +45,8 @@ const SELF=fileURLToPath(import.meta.url);
 /**
  * spawnSync(command, [args], options) with the command leading its own process group (off Windows). Options used:
  * cwd, env, stdio (each of the three 'ignore', 'inherit' or a file descriptor), shell, timeout, and graceMs (the time
- * between SIGTERM and SIGKILL at the limit; TERM_GRACE_MS by default).
+ * between SIGTERM and SIGKILL at the limit; TERM_GRACE_MS by default). A run cut at the limit whose stdout is a file also
+ * returns cutOutputBytes: that file's size when the group got SIGTERM (#2759).
  */
 export function groupSpawnSync(command,args,options){
  if(!Array.isArray(args)){options=args;args=[];}
@@ -69,7 +73,7 @@ export function groupSpawnSync(command,args,options){
  if(r.error)return {status:null,signal:cutSignal(r.error.code,r.signal),error:r.error};
  let out;try{out=JSON.parse(text);}catch{out=null;}
  if(!out||typeof out!=='object')return {status:null,signal:r.signal??null,error:Object.assign(Error(`test process group runner ended without a result (exit ${r.status??r.signal}): ${String(r.stderr).trim().slice(0,300)}`),{code:'ASC_TEST_GROUP'})};
- return {pid:out.pid,status:out.status,signal:cutSignal(out.error?.code,out.signal??null),...(out.groupLeft&&{groupLeft:true}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
+ return {pid:out.pid,status:out.status,signal:cutSignal(out.error?.code,out.signal??null),...(out.groupLeft&&{groupLeft:true}),...(Number.isSafeInteger(out.cutOutputBytes)&&out.cutOutputBytes>=0&&{cutOutputBytes:out.cutOutputBytes}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
 }
 
 /**
@@ -101,7 +105,7 @@ function main(){
  catch(error){report({status:null,signal:null,error:{code:error.code,message:error.message}});return;}
  // A group number must name the child's own group: never 0, 1 or a negative value, which would reach other processes.
  const pgid=Number.isSafeInteger(child.pid)&&child.pid>1?child.pid:null;
- let exit=null,timedOut=false,finished=false,stopping=false,gone=false;const timers=new Set();
+ let exit=null,timedOut=false,finished=false,stopping=false,killing=false,gone=false,stopSignal=null;const timers=new Set();
  const later=(ms,fn)=>{const t=setTimeout(()=>{timers.delete(t);fn();},ms);timers.add(t);};
  // Once the group is seen empty (ESRCH) it is never signalled again: its number may then be reused by another group.
  const signalGroup=signal=>{if(pgid&&!gone)try{process.kill(-pgid,signal);}catch(error){if(error.code==='ESRCH')gone=true;}};
@@ -110,10 +114,17 @@ function main(){
  const groupAlive=()=>{if(!pgid||gone)return false;try{process.kill(-pgid,0);return !(process.platform==='linux'&&liveMembers(pgid)===false);}catch(error){if(error.code==='EPERM')return true;gone=true;return false;}};
  // Calls done() once the group is empty, or after `ms` (the members are then left to the caller's next step).
  const waitGone=(ms,done)=>{const until=Date.now()+ms;const check=()=>{if(!groupAlive()||Date.now()>=until)return done();later(POLL_MS,check);};check();};
- // A signal to the helper ends the group and waits for it, bounded, as the other paths do; a second signal adds nothing.
+ // A signal to the helper ends the group as the limit does (#2782): SIGTERM first, so the test can end what it started
+ // (a child in a group of its own is out of the helper's reach), then SIGKILL to what is still there after a short grace.
+ // A second signal during the grace sends SIGKILL at once.
  const onSignal=signal=>{
-  if(stopping)return;stopping=true;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);timers.clear();
-  signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>process.exit(signal==='SIGINT'?130:signal==='SIGHUP'?129:143));
+  // The exit status names the first signal: a second one only hastens SIGKILL (CodeRabbit on #2785).
+  stopSignal??=signal;
+  const leave=()=>process.exit(stopSignal==='SIGINT'?130:stopSignal==='SIGHUP'?129:143);
+  if(stopping){if(!killing){killing=true;for(const t of timers)clearTimeout(t);timers.clear();signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,leave);}return;}
+  stopping=true;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);timers.clear();
+  signalGroup('SIGTERM');
+  waitGone(Math.min(graceMs,STOP_GRACE_MS),()=>{if(killing)return;killing=true;if(!groupAlive())return leave();signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,leave);});
  };
  for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.on(name,onSignal);
  // #2606: the caller (review-run) killed outright (SIGKILL sends no signal here) leaves the helper with another parent.
@@ -131,10 +142,16 @@ function main(){
  };
  const timedOutError={code:'ETIMEDOUT',message:`spawn ${shell?'/bin/sh':command} ETIMEDOUT`};
  const leftError={code:'ASC_TEST_GROUP_LEFT',message:`試験のprocess group（${pgid}）がSIGKILLの${KILL_WAIT_MS/1000}秒後にも残っている（停止を確認できない）`};
+ // #2759: the size of the command's stdout (a file) when the group got SIGTERM: what the log held before the cut, so the
+ // caller can tell a test the cut ended (reported after it) from one that ended on the same signal before it. Read just
+ // after the signal, so a line written in between counts as before the cut (a failure, never a hidden one); null when
+ // stdout is not a file this helper can read.
+ const outputBytes=()=>{const fd=slots[1];if(typeof fd!=='number')return null;try{const s=fs.fstatSync(fd);return s.isFile()?s.size:null;}catch{return null;}};
  const cut=()=>{
-  timedOut=true;signalGroup('SIGTERM');
+  timedOut=true;signalGroup('SIGTERM');const cutOutputBytes=outputBytes();
+  const timedOutResult={error:timedOutError,...(cutOutputBytes!==null&&{cutOutputBytes})};
   // The runner prints the files it was running after SIGTERM; the leader (a shell) may end before it, so wait on the group.
-  waitGone(graceMs,()=>{if(!groupAlive())return finish({error:timedOutError});signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>finish({error:timedOutError}));});
+  waitGone(graceMs,()=>{if(!groupAlive())return finish(timedOutResult);signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>finish(timedOutResult));});
  };
  if(timeout)later(timeout,cut);
  child.on('error',error=>{if(!finished&&!timedOut&&exit===null)finish({error:{code:error.code,message:error.message}});});
