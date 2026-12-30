@@ -1310,6 +1310,8 @@ export function toolDecision(input,options={}){
    try{d=decide({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,script:{args:x.args}});}
    catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);continue;}
    if(!d||kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
+   // #2730 r0-Q1: keep confirmation for the current content of a script a wildcard write may replace.
+   if(d.decision==='deny'&&x.possible){asks.push(guided('ask',kindsOf(d),`${at}：${d.reason}`));continue;}
    // #2730 (review 012 M1): a script only the reading with the fixed values read is asked where it would be refused
    if(d.decision==='deny'&&!x.fromValues)return guided('deny',kindsOf(d),`${at}：${d.reason}`);
    asks.push(guided(d.decision==='deny'?'ask':d.decision,kindsOf(d),d.decision==='deny'?valuesAsk(`${at}：${d.reason}`):`${at}：${d.reason}`));

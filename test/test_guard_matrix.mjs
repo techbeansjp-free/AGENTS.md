@@ -1,8 +1,8 @@
 /**
  * #2640: the synthetic matrix of the external-change guard (scripts/guard-matrix.mjs) and the replay harness
  * (scripts/guard-replay.mjs). Writer form × path form × the slot the content reaches: every row that reaches a slot asks
- * (not denied): after content from outside, every later command that is not a data program asks, and git asks after a
- * clone too (step 3). NOT_REACHED (the rows that pass, with their reason) is empty; the gaps of main (GAPS_CLOSED) ask; the reported false positives (FALSE_ASKS) pass.
+ * (not denied). A slot executes, loads or builds a path the writer supplies. NOT_REACHED lists exceptions.
+ * The gaps of main (GAPS_CLOSED) ask and the reported false positives (FALSE_ASKS) pass.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,13 +48,15 @@ test('every row whose content reaches a slot asks (not deny); the rows that pass
 // #2640 (step 2): given a word of gh or git that chooses the operation, filled by the input of xargs, find or parallel or
 // by a command substitution, when the guard decides, then it refuses (it asked or passed on main); the data positions, the
 // values of the options before the operation and a variable decide as on main (OPERATION_ROWS: base and head).
-test('#2640 step 2: a gh or git operation that the input or a substitution chooses is refused; data positions as before',()=>{
+test('#2640 step 2: a gh or git operation that the input or a substitution chooses is refused; appended data alone passes',()=>{
  const wrong=[];
  for(const r of OPERATION_ROWS){const got=d(r.command);if(got!==r.head)wrong.push(`${got}, expected ${r.head}: ${r.command}`);}
  assert.deepEqual(wrong,[]);
  // every form the decision names is a row that moves to deny (a variable there: to ask, PR #2679 comment 8135628623); the
- // rows of data positions do not move
- assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head).every(r=>r.head==='deny'||r.head==='ask'&&(/"?\$(?:X\b|@|\{a\[@\]\})/.test(r.command)||dialectIn(lex(r.command)))));
+ // three rows with input appended to a fixed operation no longer ask (#2825).
+ assert.deepEqual(OPERATION_ROWS.filter(r=>r.base!==r.head&&r.head==='pass').map(r=>r.command),
+  ['echo 1 | xargs gh pr view','echo 1 | xargs gh pr merge','echo 1 | xargs gh api']);
+ assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head&&r.head!=='pass').every(r=>r.head==='deny'||r.head==='ask'&&(/"?\$(?:X\b|@|\{a\[@\]\})/.test(r.command)||dialectIn(lex(r.command)))));
  assert.ok(OPERATION_ROWS.filter(r=>r.base===r.head).length>=10);
 });
 

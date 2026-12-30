@@ -19,7 +19,7 @@
 // The lines of the index, in order. Each kind names one of them (group).
 export const GUIDANCE_GROUPS=Object.freeze({
  delete:'再帰削除：自分が作ったものの明示の絶対pathだけ（`find -L`・ln・cp・mvと同じcommandにしない）',
- unread:'命令：読み切れないだけの命令は止めない。外部の兆候（URL・取得・一覧の操作）と同じ命令にあると確認になるので、codeはWriteでfileに書き、字句のpathで実行する。長い内容はfileに書いて分ける',
+ unread:'命令：読み切れないだけの命令は止めない。一覧の操作や取得した内容の実行は確認する。codeはWriteでfileに書き、字句のpathで実行する。長い内容はfileに書いて分ける',
  external:'外部の変更（push・deploy・公開・GitHub等）：plan・diff・`--dry-run`の結果を示して利用者に委ねる',
  session:'別session・subagent：レビュー・協議は`host-session claude|codex …`で起動する。モデルを指定する起動は、モデル選択の規則に沿って選ぶ',
  merge:'merge：`merge-check`の合格の後、`gh pr merge <PR> --merge --match-head-commit <完全SHA>`と字句で書く（`--admin`なし）',
@@ -67,7 +67,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'commit.between':entry('commit','整形・修正などは確認の前の命令で行い、確認からcommitまでの間には何も入れずに続ける'),
  'commit.record':entry('commit','確認・commit・レビューを1回のBashで、すべて`&&`でつないで実行する'),
  'commit.rule':entry('commit','その規則のとおりに扱う（Agentは規則を変えず、denyならcommitしない）'),
- 'external.ask':entry('external','Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる',{classes:Object.freeze(['listed','runtime-code','unread-outside','unread-signed','cut-signed'])}),
+ 'external.ask':entry('external','Agentは計画（plan・diff・--dry-run等）の結果を示して利用者に委ねる',{classes:Object.freeze(['listed','fetched-run'])}),
  'external.operation':entry('unread','gh・gitのsubcommand（`pr merge`・`push`等）とその前のoptionは字句で直接書く。xargs・find -exec・parallelの入力や`$(…)`で埋めない。対象が複数なら、対象を先に読み、1つずつ字句の命令として書く',{classes:Object.freeze(['operation'])}),
  'external.deep':entry('unread','wrapperを重ねず、実行する命令を直接書く'),
  'external.tails':entry('unread','読み切れないcodeに多くの語を渡さない。codeはWriteでfileに書いて字句のpathで実行し、多い語はfileに書いてそこから読む'),

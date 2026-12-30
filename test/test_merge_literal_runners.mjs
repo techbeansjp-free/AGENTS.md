@@ -171,13 +171,12 @@ test('#2739 decision A: unread code whose reaching text holds no merge or write 
   'eval "$(mise activate bash)"; gh pr view 1; git merge origin/main',
   'sh -c "$CMD"; gh pr checks 12 && git merge --ff-only origin/main',
  ])assert.deepEqual(outcome(c),{decision:null,kinds:[],merges:[],writes:[]},c);
- // a bound merge after such code keeps the merge reading of the merge alone, and no merge refusal (the external-change
- // guard asks for eval of a substitution, as on main)
+ // A bound merge after local activation keeps exactly the checks of the merge alone (#2825).
  const bound=`gh pr merge 12 --merge --match-head-commit ${H}`;
  assert.equal(whole(bound),null);
  for(const c of [`eval "$(mise activate bash)"; ${bound}`,`eval "$(mise activate zsh)" && ${bound}`]){
   assert.deepEqual(mergeCalls(c),mergeCalls(bound),c);
-  assert.deepEqual(outcome(c).kinds,['external.ask'],c);
+  assert.equal(whole(c),null,c);
  }
 });
 

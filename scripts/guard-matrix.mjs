@@ -71,7 +71,7 @@ export const CONTROLS=[
 // external-change guard asks, the merge guard refuses: PR #2679 comment 8135628623). Each row: {command, base, head,
 // merge}: the decision of the external-change guard on main before step 2 (base) and now (head), and of the merge guard
 // now (merge; it reads gh only: git rows pass it). The rows of data positions (after the operation, or the value of an
-// option before it) stay as before.
+// option before it) stay as before except for the three appended data arguments below (#2825).
 export const OPERATION_ROWS=[
  // gh: a replacement string (-I, -J), a command substitution, the input appended where the operation is
  {command:'echo pr | xargs -I{} gh {} merge 1',base:'pass',head:'deny',merge:'deny'},
@@ -127,8 +127,8 @@ export const OPERATION_ROWS=[
  {command:'find . -name x -exec git {} --force \\;',base:'ask',head:'deny',merge:'pass'},
  // as before: data positions, the values of the options before the operation, a variable, gh api (its own table)
  {command:'echo x | xargs -I{} cat {}',base:'pass',head:'pass',merge:'pass'},
- {command:'echo 1 | xargs gh pr view',base:'ask',head:'ask',merge:'pass'},
- {command:'echo 1 | xargs gh pr merge',base:'ask',head:'ask',merge:'deny'},
+ {command:'echo 1 | xargs gh pr view',base:'ask',head:'pass',merge:'pass'},
+ {command:'echo 1 | xargs gh pr merge',base:'ask',head:'pass',merge:'deny'},
  {command:'echo a | xargs -I{} gh pr view {}',base:'pass',head:'pass',merge:'pass'},
  {command:'echo f | xargs -I{} git add {}',base:'pass',head:'pass',merge:'pass'},
  {command:'fd x -x git add',base:'pass',head:'pass',merge:'pass'},
@@ -160,7 +160,7 @@ export const OPERATION_ROWS=[
  // #2821 (review 001 M2): the replay gives the hook's reader of the values (literal-vars), so this guard reads $X as pr
  // and leaves the merge to the merge guard (merge: deny), as the hook does (#2730)
  {command:'X=pr; gh $X merge 1',base:'pass',head:'pass',merge:'deny'},
- {command:'echo 1 | xargs gh api',base:'ask',head:'ask',merge:'pass'},
+ {command:'echo 1 | xargs gh api',base:'ask',head:'pass',merge:'pass'},
 ];
 /** Every row of the matrix: {writer, path, slot, key, command}. */
 export function rows(){

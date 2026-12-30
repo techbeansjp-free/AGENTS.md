@@ -187,6 +187,32 @@ export function blankQuotedHeredocs(code,toks=lex(code)){
 export function literalVariants(code,options={}){
  const toks=typeof code==='string'?lex(code):[],list=typeof code==='string'?commands(toks):[];
  if(typeof code!=='string'||!code.includes('$'))return identity(list);
+ const fixed=fixedVariants(code,options,toks,list);
+ // #2825: a literal assignment immediately before a variable command can supply its
+ // program even inside a subshell, after && or before another assignment to that name.
+ // This alternative is only for recognising a listed operation. It must never be used
+ // to discharge a confirmation or to change how the merge and delete guards read values.
+ const possibleOf=i=>{
+  const normal=fixed.variantsOf(i),cmd=list[i],prev=list[i-1];
+  if(!cmd?.words?.[0]?.expand||!prev?.words?.length||![';','&&','\n'].includes(prev.end))return normal;
+  const run=cmd.words[0],ref=SPLIT_WORD.exec(code.slice(run.start,run.adjacent));
+  if(!ref)return normal;
+  const name=ref[1]??ref[2];
+  if(SPECIAL.test(name)||PARAMETERS.has(name))return normal;
+  const assigns=prev.words.slice(prev.words[0].v==='export'?1:0);
+  if(!assigns.every(w=>ASSIGN.test(code.slice(w.start,w.adjacent))))return normal;
+  const def=assigns.findLast(w=>w.v.startsWith(name+'='));
+  if(!def||def.expand)return normal;
+  const value=def.v.slice(name.length+1);
+  if(!splittable(value))return normal;
+  const words=value.trim().split(/\s+/).map(v=>resolvedWord(run,v));
+  return [...normal,{...cmd,words:[...words,...cmd.words.slice(1)]}];
+ };
+ return {...fixed,possibleOf};
+}
+const splittable=v=>SPLITTABLE.test(v)&&!!v.trim();
+const resolvedWord=(w,v)=>({...w,v,expand:false,resolved:true,subs:[],exps:[]});
+function fixedVariants(code,options,toks,list){
  const read=blankQuotedHeredocs(code,toks);
  if(read===null||HIDDEN.test(read))return identity(list);
  const parts=shellParts(read);
@@ -303,16 +329,15 @@ export function literalVariants(code,options={}){
   for(const w of [...cmd.words,...targets])if(w.expand)for(const m of (raw(w)??'').matchAll(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*))/g)){const n=m[1]??m[2];const d=defs.get(n);if(d&&holds(d,i))names.add(n);}
   let combos=[new Map()];
   for(const n of names){combos=combos.flatMap(c=>defs.get(n).values.map(v=>new Map([...c,[n,v]])));if(combos.length>VARIANT_BOUND){combos=null;break;}}
-  const word=(w,v)=>({...w,v,expand:false,resolved:true,subs:[],exps:[]});
-  const fix=vals=>w=>{if(!w.expand)return w;const v=resolveWord(raw(w),vals);return v===null?w:word(w,v);};
+  const fix=vals=>w=>{if(!w.expand)return w;const v=resolveWord(raw(w),vals);return v===null?w:resolvedWord(w,v);};
   // #2739: a word that is only an unquoted reference ($C) to a value with white space is read both ways: split into its
   // words (bash, and sh: C='gh pr merge 12'; $C runs gh) and as one word (zsh without SH_WORD_SPLIT runs the program
   // named "gh pr merge 12"). Only a value whose words hold no glob, brace, tilde, quote, backslash or $ (the shell
   // passes them as written) is split; any other stays as written.
   const ways=vals=>w=>{
    const m=w.expand?SPLIT_WORD.exec(raw(w)??''):null,v=m?vals.get(m[1]??m[2]):undefined;
-   if(v===undefined||!/\s/.test(v)||!SPLITTABLE.test(v)||!v.trim())return [[fix(vals)(w)]];
-   return [v.trim().split(/\s+/).map(x=>word(w,x)),[word(w,v)]];
+   if(v===undefined||!/\s/.test(v)||!splittable(v))return [[fix(vals)(w)]];
+   return [v.trim().split(/\s+/).map(x=>resolvedWord(w,x)),[resolvedWord(w,v)]];
   };
   let out=[cmd];
   if(names.size&&combos){
