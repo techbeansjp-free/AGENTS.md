@@ -1332,6 +1332,29 @@
           "afterSha256": "1a6562590ef19d1045d06c4055742d38288e9e6dcd71ccde5cee80f1d5a774eb"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-TEST-SHARDS-CI-001",
+      "status": "staged",
+      "fromVersion": 49,
+      "toVersion": 50,
+      "owner": "repository maintainer (owner request in Issue #2567 on 2026-12-26: 「根本解決するようにしてください！！！」。Issue #2568 の直すこと：「ci.yml で node scripts/test-shard.mjs <i>/<n> を Node.js 24 と engines floor のそれぞれで並列の job に分け、必須 check 名 linux・linux (engines floor) を、全 shard の成功を要求する job に残す（pull_request と merge_group の両方）。lint と npm pack --dry-run は 1 回だけ流す。」。#2777 の調停者の計画、#2781 の判断（2026-12-30：先に全件の shard 化 D を進め、PR の試験を選ぶ C は後に回す）)",
+      "rationale": "Issue #2568: linuxとlinux (engines floor)は、npm testの全件（215 file）をそれぞれ1つのjob（ubuntu-24.04）で流し、直近20 runの成功したjobの所要は中央値15.6分・15.9分、最大20.3分・19.3分だった（2026-12-30）。各版の試験を、node scripts/test-shard.mjs <i>/3を流す3つのshard job（linux shard <i>/3、linux (engines floor) shard <i>/3）に分けて並列に流す。test-shard.mjsはnpm testと同じtest/test_*.mjsの一覧を記録した所要で均して分け、全shardの和が全fileにちょうど1回ずつ一致しなければ止まる。記録の無いfileも中央値の重みでどれかのshardに入るので、後から足したfileも流れる。lintとnpm pack --dry-runはNode.js 24の3番目のshardで1回だけ流す（npm run qualityはlintとnpm testの和）。必須checkの名前linux・linux (engines floor)は、その版の全shardの結果がsuccessのときだけ成功するjobに残す。このjobはif: always()で、shardの失敗・取消し・runnerの未割当てでも走って失敗する（skippedの必須checkは成功と同じに扱われるため）。pull_requestとmerge_groupの両方で同じjobが走り、試験の件数・内容は変えない。shard jobの時間の上限は20分（1 shardの試験は約5分、遅いrunnerで約1.75倍）。checkoutはshard job 2つとhost-protocolの3つになり、scripts/release.mjsが数える数を適用のPRで3にする。runner、Node版、隔離準備、権限、concurrency、checkoutのref、host-protocol job、必須checkとmerge条件は変えない。runnerが割り当てられなかったshardの自動の再実行は、このPRでrerun-not-acquired.ymlを直す（必須checkのjobの失敗が「<名前> shard 」のjobの失敗から来たものなら数えない）。この版は49→50である。同じ49→50のTQP-ASC-PR-AFFECTED-TESTS-001（#2779）はまだ適用されておらず、#2781の判断でこの変更を先に適用する。この適用の後、#2779はこのci.ymlを前にした50→51として登録し直す。このPRは登録だけで、適用は別のPRで行う。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、npm testを1つのjobで流す形へ戻す新規proposalを次versionとして先行登録し、同じ二段階手順で前進させる。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": ".github/workflows/ci.yml",
+          "beforeSha256": "0e78b2e22cd486de3a9a235cacdbb31fab5a3afafef7140332b04eb52dcbb461",
+          "afterSha256": "4ee389568e5d1e4bfd899484cbe5ad0707ebda44b2a8de4c34f810f5f06648ec"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "0e17daca5f3e175f448bacace3bc0da47d0655a74c8dd0dc497a3afbdad95f1f",
+          "afterSha256": "1a6562590ef19d1045d06c4055742d38288e9e6dcd71ccde5cee80f1d5a774eb"
+        }
+      ]
     }
   ]
 }
