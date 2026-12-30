@@ -152,6 +152,9 @@ test('#2753: given an original request without one Issue heading with a body, wh
  // A request of an older review-run (no length of the body): its end cannot be told, so it is not read again.
  const legacy=refreshedIssue(`${head}### Issue #5（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n\nold\n${target}`,{read});
  assert.match(legacy.line,/字数の記録が無い/);
+ // (CodeRabbit on 04e345ecd) A section whose body is empty is no Issue body: it is not read again.
+ const empty=refreshedIssue(`${head}### Issue #6（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n本文: 0字（review-runが数えた。末尾の空白を除く。本文の終わりはこの字数で決める）\n\n\n${target}`,{read});
+ assert.match(empty.line,/本文なし/);
  assert.equal(reads,0,'gh is not asked');
  // The cap of the reference (4000 characters) holds for the Issue body read again.
  const long=refreshedIssue(`${head}### Issue #4（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n本文: 3字（review-runが数えた。本文の終わりはこの字数で決める）\n\nold\n${target}`,{read:()=>({title:'t',url:'u',body:'あ'.repeat(5000)})});

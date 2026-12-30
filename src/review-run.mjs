@@ -346,7 +346,7 @@ export function originalIssueHeadings(text){
   const section=ISSUE_SECTION.exec(text.slice(m.index));
   if(section){
    const bodyStart=m.index+section[0].length,bodyEnd=bodyStart+Number(section[2]);
-   if(bodyEnd<=text.length&&(bodyEnd===text.length||/\s/.test(text[bodyEnd]))){sections.push({at:m.index,bodyStart,bodyEnd,number:m[1]});withBody=true;heading.lastIndex=bodyEnd;continue;}
+   if(bodyEnd<=text.length&&(bodyEnd===text.length||/\s/.test(text[bodyEnd]))){sections.push({at:m.index,bodyStart,bodyEnd,number:m[1]});withBody||=bodyEnd>bodyStart;heading.lastIndex=bodyEnd;continue;}
   }
   if(m[0]===`### Issue #${m[1]}${ISSUE_BODY_KIND}`){withBody=true;legacy=true;}
  }
@@ -398,7 +398,7 @@ export function readRequestParts(promptFile){
   if(p?.schema!==REQUEST_PARTS_SCHEMA||typeof p.original!=='string'||!Array.isArray(p.prompts)||!p.prompts.every(x=>typeof x==='string'))return null;
   if(p.requestSha256!==sha256Of(request)||!request.toString('utf8').startsWith(p.original))return null;
   const i=p.issue;
-  if(i!==null&&!(i&&/^\d+$/.test(String(i.number))&&[i.at,i.bodyStart,i.bodyEnd].every(Number.isSafeInteger)&&0<=i.at&&i.at<i.bodyStart&&i.bodyStart<=i.bodyEnd&&i.bodyEnd<=p.original.length&&p.original.startsWith(`### Issue #${i.number}${ISSUE_BODY_KIND}\n`,i.at)))return null;
+  if(i!==null&&!(i&&/^\d+$/.test(String(i.number))&&[i.at,i.bodyStart,i.bodyEnd].every(Number.isSafeInteger)&&0<=i.at&&i.at<i.bodyStart&&i.bodyStart<i.bodyEnd&&i.bodyEnd<=p.original.length&&p.original.startsWith(`### Issue #${i.number}${ISSUE_BODY_KIND}\n`,i.at)))return null;
   return {original:p.original,issue:i,prompts:p.prompts};
  }catch{return null;}
 }
@@ -2609,7 +2609,7 @@ export async function runReviewRun(args,deps={}){
  }
  if(!recheck){
   promptFile=path.join(runDir,'request.md');
-  const request=reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design,codeGraph})+(selfStart?referenceSection(readReference(chainStartOf(selfStart.members[0]))):'');
+  const request=reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design,codeGraph})+(selfStart?referenceSection(readReference(chainStartOf(selfStart.members[0])),undefined,{previous:(()=>{try{return previousReference(fs.readFileSync(selfStart.members.at(-1).status.promptFile,'utf8'));}catch{return null;}})()}):'');
   fs.writeFileSync(promptFile,request,{flag:'wx',mode:0o600});
   // #2753 (review 002 M3): the parts the re-checks build their requests from.
   const section=originalRequestSection({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel});
