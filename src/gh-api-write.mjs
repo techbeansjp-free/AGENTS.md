@@ -637,3 +637,55 @@ function repoSync(cw,shell){
  // --force, or with a word that may bring it, the call is not read.
  return force||split?{row:'unread',what:'gh repo sync'}:null;
 }
+
+/* #2822 (the coordinator's decision under the owner's words, recorded on the Issue): a gh api call that writes a
+ * repository's or an organization's ruleset or a branch's protection, the last guard on GitHub's side of merging and of
+ * pushing to a default branch, is asked by the hook (src/external-change-guard.mjs externalOperation: a listed
+ * operation, so the exec-time shim runs it and logs it, as it does for every ask). Only a call read as one asks: a
+ * literal method (-X, --method; else POST with a body) that writes (POST, PUT, PATCH, DELETE) and an endpoint whose
+ * resource right after repos/<owner>/<repo>, repositories/<id> or orgs/<org> is rulesets, or a branches/<branch>/…/
+ * protection path of a repository (and below it); or a GraphQL query written in the command that is a mutation calling one of
+ * PROTECTION_MUTATIONS. A method, endpoint or query that is not read is no sign of one (the owner: not reading alone
+ * adds no stop), and a read (GET) passes. Returns the operation's words for the ask, or null. */
+const PROTECTION_MUTATIONS=new Set(['createBranchProtectionRule','updateBranchProtectionRule','deleteBranchProtectionRule',
+ 'createRepositoryRuleset','updateRepositoryRuleset','deleteRepositoryRuleset']);
+export function protectionWrite(cw,{query}={}){
+ const call=Array.isArray(cw)?apiWords(cw.map(String)):null;
+ if(!call||call.endpoint===null)return null;
+ const last=call.method.at(-1);
+ const method=last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
+ if(!['POST','PUT','PATCH','DELETE'].includes(method))return null;
+ const ep=call.endpoint.text;
+ if(GRAPHQL.test(ep)){
+  // (review 001 M1) a query read from a file that the hook's reader reads (#2671 queryFromFiles) is read as written
+  const docs=queryFromFiles(call.fields,query).map(fieldOf).filter(f=>f&&f.key==='query'&&typeof f.value==='string'&&!f.value.startsWith('@')).map(f=>f.value);
+  for(const doc of docs){
+   const toks=graphqlTokens(doc);
+   if(!toks)continue;
+   // (CodeRabbit on 9426dc010) a mutation operation: the word mutation that starts a definition (at depth 0, first or
+   // after the } that ends the one before it), not an operation name (query mutation { … }) or a variable; and a field
+   // of PROTECTION_MUTATIONS that runs (fieldAt: not an alias, an operation or fragment name, a variable or an input key),
+   // wherever it is (also in a fragment the mutation may spread), as graphqlShape reads its table
+   const depth=[];
+   for(let k=0,d=0;k<toks.length;k++){depth.push(d);if(toks[k].kind==='punct'){if('({['.includes(toks[k].text))d++;else if(')}]'.includes(toks[k].text))d--;}}
+   const mutation=toks.some((t,k)=>isName(t,'mutation')&&depth[k]===0&&(k===0||isPunct(toks[k-1],'}')));
+   if(mutation&&toks.some((t,k)=>isName(t)&&PROTECTION_MUTATIONS.has(t.text)&&fieldAt(toks,k,depth)))return 'gh api graphql（rulesetかbranchの保護を変えるmutation）';
+  }
+  return null;
+ }
+ let segs;
+ try{segs=ep.replace(/^[a-z][\w+.-]*:\/\/[^/]*/i,'').replace(/^\/+/,'').replace(/^api\/v3\//i,'').replace(/[?#].*$/s,'').split('/').flatMap(s=>decodeURIComponent(s).split('/')).filter(Boolean).map(s=>s.toLowerCase());}catch{return null;}
+ // (review 001 M2) a . or .. segment is resolved as a client or server that normalizes the path would (repos/o/r/./rulesets,
+ // repos/o/r/issues/../branches/main/protection)
+ {const out=[];for(const x of segs){if(x==='.')continue;if(x==='..'){out.pop();continue;}out.push(x);}segs=out;}
+ // The resource word right after the repository (repos/<owner>/<repo>, also one variable for owner/repo: repos/$R;
+ // repositories/<id>) or the organization (orgs/<org>): a file, ref or repository named rulesets is none.
+ const named=k=>segs[k]==='rulesets'||segs[k]==='branches';
+ const top=segs[0],at=top==='repos'?(!named(3)&&segs[1]?.includes('$')&&named(2)?2:3):top==='repositories'||top==='orgs'?2:-1;
+ if(at<0)return null;
+ const ruleset=segs[at]==='rulesets';
+ // (CodeRabbit on 9426dc010) a branch name may hold / (written, or as %2F): GitHub routes branches/<branch>/… by its end,
+ // so a path that ends in rename renames the branch (branches/feature%2Fprotection/rename), whatever the name holds
+ const protection=top!=='orgs'&&segs[at]==='branches'&&segs.at(-1)!=='rename'&&segs.indexOf('protection',at+2)>=0;
+ return ruleset||protection?`gh api -X ${method} ${ep}（${ruleset?'ruleset':'branchの保護'}の変更）`:null;
+}
