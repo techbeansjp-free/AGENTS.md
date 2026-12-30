@@ -41,14 +41,33 @@ export async function nextVersion({api,repo,sha}){
  return `0.5.${Math.max(max+1,floor)}`;
 }
 // A merge can land while a required check is re-running (for example after ready_for_review); wait for it to settle.
-// After a queue, macos is the push run on main, which starts with the release and may wait for a macOS runner: a run not
-// acquired is cancelled after about 15 minutes and rerun-not-acquired.yml reruns it (#2547). A cancelled or unfinished
+// After a queue, macos is held for the push run on main only while main's macOS is not known to pass (macosOnMainPasses,
+// #2795). That run starts with the release and may wait for a macOS runner: a run not acquired is cancelled after about 15 minutes and rerun-not-acquired.yml reruns it (#2547). A cancelled or unfinished
 // result is held as pending for pushTimeoutMs, so that a rerun can still pass the release; a failure fails at once.
 // 120 minutes covers about 7 of the 8 automatic attempts; a later success needs the release workflow rerun by hand.
 // While only macos is held, poll every pushIntervalMs: one poll reads about 8 API routes, and GITHUB_TOKEN allows about
 // 1,000 requests an hour per repository, shared with rerun-not-acquired.yml (2 minutes: about 240 an hour).
 export const checkWait={timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:15_000,pushIntervalMs:2*60_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
 export const workflowFor=name=>name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';
+// #2795: the newest decided macos job of the push runs on main. Only a job no runner acquired (cancelled with no step, as
+// rerun-not-acquired.yml judges it) decides nothing; such a run's own conclusion can read failure. Any other result that
+// is not success (a failure, a cancel after its steps started such as the job timeout, a skip) decides a fail. Passing means a release need not hold for the source's
+// own push run, which can take up to pushTimeoutMs; a failure, or nothing decided in macosScan runs, keeps the hold.
+export const macosScan=10;
+export async function macosOnMainPasses({api,repo}){
+ const prefix=`/repos/${repo}`,file='.github/workflows/native-verification.yml';
+ const list=await api(`${prefix}/actions/workflows/native-verification.yml/runs?branch=main&event=push&status=completed&per_page=${macosScan}`);
+ demand(Array.isArray(list?.workflow_runs),'Unreadable macOS push runs on main');
+ for(const run of list.workflow_runs){
+  if(run.event!=='push'||run.head_branch!=='main'||run.path!==file||!Number.isSafeInteger(run.id))continue;
+  const jobs=await api(`${prefix}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
+  demand(Array.isArray(jobs?.jobs),'Unreadable macOS push jobs on main');
+  const job=jobs.jobs.find(j=>j.name==='macos'&&j.status==='completed');
+  if(!job||job.conclusion==='cancelled'&&Array.isArray(job.steps)&&job.steps.length===0)continue;
+  return job.conclusion==='success';
+ }
+ return false;
+}
 // The commit-to-PR association can stay empty long after a merge (#1684); fall back to the recently updated closed PRs into main.
 export const pullScanPages=3;
 export async function mergedPullRequest({api,repo,sha}){
@@ -92,11 +111,15 @@ export async function verify({api,repo,sha,version,wait={}}){
  // The base validator stays bound to its pull_request_target run on the PR HEAD even then: that workflow is the base's,
  // while a merge_group run executes the workflow of the merged result, which the PR can change (#2488 M2).
  const trusted=name=>workflowFor(name)==='trusted-quality.yml';
- // #2547: the queue skips the macos job (macOS runners are hard to get), and it runs again on the push to main. After a
- // queue, macos is bound to that push run on the source; its skipped merge_group check is ignored, so until the push run
- // reports, macos is pending, not failed.
- const pushed=name=>queued&&name==='macos';
- const testedOf=name=>queued&&!trusted(name)?sha:pr.head.sha,eventOf=name=>trusted(name)?'pull_request_target':pushed(name)?'push':queued?'merge_group':'pull_request';
+ // #2547: the queue skips the macos job (macOS runners are hard to get), and it runs again on the push to main.
+ // #2795: while the newest decided macos job on main passed, macos is bound to the PR HEAD's pull_request run (a required
+ // check to enter the queue), and the release does not wait for the push run on the source. Otherwise (a macOS failure on
+ // main, or nothing decided) macos is bound to that push run; its skipped merge_group check is ignored, so until the push
+ // run reports, macos is pending, not failed. A failed push run on the source is the newest decided one, so it still fails.
+ const fromHead=queued&&await macosOnMainPasses({api,repo});
+ const headBound=name=>trusted(name)||fromHead&&name==='macos';
+ const pushed=name=>queued&&!fromHead&&name==='macos';
+ const testedOf=name=>queued&&!headBound(name)?sha:pr.head.sha,eventOf=name=>trusted(name)?'pull_request_target':pushed(name)?'push':queued&&!headBound(name)?'merge_group':'pull_request';
  const tested=queued?sha:pr.head.sha;
  const head=await api(`${prefix}/commits/${pr.head.sha}`);
  if(!queued)demand(head.commit.tree.sha===main.commit.tree.sha,'Merged tree differs from tested PR head');
@@ -152,7 +175,7 @@ export async function verify({api,repo,sha,version,wait={}}){
   const run=verifiedRuns.get(runId),workflow=workflowFor(name);
   demand(run.path===`.github/workflows/${workflow}`&&run.head_sha===testedOf(name)&&run.event===eventOf(name)&&run.status==='completed'&&run.conclusion==='success','Workflow run binding mismatch');
  }
- return {sha,version,pr:pr.number,testedHead:tested,tree:main.commit.tree.sha,...(queued?{mergeQueue:true,prHead:pr.head.sha}:{})};
+ return {sha,version,pr:pr.number,testedHead:tested,tree:main.commit.tree.sha,...(queued?{mergeQueue:true,prHead:pr.head.sha,macos:fromHead?'pr-head':'push'}:{})};
 }
 export async function publish({api,repo,sha,version,files,notes}){
  const {tag,prerelease}=releaseVersion(version),prefix=`/repos/${repo}`;
