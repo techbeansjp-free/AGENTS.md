@@ -29,3 +29,11 @@ Feature: test_review_run_2784
   @REQ-PRECOMMIT-001
   Scenario: SCN-INT-REVIEW-RUN-2784-007 #2784: on a re-check, --pre-commit runs only preCommitCommand and the whole testCommand runs at HEAD before the Reviewer
     Then #2784: on a re-check, --pre-commit runs only preCommitCommand and the whole testCommand runs at HEAD before the Reviewer
+
+  @REQ-PRECOMMIT-002
+  Scenario: SCN-INT-REVIEW-RUN-2784-008 #2784: the re-check gate records no pass for a run that did not start on the clean tree it ended on
+    Then #2784: the re-check gate records no pass for a run that did not start on the clean tree it ended on
+
+  @REQ-PRECOMMIT-001
+  Scenario: SCN-INT-REVIEW-RUN-2784-009 #2784: a re-check that adds a --test-command before the commit runs the whole plan, not preCommitCommand
+    Then #2784: a re-check that adds a --test-command before the commit runs the whole plan, not preCommitCommand

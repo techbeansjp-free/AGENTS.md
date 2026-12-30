@@ -1284,8 +1284,10 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
   // #2609 (A): a re-check whose recorded command the guard stops takes a --test-command in its place (recordedGuardStop)
   const shown=refused&&recheck&&bound?.guardStopped&&plan.command===bound.test?recordedGuardStop(refused,null):refused??(plan.added?givenTestStop(plan.added,worktree,decide):null);
   if(shown)return stop(shown.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
- // #2784: the base's short check before the commit, in place of the main test (and an added one); the convention test stays.
- const quick=preCommitCommandPlan(worktree,base);if(quick.stop)return stop(quick.stop);
+ // #2784: the base's short check before the commit, in place of the main test; the convention test stays. A re-check
+ // that adds a --test-command (plan.added) keeps the whole plan (CodeRabbit on 663681e84): the call after the commit takes
+ // the added command only from a record of both runs, so the short check would leave it run nowhere.
+ const quick=plan.added?{}:preCommitCommandPlan(worktree,base);if(quick.stop)return stop(quick.stop);
  if(quick.argv){const refused=testCommandStop(quick.argv,worktree,decide);if(refused)return stop(refused.replace('light-path.jsonのtestCommandを','light-path.jsonのpreCommitCommandを').replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return stop(limit.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  const counted=declaredCountPattern(worktree,base);if(counted.stop)return stop(counted.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));

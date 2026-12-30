@@ -1719,6 +1719,9 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
  // #2784: a declared test that already passed on this tree (this gate's last pass, or review-run --pre-commit's run of
  // the same declared argv) is not run again: a host-session --previous-review called directly re-ran it every time.
  const reused=passedGateTest(root,config.testCommand);
+ // The clean tree before the run: a pass is recorded only when the run starts and ends on it (CodeRabbit on 663681e84:
+ // a test that removed an untracked input would otherwise record a pass for a HEAD it never ran clean).
+ const treeBefore=cleanTree(root);
  if(reused){process.stderr.write(`ASC: 再確認の前のtest（${shown}）は、同じtree ${reused.tree.slice(0,12)}で合格済み（${reused.source}）なので実行しない。\n`);return {ran:false,reused:reused.source};}
  const before=state();
  // #2606: the machine-wide test slot first; a wait past its limit stops as a test that cannot start does.
@@ -1756,14 +1759,14 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
   process.stderr.write(`ASC: 宣言されたtest（${shown}）が上限${minutesSeconds(timeoutMs)}（${timeoutMs} ms）で終わらず止めた（経過${minutesSeconds(Date.now()-started)}）。結果が分からないまま再確認を起動し、この検証は未確認として記録する（合格としない）。${extend}\n`);
   return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`,timing};
  }
- recordGateTest(root,config.testCommand);
+ recordGateTest(root,config.testCommand,treeBefore);
  return {ran:true,timing};
 }
 /** #2784: the record of a declared test the re-check gate passed: the tree it ran on and its argv. */
 const GATE_TEST_FILE='recheck-test.json',GATE_TEST_SCHEMA='asc-recheck-test/v1';
 const cleanTree=root=>{try{return git(root,['status','--porcelain=v1','-z','--untracked-files=normal']).length===0?git(root,['rev-parse','HEAD^{tree}']).trim():null;}catch{return null;}};
-function recordGateTest(root,argv){
- try{const tree=cleanTree(root),dir=reviewStateDir(root);if(!tree||!dir)return;fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(dir,GATE_TEST_FILE),JSON.stringify({schema:GATE_TEST_SCHEMA,tree,command:argv})+'\n',{mode:0o600});}catch{/* not recorded: the next gate runs the test */}
+function recordGateTest(root,argv,treeBefore){
+ try{const tree=cleanTree(root),dir=reviewStateDir(root);if(!tree||tree!==treeBefore||!dir)return;fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(dir,GATE_TEST_FILE),JSON.stringify({schema:GATE_TEST_SCHEMA,tree,command:argv})+'\n',{mode:0o600});}catch{/* not recorded: the next gate runs the test */}
 }
 /** #2784: {tree, source} when the clean worktree's HEAD tree passed `argv` (a declared testCommand) before: the gate's
  * own record, or review-run --pre-commit's record of the same declared argv (not a preCommitCommand pass). Else null. */

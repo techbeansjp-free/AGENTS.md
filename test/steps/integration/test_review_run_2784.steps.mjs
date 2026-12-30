@@ -122,3 +122,32 @@ Then(...nodeTest('#2784: the re-check gate takes a pass of the same declared tes
  const third=await recheckTestGate({targetDirectory:f.repo,targetHead:head,base:'main'});
  assert.equal(third.ran,true);assert.equal(f.testRuns(),2,'a preCommitCommand pass does not stand for the declared test');
 },{mayskip:false}));
+
+// CodeRabbit on 663681e84: a run that removed an untracked input ended clean on HEAD but did not start clean: no pass is recorded.
+Then(...nodeTest('#2784: the re-check gate records no pass for a run that did not start on the clean tree it ended on',undefined,async t=>{
+ const dir=tempDir('asc-2784-input-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const script=path.join(dir,'needs-input.mjs');
+ fs.writeFileSync(script,`import fs from 'node:fs';const had=fs.existsSync('input.tmp');if(had)fs.rmSync('input.tmp');console.log('ℹ tests 1');console.log('ℹ pass '+(had?1:0));process.exit(had?0:1);\n`);
+ const f=setup(t,{light:{testCommand:[process.execPath,script]}});
+ const head=git(f.repo,'rev-parse','HEAD'),argv=localConfig(f.repo,head).testCommand;
+ fs.writeFileSync(path.join(f.repo,'input.tmp'),'x');
+ const first=await recheckTestGate({targetDirectory:f.repo,targetHead:head,base:'main'});
+ assert.equal(first.ran,true);assert.equal(fs.existsSync(path.join(f.repo,'input.tmp')),false);
+ assert.equal(passedGateTest(f.repo,argv),null,'not recorded: the run started with an untracked input');
+ await assert.rejects(recheckTestGate({targetDirectory:f.repo,targetHead:head,base:'main'}),/失敗した/,'run again, and it fails without the input');
+},{mayskip:false}));
+
+// CodeRabbit on 663681e84: a re-check that adds a --test-command before the commit keeps the whole plan, so the added
+// command runs and its result reaches the review after the commit.
+Then(...nodeTest('#2784: a re-check that adds a --test-command before the commit runs the whole plan, not preCommitCommand',undefined,async t=>{
+ const q=quick(t),extra=quick(t),f=setup(t,{light:{preCommitCommand:q.argv}});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);assert.equal(f.testRuns(),1);
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED_ALL);
+ const added=extra.argv.map(a=>shellArg(a)).join(' ');
+ const r=await runChain(chainFor(f,{args:` --base main --test-command ${shellArg(added)}`,after:' --base main'}),f.deps);
+ assert.equal(r.exitCode,0,r.stdout);
+ assert.equal(q.runs(),0,'the short check is not used with an added command');
+ assert.equal(extra.runs(),1,'the added command ran once');assert.equal(f.testRuns(),2,'the recorded command ran once more');
+ assert.equal(f.launches().length,2);assert.match(f.launches()[1].input,/quick\.mjs/,'the added command reaches the re-check request');
+},{mayskip:false}));
+
