@@ -31,7 +31,7 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,expansionsIn,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn,dialectHolds} from './bash-writes.mjs';
+import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn,dialectHolds} from './bash-writes.mjs';
 import {commands,commandReadings,launchReadings,innerCode,ownCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,ghOperationEnd,itemReadings,isXargs,envSplitCode,runnerCode} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
@@ -41,11 +41,11 @@ import {ruleText} from './rule-delivery.mjs';
 import {entryOutput,actionRules} from './action-rules.mjs';
 import {validNoticeContext} from './notice-delivery.mjs';
 import {guided,howOf} from './write-guidance.mjs';
-import {VALUE_OPTION,API_VALUE,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,graphqlTokens,WRITE_ROWS,WRITE_KINDS as WRITE_KIND} from './gh-api-write.mjs';
+import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,graphqlTokens,WRITE_ROWS,WRITE_KINDS as WRITE_KIND} from './gh-api-write.mjs';
 // #2671: a query read from a file (-F query=@<path>) is read as gh will send it, and xargs in replace mode is read.
 import {queryFromFiles,xargsFilled} from './gh-api-write.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
-import {commandEnds,literalVariants,PARAMETERS,valueText} from './literal-vars.mjs';
+import {commandEnds,literalVariants,valueText} from './literal-vars.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -753,205 +753,10 @@ function ghVisit(command,depth,judge,clue,first,count){
  * (shellOf) as the enqueue above. Each is {row, what} (a key of WRITE_ROWS); code below the depth or whose readings are
  * cut, holding gh and a word of a call of the table, is {row:'unread', what:'deep'}. */
 const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GLOB_HINT.test(s)||PROGRAM_HINT(/\bap|\brepo\b|\bsync\b/).test(s)||GH.test(s)&&(WRITE_WORD.test(s)||/\brepo\b/.test(s))};
-// #2826: check the words of the call as well as the whole command text below.
-// A field implies POST. A brace or glob may supply another option. Check quoting
-// before treating a pattern as live (a quoted jq expression often starts with [).
-const BODY_FLAG=/^--(?:field|raw-field|input)(?:[=\s]|$)|^-i*[fF]/;
-const READ_METHOD=/^(?:GET|HEAD)$/i;
-// A source word can also start after an assignment or shell punctuation.
-// Inside an argv word only whitespace can introduce another option.
-const markerPattern=end=>`-(?:[a-zA-Z]*[XfF]|-(?:method|field|raw-field|input)(?=${end}|$))`;
-const BOUNDARY=/[\s=;|&(){},`<>]/.source;
-const MARKER_TEXT=new RegExp(`(?:^|${BOUNDARY})${markerPattern(BOUNDARY)}`);
-const EMBEDDED_MARKER=new RegExp(`\\s${markerPattern(/[=\s]/.source)}`);
-function writeMarker(words,shell){
- for(let i=0;i<words.length;i++){
-  const w=words[i],s=shell?.[i];
-  if(BODY_FLAG.test(w)||s?.brace)return true;
-  const m=/^(?:--method(?:=(.*))?|-i*X(.*))$/s.exec(w);
-  if(m){
-   const method=m[1]??(m[2]?m[2].replace(/^=/,''):words[i+1]);
-   if(!READ_METHOD.test(method??''))return true;
-   continue;
-  }
-  // -iq consumes the following word, -iq.foo consumes its suffix.
-  if(API_VALUE.has(w)||VALUE_OPTION.test(w)||/^-i+[Hqpt]$/.test(w)){
-   const value=shell?.[++i];
-   if(value?.split||value?.brace||value?.globs&&value.lead)return true;
-   continue;
-  }
-  if(/^-i*[Hqpt]/.test(w)||w.startsWith('--')&&w.includes('=')&&API_VALUE.has(w.split('=',1)[0]))continue;
-  if(s?.glob&&(/^[*?[]/.test(w)||/^-[^=]*[*?[]/.test(w))||EMBEDDED_MARKER.test(w)||/^-[a-zA-Z]*[XfF]|^--method\s/.test(w))return true;
- }
- return false;
-}
-// Read names before removing quotes ($R"suffix" reads R). Only plain names
-// qualify, never positional or special parameters. The shell can set names
-// such as _ and OPTARG without an assignment, so they aren't environment
-// inputs either. A split value can end in just a space or '-'.
-function endpointNames(endpoint){
- const names=new Set(),pieces=[];
- let end=0;
- for(const e of expansionsIn(endpoint).exps){
-  const m=/^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::\?)?\})/.exec(endpoint.slice(e.at));
-  if(!m||e.kind!=='var'||e.many)return null;
-  const piece=unquoted(endpoint.slice(end,e.at));
-  if(end&&!/^[/.?&=#,:]/.test(piece))return null;
-  pieces.push(piece);
-  const name=m[1]??m[2];
-  if(PARAMETERS.has(name))return null;
-  names.add(name);
-  end=e.at+m[0].length;
- }
- const tail=unquoted(endpoint.slice(end));
- if(tail&&!/^[/.?&=#,:]/.test(tail))return null;
- pieces.push(tail);
- return names.size&&!MARKER_TEXT.test(pieces.join(''))?names:null;
-}
-// #2826: only these whole words can supply an endpoint variable. Check the
-// substitution as written (including its delimiters), literals after quote removal.
-function endpointValue(word,raw,offset=0){
- if(word.open||word.dialect)return false;
- const value=word.v.slice(offset);
- if(!word.expand)return !/^-|[\s$`*?[\]{}]/.test(value);
- const sub=word.exps?.length===1&&word.exps[0];
- if(sub?.kind!=='cmd')return false;
- const source=raw.slice(offset);
- // Only assignments may quote the substitution or use backquotes.
- if(!offset)return source==='$('+sub.code+')';
- return (source===value||source==='"'+value+'"')&&(value==='$('+sub.code+')'||value==='`'+sub.code+'`');
-}
-// A redirect on done, fi or } feeds reads inside that compound only. Walk
-// backwards so the closing command's redirects are known at the read.
-function* commandsWithInputs(code){
- const groups=[],list=commands(lex(code));
- for(let i=list.length-1;i>=0;i--){
-  const cmd=list[i];
-  if(cmd.scope){
-   if(cmd.scope===')')groups.push({kind:'(',redirs:list[i+1]?.words?.length===0?list[i+1].redirs:[]});
-   else if(groups.at(-1)?.kind==='(')groups.pop();
-   continue;
-  }
-  const ws=cmd.words.map(w=>w.v),close=ws[0]==='}'?'{':CLOSES[ws[0]];
-  if(close)groups.push({kind:close,redirs:cmd.redirs});
-  yield {cmd,ws,groups};
-  for(const v of ws){
-   if(['do','then','else','elif','!'].includes(v))continue;
-   const open=v==='{'?'{':OPENS[v];
-   if(!open||groups.at(-1)?.kind!==open)break;
-   groups.pop();
-  }
- }
-}
-function runtimeInput(cmd,groups){
- let runtime=cmd.start==='|'||cmd.start==='|&'||groups.some(g=>g.kind==='loop');
- for(const r of cmd.redirs.concat(groups.flatMap(g=>g.redirs))){
-  if(!r.op.startsWith('<'))continue;
-  if(r.op!=='<'||r.fd>0||!r.target?.v.startsWith('<(')||!r.target.subs?.length)return false;
-  runtime=true;
- }
- return runtime;
-}
-// A name in a path or an option (-R) is not a shell identifier. Consume
-// plain references first, and include names attached to -v and -a.
-function mentionsEndpoint(text,names){
- for(const m of text.matchAll(/\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*(?::\?)?\})|(?<!\w)(?:-[va])?([A-Za-z_]\w*)/g)){
-  if(!names.has(m[1]))continue;
-  const prev=text[m.index-1],next=text[m.index+m[0].length]??'';
-  if((prev==='/'||prev==='.')&&(!next||/[/.\s;|&]/.test(next)))continue;
-  if(prev==='-'&&/\s/.test(text[m.index-2]??'')&&(!next||/[=\s]/.test(next)))continue;
-  return true;
- }
- return false;
-}
-// Account for every identifier, irrespective of which builtin might use it.
-// Blank only the name at an allowed definition, leaving its value and all
-// other occurrences (including later commands) subject to the same check.
-function endpointSources(code,names,depth=0){
- const text=unquoted(code);
- // A marker word anywhere in the command (including nested shell code)
- // keeps a split endpoint unread even if no assignment names it. Inspect
- // the code of substitutions, never the output they produce at run time.
- if(depth>INNER_DEPTH||MARKER_TEXT.test(text))return false;
- // IFS changes word boundaries, and an indirect expansion or an ANSI-C
- // escape can name a variable without spelling it.
- if(/\$\{!|\bIFS\b/.test(text)||/\bIFS\b|\$'/.test(code))return false;
- const rest=code.split(''),raw=w=>w.start===undefined?'':code.slice(w.start,w.adjacent);
- const blank=(at,length)=>rest.fill(' ',at,at+length);
- for(const {cmd,ws,groups} of commandsWithInputs(code)){
-  let k=0;
-  while(['do','then','else','elif','!','if','while','until','{'].includes(ws[k]))k++;
-  const run=ws[k],args=cmd.words.slice(k+1);
-  const declared=['export','local','declare','readonly'].includes(run);
-  const assigns=declared?args:cmd.words.slice(k);
-  if(assigns.every(w=>ASSIGNED.test(raw(w)))){
-   for(const w of assigns){
-    const [prefix,name]=ASSIGNED.exec(raw(w));
-    if(!names.has(name))continue;
-    if(code[w.adjacent]==='('||!endpointValue(w,raw(w),prefix.length))return false;
-    blank(w.start,name.length);
-   }
-  }else if(run==='for'&&names.has(ws[k+1])&&ws[k+2]==='in'){
-   const values=args.slice(2);
-   if(!values.length||values.length>1&&values.some(w=>w.expand)||
-      !values.every(w=>endpointValue(w,raw(w))))return false;
-   blank(args[0].start,raw(args[0]).length);
-  }else if(run==='read'&&names.has(ws.at(-1))&&(args.length===1||args.length===2&&args[0].v==='-r')){
-   if(!runtimeInput(cmd,groups))return false;
-   blank(args.at(-1).start,raw(args.at(-1)).length);
-  }
-  for(const {cw} of commandReadings(ws.slice(k))){
-   // Source and eval can set names the caller cannot see.
-   if(['eval','source','.'].includes(cw[0]))return false;
-   for(const inner of ownCode(cmd,cw)){
-    const w=cmd.words.find(w=>w.v===inner&&!w.expand);
-    if(!w)continue;
-    if(!endpointSources(inner,names,depth+1))return false;
-    blank(w.start,raw(w).length);
-   }
-  }
-  for(const w of cmd.words){
-   if(!w.subs?.length)continue;
-   const source=raw(w);
-   for(const e of expansionsIn(source).exps){
-    if(e.kind!=='cmd')continue;
-    const sub=source[e.at]==='`'?'`'+e.code+'`':'$('+e.code+')';
-    if(!source.startsWith(sub,e.at))continue;
-    if(!endpointSources(e.code,names,depth+1))return false;
-    blank(w.start+e.at,sub.length);
-   }
-  }
- }
- return !mentionsEndpoint(unquoted(rest.join('')),names);
-}
-// #2826: only the hook sees an unquoted variable in an endpoint. Keep the argv table, the
-// readings of an unknown program as gh, and the refusals for words supplied by runners intact.
-function hookWrite(cw,tokens,code,lead,query,sources){
- const shell=tokens.map(t=>shellOf(t,code)),hit=ghWriteShape(cw,{shell,lead,query});
- if(hit?.row!=='unread'||base(tokens[0]?.v??'')!=='gh'||isXargs(lead))return hit;
- const call=apiWords(cw,shell),ep=call?.endpoint;
- if(!ep?.split||call.extra||hit.what!==`gh api ${ep.text}`||writeMarker(cw,shell))return hit;
- // The endpoint is known to split. Any second such word can introduce options of its own.
- const at=shell.findIndex(s=>s.split);
- if(shell.some((s,i)=>i!==at&&s.split))return hit;
- const token=tokens[at];
- if(!token?.exps?.some(e=>e.split&&e.kind==='var')||
-    token.exps.some(e=>e.many||e.kind!=='var'))return hit;
- const endpoint=code.slice(token.start,token.adjacent).replace(/\\\n/g,'');
- const names=endpointNames(endpoint);
- return names&&sources(code,names)?null:hit;
-}
 export function writeCalls(command,depth=0,{cwd,count}={}){
  if(typeof command!=='string'||!WRITE_HINT.test(command))return [];
- const query=queryFileReader(command,cwd),checked=new Map();
- // Repeated calls with the same endpoint names share the whole-script
- // check. Also check a runner's own reading of its nested shell code.
- const sources=(code,names)=>{
-  const key=[...names].join(',');
-  if(!checked.has(key))checked.set(key,endpointSources(command,names));
-  return checked.get(key)&&(code===command||endpointSources(code,names));
- };
- return ghVisit(command,depth,(cw,tokens,code,lead)=>hookWrite(cw,tokens,code,lead,query,sources),WRITE_WORD,GH_WRITE,count).map(w=>w===DEEP?{row:'unread',what:'deep'}:w===CHOSEN?{row:'unread',what:'chosen'}:w);
+ const query=queryFileReader(command,cwd);
+ return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE,count).map(w=>w===DEEP?{row:'unread',what:'deep'}:w===CHOSEN?{row:'unread',what:'chosen'}:w);
 }
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
  * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's

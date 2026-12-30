@@ -23,6 +23,7 @@ const whole=command=>toolDecision(call(command),{env:{},evidenceDir:EVIDENCE});
 
 // The forms of a reference to a variable given a full SHA by a literal assignment that surely runs before the merge.
 const RESOLVED=[
+ `CURRENT=${H}; gh pr merge 12 --match-head-commit $CURRENT`,
  `H=${H}; gh pr merge 12 --merge --match-head-commit $H`,
  `H=${H}; gh pr merge 12 --merge --match-head-commit "$H"`,
  `H=${H}; gh pr merge 12 --merge --match-head-commit \${H}`,
