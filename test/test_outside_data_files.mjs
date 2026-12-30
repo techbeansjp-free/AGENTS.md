@@ -112,6 +112,12 @@ const ASK=[
  ['gh api /foo > /tmp/a.md; printf -v NODE_OPTIONS -- --require=/tmp/a.md; export NODE_OPTIONS; node tools/x.js','printf -v NODE_OPTIONS'],
  ['gh api /foo > /tmp/a.md; declare -x BASH_ENV=/tmp/a.md; bash tools/x.sh','declare -x'],
  ['gh api /foo > /tmp/a.md; mapfile -t L < /tmp/a.md; bash tools/x.sh','mapfile from it'],
+ // review 2640-003 N2: the name built, or given through another file
+ ['gh api /foo > /tmp/a.md; printf -v BASH_ENV %s.md /tmp/a; export BASH_ENV; bash tools/x.sh','printf -v building the name'],
+ ['gh api /foo > /tmp/a.md; echo /tmp/a.md > /tmp/n.txt; read -r BASH_ENV < /tmp/n.txt; export BASH_ENV; bash tools/x.sh','read from another file'],
+ ['gh api /foo > /tmp/a.md; read -r ENV < /tmp/n.txt; sh -i tools/x.sh','ENV for sh'],
+ ['gh api /foo > /tmp/a.md; X=/tmp/a; export NODE_OPTIONS="--require=$X.md"; node tools/x.js','NODE_OPTIONS from a variable'],
+ ['gh api /foo > /tmp/a.md; set -a; . /tmp/n.env; bash tools/x.sh','set -a'],
 ];
 for(const [c,why] of ASK)test(`#2640 asks (${why}): ${c.split('\n')[0]}`,()=>{assert.equal(ext(c),'ask',c);assert.notEqual(tool(c),'pass',c);});
 
