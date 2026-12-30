@@ -67,8 +67,11 @@ jobs:
            if(!Number.isInteger(run.run_attempt)||run.run_attempt<1)return `attempt ${run.run_attempt} is not a valid number`;
            if(!Array.isArray(jobs.jobs)||jobs.total_count!==jobs.jobs.length)return 'the job list is incomplete';
            const failed=jobs.jobs.filter(job=>!passed.has(job.conclusion));
+           // #2568: a job that requires its shards (ci.yml: "linux" needs "linux shard <i>/<n>") fails when one of them
+           // fails; that failure comes from the shard, and rerunning the failed jobs reruns the shard and then this job.
+           const ofShard=job=>typeof job.name==='string'&&failed.some(other=>typeof other.name==='string'&&other.name.startsWith(`${job.name} shard `));
            if(!failed.some(notAcquired))return 'no job was cancelled before a step ran';
-           if(!failed.every(notAcquired))return 'another job failed, and a rerun would not make the run pass';
+           if(!failed.every(job=>notAcquired(job)||ofShard(job)))return 'another job failed, and a rerun would not make the run pass';
            // Compare only valid ids and numbers: a missing one must not match another missing one.
            if(!Number.isInteger(run.id)||!Number.isInteger(run.run_number))return 'the run has no valid id or number';
            if(!Array.isArray(runs.workflow_runs))return 'the run list is missing';
