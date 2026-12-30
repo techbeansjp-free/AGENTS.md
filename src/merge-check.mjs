@@ -469,9 +469,14 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,pr
   const recorded=statuses.some(status=>status&&typeof status==='object'&&'branch' in status)?statuses.map(status=>status?.branch):[currentBranch(target,snapshots)];
   // #2340 review 5 M2: only non-empty names are branches; with none, no branch's record can be read: refused, not passed.
   if(repo&&!branchName(prBranch))return failRecord(UNKNOWN_BRANCH);
-  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,{head:prHead,base:prMergeBase,baseTip:prBaseTip,mergedPrBranch,snapshots,deferBoundary}):null;
+  // #2783: an unmapped review branch is refused as soon as this PR's branches are known, before the other branches' records
+  // are compared (the same refusal as after them).
+  const unmapped=branches=>statuses.some(status=>!matchesPrReviewBranch(status,branches));
+  const UNMAPPED='The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again';
+  const refuseUnmapped=branches=>{if(unmapped(branches))throw Object.assign(Error(UNMAPPED),{code:'ASC_CHAIN_UNMAPPED'});};
+  const mapping=repo&&prBranch?prReviewBranches(target,repo,prBranch,{head:prHead,base:prMergeBase,baseTip:prBaseTip,mergedPrBranch,snapshots,deferBoundary,mapped:refuseUnmapped}):null;
   const mapped=mapping?.branches??[];
-  if(repo&&prBranch&&statuses.some(status=>!matchesPrReviewBranch(status,mapped)))return failRecord('The recorded review branch does not map to the PR head branch; establish the Git tracking or push mapping and review again');
+  if(repo&&prBranch&&unmapped(mapped))return failRecord(UNMAPPED);
   const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
   if(!branches.length)return failRecord(UNKNOWN_BRANCH);
   return {target,stateDir,common,branches,questionInventory:mapping?.questionInventory??null};

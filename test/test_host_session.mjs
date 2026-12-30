@@ -2990,7 +2990,9 @@ test('#2306: an authorization line that only the base-side diff shows still brin
  const check=await f.review(CLEAN,{previousReviews:[first.outputDir]});
  assert.equal(check.status.review.kind,'merge-resolution');
  const diffText=check.sent.slice(check.sent.indexOf('## ASC review diff'));
- assert(!diffText.includes('doc.owner'),'The diff from the reviewed HEAD does not show the dropped line');
+ // #2753: the re-check diff after a merge of the base is the PR's own change against Git's merge of the reviewed HEAD and
+ // the base, so the conflict the resolution replaced shows the base line it dropped.
+ assert.match(diffText,/-=======\n- if\(!doc\.owner\)return false;[\s\S]*->>>>>>> /,'The re-check diff shows the base line the resolution dropped');
  assert(check.sent.includes('-  if(!doc.owner)return false;')||check.sent.includes('- if(!doc.owner)return false;'),'The base-side diff shows it');
  assert(check.sent.includes('## ASC authorization review')&&check.sent.includes('guard.mjs'),'The authorization rules come with the check');
  // #2661: the location of the line only the base side removed is named too.

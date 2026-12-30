@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 // The workflow cannot check out the repository, so its decision is the script text inside the workflow. These tests run
@@ -52,6 +53,70 @@ test('a push run on the default branch whose only job was not acquired is rerun,
  assert.equal(decide(t,{run:push,jobs,repository,runs:{workflow_runs:[{id:run.id,run_number:run.run_number}]}}).decision,'rerun');
  assert.match(decide(t,{run:push,jobs,repository,runs:{workflow_runs:[{id:run.id+1,run_number:run.run_number+1},{id:run.id,run_number:run.run_number}]}}).reason,/a newer run/);
  assert.equal(decide(t,{run:{...push,run_attempt:maxAttempt},jobs,repository,runs:{workflow_runs:[{id:run.id,run_number:run.run_number}]}}).decision,'exhausted');
+});
+
+// #2568: ci.yml splits npm test into shard jobs, and the required check "linux" is a job that needs them and fails when
+// one fails. A shard not acquired makes that job fail too, after its step ran; the run is rerun all the same.
+test('a required check that fails only because one of its shards was not acquired is rerun with the shard',t=>{
+ const {run}=notAcquired,runs={workflow_runs:[{id:run.id,run_number:run.run_number}]};
+ const job=(name,conclusion,steps)=>({name,status:'completed',conclusion,steps:steps?[{name:'Set up job',status:'completed',conclusion:'success'},{name:'Run',status:'completed',conclusion}]:[]});
+ const of=list=>({total_count:list.length,jobs:list});
+ const gate=job('linux','failure',true),floorGate=job('linux (engines floor)','failure',true);
+ const base=[job('linux shard 1/3','success',true),job('linux shard 3/3','success',true),job('linux (engines floor) shard 1/3','success',true),job('Host protocol (ubuntu-24.04)','success',true)];
+ const cases=[
+  [[...base,job('linux shard 2/3','cancelled',false),gate,job('linux (engines floor)','success',true)],'rerun'],
+  [[...base,job('linux shard 2/3','cancelled',false),job('linux (engines floor) shard 2/3','cancelled',false),gate,floorGate],'rerun'],
+  [[...base,job('linux (engines floor) shard 2/3','cancelled',false),job('linux','success',true),floorGate],'rerun'],
+  // A shard that failed in a step fails again on a rerun.
+  [[...base,job('linux shard 2/3','failure',true),job('linux (engines floor) shard 2/3','cancelled',false),gate,floorGate],/another job failed/],
+  // The floor shard not acquired does not explain a failure of "linux": the prefix is "<name> shard ", not "<name>".
+  [[...base,job('linux (engines floor) shard 2/3','cancelled',false),gate,floorGate],/another job failed/],
+  // The required check failing with every shard passed is its own failure, and nothing was left without a runner.
+  [[...base,gate],/no job was cancelled before a step ran/],
+ ];
+ for(const [list,expected] of cases){
+  const r=decide(t,{run,jobs:of(list),runs});
+  if(typeof expected==='string')assert.equal(r.decision,expected,JSON.stringify(list.map(j=>[j.name,j.conclusion])));
+  else{assert.equal(r.decision,'skip');assert.match(r.reason,expected);}
+ }
+});
+
+// #2568: the ci.yml that quality contract 50 approves (TQP-ASC-TEST-SHARDS-CI-001, applied in a later PR) is kept as a
+// fixture with the same bytes, so the rule above is checked against the job names that ci.yml really gives.
+test('the approved sharded ci.yml names each shard "<required check> shard <i>/<n>", and its not-acquired shard is rerun',t=>{
+ const text=fs.readFileSync(new URL('ci-shards-50.yml',fixtures),'utf8');
+  const proposal=JSON.parse(fs.readFileSync(new URL('../.github/trusted-quality-proposals.json',import.meta.url),'utf8')).proposals.find(p=>p.proposalId==='TQP-ASC-TEST-SHARDS-CI-001');
+ assert.equal(createHash('sha256').update(text).digest('hex'),proposal.targets.find(x=>x.name==='.github/workflows/ci.yml').afterSha256);
+ const jobs={};
+ for(const part of text.slice(text.indexOf('\njobs:\n')+7).split(/^(?= {2}[\w-]+:\n)/m)){const m=/^ {2}([\w-]+):\n/.exec(part);if(m)jobs[m[1]]=part;}
+ // The required checks: one job, a matrix of the two names, run always and failing unless its shards' result is success.
+ const gate=jobs.linux,checks=[...gate.matchAll(/^ {10}- check: (.+)$/gm)].map(m=>m[1]);
+ assert.deepEqual(checks,['linux','linux (engines floor)']);
+ assert.match(gate,/^ {4}name: \$\{\{ matrix\.check \}\}$/m);assert.match(gate,/^ {4}if: always\(\)$/m);
+ assert.match(gate,/^ {4}needs: \[linux-shards, floor-shards\]$/m);
+ assert.match(gate,/^ {10}RESULT: \$\{\{ matrix\.floor && needs\.floor-shards\.result \|\| needs\.linux-shards\.result \}\}$/m);
+ assert.match(gate,/^ {10}test "\$RESULT" = success$/m);
+ // Each shard job is named "<its required check> shard <i>/<n>", the prefix the rerun rule looks for.
+ const names=[];
+ for(const [id,check] of [['linux-shards','linux'],['floor-shards','linux (engines floor)']]){
+  const total=Number(/node scripts\/test-shard\.mjs \$\{\{ matrix\.shard \}\}\/(\d+)$/m.exec(jobs[id])[1]);
+  assert.equal(/^ {4}name: (.+) shard \$\{\{ matrix\.shard \}\}\/(\d+)$/m.exec(jobs[id])?.slice(1).join('|'),`${check}|${total}`,id);
+  const shards=JSON.parse(/^ {8}shard: (\[[\d, ]+\])$/m.exec(jobs[id])[1]);
+  assert.deepEqual(shards,Array.from({length:total},(_,i)=>i+1));
+  names.push(...shards.map(i=>`${check} shard ${i}/${total}`));
+ }
+ // lint and npm pack run once, in one shard of Node.js 24.
+ for(const command of ['npm run lint','npm pack --dry-run --json'])assert.equal(text.split(`run: ${command}\n`).length-1,1,command);
+ // Any one shard not acquired, with its required check failed after it: rerun. The same shard failed in a step: skip.
+ const {run}=notAcquired,runs={workflow_runs:[{id:run.id,run_number:run.run_number}]};
+ const job=(name,conclusion,steps)=>({name,status:'completed',conclusion,steps:steps?[{name:'Run',status:'completed',conclusion}]:[]});
+ for(const missing of names){
+  const check=checks.find(c=>missing.startsWith(`${c} shard `)&&!checks.some(o=>o.length>c.length&&missing.startsWith(`${o} shard `)));
+  const list=[...names.map(n=>n===missing?job(n,'cancelled',false):job(n,'success',true)),...checks.map(c=>job(c,c===check?'failure':'success',true))];
+  assert.equal(decide(t,{run,jobs:{total_count:list.length,jobs:list},runs}).decision,'rerun',missing);
+  const failedList=list.map(j=>j.name===missing?job(missing,'failure',true):j);
+  assert.equal(decide(t,{run,jobs:{total_count:failedList.length,jobs:failedList},runs}).decision,'skip',missing);
+ }
 });
 
 test('a run cancelled by a newer push is not rerun, though its job also has no step',t=>{

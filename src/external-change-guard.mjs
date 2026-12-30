@@ -771,7 +771,7 @@ export function innerCode(cmd,cw,depth=0){
 const nestedCode=(cmd,cw)=>[...substitutionCode(cmd),...ownCode(cmd,cw)];
 // The code of a shell or eval that the command words cw run (innerCode without the substitutions of the whole command:
 // #2311, the commands that find and parallel run read it without a pass over all the words each).
-function ownCode(cmd,cw){
+export function ownCode(cmd,cw){
  const inner=[],n=cw.length?base(cw[0]):'';
  if(SHELL.test(n))inner.push(...shellCode(cw,cmd.redirs));
  // re-check N1: eval -- code (bash and zsh skip the --) is read without it too

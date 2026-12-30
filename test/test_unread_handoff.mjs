@@ -72,11 +72,19 @@ test('#2681: words given to code that is not read are judged as the command writ
   [`bash -c "$(cat ${big})" _ rm -rf /`,'delete.root'],[`node -e "$(cat ${dir}/big.mjs)" gh pr merge 1`,merge],[`bash <(cat ${big}) gh pr merge 1`,merge],
   // a command that starts after many words, within the bounds
   [`bash ${big} a b c d e f g h i j k l gh pr merge 1 --admin`,merge],
-  ["bash -c '\"$@\"' _ rm -rf /",'delete.root'],["sh -c '$0 \"$@\"' gh pr merge 1",merge],["bash -c 'eval \"$1\"' _ 'rm -rf /'",'delete.root']]){
+  ["bash -c '\"$@\"' _ rm -rf /",'delete.root'],["bash -c 'eval \"$1\"' _ 'rm -rf /'",'delete.root']]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'deny',c);
   assert.ok(kinds(d).some(k=>typeof kind==='string'?k===kind:kind.test(k)),`${c}: ${kinds(d)}`);
   assert.match(d.reason,/読み切れないcodeに渡す語が実行し得る命令/,c);
+ }
+ // #2739 (decision A): sh -c code named at run time is code not read, judged as a runner's (flock -c '$0 "$@"' …): the
+ // whole text holds gh … merge, so the merge guard refuses it first with its own reason (the same kind as before)
+ for(const c of ["sh -c '$0 \"$@\"' gh pr merge 1","flock /tmp/l -c '$0 \"$@\"' gh pr merge 1"]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'deny',c);
+  assert.deepEqual(kinds(d),['merge.head'],c);
+  assert.match(d.reason,/入れ子が深く解析できないコード/,c);
  }
  // #2640 (step 2; CodeRabbit on PR #2679): a command named by a variable may start the words after it (launchReadings), and
  // the merge guard reads them itself as the external-change guard does: refused with the merge's own reason
