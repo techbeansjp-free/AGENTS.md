@@ -74,7 +74,7 @@ function runner(w,log=[]){
   // w.runsAt answers other runs at the SHAs it names (a check read at another HEAD reads that commit's runs).
   if((m=/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.exec(route))){const runs=w.runsAt?.[m[1]]??w.runs;return ok({total_count:runs.length,check_runs:slice(runs)});}
   // #2799: the check suites of a commit (none unless the world defines them).
-  if((m=/^repos\/o\/r\/commits\/(\w+)\/check-suites$/.exec(route))){const rows=w.suites??[];return ok({total_count:rows.length,check_suites:slice(rows)});}
+  if(/^repos\/o\/r\/commits\/(\w+)\/check-suites$/.test(route)){const rows=w.suites??[];return ok({total_count:rows.length,check_suites:slice(rows)});}
   if(/^repos\/o\/r\/commits\/(\w+)\/status$/.test(route))return ok({total_count:w.statuses.length,statuses:slice(w.statuses)});
   // The list of a commit's statuses (every status, with its creator; the combined status above names none), and one GitHub App by slug
   // (w.apps[slug] is its id; an unknown slug is a 404, as for a private app read without access).
