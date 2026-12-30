@@ -159,11 +159,14 @@ const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 // stays) before the text is read for what may set a variable (HIDDEN, shellParts, ATTACHED_PAREN), as a single-quoted
 // string is read. The places are the lexer's (lex: a << inside quotes or a comment is no operator). A here-document
 // whose delimiter is not quoted is expanded and stays read; one whose delimiter line is not found keeps the text as
-// written.
+// written. null: a delimiter word holds a $, read otherwise by another shell (the text fixes no value).
 export function blankQuotedHeredocs(code,toks=lex(code)){
  const spans=[];
  for(const t of toks){
   if(t.t!=='redir'||t.heredoc===undefined&&t.delim===undefined)continue;
+  // review 2817-001 M1: a delimiter word with a $ ($"E", $'\x45') is read otherwise by another shell (zsh has no $"…"):
+  // where its here-document ends is not known, and the whole text is kept unread (literalVariants then fixes nothing)
+  if(!Number.isInteger(t.delimAt)||/\$/.test(code.slice(t.delimAt,t.delimEnd)))return null;
   if(!t.quotedDelim)continue;
   if(!t.body?.closed||!Number.isInteger(t.at)||!Number.isInteger(t.delimEnd))return code;
   spans.push([t.at,t.delimEnd],[t.body.from,t.body.to]);
@@ -185,7 +188,7 @@ export function literalVariants(code,options={}){
  const toks=typeof code==='string'?lex(code):[],list=typeof code==='string'?commands(toks):[];
  if(typeof code!=='string'||!code.includes('$'))return identity(list);
  const read=blankQuotedHeredocs(code,toks);
- if(HIDDEN.test(read))return identity(list);
+ if(read===null||HIDDEN.test(read))return identity(list);
  const parts=shellParts(read);
  if(ATTACHED_PAREN.test(parts.bare))return identity(list);
  for(let j=parts.expands.indexOf('$');j>=0;j=parts.expands.indexOf('$',j+1))if(!PLAIN_DOLLAR.test(parts.expands.slice(j)))return identity(list);

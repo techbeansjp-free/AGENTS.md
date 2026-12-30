@@ -25,6 +25,8 @@ test('#2817 blankQuotedHeredocs blanks only the quoted here-documents, keeping e
  assert.equal(b.split('\n').length,t.split('\n').length);
  assert.ok(!b.includes('open(p)')&&!b.includes("'EOF'")&&b.includes('> $S/r.md')&&b.includes('grep x $S/a.md'));
  for(const c of ['S=/a; cat <<EOF > $S/r.md\n$(x)\nEOF\n','S=/a; echo "<<\'E\'"\nS=$(x)\nE\n','S=/a; cat <<\'EOF\'\nno end'])assert.equal(blankQuotedHeredocs(c),c,c);
+ // review 2817-001 M1: a delimiter with a $ is read otherwise by zsh: nothing is read
+ for(const c of ['cat <<$"E"\n$E\nE\n','cat <<$\'\\x45\'\nx\nE\n','cat <<"$E"\nx\n$E\n'])assert.equal(blankQuotedHeredocs(c),null,c);
  for(const c of ['cat <<"EOF"\n(x)\nEOF\n','cat <<\\EOF\n(x)\nEOF\n','\tcat <<-\'EOF\'\n\t(x)\n\tEOF\n'])assert.ok(!blankQuotedHeredocs(c).includes('(x)'),c);
 });
 
@@ -56,6 +58,9 @@ test('#2817 a quoted here-document does not change the decision of the rest of t
 
 // 本番の変更・取り消せない削除の確認が残ることの試験
 test('#2817 merges, deletions and production changes keep their decision with a quoted here-document',()=>{
+ // review 2817-001 M1: zsh ends <<$"E" at the line $E, then runs D=/: D is not fixed, as before
+ assert.doesNotMatch(words('D=/tmp/x; cat <<$"E"\n$E\nD=/\nE\nrm -rf $D'),/rm -rf \/tmp\/x/);
+ assert.doesNotMatch(words("D=/tmp/x; cat <<$'\\x45'\nE\nD=/\nE\nrm -rf $D"),/rm -rf \/tmp\/x/);
  const note="cat <<'EOF' > /tmp/n.md\nnote (x) $(y)\nEOF\n";
  // the value of H outside the here-document is read: the merge is judged as with the SHA written in it
  assert.equal(tool(`H=${H}; ${note}gh pr merge 12 --merge --match-head-commit $H`),tool(`${note}gh pr merge 12 --merge --match-head-commit ${H}`));
