@@ -195,8 +195,13 @@ export async function loadGuard(root,{realFs=false}={}){
  const mod=await import(pathToFileURL(entry).href);
  if(typeof mod.externalChangeDecision!=='function')throw new Error(`${root}: no externalChangeDecision`);
  FRAGMENTS.set(mod,reasonFragments(localImports(entry)));
+ // #2821 (review 001 M2): the reader of the values that the text fixes, as the hook gives it (src/edit-context.mjs
+ // LITERAL), from the same root: without it the readings with the values (#2730, #2821) never run in the replay
+ const lv=path.join(path.resolve(root),'src','literal-vars.mjs');
+ if(fs.existsSync(lv)){const {literalVariants}=await import(pathToFileURL(lv).href);if(typeof literalVariants==='function')LITERALS.set(mod,code=>literalVariants(code,{chain:true,targets:true}));}
  return mod;
 }
+const LITERALS=new WeakMap();
 /** The decision of a guard module on a row: {decision: pass|ask|deny|error, reason, trace}; on an exception reason is
  * null and error is the class name of the exception (its message is dropped). */
 // The reader of git that the hook gives the guard for a push's destination (src/edit-context.mjs hookGit): with --real-fs
@@ -221,9 +226,10 @@ export function decide(mod,row,{realFs=false}={}){
  const input={tool_name:row.tool??'Bash',tool_input:{command:row.command},cwd:row.cwd??undefined};
  const before=misses,run=()=>{
   try{
-   const d=mod.externalChangeDecision(input,{env:{...ENV},platform:PLATFORM,gitRun:replayGit(realFs)});
+   const literal=LITERALS.get(mod);
+   const d=mod.externalChangeDecision(input,{env:{...ENV},platform:PLATFORM,gitRun:replayGit(realFs),...literal?{literal}:{}});
    // a head may say why a row passes (which write reaches which slot, or why none does)
-   const trace=typeof mod.replayTrace==='function'?mod.replayTrace(input,{env:{...ENV},platform:PLATFORM,gitRun:replayGit(realFs)}):null;
+   const trace=typeof mod.replayTrace==='function'?mod.replayTrace(input,{env:{...ENV},platform:PLATFORM,gitRun:replayGit(realFs),...literal?{literal}:{}}):null;
    if(misses!==before)return {decision:'error',reason:null,error:'ESTUB',trace:null};
    return {decision:d?.decision??'pass',reason:d?.reason??null,trace};
   // the message of an exception may hold a path of the command: only its class is kept
