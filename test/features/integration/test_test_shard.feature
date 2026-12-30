@@ -28,3 +28,9 @@ Feature: test_test_shard
 
   Scenario: SCN-INT-TEST-SHARD-009 CLI: it stops before running anything when package.json runs other files, a shard is empty or the argument is wrong
     Then CLI: it stops before running anything when package.json runs other files, a shard is empty or the argument is wrong
+
+  Scenario: SCN-INT-TEST-SHARD-010 CI runs every shard of each Node.js version, as many as it passes to the script
+    Then CI runs every shard of each Node.js version, as many as it passes to the script
+
+  Scenario: SCN-INT-TEST-SHARD-011 the required checks linux and linux (engines floor) pass only when every shard of their version passed
+    Then the required checks linux and linux (engines floor) pass only when every shard of their version passed

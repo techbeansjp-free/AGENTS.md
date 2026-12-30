@@ -95,7 +95,8 @@ export async function verify({api,repo,sha,version,wait={}}){
   const file=await api(`${prefix}/contents/.github/workflows/${name}?ref=${sha}`);
   const text=Buffer.from(file.content,'base64').toString();
   const steps=text.split(/\n(?=\s*- uses: actions\/checkout@)/).slice(1);
-  demand(steps.length===(name==='ci.yml'?2:1),'Unexpected checkout structure');
+  // ci.yml checks out in its two shard jobs (Node.js 24 and the engines floor, #2568) and in host-protocol.
+  demand(steps.length===(name==='ci.yml'?3:1),'Unexpected checkout structure');
   for(const step of steps){
    const checkout=step.split(/\n\s*- (?:uses|name|run):/)[0];
    demand(/^\s+ref: \$\{\{ github.event.pull_request.head.sha \}\}\s*$/m.test(checkout),'CI is not pinned to PR HEAD');

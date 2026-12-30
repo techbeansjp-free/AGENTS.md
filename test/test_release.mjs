@@ -8,7 +8,7 @@ function verification(overrides={}){
   if(Object.hasOwn(overrides,route))return overrides[route];
   if(route.endsWith('/commits/main'))return {sha,commit:{tree:{sha:'tree'}}};
   if(route.includes('/contents/package.json'))return content('{"version":"0.5.0"}');
-  if(route.includes('/contents/.github/workflows/'))return content(('\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n      - uses: actions/setup-node@v4').repeat(route.includes('/ci.yml')?2:1));
+  if(route.includes('/contents/.github/workflows/'))return content(('\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n      - uses: actions/setup-node@v4').repeat(route.includes('/ci.yml')?3:1));
   if(route.includes('/pulls?'))return [{number:12,merged_at:'date',merge_commit_sha:sha,base:{ref:'main'},head:{sha:head,repo:{full_name:repo}}}];
   if(route.endsWith(`/commits/${head}`))return {commit:{tree:{sha:'tree'}}};
   if(route.includes('/actions/runs/')){const i=Number(route.split('/').at(-1));const name=checks[i];const file=name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';return {path:`.github/workflows/${file}`,head_sha:head,event:file==='trusted-quality.yml'?'pull_request_target':'pull_request',status:'completed',conclusion:'success'};}

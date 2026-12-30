@@ -89,7 +89,7 @@ featureごとに別のprocessで動かすのは、node:testがfileごとに別�
 
 ## 全体を数える仕組み
 
-`scripts/test-shard.mjs`は`test/test_*.mjs`だけを数えます。移した試験は`test/test_bdd_suite.mjs`の1 fileに入るので、shardの重みは移行の最後に見直します（CIでは使っていません）。`test/test_temp_dir.mjs`は`test/`の下を再帰で見るので、stepのfileも検査されます。`.agent-skill-chain/file-roles.json`は、`test/features/**`・`test/steps/**`を試験、`test/support/**`を試験の補助、`test/bdd-migration/*.json`を設定とします。stepのfileを試験の役割にするのは、file graphで試験からsrcへのつながりを、移す前と同じようにたどるためです。
+`scripts/test-shard.mjs`は`test/test_*.mjs`だけを数えます。移した試験は`test/test_bdd_suite.mjs`の1 fileに入るので、CIはこのscriptで`npm test`をshardに分けて流します（#2568）。移すほどこの1 fileが重くなり、それを含むshardが遅くなるので、shardの重みは移行の最後に見直します。`test/test_temp_dir.mjs`は`test/`の下を再帰で見るので、stepのfileも検査されます。`.agent-skill-chain/file-roles.json`は、`test/features/**`・`test/steps/**`を試験、`test/support/**`を試験の補助、`test/bdd-migration/*.json`を設定とします。stepのfileを試験の役割にするのは、file graphで試験からsrcへのつながりを、移す前と同じようにたどるためです。
 
 ## 移行が終わった後
 
