@@ -223,6 +223,9 @@ test('#2825 実行する字句で決まる操作だけを確認する',()=>{
  for(const c of ["echo 'kubectl delete ns x' | sudo -u deploy tee -a s.sh; sudo -u deploy bash s.sh","echo 'terraform apply' | doas tee -a s.sh; bash s.sh",
   "echo 'terraform apply' | env tee -a s.sh; bash s.sh","echo 'kubectl delete ns x' | sudo -u root tee -a s.sh >/dev/null; bash s.sh",
   "echo 'terraform apply' | sudo dd of=s.sh conv=notrunc oflag=append; bash s.sh"])assert.equal(atRoot(c)?.decision,'ask',c);
+ // CodeRabbit: a printf that only prints is a message as echo is; printf -v and a printf into a file are not
+ assert.equal(ext('eval "$c"; printf "%s\\n" "terraform apply"'),'pass');
+ for(const c of ["printf -v X 'terraform apply'; eval \"$X\"; bash \"$Y\"","printf 'terraform apply' > s.sh; bash \"$Y\"; bash s.sh"])assert.equal(ext(c),'ask',c);
  for(const c of ['bash "$X"; echo "terraform apply" | grep x','bash "$X"; echo "gh release create" | cat','bash "$X"; echo "terraform apply" | sudo -u x cat'])
   assert.equal(atRoot(c),null,c);
 });

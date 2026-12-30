@@ -8543,7 +8543,8 @@ function dangerMarks(command,cwd){
    const cw=ws.slice(i,end);cw[0]=n;
    // A printed message is data, unless the command writes a file: text
    // printed into it may run later (review 005 H2, 006 H3).
-   if(message||!writesFile&&(ws[i-1]==='echo'||first==='echo'&&i>0)||/^(?:const|let|var)$/.test(ws[i-1]??''))continue;
+   // printf -v sets a variable that later code may run, so it is not a message (CodeRabbit).
+   if(message||!writesFile&&(ws[i-1]==='echo'||(first==='echo'||first==='printf'&&!ws.includes('-v'))&&i>0)||/^(?:const|let|var)$/.test(ws[i-1]??''))continue;
    const op=operationMark(n,cw);
    if(op)return op;
    if(n==='curl'||n==='wget'){
