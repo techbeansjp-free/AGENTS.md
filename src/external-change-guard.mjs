@@ -48,8 +48,8 @@ const HINT=new RegExp(`\\b(?:${TOOL_NAMES}|publish|unpublish|deprecate|${NPM_ABB
 // it missed. (Brace expansion and variables are not read: lex does not expand them. $'…' escapes it decodes as bash does.) QUOTED and mayHold:
 // src/bash-writes.mjs (#2295: the delete and merge guards test their text the same way).
 // #2822: a gh api call that may write a ruleset or a branch's protection (protectionWrite reads the path in any case and
-// percent-decoded, so the test here is too)
-const PROTECTION_HINT=s=>/\bgh\b/.test(s)&&/\bapi\b/.test(s)&&/rulesets|protection|%[0-9a-f]{2}/i.test(s);
+// percent-decoded, so the test here is too; a query read from a file may hold a mutation of it)
+const PROTECTION_HINT=s=>/\bgh\b/.test(s)&&/\bapi\b/.test(s)&&/rulesets|protection|%[0-9a-f]{2}|query=@/i.test(s);
 const hinted=s=>mayHold(HINT,s)||PROTECTION_HINT(s);
 // npm and npx: code that holds one is lexed too (below the Bash command), so the directory where it runs is known (B).
 const NPX=/\bnp[mx]\b/;// Code below the depth bound is not read, only tested for a word of re: in the words that lex reads from it and from the
@@ -658,7 +658,7 @@ export function externalOperation(cw,r=reading(),nested=false){
  }
  if(n==='gh'){
   // #2822: a gh api write of a ruleset or a branch's protection (src/gh-api-write.mjs protectionWrite)
-  const pw=protectionWrite(cw);if(pw)return pw;
+  const pw=protectionWrite(cw,{query:r.b?.query});if(pw)return pw;
   for(const i of lead){
    const second=GH_SECOND.get(rest[i]);if(!second)continue;
    const v=nextWords(rest,i,flag,r);if(!v)return CUT;
@@ -7519,7 +7519,11 @@ export function externalChangeDecision(input,options={}){
  const off=switchedOff(env.ASC_EXTERNAL_CHANGE_ASK),scripts=Array.isArray(options.scripts)?options.scripts:null;
  if(off&&!scripts)return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
- const fresh=(moved,out)=>({left:READ_LIMIT,gitRun:typeof options.gitRun==='function'?options.gitRun:undefined,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null});
+ // #2822 (review 001 M1): the reader of the query files of gh api (options.queryReader: src/gh-query-file.mjs
+ // queryFileReader, given by the caller), made for the Bash command on its first use
+ let reader;
+ const queryOf=()=>typeof options.queryReader!=='function'?undefined:p=>{try{reader??=options.queryReader(command,cwd);return typeof reader==='function'?reader(p):null;}catch{return null;}};
+ const fresh=(moved,out)=>({left:READ_LIMIT,gitRun:typeof options.gitRun==='function'?options.gitRun:undefined,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null,query:queryOf()});
  // One reading of the Bash command: the walk (decided again with the streams moved from the start when an exec moves them),
  // its class, and the operation chosen in a later command.
  const readOnce=literal=>{

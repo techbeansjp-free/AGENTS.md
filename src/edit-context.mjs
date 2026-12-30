@@ -54,6 +54,7 @@ const LAUNCH={launchStarts,launchDirs,launchPlace,launchCodes};
 import {externalExemption} from './external-change-allow-read.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
+import {queryFileReader} from './gh-query-file.mjs';
 import {shellOf,ghWriteDecision,mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
 
 const P=path.posix;
@@ -1245,7 +1246,7 @@ export function toolDecision(input,options={}){
    // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
    // #2678: the project's exemptions apply only to the Bash command of the hook (options.exemptions), not to the
    // commands a wrapper's "$@" runs (depth > 0), the exec shim's calls or the commands ASC starts itself
-   const d=decide(input,decide===externalChangeDecision?{gitRun:hookGit,...options,positional,scripts,exempt:options.exemptions&&depth===0?options.exemptions:undefined,literal:LITERAL}:options);
+   const d=decide(input,decide===externalChangeDecision?{gitRun:hookGit,...options,positional,scripts,exempt:options.exemptions&&depth===0?options.exemptions:undefined,literal:LITERAL,queryReader:queryFileReader}:options);
    // #2640 (step 2): where the external-change guard refuses a wrapper whose "$@" makes commands, those commands are
    // judged first, so a refusal of one of them is given as the command written directly gives it (bash w.sh merge 1 with
    // gh `true` pr "$@": the merge guard's merge.chosen, as for gh `true` pr merge 1); else the guard's own refusal

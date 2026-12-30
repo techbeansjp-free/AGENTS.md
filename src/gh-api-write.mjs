@@ -649,7 +649,7 @@ function repoSync(cw,shell){
  * adds no stop), and a read (GET) passes. Returns the operation's words for the ask, or null. */
 const PROTECTION_MUTATIONS=new Set(['createBranchProtectionRule','updateBranchProtectionRule','deleteBranchProtectionRule',
  'createRepositoryRuleset','updateRepositoryRuleset','deleteRepositoryRuleset']);
-export function protectionWrite(cw){
+export function protectionWrite(cw,{query}={}){
  const call=Array.isArray(cw)?apiWords(cw.map(String)):null;
  if(!call||call.endpoint===null)return null;
  const last=call.method.at(-1);
@@ -657,7 +657,8 @@ export function protectionWrite(cw){
  if(!['POST','PUT','PATCH','DELETE'].includes(method))return null;
  const ep=call.endpoint.text;
  if(GRAPHQL.test(ep)){
-  const docs=call.fields.map(fieldOf).filter(f=>f&&f.key==='query'&&typeof f.value==='string'&&!f.value.startsWith('@')).map(f=>f.value);
+  // (review 001 M1) a query read from a file that the hook's reader reads (#2671 queryFromFiles) is read as written
+  const docs=queryFromFiles(call.fields,query).map(fieldOf).filter(f=>f&&f.key==='query'&&typeof f.value==='string'&&!f.value.startsWith('@')).map(f=>f.value);
   for(const doc of docs){
    const toks=graphqlTokens(doc);
    if(toks&&toks.some((t,k)=>isName(t,'mutation')&&!isPunct(toks[k-1],'$'))&&toks.some(t=>t.kind==='name'&&PROTECTION_MUTATIONS.has(t.text)))return 'gh api graphql（rulesetかbranchの保護を変えるmutation）';
@@ -666,6 +667,9 @@ export function protectionWrite(cw){
  }
  let segs;
  try{segs=ep.replace(/^[a-z][\w+.-]*:\/\/[^/]*/i,'').replace(/^\/+/,'').replace(/^api\/v3\//i,'').replace(/[?#].*$/s,'').split('/').flatMap(s=>decodeURIComponent(s).split('/')).filter(Boolean).map(s=>s.toLowerCase());}catch{return null;}
+ // (review 001 M2) a . or .. segment is resolved as a client or server that normalizes the path would (repos/o/r/./rulesets,
+ // repos/o/r/issues/../branches/main/protection)
+ {const out=[];for(const x of segs){if(x==='.')continue;if(x==='..'){out.pop();continue;}out.push(x);}segs=out;}
  // The resource word right after the repository (repos/<owner>/<repo>, also one variable for owner/repo: repos/$R;
  // repositories/<id>) or the organization (orgs/<org>): a file, ref or repository named rulesets is none.
  const named=k=>segs[k]==='rulesets'||segs[k]==='branches';

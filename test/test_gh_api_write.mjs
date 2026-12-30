@@ -449,3 +449,19 @@ test('本番の変更・取り消せない削除の確認が残る（ruleset・�
  assert.equal(decide(root,'rm -rf /')?.decision,'deny');
  assert.equal(decide(root,'gh api -X DELETE repos/o/r')?.decision,'deny');
 });
+
+test('#2822 (review 001 M1, M2): a protection mutation in a query file the hook reads is asked; dot segments are resolved',async t=>{
+ const root=repo(t);
+ fs.writeFileSync(`${root}/q.graphql`,'mutation{deleteBranchProtectionRule(input:{branchProtectionRuleId:"x"}){clientMutationId}}');
+ fs.writeFileSync(`${root}/r.graphql`,'query{viewer{login}}');
+ assert.equal(decide(root,'gh api graphql -F query=@q.graphql')?.decision,'ask');
+ assert.equal(decide(root,'gh api graphql -F query=@r.graphql'),null);
+ // a file the reader does not read keeps its decision (refused as not read, as on main)
+ for(const c of ['gh api graphql -F query=@missing.graphql','cat q.graphql > q2.graphql; gh api graphql -F query=@q2.graphql'])assert.equal(decide(root,c)?.decision,'deny',c);
+ const {protectionWrite}=await import('../src/gh-api-write.mjs');
+ for(const ep of ['repos/o/r/./rulesets/1','repos/o/r/issues/../branches/main/protection','repos/o/r/x/%2e%2e/rulesets/1'])
+  assert.ok(protectionWrite(['gh','api','-X','PUT',ep]),ep);
+ assert.equal(protectionWrite(['gh','api','-X','PUT','repos/o/r/rulesets/../issues/1']),null);
+ // the hook refuses those paths already (the gh api guard does not read a . or .. segment): they stay refused
+ for(const c of ['gh api -X PUT repos/o/r/./rulesets/1 --input f','gh api -X DELETE repos/o/r/issues/../branches/main/protection'])assert.equal(decide(root,c)?.decision,'deny',c);
+});
