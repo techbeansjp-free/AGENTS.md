@@ -245,3 +245,24 @@ test('guard-replay stub: git config --list gives the command\'s own -c values, a
  const d=externalChangeDecision({tool_name:'Bash',tool_input:{command:'git -c remote.origin.push=HEAD:main push'},cwd:'/x'},{env:{},gitRun:stub});
  assert.equal(d?.decision,'ask');
 });
+
+test('#2821: a push whose destination a variable the text fixes gives is read with its value (B=main; git push origin $B)',t=>{
+ const {work}=repos(t);
+ // the same ask as the push written directly
+ for(const c of ['B=main; git push origin $B','B=main; git push origin "$B"','B=main; git push origin HEAD:$B','B=main; git push origin "HEAD:refs/heads/$B"',
+  'B=main; git push origin ${B}','B=main; git push --delete origin $B','B=master; git push origin $B','B=master; git push origin "HEAD:refs/heads/$B"','B=master; git push origin ${B}',
+  'B=master; git push --delete origin $B','B=main && git push origin $B','B=master && git push origin "$B"','B=main; git push origin x:$B','B=main; git push origin ${B}:${B}',
+  'for B in dev main; do git push origin "$B"; done'])
+  assert.match(asked(c,work)??'',/既定のbranch/,c);
+ // a force push by a variable's +refspec is asked as written directly
+ assert.match(asked('B=fix/x; git push origin +$B',work)??'',/force push/);
+ // a value that is no default branch, and a variable that the text does not fix, pass as before (not read: no new stop)
+ for(const c of ['B=feature; git push origin $B','B=fix/x; git push origin "HEAD:refs/heads/$B"','git push origin "$B"','git push origin $B','for B in a b; do git push origin $B; done',
+  'R=origin; B=fix/x; git push $R $B','B=main; echo push $B','B=main; git log $B && git push origin fix/x'])
+  assert.equal(decide(c,work),null,c);
+ // also where the reading with the values takes back the ask of a script run by a variable's path (#2730)
+ fs.writeFileSync(path.join(work,'ok.sh'),'echo ok\n');
+ for(const c of [`R=${work}; cd "$R" && bash ok.sh; B=main; git push origin $B`,`R=${work}; cd "$R" && bash ok.sh; for B in dev main; do git push origin $B; done`])
+  assert.match(asked(c,work)??'',/既定のbranch/,c);
+ assert.equal(decide(`R=${work}; cd "$R" && bash ok.sh; B=fix/x; git push origin $B`,work),null);
+});

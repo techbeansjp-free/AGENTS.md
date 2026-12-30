@@ -713,7 +713,8 @@ const hasWorktrees=root=>{try{return fs.readdirSync(P.join(root,'.git','worktree
 // (the hook's reader of the real git, given by toolDecision: (dir, globals, args) => {status, stdout}) in the directory
 // the push starts in. A place not known (a directory that a variable gives, GIT_DIR or GIT_WORK_TREE, a branch switched
 // earlier in the command), no reader, or a failed reading is no context: hookPushShape then reads the push by its words
-// alone. A word that a variable or a substitution fills is read as written (a name that is not main); a substitution
+// alone. A word that a variable or a substitution fills is read as written (a name that is not main; #2821: a variable
+// that the text fixes is read with its value, by externalChangeDecision's reading with the values); a substitution
 // that prints the current branch (git branch --show-current, git rev-parse --abbrev-ref HEAD, git symbolic-ref --short
 // HEAD) is read as HEAD, whose destination the context gives. (A push that xargs or parallel appends its input to is code
 // that is not read: the class 'unread', which passes here as other code not read does.)
@@ -721,6 +722,7 @@ const PUSH_WHY={
  force:'git push のforce push（`--force`・`-f`・`--force-with-lease`・`+`の付いたrefspec・`--mirror`。remoteの履歴を書き換える。作業用のbranchへ新しいcommitを足して普通にpushする）',
  default:'既定のbranchを行き先にするか消すgit push（refspecの行き先、`--delete`・`:<branch>`、または設定（push.default・upstream・remote.<name>.push）から決まる行き先が既定のbranch。作業用のbranchへpushし、PRとmergeの手順を通す）',
 };
+const PUSH_ASKS=new Set(Object.values(PUSH_WHY));
 // The git commands that may change the current branch or the configuration a later push reads: every checkout,
 // switch, config, remote, symbolic-ref and worktree, and a branch with an option that renames, copies or sets an
 // upstream (the forms that only read them, git branch --show-current, git config --get, git remote -v, still count:
@@ -7544,6 +7546,27 @@ export function externalChangeDecision(input,options={}){
  // values add no refusal there); an ask the values leave as it is (a listed operation: terraform apply, gh pr create;
  // also where the project exempts it) marks nothing, so the values are judged as written directly
  if(used&&(!used.op||EXTERNAL_DECISION[used.cls]==='allow'))for(const x of valueEntries)x.firstAsked=true;
+ // #2821: a git push whose destination a variable that the text fixes gives (B=main; git push origin $B, HEAD:$B,
+ // --delete origin $B) is read with that value, so a push to a default branch or a force push is asked as when it is
+ // written directly. Only these asks of git push are taken from the reading with the values: a command the first reading
+ // allows gets no other confirmation from it (the owner: not reading alone adds no stop), and a variable that the text
+ // does not fix is read as written, as before.
+ if(!off&&(!op||EXTERNAL_DECISION[cls]==='allow')&&typeof options.literal==='function'&&command.includes('$')&&/\bpush\b/.test(command)){
+  let literal;try{literal=options.literal(command);}catch{literal=undefined;}
+  if(literal){
+   // each k-th value of a for loop over fixed words (for B in main dev; do git push origin $B; done) is read too, as the
+   // values of one run (bounded by the variants: VARIANT_BOUND)
+   let most=1;for(let i=0;i<4096;i++){const l=literal.variantsOf(i);if(!l.length)break;most=Math.max(most,l.length);}
+   const kept=tracing?[...tracing]:null,wrote=traceWrote;let hit=null;
+   for(let k=0;k<most&&!hit;k++){
+    const one=most===1?literal:{variantsOf:i=>{const l=literal.variantsOf(i);return l.length?[l[Math.min(k,l.length-1)]]:l;}};
+    let again=null;try{again=readOnce(one);}catch{again=null;}
+    if(again&&PUSH_ASKS.has(again.op)&&again.cls!=='operation'&&EXTERNAL_DECISION[again.cls]!=='allow')hit=again;
+   }
+   if(hit){op=hit.op;cls=hit.cls;}
+   else if(tracing){tracing.length=0;tracing.push(...kept);traceWrote=wrote;}
+  }
+ }
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
