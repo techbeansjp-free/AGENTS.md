@@ -19,3 +19,6 @@ Feature: test_review_run_2784
 
   Scenario: SCN-INT-REVIEW-RUN-2784-006 #2784: the re-check gate takes a pass of the same declared test on the same clean tree, never a preCommitCommand pass
     Then #2784: the re-check gate takes a pass of the same declared test on the same clean tree, never a preCommitCommand pass
+
+  Scenario: SCN-INT-REVIEW-RUN-2784-007 #2784: on a re-check, --pre-commit runs only preCommitCommand and the whole testCommand runs at HEAD before the Reviewer
+    Then #2784: on a re-check, --pre-commit runs only preCommitCommand and the whole testCommand runs at HEAD before the Reviewer

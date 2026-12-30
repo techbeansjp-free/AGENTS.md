@@ -13,7 +13,7 @@ import {recheckTestGate,passedGateTest} from '../../../src/host-session.mjs';
 import {localCheck,verifyLocalCheck} from '../../../src/local-check.mjs';
 import {localConfig} from '../../../src/risk-check.mjs';
 import {tempDir} from '../../helpers/temp-dir.mjs';
-import {git,setup,CLEAN,runChain,chainFor} from '../../helpers/review-run-fixtures.mjs';
+import {git,setup,CLEAN,INITIAL,RESOLVED_ALL,runChain,chainFor} from '../../helpers/review-run-fixtures.mjs';
 
 // A short check that counts its runs and prints a node:test count line.
 function quick(t){
@@ -41,6 +41,22 @@ Then(...nodeTest('#2784: with preCommitCommand declared, --pre-commit runs only 
  assert.match(verified,/light-path\.jsonのtestCommand）をASCがHEAD/);assert.doesNotMatch(verified,/quick\.mjs|commitの前に作業treeで実行/);
  const record=JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),'pre-commit.json'),'utf8'));
  assert.deepEqual(record.plan,{preCommit:q.argv});
+},{mayskip:false}));
+
+// Review 001 M1: the re-check after a first review with findings: the short check runs before the commit, and the whole
+// testCommand at HEAD (host-session's gate) before the Reviewer; the re-check request names no result of the short check.
+Then(...nodeTest('#2784: on a re-check, --pre-commit runs only preCommitCommand and the whole testCommand runs at HEAD before the Reviewer',undefined,async t=>{
+ const q=quick(t),f=setup(t,{testCommand:true,light:{preCommitCommand:q.argv}});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);
+ assert.equal(f.testRuns(),1);assert.equal(q.runs(),0);assert.equal(f.launches().length,1);
+ fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED_ALL);
+ const r=await runChain(chainFor(f,{args:' --base main'}),f.deps);
+ assert.equal(r.exitCode,0,r.stdout);assert.deepEqual(r.ran,['review-run --pre-commit','git add','git commit','review-run']);
+ assert.equal(q.runs(),1,'the short check ran before the commit');
+ assert.equal(f.testRuns(),2,'the whole test ran once more, at the new HEAD');
+ assert.equal(f.launches().length,2);
+ const request=f.launches()[1].input;
+ assert.doesNotMatch(request,/commitの前だけの検査|commitの前に作業treeで実行/);
 },{mayskip:false}));
 
 Then(...nodeTest('#2784: without preCommitCommand, --pre-commit runs the whole test and the review after the commit takes it, as before',undefined,async t=>{
