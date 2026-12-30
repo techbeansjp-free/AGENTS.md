@@ -7561,7 +7561,7 @@ export function externalChangeDecision(input,options={}){
    const kept=tracing?[...tracing]:null,wrote=traceWrote;let hit=null;
    for(let k=0;k<most&&!hit;k++){
     const one=most===1?literal:{variantsOf:i=>{const l=literal.variantsOf(i);return l.length?[l[Math.min(k,l.length-1)]]:l;}};
-    let again=null;try{again=readOnce(one);}catch{again=null;}
+    let again;try{again=readOnce(one);}catch{again=null;}
     if(again&&again.op===PUSH_WHY.default&&again.cls!=='operation'&&EXTERNAL_DECISION[again.cls]!=='allow')hit=again;
    }
    if(hit){op=hit.op;cls=hit.cls;}
