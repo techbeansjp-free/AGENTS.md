@@ -122,7 +122,10 @@ test('the project launcher reads the hook\'s modules from the compile cache with
  fs.copyFileSync(path.join(root,'src/project-launcher.mjs'),path.join(assets,'bin/asc.mjs'));
  const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
  fs.writeFileSync(path.join(assets,'runtime.json'),JSON.stringify({schema:'asc-runtime/v1',version}));
- const run=(tmp,command,extra={})=>{fs.mkdirSync(tmp,{recursive:true});return node([path.join(assets,'bin/asc.mjs'),'edit-context','--hook'],{input:JSON.stringify({session_id:'cc',cwd:'/w',tool_name:'Bash',tool_input:{command},tool_use_id:'t'}),env:{...process.env,TMPDIR:tmp,ASC_CLI:cli,...extra}});};
+ // The person's own cache settings are not inherited (they would turn this cache off); os.tmpdir() reads TEMP and TMP on
+ // Windows (CodeRabbit on a70bc4303).
+ const inherited={...process.env};delete inherited.NODE_DISABLE_COMPILE_CACHE;delete inherited.NODE_COMPILE_CACHE;
+ const run=(tmp,command,extra={})=>{fs.mkdirSync(tmp,{recursive:true});return node([path.join(assets,'bin/asc.mjs'),'edit-context','--hook'],{input:JSON.stringify({session_id:'cc',cwd:'/w',tool_name:'Bash',tool_input:{command},tool_use_id:'t'}),env:{...inherited,TMPDIR:tmp,TEMP:tmp,TMP:tmp,ASC_CLI:cli,...extra}});};
  const cache=path.join(dir,'on',`asc-compile-cache-${process.getuid?.()??'user'}`);
  for(const command of ['ls -la','rm -rf /','git push --force origin main']){
   const on=run(path.join(dir,'on'),command),off=run(path.join(dir,'off'),command,{NODE_DISABLE_COMPILE_CACHE:'1'});
