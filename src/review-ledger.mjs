@@ -1127,15 +1127,15 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
    if(list.status!==0||list.error)return null;
    const shas=list.stdout.split('\n').filter(Boolean),missing=shas.filter(sha=>!commitPatchIds.has(sha));
    if(missing.length){
-    const log=gitRun(worktree,['--no-replace-objects','log','-p',...DIFF,'--pretty=medium','--no-merges','--no-walk=unsorted','--stdin'],{input:`${missing.join('\n')}\n`,maxBuffer:PATCH_LOG_BYTES});
+    const log=gitRun(worktree,['--no-replace-objects','log','-p',...DIFF,'--pretty=medium','--no-decorate','--no-merges','--no-walk=unsorted','--stdin'],{input:`${missing.join('\n')}\n`,maxBuffer:PATCH_LOG_BYTES});
     if(log.status!==0||log.error)return null;
     const found=new Map(),sizes=new Map();
     if(log.stdout){
      const ids=gitRun(worktree,['patch-id','--stable'],{input:log.stdout,maxBuffer:PATCH_LOG_BYTES});
      if(ids.status!==0||ids.error)return null;
      for(const [id,sha] of ids.stdout.split('\n').filter(Boolean).map(line=>line.split(' ')))found.set(sha,id);
-     // (review L1) Each commit's part of the log (from its `commit` line; --pretty=medium indents the message, and a
-     // diff line has its own first character) is kept with its size, so the range's whole log is bounded as before.
+     // (review L1) Each commit's part of the log (from its `commit` line, undecorated whatever log.decorate says;
+     // --pretty=medium indents the message, and a diff line has its own first character) is kept with its size, so the range's whole log is bounded as before.
      for(const part of log.stdout.split(/^(?=commit [0-9a-f]{40,64}$)/m)){const sha=/^commit ([0-9a-f]{40,64})$/m.exec(part)?.[1];if(sha)sizes.set(sha,Buffer.byteLength(part));}
     }
     // A commit with no patch-id (an empty change) has none to compare.

@@ -562,15 +562,17 @@ test('#2783: with many records of deleted branches, a copy of a merge still stop
  at(f.base);f.change('pr-side1.txt');f.change('pr-side2.txt');const prSide=now();
  f.git('switch','-q','published-topic');f.change('pr-own.txt');f.git('merge','-q','--no-ff','-m','merge into this PR',prSide);const prMerge=now();
  for(let i=0;i<6;i++)gone(`gone-${i}`,()=>f.change(`gone-${i}.txt`));
- gone('gone-copy',()=>f.git('cherry-pick','-m','1',prMerge));
- assert.throws(()=>f.map(now(),f.base,f.tip),error=>f.unknown('open findings')(error)&&error.message.includes('(gone-copy)')&&error.message.includes('equivalent change'),'a branch that copied a merge of this PR');
+ // (review 002 M2) The copy is a question record only: questions are judged after every branch's findings, so its
+ // judgement uses what those comparisons kept, whatever order the file system lists the ledger in.
+ f.git('switch','-q','-c','gone-copy',f.base);f.git('cherry-pick','-m','1',prMerge);f.question('gone-copy',now());f.git('switch','-q','published-topic');f.git('branch','-q','-D','gone-copy');
+ assert.throws(()=>f.map(now(),f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(gone-copy)'),'a branch that copied a merge of this PR');
  // The other way: a deleted branch's merge is copied into this PR, among records whose comparisons read this PR's commits.
  const f2=unpushed(t),at2=sha=>f2.git('switch','-q','--detach',sha),now2=()=>f2.git('rev-parse','HEAD');
  f2.git('branch','-q','-D','wip-topic');
  const gone2=(name,make)=>{f2.git('switch','-q','-c',name,f2.base);make();const sha=now2();f2.findings(name,sha);f2.git('switch','-q','published-topic');f2.git('branch','-q','-D',name);return sha;};
  at2(f2.base);f2.change('side1.txt');f2.change('side2.txt');const side=now2();
  for(let i=0;i<6;i++){at2(f2.base);const own=f2.change(`other-side-${i}.txt`);gone2(`other-${i}`,()=>{f2.change(`other-${i}.txt`);f2.git('merge','-q','--no-ff','-m',`merge side ${i}`,own);});}
- let merge;gone2('merged-copy',()=>{f2.change('more.txt');f2.git('merge','-q','--no-ff','-m','merge side',side);merge=now2();});
- f2.git('switch','-q','published-topic');f2.change('pr-a.txt');f2.git('cherry-pick','-m','1',merge);
- assert.throws(()=>f2.map(now2(),f2.base,f2.tip),error=>f2.unknown('open findings')(error)&&error.message.includes('(merged-copy)')&&error.message.includes('equivalent change'),'this PR copied a merge of a deleted branch');
+ f2.git('switch','-q','-c','merged-copy',f2.base);f2.change('more.txt');f2.git('merge','-q','--no-ff','-m','merge side',side);const merge=now2();f2.question('merged-copy',merge);
+ f2.git('switch','-q','published-topic');f2.git('branch','-q','-D','merged-copy');f2.change('pr-a.txt');f2.git('cherry-pick','-m','1',merge);
+ assert.throws(()=>f2.map(now2(),f2.base,f2.tip),error=>f2.unknown('review questions')(error)&&error.message.includes('(merged-copy)'),'this PR copied a merge of a deleted branch');
 });
