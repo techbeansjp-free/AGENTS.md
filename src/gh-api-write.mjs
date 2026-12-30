@@ -637,3 +637,41 @@ function repoSync(cw,shell){
  // --force, or with a word that may bring it, the call is not read.
  return force||split?{row:'unread',what:'gh repo sync'}:null;
 }
+
+/* #2822 (the coordinator's decision under the owner's words, recorded on the Issue): a gh api call that writes a
+ * repository's or an organization's ruleset or a branch's protection, the last guard on GitHub's side of merging and of
+ * pushing to a default branch, is asked by the hook (src/external-change-guard.mjs externalOperation: a listed
+ * operation, so the exec-time shim runs it and logs it, as it does for every ask). Only a call read as one asks: a
+ * literal method (-X, --method; else POST with a body) that writes (POST, PUT, PATCH, DELETE) and an endpoint whose
+ * resource right after repos/<owner>/<repo>, repositories/<id> or orgs/<org> is rulesets, or a branches/<branch>/…/
+ * protection path of a repository (and below it); or a GraphQL query written in the command that is a mutation calling one of
+ * PROTECTION_MUTATIONS. A method, endpoint or query that is not read is no sign of one (the owner: not reading alone
+ * adds no stop), and a read (GET) passes. Returns the operation's words for the ask, or null. */
+const PROTECTION_MUTATIONS=new Set(['createBranchProtectionRule','updateBranchProtectionRule','deleteBranchProtectionRule',
+ 'createRepositoryRuleset','updateRepositoryRuleset','deleteRepositoryRuleset']);
+export function protectionWrite(cw){
+ const call=Array.isArray(cw)?apiWords(cw.map(String)):null;
+ if(!call||call.endpoint===null)return null;
+ const last=call.method.at(-1);
+ const method=last?last.text.toUpperCase():call.fields.length||call.input?'POST':'GET';
+ if(!['POST','PUT','PATCH','DELETE'].includes(method))return null;
+ const ep=call.endpoint.text;
+ if(GRAPHQL.test(ep)){
+  const docs=call.fields.map(fieldOf).filter(f=>f&&f.key==='query'&&typeof f.value==='string'&&!f.value.startsWith('@')).map(f=>f.value);
+  for(const doc of docs){
+   const toks=graphqlTokens(doc);
+   if(toks&&toks.some((t,k)=>isName(t,'mutation')&&!isPunct(toks[k-1],'$'))&&toks.some(t=>t.kind==='name'&&PROTECTION_MUTATIONS.has(t.text)))return 'gh api graphql（rulesetかbranchの保護を変えるmutation）';
+  }
+  return null;
+ }
+ let segs;
+ try{segs=ep.replace(/^[a-z][\w+.-]*:\/\/[^/]*/i,'').replace(/^\/+/,'').replace(/^api\/v3\//i,'').replace(/[?#].*$/s,'').split('/').flatMap(s=>decodeURIComponent(s).split('/')).filter(Boolean).map(s=>s.toLowerCase());}catch{return null;}
+ // The resource word right after the repository (repos/<owner>/<repo>, also one variable for owner/repo: repos/$R;
+ // repositories/<id>) or the organization (orgs/<org>): a file, ref or repository named rulesets is none.
+ const named=k=>segs[k]==='rulesets'||segs[k]==='branches';
+ const top=segs[0],at=top==='repos'?(!named(3)&&segs[1]?.includes('$')&&named(2)?2:3):top==='repositories'||top==='orgs'?2:-1;
+ if(at<0)return null;
+ const ruleset=segs[at]==='rulesets';
+ const protection=top!=='orgs'&&segs[at]==='branches'&&segs.indexOf('protection',at+2)>=0;
+ return ruleset||protection?`gh api -X ${method} ${ep}（${ruleset?'ruleset':'branchの保護'}の変更）`:null;
+}

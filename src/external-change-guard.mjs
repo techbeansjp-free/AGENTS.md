@@ -1,5 +1,6 @@
 /** #2062: the decision of the PreToolUse hook on a Bash command that changes something outside the machine (cloud,
- * cluster, infrastructure state, a public registry, GitHub releases and workflows) or that cannot be undone in another
+ * cluster, infrastructure state, a public registry, GitHub releases and workflows, #2822: GitHub rulesets and branch
+ * protection) or that cannot be undone in another
  * place (git reset --hard outside the session's worktree, git worktree remove --force, closing Issues/PRs in a loop or
  * by xargs). It asks (permissionDecision 'ask') for such an operation: the owner confirms, and an unattended run (claude -p)
  * does not run it and gets the reason. #2681 (item 5, owner 2026-12-28: 読み切れない拒否を外して進めて; it changes the
@@ -26,6 +27,7 @@ import path from 'node:path';
 import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,expansionsOf,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
 import {gitCall,gitContext,hookPushShape,pushShape} from './exec-shim.mjs';
+import {protectionWrite} from './gh-api-write.mjs';
 
 const P=path.posix;
 // #2186: npm runs a command from a unique prefix of its name (npm pu is npm publish): lib/utils/cmd-list.js deref, the
@@ -45,7 +47,10 @@ const HINT=new RegExp(`\\b(?:${TOOL_NAMES}|publish|unpublish|deprecate|${NPM_ABB
 // lexed. A form of the text with the quotes removed would have to copy every rule of lex, and each review found a rule
 // it missed. (Brace expansion and variables are not read: lex does not expand them. $'…' escapes it decodes as bash does.) QUOTED and mayHold:
 // src/bash-writes.mjs (#2295: the delete and merge guards test their text the same way).
-const hinted=s=>mayHold(HINT,s);
+// #2822: a gh api call that may write a ruleset or a branch's protection (protectionWrite reads the path in any case and
+// percent-decoded, so the test here is too)
+const PROTECTION_HINT=s=>/\bgh\b/.test(s)&&/\bapi\b/.test(s)&&/rulesets|protection|%[0-9a-f]{2}/i.test(s);
+const hinted=s=>mayHold(HINT,s)||PROTECTION_HINT(s);
 // npm and npx: code that holds one is lexed too (below the Bash command), so the directory where it runs is known (B).
 const NPX=/\bnp[mx]\b/;// Code below the depth bound is not read, only tested for a word of re: in the words that lex reads from it and from the
 // code nested in them, each lexing paid for by its characters from the bound b (past it: true, and the command is cut).
@@ -652,6 +657,8 @@ export function externalOperation(cw,r=reading(),nested=false){
   return null;
  }
  if(n==='gh'){
+  // #2822: a gh api write of a ruleset or a branch's protection (src/gh-api-write.mjs protectionWrite)
+  const pw=protectionWrite(cw);if(pw)return pw;
   for(const i of lead){
    const second=GH_SECOND.get(rest[i]);if(!second)continue;
    const v=nextWords(rest,i,flag,r);if(!v)return CUT;
