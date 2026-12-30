@@ -502,7 +502,7 @@ test('#2826: evidence follows a single leading literal cd to a checkout, only up
 test('#2826: a backgrounded cd list cannot supply another checkout’s evidence',t=>{
  const {root}=repo(t),{root:cwd}=repo(t);
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
- for(const tail of ['&& true &','&','&& false ||\n true &','&& { true; } &','&& (true) &',
+ for(const tail of ['&& true &','&','&& y | cat &','&& false ||\n true &','&& { true; } &','&& (true) &',
   '&& if true; then true; fi &','&& i\\\nf true; then true; fi &']){
   const command=`cd ${root} ${tail} ${MERGE}`;
   const d=decide(cwd,command);
@@ -522,14 +522,23 @@ for(const body of ['{ true; } always { true; }','foreach i (1); true; end']){
  });
 }
 
-test('#2826: a pipeline in the leading cd list cannot select a checkout',t=>{
+test('#2826: a piped or grouped cd cannot select a checkout',t=>{
  const {root}=repo(t),{root:cwd}=repo(t);
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
- for(const pre of [`cd ${root} && y | cat`,`cd ${root} | cat`,`cd ${root} && y |& cat`,`(cd ${root})`,`{ cd ${root}; }`]){
+ for(const pre of [`cd ${root} | cat`,`cd ${root} |& cat`,`(cd ${root})`,`{ cd ${root}; }`]){
   const command=`${pre}; ${MERGE}`;
   assert.equal(decide(cwd,command)?.decision,'deny',command);
  }
 });
+
+for(const pipe of ['|','|&']){
+ test(`#2826: evidence follows a foreground cd before && y ${pipe} cat`,t=>{
+  const {root}=repo(t),{root:cwd}=repo(t);
+  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+  assert.equal(decide(cwd,`cd ${root} && y ${pipe} cat; ${MERGE}`),null);
+  assert.equal(decide(root,`cd ${cwd} && y ${pipe} cat; ${MERGE}`)?.decision,'deny');
+ });
+}
 
 test('#2826: a later background list or pipeline leaves the foreground cd in effect',t=>{
  const {root}=repo(t),{root:cwd}=repo(t);

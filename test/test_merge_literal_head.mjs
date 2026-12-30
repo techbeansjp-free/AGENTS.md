@@ -363,7 +363,7 @@ echo "$H"`;
  assert.equal(r.stdout.trim(),'original');
 });
 
-for(const tail of ['&& true &','&& true | cat;','&& false || true &','&& { true; } always { true; } &']){
+for(const tail of ['&& true &','&& true | cat &','&& false || true &','&& { true; } always { true; } &']){
  test(`#2826: a leading cd cannot establish a literal HEAD before ${tail}`,t=>{
   const dir=tempDir('asc-head-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const command=`cd ${dir} && H=${H} ${tail} gh pr merge 12 --match-head-commit "$H"`;
@@ -393,13 +393,25 @@ test('#2826: a leading cd needs a complete, understood command before the separa
 });
 
 for(const command of [
- `H=${H} && true & ${mergeWithHead}`,
+ `H=${H} && ${mergeWithHead} | tail -1`,
  `H=${H} && true | cat; ${mergeWithHead}`,
  `H=${H} || false && true |& cat; ${mergeWithHead}`,
  `true | cat && H=${H} && ${mergeWithHead}`,
+]){
+ test(`#2826: a pipeline leaves a separate HEAD assignment in effect: ${command}`,()=>{
+  assert.deepEqual(mergeCalls(command,0,{detail:true}).map(c=>c.sha),[H]);
+  assert.equal(whole(command),null);
+  assert.deepEqual([...whole(command.replace(H,OTHER)).kinds],['merge.evidence']);
+ });
+}
+
+for(const command of [
+ `H=${H} | cat; ${mergeWithHead}`,
+ `true | H=${H}; ${mergeWithHead}`,
+ `H=${H} && true & ${mergeWithHead}`,
  `H=${H} && ${mergeWithHead} && true &`,
 ]){
- test(`#2826: no literal HEAD from a background or piped list: ${command}`,()=>{
+ test(`#2826: no literal HEAD from a background list or piped assignment: ${command}`,()=>{
   assert.deepEqual(mergeCalls(command,0,{detail:true}).map(c=>c.sha),[null]);
   const d=whole(command);
   assert.equal(d?.decision,'deny');
@@ -407,11 +419,13 @@ for(const command of [
  });
 }
 
-test('#2826: a later background list does not invalidate a foreground HEAD assignment',t=>{
+test('#2826: a later pipeline or background list leaves the leading cd and HEAD assignment in effect',t=>{
  const dir=tempDir('asc-head-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const command=`cd ${dir} && H=${H} && true; x & gh pr merge 12 --match-head-commit "$H"`;
- assert.equal(mergeCalls(command,0,{detail:true})[0].sha,H);
- assert.equal(whole(command),null);
+ for(const tail of ['true; x &','true | cat;']){
+  const command=`cd ${dir} && H=${H} && ${tail} ${mergeWithHead}`;
+  assert.equal(mergeCalls(command,0,{detail:true})[0].sha,H,command);
+  assert.equal(whole(command),null,command);
+ }
 });
 
 test('#2826: a cd without search permission can skip the HEAD assignment',{skip:process.getuid?.()===0},t=>{

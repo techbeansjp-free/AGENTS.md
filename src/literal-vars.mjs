@@ -153,8 +153,8 @@ const CLOSE=new Set(['done','fi','}']);
 const UNQUOTED_SAFE=/^[^\s*?[\]{}~]+$/;
 const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 
-// A trailing & applies to the entire &&/|| list. Only mark top-level commands
-// once the list has a known foreground end and no pipeline. If a compound is
+// A pipe excludes only its own commands. A trailing & applies to the entire
+// &&/|| list, so wait for its end before marking any command. If a compound is
 // unfamiliar we cannot tell which subsequent separators belong to its body.
 const SIMPLE_BUILTINS=new Set([...FIXED_BUILTINS,'export','eval','[','test','read','printf']);
 export function foregroundLists(code,list){
@@ -197,24 +197,22 @@ export function foregroundLists(code,list){
   }
   return true;
  }
- let piped=false;
+ const isPipe=op=>op==='|'||op==='|&';
  for(let i=0;i<list.length;i++){
-  const {scope,words,end}=list[i];
+  const {scope,words,start,end}=list[i];
   if(scope==='('){groups.push(')');continue;}
   if(scope===')'){
    if(groups.pop()!==')')break;
   }else{
-   if(!groups.length)pending.push(i);
+   if(!groups.length&&!isPipe(start)&&!isPipe(end))pending.push(i);
    if(!understood(words))break;
   }
   if(end===undefined&&i+1<list.length&&(groups.at(-1)!==')'||list[i+1].scope!==')'))break;
   if(groups.length)continue;
-  if(end==='&&'||end==='||')continue;
-  if(end==='|'||end==='|&'){piped=true;continue;}
+  if(end==='&&'||end==='||'||isPipe(end))continue;
   if(end!==undefined&&end!==';'&&end!=='\n'&&end!=='&')break;
-  if(!piped&&end!=='&')for(const j of pending)foreground[j]=true;
+  if(end!=='&')for(const j of pending)foreground[j]=true;
   pending.length=0;
-  piped=false;
  }
  return foreground;
 }

@@ -38,13 +38,23 @@ test('#2720: a gh api read whose words refer to a fixed variable is read with th
  }
 });
 
-test('#2826: gh api reads an endpoint variable only from a foreground list',()=>{
+for(const command of [
+ "P=12 && gh api repos/o/r/pulls/$P/comments | jq '.[].body'",
+ 'P=12 && true | cat; gh api repos/o/r/pulls/$P/reviews',
+ 'P=12 && true |& cat; gh api repos/o/r/pulls/$P/reviews',
+]){
+ test(`#2826: gh api reads a variable assigned outside the pipeline: ${command}`,()=>{
+  assert.equal(whole(command),null);
+ });
+}
+
+test('#2826: gh api rejects an assignment in a pipeline or a background list',()=>{
  const api='gh api repos/o/r/pulls/$P/reviews';
  assert.equal(whole(`P=12 && true; ${api}`),null);
- for(const tail of ['&','| cat;','|& cat;']){
-  const d=whole(`P=12 && true ${tail} ${api}`);
-  assert.equal(d?.decision,'deny',tail);
-  assert.deepEqual([...d.kinds],['ghapi.unread'],tail);
+ for(const pre of ['P=12 && true &','P=12 && true | cat &','P=12 | cat;','true | P=12;','P=12 |& cat;','true |& P=12;']){
+  const d=whole(`${pre} ${api}`);
+  assert.equal(d?.decision,'deny',pre);
+  assert.deepEqual([...d.kinds],['ghapi.unread'],pre);
  }
 });
 
