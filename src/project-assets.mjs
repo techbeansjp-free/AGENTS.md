@@ -96,7 +96,9 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The reader of the query file of `gh api graphql -F query=@<path>` the hook and the shim share, src/gh-query-file.mjs: 390
 // (same reserve).
 // The values the text of a Bash command fixes for its variables, for the gh guards, src/literal-vars.mjs: 391 (same reserve).
-const maxAssets=391;
+// The check that a change only adds literal entries to a declared table, for the risk tier, src/literal-table.mjs: 392
+// (same reserve).
+const maxAssets=392;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The
