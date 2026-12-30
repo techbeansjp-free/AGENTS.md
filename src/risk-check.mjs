@@ -9,6 +9,7 @@ import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,diffBlocksByPath,withStdinFile} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 import {deployWorkflows,deployReasons,isWorkflowFile} from './workflow-triggers.mjs';
+import {tableAdditionOnly} from './literal-table.mjs';
 
 export {deployWorkflows,deployReasons,isWorkflowFile};
 
@@ -122,7 +123,61 @@ export function riskGate(files,config){
  }
  // #2179 (design C): a light change is docs only (every file passed lightKind), so no testCommand is needed or run for it.
  const docsOnly=files.length>0&&!anyProtected&&files.every(f=>PLAIN_DOCS.test(f.path));
- return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly}};
+ const small=reasons.length?smallTier(files,cfg):{tier:'docs',reasons:[]};
+ return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly},tier:small.tier,tierReasons:small.reasons};
+}
+
+/**
+ * #2778: the risk tiers. `docs` is the light path above (no independent review). `small` and `table` keep the first
+ * independent review and the required CI, and need no re-check unless that review reports a High (merge-check --small
+ * recomputes the tier at the PR HEAD from the base's configuration; the Agent can only go to `normal`, by not passing it).
+ * `small`: a few files and lines of code or tests outside the protected paths. `table`: as small, where each protected
+ * file only gains literal entries in the tables the base declares as narrowing what is allowed (small.tables, effect
+ * "narrow"; a table that widens is never declared, so adding to it stays normal). Unlike the light path a test may change
+ * (the review reads it), but no test is removed or skipped. A deploy on merge does not make it normal: the change is
+ * still reviewed and tested before the merge.
+ */
+export const SMALL_DEFAULTS={maxFiles:5,maxLines:100};
+export const SMALL_PROTECTED=rx('hook/merge/delete','hook','merge','delet');
+export function smallConfig(cfg){
+ if(cfg?.invalid||(cfg&&cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean'))return {why:'invalid light-path.json'};
+ if(cfg?.enabled===false)return {why:'disabled (.agent-skill-chain/light-path.json enabled:false)'};
+ if(cfg?.reviewRequired===true)return {why:'reviewRequired is true in light-path.json'};
+ const s=cfg?.small;
+ if(s===false)return {why:'disabled (light-path.json small:false)'};
+ if(s!==undefined&&(!s||typeof s!=='object'||Array.isArray(s)))return {why:'invalid light-path.json (small must be an object or false)'};
+ const tables=s?.tables??[];
+ if(!Array.isArray(tables)||!tables.every(t=>t&&typeof t==='object'&&typeof t.path==='string'&&t.path&&typeof t.name==='string'&&t.name&&t.effect==='narrow'))return {why:'invalid light-path.json (small.tables must be [{path, name, effect: "narrow"}])'};
+ return {maxFiles:posInt(s?.maxFiles,SMALL_DEFAULTS.maxFiles),maxLines:posInt(s?.maxLines,SMALL_DEFAULTS.maxLines),tables};
+}
+export function smallTier(files,config){
+ const cfg=config&&typeof config==='object'?config:null,c=smallConfig(cfg),reasons=[];
+ if(c.why)return {tier:'normal',reasons:[c.why]};
+ if(!files.length)return {tier:'normal',reasons:['no change']};
+ const nonTestFiles=countedFiles(files).length,nonTestLines=files.filter(f=>!isTest(f.path)).reduce((n,f)=>n+(f.additions||0)+(f.deletions||0),0);
+ if(nonTestFiles>c.maxFiles)reasons.push(`${nonTestFiles} non-test files changed (small: max ${c.maxFiles})`);
+ if(nonTestLines>c.maxLines)reasons.push(`${nonTestLines} non-test lines changed (small: max ${c.maxLines})`);
+ const extra=[];
+ for(const p of Array.isArray(cfg?.protectedPaths)?cfg.protectedPaths:[]){try{extra.push(new RegExp(p,'i'));}catch{reasons.push(`protectedPaths has an invalid pattern: ${String(p).slice(0,80)}`);}}
+ let table=false;
+ for(const f of files){
+  if(!['added','modified'].includes(f.status))reasons.push(`${f.path}: status ${f.status} (only added or modified files)`);
+  for(const [mark,what] of [['binary','binary file'],['submodule','submodule'],['modeChange','file mode change'],['symlink','symlink']])if(f[mark])reasons.push(`${f.path}: ${what}`);
+  if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
+  if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
+  if(isTestArea(f.path)&&(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0))reasons.push(`${f.path}: removes a test declaration`);
+  // Every file is checked by its path, a test or a document included (review H1: a test-named workflow or hook, and the
+  // agent instruction files, are protected whatever their kind); the one exception is a declared table below.
+  const hit=PROTECTED.find(p=>p.pattern.test(f.path))??SMALL_PROTECTED.find(p=>p.pattern.test(f.path))??(extra.some(r=>r.test(f.path))?{category:'config.protectedPaths'}:null);
+  const names=c.tables.filter(t=>t.path===f.path).map(t=>t.name);
+  if(hit||changesAuthorization(f)){
+   if(!names.length){reasons.push(hit?`${f.path}: protected path (${hit.category})`:`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);continue;}
+   const r=f.status==='modified'?tableAdditionOnly(f.oldText,f.newText,names):{ok:false,why:'a declared table file is not modified in place'};
+   if(!r.ok){reasons.push(`${f.path}: ${hit?`protected path (${hit.category})`:'names authorization'}, and not only literal entries added to its declared tables: ${r.why}`);continue;}
+   table=true;
+  }
+ }
+ return reasons.length?{tier:'normal',reasons}:{tier:table?'table':'small',reasons:[]};
 }
 
 // The repository is the one of cwd, read without inherited Git variables: no GIT_* (GIT_DIR=... from a hook or a shell,
@@ -386,7 +441,7 @@ function pendingFiles(worktree,unread){
 /** Gate over the local diff, plus the clean-tree and deploy-on-merge checks. #2179 (design C): only a docs-only change
  * is light, so risk-check runs no test (review-run runs the project's test before the review). */
 export function riskCheck(worktree,base){
- const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
+ const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,tier:'normal',config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
   const dirty=uncommittedOf(worktree);
@@ -403,12 +458,14 @@ export function riskCheck(worktree,base){
   if(unread.length)Object.assign(out.uncommitted,{notReadForAuthorization:unread.slice(0,MAX_LISTED),notReadCount:unread.length});
   // Which config decided it: absent means on by default, so a stale local base is visible in the output.
   out.config=cfg===null?'absent (on by default)':cfg.invalid||(cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean')?'invalid':cfg.enabled===false?'disabled':'present';
-  Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
+  Object.assign(out,{tier:dirty?'normal':gate.tier,...(gate.tierReasons?.length?{tierReasons:gate.tierReasons}:{}),reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
   out.reasons.push(...localDeployWorkflows(worktree,base));
+  // #2778: a docs change the light path does not take for a deploy on merge is still a small one (it keeps its review).
+  if(out.reasons.length&&out.tier==='docs'){const t=smallTier(files,cfg);out.tier=dirty?'normal':t.tier;if(t.reasons.length)out.tierReasons=t.reasons;}
   // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
   // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
   if(!dirty)out.method=methodRecord(worktree,base)??undefined;
- }catch(error){out.reasons.push(error.message);}
+ }catch(error){out.reasons.push(error.message);out.tier='normal';}
  out.path=out.reasons.length?'normal':'light';
  if(out.path==='normal')out.review=reviewLaunch(worktree,base);
  return out;

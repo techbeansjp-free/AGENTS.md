@@ -4052,3 +4052,68 @@ test('questions: a provisional decision on an 未確認 line does not settle the
  const decided=questions(body,entries,withComments(comment(1,'asc-question-decision r0-Q1 対象外\n'+sources[0])),{bind:false});
  assert.equal(decided.result.passed,true,decided.found.detail);
 });
+
+// #2778: merge-check --small. The tier is recomputed at the PR HEAD from the base's config; in the small tier a first
+// review without High stands without a re-check (its Medium and the remediation commits after it), and nothing else changes.
+test('--small accepts a first review without High and the commits after it only when the tier at the PR HEAD is small',()=>{
+ const smallWorld=(files,config={enabled:true})=>{
+  const w=lightWorld(files,config==='absent'?undefined:config),e=evidenceWorld();
+  if(config==='absent')w.lightConfig=undefined;
+  for(const [k,v] of Object.entries(e.compare))if(k!==`main...${HEAD}`)w.compare[k]=v;
+  w.commitInfo[HEAD]={...w.commitInfo[HEAD],parents:[{sha:REVIEWED}]};
+  return w;
+ };
+ const check=(w,specs,options={})=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain(specs),...options},{runner:runner(w),sleep:()=>{}});
+ const catalogue=over=>`- M1 Medium src/util.mjs:1: x\n\n\`\`\`asc-findings\n[{"id":"M1","severity":"Medium","where":"src/util.mjs:1","overPermission":${over}}]\n\`\`\`\nASC-REVIEW high=0 medium=1 low=0\n`;
+ const first=[{head:REVIEWED,result:catalogue(false)}];
+ // A Medium that allows too much keeps its re-check; a PR HEAD still at the reviewed HEAD fixed nothing.
+ const over=check(smallWorld([['src/util.mjs']]),[{head:REVIEWED,result:catalogue(true)}],{small:true});
+ assert.equal(status(over,'reviewEvidence'),'fail');assert.doesNotMatch(detail(over,'reviewEvidence'),/small tier/);
+ const same=smallWorld([['src/util.mjs']]);same.compare[`main...${REVIEWED}`]={...same.compare[`main...${HEAD}`]};
+ const unfixed=mergeCheck({repo:REPO,pr:7,head:REVIEWED,base:'main',reviewStatus:reviewChain(first),small:true},{runner:runner(Object.assign(same,{pr:{...same.pr,headRefOid:REVIEWED}})),sleep:()=>{}});
+ assert.doesNotMatch(detail(unfixed,'reviewEvidence'),/small tier/);
+ const ok=check(smallWorld([['src/util.mjs'],['test/test_util.mjs']]),first,{small:true});
+ assert.equal(status(ok,'riskTier'),'pass',detail(ok,'riskTier'));
+ assert.equal(status(ok,'reviewEvidence'),'pass',detail(ok,'reviewEvidence'));assert.match(detail(ok,'reviewEvidence'),/small tier: the first review's 1 Medium/);
+ assert.equal(status(ok,'reviewedHead'),'pass',detail(ok,'reviewedHead'));assert.match(detail(ok,'reviewedHead'),/small tier: the PR HEAD descends from the first reviewed HEAD/);
+ // Without --small nothing changes, and the stop names the way.
+ const plain=check(smallWorld([['src/util.mjs']]),first);
+ assert.equal(status(plain,'reviewEvidence'),'fail');assert.match(detail(plain,'reviewEvidence'),/run merge-check with --small/);assert.equal(plain.items.some(i=>i.name==='riskTier'),false);
+ // A High in the first review keeps the re-check.
+ const high=check(smallWorld([['src/util.mjs']]),[{head:REVIEWED,high:1}],{small:true});
+ assert.equal(status(high,'riskTier'),'pass');assert.equal(status(high,'reviewEvidence'),'fail');assert.doesNotMatch(detail(high,'reviewEvidence'),/small tier/);
+ // A re-check in the chain: the normal rules decide (the small tier is about a first review alone).
+ const rechecked=check(smallWorld([['src/util.mjs']]),[{head:REVIEWED,medium:1},{head:REVIEWED}],{small:true});
+ assert.doesNotMatch(detail(rechecked,'reviewedHead'),/small tier/);
+ // Normal at the HEAD (a protected path, or over the limit): --small is info and changes nothing.
+ for(const files of [[['.github/workflows/ci.yml']],[['src/hooks/pre.mjs']],['a','b','c','d','e','f'].map(n=>[`src/${n}.mjs`])]){
+  const r=check(smallWorld(files),first,{small:true});
+  assert.equal(status(r,'riskTier'),'info',detail(r,'riskTier'));assert.equal(status(r,'reviewEvidence'),'fail');assert.equal(status(r,'reviewedHead'),'fail');
+ }
+ // Disabled on the base; and on a base without light-path.json (the distributed default) the tier is on (review M4).
+ assert.equal(status(check(smallWorld([['src/util.mjs']],{enabled:false}),first,{small:true}),'riskTier'),'info');
+ const absent=check(smallWorld([['src/util.mjs']],'absent'),first,{small:true});
+ assert.equal(status(absent,'riskTier'),'pass',detail(absent,'riskTier'));assert.equal(status(absent,'reviewedHead'),'pass');
+ // Review M3: a change the tier cannot read (100 files or more) is info, not an unreadable item.
+ const many=check(smallWorld(Array.from({length:120},(_,i)=>[`src/f${i}.mjs`])),first,{small:true});
+ assert.equal(status(many,'riskTier'),'info',detail(many,'riskTier'));
+ // Review L1: with --small given and the tier normal, the stop does not name --small again.
+ assert.doesNotMatch(detail(many,'reviewEvidence'),/run merge-check with --small/);
+ // A HEAD that does not descend from the first reviewed HEAD is not its remediation.
+ const apart=smallWorld([['src/util.mjs']]);apart.compare[`${REVIEWED}...${HEAD}`]={status:'diverged',files:[],merge_base_commit:{sha:MB}};
+ assert.equal(status(check(apart,first,{small:true}),'reviewedHead'),'fail');
+ assert.throws(()=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',light:true,small:true},{runner:runner(world())}),/--small takes the review evidence/);
+});
+
+test('--small takes a declared narrowing table at a protected path from the texts at the merge base and the HEAD',()=>{
+ const was="const WRAPPERS=new Set(['sudo','nice']);\nexport const f=w=>WRAPPERS.has(w);\n";
+ const world2=(now,tables=[{path:'src/delete-guard.mjs',name:'WRAPPERS',effect:'narrow'}])=>{
+  const w=lightWorld([['src/delete-guard.mjs']],{enabled:true,small:{tables}}),e=evidenceWorld();
+  for(const [k,v] of Object.entries(e.compare))if(k!==`main...${HEAD}`)w.compare[k]=v;
+  w.commitInfo[HEAD]={...w.commitInfo[HEAD],parents:[{sha:REVIEWED}]};w.texts={base:{'src/delete-guard.mjs':was},head:{'src/delete-guard.mjs':now}};return w;
+ };
+ const tierOf=w=>{const r=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{head:REVIEWED,medium:1}]),small:true},{runner:runner(w),sleep:()=>{}});return [status(r,'riskTier'),r.items.find(i=>i.name==='riskTier')?.tier];};
+ assert.deepEqual(tierOf(world2(was.replace("'nice'","'nice','busybox'"))),['pass','table']);
+ assert.deepEqual(tierOf(world2(was.replace('has(w)','has(w)||1'))),['info','normal']);
+ assert.deepEqual(tierOf(world2(was.replace("'nice'","'nice','busybox'"),[])),['info','normal']);
+});
