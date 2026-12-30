@@ -261,6 +261,10 @@ test('#2821: a push whose destination a variable the text fixes gives is read wi
  // (review 001 Q1) only the push to a default branch is taken from the values (criterion 3): a force option that a
  // variable gives is read as written, as before
  assert.equal(decide('F=--force; git push $F origin fix/x',work),null);
+ // (CodeRabbit on bb96d0ec1) a push to a default branch is asked also where the same push or an earlier one forces
+ for(const c of ['F=--force; B=main; git push $F origin $B','F=--force; B=main; git push $F origin fix/x; git push origin $B','B=main; git push origin +$B'])
+  assert.match(asked(c,work)??'',/既定のbranch|force push/,c);
+ assert.equal(decide('F=--force; B=fix/x; git push $F origin $B',work),null);
  // a value that is no default branch, and a variable that the text does not fix, pass as before (not read: no new stop)
  for(const c of ['B=feature; git push origin $B','B=fix/x; git push origin "HEAD:refs/heads/$B"','git push origin "$B"','git push origin $B','for B in a b; do git push origin $B; done',
   'R=origin; B=fix/x; git push $R $B',"B=feature; git pu''sh origin $B",'B=main; echo push $B','B=main; git log $B && git push origin fix/x'])

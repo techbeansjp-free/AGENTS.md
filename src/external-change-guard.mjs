@@ -737,7 +737,9 @@ function pushWhy(cw,{at,tok,bound,command}){
  let context=null;
  const place=bound.switched||bound.gitPlace||GIT_PLACE.test(bound.top??command)||typeof at!=='string'||g.global.some((_,i)=>!!tok(i+1)?.expand)?null:at;
  if(place!==null&&typeof bound.gitRun==='function'){try{context=gitContext(words,(globals,args)=>bound.gitRun(place,globals,args));}catch{context=null;}}
- const row=hookPushShape(words,context);
+ // #2821 (CodeRabbit): in the reading with the values only a destination that is a default branch is asked, whether or
+ // not the push also forces (bound.defaultOnly), so a force push before it does not end the reading
+ const row=bound.defaultOnly?hookPushShape(words,{...context??{},ignoreForce:true})==='default'?'default':null:hookPushShape(words,context);
  // a push with -u (--set-upstream, or a unique prefix such as --set, as git reads it) sets the upstream of the current
  // branch: a later push reads another configuration (a dry run, or a word git stops at, sets nothing)
  const shape=pushShape(g.rest);
@@ -7516,8 +7518,8 @@ export function externalChangeDecision(input,options={}){
  const fresh=(moved,out)=>({left:READ_LIMIT,gitRun:typeof options.gitRun==='function'?options.gitRun:undefined,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null});
  // One reading of the Bash command: the walk (decided again with the streams moved from the start when an exec moves them),
  // its class, and the operation chosen in a later command.
- const readOnce=literal=>{
-  const withLiteral=b=>{if(literal)b.literal=literal;return b;};
+ const readOnce=(literal,defaultOnly=false)=>{
+  const withLiteral=b=>{if(literal)b.literal=literal;if(defaultOnly)b.defaultOnly=true;return b;};
   let bound=withLiteral(fresh(false,false)),op=checkExternal(command,{cwd},0,bound);
   // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
   // loop or a function): the Bash command is decided again with the streams moved from the start
@@ -7561,7 +7563,7 @@ export function externalChangeDecision(input,options={}){
    const kept=tracing?[...tracing]:null,wrote=traceWrote;let hit=null;
    for(let k=0;k<most&&!hit;k++){
     const one=most===1?literal:{variantsOf:i=>{const l=literal.variantsOf(i);return l.length?[l[Math.min(k,l.length-1)]]:l;}};
-    let again;try{again=readOnce(one);}catch{again=null;}
+    let again;try{again=readOnce(one,true);}catch{again=null;}
     if(again&&again.op===PUSH_WHY.default&&again.cls!=='operation'&&EXTERNAL_DECISION[again.cls]!=='allow')hit=again;
    }
    if(hit){op=hit.op;cls=hit.cls;}

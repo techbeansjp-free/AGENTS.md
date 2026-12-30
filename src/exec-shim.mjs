@@ -648,7 +648,7 @@ const failedReason=name=>`ASCのshim（起動時の確認）：判定に失敗�
  * of the call); `current`: the current branch (for HEAD and a push without a refspec); `query`: a reader of the query
  * files of gh api (#2671; the judge passes src/gh-query-file.mjs queryFileReader).
  */
-export function shimShape(prog,args,{defaultBranches=['main','master'],config,current=null,query}={}){
+export function shimShape(prog,args,{defaultBranches=['main','master'],config,current=null,query,ignoreForce=false}={}){
  if(prog==='gh'){
   const g=ghCall(args);
   if(g.cmd==='pr'&&g.sub==='merge'&&g.words.some(w=>w==='--admin'||w.startsWith('--admin=')))return 'admin';
@@ -677,7 +677,10 @@ export function shimShape(prog,args,{defaultBranches=['main','master'],config,cu
   if(g.sub==='push'&&!refspecs.length&&!shape.all&&!shape.mirror)({mirror,refspecs}=impliedPush(read,{repository:shape.repository,current}));
   // A refspec without a colon goes where git maps it (explicitPush: remote.<name>.push, push.default upstream).
   else if(g.sub==='push')refspecs=explicitPush(refspecs,read,{repository:shape.repository,current,remove:shape.delete});
-  if(shape.force||mirror||refspecs.some(s=>s.startsWith('+')))return 'force';
+  // #2821: ignoreForce (the hook's reading with the values) reads only whether a destination is a default branch: a
+  // mirror pushes every ref, a default branch too
+  if(!ignoreForce&&(shape.force||mirror||refspecs.some(s=>s.startsWith('+'))))return 'force';
+  if(ignoreForce&&(shape.mirror||mirror))return 'default';
   if(shape.all&&!shape.delete||shape.matching||refspecs.some(s=>s.replace(/^\+/,'')===':'))return 'default';
   // Every destination as a full ref name, a glob on either side included (writesBranch); --delete names destinations too.
   if(pushDestinations({refspecs},{current}).some(d=>writesBranch(d,defaultBranches)))return 'default';
