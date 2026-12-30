@@ -31,7 +31,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomBytes} from 'node:crypto';
-import {mergeCalls,queueCalls,VALUE_OPTION} from './merge-guard.mjs';
+import {lex} from './bash-writes.mjs';
+import {commands,commandReadings,launchReadings} from './external-change-guard.mjs';
+import {commandEnds} from './literal-vars.mjs';
+import {leadingCd,mergeCalls,queueCalls,VALUE_OPTION} from './merge-guard.mjs';
 import {validBranchName,gitPathFile} from './source-limits.mjs';
 import {readReviewEvidenceFile} from './review-evidence.mjs';
 import {guided,howOf,REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
@@ -61,7 +64,7 @@ function readSmall(file){
 /** The Git directory shared by the worktrees of the checkout holding dir, found by reading files only (as
  * `git rev-parse --git-common-dir`: a .git directory, or a .git file naming a worktree's directory and its commondir), or
  * null outside a checkout. */
-export function commonGitDir(dir){
+export function commonGitDir(dir,{rootOnly=false}={}){
  let at=path.resolve(dir);
  for(;;){
   const dot=path.join(at,'.git');
@@ -75,6 +78,7 @@ export function commonGitDir(dir){
    try{common=path.resolve(gitDir,gitPathFile(readSmall(path.join(gitDir,'commondir'))));}catch(error){if(error.code!=='ENOENT')return null;}
    try{return fs.realpathSync(common);}catch{return null;}
   }
+  if(rootOnly)return null;
   const up=path.dirname(at);
   if(up===at)return null;
   at=up;
@@ -393,6 +397,40 @@ function failureNote(sha,found,common,pr=null){
 const ADVICE=`${howOf('merge.evidence')}、${EVIDENCE_TTL_MS/60000}分以内に同じHEADの完全なSHAを\`--match-head-commit\`に直接書いてmergeする。exit 0以外ならmergeしない（skills/asc/references/merge-grant.mdの「許可されたmergeの直前」）。mergeの許可が無ければmergeしない。`;
 const REASON=detail=>`ASCのmergeの合格証拠：${detail}。${ADVICE}`;
 
+// #2826: only the first plain cd can supply a checkout. Stop using it at the first
+// possible move (including a wrapper's directory and a later move in the same loop).
+// A nested shell has no position in this text. Never look above the cd target or
+// fall back to another checkout when this one has no matching evidence.
+const MOVES=new Set(['cd','chdir','pushd','popd','eval','source','.','alias','function','trap']);
+function mayMove(cmd){
+ if(cmd.scope)return false;
+ const words=cmd.words.map(w=>w.v);
+ const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+ if(rds.cut||!launchReadings(rds))return true;
+ return rds.some(({cw,dirs})=>{
+  const name=cw[0];
+  if(dirs.length||MOVES.has(name))return true;
+  if(!name||name==='['||name.startsWith('[[ '))return false;
+  return cmd.words[words.length-cw.length]?.expand||/[*?[{}]/.test(name);
+ });
+}
+function leadingCheckout(command){
+ if(!/^\s*cd[ \t]/.test(command))return null;
+ const list=commands(lex(command)),first=list[0],dest=leadingCd(command,list);
+ if(!dest||!['&&',';','\n'].includes(first.end))return null;
+ let common;
+ try{common=commonGitDir(dest.v,{rootOnly:true});}catch{return null;}
+ if(!common)return null;
+ let move=list.findIndex((c,i)=>i>0&&mayMove(c));
+ let until=command.length;
+ if(move>0){
+  const ends=commandEnds(command,list);
+  while(move>1&&ends[move-1]===ends[move])move--;
+  until=list[move].words?.[0]?.start??0;
+ }
+ return {dir:path.join(common,EVIDENCE_DIR),until};
+}
+
 /** The hook decision: a deny for a `gh pr merge` without passed merge-check evidence, else null. options.env, options.now
  * (ms), options.evidenceDir (tests: the directory read instead of the one under the cwd's git-common-dir; the hook entry
  * never sets it). Called after mergeDecision, which refuses an unbound HEAD first. */
@@ -407,18 +445,21 @@ export function mergeEvidenceDecision(input,options={}){
   if(c.head!=='ok')continue; // mergeDecision refuses it
   if(!c.sha)return guided('deny','merge.evidence',REASON('`--match-head-commit`が変数のため、merge-checkが合格したHEADと照合できない。確認済みの完全なSHAを直接書く'));
   const {repos,pr}=target(c.cw,command,options.env??process.env);
-  targets.push({sha:c.sha,pr,of:e=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r),name:pr!==null?`（PR ${repos[0]??''}#${pr}）`:'',
+  targets.push({at:c.at,sha:c.sha,pr,of:e=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r),name:pr!==null?`（PR ${repos[0]??''}#${pr}）`:'',
    other:same=>`HEAD ${c.sha}のmerge-checkの合格は別のrepository・PR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）のものである`});
  }
  // #2536: the node id is in the read content, which the pass's digest binds (bindingProblem).
- for(const q of queueCalls(command,0,{cwd:input.cwd}))if(q.sha)targets.push({sha:q.sha,of:e=>e.content?.prNodeId===q.id,name:`（PRのnode id ${q.id}）`,
+ for(const q of queueCalls(command,0,{cwd:input.cwd,detail:true}))if(q.sha)targets.push({at:q.at,sha:q.sha,of:e=>e.content?.prNodeId===q.id,name:`（PRのnode id ${q.id}）`,
   other:same=>`HEAD ${q.sha}のmerge-checkの合格は、\`enqueuePullRequest\`の\`pullRequestId\`（${q.id}）のPRのものと確かめられない（別のPR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）の合格か、PRのnode idを記録しない版のmerge-checkが書いた合格）`});
  if(!targets.length)return null;
- const dir=options.evidenceDir??dirOf(typeof input.cwd==='string'?input.cwd:process.cwd());
+ const checkout=options.evidenceDir?null:leadingCheckout(command);
  const now=options.now??Date.now();
- const found=dir?entries(dir):[];
- let failed=null;
+ const cwd=typeof input.cwd==='string'?input.cwd:process.cwd();
+ let cwdDir,dir,found,failed;
  for(const c of targets){
+  const useCheckout=checkout&&c.at<checkout.until;
+  const next=options.evidenceDir??(useCheckout?checkout.dir:(cwdDir??=dirOf(cwd)));
+  if(next!==dir){dir=next;found=dir?entries(dir):[];failed=null;}
   const same=found.filter(({e})=>String(e.head).toLowerCase()===c.sha.toLowerCase());
   const bound=same.filter(({e})=>c.of(e));
   const live=bound.filter(({e})=>{const t=Date.parse(expiryOf(e)),p=Date.parse(e.passedAt);return Number.isFinite(t)&&Number.isFinite(p)&&p<=now+60000&&now<t;});
@@ -429,7 +470,7 @@ export function mergeEvidenceDecision(input,options={}){
   const usable=live.filter(({e})=>!bindingProblem(e)&&!stoppingFailure(e,failed));
   if(usable.length)continue;
   const stop=live.map(({e})=>bindingProblem(e)?null:stoppingFailure(e,failed)).find(Boolean);
-  const detail=!dir?'作業directory（hookが読むのはsessionの作業directoryで、命令の中のcdは見ない）がGitのcheckoutの中に無く、merge-checkの合格の記録を読めない。mergeするrepositoryのcheckoutへcdしてから、merge-checkとmergeを別の命令で実行する'
+  const detail=!dir?'作業directory（命令の先頭でcheckoutの絶対pathをそのまま書いてcdし、mergeまでにほかの移動が無ければそのcheckout、それ以外はsessionの作業directory）がGitのcheckoutの中に無く、merge-checkの合格の記録を読めない。mergeするrepositoryのcheckoutへcdしてから、merge-checkとmergeを別の命令で実行する'
    :stop?`HEAD ${c.sha}のmerge-checkの合格は、その後かその読取りと重なって読んだmerge-check、または同じ内容を読んだmerge-checkの失敗（読取りの終わり ${stop.readFinishedAt}）で失効した`
    :live.length?`HEAD ${c.sha}のmerge-checkの合格の記録に、merge-checkが読んだPRの内容の束縛が無いか、記録の内容と一致しない（古い版のASCが書いた、または書き換えられた記録）`
    :bound.length?`HEAD ${c.sha}のmerge-checkの合格は期限（${bound.map(({e})=>expiryOf(e)).join('、')}）を過ぎている`

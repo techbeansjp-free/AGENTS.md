@@ -96,7 +96,7 @@ const MORE_BUILTINS=['alias','bg','bind','break','builtin','caller','cd','comman
  'logout','mapfile','popd','printf','pushd','pwd','read','readarray','readonly','return','set','shift','shopt','source','suspend','test',
  'times','trap','true','type','typeset','ulimit','umask','unalias','unset','wait','.',':','[','[[','function','coproc','case','select','time',
  // zsh
- 'autoload','bindkey','bye','cap','chdir','clone','comparguments','compcall','compctl','compdescribe','compfiles','compgroups','compquote',
+ 'always','autoload','bindkey','bye','cap','chdir','clone','comparguments','compcall','compctl','compdescribe','compfiles','compgroups','compquote',
  'comptags','comptry','compvalues','compadd','compset','disable','echotc','echoti','emulate','float','functions','getcap','getln','hashinfo',
  'integer','limit','log','noglob','print','private','pushln','r','rehash','sched','setcap','setopt','stat','strftime','sysread','syswrite',
  'syserror','sysopen','sysseek','ttyctl','unfunction','unhash','unlimit','unsetopt','vared','whence','where','which','zcompile','zformat',
@@ -153,6 +153,127 @@ const CLOSE=new Set(['done','fi','}']);
 const UNQUOTED_SAFE=/^[^\s*?[\]{}~]+$/;
 const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 
+// A pipe excludes only its own commands. A trailing & applies to the entire
+// &&/|| list, so wait for its end before marking any command. If a compound is
+// unfamiliar we cannot tell which subsequent separators belong to its body.
+const SIMPLE_BUILTINS=new Set([...FIXED_BUILTINS,'export','eval','[','test','read','printf']);
+export function foregroundLists(code,list,{allowProgramRefs=false}={}){
+ const foreground=Array(list.length).fill(false),groups=[],pending=[];
+ const raw=w=>Number.isInteger(w?.start)&&Number.isInteger(w.adjacent)?code.slice(w.start,w.adjacent):'';
+ const bare=w=>w&&!w.expand&&!w.open&&raw(w).replace(/\\\n/g,'')===w.v?w.v:null;
+ function understood({words,end},next){
+  // commands() separates a keyword from a following subshell, e.g. then (a).
+  const subshell=end===undefined&&next?.scope==='(';
+  for(let k=0;k<words.length;k++){
+   const w=words[k];
+   if(ASSIGN.test(raw(w)))continue;
+   const v=bare(w);
+   if(CLOSE.has(v)){
+    const expected=groups.pop();
+    return k===0&&words.length===1&&(expected===v||v==='fi'&&expected==='branch');
+   }
+   if(v==='{'){groups.push('}');continue;}
+   if(v==='if'){groups.push('then');continue;}
+   // Each then body can end with elif, else or fi. Only fi closes the if.
+   if(v==='elif'||v==='else'){
+    if(k||groups.pop()!=='branch')return false;
+    groups.push(v==='elif'?'then':'fi');
+    continue;
+   }
+   if(v==='while'||v==='until'){groups.push('do');continue;}
+   if(v==='for'){
+    if(!NAME.test(bare(words[++k])??''))return false;
+    // The optional in list can start on the next line. Without it, do
+    // can also immediately follow the name.
+    if(!words[k+1]){groups.push('in');return true;}
+    const part=bare(words[++k]);
+    if(part==='do'){groups.push('done');continue;}
+    if(part!=='in')return false;
+    groups.push('do');
+    return true;
+   }
+   if(v==='in'){
+    if(k||groups.pop()!=='in')return false;
+    groups.push('do');
+    return true;
+   }
+   if(v==='then'||v==='do'){
+    const expected=groups.pop();
+    if(k||expected!==v&&!(v==='do'&&expected==='in'))return false;
+    groups.push(v==='then'?'branch':'done');
+    continue;
+   }
+   if(v==='!'||v==='time'){
+    if(v==='time'&&bare(words[k+1])==='-p')k++;
+    if(v==='time'&&bare(words[k+1])==='--')k++;
+    if(!words[k+1])return subshell||v==='!'&&end==='\n'&&next?'prefix':false;
+    continue;
+   }
+   // Only the unambiguous short forms with a simple body.
+   if(v==='repeat'||v==='coproc'){
+    if(v==='repeat'&&!/^\d+$/.test(bare(words[++k])??''))return false;
+    return k+2===words.length&&FIXED_BUILTINS.has(bare(words[k+1]));
+   }
+   // After a known simple command name, its arguments cannot open a group.
+   // literalVariants verifies every resolved program word before using
+   // any values. A standalone cd check cannot assume a reference is safe.
+   if(w.expand)return allowProgramRefs&&REF_WORD.test(raw(w));
+   return !w.open&&(SIMPLE_BUILTINS.has(w.v)||!STRUCTURE.has(v)&&!BUILTINS.has(w.v)&&!/[{}*?[\]]/.test(raw(w)));
+  }
+  return subshell&&RUN_PREFIX.has(bare(words.at(-1)))?'prefix':true;
+ }
+ const isPipe=op=>op==='|'||op==='|&';
+ for(let i=0;i<list.length;i++){
+  const {scope,start,end}=list[i];
+  const next=list[i+1];
+  if(scope==='('){groups.push(')');continue;}
+  if(scope===')'){
+   if(groups.pop()!==')')break;
+   // commands() puts redirections after ) in a separate, wordless entry.
+   if(end===undefined&&next?.redirs?.length&&!next.words.length)continue;
+  }else{
+   if(!groups.length&&!isPipe(start)&&!isPipe(end))pending.push(i);
+   const form=understood(list[i],next);
+   if(!form)break;
+   if(form==='prefix')continue;
+  }
+  if(end===undefined&&next&&(groups.at(-1)!==')'||next.scope!==')'))break;
+  if(groups.length)continue;
+  if(end==='&&'||end==='||'||isPipe(end))continue;
+  if(end!==undefined&&end!==';'&&end!=='\n'&&end!=='&')break;
+  if(end!=='&')for(const j of pending)foreground[j]=true;
+  pending.length=0;
+ }
+ return foreground;
+}
+
+// #2826: end offset of the complete top-level command containing each simple command.
+// Keep a compound together: a later setter in a loop may run before the next iteration.
+// With an uncertain boundary keep the whole text. literalVariants still checks the prefix itself.
+export function commandEnds(code,list){
+ const ends=Array(list.length).fill(code.length),stack=[];
+ let from=0;
+ for(let i=0;i<list.length;i++){
+  const c=list[i];
+  if(c.scope){
+   if(c.scope==='(')stack.push(')');
+   else if(stack.pop()!==')')break;
+   continue;
+  }
+  const bare=w=>w&&!w.expand&&code.slice(w.start,w.adjacent)===w.v?w.v:null;
+  let k=0;while(KEYWORDS.has(bare(c.words[k])))k++;
+  const head=bare(c.words[k]);
+  if(Object.hasOwn(OPEN,head))stack.push(OPEN[head]);
+  else if(CLOSE.has(head)&&stack.pop()!==head)break;
+  if(stack.length)continue;
+  let end=c.words.at(-1)?.adjacent;
+  for(const r of c.redirs)end=Math.max(end,r.target?.adjacent??code.length);
+  if(c.end&&Number.isInteger(end))ends.fill(end,from,i+1);
+  from=i+1;
+ }
+ return ends;
+}
+
 // #2817: the body of a here-document whose delimiter is quoted (<<'EOF', <<"EOF", <<\EOF) goes to its command as
 // written: the shell neither expands nor parses it, so it sets no variable of this text and holds no reference. It is
 // blanked with its operator and delimiter word (each character but a line break becomes a space, so every offset
@@ -198,9 +319,9 @@ export function literalVariants(code,options={}){
  const defs=new Map(),bad=new Set(),setters=new Map();
  const bump=name=>setters.set(name,(setters.get(name)??0)+1);
  const define=(name,d)=>{if(defs.has(name))bad.add(name);else defs.set(name,d);};
- const blocks=[];let depth=0;
+ const blocks=[];let depth=0,foreground=options.foreground;
  // the commands whose program word is a reference or eval (#2766, #2739): {i (the command), c (the place of the word), eval}
- const runs=[];
+ const runs=[],tests=[];
  // whether the definition d holds for the command i (after it, and joined by && from it when it follows &&)
  const holds=(d,i)=>{
   if(i<d.from||i>=d.to)return false;
@@ -233,6 +354,8 @@ export function literalVariants(code,options={}){
    else if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
    // #2739: eval is read only where its code, with the values, sets no variable (checkRuns below)
    else if(bare(run)==='eval')runs.push({i,c,eval:true});
+   // Only the merge HEAD prefix retry admits restricted string and file tests.
+   else if(options.tests===true&&(bare(run)==='['||bare(run)==='test'))tests.push({i,words:words.slice(c)});
    // export with bare NAME or NAME=value only (it sets those names); any other builtin, also command, builtin and time
    // before it, is refused
    else if(run.v==='export'){
@@ -257,7 +380,8 @@ export function literalVariants(code,options={}){
   const exported=bare(words[0]??{})==='export';
   const assigns=exported?words.slice(1):words;
   if(!assigns.length||!assigns.every(w=>assignment(w)))continue;
-  const plain=k===0&&!blocks.length&&!depth&&!cmd.redirs.length&&[undefined,';','\n','&&'].includes(cmd.start)&&!['|','&','|&'].includes(cmd.end);
+  foreground??=foregroundLists(code,list,{allowProgramRefs:true});
+  const plain=k===0&&!blocks.length&&!depth&&!cmd.redirs.length&&[undefined,';','\n','&&'].includes(cmd.start)&&foreground[i];
   for(const w of assigns){
    const name=assignment(w);
    if(!plain||SPECIAL.test(name)||PARAMETERS.has(name)){bad.add(name);continue;}
@@ -290,6 +414,11 @@ export function literalVariants(code,options={}){
  }
  // a value built from a name that is not fixed in the end is not fixed either
  for(let changed=true;changed;){changed=false;for(const [name,d] of defs)if(d.deps?.some(n=>!defs.has(n))){defs.delete(name);changed=true;}}
+ // A later setter may have invalidated a reference in an earlier test.
+ for(const {i,words} of tests)if(!fixedTest(words,raw,name=>{
+  const d=defs.get(name);
+  return d&&holds(d,i)&&d.values.every(v=>UNQUOTED_SAFE.test(v));
+ }))return identity(list);
  const memo=new Map();
  const variantsOf=i=>{
   const cmd=list[i];
@@ -344,6 +473,28 @@ export function literalVariants(code,options={}){
 const REF_WORD=/^(?:\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*(?::\?)?\}|"\$[A-Za-z_]\w*"|"\$\{[A-Za-z_]\w*(?::\?)?\}")$/;
 const SPLIT_WORD=/^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::\?)?\})$/;
 const SPLITTABLE=/^[^*?[\]{}~'"\\`$]+$/;
+// In bash 3.2/5 and zsh 5.9 these exact arities and literal operators only compare
+// strings or inspect a file. No operand is a variable name or an arithmetic expression
+// to evaluate (unlike -v, -t or -eq). Keep each operand one word so it cannot supply a
+// different operator. A quoted $(...) runs in a subshell and cannot set a parent variable.
+function fixedTest(words,raw,fixed){
+ const bracket=words[0].v==='[';
+ if(bracket&&raw(words.at(-1))!==']')return false;
+ const args=words.slice(1,bracket?-1:undefined);
+ const operand=w=>{
+  const r=raw(w);
+  if(!r||w.open||w.dialect)return false;
+  if(!w.expand)return resolveWord(r,new Map())!==null;
+  const ref=SPLIT_WORD.exec(r);
+  if(ref)return fixed(ref[1]??ref[2]);
+  // Compare with the lexer's value to exclude concatenations such as "x"$X"".
+  return r.startsWith('"')&&r.endsWith('"')&&!w.exps.some(e=>e.split||e.many)&&
+   r.slice(1,-1).replace(/\\([$\x60"\\\n])/g,(m,x)=>x==='\n'?'':x)===w.v;
+ };
+ if(args.length===2)return /^-[znefdsrwxL]$/.test(raw(args[0]))&&operand(args[1]);
+ return args.length===3&&['=','!=','=='].includes(raw(args[1]))&&operand(args[0])&&operand(args[2]);
+}
+
 // The words of eval (resolved or written without expansion) as code that sets no variable (see above), or false.
 function plainCode(words){
  if(!words.length||words.some(w=>w.expand))return false;

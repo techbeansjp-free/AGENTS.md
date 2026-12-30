@@ -493,3 +493,12 @@ test('#2822 (CodeRabbit on 9426dc010): a query file is read where the script run
  for(const ep of ['repos/o/r/branches/feature/x/protection/enforce_admins','repos/o/r/branches/rename/protection','repos/o/r/branches/feature%2Fx/protection'])assert.ok(protectionWrite(['gh','api','-X','PUT',ep]),ep);
  assert.equal(decide(root,'gh api -X POST repos/o/r/branches/feature%2Fprotection/rename -f new_name=x')?.decision==='ask',false);
 });
+
+test('#2826: a bound enqueue uses the same leading checkout as gh pr merge',t=>{
+ const root=repo(t),outside=tempDir('asc-queue-cwd-');t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));
+ const c=`cd ${root} && ${ENQUEUE}`;
+ assert.equal(decide(outside,c)?.decision,'deny');
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ assert.equal(decide(outside,c),null);
+ assert.equal(decide(outside,c.replace(ID,'PR_other'))?.decision,'deny');
+});

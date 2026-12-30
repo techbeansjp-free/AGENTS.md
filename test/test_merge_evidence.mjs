@@ -477,3 +477,112 @@ test('#2437 review M1: passes and removals of a merge-check before #2437 and of 
  assert.match(decide(root,MERGE,{now:T0+100})?.reason??'',/束縛が無い/,'this hook does not use it');
  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0+200,T0+300)}),[legacy],'a failure removes it');
 });
+
+test('#2826: evidence follows a single leading literal cd to a checkout, only up to the merge',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const run=`gh pr merge 12 --match-head-commit ${H}`;
+ for(const sep of [' && ','; ','\n'])
+  assert.equal(decide(cwd,`cd ${root}${sep}git fetch && ${run}; cd ${cwd}`),null,sep);
+ const spaced=path.join(root,'作業 directory');
+ fs.mkdirSync(path.join(spaced,'.git'),{recursive:true});
+ assert.equal(writeEvidence(passed(),{cwd:spaced,now:T0}).written,true);
+ for(const dir of [root,spaced])for(const q of ['"',"'"]){
+  assert.equal(decide(cwd,`cd ${q}${dir}${q} && ${run}`),null,dir);
+  assert.equal(decide(cwd,`cd ${q}${dir}${q} && H=${H}; gh pr merge 12 --match-head-commit $H`),null,dir);
+ }
+ assert.equal(decide(cwd,`cd ${root} && H=${H} && gh pr merge 12 --match-head-commit "$H" && [ -n "$H" ]`),null);
+ assert.equal(decide(cwd,`cd ${root} && ${run.replace(H,OTHER)}`)?.decision,'deny');
+ assert.equal(decide(root,`cd ${cwd} && ${run}`)?.decision,'deny','never borrow another checkout’s pass');
+ assert.equal(decide(cwd,`cd ${root}; [ -n "$H" ] && ${run}`),null);
+ assert.equal(decide(cwd,`cd ${root}; ${run}; cd ${cwd}; ${run}`)?.decision,'deny','each merge has its own location');
+ assert.equal(decide(cwd,`cd ${root}; for i in 1 2; do ${run}; cd ${cwd}; done`)?.decision,'deny','the next iteration may run elsewhere');
+});
+
+test('#2826: a backgrounded cd list cannot supply another checkout’s evidence',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ for(const tail of ['&& true &','&','&& y | cat &','&& false ||\n true &','&& { true; } &','&& (true) &',
+  '&& if true; then true; fi &','&& i\\\nf true; then true; fi &']){
+  const command=`cd ${root} ${tail} ${MERGE}`;
+  const d=decide(cwd,command);
+  assert.equal(d?.decision,'deny',command);
+  assert.deepEqual([...d.kinds],['merge.evidence'],command);
+ }
+ assert.equal(decide(root,`cd ${cwd} && true & ${MERGE}`),null,'falls back to cwd');
+});
+
+for(const body of ['{ true; } always { true; }','foreach i (1); true; end']){
+ test(`#2826: a cd before a backgrounded zsh compound cannot supply evidence: ${body}`,t=>{
+  const {root}=repo(t),{root:cwd}=repo(t);
+  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+  const d=decide(cwd,`cd ${root} && ${body} & ${MERGE}`);
+  assert.equal(d?.decision,'deny');
+  assert.deepEqual([...d.kinds],['merge.evidence']);
+ });
+}
+
+test('#2826: a piped or grouped cd cannot select a checkout',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ for(const pre of [`cd ${root} | cat`,`cd ${root} |& cat`,`(cd ${root})`,`{ cd ${root}; }`]){
+  const command=`${pre}; ${MERGE}`;
+  assert.equal(decide(cwd,command)?.decision,'deny',command);
+ }
+});
+
+for(const pipe of ['|','|&']){
+ test(`#2826: evidence follows a foreground cd before && y ${pipe} cat`,t=>{
+  const {root}=repo(t),{root:cwd}=repo(t);
+  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+  assert.equal(decide(cwd,`cd ${root} && y ${pipe} cat; ${MERGE}`),null);
+  assert.equal(decide(root,`cd ${cwd} && y ${pipe} cat; ${MERGE}`)?.decision,'deny');
+ });
+}
+
+test('#2826: a later background list or pipeline leaves the foreground cd in effect',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ for(const tail of ['true; x &','true\nx | cat;','echo "& |";']){
+  const command=`cd ${root} && ${tail} ${MERGE}`;
+  assert.equal(decide(cwd,command),null,command);
+ }
+ // A subsequent foreground command must not make the merge borrow the original cwd's pass.
+ for(const next of ['! false','time true','if true; then true; fi','(true)','coproc true','repeat 1 true']){
+  const command=`cd ${cwd} && ${next}; x & ${MERGE}`;
+  assert.equal(decide(root,command)?.decision,'deny',command);
+ }
+});
+
+test('#2826: a cd without search permission cannot select another checkout’s evidence',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const command=`cd ${root}; ${MERGE}`;
+ assert.equal(decide(cwd,command),null);
+ // Keep .git readable so the test isolates the search check from commonGitDir's own errors.
+ const access=fs.accessSync;
+ t.mock.method(fs,'accessSync',(dir,mode)=>{
+  if(dir===root&&mode===fs.constants.X_OK)throw Object.assign(Error('no search permission'),{code:'EACCES'});
+  return access(dir,mode);
+ });
+ const d=decide(cwd,command);
+ assert.equal(d?.decision,'deny');
+ assert.deepEqual([...d.kinds],['merge.evidence']);
+});
+
+test('#2826: no evidence lookup in a parent, a non-checkout or after an ambiguous directory change',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ const child=path.join(root,'child');fs.mkdirSync(child);
+ const plain=tempDir('asc-plain-');t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const run=`gh pr merge 12 --match-head-commit ${H}`;
+ for(const pre of [`cd ${child}`,`cd ${plain}`,`cd ${root}; cd ${cwd}`,`cd ${root}; pushd ${cwd}`,`cd ${root}; popd`,
+  `cd ${root}; chdir ${cwd}`,`cd ${root}; builtin cd ${cwd}`,`cd ${root}; eval "cd ${cwd}"`,`echo ok; cd ${root}`,
+  `cd "${root}"/`,`cd ${root}/*`,'cd "$D"','cd ~/x','cd relative',`cd -P ${root}`,`cd ${root} extra`,
+  `cd ${root} || true`,`cd ${root}; env -C ${cwd}`]){
+  const c=pre.includes('env -C')?`${pre} ${run}`:`${pre} && ${run}`;
+  assert.equal(decide(cwd,c)?.decision,'deny',c);
+ }
+ assert.equal(decide(root,`cd ${plain}; ${run}`),null,'non-checkout keeps input.cwd');
+ assert.equal(decide(root,`cd ${cwd}; cd ${root}; ${run}`),null,'second cd keeps input.cwd');
+});
