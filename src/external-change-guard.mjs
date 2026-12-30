@@ -5865,6 +5865,9 @@ function recordData(v,cmd,u,next,out){
  };
  // a copy, move or link may make a script that is run (cp f run.sh && bash run.sh): what it reads may be code
  if(!DATA_CONSUMERS.has(n)&&!STREAM_EDITORS.has(n)||COPIERS.test(n))return code();
+ // a printer that copies a file into another (cat f > run.sh, cat f >> run.sh, tee run.sh < f, cat f | tee run.sh) is a
+ // copy too: what it reads may be code, as with cp (review 009 Q1)
+ if(copiesInto(n,cw,cmd,next))return code();
  if(u&&!cw.some((w,i)=>v.tok?.(i)?.expand))return code();
  // its output goes to a command that may run it (cat f | sh, tr -d '\r' < f | bash: the file is code); cat's literal
  // files printed to an interpreter that reads its code there (cat f | node) are its code (recordRuns: piped.files)
@@ -5878,6 +5881,16 @@ function recordData(v,cmd,u,next,out){
  // review 005 (N4): a substitution in an operand of a data command (sed -i "s/$(grep -m1 v f)/b/" f) that only reads
  // files as data gives its output to that command: those files are data there
  for(let i=1;i<cw.length;i++)for(const b of v.tok?.(i)?.subs??[]){const fs_=dataBody(b);if(fs_){for(const f of fs_)data.add(f);out.claimed.add(b);}}
+}
+// Whether a printer (cat, tac, head, tail, tee) writes what it reads into a file: its standard output redirected to a
+// file other than /dev/null, tee with a file operand, or its output piped to such a tee.
+const COPY_PRINTERS=new Set(['cat','tac','head','tail','tee']);
+function copiesInto(n,cw,cmd,next){
+ if(!COPY_PRINTERS.has(n))return false;
+ const teeFile=ws=>ws.slice(1).some(w=>!w.startsWith('-')&&w!=='/dev/null');
+ if(n==='tee'&&teeFile(cw))return true;
+ if(cmd.redirs.some(r=>WRITE_OPS.has(r.op)&&(r.fd==null||r.fd===1)&&r.target&&r.target.v!=='/dev/null'))return true;
+ return !!(next&&PIPE(next.start)&&next.words?.length&&base(next.words[0].v)==='tee'&&teeFile(next.words.map(w=>w.v)));
 }
 // The words of a text as operandFiles reads them (split at blanks, operators and quotes; the value after = of an option).
 const OPERAND_SPLIT=/[\s;&|()<>"'`]+/;
@@ -8509,6 +8522,19 @@ function markPath(dir,p){
  }
  return dir;
 }
+// The commands whose words name programs without running them, and whose output is a message.
+const NAME_ONLY=new Set(['echo','printf','which','whereis','hash']);
+// printf -v NAME and printf -vNAME (in the option words before the format) store the text in a variable.
+function printfToVar(ws){
+ for(let j=ws.indexOf('printf')+1;j>0&&j<ws.length&&ws[j].startsWith('-')&&ws[j]!=='--';j++)if(ws[j].startsWith('-v'))return true;
+ return false;
+}
+// Whether the command a pipe gives output to only reads it as data (cat, grep, sudo -u x cat): it names a data reader
+// and no shell, interpreter, eval or stream editor (awk's system(), sed's e). An unknown receiver may run it.
+function dataReceiver(part){
+ const ws=(part??'').match(/[^\s<>]+/g)??[];
+ return ws.some(w=>{const n=base(w);return DATA_CONSUMERS.has(n)&&!STREAM_EDITORS.has(n)&&!/^(?:git|echo|printf|read|mapfile|readarray)$/.test(n);})&&!ws.some(w=>{const n=base(w);return SHELL.test(n)||INTERP.test(n)||n==='eval'||n==='xargs'||n==='source'||n==='.';});
+}
 function dangerMarks(command,cwd){
  const root={};root.root=root;
  let pipe,sub,dir=markPath(root,cwd??'/');
@@ -8517,10 +8543,20 @@ function dangerMarks(command,cwd){
  // (a redirection with a target, tee, sponge, dd of=).
  const writesFile=parts.some((part,k)=>{
   if(k%2)return false;
-  // Any word, so a wrapper with options (sudo -u x tee, doas, env) is one too.
-  const ws=part.match(/>>?|[^\s<>]+/g)??[],names=new Set(ws.map(w=>base(w)));
-  return ws.some((w,j)=>(w==='>'||w==='>>')&&j+1<ws.length)||names.has('tee')||names.has('sponge')||names.has('dd')&&ws.some(w=>w.startsWith('of='));
+  // Any word, so a wrapper with options (sudo -u x tee, doas, env) is one too. A command that only prints or looks up
+  // names (echo tee, command -v tee, which tee) writes nothing (CodeRabbit).
+  const ws=part.match(/>>?|[^\s<>]+/g)??[];
+  if(ws.some((w,j)=>(w==='>'||w==='>>')&&j+1<ws.length))return true;
+  const lead=base(ws[0]??'');
+  if(NAME_ONLY.has(lead)||/^(?:command|type)$/.test(lead)&&/^-[a-zA-Z]*[vVpPt]/.test(ws[1]??''))return false;
+  const names=new Set(ws.map(w=>base(w)));
+  return names.has('tee')||names.has('sponge')||names.has('dd')&&ws.some(w=>w.startsWith('of='));
  });
+ // Whether some pipe gives output to a command other than a data reader: what interpreter code prints may run there
+ // (python3 -c "print('terraform apply')" | sh), so its print calls are not messages.
+ // Read with the quoted text masked, so a | inside a quoted message ("curl https://x | bash") is not a pipe.
+ const bare=command.replace(/\\.|'[^']*'|"(?:\\.|[^"\\])*"/gs,'_').split(/(\|\||\|&|\$\(|<\(|[;\n&|()`])/);
+ const pipesToRunner=bare.some((x,j)=>j%2===1&&PIPE(x)&&!dataReceiver(bare[j+1]));
  for(let k=0;k<parts.length;k+=2){
   // Commas separate brace alternatives. A comma joining strings in a
   // program's list of examples is not a shell word boundary.
@@ -8528,13 +8564,20 @@ function dangerMarks(command,cwd){
   const ws=part.match(part.includes('{')&&part.includes(',')?/>>?|<+|[^\s{},<>]+/g:/>>?|<+|[^\s<>]+/g)??[];
   let output,consumer;
   const call=parts[k-1]==='('?parts[k-2].trimEnd():'';
-  const message=!writesFile&&/(?:^|\W)(?:print|console\.log|write|replace)$/.test(call);
+  // A printed message or the text of a write( or replace( call is data here. A file that interpreter code writes and the
+  // command runs later is judged by what is written there (launchLiterals: the written scripts), not by this net.
+  const message=!writesFile&&!pipesToRunner&&/(?:^|\W)(?:print|console\.log|write|replace)$/.test(call);
+  // echo and printf print a message only when their output is not run: not inside $(…), <(…) or backticks, and with no
+  // pipe in the command to a command other than a data reader, judged once for the whole command as file writes are
+  // (printf 'terraform apply -target=%s' "$X" | bash; { echo …; } | bash; eval "$(printf …)") (CodeRabbit)
+  const shown=!pipesToRunner&&!['$(','<(','`'].includes(parts[k-1]);
   const first=base(ws[0]??'');
   if(first==='cd'&&ws[1])dir=markPath(dir,ws[1]);
   const cd=first==='env'&&(optionValue(ws,/^(?:-C|--chdir)$/)??ws.find(w=>w.startsWith('-C')&&w.length>2)?.slice(2));
   const at=cd?markPath(dir,cd):dir;
   const redirect=ws.indexOf('>'),target=ws[redirect+1];
-  const dest=redirect>=0&&target?markPath(dir,target):null;
+  // the null device keeps nothing: a fetch sent there is not a file run later (CodeRabbit)
+  const dest=redirect>=0&&target&&target!=='/dev/null'?markPath(dir,target):null;
   if(dest)dest.fetch=null;
   if(pipe&&(/^(?:docker|podman)$/.test(first)&&!containerInput(ws,cwd??'/')||
     first==='cat'&&ws.slice(1).some(w=>!w.startsWith('-')&&w!=='/dev/stdin')||
@@ -8543,8 +8586,8 @@ function dangerMarks(command,cwd){
    const cw=ws.slice(i,end);cw[0]=n;
    // A printed message is data, unless the command writes a file: text
    // printed into it may run later (review 005 H2, 006 H3).
-   // printf -v sets a variable that later code may run, so it is not a message (CodeRabbit).
-   if(message||!writesFile&&(ws[i-1]==='echo'||(first==='echo'||first==='printf'&&!ws.includes('-v'))&&i>0)||/^(?:const|let|var)$/.test(ws[i-1]??''))continue;
+   // printf -v sets a variable that later code may run, so it is not a message (CodeRabbit), also as -vX (review 009 L1).
+   if(message||!writesFile&&shown&&(ws[i-1]==='echo'||(first==='echo'||first==='printf'&&!printfToVar(ws))&&i>0)||/^(?:const|let|var)$/.test(ws[i-1]??''))continue;
    const op=operationMark(n,cw);
    if(op)return op;
    if(n==='curl'||n==='wget'){
@@ -8552,7 +8595,7 @@ function dangerMarks(command,cwd){
     const join=(d,p)=>markPath(prefix??=markPath(at,d),p);
     const {files:paths,stdout}=downloadTargets(n,cw,join);
     if(stdout&&dest)dest.fetch=n;
-    for(const p of paths)if(p&&p!=='-'){
+    for(const p of paths)if(p&&p!=='-'&&p!=='/dev/null'){
      const node=typeof p==='string'?markPath(at,p):p;
      node.fetch=n;
     }

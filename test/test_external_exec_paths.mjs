@@ -448,11 +448,9 @@ test('#2697: a copy or a write through a link moved, copied or made in the comma
   'ln -s x l2 && mv l2 out/l2 && cp sign.sh out/l2 && bash scripts/check.sh','mv "$L" out/l && cp sign.sh out/l && bash scripts/check.sh',
   'mv l "$D" && cp sign.sh "$D" && bash scripts/check.sh',
   // a write that is not a copy through the moved link
-  "mv l out/l && echo 'terraform apply' > out/l && bash scripts/check.sh"])externalAsk(c,dir);
- for(const c of ['mv l out/l && tee out/l < sign.sh && bash scripts/check.sh',
-  'mv l out/l && cat sign.sh >> out/l && bash scripts/check.sh']){
-  assert.equal(decide(c,dir),null,c);
- }
+  "mv l out/l && echo 'terraform apply' > out/l && bash scripts/check.sh",
+  // review 009 Q1・L1: cat, tee and the like that copy a file into another are copies as cp is: the file they read is read
+  'mv l out/l && tee out/l < sign.sh && bash scripts/check.sh','mv l out/l && cat sign.sh >> out/l && bash scripts/check.sh'])externalAsk(c,dir);
 });
 test('#2697: a link moved to another file, a plain file moved, and a copy without a sign still pass',t=>{
  const dir=linkFixture(t);
@@ -608,7 +606,7 @@ test('#2674 (D): a fetch into a default-named file of a frame asks before its ow
 test('#2697 #2674 (review 001): a link of a place not known, a data name through a link and other writes to a file ask',t=>{
  const dir=linkFixture(t),U='https://example.invalid/x';
  fs.symlinkSync(path.join(dir,'Makefile'),path.join(dir,'q.md'));fs.linkSync(path.join(dir,'scripts/check.sh'),path.join(dir,'hard'));
- assert.equal(decide('mv l "$D" && cat sign.sh >> out/l && bash scripts/check.sh',dir),null);
+ externalAsk('mv l "$D" && cat sign.sh >> out/l && bash scripts/check.sh',dir);
  for(const c of ['mv l "$D" && cp sign.sh out/l && bash scripts/check.sh',
   'mv l "$S/k" && cp sign.sh out/k && bash scripts/check.sh','mv -t "$D" l && cp sign.sh out/l && bash scripts/check.sh',
   // review 002 M1: ln leaves a link from a plain file too, a target directory in the word of its option, a hard link

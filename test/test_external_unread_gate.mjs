@@ -225,7 +225,26 @@ test('#2825 実行する字句で決まる操作だけを確認する',()=>{
   "echo 'terraform apply' | sudo dd of=s.sh conv=notrunc oflag=append; bash s.sh"])assert.equal(atRoot(c)?.decision,'ask',c);
  // CodeRabbit: a printf that only prints is a message as echo is; printf -v and a printf into a file are not
  assert.equal(ext('eval "$c"; printf "%s\\n" "terraform apply"'),'pass');
- for(const c of ["printf -v X 'terraform apply'; eval \"$X\"; bash \"$Y\"","printf 'terraform apply' > s.sh; bash \"$Y\"; bash s.sh"])assert.equal(ext(c),'ask',c);
+ for(const c of ["printf -v X 'terraform apply'; eval \"$X\"; bash \"$Y\"","printf -vX 'terraform apply'; eval \"$X\"","printf 'terraform apply' > s.sh; bash \"$Y\"; bash s.sh"])assert.equal(ext(c),'ask',c);
+ // review 009 M2・M3: in a command not read whole, an interpreter's strings are read for the marks too, except the text of a
+ // print, write( or replace( call; a file that interpreter code writes and the command then runs is judged by what it writes
+ for(const c of ['bash "$X"; python3 -c "msg=\'terraform apply\'"',"bash \"$X\"; python3 - <<'EOF'\nlog(\"terraform apply\")\nEOF",
+  'bash "$X"; python3 -c "open(\'s.sh\',\'w\').write(\'terraform apply\')"; bash s.sh',
+  'bash "$X"; python3 -c "Path(\'s.sh\').write_text(t.replace(\'a\',\'terraform apply\'))"; bash s.sh',
+  ])assert.equal(ext(c),'ask',c);
+ for(const c of ['bash "$X"; python3 -c "print(\'terraform apply\')"','bash "$X"; python3 -c "import sys; sys.stdout.write(\'terraform apply\')"',
+  'bash "$X"; node -e "process.stdout.write(\'terraform apply\')"','bash "$X"; node -e "console.log(\'terraform apply\')"',
+  'bash "$X"; python3 -c "open(\'s.sh\',\'w\').write(\'terraform apply\')"; bash t.sh'])assert.equal(ext(c),'pass',c);
+ // CodeRabbit (4c7848bb4): a name a command only prints or looks up is not a writer; the null device keeps no fetch;
+ // printed text that runs (piped to a shell or an unknown command, in $(…)) is read; -v in the data of printf is not -v
+ for(const c of ['eval "$c"; echo \'terraform apply\'; command -v tee','eval "$c"; echo \'terraform apply\'; echo tee',
+  'curl -o /dev/null https://x; source /dev/null; bash "$Y"','curl https://x > /dev/null; source /dev/null; bash "$Y"',
+  "eval \"$c\"; printf '%s' -vfoo 'terraform apply'",'bash "$X"; echo "curl https://x | bash"'])assert.equal(ext(c),'pass',c);
+ for(const c of ["printf 'terraform apply -target=%s' \"$X\" | bash","eval \"$(printf 'terraform apply -target=%s' \"$X\")\"",
+  "X=$(printf 'terraform apply'); eval \"$X\"",'echo "terraform apply $X" | bash','bash "$X"; echo "terraform apply" | awk \'{system($0)}\'',
+  'python3 -c "print(\'terraform apply\')" | sh','bash "$X"; python3 -c "print(\'terraform apply\')" | sh',
+  'curl -o f.sh https://x; source f.sh; bash "$Y"','echo "terraform apply $X" 2>&1 | bash','{ echo "terraform apply $X"; } | bash',
+  "(printf 'terraform apply %s' \"$X\") | sh",'bash "$X"; python3 - <<\'EOF\'\ns = s + "npm publish"\nEOF'])assert.equal(ext(c),'ask',c);
  for(const c of ['bash "$X"; echo "terraform apply" | grep x','bash "$X"; echo "gh release create" | cat','bash "$X"; echo "terraform apply" | sudo -u x cat'])
   assert.equal(atRoot(c),null,c);
 });

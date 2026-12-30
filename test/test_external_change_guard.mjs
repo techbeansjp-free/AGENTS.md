@@ -2191,8 +2191,13 @@ test('#2548 (A1): a script file that the command runs is read for a listed opera
   'cp evil.sh d && bash d/a.sh',
   // #2560 (A before B): the script is not read as it runs, but a file named holds a sign (the file copied; ./deploy as it is
   // now holds terraform apply)
-  'cp evil.sh d/ && bash d/a.sh','git pull && ./deploy','git switch x && ./deploy'])
+  'cp evil.sh d/ && bash d/a.sh','git pull && ./deploy','git switch x && ./deploy',
+  // review 009 Q1: a printer that copies a file into another (cat > , cat >>, tee <, cat | tee) is read as cp is
+  'cat evil.sh > ok.sh && bash ok.sh','cat evil.sh >> ok.sh && bash ok.sh','tee ok.sh < evil.sh && bash ok.sh',
+  'tee ok.sh < evil.sh >/dev/null && bash ok.sh','cat evil.sh | tee ok.sh >/dev/null && bash ok.sh'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
+ // the same copy of a file with no listed operation passes
+ for(const c of ['cat ok.sh > x.sh && bash x.sh','tee x.sh < ok.sh && bash x.sh'])assert.equal(decide(c,dir),null,c);
  // #2560: one that an unpack, a git that changes the work tree, or a copy into a directory may change, with no sign,
  // is not read, so refused with guidance
  for(const c of ['rsync -a src/ . && bash ok.sh','git checkout x -- ok.sh && bash ok.sh','tar xf l.tar && bash ok.sh','git pull && ./run.sh',
