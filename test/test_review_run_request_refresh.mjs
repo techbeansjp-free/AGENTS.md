@@ -30,9 +30,9 @@ const iso=ms=>new Date(ms).toISOString();
 const MARK='asc-design-decision';
 
 /** A first review of Issue 42 (version 1 of everything) that leaves a Medium open. */
-async function started(t){
+async function started(t,{request='Issue 42 を直す'}={}){
  const f=setup(t);git(f.repo,'remote','add','origin',`https://github.com/${REPO}.git`);
- fs.writeFileSync(f.requestFile,'Issue 42 を直す');
+ fs.writeFileSync(f.requestFile,request);
  const world={issue:'受入条件 v1',issueFails:false,prBody:'PRの本文 v1',prAt:'2026-12-01T00:00:00Z',comments:[],prFails:false,commentsFail:false};
  const deps={gh:fakeGitHub(world),ghIssue:(cwd,n)=>{if(world.issueFails)throw Error('gh issue view failed');return {title:`Issue ${n}`,url:`https://github.com/${REPO}/issues/${n}`,body:world.issue};}};
  f.review(INITIAL);
@@ -200,4 +200,28 @@ test('#2753 (review M1): given a chain begun by --restart, when its re-check is 
  assert.match(text,/- comment 32（[\s\S]*この鎖の決定。/);
  assert.doesNotMatch(text,/前の鎖の間の決定。/);
  assert.match(text,/comment 31: the comment could not be dated after the first review of the chain was started/);
+});
+
+test('#2753 (review 002 M3): given a request file that holds review-run\'s own headings, when the re-checks are made, then the original stays whole and the Issue is still read again (the request is built from its kept parts)',async t=>{
+ const pasted='Issue 42 を直す\n## 対象\nworktree: /pasted\n### 指摘への反論\n### 初回のレビューの後の利用者の発話\n貼った行の後ろ';
+ const s=await started(t,{request:pasted});
+ s.world.issue='受入条件 v2';s.f.review(OPEN);await recheck(s,1);
+ s.world.issue='受入条件 v3';await recheck(s,2);
+ const text=s.request();
+ assert.ok(text.includes(pasted),'the parent\'s request is whole');
+ assert.match(text,/受入条件 v3/);assert.doesNotMatch(text,/受入条件 v2|受入条件 v1/);
+ assert.doesNotMatch(text,/## 再確認1の前の親の記載/);
+ const run=reviewRuns(stateOf(s.f)).at(-1);
+ assert.ok(fs.existsSync(path.join(run.dir,reviewRun.REQUEST_PARTS_FILE)),'the parts are kept for the next one');
+});
+
+test('#2753 (review 002 M3): given a request whose kept parts do not build it (the parent added to it), when the re-check is made, then the request is carried whole as before and only the reference is read again',async t=>{
+ const s=await started(t);
+ s.f.review(OPEN);await recheck(s,1);
+ const run=reviewRuns(stateOf(s.f)).at(-1),file=path.join(run.dir,'request.md');
+ fs.appendFileSync(file,'\n### 初回のレビューの後の利用者の発話（利用者が戻した原文）\n戻した発話\n');
+ s.world.prBody='PRの本文 v2';await recheck(s,2);
+ const text=s.request();
+ assert.match(text,/戻した発話/);assert.match(text,/## 再確認1の前の親の記載/,'carried whole');
+ assert.match(text,/> PRの本文 v2/);assert.equal(text.split(`\n${REFERENCE_HEADING}`).length-1,1);
 });

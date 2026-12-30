@@ -375,6 +375,52 @@ export function refreshedIssue(text,{first=text,read,readAt=new Date().toISOStri
  else{const old=text.slice(section.at,section.bodyEnd).replace(/^[^\n]*\n\n(?:（review-run：[^\n]*\n)?/,'');replaced=`${heading}\n\n${REVIEW_RUN_NOTE}${readAt}に Issue #${number} を読み直せなかった（${why}）。下のtitle・url・本文は${EARLIER_VERSION}で、今の本文として扱わない）\n${old}`;}
  return {text:text.slice(0,section.at)+replaced+text.slice(section.bodyEnd),line:null};
 }
+/**
+ * #2753 (independent review 002 M3, design option 1): the parts a request is built from, kept beside it, so a later request
+ * is made from them and never by searching unquoted text (the parent's request, the user's prompts, an Issue body) for
+ * review-run's headings: {original (the text of "## 元要求の原文", as written), issue ({number, at, bodyStart, bodyEnd}:
+ * where in `original` the Issue section review-run wrote is, or null), prompts (the blocks of the user's later prompts each
+ * re-check took in, in order), requestSha256 (of the request built from them)}.
+ */
+export const REQUEST_PARTS_FILE='request-parts.json';
+const REQUEST_PARTS_SCHEMA='asc-review-request-parts/v1';
+export function requestPartsRecord({original,issue=null,prompts=[]},request){
+ return JSON.stringify({schema:REQUEST_PARTS_SCHEMA,original,issue,prompts,requestSha256:sha256Of(Buffer.from(request,'utf8'))})+'\n';
+}
+/** Where the parts of the request of `promptFile` are: request-parts.json beside a run's request.md, or
+ * restart-<NNN>.parts.json beside a restart request. */
+export const requestPartsFile=promptFile=>typeof promptFile!=='string'?null:RESTART_REQUEST.test(path.basename(promptFile))?promptFile.replace(/\.md$/,'.parts.json'):path.basename(promptFile)==='request.md'?path.join(path.dirname(promptFile),REQUEST_PARTS_FILE):null;
+/** The parts of the request of `promptFile` when they are review-run's and still build that very request; else null. */
+export function readRequestParts(promptFile){
+ try{
+  const file=requestPartsFile(promptFile);if(!file)return null;
+  const p=readJson(file),request=fs.readFileSync(promptFile);
+  if(p?.schema!==REQUEST_PARTS_SCHEMA||typeof p.original!=='string'||!Array.isArray(p.prompts)||!p.prompts.every(x=>typeof x==='string'))return null;
+  if(p.requestSha256!==sha256Of(request)||!request.toString('utf8').startsWith(p.original))return null;
+  const i=p.issue;
+  if(i!==null&&!(i&&/^\d+$/.test(String(i.number))&&[i.at,i.bodyStart,i.bodyEnd].every(Number.isSafeInteger)&&0<=i.at&&i.at<i.bodyStart&&i.bodyStart<=i.bodyEnd&&i.bodyEnd<=p.original.length&&p.original.startsWith(`### Issue #${i.number}${ISSUE_BODY_KIND}\n`,i.at)))return null;
+  return {original:p.original,issue:i,prompts:p.prompts};
+ }catch{return null;}
+}
+/**
+ * #2753 (2), (4), (7) on the parts: the Issue section of `original` read again ({original, issue, line}). Without an Issue
+ * section of review-run's, nothing is read and `line` says so.
+ */
+export function refreshedIssueSection({original,issue},{read,readAt=new Date().toISOString()}){
+ if(!issue)return {original,issue,line:'Issueの本文：読み直していない（鎖の初回の依頼に、review-runが入れたIssueの本文の節が無い）。元要求の原文は前の依頼のまま。'};
+ const heading=`### Issue #${issue.number}${ISSUE_BODY_KIND}`;
+ let got=null,why=null;
+ try{got=read(issue.number);if(typeof got?.body!=='string')throw Error('no body');}catch(error){why=oneLine(error?.message??error,200);}
+ let head,body;
+ if(got){body=capped(got.body.trimEnd());head=`${heading}\n\n${REVIEW_RUN_NOTE}${readAt}にgh issue viewで読み直した今の本文。鎖の初回の版から変わっていることがある）\ntitle: ${got.title??''}\nurl: ${got.url??''}\n${issueLengthLine(body)}\n\n`;}
+ else{
+  const old=original.slice(issue.at,issue.bodyStart).split('\n').filter((line,i)=>i>0&&!line.startsWith(REVIEW_RUN_NOTE)&&line!=='').join('\n');
+  body=original.slice(issue.bodyStart,issue.bodyEnd);
+  head=`${heading}\n\n${REVIEW_RUN_NOTE}${readAt}に Issue #${issue.number} を読み直せなかった（${why}）。下のtitle・url・本文は${EARLIER_VERSION}で、今の本文として扱わない）\n${old}\n\n`;
+ }
+ const text=original.slice(0,issue.at)+head+body+original.slice(issue.bodyEnd);
+ return {original:text,issue:{number:issue.number,at:issue.at,bodyStart:issue.at+head.length,bodyEnd:issue.at+head.length+body.length},line:null};
+}
 export const RESTART_REQUEST_SCHEMA='asc-review-restart-request/v1';
 const RESTART_REQUEST=/^restart-(\d{3,})\.md$/;
 /**
@@ -1478,6 +1524,15 @@ function originalRequestParts({original,added=[],issue,issueNumber,issueUnread,r
  if(issueUnread)parts.push(`### Issue #${issueNumber}（本文なし）`,'',issueUnreadNote(issueNumber,issueUnread),'');
  return parts;
 }
+/** #2753: the text of "## 元要求の原文" of a first review's request and where the Issue section review-run wrote is in it. */
+export function originalRequestSection(args){
+ const parts=originalRequestParts(args),text=parts.join('\n');
+ if(!args.issue)return {original:text,issue:null};
+ const heading=`### Issue #${args.issueNumber}${ISSUE_BODY_KIND}`,body=String(args.issue.body);
+ // The section is the last but one block it pushed (heading, '', title, url, length, '', body, ''): found from the end.
+ const bodyEnd=text.length-1,bodyStart=bodyEnd-body.length,at=text.lastIndexOf(`${heading}\n`,bodyStart);
+ return {original:text,issue:at>=0&&text.slice(bodyStart,bodyEnd)===body?{number:String(args.issueNumber),at,bodyStart,bodyEnd}:null};
+}
 export function reviewRequest({original,added=[],issue,issueNumber,issueUnread,requestFile,worktree,base,mergeBase,head,reasons,verified,uncertain,design=[],codeGraph=[]}){
  const parts=originalRequestParts({original,added,issue,issueNumber,issueUnread,requestFile});
  parts.push('## 対象',`worktree: ${worktree}`,`base: ${base}（merge-base ${mergeBase}）`,`HEAD: ${head}`,'',
@@ -1839,9 +1894,20 @@ export async function runReviewRun(args,deps={}){
    fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
    // Made once per call (the commands printed in one call name the same file).
    const key=`${file}\0${verified?.head??''}\0${owed?.dir}`;
-   if(!restartTexts.has(key)){const raw=fs.readFileSync(file,'utf8'),made=refreshed(restartRequestText(raw,verified),chainStartOf(owed),raw,raw);restartTexts.set(key,made.text+made.reference);}
-   const text=restartTexts.get(key);
+   if(!restartTexts.has(key)){
+    const raw=fs.readFileSync(file,'utf8'),parts=readRequestParts(file),since=chainStartOf(owed);
+    // #2753 (review 002 M3): from the parts review-run kept, never by cutting the request at its headings.
+    if(parts){
+     const readAt=new Date().toISOString(),fresh=refreshedIssueSection(parts,{read:number=>issueOf(worktree,number),readAt});
+     const kept=`${fresh.original}${parts.prompts.length?`\n${parts.prompts.join('\n')}\n`:''}`;
+     const body=verified?`${kept}\n${RESTART_VERIFIED_HEADING}\nHEAD ${verified.head}（host-sessionは--expect-headでこのHEADだけをレビューする）\n${verified.lines.map(line=>`- ${line}`).join('\n')}\n`:kept;
+     const text=body+referenceSection(readReference(since),readAt,{previous:previousReference(raw),issueLine:fresh.line});
+     restartTexts.set(key,{text,parts:{original:fresh.original,issue:fresh.issue,prompts:parts.prompts}});
+    }else{const made=refreshed(restartRequestText(raw,verified),since,raw,raw);restartTexts.set(key,{text:made.text+made.reference,parts:null});}
+   }
+   const {text,parts}=restartTexts.get(key);
    fs.writeFileSync(out,text,{mode:0o600});
+   if(parts)fs.writeFileSync(requestPartsFile(out),requestPartsRecord(parts,text),{mode:0o600});
    // #2611: what review-run wrote (merge-check shows whether the new first review was asked with it unchanged).
    fs.writeFileSync(path.join(stateDir,`restart-${name}.json`),JSON.stringify({schema:RESTART_REQUEST_SCHEMA,at:Number.isFinite(at)?at:null,source:file,requestSha256:sha256Of(Buffer.from(text,'utf8')),writtenAt:new Date().toISOString()})+'\n',{mode:0o600});
    return out;
@@ -2511,8 +2577,9 @@ export async function runReviewRun(args,deps={}){
  // (the PR body and the decisions) read again here, the parent's notes of this round added when there are any.
  if(recheck){
   const round=(last.status.review.round??0)+1,has=o.uncertain.length||additions.length||verification||design.length||codeGraph.length;
+  const addedBlock=additions.length?additionParts(additions,'### 初回のレビューの後の利用者の発話（会話の記録からreview-runが取り込んだ原文。元要求への追記として扱う。古い順）').join('\n'):null;
   const notes=!has?'':`\n\n## 再確認${round}の前の親の記載（データ。Reviewerが判定する）\n`
-   +(additions.length?additionParts(additions,'### 初回のレビューの後の利用者の発話（会話の記録からreview-runが取り込んだ原文。元要求への追記として扱う。古い順）').join('\n')+'\n':'')
+   +(addedBlock?addedBlock+'\n':'')
    +(verification?`### 是正の後の検証（ASCがこの呼出しの中で実行した結果）\n${bullets(verification.request,'- （記載なし）')}\n`:'')
    +(o.uncertain.length?`### 指摘への反論・不確実な点（点・処置・根拠）\n${bullets(o.uncertain,'- （記載なし）')}\n`:'')
    +(design.length?`### 設計の警告（前回HEAD ${last.status.targetHead} からの是正差分の機械検査と、全変更での警告の比較。止めない）\n${design.join('\n')}\n`:'')
@@ -2521,14 +2588,32 @@ export async function runReviewRun(args,deps={}){
   // #2753 (the coordinator's decision): the rounds are not piled up. The request holds the original request with the
   // prompts the chain took in (restartRequestText), this HEAD, this round's notes and the reference read now; the open
   // findings come from host-session (--previous-review). The notes and the target of earlier rounds are left out.
-  const before=fs.readFileSync(promptFile,'utf8'),made=refreshed(restartRequestText(before),chainStartOf(runs[Math.max(0,chainStart)]),first??before,before);
+  // (review 002 M3) Built from the parts review-run kept beside the previous request (the original as written, the
+  // prompts each round took in), never by cutting text at review-run's headings. A request without them (an older
+  // review-run's, or one the parent added to) is carried whole, as before, with only the reference read again.
+  const before=fs.readFileSync(promptFile,'utf8'),parts=readRequestParts(promptFile),since=chainStartOf(runs[Math.max(0,chainStart)]);
   const target=`\n## 対象\nworktree: ${worktree}\nbase: ${base}（merge-base ${r.mergeBase}）\nHEAD: ${r.head}（再確認${round}。前回のレビューのHEAD ${last.status.targetHead}。前回の指摘と、その後の差分はhost-sessionが下に入れる）\n`;
-  const own=path.join(runDir,'request.md');fs.writeFileSync(own,`${made.text.trimEnd()}\n${target}${notes}${made.reference}`,{flag:'wx',mode:0o600});promptFile=own;
+  const own=path.join(runDir,'request.md');
+  if(parts){
+   const readAt=new Date().toISOString(),fresh=refreshedIssueSection(parts,{read:number=>issueOf(worktree,number),readAt});
+   const prompts=[...parts.prompts,...(addedBlock?[addedBlock]:[])];
+   const text=`${fresh.original}${parts.prompts.length?`\n${parts.prompts.join('\n')}\n`:''}${target}${notes}${referenceSection(readReference(since),readAt,{previous:previousReference(before),issueLine:fresh.line})}`;
+   fs.writeFileSync(own,text,{flag:'wx',mode:0o600});
+   fs.writeFileSync(path.join(runDir,REQUEST_PARTS_FILE),requestPartsRecord({original:fresh.original,issue:fresh.issue,prompts},text),{flag:'wx',mode:0o600});
+  }else{
+   const made=refreshed(before,since,first??before,before);
+   fs.writeFileSync(own,`${made.text.trimEnd()}\n${notes}${made.reference}`,{flag:'wx',mode:0o600});
+  }
+  promptFile=own;
   if(additions.length)stdout.push(`ASC review-run: 初回のレビューの後の利用者の発話${promptCount(additions)}件を、追記として再確認の依頼に入れた。`);
  }
  if(!recheck){
   promptFile=path.join(runDir,'request.md');
-  fs.writeFileSync(promptFile,reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design,codeGraph})+(selfStart?referenceSection(readReference(chainStartOf(selfStart.members[0]))):''),{flag:'wx',mode:0o600});
+  const request=reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design,codeGraph})+(selfStart?referenceSection(readReference(chainStartOf(selfStart.members[0]))):'');
+  fs.writeFileSync(promptFile,request,{flag:'wx',mode:0o600});
+  // #2753 (review 002 M3): the parts the re-checks build their requests from.
+  const section=originalRequestSection({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel});
+  if(request.startsWith(section.original))fs.writeFileSync(path.join(runDir,REQUEST_PARTS_FILE),requestPartsRecord({...section,prompts:[]},request),{flag:'wx',mode:0o600});
  }
  if(r.authorization&&!authorizationShown)fs.writeFileSync(path.join(runDir,AUTHZ_SHOWN_MARK),`${r.head}\n`,{mode:0o600});
  if(o.restart)fs.writeFileSync(path.join(runDir,RESTART_MARK),`${r.head}\n`,{flag:'wx',mode:0o600});
