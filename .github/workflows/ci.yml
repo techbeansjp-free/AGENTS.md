@@ -12,28 +12,22 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
-  linux:
-    # Node.js 24に加えて、package.json engines.nodeの下限そのものでもテストする（#2029）。majorの最新版では、
-    # 下限の版にない挙動（ESM構文の自動判定等）に頼るテストや製品コードを検出できない。下限を変えるときはこの版も変える。
-    # 24の脚のcheck名は必須checkの「linux」のまま。下限の脚のcheck名は版を含めず、下限を変えても必須checkの設定を直さずに済むようにする。
-    # release.mjsが数えるcheckoutの数も変えない。
-    # 時間の上限は両方の脚で25分（#2567）。下限の脚もnpm testの全件を1つのjobで流し、遅いrunnerでは同じ試験に
-    # 1.5〜2倍の時間がかかる。15分では、PRで12分で通ったHEADがmerge queueで打ち切られた。
-    name: ${{ matrix.check }}
+  # npm testの全件を、Node.js 24とpackage.json engines.nodeの下限のそれぞれで3つのshardに分けて並列に流す（#2568）。
+  # 分け方はscripts/test-shard.mjs：npm testと同じtest fileの一覧を、記録した所要（test-shard-weights.json）で均して分け、
+  # どのfileもちょうど1つのshardで流す。記録の無いfile（後から足したfile）も中央値の重みでどれかのshardに入る。
+  # shardの数を変えるときは、2つのshard jobのmatrixと、test-shard.mjsへ渡す /3 を一緒に変える（test/steps/integration/test_test_shard.steps.mjsが照合する）。
+  # 下限の版（#2029）：majorの最新版では、下限の版にない挙動（ESM構文の自動判定等）に頼るテストや製品コードを検出できない。
+  # 下限を変えるときはfloor-shardsのnode-versionも変える。
+  linux-shards:
+    name: linux shard ${{ matrix.shard }}/3
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - check: linux
-            node: "24"
-            floor: false
-            timeout: 25
-          - check: linux (engines floor)
-            node: "22.13.0"
-            floor: true
-            timeout: 25
+        shard: [1, 2, 3]
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.timeout }}
+    # 1つのshardの試験は約5分（最長のtest_bdd_suiteが約5分）。遅いrunnerでは1.5〜2倍かかる（#2567）ので、
+    # 準備を含めて約12分になっても上限の2/3に収まるよう、上限は20分にする（下限の脚も同じ）。
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,7 +35,48 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: "24"
+      - name: Prepare Linux isolation
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends apparmor-profiles bubblewrap
+          sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          /usr/bin/bwrap --unshare-all --die-with-parent --new-session --ro-bind / / -- /bin/true
+      - name: Prepare per-invocation lifecycle and resource verification
+        run: |
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          systemctl --user show --property=Version
+      - name: Install pinned development dependencies
+        run: npm ci --ignore-scripts
+      # lintとnpm pack --dry-runは1回だけ流す。最長のfileが入る1番目を避け、3番目のshardで流す。
+      - name: Lint
+        if: matrix.shard == 3
+        run: npm run lint
+      - name: Test harness including Linux isolation
+        env:
+          ASC_TEST_CGROUP: "1"
+        run: node scripts/test-shard.mjs ${{ matrix.shard }}/3
+      - name: Inspect standard unpublished distribution
+        if: matrix.shard == 3
+        run: npm pack --dry-run --json
+  floor-shards:
+    name: linux (engines floor) shard ${{ matrix.shard }}/3
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.13.0"
       - name: Prepare Linux isolation
         run: |
           sudo apt-get update
@@ -57,21 +92,39 @@ jobs:
       - name: Install pinned development dependencies
         run: npm ci --ignore-scripts
       - name: Confirm engines.node names this Node.js as its lower bound
-        if: matrix.floor
         run: node -e "const e=require('./package.json').engines.node;if(e!=='>='+process.versions.node){console.error('engines.node '+e+' is not >='+process.versions.node);process.exit(1)}"
-      - name: Test harness including Linux isolation
-        if: ${{ !matrix.floor }}
-        env:
-          ASC_TEST_CGROUP: "1"
-        run: npm run quality
       - name: Test harness on the engines lower bound
-        if: matrix.floor
         env:
           ASC_TEST_CGROUP: "1"
-        run: npm test
-      - name: Inspect standard unpublished distribution
-        if: ${{ !matrix.floor }}
-        run: npm pack --dry-run --json
+        run: node scripts/test-shard.mjs ${{ matrix.shard }}/3
+  linux:
+    # 必須checkの「linux」「linux (engines floor)」は、それぞれの版の全shardが成功したときだけ成功する（#2568）。
+    # check名は分ける前と同じなので、必須checkとmerge queueの設定、release.mjsが待つcheckの名前は変えない。
+    # always()：shardが落ちた・取り消された・runnerが割り当てられなかったときもこのjobを走らせて失敗にする
+    # （needsだけだとこのjobはskippedになり、skippedの必須checkは成功と同じに扱われる）。
+    # shardがrunnerを得られなかったとき、rerun-not-acquired.ymlはそのshardとこのjobを再実行する
+    # （このjobの失敗は「<check名> shard」のjobの失敗から来たものとして数えない）。
+    name: ${{ matrix.check }}
+    needs: [linux-shards, floor-shards]
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: linux
+            floor: false
+          - check: linux (engines floor)
+            floor: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard to pass
+        env:
+          CHECK: ${{ matrix.check }}
+          RESULT: ${{ matrix.floor && needs.floor-shards.result || needs.linux-shards.result }}
+        run: |
+          echo "shards of $CHECK: $RESULT"
+          test "$RESULT" = success
   host-protocol:
     name: Host protocol (${{ matrix.os }})
     # macOSの同じ検査は native-verification.yml の macos job で流す（macOS runnerを1台にまとめる。#2450）。

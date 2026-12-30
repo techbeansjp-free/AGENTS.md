@@ -2,11 +2,10 @@
  * Every shard reads the same list of test files, the one `npm test` runs, and splits it the same way, so the shards
  * together run each file exactly once. Only the split uses the recorded times (test-shard-weights.json): stale or
  * missing times make the shards uneven, never drop or repeat a file. Not itself distributed.
- * Nothing calls it yet. .github/workflows/ci.yml is a protected file of the quality contract, so the switch is its own
- * step: quality contract 47, registered and then applied after contract 46 (#2498, merge_group) reaches main. That ci.yml
- * runs `node scripts/test-shard.mjs <shard>/3` in 3 jobs per Node.js version (24 and the engines floor), lint and
- * `npm pack --dry-run` once, and keeps the required check names `linux` and `linux (engines floor)` on a job that needs
- * every shard and fails unless all passed, in pull_request and merge_group alike. Until then CI runs `npm test` whole. */
+ * .github/workflows/ci.yml runs `node scripts/test-shard.mjs <shard>/3` in 3 jobs per Node.js version (24 and the
+ * engines floor), lint and `npm pack --dry-run` once, and keeps the required check names `linux` and
+ * `linux (engines floor)` on a job that needs every shard of its version and fails unless all passed, in pull_request
+ * and merge_group alike (quality contract 50, #2568). */
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -60,7 +59,10 @@ function main(argv){
  if(argv.length!==1)throw new Error('takes only <index>/<total>');
  const command=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'))?.scripts?.test;
  if(command!==TEST_COMMAND)throw new Error(`package.json scripts.test is ${JSON.stringify(command)}, not ${JSON.stringify(TEST_COMMAND)}: change scripts/test-shard.mjs with it`);
- const files=assign(testFiles(root),readSeconds(root),total)[index-1];
+ const all=testFiles(root),shards=assign(all,readSeconds(root),total),files=shards[index-1];
+ // Each job computes the whole split and runs only its part, so it checks the whole: every file in exactly one shard.
+ const placed=shards.flat();
+ if(placed.length!==all.length||new Set(placed).size!==all.length||!all.every(f=>placed.includes(f)))throw new Error(`the ${total} shards do not hold each of the ${all.length} test files exactly once`);
  // assign gives every shard a file; an empty list would make `node --test` run its default patterns, another set.
  if(files.length===0)throw new Error(`shard ${index}/${total} has no test file`);
  console.log(`shard ${index}/${total}: ${files.length} files: ${files.join(' ')}`);

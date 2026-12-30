@@ -89,3 +89,51 @@ Then(...nodeTest('CLI: it stops before running anything when package.json runs o
  for(const args of [[],['3/2'],['1/1','extra']]){const r=one.run(args);assert.equal(r.status,2,String(args));}
  for(const p of [other.dir,one.dir])assert.equal(fs.existsSync(path.join(p,'ran.txt')),false);
 },{mayskip:false}));
+
+// #2568: .github/workflows/ci.yml runs the shards. The jobs are read from the text (the repository has no YAML parser).
+const ci=fs.readFileSync(path.join(root,'.github','workflows','ci.yml'),'utf8');
+const ciJobs=(()=>{
+ const body=ci.slice(ci.indexOf('\njobs:\n')+'\njobs:\n'.length),jobs={};
+ for(const part of body.split(/^(?= {2}[\w-]+:\n)/m)){const m=/^ {2}([\w-]+):\n/.exec(part);if(m)jobs[m[1]]=part;}
+ return jobs;
+})();
+
+Then(...nodeTest('CI runs every shard of each Node.js version, as many as it passes to the script',undefined,()=>{
+ for(const [id,node,name] of [['linux-shards','24','linux'],['floor-shards','22.13.0','linux (engines floor)']]){
+  const job=ciJobs[id];assert.ok(job,id);
+  const totals=[...job.matchAll(/node scripts\/test-shard\.mjs \$\{\{ matrix\.shard \}\}\/(\d+)$/gm)].map(m=>Number(m[1]));
+  assert.equal(totals.length,1,`${id} runs test-shard.mjs once`);const total=totals[0];
+  // The matrix lists exactly the shards 1..total, so no shard of the split is left out of CI.
+  const shards=JSON.parse(/^ {8}shard: (\[[\d, ]+\])$/m.exec(job)?.[1]??'null');
+  assert.deepEqual(shards,Array.from({length:total},(_,i)=>i+1),id);
+  assert.match(job,new RegExp(`^ {4}name: ${name.replace(/[()]/g,'\\$&')} shard \\$\\{\\{ matrix\\.shard \\}\\}/${total}$`,'m'));
+  assert.match(job,new RegExp(`node-version: "${node.replace(/\./g,'\\.')}"`));
+  assert.match(job,/^ {6}fail-fast: false$/m);
+  // The real split of the real files gives every shard a file, and the shards hold each file once.
+  const split=assign(testFiles(root),readSeconds(root),total);
+  assert.ok(split.every(s=>s.length>0));assert.deepEqual(split.flat().sort(),testFiles(root));
+ }
+ assert.equal(ci.match(/node scripts\/test-shard\.mjs/g).length,2);
+ // npm test is not run whole any more, and lint and npm pack run once, in one shard of Node.js 24.
+ assert.doesNotMatch(ci,/run: npm (?:test|run quality)$/m);
+ for(const command of ['npm run lint','npm pack --dry-run --json'])assert.equal(ci.split(`run: ${command}\n`).length-1,1,command);
+ assert.doesNotMatch(ciJobs['floor-shards'],/npm run lint|npm pack/);
+ // scripts/release.mjs checks this count of checkouts in ci.yml (the two shard jobs and host-protocol).
+ assert.equal(ci.split(/\n(?=\s*- uses: actions\/checkout@)/).slice(1).length,3);
+},{mayskip:false}));
+
+Then(...nodeTest('the required checks linux and linux (engines floor) pass only when every shard of their version passed',undefined,t=>{
+ const gate=ciJobs.linux;assert.ok(gate);
+ // needs alone would make this job skipped when a shard fails, and a skipped required check counts as passed.
+ assert.match(gate,/^ {4}if: always\(\)$/m);
+ assert.match(gate,/^ {4}needs: \[linux-shards, floor-shards\]$/m);
+ assert.match(gate,/^ {4}name: \$\{\{ matrix\.check \}\}$/m);
+ assert.deepEqual([...gate.matchAll(/^ {10}- check: (.+)\n {12}floor: (true|false)$/gm)].map(m=>[m[1],m[2]]),[['linux','false'],['linux (engines floor)','true']]);
+ assert.match(gate,/^ {10}RESULT: \$\{\{ matrix\.floor && needs\.floor-shards\.result \|\| needs\.linux-shards\.result \}\}$/m);
+ assert.doesNotMatch(gate,/continue-on-error/);
+ // The step itself: only the result success passes; a failed, cancelled (also a runner never acquired) or skipped shard fails it.
+ const run=/^ {8}run: \|\n((?: {10}.*\n)+)/m.exec(gate)?.[1].split('\n').map(l=>l.slice(10)).join('\n');assert.ok(run);
+ if(process.platform==='win32')return t.skip('needs bash');
+ for(const result of ['success','failure','cancelled','skipped',''])
+  assert.equal(spawnSync('bash',['-e','-c',run],{env:{...env,CHECK:'linux',RESULT:result},encoding:'utf8'}).status===0,result==='success',result);
+},{mayskip:true}));
