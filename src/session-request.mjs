@@ -154,6 +154,47 @@ export function reviewBase(recorded,defaultBase,git){
  const tip=git(['rev-parse','--verify','--quiet',`${recorded}^{commit}`]);
  return !tip||git(['merge-base','--is-ancestor',tip,defaultBase])!==null?defaultBase:recorded;
 }
+/**
+ * #2791: who ran the worktree-create that made `worktree`: 'subagent' when the call is in a subagent's record of the
+ * origin's session (`<session>/subagents/agent-*.jsonl`), 'self' when it is in the session's own record, null when it is
+ * in neither or in both (another Host, an older record, a file not read: the caller keeps its rule as before). A
+ * subagent's Bash runs with its parent's session id (checked on Claude Code 2.1.337 and 2.1.353), so origin.json alone
+ * cannot tell the two apart, and the parent's prompt before it is not plainly the subagent's work.
+ * The call is a Bash tool_use whose command names worktree-create, started at or before the origin's time, whose result
+ * names the worktree's path; while worktree-create itself asks (requestCapture), its result is not written yet, so a call
+ * with no result counts only where no call has a result naming the path. A file last written more than CALL_WINDOW before
+ * the origin cannot hold that call and is not read.
+ */
+const CALL_WINDOW=10*60*1000;
+export function worktreeMaker({worktree,origin,configDirectory=claudeConfigDirectory()}){
+ if(!worktree||!origin?.sessionId||!SESSION_ID.test(origin.sessionId)||!Number.isFinite(origin.createdAt))return null;
+ const names=new Set([path.resolve(worktree)]);try{names.add(fs.realpathSync(worktree));}catch{/* the path as given */}
+ const named=text=>[...names].some(n=>text.includes(JSON.stringify(n).slice(1,-1)));
+ let dirs;try{dirs=fs.readdirSync(path.join(configDirectory,'projects'),{withFileTypes:true}).filter(d=>d.isDirectory());}catch{return null;}
+ const byPath=new Set(),pending=new Set();
+ for(const dir of dirs){
+  const base=path.join(configDirectory,'projects',dir.name),sub=path.join(base,origin.sessionId,'subagents');
+  const files=[[path.join(base,`${origin.sessionId}.jsonl`),'self']];
+  try{for(const f of fs.readdirSync(sub))if(/^agent-[A-Za-z0-9_-]+\.jsonl$/.test(f))files.push([path.join(sub,f),'subagent']);}catch{/* no subagents */}
+  for(const [file,kind] of files){
+   let text;try{const st=fs.statSync(file);if(!st.isFile()||st.size>MAX_TRANSCRIPT||st.mtimeMs<origin.createdAt-CALL_WINDOW)continue;text=fs.readFileSync(file,'utf8');}catch{continue;}
+   if(!text.includes('worktree-create'))continue;
+   const calls=new Map();
+   for(const line of text.split('\n')){
+    if(!line.includes('worktree-create')&&!line.includes('tool_result'))continue;
+    let r;try{r=JSON.parse(line);}catch{continue;}
+    const content=Array.isArray(r?.message?.content)?r.message.content:[];
+    for(const c of content){
+     if(r.type==='assistant'&&c?.type==='tool_use'&&c.name==='Bash'&&typeof c.id==='string'&&/\bworktree-create\b/.test(String(c.input?.command??''))&&Date.parse(r.timestamp??'')<=origin.createdAt)calls.set(c.id,null);
+     else if(r.type==='user'&&c?.type==='tool_result'&&calls.has(c.tool_use_id))calls.set(c.tool_use_id,JSON.stringify(c.content??''));
+    }
+   }
+   for(const result of calls.values()){if(result===null)pending.add(kind);else if(named(result))byPath.add(kind);}
+  }
+ }
+ const found=byPath.size?byPath:pending;
+ return found.size===1?[...found][0]:null;
+}
 /** The time the same session made its previous worktree in this repository (0 when none): prompts before it belong to that work. */
 export function originBoundary(worktree,origin){
  if(!origin?.sessionId)return 0;
@@ -180,7 +221,7 @@ export const EARLIER_MAX=8000,CAPTURED='この会話の記録からreview-runが
 /** #2448: a prompt whose every sentence is a question (「あとどれくらいで終わりそう？」「進捗は？」). */
 export const questionsOnly=text=>{const parts=String(text).split(/(?<=[。．.!?！？])\s*|\n+/).map(x=>x.trim()).filter(Boolean);return parts.length>0&&parts.every(x=>/[?？]$/.test(x));};
 export const UNSURE_HEADING='### 別の作業場所を作った後・別のsessionでの利用者の発話（この作業への追記か別の件かを記録から決められない。古い順）';
-export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed=[]}){
+export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed=[],maker=null}){
  if(!session?.entries)return {ok:false,kind:'no-record',reason:session?.reason??'記録が無い'};
  const no=reason=>({ok:false,kind:'unidentified',reason});
  if(!origin)return no('このworktreeにworktree-createの記録が無い（worktree-create以外で作ったか、記録を残す前の版で作った）');
@@ -201,6 +242,9 @@ export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed
  // (foreignIssue, with the worktree's remote), not here.
  const named=Number.isSafeInteger(origin.issue)&&origin.issue>0?[...new Set(issueRefs(start).map(r=>r.number))]:[];
  const ownIssue=named.includes(String(origin.issue)),head=`「${clip(start,40)}」`;
+ // #2791: a worktree a subagent made (worktreeMaker): the prompt before it is the parent's conversation with its user (a
+ // progress request such as 「現状報告をして」 is not told apart by its form), unless it names this worktree's Issue.
+ if(maker==='subagent'&&!ownIssue)return no(`worktree-createの直前の利用者の発話${head}は親の会話のもので、このworktreeは親が作業を委ねたsubagentが作った（この発話を委ねた作業の依頼と決められない）`);
  if(last.at<=boundary&&!ownIssue)return no(`worktree-createの直前の利用者の発話${head}は、同じsessionが前のworktreeを作るより前のもので、その後に利用者の発話が無い（この作業の依頼と決められない）`);
  if(named.length&&!ownIssue)return no(`worktree-createの直前の利用者の発話${head}は別のIssue（${named.map(n=>`#${n}`).join('、')}）を挙げ、このworktreeのIssue #${origin.issue} を挙げない（この作業の依頼と決められない）`);
  if(!ownIssue&&questionsOnly(start))return no(`worktree-createの直前の利用者の発話${head}は質問だけで、この作業の依頼と決められない`);
@@ -284,11 +328,11 @@ export function additionParts(additions,heading){
  */
 export function requestCaptured(worktree,options){return requestCapture(worktree,options).ok;}
 /** requestCaptured with the reason when not: {ok, reason} (#2448: the next line says which prompt was not taken). */
-export function requestCapture(worktree,{session=sessionEntries}={}){
+export function requestCapture(worktree,{session=sessionEntries,maker=null}={}){
  try{
   const stateDir=reviewStateDir(worktree),origin=stateDir?readOrigin(stateDir):null;
   if(!origin?.sessionId)return {ok:false,reason:null};
-  const r=sessionRequest({origin,session:session({sessionId:origin.sessionId}),boundary:originBoundary(worktree,origin)});
+  const r=sessionRequest({origin,session:session({sessionId:origin.sessionId}),boundary:originBoundary(worktree,origin),maker:(maker??worktreeMaker)({worktree,origin})});
   return r.ok?{ok:true,reason:null}:{ok:false,reason:r.kind==='unidentified'?r.reason:null};
  }catch{return {ok:false,reason:null};}
 }
