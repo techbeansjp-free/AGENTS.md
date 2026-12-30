@@ -499,6 +499,42 @@ test('#2826: evidence follows a single leading literal cd to a checkout, only up
  assert.equal(decide(cwd,`cd ${root}; for i in 1 2; do ${run}; cd ${cwd}; done`)?.decision,'deny','the next iteration may run elsewhere');
 });
 
+test('#2826: a backgrounded cd list cannot supply another checkout’s evidence',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ for(const tail of ['&& true &','&','&& false ||\n true &','&& { true; } &','&& (true) &',
+  '&& if true; then true; fi &','&& i\\\nf true; then true; fi &']){
+  const command=`cd ${root} ${tail} ${MERGE}`;
+  const d=decide(cwd,command);
+  assert.equal(d?.decision,'deny',command);
+  assert.deepEqual([...d.kinds],['merge.evidence'],command);
+ }
+ assert.equal(decide(root,`cd ${cwd} && true & ${MERGE}`),null,'falls back to cwd');
+});
+
+test('#2826: a pipeline in the leading cd list cannot select a checkout',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ for(const pre of [`cd ${root} && y | cat`,`cd ${root} | cat`,`cd ${root} && y |& cat`,`(cd ${root})`,`{ cd ${root}; }`]){
+  const command=`${pre}; ${MERGE}`;
+  assert.equal(decide(cwd,command)?.decision,'deny',command);
+ }
+});
+
+test('#2826: a later background list or pipeline leaves the foreground cd in effect',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ for(const tail of ['true; x &','true\nx | cat;','echo "& |";']){
+  const command=`cd ${root} && ${tail} ${MERGE}`;
+  assert.equal(decide(cwd,command),null,command);
+ }
+ // A subsequent foreground command must not make the merge borrow the original cwd's pass.
+ for(const next of ['! false','time true','if true; then true; fi','(true)','coproc true','repeat 1 true']){
+  const command=`cd ${cwd} && ${next}; x & ${MERGE}`;
+  assert.equal(decide(root,command)?.decision,'deny',command);
+ }
+});
+
 test('#2826: a cd without search permission cannot select another checkout’s evidence',t=>{
  const {root}=repo(t),{root:cwd}=repo(t);
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);

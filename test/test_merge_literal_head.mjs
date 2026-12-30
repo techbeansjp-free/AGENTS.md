@@ -361,6 +361,24 @@ echo "$H"`;
  assert.equal(r.stdout.trim(),'original');
 });
 
+for(const tail of ['&& true &','&& true | cat;','&& false || true &']){
+ test(`#2826: a leading cd cannot establish a literal HEAD before ${tail}`,t=>{
+  const dir=tempDir('asc-head-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const command=`cd ${dir} && H=${H} ${tail} gh pr merge 12 --match-head-commit "$H"`;
+  assert.deepEqual(mergeCalls(command,0,{detail:true}).map(c=>c.sha),[null]);
+  const d=whole(command);
+  assert.equal(d?.decision,'deny');
+  assert.deepEqual([...d.kinds],['merge.head']);
+ });
+}
+
+test('#2826: a later background list does not invalidate a foreground HEAD assignment',t=>{
+ const dir=tempDir('asc-head-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const command=`cd ${dir} && H=${H} && true; x & gh pr merge 12 --match-head-commit "$H"`;
+ assert.equal(mergeCalls(command,0,{detail:true})[0].sha,H);
+ assert.equal(whole(command),null);
+});
+
 test('#2826: a cd without search permission can skip the HEAD assignment',{skip:process.getuid?.()===0},t=>{
  const dir=tempDir('asc-head-');
  t.after(()=>{fs.chmodSync(dir,0o700);fs.rmSync(dir,{recursive:true,force:true});});

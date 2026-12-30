@@ -416,7 +416,7 @@ function mayMove(cmd){
 }
 function leadingCheckout(command){
  if(!/^\s*cd[ \t]/.test(command))return null;
- const list=commands(lex(command)),first=list[0],dest=leadingCd(command,first);
+ const list=commands(lex(command)),first=list[0],dest=leadingCd(command,list);
  if(!dest||!['&&',';','\n'].includes(first.end))return null;
  let common;
  try{common=commonGitDir(dest.v,{rootOnly:true});}catch{return null;}

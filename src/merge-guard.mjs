@@ -413,16 +413,54 @@ function runnerCodes(cmd,cw,runner,tokens=[],reps=[],src){
  }
  return out;
 }
+// A trailing & backgrounds the entire &&/|| list. A later compound can contain
+// its own separators: in "cd /a && if x; then y; fi &" only the & ends our list.
+function foregroundCdList(code,list){
+ const groups=[];
+ for(const {scope,words,end} of list){
+  if(scope==='(')groups.push('(');
+  else if(scope===')'){
+   if(groups.at(-1)==='(')groups.pop();
+   else if(groups.at(-1)!=='case')return false; // a case pattern also ends in )
+  }else for(let i=0;i<words.length;i++){
+   const w=words[i],v=w.v;
+   if(w.expand||code.slice(w.start,w.adjacent).replace(/\\\n/g,'')!==v)break;
+   if(v==='}'||CLOSES[v]){
+    if(groups.pop()!==(CLOSES[v]??'{'))return false;
+    break;
+   }
+   if(v==='{'||OPENS[v]){
+    groups.push(OPENS[v]??'{');
+    if(['for','select','case'].includes(v))break;
+    continue;
+   }
+   if(v==='function'||v==='repeat'){i++;continue;} // name or count before the body
+   if(v==='coproc'){
+    // Bash permits a name before a compound command.
+    const next=words[i+1]?.v,after=words[i+2]?.v;
+    if(!OPENS[next]&&next!=='{'&&(OPENS[after]||after==='{'))i++;
+    continue;
+   }
+   if(!['!','time','-p','--','then','else','elif','do'].includes(v))break;
+  }
+  if(groups.length)continue;
+  if(end===';'||end==='\n')return true;
+  if(end!==undefined&&end!=='&&'&&end!=='||')return false; // &, | or |&
+ }
+ return !groups.length;
+}
+
 // The merge HEAD and its evidence use the same literal destination. Allow a single
 // pair of quotes around the entire path, with no expansion or escape inside.
 // Like a -F query=@file read, this is a decision-time check. We accept later
 // filesystem changes, but cd must be able to enter the directory now.
-export function leadingCd(code,first){
- const dest=first?.words?.[1];
+export function leadingCd(code,list){
+ const first=list[0],dest=first?.words?.[1];
  if(!/^\s*cd[ \t]/.test(code)||!dest||first.words.length!==2||first.redirs.length||
     !path.isAbsolute(dest.v)||dest.expand||dest.open||/[~*?[\]{}]|(?:^|\/)\.\.(?:\/|$)/.test(dest.v))return null;
  const raw=code.slice(dest.start,dest.adjacent);
  if(raw!==dest.v&&!/^(?:"[^"$`\\]*"|'[^'$`\\]*')$/.test(raw))return null;
+ if(!foregroundCdList(code,list))return null;
  try{
   if(!fs.statSync(dest.v).isDirectory())return null;
   fs.accessSync(dest.v,fs.constants.X_OK);
@@ -432,9 +470,9 @@ export function leadingCd(code,first){
 
 // Only when retrying a written merge HEAD: treat a first cd checked by leadingCd
 // as successful. Preserve offsets so that tokens still refer to the original text.
-function headPrefix(code,first){
- if(first?.end!=='&&')return code;
- const dest=leadingCd(code,first);
+function headPrefix(code,list){
+ if(list[0]?.end!=='&&')return code;
+ const dest=leadingCd(code,list);
  if(!dest)return code;
  const tail=code.slice(dest.adjacent);
  if(!/^[ \t]*&&/.test(tail))return code;
@@ -507,7 +545,7 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
    let variants=fixed?fixed.variantsOf(i):[list[i]];
    if(fixed&&list[i].words?.some(w=>w.expand)&&variants.every(v=>writtenHead(v)==='live')){
     ends??=commandEnds(code,list);
-    headCode??=headPrefix(code,list[0]);
+    headCode??=headPrefix(code,list);
     // The prefix can be the entire command when the merge comes last.
     const prefix=literalVariants(headCode.slice(0,ends[i]),{tests:true}).variantsOf(i);
     if(prefix.length&&prefix.every(v=>writtenHead(v)==='ok'))variants=prefix;
