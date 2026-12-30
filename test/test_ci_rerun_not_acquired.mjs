@@ -54,6 +54,32 @@ test('a push run on the default branch whose only job was not acquired is rerun,
  assert.equal(decide(t,{run:{...push,run_attempt:maxAttempt},jobs,repository,runs:{workflow_runs:[{id:run.id,run_number:run.run_number}]}}).decision,'exhausted');
 });
 
+// #2568: ci.yml splits npm test into shard jobs, and the required check "linux" is a job that needs them and fails when
+// one fails. A shard not acquired makes that job fail too, after its step ran; the run is rerun all the same.
+test('a required check that fails only because one of its shards was not acquired is rerun with the shard',t=>{
+ const {run}=notAcquired,runs={workflow_runs:[{id:run.id,run_number:run.run_number}]};
+ const job=(name,conclusion,steps)=>({name,status:'completed',conclusion,steps:steps?[{name:'Set up job',status:'completed',conclusion:'success'},{name:'Run',status:'completed',conclusion}]:[]});
+ const of=list=>({total_count:list.length,jobs:list});
+ const gate=job('linux','failure',true),floorGate=job('linux (engines floor)','failure',true);
+ const base=[job('linux shard 1/3','success',true),job('linux shard 3/3','success',true),job('linux (engines floor) shard 1/3','success',true),job('Host protocol (ubuntu-24.04)','success',true)];
+ const cases=[
+  [[...base,job('linux shard 2/3','cancelled',false),gate,job('linux (engines floor)','success',true)],'rerun'],
+  [[...base,job('linux shard 2/3','cancelled',false),job('linux (engines floor) shard 2/3','cancelled',false),gate,floorGate],'rerun'],
+  [[...base,job('linux (engines floor) shard 2/3','cancelled',false),job('linux','success',true),floorGate],'rerun'],
+  // A shard that failed in a step fails again on a rerun.
+  [[...base,job('linux shard 2/3','failure',true),job('linux (engines floor) shard 2/3','cancelled',false),gate,floorGate],/another job failed/],
+  // The floor shard not acquired does not explain a failure of "linux": the prefix is "<name> shard ", not "<name>".
+  [[...base,job('linux (engines floor) shard 2/3','cancelled',false),gate,floorGate],/another job failed/],
+  // The required check failing with every shard passed is its own failure, and nothing was left without a runner.
+  [[...base,gate],/no job was cancelled before a step ran/],
+ ];
+ for(const [list,expected] of cases){
+  const r=decide(t,{run,jobs:of(list),runs});
+  if(typeof expected==='string')assert.equal(r.decision,expected,JSON.stringify(list.map(j=>[j.name,j.conclusion])));
+  else{assert.equal(r.decision,'skip');assert.match(r.reason,expected);}
+ }
+});
+
 test('a run cancelled by a newer push is not rerun, though its job also has no step',t=>{
  for(const id of ['51186463115','51179138062']){
   const run=fixture(`${id}-run.json`),jobs=fixture(`${id}-jobs.json`);
