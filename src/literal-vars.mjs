@@ -153,15 +153,40 @@ const CLOSE=new Set(['done','fi','}']);
 const UNQUOTED_SAFE=/^[^\s*?[\]{}~]+$/;
 const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 
+// #2817: the body of a here-document whose delimiter is quoted (<<'EOF', <<"EOF", <<\EOF) goes to its command as
+// written: the shell neither expands nor parses it, so it sets no variable of this text and holds no reference. It is
+// blanked with its operator and delimiter word (each character but a line break becomes a space, so every offset
+// stays) before the text is read for what may set a variable (HIDDEN, shellParts, ATTACHED_PAREN), as a single-quoted
+// string is read. The places are the lexer's (lex: a << inside quotes or a comment is no operator). A here-document
+// whose delimiter is not quoted is expanded and stays read; one whose delimiter line is not found keeps the text as
+// written.
+export function blankQuotedHeredocs(code,toks=lex(code)){
+ const spans=[];
+ for(const t of toks){
+  if(t.t!=='redir'||t.heredoc===undefined&&t.delim===undefined)continue;
+  if(!t.quotedDelim)continue;
+  if(!t.body?.closed||!Number.isInteger(t.at)||!Number.isInteger(t.delimEnd))return code;
+  spans.push([t.at,t.delimEnd],[t.body.from,t.body.to]);
+ }
+ if(!spans.length)return code;
+ let out='';
+ // offsets are of UTF-16 code units: blank by them
+ const blank=new Uint8Array(code.length);
+ for(const [a,b] of spans)for(let j=a;j<b&&j<code.length;j++)if(code[j]!=='\n')blank[j]=1;
+ for(let j=0;j<code.length;j++)out+=blank[j]?' ':code[j];
+ return out;
+}
 /** The variants of each simple command of code (commands(lex(code)) order, with the scopes): {variantsOf(i)}, each
  * a list of the command with its references to fixed names replaced (one per combination of loop values; the command as
  * written when it holds none, or more combinations than VARIANT_BOUND). options.chain (#2730): an assignment whose value
  * is built only from names fixed before it (B=/abs; A=$B/x) fixes its name too; without it (the merge guards) such a name
  * is not fixed. options.targets (#2730): the redirection targets are replaced too (cat > "$S/f"). */
 export function literalVariants(code,options={}){
- const list=typeof code==='string'?commands(lex(code)):[];
- if(typeof code!=='string'||!code.includes('$')||HIDDEN.test(code))return identity(list);
- const parts=shellParts(code);
+ const toks=typeof code==='string'?lex(code):[],list=typeof code==='string'?commands(toks):[];
+ if(typeof code!=='string'||!code.includes('$'))return identity(list);
+ const read=blankQuotedHeredocs(code,toks);
+ if(HIDDEN.test(read))return identity(list);
+ const parts=shellParts(read);
  if(ATTACHED_PAREN.test(parts.bare))return identity(list);
  for(let j=parts.expands.indexOf('$');j>=0;j=parts.expands.indexOf('$',j+1))if(!PLAIN_DOLLAR.test(parts.expands.slice(j)))return identity(list);
  const raw=w=>Number.isInteger(w?.start)&&Number.isInteger(w?.adjacent)?code.slice(w.start,w.adjacent):null;

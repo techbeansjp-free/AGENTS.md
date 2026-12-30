@@ -332,6 +332,8 @@ export const printsOnly=words=>{const v=w=>typeof w==='string'?w:w.v;return word
 // does not close before the end of s), dialect? (#2640 step 2, re-check N4: a ' or $' in a ${…} in double-quoted text
 // ends it in bash elsewhere than in zsh, dash and bash in POSIX mode: where the word ends is not known; the guards refuse
 // or ask, dialectIn)} | {t:'op', v} | {t:'redir', v, fd, heredoc?}.
+// A here-document's redir also has at (the offset of << in s), delimEnd (past its delimiter word) and, when its
+// delimiter line is found, body {from, to} (from its first line to past that line) (#2817).
 export function lex(s){
  const out=[],pending=[];let i=0;
  const word=()=>{
@@ -387,12 +389,12 @@ export function lex(s){
  };
  const readHeredocs=()=>{
   for(const h of pending.splice(0)){
-   let body='';
+   let body='';const from=i,closed=()=>{h.tok.body={from,to:Math.min(i,s.length),closed:true};};
    for(;;){
     if(i>=s.length)break;
     let e=s.indexOf('\n',i);if(e<0)e=s.length;
     const line=s.slice(i,e);i=e+1;
-    if((h.strip?line.replace(/^\t+/,''):line)===h.delim)break;
+    if((h.strip?line.replace(/^\t+/,''):line)===h.delim){closed();break;}
     body+=line+'\n';
    }
    h.tok.heredoc=body;
@@ -417,9 +419,10 @@ export function lex(s){
     if(prev?.t==='w'&&/^\d+$/.test(prev.v)&&prev.adjacent===i-op.length){fd=Number(prev.v);out.pop();}
     const tok={t:'redir',v:op,fd};out.push(tok);
     if(op==='<<'||op==='<<-'){
+     tok.at=i-op.length;
      while(s[i]===' '||s[i]==='\t')i++;
      const start=i,w=word();
-     if(w){tok.delim=w.v;pending.push({delim:w.v,strip:op==='<<-',tok});tok.quotedDelim=/['"\\]/.test(s.slice(start,i));}
+     if(w){tok.delim=w.v;tok.delimEnd=i;pending.push({delim:w.v,strip:op==='<<-',tok});tok.quotedDelim=/['"\\]/.test(s.slice(start,i));}
     }
     continue;
    }
