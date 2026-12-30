@@ -35,6 +35,8 @@ const PASS=[
  ['gh pr view 1 --json body -q .body > /tmp/b.md; gh pr edit 1 --body-file /tmp/b.md','gh reading it by an option'],
  ['gh pr view 1 --json body -q .body | sed \'s/a/b/\' > /tmp/b.md; grep -c x /tmp/b.md && gh pr edit 1 --body-file /tmp/b.md >/dev/null && echo edited','sed and grep, then gh'],
  ['gh pr view 1 --json body --jq .body > /tmp/b.md; python3 - /tmp/b.md <<\'EOF\'\nimport sys\np=sys.argv[1];s=open(p).read()\ns=s.replace(\'## y\',\'## x\')\nopen(p,\'w\').write(s)\nEOF','a here-document given the path as an argument, editing it'],
+ // review 2640-004 H1: a setting whose name and value are literal keeps the content as data
+ ['gh api /foo > /tmp/a.log; S=/tmp/x; export S FOO=1; bash tools/x.sh','literal assignments and an export of them'],
 ];
 for(const [c,why] of PASS)test(`#2640 passes (${why}): ${c.split('\n')[0]}`,()=>{assert.equal(ext(c),'pass',c);assert.equal(tool(c),'pass',c);});
 
@@ -118,6 +120,18 @@ const ASK=[
  ['gh api /foo > /tmp/a.md; read -r ENV < /tmp/n.txt; sh -i tools/x.sh','ENV for sh'],
  ['gh api /foo > /tmp/a.md; X=/tmp/a; export NODE_OPTIONS="--require=$X.md"; node tools/x.js','NODE_OPTIONS from a variable'],
  ['gh api /foo > /tmp/a.md; set -a; . /tmp/n.env; bash tools/x.sh','set -a'],
+ // review 2640-004 H1: a setting whose name the text does not fix, or a nameref: no list of names (the setting itself)
+ ['gh api /foo > /tmp/a.md; echo BASH_ENV > /tmp/m.txt; echo /tmp/a.md > /tmp/n.txt; read -r n < /tmp/m.txt; read -r x < /tmp/n.txt; export "$n=$x"; bash tools/x.sh','export of a name read from a file'],
+ ['gh api /foo > /tmp/a.md; echo /tmp/a.md > /tmp/n.txt; declare -n r=BASH_ENV; read -r r < /tmp/n.txt; export BASH_ENV; bash tools/x.sh','a nameref'],
+ ['gh api /foo > /tmp/a.md; local -n r=BASH_ENV; r=/tmp/a.md; bash tools/x.sh','local -n'],
+ ['gh api /foo > /tmp/a.md; typeset "$n=$x"; bash tools/x.sh','typeset of a name not fixed'],
+ ['gh api /foo > /tmp/a.md; read -r "$n" < /tmp/n.txt; bash tools/x.sh','read into a name not fixed'],
+ ['gh api /foo > /tmp/a.md; printf -v "$n" %s "$x"; bash tools/x.sh','printf -v into a name not fixed'],
+ ['gh api /foo > /tmp/a.md; export $(cat /tmp/m.txt); bash tools/x.sh','export of a substitution'],
+ ['gh api /foo > /tmp/a.md; : "${BASH_ENV:=$x}"; export BASH_ENV; bash tools/x.sh','a parameter expansion that assigns'],
+ ['gh api /foo > /tmp/a.md; set -o allexport; BASH_ENV=$x; bash tools/x.sh','set -o allexport'],
+ ['gh api /foo > /tmp/a.md; npm_config_x=$x npm test','a lowercase name of the environment'],
+ ['gh api /foo > /tmp/a.md; let "$n=1"; bash tools/x.sh','let of a name not fixed'],
 ];
 for(const [c,why] of ASK)test(`#2640 asks (${why}): ${c.split('\n')[0]}`,()=>{assert.equal(ext(c),'ask',c);assert.notEqual(tool(c),'pass',c);});
 

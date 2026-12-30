@@ -4585,7 +4585,6 @@ function fetchedLost(bound){bound.outside=true;(bound.outsideKeys??=new Set()).a
 // taken as written anywhere from then on (as on main): a command that is not a data program names it by a word or in its
 // here-document (base64 -d -i a.md -o json.py, python3 -c "…open('a.md')…open('json.py','w')…", git apply a.md), or an
 // assignment names it (GIT_CONFIG_GLOBAL=a.md git status, BASH_ENV=a.md bash x.sh: then this command asks too)
-const ENV_NAME=/^[A-Z_][A-Z0-9_]*$/;
 const FETCHED_SETTERS=/^(?:printf|read|mapfile|readarray|export|declare|typeset|local|readonly|let|set|getopts|eval|source|\.)$/;
 function fetchedReach(cmd,v,bound){
  const keys=bound.fetchedData;
@@ -4601,13 +4600,19 @@ function fetchedReach(cmd,v,bound){
  // review 2640-002 N1: a builtin that sets a variable (printf -v, read, mapfile, export, declare …) from a word or an
  // input naming it may give the name to BASH_ENV, NODE_OPTIONS and the like: the command asks and the content is lost
  if(FETCHED_SETTERS.test(n)&&!v.cw[0].includes('/')&&(n!=='printf'||v.cw.some(w=>/^-[^-]*v/.test(w)))&&[...v.cw,...(stdinCode(cmd,null)?.texts??[]),...cmd.redirs.map(r=>r.target?.v??'')].some(t=>namesFetched(keys,t))){lost();return true;}
- // review 2640-003 N2: a variable may be given the name built (printf -v BASH_ENV %s.md /tmp/a) or through another file
- // (read BASH_ENV < n.txt), which no name follows: a variable whose name may be one of the environment (capitals:
- // BASH_ENV, ENV, NODE_OPTIONS, GIT_CONFIG_GLOBAL, LD_PRELOAD …; an inherited one is exported) set to a value the text
- // does not fix (an expansion in its assignment; printf -v, read, mapfile, readarray, getopts), or set -a, makes the
- // content lost from then on (the later commands are read as after content from outside, as on main)
- if(cmd.words.some(t=>{const m=/^([A-Za-z_]\w*)\+?=/.exec(word(t));return m&&ENV_NAME.test(m[1])&&t.expand!==false;})||
-  /^(?:printf|read|mapfile|readarray|getopts)$/.test(n)&&!v.cw[0].includes('/')&&(n!=='printf'||v.cw.some(w=>/^-[^-]*v/.test(w)))&&v.cw.slice(1).some(w=>ENV_NAME.test(w))||
+ // review 2640-003 N2, 2640-004 H1: a variable may be given the name built (printf -v BASH_ENV %s.md /tmp/a), through
+ // another file (read BASH_ENV < n.txt), under a name the text does not fix (export "$n=$x", read -r "$n") or through a
+ // nameref (declare -n r=BASH_ENV; read -r r < n.txt), which no name follows. Which names a program reads as code
+ // (BASH_ENV, ENV, NODE_OPTIONS, npm_config_* …) is not listed: every setting that the text does not fix in both its
+ // name and its value makes the content lost from then on (the later commands are read as after content from outside,
+ // as on main). Only an assignment whose name and value are literal (S=/tmp/x, X=1) keeps it: an expansion in an
+ // assignment (any name); any printf -v, read, mapfile, readarray, getopts; export, declare, typeset, local and
+ // readonly (and let) with a word the shell expands or a nameref (-n); a parameter expansion that assigns (${X=…}, ${X:=…});
+ // set -a, set -o allexport
+ const builtin=!v.cw[0]?.includes('/');
+ if(cmd.words.some(t=>/^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(word(t))&&t.expand!==false||/\$\{[#!]?[A-Za-z_]\w*(?:\[[^\]]*\])?:?=/.test(t.v??''))||
+  builtin&&(/^(?:read|mapfile|readarray|getopts)$/.test(n)||n==='printf'&&v.cw.some(w=>/^-[^-]*v/.test(w)))||
+  builtin&&/^(?:export|declare|typeset|local|readonly|let)$/.test(n)&&(cmd.words.slice(1).some(t=>t.expand!==false)||v.cw.slice(1).some(w=>/^-[A-Za-z]*n/.test(w)))||
   n==='set'&&v.cw.slice(1).some(w=>/^-[^-]*a|^allexport$/.test(w)))lost();
  if(afterWriteData(v.cw,bound)&&writesFollowed(v.cw)||n==='gh'&&!v.cw[0].includes('/')&&!bound.fns?.has(v.cw[0])&&v.cw.every((w,j)=>!namesFetched(keys,w)||fetchedDataAt(v.cw,v.cw,j,n,false)))return false;
  const s=stdinCode(cmd,null);
