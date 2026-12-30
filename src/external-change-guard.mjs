@@ -3791,8 +3791,10 @@ const wroteAt=(bound,raw,texts,dir)=>{
  // file (cp a.md x.sh) or a write of it (cat a.md > json.py) while the fetch is known writes content from outside again
  if(bound.fetched&&!texts&&!bound.fetchUnfollowed&&!bound.unfollowed&&!bound.looped&&!/^~|(?:^|\/)\.(?!\.?(?:\/|$))/.test(raw)){
   const keys=reachedNames(bound,[{v:raw,dir:typeof dir==='string'?dir:null}]);
-  // review 2686-009 N6: a path written as it is must be, at the time of the decision, absent or a regular file with one name
-  if(dataNames(keys)&&(/[$`]/.test(raw)||plainFile(raw,typeof dir==='string'?dir:bound.cwd0))){
+  // review 2686-009 N6: a path written as it is must be, at the time of the decision, absent or a regular file with one name.
+  // review 2640-001 Q1: a path with a variable or a command substitution (> "$D/a.md") or from a directory not known may
+  // be a link that is there (a.md -> json.py): it is a write from outside, as on main
+  if(dataNames(keys)&&!/[$`]/.test(raw)&&plainFile(raw,typeof dir==='string'?dir:dir===undefined?bound.cwd0:null)){
    bound.fetched=false;
    try{linkWrite(bound);wrote(bound,pathKey(raw),texts,raw);linkedWrites(bound,raw,texts);}finally{bound.fetched=true;}
    for(const k of keys){(bound.fetchedData??=new Set()).add(k);for(const p of defaultReaders(k))(bound.frameReaders??=new Set()).add(p);}
@@ -4537,7 +4539,38 @@ function fetchedCode(cmd,v,bound,text){
  // python code that writes a file and then imports, or names a module file, may load what it wrote
  if(code.some(t=>PY_WRITES.test(t)&&(/\bimport\b/.test(t.slice(t.search(PY_WRITES)))||PY_CODE_NAME.test(t))))return true;
  return !code.every(t=>{const bare=t.replace(QUOTED_PATH,'""');return !API_TEXT.test(bare)&&!LOADS_NAME.test(bare)&&!LOADS_PATH.test(t)&&dataModulesOnly(kind,t)&&!FETCHED_REFLECT[kind].test(t)&&
-  (kind!=='python'||home!==null&&!moduleFileIn(home,pyImports(t).map(m=>m.split('.')[0])));});
+  (kind!=='python'||home!==null&&!moduleFileIn(home,pyImports(t).map(m=>m.split('.')[0]))&&pyReachOk(t));});
+}
+// review 2640-001 M1: of the modules that python code read as data may import (DATA_MODULES), os starts processes
+// (os.posix_spawn, os.system …), typing and functools evaluate a string as code (typing.get_type_hints of an annotation,
+// functools.singledispatch's register), and any module reaches such a module by an attribute (glob.os, pathlib.os,
+// os.path.os, dataclasses.inspect): the code uses os, typing and functools only by a name of the lists below (os.path only
+// by one of PY_PATH_ATTRS), never by another name or as a value (import os as o, f = os, g(os), from os import *), and
+// reaches no module and no private name by an attribute (PY_MODULE_ATTR). The text is read whole (a string too: an f-string
+// may hold code).
+const PY_ATTRS={os:/^(?:path|environ|getenv|getcwd|listdir|scandir|walk|stat|lstat|makedirs|mkdir|sep|linesep|pathsep|curdir|pardir|extsep|devnull|getpid|cpu_count|fspath|fsencode|fsdecode|get_terminal_size|remove|unlink|rmdir|name)$/,
+ typing:/^(?:Any|Dict|List|Optional|Tuple|Union|Set|FrozenSet|Iterable|Iterator|Callable|Sequence|Mapping|MutableMapping|cast|NamedTuple|TypedDict|Literal|TypeVar|Generic|IO|TextIO|DefaultDict|Counter|Deque)$/,
+ functools:/^(?:reduce|partial|lru_cache|cache|cached_property|cmp_to_key|wraps|total_ordering)$/};
+const PY_PATH_ATTRS=/^(?:join|exists|isfile|isdir|islink|isabs|basename|dirname|abspath|realpath|relpath|normpath|splitext|split|expanduser|getsize|getmtime|getctime|commonpath|commonprefix|samefile|sep)$/;
+const PY_MODULE_ATTR=/\.\s*(?:_(?!(?:asdict|replace|fields|make)\b)\w*|os|posix|nt|sys|inspect|typing|builtins|importlib|subprocess|pydoc|runpy|ctypes|multiprocessing|pty|webbrowser|functools|shutil|pdb|help)\b|\bhelp\s*\(/;
+function pyReachOk(t){
+ if(PY_MODULE_ATTR.test(t))return false;
+ const spans=[];
+ for(const m of t.matchAll(/\bfrom\s+([\w.]+)\s+import\s+(\([^)]*\)|[^;\n]+)|\bimport\s+([^;\n]+)/g)){
+  spans.push([m.index,m.index+m[0].length]);
+  if(m[1]!==undefined){
+   const mod=m[1],re=mod==='os.path'?PY_PATH_ATTRS:PY_ATTRS[mod];
+   if(!re)continue;
+   for(const x of m[2].replace(/[()]/g,'').split(',')){const w=x.trim().split(/\s+/);if(w[0]&&!re.test(w[0]))return false;}
+  }else for(const x of m[3].split(',')){const w=x.trim().split(/\s+/);if(/^(?:os|typing|functools)(?:\.|$)/.test(w[0]??'')&&w.length>1)return false;}
+ }
+ for(const mod of Object.keys(PY_ATTRS))for(const m of t.matchAll(new RegExp(`(?<![\\w.])${mod}(?!\\w)`,'g'))){
+  if(spans.some(([a,b])=>m.index>=a&&m.index<b))continue;
+  const rest=t.slice(m.index+mod.length),a=/^\s*\.\s*(\w+)/.exec(rest);
+  if(!a||!PY_ATTRS[mod].test(a[1]))return false;
+  if(mod==='os'&&a[1]==='path'){const b=/^\s*\.\s*(\w+)/.exec(rest.slice(a[0].length));if(!b||!PY_PATH_ATTRS.test(b[1]))return false;}
+ }
+ return true;
 }
 const namesFetched=(keys,t)=>[...keys].some(k=>{for(let i=t.indexOf(k);i>=0;i=t.indexOf(k,i+1))if(!/[\w.-]/.test(t[i-1]??'')&&!/[\w-]/.test(t[i+k.length]??''))return true;return false;});
 // #2640 (step 3): content from outside that may since have been written anywhere: the later commands are read as after
@@ -4556,7 +4589,10 @@ function fetchedReach(cmd,v,bound){
  if(bound.looped){lost();return !afterWriteData(v.cw,bound);}
  const ws=cmd.words.map(t=>word(t));
  if(ws.some(w=>/^[A-Za-z_]\w*\+?=/.test(w)&&namesFetched(keys,w.slice(w.indexOf('=')+1)))||v.cw.some(w=>/^[A-Za-z_]\w*\+?=/.test(w)&&namesFetched(keys,w.slice(w.indexOf('=')+1)))){lost();return true;}
- if(afterWriteData(v.cw,bound)&&writesFollowed(v.cw)||base(v.cw[0]??'')==='gh'&&!v.cw[0].includes('/')&&!bound.fns?.has(v.cw[0]))return false;
+ // review 2640-001 H1: gh passes only where it names the file as data (gh pr edit --body-file a.md); any other gh (gh alias
+ // import a.yml) may keep it where a later command reads it
+ const n=base(v.cw[0]??'');
+ if(afterWriteData(v.cw,bound)&&writesFollowed(v.cw)||n==='gh'&&!v.cw[0].includes('/')&&!bound.fns?.has(v.cw[0])&&v.cw.every((w,j)=>!namesFetched(keys,w)||fetchedDataAt(v.cw,v.cw,j,n,false)))return false;
  const s=stdinCode(cmd,null);
  if([...v.cw,...(s?.texts??[])].some(t=>namesFetched(keys,t)))bound.fetchedLate=true;
  return false;
@@ -4617,6 +4653,27 @@ function writtenUse(cmd,v,bound,text){
 // notes.md, prettier -w n.md, markdownlint -f n.md take an operand)
 const SHORT_LOADS=new Map(Object.entries({make:/^-f$/,gmake:/^-f$/,bsdmake:/^-f$/,node:/^-r$/,ruby:/^-r$/,lua:/^-l$/,psql:/^-f$/,gdb:/^-x$/,vim:/^-[Su]$/,nvim:/^-[Su]$/,emacs:/^-l$/}));
 const LOAD_LONG=/^--(?:rcfile|init-file|require|import|loader|experimental-loader|config|config-file|file|makefile|script|load|include|preload|rc)$/;
+// #2640 (step 3, review 2640-001 H1): the places where a program is known to read a file only as data: an operand or an
+// option value of a data program (DATA_CONSUMERS) but the script file of sed or awk (-f) and any word of git; a word after
+// the script file from disk of an interpreter or a shell, or after the code given by -c or - of an interpreter (the code
+// is read by fetchedCode; a shell's -c code may run $0); for gh (not a function, not a path) the value of --body-file,
+// --input, -F, --field, -f or --raw-field. Any other place (a settings file, an option that loads one, an operand of
+// another program) may load it.
+const GH_DATA_OPTION=/^(?:--body-file|--input|-F|--field|-f|--raw-field)$/,GH_DATA_GLUED=/^(?:--(?:body-file|input|field|raw-field)=|-[Ff].)/;
+function fetchedDataAt(cw,ws,j,n,fn){
+ if(fn)return false;
+ if(DATA_CONSUMERS.has(n)){
+  if(n==='git')return false;
+  return !(/^(?:g?sed|[gmn]?awk)$/.test(n)&&scriptWords(n,cw).some(x=>x.file&&x.value===ws[j]));
+ }
+ if(INTERP.test(n)){
+  const src=interpSource(n,cw),after=src.code>0?src.code:src.at!==undefined&&!src.module?src.at:src.stdin&&cw.indexOf('-')>0?cw.indexOf('-'):-1;
+  return after>0&&ws[j]===cw[j]&&j>after;
+ }
+ if(SHELL.test(n)||OTHER_SHELL.test(n)){const src=shellSource(cw);return src.at!==undefined&&src.file!==undefined&&ws[j]===cw[j]&&j>src.at;}
+ if(n==='gh'&&!cw[0].includes('/'))return j>0&&GH_DATA_OPTION.test(ws[j-1])||GH_DATA_GLUED.test(ws[j]);
+ return false;
+}
 function writtenName(cmd,v,bound,names,own,load){
  const {cw}=v,n=base(cw[0]),fn=bound.fns?.has(cw[0]);
  let ws=cw;
@@ -4636,15 +4693,11 @@ function writtenName(cmd,v,bound,names,own,load){
  }
  const data=!fn&&DATA_CONSUMERS.has(n);
  for(let j=0;j<ws.length;j++)if(data||j>0&&(ws[j].startsWith('-')||!fn&&SHORT_LOADS.get(n)?.test(ws[j-1])||LOAD_LONG.test(ws[j-1])))for(const k of useKeys(ws[j]))load(k);
- // #2640 (step 3): a data file that content from outside was written to (bound.fetchedData) is named as code only where
- // it is loaded: the script file of sed or awk (-f), the script of a shell or an interpreter, the word after an option
- // that loads a file (SHORT_LOADS, LOAD_LONG) or such an option's glued value (--require=./a.md, -fa.md). Any other word
- // reads it as data (gh pr edit --body-file a.md, python3 - a.md: the code is read by fetchedCode)
- const fetched=bound.fetchedData,scriptAt=!fn&&(SHELL.test(n)||OTHER_SHELL.test(n)||INTERP.test(n))?(SHELL.test(n)||OTHER_SHELL.test(n)?shellSource(cw):interpSource(n,cw)).at:undefined;
- const scripts=data&&/^(?:g?sed|[gmn]?awk)$/.test(n)?new Set(scriptWords(n,cw).filter(x=>x.file).map(x=>x.value)):new Set();
- const loadsAt=(w,j)=>data?scripts.has(w)||n==='git':j===scriptAt||j>0&&(!fn&&SHORT_LOADS.get(n)?.test(ws[j-1])||LOAD_LONG.test(ws[j-1]))||
-  /^--(?:rcfile|init-file|require|import|loader|experimental-loader|config|config-file|file|makefile|script|load|include|preload|rc)=/.test(w)||(!fn&&SHORT_LOADS.has(n)&&/^-[^-]/.test(w)&&SHORT_LOADS.get(n).test(w.slice(0,2)));
- return ws.some((w,j)=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)&&(!fetched?.has(k)||loadsAt(w,j))))?WRITTEN_NAME:null;
+ // #2640 (step 3): a data file that content from outside was written to (bound.fetchedData) passes only where it is known
+ // to be read as data (fetchedDataAt); any other word that names it asks, as on main (review 2640-001 H1: docker compose
+ // -f c.yml, node --env-file=a.md, gh alias import a.yml load it as settings or code)
+ const fetched=bound.fetchedData,dataAt=(w,j)=>fetchedDataAt(cw,ws,j,n,fn);
+ return ws.some((w,j)=>useKeys(w).some(k=>names.has(k)&&!own.written?.has(k)&&(!fetched?.has(k)||!dataAt(w,j))))?WRITTEN_NAME:null;
 }
 // The files that the command writes (its output redirections, and per reading vs: tee, curl, wget, cp and the like, dd).
 // #2548 (review M1): the programs that write, copy, move, link or unpack files named by their words, and the git
