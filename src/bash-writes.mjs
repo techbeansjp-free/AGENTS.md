@@ -192,6 +192,7 @@ const SIMPLE_ESCAPES={a:'\x07',b:'\b',e:'\x1b',E:'\x1b',f:'\f',n:'\n',r:'\r',t:'
  * text (bash drops the rest). A command named so ($'\x74erraform', $'\147h') is then read by the same rules as one
  * written plainly. exact is false when another shell or version may read it otherwise: an escape left with its backslash
  * (\z, \x{74}, \x without digits) or a NUL (bash ends the string there, zsh keeps it); lex then takes the word as not known.
+ * nul records where an argv reading stops even if more text follows the quote.
  * keepNul (unquoted's fail-closed text): a NUL is a space and nothing is dropped.
  */
 export function ansiC(s,from,{keepNul=false}={}){
@@ -212,7 +213,24 @@ export function ansiC(s,from,{keepNul=false}={}){
   if(e==='c'&&j<s.length&&s[j]!=="'"&&s[j]!=='\\'){const x=s[j++];add(x==='?'?'\x7f':String.fromCharCode(x.toUpperCase().charCodeAt(0)&0x1f));continue;}
   exact=false;add('\\'+e);
  }
- return {text:t,end:j+1,exact};
+ return {text:t,end:j+1,exact,...cut?{nul:true}:{}};
+}
+// A brace expansion is taken apart to BRACE_LIMIT words at most (review: CodeRabbit, {,}{,}… doubles them); one with
+// more, or nested, returns null.
+const BRACE_LIMIT=64;
+export function braceWords(v,budget={left:BRACE_LIMIT}){
+ const m=/^([^{}]*)\{([^{}]*)\}(.*)$/.exec(v);
+ if(!m)return null;
+ const out=[];
+ for(const a of m[2].split(',')){
+  // Charge the first result before descending to bound the stack too.
+  if(--budget.left<0)return null;
+  const r=braceWords(m[1]+a+m[3],budget)??[m[1]+a+m[3]];
+  budget.left-=r.length-1;
+  if(budget.left<0)return null;
+  out.push(...r);
+ }
+ return out;
 }
 export const mayHold=(re,s)=>re.test(s)||QUOTED.test(s);
 // #2186, #2330: the text of nested code that a guard does not read as commands (below the depth it reads to), with every
@@ -351,7 +369,7 @@ export function lex(s){
    // #2186 (review M1): $"…" (a translated string) is read as "…": r$"m" is rm to the shell.
    if(c==='$'&&s[i+1]==='"'){i++;continue;}
    // A $'…' that another shell may read otherwise is not known, as an expansion is (the guards ask about such a name).
-   if(c==='$'&&s[i+1]==="'"){const a=ansiC(s,i+2);if(!a.exact){expand=true;exps.push({kind:'ansi',split:true,at:v.length});}lit(a.text);i=a.end;continue;}
+   if(c==='$'&&s[i+1]==="'"){const a=ansiC(s,i+2);if(!a.exact){expand=true;exps.push({kind:'ansi',split:true,at:v.length,...a.nul?{nulAt:v.length+a.text.length}:{}});}lit(a.text);i=a.end;continue;}
    if(c==='"'){
     const e=skipDouble(s,i+1),inner=s.slice(i+1,e);if(e>=s.length)open=true;if(skipDouble(s,i+1,true)!==e)dialect=true;
     // the places in v of the record: the text before them with its escapes removed

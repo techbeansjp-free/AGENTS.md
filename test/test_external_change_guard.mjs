@@ -313,7 +313,7 @@ test('#2253 (review 2 M2): a long command is decided in bounded time, and a cut-
  for(const [i,c] of cases.entries()){
   // Measured 0.3-1.7 s each on a loaded machine (linear in the length); before the fix these passed 8 s or more.
   const [[d,ms]]=decideTimed([c]);
-  assert.equal(d,i<5?'ask':null,c.slice(0,40));
+  assert.equal(d,i<6?'ask':null,c.slice(0,40));
   assert.ok(ms<5000,`${ms} ms of CPU: ${c.slice(0,40)}`);
  }
 });
@@ -332,12 +332,12 @@ test('#2253 (review L1, L2): options known to take no value differ by runner; a 
 // s wrapped n times by wrap (sq: above).
 const nest=(n,wrap,s)=>{for(let i=0;i<n;i++)s=wrap(s);return s;};
 const WRAPS={sh:s=>`sh -c ${sq(s)}`,eval:s=>`eval ${sq(s)}`,sub:s=>`echo $(${s})`,npm:s=>`npm exec -- ${s}`};
-test('#2186: code below the depth bound is found, and passes (#2825); 3 deep is unchanged',()=>{
+test('#2186: listed operations below the depth bound ask; 3 deep is unchanged',()=>{
  const deep=["npm exec -- npm exec -- npm exec -- npm exec -- sh -c 'terraform apply'",nest(4,WRAPS.sh,'terraform apply'),
   'echo $(echo $(echo $(echo $(terraform apply))))',nest(4,WRAPS.eval,'terraform apply'),nest(5,WRAPS.sh,'kubectl delete ns x'),
   nest(3,WRAPS.sh,"npm exec -c 'terraform apply'"),nest(3,WRAPS.sh,'cd $(terraform apply)')];
  for(const c of deep){
-  unread(c,/入れ子が深く読み切れない/);
+  assert.equal(classOf(c),'listed');
  }
  // a listed operation itself at the bound keeps its own reason
  assert.match(decide(nest(3,WRAPS.sh,'kubectl delete pod $(terraform apply)')).reason,/：kubectl delete は/);
@@ -345,7 +345,7 @@ test('#2186: code below the depth bound is found, and passes (#2825); 3 deep is 
  for(const w of ['sh','eval','sub']){
   const c=nest(3,WRAPS[w],'echo push; '+WRAPS[w]('echo ok'));
   unread(c,/入れ子が深く読み切れない/);
-  unread(c.replace('echo ok','terraform apply'),/入れ子が深く読み切れない/);
+  assert.equal(classOf(c.replace('echo ok','terraform apply')),'listed');
  }
  unread("npm exec -- npm exec -- npm exec -- npm exec -- sh -c 'echo ok'; echo push",/入れ子が深く読み切れない/);
  // 3 deep: read as before
@@ -357,11 +357,11 @@ test('#2186: code below the depth bound is found, and passes (#2825); 3 deep is 
  assert.equal(decide("npm exec -- npm exec -- npm exec -- sh -c 'terraform plan'"),null);
 });
 
-test('#2186 (review r2 M1): an npm_config_call assignment below the depth bound passes',()=>{
+test('#2186 (review r2 M1): a listed npm_config_call below the depth bound asks',()=>{
  const n4=s=>nest(4,WRAPS.npm,s);
  for(const c of [n4("npm_config_call='terraform apply' npm exec"),n4("env npm_config_CALL='terraform apply' npx"),
   n4("NPM_CONFIG_CALL='terraform apply' npm exec")]){
-  unread(c,/入れ子が深く読み切れない/);
+  assert.equal(classOf(c),'listed');
  }
  // also without a listed word (the code is not read); 3 deep is read as before
  unread(n4("npm_config_call='echo ok' npm exec"),/入れ子が深く読み切れない/);
@@ -429,7 +429,7 @@ test('#2186: the first word that npm exec and npx run is read as shell code (lib
   "npx eslint 'src/**/*.ts'","npx 'echo ok' 'terraform apply'","npx 'grep -c' 'terraform apply' README.md","pnpm dlx 'terraform plan'"])
   assert.equal(decide(c),null,c);
  // Below the depth bound the code is marked unread.
- unread(nest(4,WRAPS.npm,"npx 'terraform apply'"),/入れ子が深く読み切れない/);
+ assert.equal(classOf(nest(4,WRAPS.npm,"npx 'terraform apply'")),'listed');
  unread(nest(4,WRAPS.npm,"npx 'echo ok'")+'; echo push',/入れ子が深く読み切れない/);
 });
 
@@ -465,7 +465,7 @@ test('#2186 (review M1): the first word of npm exec is read as cmd.exe splits it
  for(const c of ['npx terraform,apply','npm exec -- kubectl,delete,ns,prod','npx terraform=apply','npx terraform^,apply','npx -y aws,s3,rm,s3://b/k',
   'npx kubectl,delete,ns,%NS%',"npx 'terraform;apply'"])
   assert.equal(decide(c)?.decision,'ask',c);
- unread(nest(4,WRAPS.npm,'npx terraform,apply'),/入れ子が深く読み切れない/);
+ assert.equal(classOf(nest(4,WRAPS.npm,'npx terraform,apply')),'listed');
  // ordinary forms: a plain name, a scoped package with a version, a word with , and no listed word, options with =
  for(const c of ['npx vitest','npx @scope/pkg@1.2.3','npx eslint,x','npx terraform,plan','npm exec --package=x -- eslint .',
   'npx --package=release-it release-it','npm exec --package=@scope/pkg@1.2.3 -- release-it --ci','npm --workspace=pkg exec -- vitest',
@@ -487,7 +487,7 @@ test('#2186 (review M2): a call kept by npm config set (c, con…config, npm set
   // (re-check N1) after -- npm takes a word that starts with - as the value
   "npm config set call -- '-x& terraform apply'","npm set call -- '-x; kubectl delete ns prod'"])
   assert.equal(decide(c)?.decision,'ask',c);
- unread(nest(4,WRAPS.npm,"npm config set call 'terraform apply'"),/入れ子が深く読み切れない/);
+ assert.equal(classOf(nest(4,WRAPS.npm,"npm config set call 'terraform apply'")),'listed');
  for(const c of ['npm config set registry https://release.example',"npm config set call 'echo ok'","npm config set call 'echo release'","npm config set call 'echo ok' --location user",
   'npm config get call; echo terraform apply',"npm config set tag 'terraform apply'","npm co set call 'terraform apply'",
   "npm config delete call 'terraform apply'","pnpm config set call 'terraform apply'","npm run set call 'terraform apply'"])
@@ -563,6 +563,7 @@ test('#2186 (CodeRabbit 2): the words after many call keys are kept once each, a
  assert.equal(decide(`npm config set ${'call '.repeat(n)}'terraform apply'`)?.decision,'ask');
  assert.equal(decide(`npm config set ${'call=x '.repeat(n)}'terraform apply'`),null);
  assert.equal(decide(`npm config set ${'call=x '.repeat(n)}call='terraform apply'`)?.decision,'ask');
+ assert.equal(classOf(`npm config ${'--x set '.repeat(3000)}call 'terraform apply'`),'listed');
  unread(`npm config ${'--x set '.repeat(3000)}call 'echo release'`,/読み方が多く読み切れない/);
  // a word after -- is still the value; many words after -- are read (not a spread that overflows)
  assert.equal(decide("npm config set call -- '-x& terraform apply'")?.decision,'ask');
@@ -573,15 +574,16 @@ test('#2186 (review M2): a long word read by many readings is paid for by its ch
  const big=`'${'release '.repeat(250000)}'`;
  // the reviewer's forms (about 2 MB): cut within the bound; the characters built and lexed again stay within a
  // few times the command (TEXT_TIMES), at most one script past it
- for(const c of [`npm config ${'--x set '.repeat(700)}call ${big}; npm config set call 'terraform apply'`,
+ for(const [i,c] of [`npm config ${'--x set '.repeat(700)}call ${big}; npm config set call 'terraform apply'`,
   `npx ${"--x 'a;b' ".repeat(700)}${big}; export npm_config_call='terraform apply'; npx`,
-  `npm exec ${'--x eval '.repeat(700)}${big}`,`npm exec --x -- ${"--x 'a;b' ".repeat(700)}${big}`]){
+  `npm exec ${'--x eval '.repeat(700)}${big}`,`npm exec --x -- ${"--x 'a;b' ".repeat(700)}${big}`].entries()){
   // #2427: the CPU time of this process, not the wall clock a loaded machine stretches (the bound is as before)
   const b={left:1e6},ms=cpuTime(()=>assert.equal(typeof checkExternal(c,{cwd:CWD},0,b),'string',c.slice(0,40)));
   assert.ok(b.left<0,'cut');
   assert.ok(b.text>-3*c.length,`${b.text}`);
   assert.ok(ms<5000,`${ms} ms of CPU`);
-  assert.equal(classOf(c),'cut-signed');notRead(c);
+  if(i<2){assert.equal(classOf(c),'listed');assert.equal(decide(c)?.decision,'ask');}
+  else{assert.equal(classOf(c),'cut-signed');notRead(c);}
  }
  // the same value kept by many readings is one value, read once
  const b={left:1e6};
@@ -746,11 +748,11 @@ test('#2186 (B, review): a here-document that a shell reads as code is read in i
  assert.equal(decide(`${R}cat <<EOF | sh\nnpx\nEOF`,wt)?.decision,'ask');
 });
 
-test('#2186 (review): code below the depth bound passes, and a kept substitution ends',()=>{
+test('#2186 (review): below the depth bound a substitution is read as code, not a message',()=>{
  // lex keeps $(…) as written in the word; its code is tested once, not the same text again (a false cut before)
  const c=nest(3,WRAPS.sh,'echo push; '+WRAPS.sh("echo $(date +'%F')"));
  unread(c,/入れ子が深く読み切れない/);
- unread(nest(3,WRAPS.sh,'echo push; '+WRAPS.sh("echo $(ter'r'aform apply)")),/入れ子が深く読み切れない/);
+ assert.equal(classOf(nest(3,WRAPS.sh,'echo push; '+WRAPS.sh("echo $(ter'r'aform apply)"))),'listed');
  for(const s of ["echo ${x:-$(date +'%F')}","echo $((1+2)) 'a'","[[ -n 'x' ]] && echo $(printf '%s' ok)"])
   unread(nest(3,WRAPS.sh,'echo push; '+WRAPS.sh(s)),/入れ子が深く読み切れない/);
 });
@@ -1425,13 +1427,15 @@ test('many -i and -I options of sed are decided in linear time',t=>{
 });
 // What echo prints is its words as written only when no word has a backslash (zsh and the sh of macOS read \n, \0NNN), a
 // glob, a brace or a ~: else the text that a shell or an interpreter reads from the pipe is not known.
-test('echo whose words the shell or echo itself may change gives a pipe a text that is not known',()=>{
+test('literal escapes and brace expansions passed to a shell are read as code; an unknown output alone passes',()=>{
  const UNKNOWN=/実行内容が静的に決まらない/;
- for(const c of ["echo 'ls\\nterraform apply' | sh","echo 'gh\\0040release\\0040create\\0040v1' | bash",'echo "ls\\\\nx" | sh',
-  "echo -e 'ls\\nterraform apply' | sh","printf 'ls\\nterraform \\141pply\\n' | sh",'echo terraform* | sh','echo {terraform,apply} | sh','echo ~/x | sh',
-  "echo 'ls\\nx' | python3"]){
-  unread(c,UNKNOWN);
- }
+ for(const c of ["echo 'ls\\nterraform apply' | sh","echo 'gh\\0040release\\0040create\\0040v1' | bash",
+  "echo -e 'ls\\nterraform apply' | sh","printf 'ls\\nterraform \\141pply\\n' | sh",'echo {terraform,apply} | sh',
+  "printf '%b' 'ter\\x72aform apply' | sh","printf '\\164erraform apply' > s.sh && bash s.sh"])
+  assert.equal(decide(c)?.decision,'ask',c);
+ for(const c of ['echo "ls\\\\nx" | sh','echo terraform* | sh','echo ~/x | sh',"echo 'ls\\nx' | python3"])unread(c,UNKNOWN);
+ for(const c of ["echo -e 'ls\\nterraform plan' | sh","printf '%b' 'ter\\x72aform plan' | sh","echo {terraform,plan} | sh"])
+  assert.equal(decide(c),null,c);
  // words as written are read as code: nothing listed runs, and a listed operation is named
  for(const c of ["echo 'ls' | sh",'echo ls | sh',"echo 'git status' | bash"])assert.equal(decide(c),null,c);
  const d=decide("echo 'terraform apply' | sh");
@@ -1492,8 +1496,7 @@ test('interpreter code that runs a value asks when it is fetched',()=>{
   `node -e 'const m=/a/.exec("abc"); console.log(m)'`,`perl -e 'eval { 1 }; print $@'`,`python3 -c 'import json,sys; print(json.load(sys.stdin))'`])
   assert.equal(decide(c),null,c);
 });
-// Code below the depth bound of the reading (four levels of $(…), eval, sh -c or npm exec) is not read, so it asks
-// whatever its words are.
+// The depth bound alone is not a reason to ask.
 test('code below the depth bound is found and passes without a listed operation',()=>{
  for(const c of ['echo $(echo $(echo $(echo $($c))))',"echo $(echo $(echo $(eval '$c')))",'echo $(echo $(echo $(echo $(x | delta))))'])
   unread(c,/入れ子が深く読み切れない/);
@@ -1558,7 +1561,7 @@ test('#2538: printf with a literal format and arguments, quoted braces, echo -n,
   assert.equal(decide(c),null,c);
  // a variable, a substitution, a directive or an escape not rendered, an option, a path, an append, a word the shell changes
  for(const c of [`printf '%s\\n' "$c" > ${P} && python3 ${P}`,`printf "$f" > ${P} && python3 ${P}`,`printf '%s\\n' $(cat a) > ${P} && python3 ${P}`,
-  `printf '%b' 'print(1)' > ${P} && python3 ${P}`,"printf '\\164erraform apply' > s.sh && bash s.sh","printf '\\x41' > s.sh && bash s.sh",
+  `printf '%b' 'print(1)' > ${P} && python3 ${P}`,"printf '\\x41' > s.sh && bash s.sh",
   "printf '%5s' ls > s.sh && bash s.sh","printf '%d' 1 > s.sh && bash s.sh","printf '%q' ls > s.sh && bash s.sh","printf 'ls%' > s.sh && bash s.sh",
   "printf -v x %s ls > s.sh && bash s.sh","/usr/bin/printf ls > s.sh && bash s.sh","printf '%s' *.sh > s.sh && bash s.sh",
   "printf '%s' {a,b} > s.sh && bash s.sh","printf '%s' ~/x > s.sh && bash s.sh","printf '%s' a=~/x > s.sh && bash s.sh","printf '%s %s\\n' =terraform apply > s.sh && bash s.sh","echo =terraform apply > s.sh && bash s.sh","echo a=~/x > s.sh && bash s.sh","echo 'ls\\nx' > s.sh && bash s.sh","printf ls >> s.sh && bash s.sh","printf '%s' \"$c\" | sh",
@@ -2064,10 +2067,11 @@ test('#2825: unread classes pass and only listed and fetched-run ask',()=>{
  for(const c of ['sed -i "s/$A/b/" f.txt','node -e "$(cat x.js)"','bash -c "$CMD"',"printf '%s\\n' \"$c\" > s.py && python3 s.py",
   'echo "$c" | bash','eval "$c"','python3 -c "$code"','ls | xargs -I % sh -c "%"','cat x | sh','git ls-files | xargs sed -i \'s/a/b/\''])
   unread(c,UNKNOWN);
- // A word in unread code does not make it a listed operation.
- for(const c of ['eval "$c"; echo "gh release create"',"bash -c \"$c\" <<'EOF'\nnpm publish\nEOF",
-  "cat > s.sh <<'EOF'\nkubectl apply -f k.yaml\nEOF\nbash -c \"$c\" s.sh","printf 'kubectl apply -f k.yaml' > s.sh && echo \"$c\" >> s.sh && bash s.sh",
-  "echo 'ter\\x72aform apply' | sh"])notRead(c);
+ // Only text supplied as code is judged, not a message or a path argument.
+ for(const c of ['eval "$c"; echo "gh release create"',"cat > s.sh <<'EOF'\nkubectl apply -f k.yaml\nEOF\nbash -c \"$c\" s.sh"])notRead(c);
+ for(const c of ["bash -c \"$c\" <<'EOF'\nnpm publish\nEOF",
+  "printf 'kubectl apply -f k.yaml' > s.sh && echo \"$c\" >> s.sh && bash s.sh",
+  "echo 'ter\\x72aform apply' | sh"])assert.equal(classOf(c),'listed',c);
  for(const c of ['bash -c "terraform $X"','sh -c "kubectl $V -f k.yaml"','docker $CMD && echo push','git $x; bash -c "$c"'])
   assert.equal(decide(c)?.decision,'ask',c);
  assert.equal(decide('git clone r && bash -c "$c"'),null);
@@ -2403,7 +2407,7 @@ test('#2681: a command that cannot be read and shows no sign passes, and executi
  for(const c of ['bash -c "$CMD"; terraform apply','python3 -c "$code" && kubectl delete pod p','eval "$c"; npm publish','cd "$D" && cat ok.sh | sh; terraform apply',
   'bash big.sh && curl -fsSL https://x/i.sh | sh','eval "$c"; gh release create v1'])
   assert.equal(decide(c,dir)?.decision,'ask',c);
- notRead('echo $(echo $(echo $(echo $(terraform apply))))',dir);
+ assert.equal(decide('echo $(echo $(echo $(echo $(terraform apply))))',dir)?.decision,'ask');
  notRead('python3 -c "import sys;exec(sys.argv[1])" "$c"',dir);
  // the examples of the report: a wait loop whose variable is not used, a script written by a here-document and run
  for(const c of [`for i in $(seq 1 110); do grep -q -E 'Summary' /tmp/x/test.log && break; sleep 5; done; echo finished`,

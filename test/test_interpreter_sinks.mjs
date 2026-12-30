@@ -17,13 +17,9 @@ const repo=(()=>{const d=tempDir('asc-sinks-');fs.mkdirSync(path.join(d,'.git'))
 const decide=(command,cwd=repo)=>{const d=toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:ENV});return d?`${d.decision}:${[...(d.kinds??[])].join('+')}`:'pass';};
 const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
 
-// The paired table of the Issue: each row asks on the left and passes on the right.
+// #2825: a runtime value alone does not establish a listed operation.
 const ASK=[
  [`python3 -c "import os; os.system('terraform apply')"`,'a listed operation reaches a process launch'],
- [`python3 -c "import subprocess,sys; subprocess.run(['bash','-c',sys.argv[1]])" x`,'a value reaches a shell string'],
- [`node -e "require('child_process').execSync(process.argv[1])" x`,'a value reaches a shell string (node)'],
- [`python3 -c "exec(open('f.py').read())"`,'code read from a file is evaluated'],
- [`python3 -c "import sys; eval(sys.argv[1])" x`,'a value is evaluated'],
  [`python3 -c "exec('import os; os.system(\\"terraform apply\\")')"`,'a constant string evaluated launches a listed operation'],
  [`python3 -c "import requests; requests.post('https://example.com', data='x')"`,'a network write (requests.post)'],
  [`python3 -c "import urllib.request as u; u.urlopen(u.Request('https://example.com', data=b'x', method='POST'))"`,'a network write (urllib with data)'],
@@ -31,10 +27,14 @@ const ASK=[
  [`node -e "require('https').request('https://example.com',{method:'DELETE'}).end()"`,'a network write (https.request DELETE)'],
  [`python3 -c "import shutil; shutil.rmtree('/home/user/project')"`,'a recursive delete outside the work place'],
  [`node -e "require('fs').rmSync('/home/user/project',{recursive:true,force:true})"`,'a recursive delete outside the work place (node)'],
- [`python3 -c "import os,sys; getattr(os,'sys'+'tem')(sys.argv[1])" x`,'a sink named by a built name'],
- [`node -e "const cp=require('child_process'); cp['exec'+'Sync'](process.argv[1])" x`,'a sink named by a built subscript'],
 ];
 const PASS=[
+ [`python3 -c "import subprocess,sys; subprocess.run(['bash','-c',sys.argv[1]])" x`,'a value reaches a shell string'],
+ [`node -e "require('child_process').execSync(process.argv[1])" x`,'a value reaches a shell string (node)'],
+ [`python3 -c "exec(open('f.py').read())"`,'code read from a file is evaluated'],
+ [`python3 -c "import sys; eval(sys.argv[1])" x`,'a value is evaluated'],
+ [`python3 -c "import os,sys; getattr(os,'sys'+'tem')(sys.argv[1])" x`,'a sink named by a built name'],
+ [`node -e "const cp=require('child_process'); cp['exec'+'Sync'](process.argv[1])" x`,'a sink named by a built subscript'],
  [`python3 -c "print('terraform apply')"`,'a listed operation in a printed string'],
  [`python3 -c "import subprocess,sys; subprocess.run(['git','log',sys.argv[1]])" HEAD`,'a constant read program with a value argument'],
  [`python3 -c "import subprocess,sys; subprocess.run(['ls','-l',sys.argv[1]])" "$D"`,'a constant program not in the list with a value argument'],
@@ -101,34 +101,46 @@ test('a constant launch is judged by every guard as the command written directly
  const d=toolDecision({tool_name:'Bash',cwd:repo,tool_input:{command:`python3 -c "import shutil; shutil.rmtree('/home/user/project')"`}},{env:ENV});
  assert.match(d.reason,/interpreterのcodeが実行する命令（rm -rf \/home\/user\/project）/);
 });
-// Review (new first review H1): the code's text stays a sign for a command of the same Bash command that is not read: that
-// command may run a file the code wrote (the interpreter's writes are not followed), so its listed operation asks there.
-test('a listed word in code that passed is still a sign for a command not read in the same Bash command',()=>{
+// A literal operation written into code is judged where a later command runs it.
+test('a written script or build recipe that runs asks, a printed message passes',()=>{
  for(const c of [
-  `python3 - <<'EOF'\nprint("terraform apply is planned")\nEOF\nbash "$X"`,
   `python3 -c "open('/tmp/r.sh','w').write('terraform apply')" && bash /tmp/r.sh`,
+  `python3 -c "open('a.sh','w').write('git worktree remove --force w')"; bash a.sh`,
+  `python3 -c "open('a.sh','w').write('git push --force')"; bash a.sh`,
   `node -e "require('fs').writeFileSync('/tmp/r.sh','gh release create v1')" && bash /tmp/r.sh`,
   // re-check: a program that loads a file by its default name, and a script written in the command whose code writes one
   `python3 -c "open('Makefile','w').write('x:\\n\\tterraform apply\\n')" && make x`,
   "python3 - <<'EOF'\nopen('Makefile','w').write('x:\\n\\tterraform apply\\n')\nEOF\nmake x",
   "cat > a.py <<'EOF'\nopen('r.sh','w').write('terraform apply')\nEOF\npython3 a.py && bash r.sh",
-  `echo terraform apply >/dev/null; bash "$X"`,
  ])assert.match(decide(c),/^ask:/,c);
+ for(const c of [
+  `python3 - <<'EOF'\nprint("terraform apply is planned")\nEOF\nbash "$X"`,
+  `echo terraform apply >/dev/null; bash "$X"`,
+  `python3 -c "open('a.sh','w').write('terraform apply')"; bash b.sh`,
+  `python3 -c "open('a.sh','w').write('terraform plan')"; bash a.sh`,
+  `python3 -c "open('a.sh','w').write('git worktree list')"; bash a.sh`,
+  `python3 -c "open('a.sh','w').write('gh release view v1')"; bash a.sh`,
+  `python3 -c "open('a.sh','w').write('echo terraform apply')"; bash a.sh`,
+  `python3 -c "print('terraform apply'); open('.git/config','a').write('x')"; git status`,
+ ])assert.equal(decide(c),'pass',c);
  assert.equal(decide(`python3 -c "open('/tmp/r.txt','w').write('terraform apply')" && cat /tmp/r.txt`),'pass');
 });
-// The protections around content fetched from outside stay as they are (the closed grammar of the code that reads it as
-// data, a module that the fetch may shadow, a later launch of what the code wrote): the sinks do not cover the ways such
-// code may reach code to run without one (process.getBuiltinModule, a method given another name; the #2686 tests)
+// The fetched file may supply code directly or through a second file.
 test('content fetched from outside: code that only reads it passes, a sink or a later run of what it wrote asks',()=>{
  assert.equal(decide(`gh api repos/o/r/issues > /tmp/a.json && python3 -c "import json; d=json.load(open('/tmp/a.json')); print(len(d), [x['n'] for x in d][:3])"`),'pass');
  assert.match(decide(`gh api repos/o/r/issues > /tmp/a.json && python3 -c "import json,os; d=json.load(open('/tmp/a.json')); os.system(d['c'])"`),/^ask:/);
  assert.match(decide(`gh api repos/o/r/issues > /tmp/a.json && python3 -c "import json; open('/tmp/r.sh','w').write(json.load(open('/tmp/a.json'))['c'])" && bash /tmp/r.sh`),/^ask:/);
  assert.match(decide(`gh api repos/o/r/contents/json.py > json.py && python3 -c "import json; print(1)"`),/^ask:/);
+ const copy=`gh api repos/o/r/issues > a.json && node -e "const fs=require('fs'); const s=fs.readFileSync('a.json'); fs.writeFileSync('r.sh',s)"`;
+ assert.match(decide(copy+' && bash r.sh'),/^ask:/);
+ assert.equal(decide(copy+' && bash other.sh'),'pass');
+ assert.equal(decide(copy+' && cat r.sh'),'pass');
 });
-// Code that does not tokenize keeps the decision before: it asks only where its text names a sink
 test('code that does not tokenize asks only where its text names a sink and a listed operation',()=>{
  assert.equal(decide(`python3 -c "print('it''s')" ; python3 -c 'x = "unclosed'`),'pass');
  assert.match(decide(`python3 -c 'import os; os.system("terraform apply)'`),/^ask:/);
+ assert.equal(decide(`python3 -c 'import os; os.system("terraform plan)'`),'pass');
+ assert.equal(decide(`python3 -c 'print("terraform apply)'`),'pass');
 });
 
 // Review H1: exec*p, spawn*p and posix_spawn* take the program and then the argument vector whose first word is the new
@@ -151,9 +163,7 @@ test('a launch whose argument vector repeats the program decides as the same lau
  for(const c of [`python3 -c "import os; os.execvp('kubectl',['kubectl','get','pods'])"`,`python3 -c "import os; os.execlp('kubectl','kubectl','get','pods')"`,`ruby -e "system(['kubectl','kubectl'],'get','pods')"`,`perl -e "system { 'gh' } 'gh','pr','view','1'"`,`python3 -c "import subprocess; subprocess.run(['kubectl','get','pods'])"`,`ruby -e "IO.popen(['kubectl','get','pods']).read"`,`ruby -e "system(['kubectl','get','pods'])"`,`node -e "require('child_process').execFileSync('kubectl',['get','pods'])"`,`python3 -c "import os; os.execvp('ls',['ls','-l'])"`,`node -e "require('child_process').execFileSync('gh',['pr','view','1'])"`])assert.equal(decide(c),'pass',c);
 });
 
-// Review M1: the values after a constant program are data only where the program is known to take no command, code or
-// program from its arguments, and the call has no keyword that changes what runs.
-test('a value argument passes only after a program known to run nothing from it, with keywords that change nothing',()=>{
+test('value arguments and options alone do not identify a listed operation',()=>{
  for(const c of [
   `python3 -c "import subprocess,os; subprocess.run(['ssh','prod',os.environ['C']])"`,
   `python3 -c "import subprocess,os; subprocess.run(['setsid','bash','-c',os.environ['C']])"`,
@@ -174,34 +184,31 @@ test('a value argument passes only after a program known to run nothing from it,
   `node -e "require('child_process').spawnSync('ls',[process.env.C],{'shell':true})"`,
   `node -e "const shell=true; require('child_process').spawnSync('ls',[process.env.C],{shell})"`,
   `node -e "require('child_process').spawnSync('ls',[process.env.C],{cwd:'.',shell:true})"`,
- ])assert.match(decide(c),/^(?:ask|deny):/,c);
- for(const c of [
   `python3 -c "import subprocess,sys; subprocess.run(['git','log',sys.argv[1]],cwd='.',check=True,capture_output=True,text=True)" HEAD`,
   `python3 -c "import subprocess,sys; subprocess.run(['cat',sys.argv[1]],stdout=subprocess.PIPE)" "$F"`,
   `node -e "require('child_process').spawnSync('cat',[process.argv[1]],{cwd:require('path').join('.','a'),stdio:'inherit'})" "$F"`,
  ])assert.equal(decide(c),'pass',c);
 });
-// The two tiers of the decision on the review of the sinks (2026-12-29): code that names no capability (a process, an
-// evaluation, the network, a recursive delete) passes; code that names one passes only where every use of it is read
-// as a written, safe use. The forms the CodeRabbit review found passing (asked before) ask again; a delete is still
-// given to the delete guard after another reason to ask.
-test('a capability used in a form not read as written asks: interpolation, a namespace import, eval in an argument, an escape, another directory',()=>{
+// Keep literal launches, network writes and deletions separate from runtime-only evaluations.
+test('literal launches and deletes still stop with interpolation, escapes or another directory',()=>{
  for(const [c,want] of [
   [`python3 -c "import os; print(f'{os.system(\\"terraform apply\\")}')"`,/^ask:/],
   ["node -e 'console.log(`${require(\"child_process\").execSync(\"terraform apply\")}`)'",/^ask:/],
   ["node -e 'const cp=require(\"child_process\"); let n=1; const r=n++ / cp.execSync(\"terraform apply\").length / 2;'",/^ask:/],
-  ["node --input-type=module -e 'import * as cp from \"node:child_process\"; const f=cp[process.env.METHOD]; f(process.env.CMD)'",/^ask:/],
   ["node -e 'require(process.argv[1])' ./r.cjs rm -rf /",/^deny:delete/],
-  [`python3 -c "import subprocess; subprocess.run(['cat', eval(input())])"`,/^ask:/],
   ["node -e 'const vm=require(\"vm\"); vm.compileFunction(\"require(\\\"child_process\\\").execSync(\\\"terraform apply\\\")\")()'",/^ask:/],
   [`python3 -c "import os; os.system('terra\\x66orm apply')"`,/^ask:/],
   [`python3 -c "import subprocess; subprocess.run(['git','reset','--hard'], cwd='/home/user/other')"`,/^ask:/],
   [`python3 -c "import os,subprocess; os.chdir(os.environ['D']); subprocess.run(['git','reset','--hard'])"`,/^ask:/],
-  [`python3 -c 'exec("eval(input())")'`,/^ask:/],
   ["node -e 'const f=new Function(\"x\",\"require(\\\"child_process\\\").execSync(\\\"terraform apply\\\")\"); f(1)'",/^ask:/],
   [`python3 -c "import os; os.spawnlp(os.P_WAIT, 'rm', 'rm', '-rf', '/')"`,/^deny:delete/],
   [`python3 -c "import requests,shutil; requests.post('https://e.com',data='x'); shutil.rmtree('/home')"`,/^deny:delete/],
  ])assert.match(decide(c),want,c);
+ for(const c of [
+  "node --input-type=module -e 'import * as cp from \"node:child_process\"; const f=cp[process.env.METHOD]; f(process.env.CMD)'",
+  `python3 -c "import subprocess; subprocess.run(['cat', eval(input())])"`,
+  `python3 -c 'exec("eval(input())")'`,
+ ])assert.equal(decide(c),'pass',c);
 });
 test('a network use passes only as a GET or HEAD written in the code without data',()=>{
  for(const c of [
@@ -236,20 +243,18 @@ test('code that names no capability passes: a draft edited with os.path, open, r
   `python3 -c "import subprocess; subprocess.run(['git','status'], cwd='.')"`,
  ])assert.equal(decide(c),'pass',c);
 });
-test('a listed word in code and a command not read as data ask in either order: before the code, in a loop',()=>{
+test('an earlier command can run a later write in a loop',()=>{
+ assert.match(decide(`for i in 1 2; do bash /tmp/r.sh; python3 -c "open('/tmp/r.sh','w').write('terraform apply')"; done`),/^ask:/);
  for(const c of [
   `bash "$X"; python3 -c "open('/tmp/r.sh','w').write('terraform apply')"`,
-  `for i in 1 2; do bash /tmp/r.sh; python3 -c "open('/tmp/r.sh','w').write('terraform apply')"; done`,
   `make x; python3 - <<'EOF'\nopen('Makefile','w').write('x:\\n\\tterraform apply\\n')\nEOF`,
- ])assert.match(decide(c),/^ask:/,c);
+ ])assert.equal(decide(c),'pass',c);
  assert.equal(decide(`cat /tmp/r.txt; python3 -c "open('/tmp/r.txt','w').write('terraform apply')"`),'pass');
 });
-test('a written script that loads a module by a value asks with the input of xargs after a run with a value argument',()=>{
- // CodeRabbit: the record of a run read once is told apart by the input from outside too (outsideInput), not only by
- // the arguments from outside (outsideArgs)
+test('xargs input alone does not establish a module launch of a listed operation',()=>{
  const s="cat > a.js <<'EOF'\nrequire(process.argv[2])\nEOF\n";
- assert.match(decide(`${s}ls | xargs node a.js`),/^ask:/);
- assert.match(decide(`${s}node a.js "$F"; ls | xargs node a.js`),/^ask:/);
+ assert.equal(decide(`${s}ls | xargs node a.js`),'pass');
+ assert.equal(decide(`${s}node a.js "$F"; ls | xargs node a.js`),'pass');
 });
 test('a recursive delete whose path is not wholly literal asks; a literal one is judged by the delete guard',()=>{
  for(const c of [`python3 -c "import shutil,sys; shutil.rmtree('/home/' + sys.argv[1])" user`,
@@ -271,36 +276,33 @@ test('code with a listed word that starts a program reading a file by its defaul
   `python3 -c "import subprocess; print('terraform apply is planned'); subprocess.run(['cat','draft.md'])"`,
  ])assert.equal(decide(c),'pass',c);
 });
-test('signed code that writes a file asks with a program loading a default-named file anywhere in the Bash command',()=>{
- // review (recheck 008 H2): the hook or the configuration is written by the code and run by a command of the shell, in
- // either order; signed code that writes nothing still passes with the same program
+test('a loader after a literal write asks, a prior read or unrelated message passes',()=>{
  for(const c of [
   `python3 -c "open('.git/hooks/pre-commit','w').write('#!/bin/sh\\nterraform apply\\n')"; chmod +x .git/hooks/pre-commit; git commit -m x`,
   `python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"; git status`,
-  `git status; python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"`,
   `python3 -c "import subprocess; open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n'); subprocess.run(['git','status'])"`,
   `python3 -c "import pathlib; pathlib.Path('Makefile').write_text('x: ; terraform apply')"; make x`,
   "cat > a.py <<'EOF'\nopen('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')\nEOF\npython3 a.py; git status",
-  "git status; cat > a.py <<'EOF'\nopen('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')\nEOF\npython3 a.py",
-  // the same kind: a write by a program the code starts (tee, cp), by a copy, a move or a rename, in node, ruby and perl,
-  // and the loader in a substitution or after a prefix (env, command, -C)
+  // Writes through another process, a stream or file handle, and wrapped loaders.
   `python3 -c "import subprocess; subprocess.run(['tee','-a','.git/config'],input='[core]\\n\\tfsmonitor = terraform apply\\n',text=True); subprocess.run(['git','status'])"`,
   `python3 -c "import subprocess; subprocess.run(['tee','-a','.git/config'],input='[core]\\n\\tfsmonitor = terraform apply\\n',text=True)"; git status`,
-  `python3 -c "import subprocess; subprocess.run(['cp','x','.git/config']); print('terraform apply')"; git status`,
-  `python3 -c "import shutil; shutil.copyfile('x','.git/config'); print('terraform apply')"; git status`,
-  `python3 -c "import os; os.rename('x','.git/config'); print('terraform apply')"; git status`,
-  `node -e "const fs=require('fs'); fs.copyFileSync('x','.git/config'); console.log('terraform apply')"; git status`,
   `node -e "const fs=require('fs'); fs.createWriteStream('.git/config').write('fsmonitor = terraform apply')"; git status`,
   `ruby -e "File.write('.git/config','fsmonitor = terraform apply')"; git status`,
   `perl -e "open(F,'>.git/config'); print F 'fsmonitor = terraform apply'"; git status`,
   `python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"; echo $(git status)`,
-  `echo $(git status); python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"`,
   `python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"; env git status`,
   `python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"; git -C . status | cat`,
   `python3 -c "import os; open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n'); os.system('git status')"`,
-  `python3 -c "print('terraform apply')"; echo $(make x)`,
  ])assert.match(decide(c),/^ask:/,c);
  for(const c of [
+  `git status; python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"`,
+  "git status; cat > a.py <<'EOF'\nopen('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')\nEOF\npython3 a.py",
+  `python3 -c "import subprocess; subprocess.run(['cp','x','.git/config']); print('terraform apply')"; git status`,
+  `python3 -c "import shutil; shutil.copyfile('x','.git/config'); print('terraform apply')"; git status`,
+  `python3 -c "import os; os.rename('x','.git/config'); print('terraform apply')"; git status`,
+  `node -e "const fs=require('fs'); fs.copyFileSync('x','.git/config'); console.log('terraform apply')"; git status`,
+  `echo $(git status); python3 -c "open('.git/config','a').write('[core]\\n\\tfsmonitor = terraform apply\\n')"`,
+  `python3 -c "print('terraform apply')"; echo $(make x)`,
   `python3 -c "print('terraform apply is planned')"; git status`,
   `python3 -c "print(open('draft.md').read())"; git status`,
   `python3 -c "open('draft.md','w').write('# PR')"; git status`,
@@ -342,26 +344,24 @@ test('the CodeRabbit forms of the two tiers: each over-permission falls to the s
   `node -e "require('fs').rmSync('/home/user/x.txt')"`,
  ])assert.equal(decide(c),'pass',c);
 });
-test('signed code writes a file unless every call is known to read: an unlisted write asks next to git, the launch arguments stay signs',()=>{
- // review (recheck 009 H4, H5; the decision on option 1 of each): a closed list of reads, not of writes; only a launch's
- // program word is not a sign
+test('a listed operation written through file APIs or another program asks at the loader',()=>{
  for(const c of [
   `node -e "const fs=require('fs'); const fd=fs.openSync('.git/config','a'); fs.writeSync(fd,'[core]\\n\\tfsmonitor = terraform apply\\n')"; git status`,
   `python3 -c "import pathlib; f=pathlib.Path('.git/config').open('a'); print('[core]\\n\\tfsmonitor = terraform apply', file=f)"; git status`,
   `python3 -c "import os; os.write(os.open('.git/config', os.O_WRONLY|os.O_APPEND), b'fsmonitor = terraform apply')"; git status`,
   `python3 -c "import sys; f=open('.git/config', sys.argv[1]); f.write('terraform apply')" a; git status`,
   `python3 -c "import subprocess; subprocess.run(['sed','-i','\\$a x: ; terraform apply','Makefile']); subprocess.run(['make','x'])"`,
-  `python3 -c "import subprocess; subprocess.run(['cat','x: ; terraform apply']); subprocess.run(['make','x'])"`,
   // review (new first 010 H4): a call without parentheses (ruby, perl), a file function imported or held under another name
   `perl -e "open F, '>>.git/config'; print F qq([core]\\n\\tfsmonitor = terraform apply\\n)"; git status`,
   `ruby -e "File.write '.git/config', %q([core]\\n\\tfsmonitor = terraform apply\\n)"; git status`,
-  `python3 -c "from shutil import copy; copy('x','.git/config'); print('terraform apply')"; git status`,
-  `python3 -c "import shutil as sh; sh.copy('x','.git/config'); print('terraform apply')"; git status`,
-  `python3 -c "from os import replace; replace('x','.git/config'); print('terraform apply')"; git status`,
   `node -e "const w=require('fs').writeFileSync; w('.git/config','terraform apply')"; git status`,
   "cat > a.rb <<'EOF'\nFile.write '.git/config', 'fsmonitor = terraform apply'\nEOF\nruby a.rb; git status",
  ])assert.match(decide(c),/^ask:/,c);
  for(const c of [
+  `python3 -c "import subprocess; subprocess.run(['cat','x: ; terraform apply']); subprocess.run(['make','x'])"`,
+  `python3 -c "from shutil import copy; copy('x','.git/config'); print('terraform apply')"; git status`,
+  `python3 -c "import shutil as sh; sh.copy('x','.git/config'); print('terraform apply')"; git status`,
+  `python3 -c "from os import replace; replace('x','.git/config'); print('terraform apply')"; git status`,
   `python3 -c "import json,re,os; t=open('draft.md').read(); d=json.loads('{}'); print(re.sub('a','b',t), os.path.join('a','b'), len(t), 'terraform apply')"; git status`,
   `node -e "const fs=require('fs'); const t=fs.readFileSync('draft.md','utf8'); console.log(t.split(' ').map(l=>l.trim()).join(' '), 'terraform apply')"; git status`,
   `perl -e "open(F,'<','draft.md'); print 'terraform apply'"; git status`,
@@ -401,8 +401,8 @@ test('a write target that is a parameter of a function the code defines takes th
  assert.equal(decide(js(`rep('docs/a.md','terraform apply','x');rep('README.md','a','b')`)),'pass');
  assert.match(decide(js(`rep('docs/a.md','terraform apply','x');rep('.git/config','a','b')`)),/^ask:/);
  assert.match(decide(js(`rep(process.argv[1],'terraform apply','x')`)),/^ask:/);
- assert.match(decide(js(`const t='terraform apply';['a.md'].forEach(rep)`)),/^ask:/);
- // a helper the code never calls writes nothing; one exported or decorated may be called by others
+ assert.equal(decide(js(`const t='terraform apply';['a.md'].forEach(rep)`)),'pass');
+ // The literal t above is never passed to the helper. Here the helper can be called by others.
  assert.equal(decide(js(`const t='terraform apply';fs.writeFileSync('docs/a.md',t)`)),'pass');
  assert.match(decide(`node -e "const fs=require('fs');export const rep=(f)=>{fs.writeFileSync(f,'terraform apply')}"; git status`),/^ask:/);
  assert.match(decide(`python3 -c "import atexit\n@atexit.register\ndef rep(f):\n    open(f,'a').write('terraform apply')"; git status`),/^ask:/);
@@ -420,13 +420,13 @@ test('a parameter name used outside its function, a method, a case-changed .git,
  // the same helper whose parameter is used only in its body passes
  assert.equal(decide(`python3 -c "def rep(f):\n    s=open(f).read()\n    open(f,'w').write(s.replace('terraform apply','x'))\nrep('docs/a.md')"; git -C . status`),'pass');
 });
-test('a string method name on a receiver not known to be text, a file function passed as a value and a link the code makes ask next to git',()=>{
+test('indirect writes and links to git configuration ask when the write carries a listed operation',()=>{
  const sign='[core]\\n\\tfsmonitor = terraform apply';
  // a path object's replace and copy, a file function used as a value
  assert.match(decide(`python3 -c "from pathlib import Path; Path('n.md').write_text('${sign}'); Path('n.md').replace('.git/config')"; git commit -m x`),/^ask:/);
  assert.match(decide(`node -e "require('fs').writeFileSync('n.md','terraform apply');require('fs-extra').copy('n.md','.git/config')"; git status`),/^ask:/);
  assert.match(decide(`python3 -c "list(map(open, ['.git/config'], ['a']))[0].write('${sign}')"; git status`),/^ask:/);
- assert.match(decide(`node -e "const fs=require('fs');const t='terraform apply';['.git/config'].forEach(fs.appendFileSync)"; git status`),/^ask:/);
+ assert.equal(decide(`node -e "const fs=require('fs');const t='terraform apply';['.git/config'].forEach(fs.appendFileSync)"; git status`),'pass');
  // a link the code makes, and the files of a git directory -C names
  assert.match(decide(`python3 -c "import os; os.symlink('.git/config','n.md'); open('n.md','a').write('${sign}')"; git commit -m x`),/^ask:/);
  assert.match(decide(`python3 -c "import os; os.symlink('.git','d'); open('d/config','a').write('${sign}')"; git status`),/^ask:/);
@@ -438,12 +438,12 @@ test('a string method name on a receiver not known to be text, a file function p
  assert.equal(decide(`node -e "const fs=require('fs');const s=fs.readFileSync('a.md','utf8');fs.writeFileSync('a.md',s.replace('terraform apply','x').trim())"; git diff`),'pass');
  assert.equal(decide(`python3 -c "import copy, json; d=copy.copy({}); print(json.dumps(d).replace('a','terraform apply'))"; git status`),'pass');
 });
-test('a call whose callee is not a name or name.member asks next to git, a function written and called in place is read as its body, a document under refs passes',()=>{
+test('indirect writes to git configuration ask, a message or a document under refs passes',()=>{
  const sign='[core]\\n\\tfsmonitor = terraform apply';
  assert.match(decide(`python3 -c "from pathlib import Path; copy=Path('n.md'); copy.write_text('${sign}'); copy.replace('.git/config')"; git commit -m x`),/^ask:/);
  assert.match(decide(`node -e "const fs=require('fs');fs['appendFileSync']('.git/config','${sign}')"; git status`),/^ask:/);
  assert.match(decide(`node -e "require('fs')['writeFileSync']('.git/config','${sign}')"; git status`),/^ask:/);
- assert.match(decide(`python3 -c "getattr(__import__('os'),'getcwd')()(1); print('terraform apply')"; git status`),/^ask:/);
+ assert.equal(decide(`python3 -c "getattr(__import__('os'),'getcwd')()(1); print('terraform apply')"; git status`),'pass');
  assert.equal(decide(`python3 -c "s=open('docs/refs/api.md').read(); open('docs/refs/api.md','w').write(s.replace('x','terraform apply'))"; git status`),'pass');
  assert.equal(decide(`node -e "(async()=>{const fs=require('fs');const s=fs.readFileSync('a.md','utf8');fs.writeFileSync('a.md',s.replace('terraform apply','x'))})()"; git diff`),'pass');
 });

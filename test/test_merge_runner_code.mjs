@@ -201,8 +201,9 @@ test('gh whose command or subcommand the shell changes by a glob or a brace expa
   assert.ok(writeCalls(c).some(w=>w.what==='chosen'),c);
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
- // gh repo delete is outside the write table. An unread program name alone passes (#2825).
- assert.equal(decide(root,'{gh,} repo delete o/r --yes'),null);
+ // The literal expansion supplies the command name to the external guard.
+ assert.deepEqual(kindsOf(decide(root,'{gh,} repo delete o/r --yes')),['external.ask']);
+ for(const c of ['{gh,} release view',"'{gh,}' repo delete o/r --yes","echo '{gh,} repo delete o/r --yes'"])assert.equal(decide(root,c),null,c);
  assert.deepEqual(kindsOf(decide(root,'gh repo delete o/r --yes')),['external.ask']);
  // the queue guard names the program name the shell changes (not the depth of nesting), and so does the write guard
  assert.deepEqual(queueCalls('g[h] api graphql --input q.json'),[{problem:'chosen'}]);

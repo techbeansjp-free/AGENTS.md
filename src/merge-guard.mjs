@@ -31,7 +31,7 @@
  *   `review`, the routes with a failed launch). ASC_REVIEW_GUIDANCE=0 turns it off.
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
-import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn,dialectHolds} from './bash-writes.mjs';
+import {lex,braceWords,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn,dialectHolds} from './bash-writes.mjs';
 import {commands,commandReadings,launchReadings,innerCode,ownCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,ghOperationEnd,itemReadings,isXargs,envSplitCode,runnerCode} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
@@ -214,20 +214,6 @@ function literalOperation(cw,tokens,code){
  * or a brace expansion changes is put as each word of the calls the guards read that it may become (merg[e]: merge;
  * {ap,}i: api), other words as written; a glob or a brace that can be none of them (*.mp4) is left as written. */
 const CALL_WORDS=['pr','merge','api','graphql','repo','sync'];
-// A brace expansion is taken apart to BRACE_LIMIT words at most (review: CodeRabbit, {,}{,}… doubles them); one with
-// more, or nested, is read as one that may be any of CALL_WORDS (null), as one not taken apart is.
-const BRACE_LIMIT=64;
-function braceWords(v,budget={left:BRACE_LIMIT}){
- const m=/^([^{}]*)\{([^{}]*)\}(.*)$/.exec(v);
- if(!m)return null;
- const out=[];
- for(const a of m[2].split(',')){
-  const r=braceWords(m[1]+a+m[3],budget);
-  if(budget.left<0)return null;
-  for(const x of r??[m[1]+a+m[3]]){if(--budget.left<0)return null;out.push(x);}
- }
- return out;
-}
 /* The forms are read one word at a time: after a word is put, the words that choose the operation are read again from
  * that form (gh p? merg[e]: p? put as pr makes pr a group, so merg[e] is one of its words; review: CodeRabbit), to
  * FORM_LIMIT forms. */

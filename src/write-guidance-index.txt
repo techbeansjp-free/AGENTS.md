@@ -1,6 +1,6 @@
 ASCの書き方（hookが拒否・確認する操作の通る書き方。詳しくは拒否の理由に出る。許可は広げない）:
 - 再帰削除：自分が作ったものの明示の絶対pathだけ（`find -L`・ln・cp・mvと同じcommandにしない）
-- 命令：読み切れないだけの命令は止めない。外部の兆候（URL・取得・一覧の操作）と同じ命令にあると確認になるので、codeはWriteでfileに書き、字句のpathで実行する。長い内容はfileに書いて分ける
+- 命令：読み切れないだけの命令は止めない。一覧の操作や取得した内容の実行は確認する。codeはWriteでfileに書き、字句のpathで実行する。長い内容はfileに書いて分ける
 - 外部の変更（push・deploy・公開・GitHub等）：plan・diff・`--dry-run`の結果を示して利用者に委ねる
 - 別session・subagent：レビュー・協議は`host-session claude|codex …`で起動する。モデルを指定する起動は、モデル選択の規則に沿って選ぶ
 - merge：`merge-check`の合格の後、`gh pr merge <PR> --merge --match-head-commit <完全SHA>`と字句で書く（`--admin`なし）

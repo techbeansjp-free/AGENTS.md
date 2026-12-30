@@ -39,9 +39,9 @@ test('a command named with ANSI-C quoting is judged as the same command written 
  for(const c of ["$'\\x74erraform' apply","$'\\164erraform' apply","$'\\u0074erraform' apply","t$'\\x65'rraform apply",
   "$'\\x6b'ubectl delete pod x","$'np\\x6d' publish","sh -c $'\\x74erraform apply'"])assert.equal(ext(c),'ask',c);
  for(const c of ["$'\\x6c\\x73' -la","$'\\x63at' a.txt","echo $'\\x74erraform apply'","echo $'\\z'","ls $'\\0'"])assert.equal(ext(c),null,c);
- // #2825: a program name containing an escape left as written or a NUL is unresolved.
- // A possible spelling alone passes. The exact spellings above still select a listed program.
- for(const c of ["$'\\x{74}erraform' apply","terraform$'\\0'x apply","$'\\x'erraform apply","$'\\z'ls -la"])assert.equal(ext(c),null,c);
+ // The argv prefix through the first NUL can name a program. Other unresolved escapes alone pass.
+ for(const c of ["terraform$'\\0'x apply","terraform$'\\x00'x apply","npm$'\\0'x publish"])assert.equal(ext(c),'ask',c);
+ for(const c of ["$'\\x{74}erraform' apply","terraform$'\\0'x plan","$'\\x'erraform apply","$'\\z'ls -la"])assert.equal(ext(c),null,c);
  // The delete guard reads the same words: rm spelled $'\x72m' is rm.
  const del=c=>deleteDecision({tool_name:'Bash',cwd:'/tmp',tool_input:{command:c}},{env:ENV})?.decision??null;
  assert.equal(del("$'\\x72m' -rf ~/x"),'ask');assert.equal(del("$'\\x72m' -rf /"),'deny');
