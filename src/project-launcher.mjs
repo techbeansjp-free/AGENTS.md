@@ -45,6 +45,10 @@ try {
  if(process.env.ASC_HOOK_TRACE&&(editHook||notifyHook||specCheckHook||delegationStopHook||promptContextHook||secretGuardHook)){
   try{const {traceHookProcess}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/hook-trace.mjs')).href);hookTrace=traceHookProcess(process.argv[2]);}catch{/* fail open */}
  }
+ // #2807: the modules of a hook run here are read from Node's compile cache (src/compile-cache.mjs); a failure leaves it off
+ if(editHook||notifyHook||specCheckHook||delegationStopHook||promptContextHook||execShimHook||secretGuardHook){
+  try{const {enableHookCompileCache}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/compile-cache.mjs')).href);enableHookCompileCache();}catch{/* no cache */}
+ }
  if(editHook){const {runEditContextHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/edit-context.mjs')).href);await runEditContextHook(process.stdin);}
  else if(notifyHook){const {runNotifyHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/notify.mjs')).href);await runNotifyHook(process.stdin);}
  else if(specCheckHook){const {runSpecCheckHook}=await import(pathToFileURL(path.join(path.dirname(manifest),'src/spec-check.mjs')).href);await runSpecCheckHook(process.stdin);}

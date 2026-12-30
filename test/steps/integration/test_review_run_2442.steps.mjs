@@ -231,5 +231,5 @@ Then(...nodeTest('#2445: src/ has no import cycle, and the name of the review-ru
  assert.equal(found.cut,null);
  assert.deepEqual(found.cycles.map(c=>c.path.map(p=>path.basename(p.file))),[]);
  const named=files.filter(f=>/(['"])asc-review\1/.test(fs.readFileSync(path.join(src,f),'utf8'))).sort();
- assert.deepEqual(named,['codex-hook.mjs','review-evidence.mjs']);
+ assert.deepEqual(named,['codex-hook.mjs','review-names.mjs']);
 },{mayskip:false}));
