@@ -281,7 +281,7 @@ function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,ligh
   if(!found.length){
    // #2799: absent while a run that may produce it has not finished is waiting, not missing; it still does not pass.
    const waiting=producers(req.integrationId);
-   if(Array.isArray(waiting)&&waiting.length)return {context:req.context,source:req.source,state:'pending',conclusion:null,runId:null,url:null,...issuers,
+   if(Array.isArray(waiting)&&waiting.length)return {context:req.context,source:req.source,state:'pending',waiting:true,conclusion:null,runId:null,url:null,...issuers,
     why:`${why} (no check run yet; ${waiting.join(', ')} on this HEAD has not finished)`};
    const unread=waiting.error?` (whether a run on this HEAD may still produce it could not be read: ${waiting.error})`:'';
    return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null,...issuers,...(why||unread?{why:`${why}${unread}`}:{})};
@@ -319,7 +319,9 @@ export function kindOf(entry){
  if(entry.status==='unreadable')return RECORD_ITEMS.has(entry.name)&&!GH_READ_ERROR.test(String(entry.detail??''))?UNMET:UNDETERMINED;
  if(entry.name==='requiredChecks'&&Array.isArray(entry.checks)){
   const off=entry.checks.filter(c=>c.state!=='pass');
-  return off.length&&off.every(c=>['missing','unverified'].includes(c.state))?UNDETERMINED:UNMET;
+  // #2799: a check still waiting for its run to create it (waiting) beside one ASC cannot find is held as before; waiting
+  // alone is a pending check, as one whose check run is running.
+  return off.length&&off.every(c=>['missing','unverified'].includes(c.state)||c.waiting===true)&&off.some(c=>c.waiting!==true)?UNDETERMINED:UNMET;
  }
  return UNMET;
 }

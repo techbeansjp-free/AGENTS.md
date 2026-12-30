@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {REVIEW_EXIT} from '../src/write-guidance.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
+import {mergeCheck,kindOf,UNMET,UNDETERMINED,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,previousReviews,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {readReviewSettlement,writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
@@ -858,8 +858,14 @@ test('a required check with no check run yet is pending while a run on the HEAD 
  const unread=world();unread.runs=unread.runs.filter(r=>r.name!=='linux');unread.fail=a=>a[1].includes('/check-suites');
  const u=run(unread).items.find(i=>i.name==='requiredChecks');assert.equal(u.status,'fail');
  assert.match(u.detail,/^linux: missing \(whether a run on this HEAD may still produce it could not be read: /);
- // The merge is not passed while it waits.
- const pw=world();pw.runs=pw.runs.filter(r=>r.name!=='linux');pw.suites=[shards];pw.commitRuns=[flow];assert.equal(run(pw).passed,false);
+ // The merge is not passed while it waits; waiting alone is not held (as a running check run), and kindOf says unmet.
+ const pw=world();pw.runs=pw.runs.filter(r=>r.name!=='linux');pw.suites=[shards];pw.commitRuns=[flow];const pr=run(pw);assert.equal(pr.passed,false);
+ assert.equal(kindOf(pr.items.find(i=>i.name==='requiredChecks')),UNMET);
+ // Beside a check ASC cannot find (mac missing, no run of its own), the item fails and is held (undetermined) as it was before
+ // the fix, when both were missing: waiting does not turn the missing one into a fault of the PR (review r0-Q1).
+ const mixed=kindOf({name:'requiredChecks',status:'fail',checks:[{context:'linux',state:'pending',waiting:true},{context:'mac',state:'missing'}]});
+ assert.equal(mixed,UNDETERMINED);
+ assert.equal(kindOf({name:'requiredChecks',status:'fail',checks:[{context:'linux',state:'pending'},{context:'mac',state:'missing'}]}),UNMET);
 });
 test('a required check that names an app passes on a commit status only that app issued',()=>{
  // Before the fix this was `CodeRabbit: missing`: a rule that names an app read no commit status.
