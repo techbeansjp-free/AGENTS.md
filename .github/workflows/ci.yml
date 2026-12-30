@@ -15,7 +15,7 @@ jobs:
   # npm testの全件を、Node.js 24とpackage.json engines.nodeの下限のそれぞれで3つのshardに分けて並列に流す（#2568）。
   # 分け方はscripts/test-shard.mjs：npm testと同じtest fileの一覧を、記録した所要（test-shard-weights.json）で均して分け、
   # どのfileもちょうど1つのshardで流す。記録の無いfile（後から足したfile）も中央値の重みでどれかのshardに入る。
-  # shardの数を変えるときは、2つのshard jobのmatrixと、test-shard.mjsへ渡す /3 を一緒に変える（test_test_shard.mjsが照合する）。
+  # shardの数を変えるときは、2つのshard jobのmatrixと、test-shard.mjsへ渡す /3 を一緒に変える（test/steps/integration/test_test_shard.steps.mjsが照合する）。
   # 下限の版（#2029）：majorの最新版では、下限の版にない挙動（ESM構文の自動判定等）に頼るテストや製品コードを検出できない。
   # 下限を変えるときはfloor-shardsのnode-versionも変える。
   linux-shards:
@@ -25,8 +25,9 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-24.04
-    # 1つのshardの試験は約5分（最長のtest_bdd_suiteが約5分）。遅いrunnerでは1.5〜2倍かかる（#2567）。
-    timeout-minutes: 15
+    # 1つのshardの試験は約5分（最長のtest_bdd_suiteが約5分）。遅いrunnerでは1.5〜2倍かかる（#2567）ので、
+    # 準備を含めて約12分になっても上限の2/3に収まるよう、上限は20分にする（下限の脚も同じ）。
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,7 +68,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
