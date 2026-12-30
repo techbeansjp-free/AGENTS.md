@@ -369,7 +369,7 @@ Then(...nodeTest('the helper killed during the grace at the limit: the watcher w
  const {spawn}=await import('node:child_process');
  const helper=new URL('../../../src/test-process-group.mjs',import.meta.url).pathname,resultFile=path.join(g.dir,'result.json');
  const order={command:`${node} stubborn.cjs pid & wait`,args:[],shell:true,timeout:300,graceMs:10000,slots:['ignore','ignore','ignore'],resultFile,caller:process.pid};
- const h=spawn(process.execPath,[helper],{cwd:g.dir,stdio:['pipe','ignore','inherit']});
+ const started=Date.now(),h=spawn(process.execPath,[helper],{cwd:g.dir,stdio:['pipe','ignore','inherit']});
  const closed=new Promise(resolve=>h.on('close',resolve));
  h.stdin.end(JSON.stringify(order));
  await waitForFile(path.join(g.dir,'pid'),{what:'the stubborn member started',peer:h,bound:30000,interval:50});
@@ -382,4 +382,7 @@ Then(...nodeTest('the helper killed during the grace at the limit: the watcher w
  const until=Date.now()+30000;
  while(running(fs,member)&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
  assert.equal(running(fs,member),false,`the member (${member}) ends after the grace`);
+ // What is left of the grace, not a new one from the helper's end (that would end near 15 s): the cut is about 0.3 s
+ // after the start, so the grace ends near 10.3 s; the slack covers a slow start and SIGKILL's reaping.
+ assert(Date.now()-started<13500,`the member ends within the grace at the limit (${Date.now()-started} ms from the start)`);
 },{mayskip:true}));

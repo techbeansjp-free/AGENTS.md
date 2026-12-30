@@ -230,19 +230,24 @@ const timerBound=(fire,ms)=>{const timer=later(fire,ms);return ()=>clearTimeout(
  * member. A report it cannot write kills the group at once, so the caller reads no result, never a pass. SIGINT, SIGTERM
  * and SIGHUP do not end it. With stopGraceMs in the order, its stdin closing while the command runs sends SIGTERM to the
  * group first, and SIGKILL once the command has ended or after stopGraceMs. */
-export const SUPERVISOR=`'use strict';const {spawn}=require('node:child_process'),fs=require('node:fs');
+export const SUPERVISOR=`'use strict';const {spawn,spawnSync}=require('node:child_process'),fs=require('node:fs');
 const end=()=>{try{process.kill(0,'SIGKILL');}catch{}};
 // A signal the command sends to its own group does not end the supervisor before it reports (the caller's stop is SIGKILL
 // to the group, or its stdin closing; a terminal's Ctrl-C does not reach this group).
 for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.on(name,()=>{});
-const report=r=>{try{fs.writeSync(3,JSON.stringify(r));}catch{return end();}for(const fd of [1,2,3])try{fs.closeSync(fd);}catch{}};
+// Once stopping (the caller gone) no one reads the report: a write that fails then does not cut the grace.
+const report=r=>{if(stopping)return;try{fs.writeSync(3,JSON.stringify(r));}catch{return end();}for(const fd of [1,2,3])try{fs.closeSync(fd);}catch{}};
 const fail=e=>report({error:String(e&&e.message||e)});
 let order='',child=null,grace=0,stopping=false;
 // The caller gone (stdin closed): with a grace and the command still running, SIGTERM to the group first; SIGKILL once
-// the command has ended (what it left in the group goes with it) or after the grace.
+// no member but this supervisor is left (pgrep; a command that ended before what it started, such as a shell, does not
+// cut the grace of the rest) or after the grace. A group pgrep cannot read is waited on for the whole grace.
+const others=()=>{const r=spawnSync('pgrep',['-g',String(process.pid)],{encoding:'utf8'});if(r.error||r.status!==0&&r.status!==1)return true;
+ return String(r.stdout).split('\\n').map(Number).some(p=>p>0&&p!==process.pid&&p!==r.pid);};
 const stop=()=>{if(stopping)return;stopping=true;
  if(!(grace>0&&child&&child.exitCode===null&&child.signalCode===null))return end();
- try{process.kill(0,'SIGTERM');}catch{}child.once('exit',end);setTimeout(end,grace);};
+ try{process.kill(0,'SIGTERM');}catch{}
+ const until=Date.now()+grace,check=()=>{if(Date.now()>=until||!others())return end();setTimeout(check,100);};setTimeout(check,100);};
 // As text: a character split across two reads is joined before it is read.
 process.stdin.setEncoding('utf8');
 process.stdin.on('data',d=>{if(child)return;order+=d;const i=order.indexOf('\\n');if(i<0)return;
@@ -308,7 +313,8 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
   const cancelBound=bound(()=>{if(done)return;timedOut=true;kill();grace=later(()=>{closePipes();finish({code:null,signal:'SIGKILL',timedOut,tail:out.slice(-2000)});},3000);},timeoutMs);
   child.on('error',error=>finish({error:error.message}));
   // A runner that ended normally can leave children behind in its group (no pipe held): take the group down too (POSIX).
-  const ended=(code,signal)=>{if(timedOut||process.platform!=='win32')kill();finish({code,signal,timedOut,tail:out.slice(-2000)});};
+  // Stopped with a grace: the supervisor ends the group, so a report of the command's end neither kills it nor resolves.
+  const ended=(code,signal)=>{if(stopped)return;if(timedOut||process.platform!=='win32')kill();finish({code,signal,timedOut,tail:out.slice(-2000)});};
   if(!supervised){child.on('close',ended);return;}
   // Supervised, the supervisor stays after its report (it holds the group to the caller), so its 'close' does not come:
   // the run has ended once the output and fd 3 are closed, as 'close' is once the output is. The supervisor's report
@@ -318,7 +324,7 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
   // is not taken for a pass.
   let open=3,exited=null;
   const settle=()=>{
-   if(open>0)return;
+   if(open>0||stopped)return;
    let r;try{r=report?JSON.parse(report):null;}catch{r=null;}
    if(timedOut)return ended(null,'SIGKILL');
    if(r&&typeof r.error==='string'){kill();return finish({error:r.error});}

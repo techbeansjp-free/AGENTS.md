@@ -252,3 +252,24 @@ test('host-session re-check gate: stopped by SIGTERM with a grace, a test that e
  assert.equal(passedGateTest(root,argv),null,'no pass is recorded for the tree');
  assert.equal(await gone(worker),true,`the child in another group (${worker}) was ended by the test`);
 });
+
+// The command a shell that runs the test and ends first (sh -c '… & wait' ends on SIGTERM at once): the grace is the
+// test's, not the shell's. The supervisor waits until no member but itself is left, so the test still ends its child.
+test('runOnce with endWithCaller and stopGraceMs: a shell that ends first does not cut the grace of the test it started',{...posix,timeout:60000},async t=>{
+ const {dir}=repo(t);fs.writeFileSync(path.join(dir,'tidy.cjs'),TIDY);
+ for(const stop of ['SIGTERM','SIGKILL']){
+  for(const n of ['runner.pid','worker.pid'])fs.rmSync(path.join(dir,n),{force:true});
+  const argv=['sh','-c',`${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(dir,'tidy.cjs'))} ${JSON.stringify(dir)} & wait`];
+  const log=path.join(dir,'driver.log'),fd=fs.openSync(log,'w');
+  const driver=spawn(process.execPath,['--input-type=module','-e',`const {runOnce}=await import(${JSON.stringify(PROBE)});await runOnce(${JSON.stringify(dir)},${JSON.stringify(argv)},{binPath:false,timeoutMs:600000,endWithCaller:true,stopGraceMs:20000});`],{stdio:['ignore',fd,fd]});
+  fs.closeSync(fd);t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
+  const closed=new Promise(r=>driver.on('close',r)),output=()=>fs.readFileSync(log,'utf8');
+  await waitForFile(path.join(dir,'worker.pid'),{what:'the worker pid',peer:driver,output});
+  await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:driver,output});
+  const worker=pidOf(dir,'worker.pid');
+  driver.kill(stop);await closed;
+  const until=Date.now()+15000;
+  while(running(worker)&&Date.now()<until)await new Promise(r=>setTimeout(r,100));
+  assert.equal(running(worker),false,`${stop}: the child in another group (${worker}) was ended by the test`);
+ }
+});
