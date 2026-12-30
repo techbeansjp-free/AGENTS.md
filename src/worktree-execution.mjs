@@ -10,6 +10,7 @@ import {editHookRegistered} from './project-assets.mjs';
 import {hostSandboxGuidance} from './host-sandbox-guidance.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {localConfig,hasTestCommand} from './risk-check.mjs';
+import {DELEGATION_HINT} from './session-request.mjs';
 import {GIT_NULL_DEVICE,gitFailureMessage,gitPathOutput} from './source-limits.mjs';
 import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -85,7 +86,7 @@ export function guidanceView(g,{where=p=>p,delivery=true}={}){
 }
 // #2179: the next ASC command after the change of a new worktree, exact (the CLI as the project runs it: its
 // .agent-skill-chain/bin/asc.mjs when this package is that project's managed runtime), so the Agent does not look it up.
-export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,captured=false,claude=true,testDeclared,issue=null,skipped=null}={}){
+export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',import.meta.url)),platform=process.platform,captured=false,claude=true,testDeclared,issue=null,skipped=null,delegated=false}={}){
  const cli=ascCli(packageRoot),q=x=>shellArg(x,platform);
  // #2179 (integration): commit and review in the parent's one Bash call; review-run runs risk-check, the test, the request
  // and the Reviewer itself, so neither risk-check nor the test is a turn of its own.
@@ -127,6 +128,7 @@ export function nextCommand(repo,base,{packageRoot=fileURLToPath(new URL('..',im
   `（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→risk-check・独立レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別に走らせない。利用者がcommitを禁じていれば実行せず報告する。`+
   (test?TEST_PLACEHOLDER_NOTE:'')+
   (captured?`依頼の原文はこの命令が会話の記録から取り込む。fileに書かず、他の引数を足さない。`:`このworktreeでは会話の記録から依頼の原文を取り込めない（${skipped??'会話の記録が無いか読めない'}）。`+
+   (delegated?`${DELEGATION_HINT}`:'')+
    (known?`元要求はこのworktreeのIssue #${issue} の本文として渡す。取り込まなかった発話がこの作業の依頼なら（見つけた問題を起票して直す依頼等）、その発話を一字も変えずに書いたworktreeの外のfileを--request-file <file>で--issue ${issue}に足す。Issueを読めない（ghが無い等）なら、--issueを外して利用者の依頼の原文のfileだけを渡す。`:'<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）。元要求が本文を読めるIssueなら代わりに--issue <N>。'))+
   `出力に従い再確認まで省かない。${rest}`;
 }

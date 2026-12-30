@@ -55,3 +55,19 @@ Feature: test_test_process_group
   @conditional-skip
   Scenario: SCN-INT-TEST-PROCESS-GROUP-014 a second signal during the grace sends SIGKILL at once
     Then a second signal during the grace sends SIGKILL at once
+
+  @conditional-skip
+  Scenario: SCN-INT-TEST-PROCESS-GROUP-015 a declared stop grace waits for a test that takes longer than the default to end its child
+    Then a declared stop grace waits for a test that takes longer than the default to end its child
+
+  @conditional-skip
+  Scenario: SCN-INT-TEST-PROCESS-GROUP-016 the helper killed with SIGKILL: its watcher ends the test group
+    Then the helper killed with SIGKILL: its watcher ends the test group
+
+  @conditional-skip
+  Scenario: SCN-INT-TEST-PROCESS-GROUP-017 the caller's group killed with SIGKILL during the grace: the watcher ends the test group
+    Then the caller's group killed with SIGKILL during the grace: the watcher ends the test group
+
+  @conditional-skip
+  Scenario: SCN-INT-TEST-PROCESS-GROUP-018 the helper killed during the grace at the limit: the watcher waits what is left of that grace
+    Then the helper killed during the grace at the limit: the watcher waits what is left of that grace

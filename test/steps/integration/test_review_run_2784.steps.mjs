@@ -57,6 +57,16 @@ Then(...nodeTest('#2784: on a re-check, --pre-commit runs only preCommitCommand 
  assert.equal(f.launches().length,2);
  const request=f.launches()[1].input;
  assert.doesNotMatch(request,/commitの前だけの検査|commitの前に作業treeで実行/);
+ // #2792: the positive check. A re-check where HEAD declares testCommand has no section of verification results (host-session's gate runs the
+ // whole testCommand at HEAD before the Reviewer and stops on a failure), so its result is read where the gate records
+ // it: a pass of the base's testCommand on the clean tree of the new HEAD, and none of the short check.
+ const head=git(f.repo,'rev-parse','HEAD'),argv=localConfig(f.repo,'main').testCommand;
+ assert.match(request,new RegExp(`HEAD: ${head}（再確認1。`),'the request is of the new HEAD');
+ // (review 001 L1) Whatever section a later version adds, no line names the short check or its result.
+ assert.doesNotMatch(request,/quick\.mjs|preCommitCommand|commitの前だけの検査|commitの前に作業tree/,'no result of the short check is named');
+ assert.doesNotMatch(request,/## 実行した検証/,'a re-check request carries no verification section (the gate stands for it)');
+ assert.deepEqual(passedGateTest(f.repo,argv),{tree:git(f.repo,'rev-parse','HEAD^{tree}'),source:'前回の再確認の前のtest'},'the whole testCommand passed at HEAD');
+ assert.equal(passedGateTest(f.repo,q.argv),null,'the short check is no pass of it');
 },{mayskip:false}));
 
 Then(...nodeTest('#2784: without preCommitCommand, --pre-commit runs the whole test and the review after the commit takes it, as before',undefined,async t=>{

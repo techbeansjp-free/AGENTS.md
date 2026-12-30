@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {REVIEW_EXIT} from '../src/write-guidance.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
+import {mergeCheck,kindOf,UNMET,UNDETERMINED,readOnlyGh,revocationLines,closingReferences,bodyReferences,stopArea,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,previousReviews,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {readReviewSettlement,writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
@@ -73,6 +73,8 @@ function runner(w,log=[]){
   if(route===`repos/${REPO}/branches/main/protection/required_status_checks`)return w.classicStrict===undefined?{status:1,stdout:'',stderr:w.protectionError??'HTTP 404'}:ok({strict:w.classicStrict});
   // w.runsAt answers other runs at the SHAs it names (a check read at another HEAD reads that commit's runs).
   if((m=/^repos\/o\/r\/commits\/(\w+)\/check-runs$/.exec(route))){const runs=w.runsAt?.[m[1]]??w.runs;return ok({total_count:runs.length,check_runs:slice(runs)});}
+  // #2799: the check suites of a commit (none unless the world defines them).
+  if(/^repos\/o\/r\/commits\/(\w+)\/check-suites$/.test(route)){const rows=w.suites??[];return ok({total_count:rows.length,check_suites:slice(rows)});}
   if(/^repos\/o\/r\/commits\/(\w+)\/status$/.test(route))return ok({total_count:w.statuses.length,statuses:slice(w.statuses)});
   // The list of a commit's statuses (every status, with its creator; the combined status above names none), and one GitHub App by slug
   // (w.apps[slug] is its id; an unknown slug is a 404, as for a private app read without access).
@@ -826,6 +828,45 @@ function rabbit(list,{apps={coderabbitai:347564},runs=[]}={}){
  return w;
 }
 const checkOf=w=>run(w).items.find(i=>i.name==='requiredChecks');
+// #2799: a required job that waits for others (`needs:`) has no check run until they end. While a run on the HEAD that may
+// produce it has not finished, the check is waiting (pending, not passed); with nothing left running it stays missing (fail).
+test('a required check with no check run yet is pending while a run on the HEAD may still produce it, and missing once none can',()=>{
+ const ACTIONS={id:15368,slug:'github-actions'},checkOn=(suites,commitRuns)=>{const w=world();w.runs=w.runs.filter(r=>r.name!=='linux');w.suites=suites;if(commitRuns)w.commitRuns=commitRuns;return run(w).items.find(i=>i.name==='requiredChecks');};
+ const shards={id:31,status:'in_progress',app:ACTIONS,head_sha:HEAD,latest_check_runs_count:6};
+ const flow={id:51,name:'v0.5 Linux品質検証',status:'in_progress',head_sha:HEAD,check_suite_id:31};
+ // Given the shards of linux running in a workflow run on the HEAD, When merge-check reads it, Then linux is pending and names the run.
+ const waiting=checkOn([shards],[flow]);
+ assert.equal(waiting.status,'pending',waiting.detail);assert.equal(waiting.checks.find(c=>c.context==='linux').state,'pending');
+ assert.match(waiting.detail,/^linux: pending \(no check run yet; the workflow run "v0\.5 Linux品質検証" \(in_progress\) on this HEAD has not finished\)$/);
+ // A queued workflow run whose suite has no check run yet (the jobs not created) is waited for too.
+ assert.equal(checkOn([{...shards,status:'queued',latest_check_runs_count:0}],[{...flow,status:'queued'}]).status,'pending');
+ // A suite with check runs that is not a workflow run (another CI app) is waited for, named by the suite.
+ assert.match(checkOn([shards],[]).detail,/the check suite 31 of github-actions \(in_progress\)/);
+ // Given every run on the HEAD completed, Then linux is missing and fails, as before.
+ const done=checkOn([{...shards,status:'completed'}],[{...flow,status:'completed'}]);
+ assert.equal(done.status,'fail');assert.equal(done.detail,'linux: missing');
+ // Given no suite at all, Then missing; the workflow runs are not read.
+ const log=[];const w=world();w.runs=w.runs.filter(r=>r.name!=='linux');assert.equal(mergeCheck({...base},{runner:runner(w,log),sleep:()=>{}}).items.find(i=>i.name==='requiredChecks').detail,'linux: missing');
+ assert(!log.some(a=>a[1].startsWith(`repos/${REPO}/actions/runs`)));
+ // A suite GitHub leaves queued with no run and no workflow run (an installed app that never runs) does not count.
+ assert.equal(checkOn([{id:32,status:'queued',app:{id:1236702,slug:'claude'},head_sha:HEAD,latest_check_runs_count:0}],[]).detail,'linux: missing');
+ // A running suite of another app than the rule names does not produce the check.
+ assert.equal(checkOn([{...shards,app:{id:999,slug:'other'}}],[]).detail,'linux: missing');
+ // Runs of another HEAD do not count.
+ assert.equal(checkOn([{...shards,head_sha:MAIN}],[]).detail,'linux: missing');
+ // When the suites cannot be read, the check stays missing (fail) and says so; it is never passed.
+ const unread=world();unread.runs=unread.runs.filter(r=>r.name!=='linux');unread.fail=a=>a[1].includes('/check-suites');
+ const u=run(unread).items.find(i=>i.name==='requiredChecks');assert.equal(u.status,'fail');
+ assert.match(u.detail,/^linux: missing \(whether a run on this HEAD may still produce it could not be read: /);
+ // The merge is not passed while it waits; waiting alone is not held (as a running check run), and kindOf says unmet.
+ const pw=world();pw.runs=pw.runs.filter(r=>r.name!=='linux');pw.suites=[shards];pw.commitRuns=[flow];const pr=run(pw);assert.equal(pr.passed,false);
+ assert.equal(kindOf(pr.items.find(i=>i.name==='requiredChecks')),UNMET);
+ // Beside a check ASC cannot find (mac missing, no run of its own), the item fails and is held (undetermined) as it was before
+ // the fix, when both were missing: waiting does not turn the missing one into a fault of the PR (review r0-Q1).
+ const mixed=kindOf({name:'requiredChecks',status:'fail',checks:[{context:'linux',state:'pending',waiting:true},{context:'mac',state:'missing'}]});
+ assert.equal(mixed,UNDETERMINED);
+ assert.equal(kindOf({name:'requiredChecks',status:'fail',checks:[{context:'linux',state:'pending'},{context:'mac',state:'missing'}]}),UNMET);
+});
 test('a required check that names an app passes on a commit status only that app issued',()=>{
  // Before the fix this was `CodeRabbit: missing`: a rule that names an app read no commit status.
  const ok=checkOf(rabbit([{state:'success',creator:RABBIT}]));

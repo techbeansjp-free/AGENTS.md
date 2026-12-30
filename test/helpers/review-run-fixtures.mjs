@@ -77,7 +77,9 @@ let input='';process.stdin.on('data',d=>{input+=d;});process.stdin.on('end',()=>
  const launches=()=>fs.existsSync(calls)?fs.readFileSync(calls,'utf8').trim().split('\n').map(l=>JSON.parse(l)):[];
  const requestFile=path.join(root,'request.txt');
  // The session record is replaced: these tests run inside Claude Code sessions whose own record must not be read.
- const deps={host:'claude',runHostSession:options=>runHostSession({...options,executable}),cli:'/pkg/bin/asc-v05.mjs',ghIssue:()=>{throw Error('gh is not expected here');},sessionTexts:()=>({texts:null,reason:'test'})};
+ // #2812 (#2791 L1): worktreeMaker reads a Claude config directory; an empty one keeps the host's own records out of the tests.
+ const configDirectory=path.join(root,'claude-config');fs.mkdirSync(configDirectory);
+ const deps={host:'claude',runHostSession:options=>runHostSession({...options,executable}),cli:'/pkg/bin/asc-v05.mjs',ghIssue:()=>{throw Error('gh is not expected here');},sessionTexts:()=>({texts:null,reason:'test'}),configDirectory};
  // Without a declared testCommand a first review needs --test-command (or --no-test); the shared test is given here.
  const given=`${JSON.stringify(process.execPath)} ${JSON.stringify(testScript)}`;
  const run=(args,extra={})=>runReviewRun([repo,'--base','main',...args,...(testCommand||args.some(a=>a==='--test-command'||a==='--no-test')?[]:['--test-command',given])],{...deps,...extra});

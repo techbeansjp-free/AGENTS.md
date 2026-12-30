@@ -20,6 +20,8 @@
   "src/candidate.mjs",
   "src/codex-runtime.mjs",
   "src/codex-hook.mjs",
+  "src/compile-cache.mjs",
+  "src/review-names.mjs",
   "src/hook-trace.mjs",
   "src/controller.mjs",
   "src/delegation-check.mjs",
