@@ -512,6 +512,16 @@ test('#2826: a backgrounded cd list cannot supply another checkout’s evidence'
  assert.equal(decide(root,`cd ${cwd} && true & ${MERGE}`),null,'falls back to cwd');
 });
 
+for(const body of ['{ true; } always { true; }','foreach i (1); true; end']){
+ test(`#2826: a cd before a backgrounded zsh compound cannot supply evidence: ${body}`,t=>{
+  const {root}=repo(t),{root:cwd}=repo(t);
+  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+  const d=decide(cwd,`cd ${root} && ${body} & ${MERGE}`);
+  assert.equal(d?.decision,'deny');
+  assert.deepEqual([...d.kinds],['merge.evidence']);
+ });
+}
+
 test('#2826: a pipeline in the leading cd list cannot select a checkout',t=>{
  const {root}=repo(t),{root:cwd}=repo(t);
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);

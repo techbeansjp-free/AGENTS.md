@@ -38,6 +38,16 @@ test('#2720: a gh api read whose words refer to a fixed variable is read with th
  }
 });
 
+test('#2826: gh api reads an endpoint variable only from a foreground list',()=>{
+ const api='gh api repos/o/r/pulls/$P/reviews';
+ assert.equal(whole(`P=12 && true; ${api}`),null);
+ for(const tail of ['&','| cat;','|& cat;']){
+  const d=whole(`P=12 && true ${tail} ${api}`);
+  assert.equal(d?.decision,'deny',tail);
+  assert.deepEqual([...d.kinds],['ghapi.unread'],tail);
+ }
+});
+
 test('#2826: [ … ] and test only preserve literal values for a merge HEAD, not gh api',()=>{
  for(const c of [
   'M=GET; [ -n x ]; gh api -X $M repos/o/r',

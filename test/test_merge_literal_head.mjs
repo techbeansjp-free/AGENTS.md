@@ -6,7 +6,9 @@
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mergeCalls,mergeDecision} from '../src/merge-guard.mjs';
+import {leadingCd,mergeCalls,mergeDecision} from '../src/merge-guard.mjs';
+import {lex} from '../src/bash-writes.mjs';
+import {commands} from '../src/external-change-guard.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 import {literalVariants,BUILTINS,PARAMETERS} from '../src/literal-vars.mjs';
 import {spawnSync} from 'node:child_process';
@@ -361,10 +363,43 @@ echo "$H"`;
  assert.equal(r.stdout.trim(),'original');
 });
 
-for(const tail of ['&& true &','&& true | cat;','&& false || true &']){
+for(const tail of ['&& true &','&& true | cat;','&& false || true &','&& { true; } always { true; } &']){
  test(`#2826: a leading cd cannot establish a literal HEAD before ${tail}`,t=>{
   const dir=tempDir('asc-head-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const command=`cd ${dir} && H=${H} ${tail} gh pr merge 12 --match-head-commit "$H"`;
+  assert.deepEqual(mergeCalls(command,0,{detail:true}).map(c=>c.sha),[null]);
+  const d=whole(command);
+  assert.equal(d?.decision,'deny');
+  assert.deepEqual([...d.kinds],['merge.head']);
+  // The variable reader can independently reject an unbalanced block. The cd
+  // itself must also be ineligible for the HEAD prefix retry.
+  assert.equal(leadingCd(command,commands(lex(command))),null);
+ });
+}
+
+const mergeWithHead='gh pr merge 12 --match-head-commit "$H"';
+test('#2826: a leading cd needs a complete, understood command before the separator',()=>{
+ const dest=body=>{
+  const command=`cd / && ${body}; ${mergeWithHead}`;
+  return leadingCd(command,commands(lex(command)))?.v;
+ };
+ for(const body of ['{ true; } extra','if true; then true; fi extra','while false; do true; done extra',
+  'case a in a) true;; esac extra','time -p ! foreach i (1); true; end','select i in 1; do true; done',
+  'if true; then end; fi','{ $run; }','!','time -p'])
+  assert.equal(dest(body),undefined,body);
+ for(const body of ['{ true; }','if true; then true; fi','for i in 1; do true; done',
+  'time -p ! false','echo end always foreach','(true)'])
+  assert.equal(dest(body),'/',body);
+});
+
+for(const command of [
+ `H=${H} && true & ${mergeWithHead}`,
+ `H=${H} && true | cat; ${mergeWithHead}`,
+ `H=${H} || false && true |& cat; ${mergeWithHead}`,
+ `true | cat && H=${H} && ${mergeWithHead}`,
+ `H=${H} && ${mergeWithHead} && true &`,
+]){
+ test(`#2826: no literal HEAD from a background or piped list: ${command}`,()=>{
   assert.deepEqual(mergeCalls(command,0,{detail:true}).map(c=>c.sha),[null]);
   const d=whole(command);
   assert.equal(d?.decision,'deny');

@@ -96,7 +96,7 @@ const MORE_BUILTINS=['alias','bg','bind','break','builtin','caller','cd','comman
  'logout','mapfile','popd','printf','pushd','pwd','read','readarray','readonly','return','set','shift','shopt','source','suspend','test',
  'times','trap','true','type','typeset','ulimit','umask','unalias','unset','wait','.',':','[','[[','function','coproc','case','select','time',
  // zsh
- 'autoload','bindkey','bye','cap','chdir','clone','comparguments','compcall','compctl','compdescribe','compfiles','compgroups','compquote',
+ 'always','autoload','bindkey','bye','cap','chdir','clone','comparguments','compcall','compctl','compdescribe','compfiles','compgroups','compquote',
  'comptags','comptry','compvalues','compadd','compset','disable','echotc','echoti','emulate','float','functions','getcap','getln','hashinfo',
  'integer','limit','log','noglob','print','private','pushln','r','rehash','sched','setcap','setopt','stat','strftime','sysread','syswrite',
  'syserror','sysopen','sysseek','ttyctl','unfunction','unhash','unlimit','unsetopt','vared','whence','where','which','zcompile','zformat',
@@ -152,6 +152,72 @@ const OPEN={for:'done',select:'done',while:'done',until:'done',if:'fi','{':'}'};
 const CLOSE=new Set(['done','fi','}']);
 const UNQUOTED_SAFE=/^[^\s*?[\]{}~]+$/;
 const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
+
+// A trailing & applies to the entire &&/|| list. Only mark top-level commands
+// once the list has a known foreground end and no pipeline. If a compound is
+// unfamiliar we cannot tell which subsequent separators belong to its body.
+const SIMPLE_BUILTINS=new Set([...FIXED_BUILTINS,'export','eval','[','test','read','printf']);
+export function foregroundLists(code,list){
+ const foreground=Array(list.length).fill(false),groups=[],pending=[];
+ const raw=w=>Number.isInteger(w?.start)&&Number.isInteger(w.adjacent)?code.slice(w.start,w.adjacent):'';
+ const bare=w=>w&&!w.expand&&!w.open&&raw(w).replace(/\\\n/g,'')===w.v?w.v:null;
+ function understood(words){
+  for(let k=0;k<words.length;k++){
+   const w=words[k];
+   if(ASSIGN.test(raw(w)))continue;
+   const v=bare(w);
+   if(!v)return false;
+   if(CLOSE.has(v))return k===0&&words.length===1&&groups.pop()===v;
+   if(v==='{'){groups.push('}');continue;}
+   if(v==='if'){groups.push('then');continue;}
+   if(v==='while'||v==='until'){groups.push('do');continue;}
+   if(v==='for'){
+    if(!NAME.test(bare(words[k+1])??'')||bare(words[k+2])!=='in')return false;
+    groups.push('do');
+    return true;
+   }
+   if(v==='then'||v==='do'){
+    if(k||groups.pop()!==v)return false;
+    groups.push(v==='then'?'fi':'done');
+    continue;
+   }
+   if(v==='!'||v==='time'){
+    if(v==='time'&&bare(words[k+1])==='-p')k++;
+    if(v==='time'&&bare(words[k+1])==='--')k++;
+    if(!words[k+1])return false;
+    continue;
+   }
+   // Only the unambiguous short forms with a simple body.
+   if(v==='repeat'||v==='coproc'){
+    if(v==='repeat'&&!/^\d+$/.test(bare(words[++k])??''))return false;
+    return k+2===words.length&&FIXED_BUILTINS.has(bare(words[k+1]));
+   }
+   // After a known simple command name, its arguments cannot open a group.
+   return SIMPLE_BUILTINS.has(v)||!STRUCTURE.has(v)&&!BUILTINS.has(v)&&/^[\w./][\w./+-]*$/.test(v);
+  }
+  return true;
+ }
+ let piped=false;
+ for(let i=0;i<list.length;i++){
+  const {scope,words,end}=list[i];
+  if(scope==='('){groups.push(')');continue;}
+  if(scope===')'){
+   if(groups.pop()!==')')break;
+  }else{
+   if(!groups.length)pending.push(i);
+   if(!understood(words))break;
+  }
+  if(end===undefined&&i+1<list.length&&(groups.at(-1)!==')'||list[i+1].scope!==')'))break;
+  if(groups.length)continue;
+  if(end==='&&'||end==='||')continue;
+  if(end==='|'||end==='|&'){piped=true;continue;}
+  if(end!==undefined&&end!==';'&&end!=='\n'&&end!=='&')break;
+  if(!piped&&end!=='&')for(const j of pending)foreground[j]=true;
+  pending.length=0;
+  piped=false;
+ }
+ return foreground;
+}
 
 // #2826: end offset of the complete top-level command containing each simple command.
 // Keep a compound together: a later setter in a loop may run before the next iteration.
@@ -225,7 +291,7 @@ export function literalVariants(code,options={}){
  const defs=new Map(),bad=new Set(),setters=new Map();
  const bump=name=>setters.set(name,(setters.get(name)??0)+1);
  const define=(name,d)=>{if(defs.has(name))bad.add(name);else defs.set(name,d);};
- const blocks=[];let depth=0;
+ const blocks=[];let depth=0,foreground=options.foreground;
  // the commands whose program word is a reference or eval (#2766, #2739): {i (the command), c (the place of the word), eval}
  const runs=[],tests=[];
  // whether the definition d holds for the command i (after it, and joined by && from it when it follows &&)
@@ -286,7 +352,8 @@ export function literalVariants(code,options={}){
   const exported=bare(words[0]??{})==='export';
   const assigns=exported?words.slice(1):words;
   if(!assigns.length||!assigns.every(w=>assignment(w)))continue;
-  const plain=k===0&&!blocks.length&&!depth&&!cmd.redirs.length&&[undefined,';','\n','&&'].includes(cmd.start)&&!['|','&','|&'].includes(cmd.end);
+  foreground??=foregroundLists(code,list);
+  const plain=k===0&&!blocks.length&&!depth&&!cmd.redirs.length&&[undefined,';','\n','&&'].includes(cmd.start)&&foreground[i];
   for(const w of assigns){
    const name=assignment(w);
    if(!plain||SPECIAL.test(name)||PARAMETERS.has(name)){bad.add(name);continue;}

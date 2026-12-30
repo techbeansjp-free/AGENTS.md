@@ -45,7 +45,7 @@ import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,graphqlTokens
 // #2671: a query read from a file (-F query=@<path>) is read as gh will send it, and xargs in replace mode is read.
 import {queryFromFiles,xargsFilled} from './gh-api-write.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
-import {commandEnds,literalVariants,valueText} from './literal-vars.mjs';
+import {commandEnds,foregroundLists,literalVariants,valueText} from './literal-vars.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -413,43 +413,6 @@ function runnerCodes(cmd,cw,runner,tokens=[],reps=[],src){
  }
  return out;
 }
-// A trailing & backgrounds the entire &&/|| list. A later compound can contain
-// its own separators: in "cd /a && if x; then y; fi &" only the & ends our list.
-function foregroundCdList(code,list){
- const groups=[];
- for(const {scope,words,end} of list){
-  if(scope==='(')groups.push('(');
-  else if(scope===')'){
-   if(groups.at(-1)==='(')groups.pop();
-   else if(groups.at(-1)!=='case')return false; // a case pattern also ends in )
-  }else for(let i=0;i<words.length;i++){
-   const w=words[i],v=w.v;
-   if(w.expand||code.slice(w.start,w.adjacent).replace(/\\\n/g,'')!==v)break;
-   if(v==='}'||CLOSES[v]){
-    if(groups.pop()!==(CLOSES[v]??'{'))return false;
-    break;
-   }
-   if(v==='{'||OPENS[v]){
-    groups.push(OPENS[v]??'{');
-    if(['for','select','case'].includes(v))break;
-    continue;
-   }
-   if(v==='function'||v==='repeat'){i++;continue;} // name or count before the body
-   if(v==='coproc'){
-    // Bash permits a name before a compound command.
-    const next=words[i+1]?.v,after=words[i+2]?.v;
-    if(!OPENS[next]&&next!=='{'&&(OPENS[after]||after==='{'))i++;
-    continue;
-   }
-   if(!['!','time','-p','--','then','else','elif','do'].includes(v))break;
-  }
-  if(groups.length)continue;
-  if(end===';'||end==='\n')return true;
-  if(end!==undefined&&end!=='&&'&&end!=='||')return false; // &, | or |&
- }
- return !groups.length;
-}
-
 // The merge HEAD and its evidence use the same literal destination. Allow a single
 // pair of quotes around the entire path, with no expansion or escape inside.
 // Like a -F query=@file read, this is a decision-time check. We accept later
@@ -460,7 +423,7 @@ export function leadingCd(code,list){
     !path.isAbsolute(dest.v)||dest.expand||dest.open||/[~*?[\]{}]|(?:^|\/)\.\.(?:\/|$)/.test(dest.v))return null;
  const raw=code.slice(dest.start,dest.adjacent);
  if(raw!==dest.v&&!/^(?:"[^"$`\\]*"|'[^'$`\\]*')$/.test(raw))return null;
- if(!foregroundCdList(code,list))return null;
+ if(!foregroundLists(code,list)[0])return null;
  try{
   if(!fs.statSync(dest.v).isDirectory())return null;
   fs.accessSync(dest.v,fs.constants.X_OK);
@@ -540,14 +503,16 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   // the command as written is judged too.
   // (a merge call is one the reading below keeps: gh pr merge --help is none)
   const isMerge=m=>m.chosen||Boolean(m.flags&&mergeCall(m.cw,m.tokens,live,m.code,m.flags));
-  let ends,headCode;
+  let ends,headCode,foreground;
   for(let i=0;i<list.length;i++){
    let variants=fixed?fixed.variantsOf(i):[list[i]];
    if(fixed&&list[i].words?.some(w=>w.expand)&&variants.every(v=>writtenHead(v)==='live')){
     ends??=commandEnds(code,list);
     headCode??=headPrefix(code,list);
-    // The prefix can be the entire command when the merge comes last.
-    const prefix=literalVariants(headCode.slice(0,ends[i]),{tests:true}).variantsOf(i);
+    // The prefix omits operators after the merge. Keep the original list boundaries
+    // even when headPrefix has changed the first && to a semicolon.
+    foreground??=foregroundLists(code,list);
+    const prefix=literalVariants(headCode.slice(0,ends[i]),{tests:true,foreground}).variantsOf(i);
     if(prefix.length&&prefix.every(v=>writtenHead(v)==='ok'))variants=prefix;
    }
    const start=merges.length;
