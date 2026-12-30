@@ -23,7 +23,7 @@
  * without a listed word, a word that may run such code, a quote or a backslash gives null before lexing. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,expansionsOf,dialectIn} from './bash-writes.mjs';
+import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,expansionsOf,dialectIn,unquoted} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
 import {gitCall,gitContext,hookPushShape,pushShape} from './exec-shim.mjs';
 
@@ -713,7 +713,8 @@ const hasWorktrees=root=>{try{return fs.readdirSync(P.join(root,'.git','worktree
 // (the hook's reader of the real git, given by toolDecision: (dir, globals, args) => {status, stdout}) in the directory
 // the push starts in. A place not known (a directory that a variable gives, GIT_DIR or GIT_WORK_TREE, a branch switched
 // earlier in the command), no reader, or a failed reading is no context: hookPushShape then reads the push by its words
-// alone. A word that a variable or a substitution fills is read as written (a name that is not main); a substitution
+// alone. A word that a variable or a substitution fills is read as written (a name that is not main; #2821: a variable
+// that the text fixes is read with its value, by externalChangeDecision's reading with the values); a substitution
 // that prints the current branch (git branch --show-current, git rev-parse --abbrev-ref HEAD, git symbolic-ref --short
 // HEAD) is read as HEAD, whose destination the context gives. (A push that xargs or parallel appends its input to is code
 // that is not read: the class 'unread', which passes here as other code not read does.)
@@ -736,7 +737,9 @@ function pushWhy(cw,{at,tok,bound,command}){
  let context=null;
  const place=bound.switched||bound.gitPlace||GIT_PLACE.test(bound.top??command)||typeof at!=='string'||g.global.some((_,i)=>!!tok(i+1)?.expand)?null:at;
  if(place!==null&&typeof bound.gitRun==='function'){try{context=gitContext(words,(globals,args)=>bound.gitRun(place,globals,args));}catch{context=null;}}
- const row=hookPushShape(words,context);
+ // #2821 (CodeRabbit): in the reading with the values only a destination that is a default branch is asked, whether or
+ // not the push also forces (bound.defaultOnly), so a force push before it does not end the reading
+ const row=bound.defaultOnly?hookPushShape(words,{...context??{},ignoreForce:true})==='default'?'default':null:hookPushShape(words,context);
  // a push with -u (--set-upstream, or a unique prefix such as --set, as git reads it) sets the upstream of the current
  // branch: a later push reads another configuration (a dry run, or a word git stops at, sets nothing)
  const shape=pushShape(g.rest);
@@ -7515,8 +7518,8 @@ export function externalChangeDecision(input,options={}){
  const fresh=(moved,out)=>({left:READ_LIMIT,gitRun:typeof options.gitRun==='function'?options.gitRun:undefined,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null});
  // One reading of the Bash command: the walk (decided again with the streams moved from the start when an exec moves them),
  // its class, and the operation chosen in a later command.
- const readOnce=literal=>{
-  const withLiteral=b=>{if(literal)b.literal=literal;return b;};
+ const readOnce=(literal,defaultOnly=false)=>{
+  const withLiteral=b=>{if(literal)b.literal=literal;if(defaultOnly)b.defaultOnly=true;return b;};
   let bound=withLiteral(fresh(false,false)),op=checkExternal(command,{cwd},0,bound);
   // #2640 (review 013 M1): an exec that moves the streams may run before a write that comes before it in the text (in a
   // loop or a function): the Bash command is decided again with the streams moved from the start
@@ -7544,6 +7547,29 @@ export function externalChangeDecision(input,options={}){
  // values add no refusal there); an ask the values leave as it is (a listed operation: terraform apply, gh pr create;
  // also where the project exempts it) marks nothing, so the values are judged as written directly
  if(used&&(!used.op||EXTERNAL_DECISION[used.cls]==='allow'))for(const x of valueEntries)x.firstAsked=true;
+ // #2821: a git push whose destination a variable that the text fixes gives (B=main; git push origin $B, HEAD:$B,
+ // --delete origin $B) is read with that value, so a push to a default branch is asked as when it is written directly.
+ // Only that ask is taken from the reading with the values (the Issue's criterion 3: the rows newly stopped are pushes
+ // to a default branch; review 001 Q1): a command the first reading allows gets no other confirmation from it (the
+ // owner: not reading alone adds no stop), and a variable that the text does not fix is read as written, as before.
+ // (review 001 M1) push is looked for in the text with the values written in and every quote and backslash removed
+ // (git pu''sh, git p\ush, S=pu; git ${S}sh), not in the raw text.
+ if(!off&&(!op||EXTERNAL_DECISION[cls]==='allow')&&typeof options.literal==='function'&&command.includes('$')){
+  let literal,texts=[];try{literal=options.literal(command);texts=literal?valueTexts(command,literal):[];}catch{literal=undefined;}
+  if(literal&&texts.some(t=>/\bpush\b/.test(unquoted(t)))){
+   // each k-th value of a for loop over fixed words (for B in main dev; do git push origin $B; done) is read too, as the
+   // values of one run (bounded by the variants: VARIANT_BOUND)
+   let most=1;for(let i=0;i<4096;i++){const l=literal.variantsOf(i);if(!l.length)break;most=Math.max(most,l.length);}
+   const kept=tracing?[...tracing]:null,wrote=traceWrote;let hit=null;
+   for(let k=0;k<most&&!hit;k++){
+    const one=most===1?literal:{variantsOf:i=>{const l=literal.variantsOf(i);return l.length?[l[Math.min(k,l.length-1)]]:l;}};
+    let again;try{again=readOnce(one,true);}catch{again=null;}
+    if(again&&again.op===PUSH_WHY.default&&again.cls!=='operation'&&EXTERNAL_DECISION[again.cls]!=='allow')hit=again;
+   }
+   if(hit){op=hit.op;cls=hit.cls;}
+   else if(tracing){tracing.length=0;tracing.push(...kept);traceWrote=wrote;}
+  }
+ }
  // #2609 (C): the commands that a wrapper's "$@" runs, read here with the literal words of its call, are given to the
  // caller (toolDecision), which judges each by every guard as written directly (a merge, a deletion)
  // #2681 (review 2681-003 M5): words past the bounds given to code read refuse only where code not read remains (op)
