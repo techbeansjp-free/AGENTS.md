@@ -334,14 +334,17 @@ const ISSUE_SECTION=new RegExp(`^### Issue #(\\d+)${escaped(ISSUE_BODY_KIND)}\\n
 /**
  * #2753 (2): the Issue sections of the original request of `text`: `### Issue #N（…）` lines between "## 元要求の原文" and
  * the end of the original request, read in order; the body of a section review-run wrote (with its length) is skipped,
- * so no line of it counts. {count, number, withBody, sections: [{at, bodyStart, bodyEnd, number}]}; `legacy` when a
- * section with a body has no length (a request of an older review-run: its end cannot be told).
+ * so no line of it counts; #2796: a heading with nothing under it (headingBody) is not counted. {count, number, heading
+ * and headingBody (the first heading counted, as written, and the text under it), withBody, sections: [{at, bodyStart,
+ * bodyEnd, number}]}; `legacy` when a section with a body has no length (a request of an older review-run: its end
+ * cannot be told).
  */
 // #2796: the text under an Issue heading: up to the next heading of the request's own layout (another `### Issue #N（`,
 // a section review-run writes into the original) or `end`. Any other heading (`## 目的` of a pasted Issue body, a
 // `#### 受入条件`) is part of it. A heading counts only when that text is not all white space: a heading with nothing under
 // it (a parent's pasted `### Issue #5（本文なし）`) names no Issue to read again.
-const LAYOUT_HEADING=/^### (?:Issue #\d+（|依頼の原文（|作業開始の発話（|それより前の発話（|その後の利用者の発話（|別の作業場所を作った後|初回のレビューの後の利用者の発話)/gm;
+// (CodeRabbit on 617b95155) Also the sections review-run adds after a --request-file (fileの後の… and 作業開始より前の…).
+const LAYOUT_HEADING=/^### (?:Issue #\d+（|依頼の原文（|作業開始の発話（|作業開始より前の発話（|それより前の発話（|fileの後の利用者の発話（|その後の利用者の発話（|別の作業場所を作った後|初回のレビューの後の利用者の発話)/gm;
 const headingBody=(text,at,end)=>{
  const from=text.indexOf('\n',at);if(from<0||from>=end)return '';
  const next=new RegExp(LAYOUT_HEADING.source,'gm');next.lastIndex=from+1;const found=next.exec(text);

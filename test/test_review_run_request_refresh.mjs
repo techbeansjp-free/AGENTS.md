@@ -295,6 +295,13 @@ test('#2796: given an Issue heading the parent wrote, when a request is made fro
  const q1=refreshedIssueSection(originalRequestSection({original:'### Issue #5（本文なし）\n\n説明\n',requestFile:'f'}),{read});
  assert.match(q1.line,/Issue #5 の本文は鎖の初回の依頼で親が渡した原文の中にある/);
  assert.equal(reads.length,0,'nothing is read for these');
+ // (CodeRabbit on 617b95155) A section review-run adds after the file ends the parent's heading too: #42 is read again.
+ for(const added of [['### fileの後の利用者の発話（会話の記録からreview-runが取り込んだ原文。fileには無い。元要求への追記として扱う。古い順）','','追記',''],['### 作業開始より前の発話（Issue #42 を挙げる。会話の記録からreview-runが取り込んだ原文。fileには無い。古い順）','','前の発話','']]){
+  reads=[];
+  const got=refreshedIssueSection(originalRequestSection({original:'### Issue #5（本文なし）\n',added,requestFile:'f',issueNumber:42,issue:{title:'t',url:'u',body:'old'}}),{read});
+  assert.equal(got.line,null,added[0]);assert.deepEqual(reads,['42'],added[0]);
+ }
+ reads=[];
  // (b) The parent's `### Issue #5（本文なし）` with nothing under it and `--issue 42`: #42 is read again.
  const b=refreshedIssueSection(originalRequestSection({original:'### Issue #5（本文なし）\n',requestFile:'f',issueNumber:42,issue:{title:'t',url:'u',body:'old'}}),{read});
  assert.equal(b.line,null);assert.deepEqual(reads,['42']);assert.match(b.original,/\nnew\n?$/);
@@ -314,4 +321,7 @@ test('#2796: given an Issue heading the parent wrote, when a request is made fro
  const td=refreshedIssue(`${head}### 依頼の原文（f）\n\n### Issue #5（本文なし）\n\n説明\n${target}`,{read});
  assert.match(td.line,/Issue #5 の本文は鎖の初回の依頼で親が渡した原文の中にある/,'review 001 Q1 on the request text');
  assert.deepEqual(reads,['42']);
+ reads=[];
+ const te=refreshedIssue(`${head}### 依頼の原文（f）\n\n### Issue #5（本文なし）\n\n### fileの後の利用者の発話（会話の記録からreview-runが取り込んだ原文。fileには無い。元要求への追記として扱う。古い順）\n\n追記\n\n${section42}${target}`,{read});
+ assert.equal(te.line,null,'CodeRabbit on 617b95155 on the request text');assert.deepEqual(reads,['42']);
 });
