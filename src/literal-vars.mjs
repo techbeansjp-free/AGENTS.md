@@ -157,34 +157,56 @@ const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 // &&/|| list, so wait for its end before marking any command. If a compound is
 // unfamiliar we cannot tell which subsequent separators belong to its body.
 const SIMPLE_BUILTINS=new Set([...FIXED_BUILTINS,'export','eval','[','test','read','printf']);
-export function foregroundLists(code,list){
+export function foregroundLists(code,list,{allowProgramRefs=false}={}){
  const foreground=Array(list.length).fill(false),groups=[],pending=[];
  const raw=w=>Number.isInteger(w?.start)&&Number.isInteger(w.adjacent)?code.slice(w.start,w.adjacent):'';
  const bare=w=>w&&!w.expand&&!w.open&&raw(w).replace(/\\\n/g,'')===w.v?w.v:null;
- function understood(words){
+ function understood({words,end},next){
+  // commands() separates a keyword from a following subshell, e.g. then (a).
+  const subshell=end===undefined&&next?.scope==='(';
   for(let k=0;k<words.length;k++){
    const w=words[k];
    if(ASSIGN.test(raw(w)))continue;
    const v=bare(w);
-   if(!v)return false;
-   if(CLOSE.has(v))return k===0&&words.length===1&&groups.pop()===v;
+   if(CLOSE.has(v)){
+    const expected=groups.pop();
+    return k===0&&words.length===1&&(expected===v||v==='fi'&&expected==='branch');
+   }
    if(v==='{'){groups.push('}');continue;}
    if(v==='if'){groups.push('then');continue;}
+   // Each then body can end with elif, else or fi. Only fi closes the if.
+   if(v==='elif'||v==='else'){
+    if(k||groups.pop()!=='branch')return false;
+    groups.push(v==='elif'?'then':'fi');
+    continue;
+   }
    if(v==='while'||v==='until'){groups.push('do');continue;}
    if(v==='for'){
-    if(!NAME.test(bare(words[k+1])??'')||bare(words[k+2])!=='in')return false;
+    if(!NAME.test(bare(words[++k])??''))return false;
+    // The optional in list can start on the next line. Without it, do
+    // can also immediately follow the name.
+    if(!words[k+1]){groups.push('in');return true;}
+    const part=bare(words[++k]);
+    if(part==='do'){groups.push('done');continue;}
+    if(part!=='in')return false;
+    groups.push('do');
+    return true;
+   }
+   if(v==='in'){
+    if(k||groups.pop()!=='in')return false;
     groups.push('do');
     return true;
    }
    if(v==='then'||v==='do'){
-    if(k||groups.pop()!==v)return false;
-    groups.push(v==='then'?'fi':'done');
+    const expected=groups.pop();
+    if(k||expected!==v&&!(v==='do'&&expected==='in'))return false;
+    groups.push(v==='then'?'branch':'done');
     continue;
    }
    if(v==='!'||v==='time'){
     if(v==='time'&&bare(words[k+1])==='-p')k++;
     if(v==='time'&&bare(words[k+1])==='--')k++;
-    if(!words[k+1])return false;
+    if(!words[k+1])return subshell||v==='!'&&end==='\n'&&next?'prefix':false;
     continue;
    }
    // Only the unambiguous short forms with a simple body.
@@ -193,21 +215,29 @@ export function foregroundLists(code,list){
     return k+2===words.length&&FIXED_BUILTINS.has(bare(words[k+1]));
    }
    // After a known simple command name, its arguments cannot open a group.
-   return SIMPLE_BUILTINS.has(v)||!STRUCTURE.has(v)&&!BUILTINS.has(v)&&/^[\w./][\w./+-]*$/.test(v);
+   // literalVariants verifies every resolved program word before using
+   // any values. A standalone cd check cannot assume a reference is safe.
+   if(w.expand)return allowProgramRefs&&REF_WORD.test(raw(w));
+   return !w.open&&(SIMPLE_BUILTINS.has(w.v)||!STRUCTURE.has(v)&&!BUILTINS.has(w.v)&&!/[{}*?[\]]/.test(raw(w)));
   }
-  return true;
+  return subshell&&RUN_PREFIX.has(bare(words.at(-1)))?'prefix':true;
  }
  const isPipe=op=>op==='|'||op==='|&';
  for(let i=0;i<list.length;i++){
-  const {scope,words,start,end}=list[i];
+  const {scope,start,end}=list[i];
+  const next=list[i+1];
   if(scope==='('){groups.push(')');continue;}
   if(scope===')'){
    if(groups.pop()!==')')break;
+   // commands() puts redirections after ) in a separate, wordless entry.
+   if(end===undefined&&next?.redirs?.length&&!next.words.length)continue;
   }else{
    if(!groups.length&&!isPipe(start)&&!isPipe(end))pending.push(i);
-   if(!understood(words))break;
+   const form=understood(list[i],next);
+   if(!form)break;
+   if(form==='prefix')continue;
   }
-  if(end===undefined&&i+1<list.length&&(groups.at(-1)!==')'||list[i+1].scope!==')'))break;
+  if(end===undefined&&next&&(groups.at(-1)!==')'||next.scope!==')'))break;
   if(groups.length)continue;
   if(end==='&&'||end==='||'||isPipe(end))continue;
   if(end!==undefined&&end!==';'&&end!=='\n'&&end!=='&')break;
@@ -350,7 +380,7 @@ export function literalVariants(code,options={}){
   const exported=bare(words[0]??{})==='export';
   const assigns=exported?words.slice(1):words;
   if(!assigns.length||!assigns.every(w=>assignment(w)))continue;
-  foreground??=foregroundLists(code,list);
+  foreground??=foregroundLists(code,list,{allowProgramRefs:true});
   const plain=k===0&&!blocks.length&&!depth&&!cmd.redirs.length&&[undefined,';','\n','&&'].includes(cmd.start)&&foreground[i];
   for(const w of assigns){
    const name=assignment(w);

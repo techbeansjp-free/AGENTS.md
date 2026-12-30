@@ -287,6 +287,13 @@ test('#2719 review 003 H1: a quote inside a command substitution does not hide w
   assert.deepEqual(mergeCalls(c,0,{detail:true}).map(x=>x.sha),[H],c);
 });
 
+test('#2826: a literal HEAD assigned after if/else reaches the evidence check',()=>{
+ const command=`if a; then b; else c; fi; H=${H}; gh pr merge 12 --merge --match-head-commit "$H"`;
+ assert.deepEqual(mergeCalls(command,0,{detail:true}).map(c=>c.sha),[H]);
+ assert.equal(whole(command),null);
+ assert.deepEqual([...whole(command.replace(H,OTHER)).kinds],['merge.evidence']);
+});
+
 test('#2826: a literal HEAD survives remote reads and commands after the merge, and reaches the evidence check',()=>{
  for(const ref of ['$H','"$H"','${H}','"${H:?}"']){
   const c=`git fetch && echo ok && H=${H} && gh pr merge 12 --match-head-commit ${ref} && [ "$(git rev-parse FETCH_HEAD)" = $H ]`;
@@ -388,6 +395,7 @@ test('#2826: a leading cd needs a complete, understood command before the separa
   'if true; then end; fi','{ $run; }','!','time -p'])
   assert.equal(dest(body),undefined,body);
  for(const body of ['{ true; }','if true; then true; fi','for i in 1; do true; done',
+  'if a; then b; elif c; then d; else e; fi >out','{ true; } >out','while a; do b; done >out',
   'time -p ! false','echo end always foreach','(true)'])
   assert.equal(dest(body),'/',body);
 });

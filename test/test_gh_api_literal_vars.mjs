@@ -38,6 +38,35 @@ test('#2720: a gh api read whose words refer to a fixed variable is read with th
  }
 });
 
+for(const [expected,prefixes] of [
+ ['pass',[
+  'if a; then b; else c; fi;',
+  'if a; then b; elif c; then d; fi;',
+  'if a\nthen b\nelif c\nthen d\nelif e\nthen f\nelse g\nfi >out\n',
+  'while a; do if b; then c; else d; fi; done;',
+  'while a; do b; done;', 'until a; do b; done 2>&1;',
+  'for i in 1 2; do a; done;', 'for i\nin a b\ndo c\ndone\n',
+  'for i; do a; done;', 'for i do a; done;',
+  '(cd /tmp; ls);', '(cd /tmp; ls) >out;',
+  'if (a); then ! (b); else (c); fi;', 'while (a); do (b); done;',
+  '! ls;', '!\nls;', 'ls | head;', 'git status 2>&1 | tail -1;',
+  '"ls";', 'G=ls; "$G";', 'a:b;',
+ ]],
+ ['ghapi.unread',[
+  '{ a; b; };', '{ a; b; } >out;', 'case a in a) b;; esac;', 'set -e;',
+  '[ -f x ] &&', 'sleep 1 &', 'G=read; "$G" P;',
+ ]],
+])for(const pre of prefixes){
+ test(`#2826: foregroundLists is not stricter than main: ${JSON.stringify(pre)}`,()=>{
+  const d=whole(`${pre} P=12; gh api repos/o/r/pulls/$P/reviews`);
+  if(expected==='pass')assert.equal(d,null);
+  else{
+   assert.equal(d?.decision,'deny');
+   assert.deepEqual([...d.kinds],[expected]);
+  }
+ });
+}
+
 for(const command of [
  "P=12 && gh api repos/o/r/pulls/$P/comments | jq '.[].body'",
  'P=12 && true | cat; gh api repos/o/r/pulls/$P/reviews',
@@ -51,7 +80,8 @@ for(const command of [
 test('#2826: gh api rejects an assignment in a pipeline or a background list',()=>{
  const api='gh api repos/o/r/pulls/$P/reviews';
  assert.equal(whole(`P=12 && true; ${api}`),null);
- for(const pre of ['P=12 && true &','P=12 && true | cat &','P=12 | cat;','true | P=12;','P=12 |& cat;','true |& P=12;']){
+ for(const pre of ['P=12 && true &','P=12 && true | cat &','P=12 | cat;','true | P=12;','P=12 |& cat;','true |& P=12;',
+  'P=12 && if a; then b; elif c; then d; else e; fi &','P=12 || (a; b) >out &']){
   const d=whole(`${pre} ${api}`);
   assert.equal(d?.decision,'deny',pre);
   assert.deepEqual([...d.kinds],['ghapi.unread'],pre);
