@@ -203,17 +203,36 @@ export function chainBinding(runs,start){
  const first=start<0?null:runs[start];if(!first)return null;
  const own={dir:first.dir,runs:[]};
  if(fs.existsSync(path.join(first.dir,BINDING_FILE))||fs.existsSync(path.join(first.dir,'request.md')))return own;
- const carried=first.status?.review?.carried?.statusSha256;
- if(!Array.isArray(carried)||!carried.length)return own;
+ const line=carriedChain(runs,start);if(!line)return own;
+ const up=chainBinding(runs,line.at);return {dir:up.dir,runs:[...up.runs,...line.runs]};
+}
+/**
+ * The chain the first review runs[start] carried (review.carried): {at (the index of that chain's first review), runs (its
+ * runs up to the one carried, oldest first)}, or null when it carried nothing or the chain is not in the record. Found
+ * by status hashes only (chainBinding).
+ */
+export function carriedChain(runs,start){
+ const carried=runs[start]?.status?.review?.carried?.statusSha256;
+ if(!Array.isArray(carried)||!carried.length)return null;
  const within=(run,hashes)=>usable(run)&&run.statusHashes?.length>0&&run.statusHashes.every(hash=>hashes.includes(hash));
  const chain=[];
  for(let at=runs.slice(0,start).findLastIndex(run=>within(run,carried));at>=0;){
   const run=runs[at];chain.unshift(run);
-  if(run.status.review.kind==='initial'){const up=chainBinding(runs,at);return {dir:up.dir,runs:[...up.runs,...chain]};}
+  if(run.status.review.kind==='initial')return {at,runs:chain};
   const previous=(run.status.review.previous??[]).map(link=>link?.statusSha256).filter(hash=>typeof hash==='string');
   at=previous.length?runs.slice(0,at).findLastIndex(candidate=>within(candidate,previous)):-1;
  }
- return own;
+ return null;
+}
+/**
+ * #2775 (option 1): the first review whose start bounds the decisions a request of a chain carries, from that chain's own
+ * first review (history[at]): itself, or, where it carried open findings (a new first review), the first review of the
+ * first chain along the carried line in the whole record (the decisions those findings rest on are still in force).
+ */
+export function decisionsChainStart(history,at){
+ let i=at;
+ for(const seen=new Set();i>=0&&!seen.has(i);){seen.add(i);const line=carriedChain(history,i);if(!line||line.at>=i)break;i=line.at;}
+ return i;
 }
 /**
  * #2442 (independent review 008 Q1): the request of a new first review the decision owner allowed, from the request of
@@ -1965,7 +1984,14 @@ export async function runReviewRun(args,deps={}){
  // #2611 (1): the PR body and the decision owner's design decisions. #2753 (3): every decision made after the first review
  // of the chain the request continues was started (its record), whatever review of the chain came last. Nothing without a
  // github.com origin (null); a read that fails is a note in the section, never a stop.
- const chainStartOf=run=>{const at=runs.indexOf(run),first=at<0?null:runs.slice(0,at+1).findLast(r=>r.status?.review?.kind==='initial');const t=reviewTimestamp(first?.status?.startedAt);return Number.isFinite(t)?new Date(t).toISOString():null;};
+ // #2775 (option 1): a chain begun by a new first review that carried open findings starts where the first chain along
+ // its carried line started (decisionsChainStart); a chain that carried nothing, at its own first review.
+ // The chain's own first review is found in the runs in force, as before; the carried line in the whole record (history:
+ // the chain carried may be settled), by status hashes (carriedChain).
+ const chainStartOf=run=>{
+  const at=runs.indexOf(run),own=at<0?null:runs.slice(0,at+1).findLast(r=>r.status?.review?.kind==='initial'),i=own?history.indexOf(own):-1;
+  const first=i<0?own:history[decisionsChainStart(history,i)];const t=reviewTimestamp(first?.status?.startedAt);return Number.isFinite(t)?new Date(t).toISOString():null;
+ };
  const readReference=since=>{
   try{
    const found=originRepository(args=>git(worktree,args)),branch=currentBranch(worktree);

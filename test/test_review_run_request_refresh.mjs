@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as reviewRun from '../src/review-run.mjs';
-import {git,setup,INITIAL,stateOf} from './helpers/review-run-fixtures.mjs';
+import {git,setup,INITIAL,RESOLVED_ALL,stateOf} from './helpers/review-run-fixtures.mjs';
 
 const {reviewRuns,referenceSection,withoutReference,previousReference,refreshedIssue,restartRequestText,REFERENCE_HEADING,EARLIER_VERSION}=reviewRun;
 const REPO='example-owner/example-repo',BRANCH='feature';
@@ -187,7 +187,7 @@ test('#2753 (review L1): given the PR cannot be read and the request before held
  assert.match(section,/（PRの本文の前の版も無い）/);assert.match(section,/（判断者の設計の決定の前の版も無い）/);
 });
 
-test('#2753 (review M1): given a chain begun by --restart, when its re-check is made, then decisions count from that chain\'s first review (an earlier chain\'s start does not widen it)',async t=>{
+test('#2775 (option 1): given a chain begun by --restart that carried open findings, when its re-check is made, then decisions count from the first review of the chain it carried (a decision of the earlier chain stays in)',async t=>{
  const s=await started(t),earlierStart=s.startedAt;
  s.f.review(OPEN);await recheck(s,1);await recheck(s,2);
  s.f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix 3');
@@ -195,10 +195,32 @@ test('#2753 (review M1): given a chain begun by --restart, when its re-check is 
  assert.equal(restarted.exitCode,0,restarted.stdout);
  const first=reviewRuns(stateOf(s.f)).at(-1),status=JSON.parse(fs.readFileSync(path.join(first.outputDir,'status.json'),'utf8'));
  assert.equal(status.review.kind,'initial',restarted.stdout);
+ assert.ok(status.review.carried?.statusSha256?.length>0,'the new first review carried the open Medium');
+ const chainStart=Date.parse(status.startedAt);
+ assert.ok(chainStart>earlierStart+1);
+ s.world.comments.push(comment(30,`${MARK}\n> 前の鎖より前の決定。`,iso(earlierStart-1)),comment(31,`${MARK}\n> 前の鎖の間の決定。`,iso(earlierStart+1)),comment(32,`${MARK}\n> この鎖の決定。`,iso(chainStart+1)));
+ await recheck(s,4);
+ const text=s.request();
+ assert.match(text,/- comment 32（[\s\S]*この鎖の決定。/);
+ assert.match(text,/- comment 31（[\s\S]*前の鎖の間の決定。/,'the decision made during the chain it carried');
+ assert.doesNotMatch(text,/前の鎖より前の決定。/,'the start is that chain\'s first review, not earlier');
+ assert.match(text,/comment 30: the comment could not be dated after the first review of the chain was started/);
+});
+
+test('#2775 (criterion 2): given a chain begun by --restart that carried nothing, when its re-check is made, then decisions count from that chain\'s own first review, as before',async t=>{
+ const s=await started(t),earlierStart=s.startedAt;
+ s.f.review(RESOLVED_ALL);await recheck(s,1);
+ s.f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix 2');
+ s.f.review(INITIAL);
+ const restarted=await s.f.run(['--request-file',s.f.requestFile,'--issue','42','--restart'],s.deps);
+ assert.equal(restarted.exitCode,0,restarted.stdout);
+ const first=reviewRuns(stateOf(s.f)).at(-1),status=JSON.parse(fs.readFileSync(path.join(first.outputDir,'status.json'),'utf8'));
+ assert.equal(status.review.kind,'initial',restarted.stdout);
+ assert.ok(!status.review.carried?.statusSha256?.length,'nothing was carried');
  const chainStart=Date.parse(status.startedAt);
  assert.ok(chainStart>earlierStart+1);
  s.world.comments.push(comment(31,`${MARK}\n> 前の鎖の間の決定。`,iso(earlierStart+1)),comment(32,`${MARK}\n> この鎖の決定。`,iso(chainStart+1)));
- await recheck(s,4);
+ s.f.review(RESOLVED_ALL);await recheck(s,3);
  const text=s.request();
  assert.match(text,/- comment 32（[\s\S]*この鎖の決定。/);
  assert.doesNotMatch(text,/前の鎖の間の決定。/);
