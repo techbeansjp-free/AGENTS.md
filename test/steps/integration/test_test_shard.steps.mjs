@@ -136,4 +136,4 @@ Then(...nodeTest('the required checks linux and linux (engines floor) pass only 
  if(process.platform==='win32')return t.skip('needs bash');
  for(const result of ['success','failure','cancelled','skipped',''])
   assert.equal(spawnSync('bash',['-e','-c',run],{env:{...env,CHECK:'linux',RESULT:result},encoding:'utf8'}).status===0,result==='success',result);
-},{mayskip:false}));
+},{mayskip:true}));

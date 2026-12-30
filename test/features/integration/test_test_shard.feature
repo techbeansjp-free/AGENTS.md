@@ -33,6 +33,6 @@ Feature: test_test_shard
   Scenario: SCN-INT-TEST-SHARD-010 CI runs every shard of each Node.js version, as many as it passes to the script
     Then CI runs every shard of each Node.js version, as many as it passes to the script
 
-  @REQ-CI-002
+  @REQ-CI-002 @conditional-skip
   Scenario: SCN-INT-TEST-SHARD-011 the required checks linux and linux (engines floor) pass only when every shard of their version passed
     Then the required checks linux and linux (engines floor) pass only when every shard of their version passed
