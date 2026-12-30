@@ -20,8 +20,6 @@ const READS=[
  'for id in 101 102; do gh api repos/o/r/actions/runs/${id}/jobs; done',
  'P=12; gh api repos/o/r/pulls/$P/reviews -q \'.[].state\'',
  'J=55; gh api repos/o/r/check-runs/$J/annotations',
- 'M=GET && [ "$(echo GET)" = $M ] && gh api -X $M repos/o/r',
- 'M=GET; test -n "$M"; gh api -X $M repos/o/r',
  'for p in 12 13; do gh api repos/o/r/issues/$p/comments --paginate -q \'.[].body\'; done',
  // GraphQL whose query holds a fixed value
  'for t in PRRT_a PRRT_b; do gh api graphql -f query="{node(id:\\"$t\\"){id}}" --jq .data; done',
@@ -39,11 +37,19 @@ test('#2720: a gh api read whose words refer to a fixed variable is read with th
  }
 });
 
+test('#2826: [ … ] and test only preserve literal values for a merge HEAD, not gh api',()=>{
+ for(const c of [
+  'M=GET; [ -n x ]; gh api -X $M repos/o/r',
+  'M=GET && [ "$(echo GET)" = $M ] && gh api -X $M repos/o/r',
+  'M=GET; test -n "$M"; gh api -X $M repos/o/r',
+  'P=12; [ -n $P ] && gh api -X PUT repos/o/r/pulls/$P/merge',
+ ])assert.deepEqual([...write(c)?.kinds??[]],['ghapi.unread'],c);
+});
+
 test('#2720: a value that makes a write row or an enqueue is judged as written',()=>{
  // the merge route, a forced ref, a default branch: refused as if written
  for(const [c,kind] of [
   ['P=12; gh api -X PUT repos/o/r/pulls/$P/merge','ghapi.merge'],
-  ['P=12; [ -n $P ] && gh api -X PUT repos/o/r/pulls/$P/merge','ghapi.merge'],
   ['for p in 12; do gh api -X PUT repos/o/r/pulls/$p/merge; done','ghapi.merge'],
   ['B=main; gh api -X PATCH repos/o/r/git/refs/heads/$B -f sha=x -F force=true','ghapi.force'],
   ['EP=repos/o/r/pulls/12/merge; gh api -X PUT $EP','ghapi.merge'],
@@ -61,14 +67,129 @@ test('#2720: a value that makes a write row or an enqueue is judged as written',
 
 test('#2826: reads with an unquoted path pass even when the text does not fix the variable',()=>{
  for(const c of [
+  'id=$(gh run list -q .x); gh api repos/o/r/actions/runs/$id/jobs',
+  'for r in $(cat ids); do gh api repos/o/r/actions/runs/$r/jobs; done',
+  'read other; gh api repos/$R',
+  'getopts a: other arg; gh api repos/$R',
+  'printf -v OTHER %s x; gh api repos/${R}/issues',
   'for id in $(gh run list --json databaseId -q \'.[].databaseId\'); do gh api repos/o/r/actions/runs/$id/jobs; done',
   'id=$(gh run list -L1 --json databaseId -q \'.[0].databaseId\'); gh api repos/o/r/actions/runs/$id/jobs',
   'gh run list | while read id; do gh api repos/o/r/actions/runs/$id/jobs; done',
-  'R=\'o/*\'; gh api repos/$R/pulls/1/comments',
+  'while read -r id; do gh api repos/o/r/actions/runs/$id/jobs; done < <(gh run list -L1)',
+  'read -r id < <(gh run list --failed); gh api repos/o/r/actions/runs/$id/jobs',
+  'while read other; do echo ok; done <<< "x -"; gh run list | read id; gh api repos/o/r/actions/runs/$id/jobs',
+  'id=`gh run list -L1 --json databaseId`; gh api repos/o/r/actions/runs/$id/jobs',
+  ...['export','local','declare','readonly'].map(cmd=>`${cmd} R="$(cat repo)"; gh api repos/$R`),
+  'R="`cat repo`"; gh api repos/$R',
+  'read other; for R in $(cat ids); do gh api repos/$R; done',
+  'gh api repos/$R; declare R=x; read other',
+  'R=o/r; R="o"/other; gh api repos/${R:?}',
+  'bash -c \'R=o/r; gh api repos/$R\'',
+  'R=o/r; echo $(gh api repos/$R)',
+  'for id in 4729980599 4729980593; do gh api repos/techbeansjp-free/AGENTS.md/pulls/comments/$id -q \'.body\' | grep -v "^<"; done',
+  'for p in 1 2; do gh api repos/o/r/pulls/$p/comments --paginate -q ".[]"; done',
+  'R=o/r; gh api repos/$R/pulls; rm -f x',
+  'gh api repos/$R/pulls/1 --jq .head.sha',
+  'gh api repos/${R}/runs/$id.json',
+  'gh api repos/$R/pulls -q .',
   'test -f x && P=12; gh api repos/o/r/pulls/$P/reviews',
-  'P=12; read P; gh api repos/o/r/pulls/$P/reviews',
   'P=12; bash -c \'gh api repos/o/r/pulls/$P/reviews\'',
  ])assert.equal(write(c),null,c);
+});
+
+for(const c of [
+ 'for id in 4729980599 4729980593; do gh api repos/techbeansjp-free/AGENTS.md/pulls/comments/$id -q \'.body\' | grep -v "^<\\|^$"; done',
+ 'read other; gh api repos/techbeansjp-free/AGENTS.md/pulls/$id',
+ 'read other; gh api repos/$R/pulls/1; gh run rerun $x --failed',
+ 'read other; gh api repos/$R; echo --methods --fields --raw-fields --inputs',
+])test(`#2826: hyphenated words do not introduce write options in ${c}`,()=>{
+ assert.equal(write(c),null);
+});
+
+for(const c of [
+ 'S=" "; R=o/r$S-XDELETE; gh api repos/$R',
+ 'S=" "; R=o/r${S}-XDELETE; gh api repos/$R',
+ 'S=" "; D=-; R=o/r$S$D"XDELETE"; gh api repos/$R',
+ 'R=\'o/*\'; gh api repos/$R/pulls/1/comments',
+ 'R=o/r$(cat suffix); gh api repos/$R',
+ 'R=$(cat repo); gh api repos/$R; rm -f x',
+ 'R=$(echo "o/r --method"; echo DELETE); gh api repos/$R',
+ '((x=1-R++)); gh api repos/$R',
+ 'R=o/r; bash -c \'R=$other\'; gh api repos/$R',
+ 'echo $(read R); gh api repos/$R',
+ 'R=o/r; unset R; gh api repos/$R',
+ 'declare -x R=$(cat repo); gh api repos/$R',
+ 'declare -n alias=R; gh api repos/$R',
+ 'typeset R=x; gh api repos/$R',
+ 'export R; gh api repos/$R',
+ 'select R in a b; do gh api repos/$R; done',
+ 'for R in $(cat ids) other; do gh api repos/$R; done',
+ 'for R in "$(cat ids)"; do gh api repos/$R; done',
+ 'for R in `cat ids`; do gh api repos/$R; done',
+ 'for R in $list; do gh api repos/$R; done',
+ 'cat ids | read -r R < ids; gh api repos/$R',
+ 'read R 3< <(cat ids); gh api repos/$R',
+ 'while read R; do gh api repos/$R; done < ids',
+ 'echo "${!alias}"; gh api repos/$R',
+ 'printf -vR %s x; gh api repos/$R',
+ 'getopts a: other R; gh api repos/$R',
+ 'R="o/r -"; gh api repos/${R}XDELETE',
+ 'R="o/r "; gh api repos/${R}-XDELETE',
+ 'R="o/r --"; gh api repos/${R}method=DELETE',
+ 'A="o/r -"; B=XDELETE; gh api repos/$A$B',
+ 'R=o/r; R+=" -"; R+="XDELETE"; gh api repos/$R',
+ 'gh api repos/$R"XDELETE"',
+ 'gh api repos/${R}2',
+ 'gh api repos/${R}"-foo"',
+ 'gh api repos/$R?key=-XDELETE',
+ "R='-XDELETE repos/o/r'; read other; gh api $R",
+ 'R="o/r -"; gh api repos/$R',
+ 'R="-other value"; gh api repos/$R',
+ ...['export','declare','local','readonly'].map(cmd=>`${cmd} R="o/r "-; gh api repos/$R`),
+ 'for R in "o/r -" other; do gh api repos/$R; done',
+ 'read -r R <<< "o/r -"; gh api repos/$R',
+ 'read R <<EOF\no/r -\nEOF\ngh api repos/$R',
+ 'while read R; do gh api repos/$R; done <<< "o/r -"',
+ 'while read other; do echo ok; done < <(cat ids); read R; gh api repos/$R',
+ '{ read R; gh api repos/$R; } <<< "o/r -"',
+ 'R=(o/r other); gh api repos/$R',
+ 'declare -n R=other; gh api repos/$R',
+ 'eval "R=o/r"; gh api repos/$R',
+ 'source vars; gh api repos/$R',
+ '. vars; gh api repos/$R',
+ 'echo -XDELETE | while read -r R; do gh api repos/$R; done',
+ 'gh run list | read R; gh api repos/$R; rm -f x',
+ ...['--field=x','--raw-field x','--input=file','--method'].map(opt=>`gh run list | read R; gh api repos/$R; echo ${opt}`),
+ 'R=`echo "o/r --method=DELETE"`; gh api repos/$R',
+ 'R=$(echo --field); gh api repos/$R',
+ 'R="o/r "-XDELETE; gh api repos/$R',
+ "R='o/r -'XDELETE; gh api repos/$R",
+ 'IFS=,; R=o/r,-XDELETE; gh api repos/$R',
+ 'R="o/r "--method=DELETE; gh api repos/$R',
+ 'R="o/r "-X; gh api repos/$R"DELETE"',
+ 'export R="o/r "-XDELETE; bash -c \'gh api repos/$R\'',
+ 'R=o/r\\ -\\XDELETE; gh api repos/${R}',
+ 'R=$(echo "o/r -XDELETE"); gh api repos/$R',
+ 'R=$(echo "o/r "-XDELETE); gh api repos/$R',
+ 'echo "$IFS"; gh api repos/$R',
+ "R=$'o/r \\x2d\\x58DELETE'; gh api repos/$R",
+ "echo $'ok'; gh api repos/$R",
+ ...['export','declare','local','readonly'].map(cmd=>`${cmd} R="o/r -f"key=value; gh api repos/$R`),
+ 'for R in "o/r "--input=file; do gh api repos/$R; done',
+ 'read -r R <<< "o/r "-Fkey=value; gh api repos/$R',
+ 'P=12; read P; gh api repos/o/r/pulls/$P/reviews',
+ 'read -r first R; gh api repos/$R',
+ 'read; gh api repos/$REPLY',
+ 'R[0]=x; gh api repos/$R',
+ ': "${R:=x}"; gh api repos/$R',
+ 'printf -v R %s x; gh api repos/${R:?}',
+ 'mapfile -t R; gh api repos/$R',
+ 'readarray R; gh api repos/$R',
+ 'getopts a: R; gh api repos/$ORG/${R}',
+])test(`#2826: keep a split endpoint unread for ${c}`,()=>{
+ const d=write(c);
+ assert.equal(d?.decision,'deny');
+ assert.deepEqual([...d.kinds],['ghapi.unread']);
 });
 
 test('#2720: a method or write whose value the text does not fix stays unread',()=>{

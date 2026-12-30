@@ -495,7 +495,6 @@ test('#2826: marker-free variable endpoints pass per call, including literal GET
   'gh api -X GET repos/$R','gh api repos/$R -iXHEAD','gh api --method=GET repos/$R','gh api repos/$R --method "HEAD"',
   'gh api repos/$R -H "$HDR"','gh api repos/$R --jq=.jobs[].name','gh api repos/$R -q.foo','echo -XDELETE; gh api repos/$R | grep -F ok',
   'n=$(gh api repos/o/r/runs/$r/jobs --jq "[.jobs[]|select(.x==1)]|length")',
-  'for r in $c; do n=$(gh api repos/o/r/actions/runs/$r/jobs --jq "[.jobs[]]|length"); done',
   'gh api repos/$R -iq "[.jobs[]]"','gh api repos/$R --jq="[{a:1,b:2}]"','gh -R o/r api repos/$R -H "-XPOST"',
   ...['--jq','-q','--template','-t','--header','-H','--preview','-p','--hostname','--cache','--repo','-R','--subject'].map(opt=>`gh api repos/$R ${opt} "[-]Fkey=v -XDELETE"`),
  ]){
@@ -512,6 +511,7 @@ test('#2826: another split word or an unresolved possible method keeps the endpo
  const resolved=`R='o/r -X DELETE'; [ -n "$(true)" ]; gh api repos/$R`;
  assert.notEqual(valueText('repos/$R',resolved),resolved);
  for(const c of [unresolved,resolved,'gh api repos/$R $extra','gh api repos/$R $OPTS','gh api repos/$R -H $HDR',
+  'for r in $c; do n=$(gh api repos/o/r/actions/runs/$r/jobs --jq "[.jobs[]]|length"); done',
   'gh api repos/$R --jq $Q','gh api repos/$R --jq=$Q','gh api -H $HDR repos/$R','gh api repos/$R --header "$@"',
   'gh api repos/$R --template $(cat fmt)','gh api repos/$R -H {x,-XDELETE}','gh api repos/$R -H ?XDELETE']){
   const d=decide(root,c);

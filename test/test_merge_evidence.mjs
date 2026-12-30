@@ -499,6 +499,22 @@ test('#2826: evidence follows a single leading literal cd to a checkout, only up
  assert.equal(decide(cwd,`cd ${root}; for i in 1 2; do ${run}; cd ${cwd}; done`)?.decision,'deny','the next iteration may run elsewhere');
 });
 
+test('#2826: a cd without search permission cannot select another checkout’s evidence',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const command=`cd ${root}; ${MERGE}`;
+ assert.equal(decide(cwd,command),null);
+ // Keep .git readable so the test isolates the search check from commonGitDir's own errors.
+ const access=fs.accessSync;
+ t.mock.method(fs,'accessSync',(dir,mode)=>{
+  if(dir===root&&mode===fs.constants.X_OK)throw Object.assign(Error('no search permission'),{code:'EACCES'});
+  return access(dir,mode);
+ });
+ const d=decide(cwd,command);
+ assert.equal(d?.decision,'deny');
+ assert.deepEqual([...d.kinds],['merge.evidence']);
+});
+
 test('#2826: no evidence lookup in a parent, a non-checkout or after an ambiguous directory change',t=>{
  const {root}=repo(t),{root:cwd}=repo(t);
  const child=path.join(root,'child');fs.mkdirSync(child);

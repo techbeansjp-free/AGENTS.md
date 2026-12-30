@@ -12,8 +12,7 @@
  * - `for NAME in <words>` whose words are fixed text without a glob, brace or tilde: the name takes each word in turn,
  *   for the commands of the loop's body only (each value is a variant of the command, at most VARIANT_BOUND).
  * Nothing is fixed unless the whole text is of a grammar that sets no other variable: every command that runs is a
- * program, an assignment, the literal for loop, export of fixed names, a restricted test (fixedTest),
- * or echo, cd, pwd, true, false or : (no other
+ * program, an assignment, the literal for loop, export of fixed names, or echo, cd, pwd, true, false or : (no other
  * builtin, not command, builtin or time before one), a program word that is only a reference to fixed names whose
  * every value is a program (#2766: G=gh; $G pr merge 12; not X=read; $X H), or eval whose words, with the values, are
  * only such commands with no assignment, keyword, expansion or parenthesis (#2739: C='gh pr view 1'; eval "$C"; not
@@ -47,7 +46,7 @@ const HIDDEN=/\(\(|\$\[|\$\{!|\$\{\(|\$'|\bIFS\b|\{[A-Za-z_]\w*\}\s*[<>]/;
 // variable can be set. Only the shell itself sets its variables (an external program cannot), and it may do so in any
 // arithmetic (offsets, subscripts, the numeric operands of [[, test, shift, …), in a builtin's arguments or format, or
 // in a zsh glob qualifier. So the text fixes its variables only when every command that runs is a program (a word not
-// a builtin or keyword of bash or zsh), an assignment, the literal for loop, a fixedTest or one of FIXED_BUILTINS, which neither
+// a builtin or keyword of bash or zsh), an assignment, the literal for loop, or one of FIXED_BUILTINS, which neither
 // set a variable nor evaluate their arguments; every $ is a plain reference ($NAME, ${NAME}, ${NAME:?}), a command
 // substitution (a subshell) or a special parameter; and no ( is attached to a word (a glob qualifier, an extglob, a
 // process substitution). Anything else leaves every reference as written. A function or an alias that shadows a
@@ -261,7 +260,8 @@ export function literalVariants(code,options={}){
    else if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
    // #2739: eval is read only where its code, with the values, sets no variable (checkRuns below)
    else if(bare(run)==='eval')runs.push({i,c,eval:true});
-   else if(bare(run)==='['||bare(run)==='test')tests.push({i,words:words.slice(c)});
+   // Only the merge HEAD prefix retry admits restricted string and file tests.
+   else if(options.tests===true&&(bare(run)==='['||bare(run)==='test'))tests.push({i,words:words.slice(c)});
    // export with bare NAME or NAME=value only (it sets those names); any other builtin, also command, builtin and time
    // before it, is refused
    else if(run.v==='export'){

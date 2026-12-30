@@ -360,6 +360,17 @@ echo "$H"`;
  assert.equal(r.stdout.trim(),'original');
 });
 
+test('#2826: a cd without search permission can skip the HEAD assignment',{skip:process.getuid?.()===0},t=>{
+ const dir=tempDir('asc-head-');
+ t.after(()=>{fs.chmodSync(dir,0o700);fs.rmSync(dir,{recursive:true,force:true});});
+ const command=`cd ${dir} && H=${H}; gh pr merge 12 --match-head-commit "$H"`;
+ assert.equal(whole(command),null);
+ fs.chmodSync(dir,0o000);
+ const d=whole(command);
+ assert.equal(d?.decision,'deny');
+ assert.deepEqual([...d.kinds],['merge.head']);
+});
+
 test('#2826: only merge HEAD can rely on a first literal cd to an existing directory before &&',t=>{
  const dir=tempDir('asc-head-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const file=path.join(dir,'file'),spaced=path.join(dir,'作業 directory');
