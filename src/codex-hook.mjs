@@ -175,5 +175,5 @@ async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
  }
 }
 // #2807: the modules the hook imports after this (edit-context and its guards) are read from Node's compile cache
-// (src/compile-cache.mjs; it never throws, a failure leaves it off)
-if(process.argv[2]&&Object.hasOwn(EVENTS,process.argv[2])){(await import('./compile-cache.mjs')).enableHookCompileCache();await runCodexHook(process.argv[2]);}
+// (src/compile-cache.mjs; a failure, also a missing file, leaves it off and the hook runs as before)
+if(process.argv[2]&&Object.hasOwn(EVENTS,process.argv[2])){try{(await import('./compile-cache.mjs')).enableHookCompileCache();}catch{/* no cache */}await runCodexHook(process.argv[2]);}

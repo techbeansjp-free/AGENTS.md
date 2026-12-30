@@ -18,6 +18,7 @@
     "src/external-change-allow.mjs",
     "src/external-change-guard.mjs",
     "src/provider-failure.mjs",
+    "src/review-names.mjs",
     "src/review-result.mjs",
     "src/wait-loop.mjs",
     "src/write-guidance.mjs",
@@ -37,6 +38,7 @@
     "src/agent-lifecycle.mjs",
     "src/agent-network-preflight.mjs",
     "src/codex-runtime.mjs",
+    "src/compile-cache.mjs",
     "src/execution-host.mjs",
     "src/external-change-allow-read.mjs",
     "src/gh-query-file.mjs",
@@ -314,6 +316,7 @@
    "files": [
     "src/bash-writes.mjs",
     "src/codex-hook.mjs",
+    "src/compile-cache.mjs",
     "src/delegation-*.mjs",
     "src/delete-guard.mjs",
     "src/edit-context.mjs",

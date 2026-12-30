@@ -83,6 +83,37 @@ console.log(JSON.stringify({REQUIRE_ESM,d:${JSON.stringify(commands)}.map(comman
  assert.deepEqual(lazy.d.map(d=>d?.decision??'pass'),['pass','deny','ask','deny','ask','ask']);
 });
 
+// The calls that reach the modules loaded where used (#2807): a commit and the next-step note of an ASC worktree (made by
+// worktree-create: <git-dir>/asc-review/origin.json of this session), with require and with the preloading. Each mode
+// runs in its own temporary directory, so the once-per-session notes come in both.
+test('in an ASC worktree, a commit and the next-step note decide and read the same with require and with the preloading',{skip:!canRequire&&'this Node has only the preloading path'},t=>{
+ const flag=node(['--no-experimental-require-module','-p','process.features.require_module']);
+ if(flag.status!==0||flag.stdout.trim()!=='false'){t.skip('this Node cannot turn require of ES modules off');return;}
+ const dir=tempDir('asc-lazy-wt-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ // Each mode gets its own worktree: a hook's git reads may refresh the index, which a second run in the same one would see.
+ // The index and the committed file are dated in the past, so the edit after them is never racy for git.
+ const sid='0bench00-0000-4000-8000-000000000002';
+ const worktree=name=>{
+  const wt=path.join(dir,name),git=(...a)=>spawnSync('git',['-C',wt,...a],{encoding:'utf8'});
+  fs.mkdirSync(path.join(wt,'src'),{recursive:true});git('init','-q');fs.writeFileSync(path.join(wt,'src/app.js'),'a\n');
+  git('add','-A');git('-c','user.email=t@t','-c','user.name=t','commit','-qm','init');
+  const gitDir=git('rev-parse','--absolute-git-dir').stdout.trim(),past=new Date(Date.now()-60000);
+  fs.utimesSync(path.join(wt,'src/app.js'),past,past);git('update-index','--refresh');fs.utimesSync(path.join(gitDir,'index'),past,past);
+  fs.mkdirSync(path.join(gitDir,'asc-review'));
+  fs.writeFileSync(path.join(gitDir,'asc-review/origin.json'),JSON.stringify({schema:'asc-review-origin/v1',sessionId:sid,createdAt:Date.now(),base:'main',issue:null}));
+  fs.writeFileSync(path.join(wt,'src/app.js'),'b\n');
+  return wt;
+ };
+ const script=wt=>{const calls=[['Bash',{command:'git commit -am x'}],['Bash',{command:`git -C ${wt} add -A && git -C ${wt} commit -m x`}],['Edit',{file_path:path.join(wt,'src/app.js'),old_string:'a',new_string:'b'}]];
+  return `const {preToolUse}=await import(${JSON.stringify(url('src/edit-context.mjs'))});
+console.log(JSON.stringify(${JSON.stringify(calls)}.map(([tool_name,tool_input])=>preToolUse({session_id:${JSON.stringify(sid)},transcript_path:${JSON.stringify(path.join(dir,'none.jsonl'))},cwd:${JSON.stringify(wt)},tool_name,tool_input,tool_use_id:'t'}))));`;};
+ const run=(extra,name)=>{const wt=worktree(name),tmp=path.join(dir,`tmp-${name}`);fs.mkdirSync(tmp);const r=node([...extra,'--input-type=module','-e',script(wt)],{env:{...process.env,TMPDIR:tmp,CLAUDE_CONFIG_DIR:path.join(dir,'config')}});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout.split(wt).join('<W>').split(tmp).join('<T>'));};
+ const lazy=run([],'lazy'),eager=run(['--no-experimental-require-module'],'eager');
+ assert.deepEqual(eager,lazy);
+ assert.match(lazy[1],/"permissionDecision":"deny"/,'the commit before the check is refused (review-record)');
+ assert.match(lazy[2],/commitと独立レビューまで行う/,'the next-step note (session-request, risk-check)');
+});
+
 // The project launcher enables the cache in the user's own directory under the OS temp directory; the output is the
 // one without the cache.
 test('the project launcher reads the hook\'s modules from the compile cache with the same output',t=>{
