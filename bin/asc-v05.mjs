@@ -481,7 +481,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // (CodeRabbit 5th on cddaf73c3) Not recorded: the worktree is there (its path stays in the JSON), the failure is said,
     // and no next command is given (it takes the recorded base and request), exit 2.
     const origin=recordOrigin(created.repo,{base:args[4],issue});
-    const view=createdWithOrigin(created,start,origin,()=>{const capture=requestCapture(created.repo);return nextCommand(created.repo,args[4],{captured:capture.ok,skipped:capture.reason,claude:process.env.CLAUDECODE==='1',issue});},{base:args[4],issue:issue??'none'});
+    const view=createdWithOrigin(created,start,origin,()=>{const capture=requestCapture(created.repo);return nextCommand(created.repo,args[4],{captured:capture.ok,skipped:capture.reason,delegated:Boolean(capture.delegated),claude:process.env.CLAUDECODE==='1',issue});},{base:args[4],issue:issue??'none'});
     if(view.originError)process.exitCode=2;
     // #2179: one line of what the model acts on (createdView); `start <worktree>` prints the whole start.
     console.log(JSON.stringify(view));

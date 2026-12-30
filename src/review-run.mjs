@@ -45,7 +45,7 @@ import {distributedAssetDigests} from './project-assets.mjs';
 import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection,codeGraphUnconfirmed} from './code-graph-diff.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA,addAllTree,BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
-import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest,worktreeMaker} from './session-request.mjs';
+import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest,worktreeMaker,DELEGATION_HINT} from './session-request.mjs';
 import {sameHeadRecheck} from './review-evidence.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
@@ -772,7 +772,7 @@ export function originNext(worktree,origin){
  * (another Host) passes as unverified; a record without an identified start passes only when the file holds one of
  * the user's prompts in full, and says that this is all that was checked.
  */
-export function originalCheck(original,identified,session){
+export function originalCheck(original,identified,session,task=null){
  const text=flat(original);
  if(identified?.ok)return text.includes(flat(identified.start))?{ok:true}:{ok:false,kind:'mismatch',missing:sentences(identified.start).filter(s=>!text.includes(flat(s))).slice(0,3)};
  if(!session?.entries)return {ok:true,unverified:identified?.reason??session?.reason??'記録が無い'};
@@ -781,7 +781,12 @@ export function originalCheck(original,identified,session){
  // longer prompt a file of 「はい」 alone would drop the real request (independent review M1).
  const long=session.entries.filter(e=>norm(e.text).length>=MIN_TEXT);
  const held=long.length?long.some(e=>text.includes(flat(e.text))):session.entries.some(e=>Boolean(norm(e.text))&&text===flat(e.text));
- return held?{ok:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このsessionの利用者の発話の1つを全文で含むことだけ確かめた`}:{ok:false,kind:'unidentified',reason:identified?.reason??'理由なし'};
+ if(held)return {ok:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このsessionの利用者の発話の1つを全文で含むことだけ確かめた`};
+ // #2791 (review 001 H1): a worktree a subagent made (worktreeMaker's task): the file may hold the text its parent gave
+ // it, in full. It is the parent's text, not the user's: the request says so in its heading (delegation).
+ // The same bound as a prompt (#2379): a short text passes only as the whole file.
+ if(typeof task==='string'&&norm(task)&&(norm(task).length>=MIN_TEXT?text.includes(flat(task)):text===flat(task)))return {ok:true,delegation:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このworktreeを作ったsubagentへの親の委任の本文を全文で含むことだけ確かめた（利用者の発話ではない）`};
+ return {ok:false,kind:'unidentified',reason:identified?.reason??'理由なし'};
 }
 
 // A warning Node prints while a test runs ("(node:123) ExperimentalWarning: …", "(node:123) [DEP0040] DeprecationWarning:
@@ -2335,9 +2340,9 @@ export async function runReviewRun(args,deps={}){
   const origin=originOf(),cur=current(),other=origin?.sessionId&&origin.sessionId!==cur.sessionId?recordOf(origin.sessionId):null,made=other??cur;
   const until=(deps.until??originNext)(worktree,origin);
   // #2791: the worktree a subagent made (its call is in the subagent's record): the parent's prompt is not its start.
-  const maker=deps.maker?deps.maker(worktree,origin):deps.session||deps.sessionTexts?null:worktreeMaker({worktree,origin});
+  const maker=worktreeMaker({worktree,origin,...deps.configDirectory?{configDirectory:deps.configDirectory}:{}});
   const request=sessionRequest({origin,session:made,boundary:(deps.boundary??originBoundary)(worktree,origin),until,resumed:other&&cur.entries?cur.entries:[],maker});
-  return {request,checked:made.entries?made:cur,cur,origin,until};
+  return {request,checked:made.entries?made:cur,cur,origin,until,maker};
  };
  let promptFile,original,originalLabel,issue,issueNumber=o.issue,issueUnread=null,identified,additions=[],added=[],seenAt=0,since=Infinity,leftAt=-Infinity;const recovery=[];
  if(recheck){
@@ -2397,9 +2402,11 @@ export async function runReviewRun(args,deps={}){
    // The file is checked against the start of the work in the conversation's record. The two stops are different:
    // a mismatch (the start is known and the file lacks it), and a start that cannot be told with a file holding none
    // of the user's prompts in full.
-   const check=originalCheck(original,identified,sess);
+   const check=originalCheck(original,identified,sess,found.maker?.task??null);
+   // #2791: the parent's text given to the subagent is set apart from the user's words by its heading.
+   if(check.delegation)originalLabel=`${originalLabel}。このworktreeを作ったsubagentへの親の委任の本文。利用者の発話ではない`;
    if(!check.ok&&check.kind==='mismatch'){stdout.push(`ASC review-run: 不一致：--request-file（${o.requestFile}）は、この作業の開始の発話（worktree-createの直前の利用者の発話）を全文では含まない（要約・抜粋・別の依頼）。Reviewerを起動していない。--request-fileを外して実行すれば、この命令が会話の記録から原文を取り込む。その発話がこの作業の要求でない場合だけ、--issue <N>で元要求のIssueを渡す。欠けている文: ${check.missing.map(x=>`「${oneLine(x,80)}」`).join(' ')}`);return stopped();}
-   if(!check.ok){stdout.push(`ASC review-run: 特定できない：この作業の開始の発話を会話の記録から特定できず（${check.reason}）、--request-file（${o.requestFile}）はこのsessionの利用者の発話のどれも全文では含まない（要約・抜粋）。Reviewerを起動していない。元要求がIssueにあるなら--issue <N>で渡す。無ければ、利用者の依頼の原文を一字も変えずにfileへ書く（原文が手元に無ければ止めて利用者に求める。照合を通すために要約や別の依頼を足さない。記録に${MIN_TEXT}字以上の発話が無ければ、短い発話はその発話だけを書いたfileで照合する）。`);return stopped();}
+   if(!check.ok){stdout.push(`ASC review-run: 特定できない：この作業の開始の発話を会話の記録から特定できず（${check.reason}）、--request-file（${o.requestFile}）はこのsessionの利用者の発話のどれも全文では含まない（要約・抜粋）。Reviewerを起動していない。元要求がIssueにあるなら--issue <N>で渡す。無ければ、利用者の依頼の原文を一字も変えずにfileへ書く（原文が手元に無ければ止めて利用者に求める。照合を通すために要約や別の依頼を足さない。記録に${MIN_TEXT}字以上の発話が無ければ、短い発話はその発話だけを書いたfileで照合する）。`);if(found.maker?.by==='subagent')stdout.push(`ASC review-run: ${DELEGATION_HINT}`);return stopped();}
    if(check.unverified)stdout.push(`ASC review-run: 元要求の原文を会話の記録と照合できなかった（${check.unverified}）。fileの内容をそのまま依頼に入れた。`);
    if(identified.ok){
     // #2179 (CodeRabbit on #2313): what the user said after the start, before this first review, is part of the request
@@ -2425,6 +2432,7 @@ export async function runReviewRun(args,deps={}){
    stdout.push(`ASC review-run: 元要求がIssueの本文にあるなら: ${issueLine}`);
    if(skipped&&known)stdout.push(`ASC review-run: 取り込まなかった発話がこの作業の依頼なら（見つけた問題を起票して直す依頼等）、その発話を一字も変えずに書いたworktreeの外のfileをIssueと併せて渡す: ${issueLine} --request-file '<原文の絶対path>'`);
    stdout.push(`ASC review-run: 無ければ${skipped&&!known?'（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）':''}、利用者の依頼の原文を一字も変えずに書いたworktreeの外のfileを渡す（要約しない。原文が手元に無ければ止めて利用者に求める）: ${cmd('file')}`);
+   if(found.maker?.by==='subagent')stdout.push(`ASC review-run: ${DELEGATION_HINT}`);
    return done(2);
   }
   // #2179 (astra C-H3, CodeRabbit on #2313): a start that only points at an Issue (「#42を実装して」) is not the request: the
