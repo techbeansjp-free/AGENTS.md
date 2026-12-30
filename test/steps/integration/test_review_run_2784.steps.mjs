@@ -57,7 +57,7 @@ Then(...nodeTest('#2784: on a re-check, --pre-commit runs only preCommitCommand 
  assert.equal(f.launches().length,2);
  const request=f.launches()[1].input;
  assert.doesNotMatch(request,/commitの前だけの検査|commitの前に作業treeで実行/);
- // #2792: the positive check. A re-check request has no section of verification results (host-session's gate runs the
+ // #2792: the positive check. A re-check where HEAD declares testCommand has no section of verification results (host-session's gate runs the
  // whole testCommand at HEAD before the Reviewer and stops on a failure), so its result is read where the gate records
  // it: a pass of the base's testCommand on the clean tree of the new HEAD, and none of the short check.
  const head=git(f.repo,'rev-parse','HEAD'),argv=localConfig(f.repo,'main').testCommand;
