@@ -661,7 +661,15 @@ export function protectionWrite(cw,{query}={}){
   const docs=queryFromFiles(call.fields,query).map(fieldOf).filter(f=>f&&f.key==='query'&&typeof f.value==='string'&&!f.value.startsWith('@')).map(f=>f.value);
   for(const doc of docs){
    const toks=graphqlTokens(doc);
-   if(toks&&toks.some((t,k)=>isName(t,'mutation')&&!isPunct(toks[k-1],'$'))&&toks.some(t=>t.kind==='name'&&PROTECTION_MUTATIONS.has(t.text)))return 'gh api graphql（rulesetかbranchの保護を変えるmutation）';
+   if(!toks)continue;
+   // (CodeRabbit on 9426dc010) a mutation operation: the word mutation that starts a definition (at depth 0, first or
+   // after the } that ends the one before it), not an operation name (query mutation { … }) or a variable; and a field
+   // of PROTECTION_MUTATIONS that runs (fieldAt: not an alias, an operation or fragment name, a variable or an input key),
+   // wherever it is (also in a fragment the mutation may spread), as graphqlShape reads its table
+   const depth=[];
+   for(let k=0,d=0;k<toks.length;k++){depth.push(d);if(toks[k].kind==='punct'){if('({['.includes(toks[k].text))d++;else if(')}]'.includes(toks[k].text))d--;}}
+   const mutation=toks.some((t,k)=>isName(t,'mutation')&&depth[k]===0&&(k===0||isPunct(toks[k-1],'}')));
+   if(mutation&&toks.some((t,k)=>isName(t)&&PROTECTION_MUTATIONS.has(t.text)&&fieldAt(toks,k,depth)))return 'gh api graphql（rulesetかbranchの保護を変えるmutation）';
   }
   return null;
  }
@@ -676,6 +684,8 @@ export function protectionWrite(cw,{query}={}){
  const top=segs[0],at=top==='repos'?(!named(3)&&segs[1]?.includes('$')&&named(2)?2:3):top==='repositories'||top==='orgs'?2:-1;
  if(at<0)return null;
  const ruleset=segs[at]==='rulesets';
- const protection=top!=='orgs'&&segs[at]==='branches'&&segs.indexOf('protection',at+2)>=0;
+ // (CodeRabbit on 9426dc010) a branch name may hold / (written, or as %2F): GitHub routes branches/<branch>/… by its end,
+ // so a path that ends in rename renames the branch (branches/feature%2Fprotection/rename), whatever the name holds
+ const protection=top!=='orgs'&&segs[at]==='branches'&&segs.at(-1)!=='rename'&&segs.indexOf('protection',at+2)>=0;
  return ruleset||protection?`gh api -X ${method} ${ep}（${ruleset?'ruleset':'branchの保護'}の変更）`:null;
 }

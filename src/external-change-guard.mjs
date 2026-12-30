@@ -6763,6 +6763,19 @@ function frameIn(redirs,pipe){
  * the directory the code ends in (out.dir; eval runs its code in the shell, so a cd in it moves the commands after it).
  * bound: the bound of the reading left (see reading). */
 export function checkExternal(command,ctx,depth=0,bound={left:READ_LIMIT}){
+ if(typeof bound.queryReader!=='function'||typeof command!=='string')return checkCode(command,ctx,depth,bound);
+ // #2822 (CodeRabbit on 9426dc010): a query file of gh api (-F query=@q.graphql) is read where the code that runs gh
+ // runs (the directory of this code: a script run from the Bash command runs where it is called, not where the Bash
+ // command starts), with the texts of the Bash command and of every code read down to this one, so a write of the file in
+ // any of them, or a cd in any of them (queryFileReader then reads no file), leaves it not read; a relative path where
+ // the directory is not known is not read either (a query not read is no sign of a protection write)
+ const saved=bound.query,texts=[...(bound.queryTexts??[]),command],dir=ctx?.dir===undefined?ctx?.cwd:ctx.dir;
+ let reader;
+ bound.query=p=>{try{reader??=bound.queryReader(texts.join('\n'),typeof dir==='string'?dir:null);return typeof reader==='function'?reader(p):null;}catch{return null;}};
+ const savedTexts=bound.queryTexts;bound.queryTexts=texts;
+ try{return checkCode(command,ctx,depth,bound);}finally{bound.query=saved;bound.queryTexts=savedTexts;}
+}
+function checkCode(command,ctx,depth,bound){
  if(typeof command!=='string')return null;
  // review 014 H1: the depth of the call that made this bound (a launch or a file judged alone has its own, at depth 1):
  // that call gives the reason of a code that asks surely (bound.sureFirst), as the Bash command's does
@@ -7523,10 +7536,8 @@ export function externalChangeDecision(input,options={}){
  if(off&&!scripts)return null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
  // #2822 (review 001 M1): the reader of the query files of gh api (options.queryReader: src/gh-query-file.mjs
- // queryFileReader, given by the caller), made for the Bash command on its first use
- let reader;
- const queryOf=()=>typeof options.queryReader!=='function'?undefined:p=>{try{reader??=options.queryReader(command,cwd);return typeof reader==='function'?reader(p):null;}catch{return null;}};
- const fresh=(moved,out)=>({left:READ_LIMIT,gitRun:typeof options.gitRun==='function'?options.gitRun:undefined,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null,query:queryOf()});
+ // queryFileReader, given by the caller); checkExternal makes one for each code it reads, where that code runs
+ const fresh=(moved,out)=>({left:READ_LIMIT,gitRun:typeof options.gitRun==='function'?options.gitRun:undefined,moduleEnv:Object.keys(env).some(k=>MODULE_ENV.test(k)&&typeof env[k]==='string'&&env[k]!==''),home:typeof env.HOME==='string'&&P.isAbsolute(env.HOME)?env.HOME:undefined,gitEnv:Object.keys(env).some(k=>/^GIT_(?:DIR|WORK_TREE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|COMMON_DIR)$/.test(k)),gitPlace:Object.keys(env).some(k=>GIT_PLACE.test(k)),nulDevice:(options.platform??process.platform)==='win32',streamsMoved:moved,outMoved:out,expandArgs:Array.isArray(options.positional),tailArgs:Array.isArray(options.positional)&&!(options.positionalDepth>0),handScripts:scripts!==null,queryReader:typeof options.queryReader==='function'?options.queryReader:undefined});
  // One reading of the Bash command: the walk (decided again with the streams moved from the start when an exec moves them),
  // its class, and the operation chosen in a later command.
  const readOnce=(literal,defaultOnly=false)=>{

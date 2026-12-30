@@ -465,3 +465,31 @@ test('#2822 (review 001 M1, M2): a protection mutation in a query file the hook 
  // the hook refuses those paths already (the gh api guard does not read a . or .. segment): they stay refused
  for(const c of ['gh api -X PUT repos/o/r/./rulesets/1 --input f','gh api -X DELETE repos/o/r/issues/../branches/main/protection'])assert.equal(decide(root,c)?.decision,'deny',c);
 });
+
+test('#2822 (CodeRabbit on 9426dc010): a query file is read where the script runs gh; an alias, an operation or variable name and a branch name are no protection write',async t=>{
+ const root=repo(t);
+ const M='mutation{deleteBranchProtectionRule(input:{branchProtectionRuleId:"x"}){clientMutationId}}';
+ fs.mkdirSync(`${root}/sub`);
+ // a script that moves (cd sub) before gh: the file at the top is not the one gh reads, and the one in sub is not read
+ fs.writeFileSync(`${root}/q.graphql`,M);fs.writeFileSync(`${root}/sub/q.graphql`,'query{viewer{login}}');
+ fs.writeFileSync(`${root}/run.sh`,'cd sub\ngh api graphql -F query=@q.graphql\n');
+ assert.notEqual(decide(root,'bash run.sh')?.decision,'ask');
+ // a script that does not move runs gh where it is called: the file there is read (also for a script in another directory)
+ fs.writeFileSync(`${root}/run2.sh`,'gh api graphql -F query=@q.graphql\n');fs.writeFileSync(`${root}/sub/run3.sh`,'gh api graphql -F query=@q.graphql\n');
+ for(const c of ['bash run2.sh','bash sub/run3.sh'])assert.equal(decide(root,c)?.decision,'ask',c);
+ // a script that writes the file before gh: what gh sends is not the file on disk, so it is not read
+ fs.writeFileSync(`${root}/run4.sh`,'echo "query{viewer{login}}" > q.graphql\ngh api graphql -F query=@q.graphql\n');
+ assert.notEqual(decide(root,'bash run4.sh')?.decision,'ask');
+ const {protectionWrite}=await import('../src/gh-api-write.mjs');
+ const g=doc=>['gh','api','graphql','-f',`query=${doc}`];
+ for(const doc of ['query mutation { deleteRepositoryRuleset: viewer { login } }','mutation($deleteRepositoryRuleset:ID!){ viewer{login} }','mutation deleteRepositoryRuleset { addStar(input:{starrableId:"x"}){clientMutationId} }',
+  'mutation { addStar(input:{starrableId:"x"}){ deleteBranchProtectionRule: clientMutationId } }'])
+  assert.equal(protectionWrite(g(doc)),null,doc);
+ for(const doc of ['mutation { x: deleteRepositoryRuleset(input:{repositoryRulesetId:"1"}){clientMutationId} }','query Q { viewer{login} } mutation M { deleteRepositoryRuleset(input:{repositoryRulesetId:"1"}){clientMutationId} }',
+  'fragment F on Mutation { deleteRepositoryRuleset(input:{repositoryRulesetId:"1"}){clientMutationId} } mutation { ...F }'])
+  assert.ok(protectionWrite(g(doc)),doc);
+ // a branch whose name holds protection is renamed (the path ends in rename); the protection of a branch with / is still one
+ for(const ep of ['repos/o/r/branches/feature%2Fprotection/rename','repos/o/r/branches/feature/protection/rename'])assert.equal(protectionWrite(['gh','api','-X','POST',ep,'-f','new_name=x']),null,ep);
+ for(const ep of ['repos/o/r/branches/feature/x/protection/enforce_admins','repos/o/r/branches/rename/protection','repos/o/r/branches/feature%2Fx/protection'])assert.ok(protectionWrite(['gh','api','-X','PUT',ep]),ep);
+ assert.equal(decide(root,'gh api -X POST repos/o/r/branches/feature%2Fprotection/rename -f new_name=x')?.decision==='ask',false);
+});
