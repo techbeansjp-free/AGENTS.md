@@ -156,6 +156,57 @@ export function reviewBase(recorded,defaultBase,git){
  const tip=git(['rev-parse','--verify','--quiet',`${recorded}^{commit}`]);
  return !tip||git(['merge-base','--is-ancestor',tip,defaultBase])!==null?defaultBase:recorded;
 }
+/**
+ * #2791: who ran the worktree-create that made `worktree`: 'subagent' when the call is in a subagent's record of the
+ * origin's session (`<session>/subagents/agent-*.jsonl`), 'self' when it is in the session's own record, null when it is
+ * in neither or in both (another Host, an older record, a file not read: the caller keeps its rule as before). A
+ * subagent's Bash runs with its parent's session id (checked on Claude Code 2.1.337 and 2.1.353), so origin.json alone
+ * cannot tell the two apart, and the parent's prompt before it is not plainly the subagent's work.
+ * The call is a Bash tool_use whose command names worktree-create, started at or before the origin's time, whose result
+ * names the worktree's path; while worktree-create itself asks (requestCapture), its result is not written yet, so a call
+ * with no result counts only where no call has a result naming the path. A file last written more than CALL_WINDOW before
+ * the origin cannot hold that call and is not read.
+ * {by: 'subagent'|'self', task}: task is the text the parent gave that subagent (the first row of its record; the
+ * parent's words, never the user's), or null.
+ */
+/** #2791: the line that names the parent's text a subagent was given as a request file (its worktree, no Issue). */
+export const DELEGATION_HINT='このworktreeは親が作業を委ねたsubagentが作った。元要求のIssueが無ければ、親から受けた委任の本文を一字も変えずに書いたworktreeの外のfileを--request-fileで渡してもよい（利用者の発話ではない本文として、見出しで分けて依頼に入る）。';
+const CALL_WINDOW=10*60*1000;
+export function worktreeMaker({worktree,origin,configDirectory=claudeConfigDirectory()}){
+ if(!worktree||!origin?.sessionId||!SESSION_ID.test(origin.sessionId)||!Number.isFinite(origin.createdAt))return null;
+ const names=new Set([String(worktree),path.resolve(worktree)]);try{names.add(fs.realpathSync(worktree));}catch{/* the path as given */}
+ // The result's text (worktree-create prints JSON, so the path may stand escaped as a JSON string: C:\\r on Windows).
+ const named=text=>[...names].some(n=>text.includes(n)||text.includes(JSON.stringify(n).slice(1,-1)));
+ const resultText=content=>typeof content==='string'?content:Array.isArray(content)?content.map(c=>typeof c==='string'?c:typeof c?.text==='string'?c.text:'').join('\n'):'';
+ let dirs;try{dirs=fs.readdirSync(path.join(configDirectory,'projects'),{withFileTypes:true}).filter(d=>d.isDirectory());}catch{return null;}
+ const byPath=new Map(),pending=new Map();
+ for(const dir of dirs){
+  const base=path.join(configDirectory,'projects',dir.name),sub=path.join(base,origin.sessionId,'subagents');
+  const files=[[path.join(base,`${origin.sessionId}.jsonl`),'self']];
+  try{for(const f of fs.readdirSync(sub))if(/^agent-[A-Za-z0-9_-]+\.jsonl$/.test(f))files.push([path.join(sub,f),'subagent']);}catch{/* no subagents */}
+  for(const [file,kind] of files){
+   let text;try{const st=fs.statSync(file);if(!st.isFile()||st.size>MAX_TRANSCRIPT||st.mtimeMs<origin.createdAt-CALL_WINDOW)continue;text=fs.readFileSync(file,'utf8');}catch{continue;}
+   if(!text.includes('worktree-create'))continue;
+   const calls=new Map();let task=null,first=true;
+   for(const line of text.split('\n')){
+    if(first&&kind==='subagent'&&line.trim()){first=false;try{const r=JSON.parse(line);if(r?.type==='user'&&r.isSidechain){const t=textsOf(r.message?.content).join('\n\n');if(t.trim())task=t;}}catch{/* no task */}}
+    if(!line.includes('worktree-create')&&!line.includes('tool_result'))continue;
+    let r;try{r=JSON.parse(line);}catch{continue;}
+    const content=Array.isArray(r?.message?.content)?r.message.content:[];
+    for(const c of content){
+     if(r.type==='assistant'&&c?.type==='tool_use'&&c.name==='Bash'&&typeof c.id==='string'&&/\bworktree-create\b/.test(String(c.input?.command??''))&&Date.parse(r.timestamp??'')<=origin.createdAt)calls.set(c.id,null);
+     else if(r.type==='user'&&c?.type==='tool_result'&&calls.has(c.tool_use_id))calls.set(c.tool_use_id,resultText(c.content));
+    }
+   }
+   const add=(map,value)=>{if(!map.has(kind))map.set(kind,new Set());map.get(kind).add(value);};
+   for(const result of calls.values()){if(result===null)add(pending,task);else if(named(result))add(byPath,task);}
+  }
+ }
+ const found=byPath.size?byPath:pending;
+ if(found.size!==1)return null;
+ const [[by,tasks]]=[...found];
+ return {by,task:by==='subagent'&&tasks.size===1?[...tasks][0]:null};
+}
 /** The time the same session made its previous worktree in this repository (0 when none): prompts before it belong to that work. */
 export function originBoundary(worktree,origin){
  if(!origin?.sessionId)return 0;
@@ -182,7 +233,7 @@ export const EARLIER_MAX=8000,CAPTURED='この会話の記録からreview-runが
 /** #2448: a prompt whose every sentence is a question (「あとどれくらいで終わりそう？」「進捗は？」). */
 export const questionsOnly=text=>{const parts=String(text).split(/(?<=[。．.!?！？])\s*|\n+/).map(x=>x.trim()).filter(Boolean);return parts.length>0&&parts.every(x=>/[?？]$/.test(x));};
 export const UNSURE_HEADING='### 別の作業場所を作った後・別のsessionでの利用者の発話（この作業への追記か別の件かを記録から決められない。古い順）';
-export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed=[]}){
+export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed=[],maker=null}){
  if(!session?.entries)return {ok:false,kind:'no-record',reason:session?.reason??'記録が無い'};
  const no=reason=>({ok:false,kind:'unidentified',reason});
  if(!origin)return no('このworktreeにworktree-createの記録が無い（worktree-create以外で作ったか、記録を残す前の版で作った）');
@@ -203,6 +254,9 @@ export function sessionRequest({origin,session,boundary=0,until=Infinity,resumed
  // (foreignIssue, with the worktree's remote), not here.
  const named=Number.isSafeInteger(origin.issue)&&origin.issue>0?[...new Set(issueRefs(start).map(r=>r.number))]:[];
  const ownIssue=named.includes(String(origin.issue)),head=`「${clip(start,40)}」`;
+ // #2791: a worktree a subagent made (worktreeMaker): the prompt before it is the parent's conversation with its user (a
+ // progress request such as 「現状報告をして」 is not told apart by its form), unless it names this worktree's Issue.
+ if((typeof maker==='string'?maker:maker?.by)==='subagent'&&!ownIssue)return no(`worktree-createの直前の利用者の発話${head}は親の会話のもので、このworktreeは親が作業を委ねたsubagentが作った（この発話を委ねた作業の依頼と決められない）`);
  if(last.at<=boundary&&!ownIssue)return no(`worktree-createの直前の利用者の発話${head}は、同じsessionが前のworktreeを作るより前のもので、その後に利用者の発話が無い（この作業の依頼と決められない）`);
  if(named.length&&!ownIssue)return no(`worktree-createの直前の利用者の発話${head}は別のIssue（${named.map(n=>`#${n}`).join('、')}）を挙げ、このworktreeのIssue #${origin.issue} を挙げない（この作業の依頼と決められない）`);
  if(!ownIssue&&questionsOnly(start))return no(`worktree-createの直前の利用者の発話${head}は質問だけで、この作業の依頼と決められない`);
@@ -286,12 +340,14 @@ export function additionParts(additions,heading){
  */
 export function requestCaptured(worktree,options){return requestCapture(worktree,options).ok;}
 /** requestCaptured with the reason when not: {ok, reason} (#2448: the next line says which prompt was not taken). */
-export function requestCapture(worktree,{session=sessionEntries}={}){
+export function requestCapture(worktree,{session=sessionEntries,configDirectory}={}){
  try{
   const stateDir=reviewStateDir(worktree),origin=stateDir?readOrigin(stateDir):null;
   if(!origin?.sessionId)return {ok:false,reason:null};
-  const r=sessionRequest({origin,session:session({sessionId:origin.sessionId}),boundary:originBoundary(worktree,origin)});
-  return r.ok?{ok:true,reason:null}:{ok:false,reason:r.kind==='unidentified'?r.reason:null};
+  const maker=worktreeMaker({worktree,origin,...configDirectory?{configDirectory}:{}});
+  const r=sessionRequest({origin,session:session({sessionId:origin.sessionId}),boundary:originBoundary(worktree,origin),maker});
+  // #2791 (review 001 H1): a subagent's worktree: the next line names the text its parent gave it as a request file too.
+  return r.ok?{ok:true,reason:null}:{ok:false,reason:r.kind==='unidentified'?r.reason:null,delegated:maker?.by==='subagent'};
  }catch{return {ok:false,reason:null};}
 }
 export const digest=text=>createHash('sha256').update(bare(text)).digest('hex');

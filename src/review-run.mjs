@@ -45,12 +45,12 @@ import {distributedAssetDigests} from './project-assets.mjs';
 import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection,codeGraphUnconfirmed} from './code-graph-diff.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
 import {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA,addAllTree,BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
-import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest} from './session-request.mjs';
+import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest,worktreeMaker,DELEGATION_HINT} from './session-request.mjs';
 import {sameHeadRecheck} from './review-evidence.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
 export {additionalBranchFindings,reviewStateDir,reviewRuns,judgeRun,openChain,chainStatusFiles} from './review-record.mjs';
-export {sessionEntries,readOrigin,originBoundary,UNSURE_HEADING,sessionRequest,additionParts,requestCaptured,requestCapture,questionsOnly,issueRefs,recheckScope} from './session-request.mjs';
+export {sessionEntries,readOrigin,originBoundary,UNSURE_HEADING,sessionRequest,additionParts,requestCaptured,requestCapture,questionsOnly,issueRefs,recheckScope,worktreeMaker} from './session-request.mjs';
 
 function failedAttemptEntries(run){
  const paths=run.parts&&!fs.existsSync(path.join(run.outputDir,SPLIT_INDEX_FILE))?run.parts:[run.outputDir];
@@ -203,17 +203,36 @@ export function chainBinding(runs,start){
  const first=start<0?null:runs[start];if(!first)return null;
  const own={dir:first.dir,runs:[]};
  if(fs.existsSync(path.join(first.dir,BINDING_FILE))||fs.existsSync(path.join(first.dir,'request.md')))return own;
- const carried=first.status?.review?.carried?.statusSha256;
- if(!Array.isArray(carried)||!carried.length)return own;
+ const line=carriedChain(runs,start);if(!line)return own;
+ const up=chainBinding(runs,line.at);return {dir:up.dir,runs:[...up.runs,...line.runs]};
+}
+/**
+ * The chain the first review runs[start] carried (review.carried): {at (the index of that chain's first review), runs (its
+ * runs up to the one carried, oldest first)}, or null when it carried nothing or the chain is not in the record. Found
+ * by status hashes only (chainBinding).
+ */
+export function carriedChain(runs,start){
+ const carried=runs[start]?.status?.review?.carried?.statusSha256;
+ if(!Array.isArray(carried)||!carried.length)return null;
  const within=(run,hashes)=>usable(run)&&run.statusHashes?.length>0&&run.statusHashes.every(hash=>hashes.includes(hash));
  const chain=[];
  for(let at=runs.slice(0,start).findLastIndex(run=>within(run,carried));at>=0;){
   const run=runs[at];chain.unshift(run);
-  if(run.status.review.kind==='initial'){const up=chainBinding(runs,at);return {dir:up.dir,runs:[...up.runs,...chain]};}
+  if(run.status.review.kind==='initial')return {at,runs:chain};
   const previous=(run.status.review.previous??[]).map(link=>link?.statusSha256).filter(hash=>typeof hash==='string');
   at=previous.length?runs.slice(0,at).findLastIndex(candidate=>within(candidate,previous)):-1;
  }
- return own;
+ return null;
+}
+/**
+ * #2775 (option 1): the first review whose start bounds the decisions a request of a chain carries, from that chain's own
+ * first review (history[at]): itself, or, where it carried open findings (a new first review), the first review of the
+ * first chain along the carried line in the whole record (the decisions those findings rest on are still in force).
+ */
+export function decisionsChainStart(history,at){
+ let i=at;
+ for(const seen=new Set();i>=0&&!seen.has(i);){seen.add(i);const line=carriedChain(history,i);if(!line||line.at>=i)break;i=line.at;}
+ return i;
 }
 /**
  * #2442 (independent review 008 Q1): the request of a new first review the decision owner allowed, from the request of
@@ -334,23 +353,49 @@ const ISSUE_SECTION=new RegExp(`^### Issue #(\\d+)${escaped(ISSUE_BODY_KIND)}\\n
 /**
  * #2753 (2): the Issue sections of the original request of `text`: `### Issue #N（…）` lines between "## 元要求の原文" and
  * the end of the original request, read in order; the body of a section review-run wrote (with its length) is skipped,
- * so no line of it counts. {count, number, withBody, sections: [{at, bodyStart, bodyEnd, number}]}; `legacy` when a
- * section with a body has no length (a request of an older review-run: its end cannot be told).
+ * so no line of it counts; #2796: a heading with nothing under it (headingBody) is not counted. {count, number, heading
+ * and headingBody (the first heading counted, as written, and the text under it), withBody, sections: [{at, bodyStart,
+ * bodyEnd, number}]}; `legacy` when a section with a body has no length (a request of an older review-run: its end
+ * cannot be told).
  */
+// #2796: the text under an Issue heading: up to the next heading of the request's own layout (another `### Issue #N（`,
+// a section review-run writes into the original) or `end`. Any other heading (`## 目的` of a pasted Issue body, a
+// `#### 受入条件`) is part of it. A heading counts only when that text is not all white space: a heading with nothing under
+// it (a parent's pasted `### Issue #5（本文なし）`) names no Issue to read again.
+// (CodeRabbit on 617b95155) Also the sections review-run adds after a --request-file (fileの後の… and 作業開始より前の…).
+const LAYOUT_HEADING=/^### (?:Issue #\d+（|依頼の原文（|作業開始の発話（|作業開始より前の発話（|それより前の発話（|fileの後の利用者の発話（|その後の利用者の発話（|別の作業場所を作った後|初回のレビューの後の利用者の発話)/gm;
+const headingBody=(text,at,end)=>{
+ const from=text.indexOf('\n',at);if(from<0||from>=end)return '';
+ const next=new RegExp(LAYOUT_HEADING.source,'gm');next.lastIndex=from+1;const found=next.exec(text);
+ return text.slice(from+1,Math.min(end,found?found.index:Infinity));
+};
+const headingHasBody=(text,at,end)=>/\S/.test(headingBody(text,at,end));
+// #2796: why the one Issue heading of an original without review-run's Issue section is not read again. "本文なし" only for
+// review-run's own sections of no body: `（本文なし）` with its note that gh could not read it (issueUnreadNote), or its
+// section of an empty body (length 0). Any other heading with text under it (the parent's, whatever it says) has a body,
+// kept as the parent gave it.
+const notReadIssueWhy=(heading,number,body)=>{
+ const lead=String(body).replace(/^\s+/,'');
+ const unread=heading===`### Issue #${number}（本文なし）`&&lead.startsWith(`Issue #${number} は読めなかった（`);
+ const empty=heading===`### Issue #${number}${ISSUE_BODY_KIND}`&&new RegExp(`^(?:${escaped(REVIEW_RUN_NOTE)}[^\\n]*\\n)?title: [^\\n]*\\nurl: [^\\n]*\\n${escaped(ISSUE_LENGTH_PREFIX)}0字`).test(lead);
+ return unread||empty?`Issue #${number} は鎖の初回の依頼で本文なし`
+  :`Issue #${number} の本文は鎖の初回の依頼で親が渡した原文の中にある。review-runが入れた本文の節ではないので、読み直さず原文のまま`;
+};
 export function originalIssueHeadings(text){
  const start=text.indexOf('\n## 元要求の原文\n');if(start<0)return {count:0,sections:[]};
- const end=nextAt(text,start+1,ORIGINAL_END),sections=[];let count=0,number=null,withBody=false,legacy=false;
+ const end=nextAt(text,start+1,ORIGINAL_END),sections=[];let count=0,number=null,first=null,firstBody='',withBody=false,legacy=false;
  const heading=/^### Issue #(\d+)（[^\n]*$/gm;heading.lastIndex=start;
  for(let m=heading.exec(text);m&&m.index<end;m=heading.exec(text)){
-  count++;number??=m[1];
   const section=ISSUE_SECTION.exec(text.slice(m.index));
   if(section){
    const bodyStart=m.index+section[0].length,bodyEnd=bodyStart+Number(section[2]);
-   if(bodyEnd<=text.length&&(bodyEnd===text.length||/\s/.test(text[bodyEnd]))){sections.push({at:m.index,bodyStart,bodyEnd,number:m[1]});withBody||=bodyEnd>bodyStart;heading.lastIndex=bodyEnd;continue;}
+   if(bodyEnd<=text.length&&(bodyEnd===text.length||/\s/.test(text[bodyEnd]))){count++;number??=m[1];first??=m[0];sections.push({at:m.index,bodyStart,bodyEnd,number:m[1]});withBody||=bodyEnd>bodyStart;heading.lastIndex=bodyEnd;continue;}
   }
+  const body=headingBody(text,m.index,end);if(!/\S/.test(body))continue;
+  count++;number??=m[1];if(first===null){first=m[0];firstBody=body;}
   if(m[0]===`### Issue #${m[1]}${ISSUE_BODY_KIND}`){withBody=true;legacy=true;}
  }
- return {count,number,withBody:count===1&&withBody,legacy,sections};
+ return {count,number,heading:first,headingBody:firstBody,withBody:count===1&&withBody,legacy,sections};
 }
 /**
  * #2753 (2), (4), (7): the request `text` with the Issue body of its original request read again (`read(number)`:
@@ -363,7 +408,7 @@ export function refreshedIssue(text,{first=text,read,readAt=new Date().toISOStri
  const heads=originalIssueHeadings(first);
  if(heads.count===0)return kept('鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い');
  if(heads.count>1)return kept(`鎖の初回の依頼の元要求に「### Issue #N」の見出しが${heads.count}つある`);
- if(!heads.withBody)return kept(`Issue #${heads.number} は鎖の初回の依頼で本文なし`);
+ if(!heads.withBody)return kept(heads.sections.length?`Issue #${heads.number} は鎖の初回の依頼で本文なし`:notReadIssueWhy(heads.heading,heads.number,heads.headingBody));
  if(heads.legacy)return kept(`Issue #${heads.number} の本文の字数の記録が無い（前の版のreview-runが書いた依頼）ので、本文の終わりを決められない`);
  const mine=originalIssueHeadings(text),section=mine.count===1?mine.sections[0]:null;
  if(!section||section.number!==heads.number)return kept(`前の依頼に Issue #${heads.number} の本文の節が見つからない`);
@@ -414,9 +459,10 @@ export function refreshedIssueSection({original,issue},{read,readAt=new Date().t
  const kept=why=>({original,issue,line:`Issueの本文：読み直していない（${why}）。元要求の原文は前の依頼のまま。`});
  // #2753 (2) (review 003 Q1): read again only when the original holds exactly one `### Issue #N（` heading. The headings
  // are only counted (to refuse), never used to cut the text; the body of review-run's own section is not searched.
- const heads=[...original.matchAll(/^### Issue #(\d+)（[^\n]*$/gm)].filter(m=>!issue||m.index<issue.bodyStart||m.index>=issue.bodyEnd);
+ // #2796: a heading with no body under it is not counted (headingHasBody).
+ const heads=[...original.matchAll(/^### Issue #(\d+)（[^\n]*$/gm)].filter(m=>(!issue||m.index<issue.bodyStart||m.index>=issue.bodyEnd)&&(issue?.at===m.index||headingHasBody(original,m.index,original.length)));
  if(heads.length>1)return kept(`鎖の初回の依頼の元要求に「### Issue #N」の見出しが${heads.length}つある`);
- if(!issue)return kept(heads.length?`Issue #${heads[0][1]} は鎖の初回の依頼で本文なし（review-runが入れたIssueの本文の節が無い）`:'鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い');
+ if(!issue)return kept(heads.length?`${notReadIssueWhy(heads[0][0],heads[0][1],headingBody(original,heads[0].index,original.length))}（review-runが入れたIssueの本文の節が無い）`:'鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い');
  const heading=`### Issue #${issue.number}${ISSUE_BODY_KIND}`;
  let got=null,why=null;
  try{got=read(issue.number);if(typeof got?.body!=='string')throw Error('no body');}catch(error){why=oneLine(error?.message??error,200);}
@@ -772,7 +818,7 @@ export function originNext(worktree,origin){
  * (another Host) passes as unverified; a record without an identified start passes only when the file holds one of
  * the user's prompts in full, and says that this is all that was checked.
  */
-export function originalCheck(original,identified,session){
+export function originalCheck(original,identified,session,task=null){
  const text=flat(original);
  if(identified?.ok)return text.includes(flat(identified.start))?{ok:true}:{ok:false,kind:'mismatch',missing:sentences(identified.start).filter(s=>!text.includes(flat(s))).slice(0,3)};
  if(!session?.entries)return {ok:true,unverified:identified?.reason??session?.reason??'記録が無い'};
@@ -781,7 +827,12 @@ export function originalCheck(original,identified,session){
  // longer prompt a file of 「はい」 alone would drop the real request (independent review M1).
  const long=session.entries.filter(e=>norm(e.text).length>=MIN_TEXT);
  const held=long.length?long.some(e=>text.includes(flat(e.text))):session.entries.some(e=>Boolean(norm(e.text))&&text===flat(e.text));
- return held?{ok:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このsessionの利用者の発話の1つを全文で含むことだけ確かめた`}:{ok:false,kind:'unidentified',reason:identified?.reason??'理由なし'};
+ if(held)return {ok:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このsessionの利用者の発話の1つを全文で含むことだけ確かめた`};
+ // #2791 (review 001 H1): a worktree a subagent made (worktreeMaker's task): the file may hold the text its parent gave
+ // it, in full. It is the parent's text, not the user's: the request says so in its heading (delegation).
+ // The same bound as a prompt (#2379): a short text passes only as the whole file.
+ if(typeof task==='string'&&norm(task)&&(norm(task).length>=MIN_TEXT?text.includes(flat(task)):text===flat(task)))return {ok:true,delegation:true,unverified:`作業開始の発話を特定できない（${identified?.reason??'理由なし'}）。このworktreeを作ったsubagentへの親の委任の本文を全文で含むことだけ確かめた（利用者の発話ではない）`};
+ return {ok:false,kind:'unidentified',reason:identified?.reason??'理由なし'};
 }
 
 // A warning Node prints while a test runs ("(node:123) ExperimentalWarning: …", "(node:123) [DEP0040] DeprecationWarning:
@@ -1965,7 +2016,14 @@ export async function runReviewRun(args,deps={}){
  // #2611 (1): the PR body and the decision owner's design decisions. #2753 (3): every decision made after the first review
  // of the chain the request continues was started (its record), whatever review of the chain came last. Nothing without a
  // github.com origin (null); a read that fails is a note in the section, never a stop.
- const chainStartOf=run=>{const at=runs.indexOf(run),first=at<0?null:runs.slice(0,at+1).findLast(r=>r.status?.review?.kind==='initial');const t=reviewTimestamp(first?.status?.startedAt);return Number.isFinite(t)?new Date(t).toISOString():null;};
+ // #2775 (option 1): a chain begun by a new first review that carried open findings starts where the first chain along
+ // its carried line started (decisionsChainStart); a chain that carried nothing, at its own first review.
+ // The chain's own first review is found in the runs in force, as before; the carried line in the whole record (history:
+ // the chain carried may be settled), by status hashes (carriedChain).
+ const chainStartOf=run=>{
+  const at=runs.indexOf(run),own=at<0?null:runs.slice(0,at+1).findLast(r=>r.status?.review?.kind==='initial'),i=own?history.indexOf(own):-1;
+  const first=i<0?own:history[decisionsChainStart(history,i)];const t=reviewTimestamp(first?.status?.startedAt);return Number.isFinite(t)?new Date(t).toISOString():null;
+ };
  const readReference=since=>{
   try{
    const found=originRepository(args=>git(worktree,args)),branch=currentBranch(worktree);
@@ -2334,8 +2392,10 @@ export async function runReviewRun(args,deps={}){
  const identify=()=>{
   const origin=originOf(),cur=current(),other=origin?.sessionId&&origin.sessionId!==cur.sessionId?recordOf(origin.sessionId):null,made=other??cur;
   const until=(deps.until??originNext)(worktree,origin);
-  const request=sessionRequest({origin,session:made,boundary:(deps.boundary??originBoundary)(worktree,origin),until,resumed:other&&cur.entries?cur.entries:[]});
-  return {request,checked:made.entries?made:cur,cur,origin,until};
+  // #2791: the worktree a subagent made (its call is in the subagent's record): the parent's prompt is not its start.
+  const maker=worktreeMaker({worktree,origin,...deps.configDirectory?{configDirectory:deps.configDirectory}:{}});
+  const request=sessionRequest({origin,session:made,boundary:(deps.boundary??originBoundary)(worktree,origin),until,resumed:other&&cur.entries?cur.entries:[],maker});
+  return {request,checked:made.entries?made:cur,cur,origin,until,maker};
  };
  let promptFile,original,originalLabel,issue,issueNumber=o.issue,issueUnread=null,identified,additions=[],added=[],seenAt=0,since=Infinity,leftAt=-Infinity;const recovery=[];
  if(recheck){
@@ -2395,9 +2455,11 @@ export async function runReviewRun(args,deps={}){
    // The file is checked against the start of the work in the conversation's record. The two stops are different:
    // a mismatch (the start is known and the file lacks it), and a start that cannot be told with a file holding none
    // of the user's prompts in full.
-   const check=originalCheck(original,identified,sess);
+   const check=originalCheck(original,identified,sess,found.maker?.task??null);
+   // #2791: the parent's text given to the subagent is set apart from the user's words by its heading.
+   if(check.delegation)originalLabel=`${originalLabel}。このworktreeを作ったsubagentへの親の委任の本文。利用者の発話ではない`;
    if(!check.ok&&check.kind==='mismatch'){stdout.push(`ASC review-run: 不一致：--request-file（${o.requestFile}）は、この作業の開始の発話（worktree-createの直前の利用者の発話）を全文では含まない（要約・抜粋・別の依頼）。Reviewerを起動していない。--request-fileを外して実行すれば、この命令が会話の記録から原文を取り込む。その発話がこの作業の要求でない場合だけ、--issue <N>で元要求のIssueを渡す。欠けている文: ${check.missing.map(x=>`「${oneLine(x,80)}」`).join(' ')}`);return stopped();}
-   if(!check.ok){stdout.push(`ASC review-run: 特定できない：この作業の開始の発話を会話の記録から特定できず（${check.reason}）、--request-file（${o.requestFile}）はこのsessionの利用者の発話のどれも全文では含まない（要約・抜粋）。Reviewerを起動していない。元要求がIssueにあるなら--issue <N>で渡す。無ければ、利用者の依頼の原文を一字も変えずにfileへ書く（原文が手元に無ければ止めて利用者に求める。照合を通すために要約や別の依頼を足さない。記録に${MIN_TEXT}字以上の発話が無ければ、短い発話はその発話だけを書いたfileで照合する）。`);return stopped();}
+   if(!check.ok){stdout.push(`ASC review-run: 特定できない：この作業の開始の発話を会話の記録から特定できず（${check.reason}）、--request-file（${o.requestFile}）はこのsessionの利用者の発話のどれも全文では含まない（要約・抜粋）。Reviewerを起動していない。元要求がIssueにあるなら--issue <N>で渡す。無ければ、利用者の依頼の原文を一字も変えずにfileへ書く（原文が手元に無ければ止めて利用者に求める。照合を通すために要約や別の依頼を足さない。記録に${MIN_TEXT}字以上の発話が無ければ、短い発話はその発話だけを書いたfileで照合する）。`);if(found.maker?.by==='subagent')stdout.push(`ASC review-run: ${DELEGATION_HINT}`);return stopped();}
    if(check.unverified)stdout.push(`ASC review-run: 元要求の原文を会話の記録と照合できなかった（${check.unverified}）。fileの内容をそのまま依頼に入れた。`);
    if(identified.ok){
     // #2179 (CodeRabbit on #2313): what the user said after the start, before this first review, is part of the request
@@ -2423,6 +2485,7 @@ export async function runReviewRun(args,deps={}){
    stdout.push(`ASC review-run: 元要求がIssueの本文にあるなら: ${issueLine}`);
    if(skipped&&known)stdout.push(`ASC review-run: 取り込まなかった発話がこの作業の依頼なら（見つけた問題を起票して直す依頼等）、その発話を一字も変えずに書いたworktreeの外のfileをIssueと併せて渡す: ${issueLine} --request-file '<原文の絶対path>'`);
    stdout.push(`ASC review-run: 無ければ${skipped&&!known?'（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）':''}、利用者の依頼の原文を一字も変えずに書いたworktreeの外のfileを渡す（要約しない。原文が手元に無ければ止めて利用者に求める）: ${cmd('file')}`);
+   if(found.maker?.by==='subagent')stdout.push(`ASC review-run: ${DELEGATION_HINT}`);
    return done(2);
   }
   // #2179 (astra C-H3, CodeRabbit on #2313): a start that only points at an Issue (「#42を実装して」) is not the request: the
