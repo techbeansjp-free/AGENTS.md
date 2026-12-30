@@ -283,3 +283,97 @@ test('#2719 review 003 H1: a quote inside a command substitution does not hide w
  for(const c of [`H=${H}; M=$(node x | python3 -c "import json; print(1)"); gh pr merge 12 --match-head-commit "$H"`,`H=${H}; gh pr view 12 --json x -q '.a | select(.b)'; gh pr merge 12 --match-head-commit $H`])
   assert.deepEqual(mergeCalls(c,0,{detail:true}).map(x=>x.sha),[H],c);
 });
+
+test('#2826: a literal HEAD survives remote reads and commands after the merge, and reaches the evidence check',()=>{
+ for(const ref of ['$H','"$H"','${H}','"${H:?}"']){
+  const c=`git fetch && echo ok && H=${H} && gh pr merge 12 --match-head-commit ${ref} && [ "$(git rev-parse FETCH_HEAD)" = $H ]`;
+  assert.deepEqual(mergeCalls(c,0,{detail:true}).map(x=>x.sha),[H],c);
+  assert.equal(whole(c),null,c);
+  assert.deepEqual([...whole(c.replace(H,OTHER)).kinds],['merge.evidence'],c);
+ }
+ for(const c of [
+  `H=${H}; gh pr view 12 | grep open | head; gh pr comment 12 -b ok >/dev/null; gh pr merge 12 --match-head-commit="$H" | tail -1; [ -z "$(git -C $W status)" ]`,
+  `H=${H}; gh pr merge 12 --match-head-commit "$H"; H=${OTHER}`,
+  `H=${H}; for i in 1 2; do gh pr merge 12 --match-head-commit "$H"; done; read H`,
+ ])assert.deepEqual(mergeCalls(c,0,{detail:true}).map(x=>x.sha),[H],c);
+ const long='a'.repeat(64),command=`H=${long}; git fetch; gh pr merge 12 --match-head-commit $H; read H`;
+ assert.deepEqual(mergeCalls(command,0,{detail:true}).map(x=>x.sha),[long]);
+ assert.deepEqual([...whole(command).kinds],['merge.evidence']);
+ const twice=`H=${H}; gh pr merge 12 --match-head-commit $H; read H; gh pr merge 12 --match-head-commit $H`;
+ assert.deepEqual(mergeCalls(twice,0,{detail:true}).map(x=>x.sha),[H,null]);
+ assert.equal(merge(twice)?.decision,'deny');
+});
+
+test('#2826: a retaken HEAD or a possible change before a merge or its next iteration remains refused',()=>{
+ const run='gh pr merge 12 --match-head-commit "$H"';
+ for(const start of ['H=$(gh pr view 12 --json headRefOid -q .headRefOid)','H=`git rev-parse HEAD`',
+  ...['read H',`H=${OTHER}`,'export H=x','declare H=x','typeset H=x','local H=x','printf -v H x','mapfile H','getopts x H',
+   'let H=1','unset H','eval "H=x"','source x','. x','((H=1))','trap "H=x" DEBUG','alias gh=x','f(){ H=x; }; f','shift'].map(s=>`H=${H}; ${s}`),
+ ]){
+  const c=`${start}; ${run}; [ -z "$X" ]`;
+  assert.equal(merge(c)?.decision,'deny',c);
+  assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.sha),false,c);
+ }
+ for(const after of [`H=${OTHER}`,'read H','trap "H=x" DEBUG'])
+  assert.equal(merge(`H=${H}; for i in 1 2; do ${run}; ${after}; done; [ -z "$X" ]`)?.decision,'deny',after);
+});
+
+test('#2826: literal string and file tests preserve a fixed HEAD in an && chain',()=>{
+ const run='gh pr merge 12 --squash --match-head-commit $H';
+ const c=`git fetch -q origin && git -C $W merge-base --is-ancestor origin/main HEAD && echo up-to-date && H=${H} && [ "$(git -C $W rev-parse HEAD)" = $H ] && ${run} && read H`;
+ assert.equal(whole(c),null,c);
+ for(const args of ['"$(git -C "$W" rev-parse HEAD)" = $H','"a b" != ${H}',"'a b' == fixed",'-n "$unknown"','-z "$(true)"',
+  ...['-e','-f','-d','-s','-r','-w','-x','-L'].map(op=>`${op} /tmp/file`)]){
+  for(const check of [`[ ${args} ]`,`test ${args}`]){
+   const command=`git fetch && H=${H} && ${check} && ${run}`;
+   assert.deepEqual(mergeCalls(command,0,{detail:true}).map(x=>x.sha),[H],command);
+  }
+ }
+});
+
+test('#2826: tests with arithmetic, other operators, extra words or variable arity stay unread',()=>{
+ const run='gh pr merge 12 --match-head-commit $H';
+ for(const args of [
+  ...['-eq','-ne','-lt','-le','-gt','-ge','-a','-o'].map(op=>`1 ${op} X=1`),
+  '-t X=1','-v X','-o foo','-a foo','! x','! -n x',"'(' x ')'","x '=' y",'"-n" x',
+  'x','-n x y','a = b c','-n x -a -n y','x $OP y','$(echo a) = $H','-n $X','-n $X$H','-n "$@"',
+  '-n ""$X""','-n *','-n {x,y}','-n $SPACE','-n $EMPTY','-n $GLOB','-n $LATER','-n "${H:0:9}"',
+ ])for(const check of [`[ ${args} ]`,`test ${args}`]){
+  const c=`H=${H}; SPACE='a b'; EMPTY=''; GLOB='*'; LATER=x; ${check}; LATER=y; ${run}`;
+  assert.equal(merge(c)?.decision,'deny',c);
+ }
+ for(const check of ['[ -n x','[ -n x "]"','test -n x ]','[ -n x ] ]','for x in one "two words"; do [ -n $x ]; done'])
+  assert.equal(merge(`H=${H}; ${check}; ${run}`)?.decision,'deny',check);
+});
+
+for(const sh of ['bash','zsh'])test(`#2826: string and file tests do not set variables in ${sh}`,t=>{
+ const code=`H=original
+[ "$(H=changed; echo original)" = $H ] &&
+test "$H" != H=changed &&
+[ -n "H=changed" ] &&
+test -d / &&
+[ -z "" ] &&
+echo "$H"`;
+ const r=spawnSync(sh,[...sh==='bash'?['--norc','--noprofile']:['-f'],'-c',code],{encoding:'utf8',env:{},timeout:10000});
+ if(r.error?.code==='ENOENT')return t.skip(`no ${sh}`);
+ assert.equal(r.status,0,r.stderr);
+ assert.equal(r.stdout.trim(),'original');
+});
+
+test('#2826: only merge HEAD can rely on a first literal cd to an existing directory before &&',t=>{
+ const dir=tempDir('asc-head-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'file'),spaced=path.join(dir,'作業 directory');
+ fs.writeFileSync(file,'');fs.mkdirSync(spaced);
+ const run=`H=${H}; gh pr merge 12 --match-head-commit $H`;
+ for(const dest of [dir,`"${spaced}"`,`'${spaced}'`]){
+  const c=`cd ${dest} && ${run}`;
+  assert.equal(whole(c),null,c);
+  assert.equal(literalVariants(c).variantsOf(2)[0].words.at(-1).v,'$H',c);
+  assert.deepEqual([...whole(c.replace(H,OTHER)).kinds],['merge.evidence'],c);
+ }
+ for(const before of [`cd ${dir}/missing`,`cd ${file}`,'cd .','cd "$D"','cd ~/x',`cd ${dir}/*`,`cd "${dir}"/`,
+  `cd -P ${dir}`,`cd ${dir} extra`,`echo ok; cd ${dir}`,`cd ${dir} && false`,`cd ${dir} || false`]){
+  const c=`${before} && ${run}`;
+  assert.deepEqual([...whole(c).kinds],['merge.head'],c);
+ }
+});

@@ -477,3 +477,41 @@ test('#2437 review M1: passes and removals of a merge-check before #2437 and of 
  assert.match(decide(root,MERGE,{now:T0+100})?.reason??'',/束縛が無い/,'this hook does not use it');
  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0+200,T0+300)}),[legacy],'a failure removes it');
 });
+
+test('#2826: evidence follows a single leading literal cd to a checkout, only up to the merge',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const run=`gh pr merge 12 --match-head-commit ${H}`;
+ for(const sep of [' && ','; ','\n'])
+  assert.equal(decide(cwd,`cd ${root}${sep}git fetch && ${run}; cd ${cwd}`),null,sep);
+ const spaced=path.join(root,'作業 directory');
+ fs.mkdirSync(path.join(spaced,'.git'),{recursive:true});
+ assert.equal(writeEvidence(passed(),{cwd:spaced,now:T0}).written,true);
+ for(const dir of [root,spaced])for(const q of ['"',"'"]){
+  assert.equal(decide(cwd,`cd ${q}${dir}${q} && ${run}`),null,dir);
+  assert.equal(decide(cwd,`cd ${q}${dir}${q} && H=${H}; gh pr merge 12 --match-head-commit $H`),null,dir);
+ }
+ assert.equal(decide(cwd,`cd ${root} && H=${H} && gh pr merge 12 --match-head-commit "$H" && [ -n "$H" ]`),null);
+ assert.equal(decide(cwd,`cd ${root} && ${run.replace(H,OTHER)}`)?.decision,'deny');
+ assert.equal(decide(root,`cd ${cwd} && ${run}`)?.decision,'deny','never borrow another checkout’s pass');
+ assert.equal(decide(cwd,`cd ${root}; [ -n "$H" ] && ${run}`),null);
+ assert.equal(decide(cwd,`cd ${root}; ${run}; cd ${cwd}; ${run}`)?.decision,'deny','each merge has its own location');
+ assert.equal(decide(cwd,`cd ${root}; for i in 1 2; do ${run}; cd ${cwd}; done`)?.decision,'deny','the next iteration may run elsewhere');
+});
+
+test('#2826: no evidence lookup in a parent, a non-checkout or after an ambiguous directory change',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ const child=path.join(root,'child');fs.mkdirSync(child);
+ const plain=tempDir('asc-plain-');t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const run=`gh pr merge 12 --match-head-commit ${H}`;
+ for(const pre of [`cd ${child}`,`cd ${plain}`,`cd ${root}; cd ${cwd}`,`cd ${root}; pushd ${cwd}`,`cd ${root}; popd`,
+  `cd ${root}; chdir ${cwd}`,`cd ${root}; builtin cd ${cwd}`,`cd ${root}; eval "cd ${cwd}"`,`echo ok; cd ${root}`,
+  `cd "${root}"/`,`cd ${root}/*`,'cd "$D"','cd ~/x','cd relative',`cd -P ${root}`,`cd ${root} extra`,
+  `cd ${root} || true`,`cd ${root}; env -C ${cwd}`]){
+  const c=pre.includes('env -C')?`${pre} ${run}`:`${pre} && ${run}`;
+  assert.equal(decide(cwd,c)?.decision,'deny',c);
+ }
+ assert.equal(decide(root,`cd ${plain}; ${run}`),null,'non-checkout keeps input.cwd');
+ assert.equal(decide(root,`cd ${cwd}; cd ${root}; ${run}`),null,'second cd keeps input.cwd');
+});

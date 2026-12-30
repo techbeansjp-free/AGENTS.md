@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {toolDecision} from '../src/edit-context.mjs';
 import {writeCalls,ghWriteDecision} from '../src/merge-guard.mjs';
+import {valueText} from '../src/literal-vars.mjs';
 import {ghWriteShape,WRITE_ROWS,WRITE_KINDS} from '../src/gh-api-write.mjs';
 import {shimShape,shimVerdict} from '../src/exec-shim.mjs';
 import {writeEvidence} from '../src/merge-evidence.mjs';
@@ -189,9 +190,6 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh api -X POST repos/o/r/merges -f "base=$B" -f head=x','ghapi.unread','新しく止まる'],
   ['gh api -X DELETE "repos/o/r/git/refs/heads/$B"','ghapi.unread','新しく止まる'],
   ['gh api -X PATCH "$URL" -f a=b','ghapi.unread','新しく止まる'],
-  // The decision on PR #2666 (comment 8130094447), hole A: an unquoted variable in the endpoint, on any route, also a read.
-  ['gh api repos/o/r/pulls/$N','ghapi.unread','新しく止まる'],
-  ['gh api repos/$R/pulls/1/comments','ghapi.unread','新しく止まる'],
   ['gh api {-XDELETE,repos/o/r}','ghapi.unread','新しく止まる'],
   ['gh api {repos/o/r/git/refs/heads/main,-XDELETE}','ghapi.unread','新しく止まる'],
   // Hole A is an allow-list: an endpoint whose first character may come from a glob, a tilde, zsh's = or an expansion
@@ -217,11 +215,6 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh "$S" -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
   ['gh $S -X DELETE repos/o/r','merge.chosen','新しく止まる'],
   ['gh "$S" --method=PATCH repos/o/r/git/refs/heads/main','ghapi.unread','新しく止まる'],
-  // An unquoted endpoint may split into words that bring a method (URL='repos/o/r -X DELETE').
-  ['gh api $URL','ghapi.unread','新しく止まる'],
-  // Literal text around it does not stop the split (R='o/r -X DELETE', B='main -X DELETE').
-  ['gh api repos/$R','ghapi.unread','新しく止まる'],
-  ['gh api repos/o/r/git/refs/heads/$B','ghapi.unread','新しく止まる'],
   // A variable at the place of the resource under a repository may name any route (RESOURCE=git/refs/heads/main).
   ['gh api -X PATCH "repos/o/r/$RESOURCE" -F sha=abc','ghapi.unread','新しく止まる'],
   ['gh api -X DELETE "repos/$R/$RESOURCE"','ghapi.unread','新しく止まる'],
@@ -327,15 +320,15 @@ test('the decision on PR #2666 (comment 8132463303): no for-loop exception; a se
   assert.ok(kindsOf(d).includes('ghapi.unread'),`${command}: ${kindsOf(d)}`);
   return d;
  };
- // 2: an unquoted loop variable in the endpoint is not read, whatever the list; quoting it passes.
+ // #2826: an unfixed loop variable with a write marker remains unread.
  for(const command of [
   // #2720 (#2681 item 8, which narrows this decision): a literal list is read value by value (src/literal-vars.mjs),
   // so only a loop that may change the value at run time stays unread
-  `for r in 1 2; do printf -vr %s 'o/r -X DELETE'; gh api repos/$r; done`,
-  'for r in $(cat names); do gh api repos/o/r/$r; done',
+  `for r in 1 2; do printf -vr %s 'o/r -X DELETE'; gh api repos/$r -X DELETE; done`,
+  'for r in $(cat names); do gh api repos/o/r/$r -X DELETE; done',
  ]){
   const d=unread(command);
-  assert.match(d.reason,/止めた。[^]*ため。endpointとoptionの値の変数は引用すれば/,command);
+  assert.match(d.reason,/止めた。[^]*ため。書込みのmethod・本文・`--input`が無い読取りで、引用していない変数がendpointだけにあれば、そのまま通る。/,command);
  }
  for(const command of ['for r in a b; do gh api repos/o/r/$r; done','for r in 101 102 103; do gh api repos/o/r/actions/runs/$r/jobs --jq .total_count; done',
   'for id in a1 b2; do gh api repos/o/r/issues/comments/${id}; done','for r in o/a o/b; do gh api $r/pulls; done'])
@@ -375,7 +368,7 @@ test('the decision on PR #2666 (comment 8132463303): no for-loop exception; a se
   'fd x -x gh api repos/o/r/{}','parallel gh api repos/o/r/{} ::: 1 2',`env -S 'gh api -XDELETE' repos/o/r`,`env --split-string='gh api repos/o/r'`,`env -iS'gh api' repos/o/r`,
  ])unread(command);
  // The refusal's way covers both: quote the value, and write the words on gh api instead of having xargs add them.
- assert.match(unread('gh api -H $H repos/o/r/issues').reason,/ため。endpointとoptionの値の変数は引用すれば[^]*`-H "\$H"`/);
+ assert.match(unread('gh api -H $H repos/o/r/issues').reason,/ため。書込みのmethod・本文・`--input`が無い読取りで、引用していない変数がendpointだけにあれば、そのまま通る。[^]*`-H "\$H"`/);
  assert.match(unread('xargs gh api repos/o/r').reason,/`xargs … gh`は止めた。[^]*`xargs`・`find -exec`・`env -S`等に`gh api`の語を足させず/);
  for(const command of ['gh pr list --json number --jq .[].number | xargs -I{} gh pr view {}','xargs gh issue view','find . -name "*.md" -exec grep -l x {} \\;','env FOO=1 gh api repos/o/r/issues'])
   assert.equal(decide(root,command),null,command);
@@ -492,4 +485,82 @@ test('#2822 (CodeRabbit on 9426dc010): a query file is read where the script run
  for(const ep of ['repos/o/r/branches/feature%2Fprotection/rename','repos/o/r/branches/feature/protection/rename'])assert.equal(protectionWrite(['gh','api','-X','POST',ep,'-f','new_name=x']),null,ep);
  for(const ep of ['repos/o/r/branches/feature/x/protection/enforce_admins','repos/o/r/branches/rename/protection','repos/o/r/branches/feature%2Fx/protection'])assert.ok(protectionWrite(['gh','api','-X','PUT',ep]),ep);
  assert.equal(decide(root,'gh api -X POST repos/o/r/branches/feature%2Fprotection/rename -f new_name=x')?.decision==='ask',false);
+});
+
+test('#2826: marker-free variable endpoints pass per call, including literal GET and HEAD',t=>{
+ const root=repo(t);
+ for(const command of [
+  'gh api repos/o/r/pulls/$N','gh api repos/$R/pulls/1/comments','gh api $URL','gh api repos/$R','gh api repos/o/r/git/refs/heads/$B',
+  'gh api repos/${R}/actions/runs/$id/jobs --paginate --jq ".jobs[].name"',
+  'gh api -X GET repos/$R','gh api repos/$R -iXHEAD','gh api --method=GET repos/$R','gh api repos/$R --method "HEAD"',
+  'gh api repos/$R -H "$HDR"','gh api repos/$R --jq=.jobs[].name','gh api repos/$R -q.foo','echo -XDELETE; gh api repos/$R | grep -F ok',
+  'n=$(gh api repos/o/r/runs/$r/jobs --jq "[.jobs[]|select(.x==1)]|length")',
+  'for r in $c; do n=$(gh api repos/o/r/actions/runs/$r/jobs --jq "[.jobs[]]|length"); done',
+  'gh api repos/$R -iq "[.jobs[]]"','gh api repos/$R --jq="[{a:1,b:2}]"','gh -R o/r api repos/$R -H "-XPOST"',
+  ...['--jq','-q','--template','-t','--header','-H','--preview','-p','--hostname','--cache','--repo','-R','--subject'].map(opt=>`gh api repos/$R ${opt} "[-]Fkey=v -XDELETE"`),
+ ]){
+  assert.deepEqual(writeCalls(command),[],command);
+  assert.equal(decide(root,command),null,command);
+ }
+ assert.deepEqual(writeCalls('gh api repos/$R; gh api -X DELETE repos/o/r').map(w=>w.row),['repoDelete']);
+});
+
+test('#2826: another split word or an unresolved possible method keeps the endpoint unread',t=>{
+ const root=repo(t);
+ const unresolved="R='o/r -X DELETE'; read other; gh api repos/$R";
+ assert.equal(valueText('repos/$R',unresolved),unresolved);
+ const resolved=`R='o/r -X DELETE'; [ -n "$(true)" ]; gh api repos/$R`;
+ assert.notEqual(valueText('repos/$R',resolved),resolved);
+ for(const c of [unresolved,resolved,'gh api repos/$R $extra','gh api repos/$R $OPTS','gh api repos/$R -H $HDR',
+  'gh api repos/$R --jq $Q','gh api repos/$R --jq=$Q','gh api -H $HDR repos/$R','gh api repos/$R --header "$@"',
+  'gh api repos/$R --template $(cat fmt)','gh api repos/$R -H {x,-XDELETE}','gh api repos/$R -H ?XDELETE']){
+  const d=decide(root,c);
+  assert.equal(d?.decision,'deny',c);
+  assert.ok(kindsOf(d).includes('ghapi.unread'),c);
+ }
+});
+
+test('#2826: written write markers keep a split endpoint unread, including shell patterns',()=>{
+ for(const opt of ['-XPOST','-iX POST','-iX=PATCH','-X "$M"','--method=DELETE','--method "$M"','-fkey=v','-ifkey=v',
+  '-F key=v','--field=key=v','--raw-field key=v','--input=f','--input f','-X GET -f a=b','-X PUT -X GET',
+  '"-XDELETE"',"'--field=a=b'",'"--method POST"','"x -f a=b"','{-XDELETE,x}','prefix{x,-XDELETE}','-{iX,f}POST','-[X]DELETE','[-]Fkey=v','--[i]nput=f','?XDELETE',
+ ]){
+  const c=`gh api repos/$R ${opt}`;
+  assert.equal(writeCalls(c)[0]?.row,'unread',c);
+ }
+ for(const c of ['gh -X DELETE api repos/$R','gh api repos/$R -H $HDR -F x=true','gh api repos/$R extra -X PUT',
+  'gh api repos/$(cat r)','gh api "$@"','xargs gh api repos/$R','$G api repos/$R'])
+  assert.ok(writeCalls(c).length,c);
+ assert.equal(ghWriteShape(['gh','api','repos/o/r','extra'])?.row,'unread');
+});
+
+test('#2826 kept checks',t=>{
+ const root=repo(t);
+ const check=(command,decision,kind)=>{
+  const d=decide(root,command);
+  assert.equal(d?.decision,decision,command);
+  assert.ok(kindsOf(d).includes(kind),`${command}: ${kindsOf(d)}`);
+ };
+ check(`gh pr merge 12 --match-head-commit ${H}`,'deny','merge.evidence');
+ check(ENQUEUE,'deny','merge.evidence');
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ check(`gh pr merge 12 --match-head-commit ${'f'.repeat(40)}`,'deny','merge.evidence');
+ check('gh pr merge 12','deny','merge.head');
+ check('gh api -X PUT repos/o/r/pulls/1/merge','deny','ghapi.merge');
+ check('gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc -F force=true','deny','ghapi.force');
+ check('gh api -X DELETE repos/o/r','deny','ghapi.repo');
+ for(const c of ['gh api -X DELETE repos/$R','gh api repos/$R/pulls/1/merge -X PUT','gh api repos/$R/git/refs/heads/main -f sha=abc -F force=true'])
+  check(c,'deny','ghapi.unread');
+ check('rm -rf /','deny','delete.root');
+ for(const c of ['gh api -X PUT repos/o/r/rulesets/1','gh api -X PUT repos/o/r/branches/main/protection','git push origin main','git push --force origin fix/x'])
+  check(c,'ask','external.ask');
+});
+
+test('#2826: a bound enqueue uses the same leading checkout as gh pr merge',t=>{
+ const root=repo(t),outside=tempDir('asc-queue-cwd-');t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));
+ const c=`cd ${root} && ${ENQUEUE}`;
+ assert.equal(decide(outside,c)?.decision,'deny');
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ assert.equal(decide(outside,c),null);
+ assert.equal(decide(outside,c.replace(ID,'PR_other'))?.decision,'deny');
 });

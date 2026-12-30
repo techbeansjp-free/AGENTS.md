@@ -2,7 +2,7 @@
  * #2720 (#2681 item 8): a `gh api` call whose words refer to a variable the same Bash command fixes (a literal
  * assignment, a literal for list: src/literal-vars.mjs) is judged as the call with the value written in it: a read
  * passes (no ghapi.unread), a write row and an enqueuePullRequest are judged as written. A value the text does not
- * fix, and an unquoted value that may split, stay unread.
+ * fix stays unread for writes. #2826: a variable path alone no longer makes a read a write.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,6 +20,8 @@ const READS=[
  'for id in 101 102; do gh api repos/o/r/actions/runs/${id}/jobs; done',
  'P=12; gh api repos/o/r/pulls/$P/reviews -q \'.[].state\'',
  'J=55; gh api repos/o/r/check-runs/$J/annotations',
+ 'M=GET && [ "$(echo GET)" = $M ] && gh api -X $M repos/o/r',
+ 'M=GET; test -n "$M"; gh api -X $M repos/o/r',
  'for p in 12 13; do gh api repos/o/r/issues/$p/comments --paginate -q \'.[].body\'; done',
  // GraphQL whose query holds a fixed value
  'for t in PRRT_a PRRT_b; do gh api graphql -f query="{node(id:\\"$t\\"){id}}" --jq .data; done',
@@ -41,6 +43,7 @@ test('#2720: a value that makes a write row or an enqueue is judged as written',
  // the merge route, a forced ref, a default branch: refused as if written
  for(const [c,kind] of [
   ['P=12; gh api -X PUT repos/o/r/pulls/$P/merge','ghapi.merge'],
+  ['P=12; [ -n $P ] && gh api -X PUT repos/o/r/pulls/$P/merge','ghapi.merge'],
   ['for p in 12; do gh api -X PUT repos/o/r/pulls/$p/merge; done','ghapi.merge'],
   ['B=main; gh api -X PATCH repos/o/r/git/refs/heads/$B -f sha=x -F force=true','ghapi.force'],
   ['EP=repos/o/r/pulls/12/merge; gh api -X PUT $EP','ghapi.merge'],
@@ -56,16 +59,21 @@ test('#2720: a value that makes a write row or an enqueue is judged as written',
  assert.deepEqual(queueCalls(`Q='${MUTATION}'; gh api graphql -f query="$Q" -f id=${ID} -f h=${H}`),[{id:ID,sha:H}]);
 });
 
-test('#2720: a value the text does not fix, or an unquoted value that may split or glob, stays unread',()=>{
+test('#2826: reads with an unquoted path pass even when the text does not fix the variable',()=>{
  for(const c of [
   'for id in $(gh run list --json databaseId -q \'.[].databaseId\'); do gh api repos/o/r/actions/runs/$id/jobs; done',
   'id=$(gh run list -L1 --json databaseId -q \'.[0].databaseId\'); gh api repos/o/r/actions/runs/$id/jobs',
   'gh run list | while read id; do gh api repos/o/r/actions/runs/$id/jobs; done',
-  'R=\'o/r -X DELETE\'; gh api repos/$R/pulls/1/comments',
   'R=\'o/*\'; gh api repos/$R/pulls/1/comments',
   'test -f x && P=12; gh api repos/o/r/pulls/$P/reviews',
   'P=12; read P; gh api repos/o/r/pulls/$P/reviews',
   'P=12; bash -c \'gh api repos/o/r/pulls/$P/reviews\'',
+ ])assert.equal(write(c),null,c);
+});
+
+test('#2720: a method or write whose value the text does not fix stays unread',()=>{
+ for(const c of [
+  'R=\'o/r -X DELETE\'; gh api repos/$R/pulls/1/comments',
   // names the shells tie to other state (zsh: PROMPT and PS1, psvar and PSVAR), arithmetic, printf %n and a glob
   // qualifier after a quoted word (#2732) leave the value unfixed
   'PROMPT=GET; PS1=DELETE; gh api -X $PROMPT repos/o/r/pulls/1',
@@ -87,7 +95,7 @@ test('#2720: a value the text does not fix, or an unquoted value that may split 
   'IDS="12 13"; for id in $IDS; do gh api repos/o/r/pulls/$id/reviews; done',
  ]){
   // refused because the call stays unread, not for another reason (review 002 L1)
-  const d=write(c);
+  const d=write(c.replace('gh api ','gh api -X PUT '));
   assert.equal(d?.decision,'deny',c);
   assert.deepEqual([...d.kinds],['ghapi.unread'],c);
  }

@@ -12,7 +12,8 @@
  * - `for NAME in <words>` whose words are fixed text without a glob, brace or tilde: the name takes each word in turn,
  *   for the commands of the loop's body only (each value is a variant of the command, at most VARIANT_BOUND).
  * Nothing is fixed unless the whole text is of a grammar that sets no other variable: every command that runs is a
- * program, an assignment, the literal for loop, export of fixed names, or echo, cd, pwd, true, false or : (no other
+ * program, an assignment, the literal for loop, export of fixed names, a restricted test (fixedTest),
+ * or echo, cd, pwd, true, false or : (no other
  * builtin, not command, builtin or time before one), a program word that is only a reference to fixed names whose
  * every value is a program (#2766: G=gh; $G pr merge 12; not X=read; $X H), or eval whose words, with the values, are
  * only such commands with no assignment, keyword, expansion or parenthesis (#2739: C='gh pr view 1'; eval "$C"; not
@@ -46,7 +47,7 @@ const HIDDEN=/\(\(|\$\[|\$\{!|\$\{\(|\$'|\bIFS\b|\{[A-Za-z_]\w*\}\s*[<>]/;
 // variable can be set. Only the shell itself sets its variables (an external program cannot), and it may do so in any
 // arithmetic (offsets, subscripts, the numeric operands of [[, test, shift, …), in a builtin's arguments or format, or
 // in a zsh glob qualifier. So the text fixes its variables only when every command that runs is a program (a word not
-// a builtin or keyword of bash or zsh), an assignment, the literal for loop, or one of FIXED_BUILTINS, which neither
+// a builtin or keyword of bash or zsh), an assignment, the literal for loop, a fixedTest or one of FIXED_BUILTINS, which neither
 // set a variable nor evaluate their arguments; every $ is a plain reference ($NAME, ${NAME}, ${NAME:?}), a command
 // substitution (a subshell) or a special parameter; and no ( is attached to a word (a glob qualifier, an extglob, a
 // process substitution). Anything else leaves every reference as written. A function or an alias that shadows a
@@ -153,6 +154,33 @@ const CLOSE=new Set(['done','fi','}']);
 const UNQUOTED_SAFE=/^[^\s*?[\]{}~]+$/;
 const identity=list=>({variantsOf:i=>list[i]?[list[i]]:[]});
 
+// #2826: end offset of the complete top-level command containing each simple command.
+// Keep a compound together: a later setter in a loop may run before the next iteration.
+// With an uncertain boundary keep the whole text. literalVariants still checks the prefix itself.
+export function commandEnds(code,list){
+ const ends=Array(list.length).fill(code.length),stack=[];
+ let from=0;
+ for(let i=0;i<list.length;i++){
+  const c=list[i];
+  if(c.scope){
+   if(c.scope==='(')stack.push(')');
+   else if(stack.pop()!==')')break;
+   continue;
+  }
+  const bare=w=>w&&!w.expand&&code.slice(w.start,w.adjacent)===w.v?w.v:null;
+  let k=0;while(KEYWORDS.has(bare(c.words[k])))k++;
+  const head=bare(c.words[k]);
+  if(Object.hasOwn(OPEN,head))stack.push(OPEN[head]);
+  else if(CLOSE.has(head)&&stack.pop()!==head)break;
+  if(stack.length)continue;
+  let end=c.words.at(-1)?.adjacent;
+  for(const r of c.redirs)end=Math.max(end,r.target?.adjacent??code.length);
+  if(c.end&&Number.isInteger(end))ends.fill(end,from,i+1);
+  from=i+1;
+ }
+ return ends;
+}
+
 // #2817: the body of a here-document whose delimiter is quoted (<<'EOF', <<"EOF", <<\EOF) goes to its command as
 // written: the shell neither expands nor parses it, so it sets no variable of this text and holds no reference. It is
 // blanked with its operator and delimiter word (each character but a line break becomes a space, so every offset
@@ -200,7 +228,7 @@ export function literalVariants(code,options={}){
  const define=(name,d)=>{if(defs.has(name))bad.add(name);else defs.set(name,d);};
  const blocks=[];let depth=0;
  // the commands whose program word is a reference or eval (#2766, #2739): {i (the command), c (the place of the word), eval}
- const runs=[];
+ const runs=[],tests=[];
  // whether the definition d holds for the command i (after it, and joined by && from it when it follows &&)
  const holds=(d,i)=>{
   if(i<d.from||i>=d.to)return false;
@@ -233,6 +261,7 @@ export function literalVariants(code,options={}){
    else if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
    // #2739: eval is read only where its code, with the values, sets no variable (checkRuns below)
    else if(bare(run)==='eval')runs.push({i,c,eval:true});
+   else if(bare(run)==='['||bare(run)==='test')tests.push({i,words:words.slice(c)});
    // export with bare NAME or NAME=value only (it sets those names); any other builtin, also command, builtin and time
    // before it, is refused
    else if(run.v==='export'){
@@ -290,6 +319,11 @@ export function literalVariants(code,options={}){
  }
  // a value built from a name that is not fixed in the end is not fixed either
  for(let changed=true;changed;){changed=false;for(const [name,d] of defs)if(d.deps?.some(n=>!defs.has(n))){defs.delete(name);changed=true;}}
+ // A later setter may have invalidated a reference in an earlier test.
+ for(const {i,words} of tests)if(!fixedTest(words,raw,name=>{
+  const d=defs.get(name);
+  return d&&holds(d,i)&&d.values.every(v=>UNQUOTED_SAFE.test(v));
+ }))return identity(list);
  const memo=new Map();
  const variantsOf=i=>{
   const cmd=list[i];
@@ -344,6 +378,28 @@ export function literalVariants(code,options={}){
 const REF_WORD=/^(?:\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*(?::\?)?\}|"\$[A-Za-z_]\w*"|"\$\{[A-Za-z_]\w*(?::\?)?\}")$/;
 const SPLIT_WORD=/^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::\?)?\})$/;
 const SPLITTABLE=/^[^*?[\]{}~'"\\`$]+$/;
+// In bash 3.2/5 and zsh 5.9 these exact arities and literal operators only compare
+// strings or inspect a file. No operand is a variable name or an arithmetic expression
+// to evaluate (unlike -v, -t or -eq). Keep each operand one word so it cannot supply a
+// different operator. A quoted $(...) runs in a subshell and cannot set a parent variable.
+function fixedTest(words,raw,fixed){
+ const bracket=words[0].v==='[';
+ if(bracket&&raw(words.at(-1))!==']')return false;
+ const args=words.slice(1,bracket?-1:undefined);
+ const operand=w=>{
+  const r=raw(w);
+  if(!r||w.open||w.dialect)return false;
+  if(!w.expand)return resolveWord(r,new Map())!==null;
+  const ref=SPLIT_WORD.exec(r);
+  if(ref)return fixed(ref[1]??ref[2]);
+  // Compare with the lexer's value to exclude concatenations such as "x"$X"".
+  return r.startsWith('"')&&r.endsWith('"')&&!w.exps.some(e=>e.split||e.many)&&
+   r.slice(1,-1).replace(/\\([$\x60"\\\n])/g,(m,x)=>x==='\n'?'':x)===w.v;
+ };
+ if(args.length===2)return /^-[znefdsrwxL]$/.test(raw(args[0]))&&operand(args[1]);
+ return args.length===3&&['=','!=','=='].includes(raw(args[1]))&&operand(args[0])&&operand(args[2]);
+}
+
 // The words of eval (resolved or written without expansion) as code that sets no variable (see above), or false.
 function plainCode(words){
  if(!words.length||words.some(w=>w.expand))return false;

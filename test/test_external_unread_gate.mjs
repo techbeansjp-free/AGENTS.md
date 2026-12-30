@@ -105,12 +105,11 @@ test('#2730 production changes still ask and irreversible deletions still deny t
  assert.equal(tool('git worktree list; gh pr merge 1 --merge'),'deny');
 });
 
-// gh api reads: no method, field or --input is a GET; a quoted variable or substitution in its path passes (as on main),
-// an unquoted one may split into a method and stays refused (literal values: a separate Issue)
-test('#2730 gh api reads with a quoted variable or substitution in the path pass; an unquoted one is still refused',()=>{
+// #2826: a variable in the path alone gives no write marker.
+test('#2730 gh api reads with a quoted or unquoted variable in the path pass',()=>{
  for(const c of ['id=$(gh run list -L1 --json databaseId -q ".[0].databaseId"); gh api "repos/o/r/actions/runs/$id/jobs"','gh api "repos/o/r/pulls/$(echo 1)/comments"','gh api "repos/$R/pulls/1/comments" --jq ".[].body"'])
   assert.equal(tool(c),'pass',c);
- assert.equal(tool('id=$(gh run list -L1 --json databaseId -q ".[0].databaseId"); gh api repos/o/r/actions/runs/$id/jobs'),'deny');
+ assert.equal(tool('id=$(gh run list -L1 --json databaseId -q ".[0].databaseId"); gh api repos/o/r/actions/runs/$id/jobs'),'pass');
  assert.equal(tool('gh api -X DELETE "repos/o/r/git/refs/heads/$B"'),'deny');
 });
 
