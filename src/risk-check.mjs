@@ -9,6 +9,7 @@ import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,diffBlocksByPath,withStdinFile} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 import {deployWorkflows,deployReasons,isWorkflowFile} from './workflow-triggers.mjs';
+import {STOP_GRACE_MS,STOP_GRACE_MIN_MS,STOP_GRACE_MAX_MS} from './test-process-group.mjs';
 
 export {deployWorkflows,deployReasons,isWorkflowFile};
 
@@ -259,6 +260,21 @@ export function testTimeout(config){
  if(v===undefined)return {ms:TEST_TIMEOUT_MS};
  if(Number.isInteger(v)&&v>=TEST_TIMEOUT_MIN_MS&&v<=TEST_TIMEOUT_MAX_MS)return {ms:v};
  return {stop:`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestTimeoutMs（${valueShown(v)}）が、${TEST_TIMEOUT_MIN_MS}以上${TEST_TIMEOUT_MAX_MS}以下の整数（testの上限のミリ秒。1分から4時間）でない。testしていない。Reviewerを起動していない。baseの宣言を直すか消す（消せば上限は${minutesSeconds(TEST_TIMEOUT_MS)}）。`};
+}
+
+/**
+ * The grace after a stop of the test review-run and local-check run (src/test-process-group.mjs): between SIGTERM to the
+ * test's process group and SIGKILL to what is still there, so a test that ends what it started (a child in a group of its
+ * own) is waited for. The base's light-path.json may declare testStopGraceMs (an integer of milliseconds, 1 second to 2
+ * minutes); it also lengthens the grace at the time limit when longer. Read at the base only, as testTimeoutMs. Returns
+ * {ms} (null without a declaration: the grace is then as before, at most STOP_GRACE_MS) or {stop} (a declared value out of
+ * range). An unreadable file keeps the default.
+ */
+export function testStopGrace(config){
+ const v=config&&!config.invalid?config.testStopGraceMs:undefined;
+ if(v===undefined)return {ms:null};
+ if(Number.isInteger(v)&&v>=STOP_GRACE_MIN_MS&&v<=STOP_GRACE_MAX_MS)return {ms:v};
+ return {stop:`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestStopGraceMs（${valueShown(v)}）が、${STOP_GRACE_MIN_MS}以上${STOP_GRACE_MAX_MS}以下の整数（testを止める合図の後に待つミリ秒。1秒から2分）でない。testしていない。Reviewerを起動していない。baseの宣言を直すか消す（消せば待つのは最長${STOP_GRACE_MS/1000}秒）。`};
 }
 
 /** #2179 (x2179h): whether risk-check would take the change from merge-base(base, HEAD) to `ref` (the tree review-run

@@ -23,6 +23,15 @@
  * cannot tell (macOS, or a /proc that does not show this process), the signal's answer stands: such a group is reported as
  * left, a false alarm and never a false pass.
  * Once its result is written the helper exits, so a direct child that is still there does not keep it to the outer limit.
+ * stopGraceMs (the base's light-path.json testStopGraceMs, read by the caller) replaces STOP_GRACE_MS as the grace after a
+ * stop, and lengthens the grace at the limit when it is longer than graceMs: a test that needs longer to end what it
+ * started is waited for. Without it the grace is as before (at most STOP_GRACE_MS on a stop, graceMs at the limit).
+ * The helper killed outright (SIGKILL: no handler runs) would leave the test's group with no one to end it, and a signal
+ * to the caller's group no longer reaches it. So the helper starts a watcher (this file with --watch) in a session of its
+ * own, out of reach of a signal to the caller's group, holding the read end of a pipe from the helper. The helper stands
+ * it down ("d") on each way it ends; a pipe that closes without that (the helper killed) has the watcher end the group as
+ * the helper would on a stop: SIGTERM, the grace (only what is left of it when the helper had already sent SIGTERM, "s"),
+ * then SIGKILL. The watcher ends once the group is first seen empty and never signals it after that.
  * A descendant that leaves the group (setsid, a detached child) is outside this cleanup.
  * Windows has no process groups here: spawnSync runs the command directly, as before.
  */
@@ -40,17 +49,21 @@ export const TERM_GRACE_MS=10000;
 export const STOP_GRACE_MS=3000;
 // After SIGKILL the group is waited on for at most this long; the members are then being reaped.
 const KILL_WAIT_MS=5000,POLL_MS=50,PARENT_POLL_MS=500;
+/** The range of a declared stop grace (testStopGraceMs): 1 second to 2 minutes. */
+export const STOP_GRACE_MIN_MS=1000,STOP_GRACE_MAX_MS=120000;
 const SELF=fileURLToPath(import.meta.url);
 
 /**
  * spawnSync(command, [args], options) with the command leading its own process group (off Windows). Options used:
  * cwd, env, stdio (each of the three 'ignore', 'inherit' or a file descriptor), shell, timeout, and graceMs (the time
  * between SIGTERM and SIGKILL at the limit; TERM_GRACE_MS by default). A run cut at the limit whose stdout is a file also
- * returns cutOutputBytes: that file's size when the group got SIGTERM (#2759).
+ * returns cutOutputBytes: that file's size when the group got SIGTERM (#2759). stopGraceMs: the grace after a stop (and the
+ * least grace at the limit), STOP_GRACE_MIN_MS to STOP_GRACE_MAX_MS; without it the grace is as before.
  */
 export function groupSpawnSync(command,args,options){
  if(!Array.isArray(args)){options=args;args=[];}
- const {graceMs=TERM_GRACE_MS,...o}=options??{};
+ const {graceMs=TERM_GRACE_MS,stopGraceMs=null,...o}=options??{};
+ if(stopGraceMs!==null&&!(Number.isInteger(stopGraceMs)&&stopGraceMs>=STOP_GRACE_MIN_MS&&stopGraceMs<=STOP_GRACE_MAX_MS))throw RangeError(`stopGraceMs must be an integer from ${STOP_GRACE_MIN_MS} to ${STOP_GRACE_MAX_MS}: ${stopGraceMs}`);
  if(process.platform==='win32')return spawnSync(command,args,o);
  const stdio=o.stdio??['ignore','ignore','ignore'],passed=[];
  // The descriptors the command writes to are handed to the helper as its 3, 4, …, and from it to the command.
@@ -60,11 +73,11 @@ export function groupSpawnSync(command,args,options){
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-test-group-'))),resultFile=path.join(dir,'result.json');
  let r,text=null;
  try{
-  r=spawnSync(process.execPath,[SELF],{cwd:o.cwd,env:o.env,input:JSON.stringify({command,args,shell:Boolean(o.shell),timeout,graceMs,slots,resultFile,caller:process.pid}),
+  r=spawnSync(process.execPath,[SELF],{cwd:o.cwd,env:o.env,input:JSON.stringify({command,args,shell:Boolean(o.shell),timeout,graceMs,stopGraceMs,slots,resultFile,caller:process.pid}),
    // The helper's own stdout is not read (a preload may print there); its stderr is kept for a helper that fails.
    stdio:['pipe','ignore','pipe',...passed],encoding:'utf8',maxBuffer:1024*1024,
    // A last bound only: the helper itself ends the group at the limit and after the grace period.
-   ...(timeout&&{timeout:timeout+graceMs+KILL_WAIT_MS+30000})});
+   ...(timeout&&{timeout:timeout+Math.max(graceMs,stopGraceMs??0)+KILL_WAIT_MS+30000})});
   try{text=fs.readFileSync(resultFile,'utf8');}catch{/* no result */}
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
  // A run cut at the limit names the signal sent there (SIGTERM), as spawnSync does: the leader may have ended before its
@@ -98,14 +111,24 @@ export function liveMembers(pgid,procDir='/proc'){
 
 /** The helper: reads its order on stdin, writes one JSON result to the file the order names. */
 function main(){
- const {command,args,shell,timeout,graceMs,slots,resultFile,caller}=JSON.parse(fs.readFileSync(0,'utf8'));
+ const {command,args,shell,timeout,graceMs,stopGraceMs=null,slots,resultFile,caller}=JSON.parse(fs.readFileSync(0,'utf8'));
+ // The grace after a stop, and the one at the limit: a declared stop grace is used as declared (it is not cut to graceMs).
+ const stopGrace=stopGraceMs??Math.min(graceMs,STOP_GRACE_MS),cutGrace=Math.max(graceMs,stopGraceMs??0);
  const report=result=>fs.writeFileSync(resultFile,JSON.stringify(result),{flag:'wx',mode:0o600});
  let child;
  try{child=spawn(command,args,{shell,stdio:slots,detached:true});}
  catch(error){report({status:null,signal:null,error:{code:error.code,message:error.message}});return;}
  // A group number must name the child's own group: never 0, 1 or a negative value, which would reach other processes.
  const pgid=Number.isSafeInteger(child.pid)&&child.pid>1?child.pid:null;
- let exit=null,timedOut=false,finished=false,stopping=false,killing=false,gone=false,stopSignal=null;const timers=new Set();
+ // #2804: the watcher that ends the group if this helper is killed outright (it cannot start: the run goes on without it).
+ // The descriptors handed to the command (3, …) are not handed to it: each is /dev/null there, so a pipe the caller reads
+ // (stdio 'inherit') is not held open by the watcher after the helper ends.
+ let watcher=null;
+ if(pgid)try{watcher=spawn(process.execPath,[SELF,'--watch',String(pgid),String(stopGrace)],{stdio:['pipe',...Array(Math.max(2,...slots.filter(Number.isInteger))).fill('ignore')],detached:true});watcher.on('error',()=>{watcher=null;});watcher.stdin.on('error',()=>{});watcher.unref();watcher.stdin.unref?.();}catch{watcher=null;}
+ const tellWatcher=word=>{try{watcher?.stdin.write(word);}catch{/* the watcher is gone */}};
+ // Every way the helper ends stands the watcher down first: the group is then gone, or SIGKILL has been sent to it.
+ const exit=code=>{tellWatcher('d');process.exit(code);};
+ let childExit=null,timedOut=false,finished=false,stopping=false,killing=false,gone=false,stopSignal=null;const timers=new Set();
  const later=(ms,fn)=>{const t=setTimeout(()=>{timers.delete(t);fn();},ms);timers.add(t);};
  // Once the group is seen empty (ESRCH) it is never signalled again: its number may then be reused by another group.
  const signalGroup=signal=>{if(pgid&&!gone)try{process.kill(-pgid,signal);}catch(error){if(error.code==='ESRCH')gone=true;}};
@@ -120,11 +143,11 @@ function main(){
  const onSignal=signal=>{
   // The exit status names the first signal: a second one only hastens SIGKILL (CodeRabbit on #2785).
   stopSignal??=signal;
-  const leave=()=>process.exit(stopSignal==='SIGINT'?130:stopSignal==='SIGHUP'?129:143);
+  const leave=()=>exit(stopSignal==='SIGINT'?130:stopSignal==='SIGHUP'?129:143);
   if(stopping){if(!killing){killing=true;for(const t of timers)clearTimeout(t);timers.clear();signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,leave);}return;}
   stopping=true;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);timers.clear();
-  signalGroup('SIGTERM');
-  waitGone(Math.min(graceMs,STOP_GRACE_MS),()=>{if(killing)return;killing=true;if(!groupAlive())return leave();signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,leave);});
+  signalGroup('SIGTERM');tellWatcher('s');
+  waitGone(stopGrace,()=>{if(killing)return;killing=true;if(!groupAlive())return leave();signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,leave);});
  };
  for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.on(name,onSignal);
  // #2606: the caller (review-run) killed outright (SIGKILL sends no signal here) leaves the helper with another parent.
@@ -136,9 +159,9 @@ function main(){
  const finish=extra=>{
   if(finished)return;finished=true;clearInterval(watch);for(const t of timers)clearTimeout(t);
   for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.off(name,onSignal);
-  report({pid:child.pid,status:exit?.code??null,signal:exit?.signal??null,...(groupAlive()&&{groupLeft:true}),...extra});
+  report({pid:child.pid,status:childExit?.code??null,signal:childExit?.signal??null,...(groupAlive()&&{groupLeft:true}),...extra});
   // The result is written: a direct child still there (groupLeft) must not hold the helper to the outer limit.
-  process.exit(0);
+  exit(0);
  };
  const timedOutError={code:'ETIMEDOUT',message:`spawn ${shell?'/bin/sh':command} ETIMEDOUT`};
  const leftError={code:'ASC_TEST_GROUP_LEFT',message:`試験のprocess group（${pgid}）がSIGKILLの${KILL_WAIT_MS/1000}秒後にも残っている（停止を確認できない）`};
@@ -148,15 +171,15 @@ function main(){
  // stdout is not a file this helper can read.
  const outputBytes=()=>{const fd=slots[1];if(typeof fd!=='number')return null;try{const s=fs.fstatSync(fd);return s.isFile()?s.size:null;}catch{return null;}};
  const cut=()=>{
-  timedOut=true;signalGroup('SIGTERM');const cutOutputBytes=outputBytes();
+  timedOut=true;signalGroup('SIGTERM');tellWatcher('s');const cutOutputBytes=outputBytes();
   const timedOutResult={error:timedOutError,...(cutOutputBytes!==null&&{cutOutputBytes})};
   // The runner prints the files it was running after SIGTERM; the leader (a shell) may end before it, so wait on the group.
-  waitGone(graceMs,()=>{if(!groupAlive())return finish(timedOutResult);signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>finish(timedOutResult));});
+  waitGone(cutGrace,()=>{if(!groupAlive())return finish(timedOutResult);signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>finish(timedOutResult));});
  };
  if(timeout)later(timeout,cut);
- child.on('error',error=>{if(!finished&&!timedOut&&exit===null)finish({error:{code:error.code,message:error.message}});});
+ child.on('error',error=>{if(!finished&&!timedOut&&childExit===null)finish({error:{code:error.code,message:error.message}});});
  child.on('exit',(code,signal)=>{
-  exit={code,signal};if(timedOut||stopping)return;
+  childExit={code,signal};if(timedOut||stopping)return;
   // A command that ended within the limit can leave members behind: they do not outlive it, and if they cannot be
   // stopped the run is not a pass. SIGKILL goes whatever groupAlive says: a /proc listing can miss a member forked after
   // it (CodeRabbit on #2444); signalGroup does not signal a group already seen empty.
@@ -165,4 +188,34 @@ function main(){
  });
 }
 
-if(process.argv[1]===SELF)main();
+/**
+ * The watcher (#2804): argv pgid and grace. It reads the pipe from the helper: "s" when the helper sent SIGTERM to the
+ * group, "d" when the helper ends having stopped the group (or seen it end). The pipe closing without "d" means the helper
+ * was killed: the group then gets SIGTERM (unless the helper sent it), what is left of the grace, and SIGKILL. The group is
+ * read every PARENT_POLL_MS; once it is seen empty (ESRCH) the watcher ends and never signals that number again.
+ */
+function watch(pgid,grace){
+ let gone=false,termAt=null,done=false;
+ const alive=()=>{if(gone)return false;try{process.kill(-pgid,0);return true;}catch(error){if(error.code==='EPERM')return true;gone=true;return false;}};
+ const signal=name=>{if(alive())try{process.kill(-pgid,name);}catch(error){if(error.code==='ESRCH')gone=true;}};
+ // Linux: a group of zombies only is ended (liveMembers), but its number is still held, so `gone` stays false.
+ const live=()=>alive()&&!(process.platform==='linux'&&liveMembers(pgid)===false);
+ const waitLive=(ms,next)=>{const until=Date.now()+ms;const check=()=>{if(!live()||Date.now()>=until)return next();setTimeout(check,POLL_MS);};check();};
+ const poll=setInterval(()=>{if(!alive())process.exit(0);},PARENT_POLL_MS);
+ const stop=()=>{
+  if(done)return;done=true;clearInterval(poll);
+  if(!alive())return process.exit(0);
+  if(termAt===null){termAt=Date.now();signal('SIGTERM');}
+  waitLive(Math.max(0,termAt+grace-Date.now()),()=>{if(!live())return process.exit(0);signal('SIGKILL');waitLive(KILL_WAIT_MS,()=>process.exit(0));});
+ };
+ process.stdin.on('data',chunk=>{const text=String(chunk);if(text.includes('d'))process.exit(0);if(text.includes('s'))termAt??=Date.now();});
+ process.stdin.on('end',stop);process.stdin.on('error',stop);process.stdin.on('close',stop);
+}
+
+if(process.argv[1]===SELF){
+ if(process.argv[2]==='--watch'){
+  const pgid=Number(process.argv[3]),grace=Number(process.argv[4]);
+  // Only a number that can name the test's own group (as the helper's): never 0, 1 or a negative value.
+  if(Number.isSafeInteger(pgid)&&pgid>1&&Number.isInteger(grace)&&grace>=0&&grace<=STOP_GRACE_MAX_MS)watch(pgid,grace);
+ }else main();
+}

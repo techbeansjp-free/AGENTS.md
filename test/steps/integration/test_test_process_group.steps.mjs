@@ -296,3 +296,68 @@ console.log(JSON.stringify({code:r.error?.code??null,message:r.error?.message??'
  assert.match(result.message,/exit 130/,out);
  assert(elapsed<STOP_GRACE_MS,`the second signal does not wait for the grace period (${elapsed} ms)`);
 },{mayskip:true}));
+
+// #2804: the base's testStopGraceMs lengthens the grace after a stop. A test that takes 6 s (more than the default
+// STOP_GRACE_MS) to end its child in another group is waited for, so nothing of it is left when the caller ends.
+Then(...nodeTest('a declared stop grace waits for a test that takes longer than the default to end its child',{...posix,timeout:90000},async t=>{
+ const g=setup(t);
+ const {spawn}=await import('node:child_process');
+ const moduleUrl=new URL('../../../src/test-process-group.mjs',import.meta.url).href;
+ // On SIGTERM the test waits 6 s, then kills its child (a group of its own, ignoring SIGTERM) and exits once it is gone.
+ fs.writeFileSync(path.join(g.dir,'slow-tidy.cjs'),`const {spawn}=require('node:child_process');
+const c=spawn(process.execPath,['stubborn.cjs','pid'],{detached:true,stdio:'ignore'});
+process.on('SIGTERM',()=>{setTimeout(()=>{try{process.kill(c.pid,'SIGKILL');}catch{}c.on('exit',()=>process.exit(0));},6000);});
+setInterval(()=>{},1000);`);
+ const driver=`process.on('SIGTERM',()=>{});const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
+groupSpawnSync(process.execPath,['slow-tidy.cjs'],{cwd:${JSON.stringify(g.dir)},stdio:'ignore',timeout:60000,stopGraceMs:20000});`;
+ const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','ignore','inherit']});
+ const closed=new Promise(resolve=>child.on('close',resolve));
+ await waitForFile(path.join(g.dir,'pid'),{what:'the child in another group started',peer:child,bound:30000,interval:50});
+ const other=g.pid('pid');
+ const started=Date.now();
+ process.kill(-child.pid,'SIGTERM');
+ await closed;
+ const elapsed=Date.now()-started;
+ assert.equal(alive(other),false,`the child in another group (${other}) must be ended by the test before the caller ends (${elapsed} ms)`);
+ assert(elapsed>=STOP_GRACE_MS,`the caller waited for the test's own end (${elapsed} ms)`);
+},{mayskip:true}));
+
+// #2804: the helper killed outright (SIGKILL: no handler runs) leaves no one in the caller's group to end the test, and
+// a signal to that group no longer reaches the test's. The watcher, in a session of its own, ends the group as the helper
+// would: SIGTERM, the grace, then SIGKILL (the member here ignores SIGTERM).
+Then(...nodeTest('the helper killed with SIGKILL: its watcher ends the test group',{...posix,timeout:60000},async t=>{
+ const g=setup(t);
+ const {spawn}=await import('node:child_process');
+ const helper=new URL('../../../src/test-process-group.mjs',import.meta.url).pathname,resultFile=path.join(g.dir,'result.json');
+ const order={command:`${node} stubborn.cjs pid & wait`,args:[],shell:true,timeout:60000,graceMs:10000,stopGraceMs:1000,slots:['ignore','ignore','ignore'],resultFile,caller:process.pid};
+ const h=spawn(process.execPath,[helper],{cwd:g.dir,stdio:['pipe','ignore','inherit']});
+ const closed=new Promise(resolve=>h.on('close',resolve));
+ h.stdin.end(JSON.stringify(order));
+ await waitForFile(path.join(g.dir,'pid'),{what:'the stubborn member started',peer:h,bound:30000,interval:50});
+ const member=g.pid('pid');
+ process.kill(h.pid,'SIGKILL');await closed;
+ const until=Date.now()+30000;
+ while(running(fs,member)&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
+ assert.equal(running(fs,member),false,`the member (${member}) of the killed helper's test must end`);
+ assert.equal(fs.existsSync(resultFile),false,'a killed helper writes no result');
+},{mayskip:true}));
+
+// #2804: the caller's whole group killed during the grace (the helper with it), with a test that ignores SIGTERM: the
+// watcher keeps to what is left of the grace and then sends SIGKILL.
+Then(...nodeTest('the caller\'s group killed with SIGKILL during the grace: the watcher ends the test group',{...posix,timeout:60000},async t=>{
+ const g=setup(t);
+ const {spawn}=await import('node:child_process');
+ const moduleUrl=new URL('../../../src/test-process-group.mjs',import.meta.url).href;
+ const driver=`process.on('SIGTERM',()=>{});const {groupSpawnSync}=await import(${JSON.stringify(moduleUrl)});
+groupSpawnSync(${JSON.stringify(`${node} stubborn.cjs pid & wait`)},{cwd:${JSON.stringify(g.dir)},stdio:'ignore',shell:true,timeout:60000,stopGraceMs:2000});`;
+ const child=spawn(process.execPath,['--input-type=commonjs','-e',`(async()=>{${driver}})()`],{cwd:g.dir,detached:true,stdio:['ignore','ignore','inherit']});
+ const closed=new Promise(resolve=>child.on('close',resolve));
+ await waitForFile(path.join(g.dir,'pid'),{what:'the stubborn member started',peer:child,bound:30000,interval:50});
+ const member=g.pid('pid');
+ process.kill(-child.pid,'SIGTERM');
+ await new Promise(resolve=>setTimeout(resolve,300));
+ process.kill(-child.pid,'SIGKILL');await closed;
+ const until=Date.now()+30000;
+ while(running(fs,member)&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
+ assert.equal(running(fs,member),false,`the member (${member}) must end after the grace`);
+},{mayskip:true}));
