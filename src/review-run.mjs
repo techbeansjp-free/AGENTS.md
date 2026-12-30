@@ -1042,7 +1042,8 @@ function testFailure(x,then){
  if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(t.error?.code))return `ASC review-run: test（${oneLine(x.shown,160)}）を始めていない。${t.error.message} testの失敗ではない。Reviewerを起動していない。`;
  if(t.error&&['ENOENT','EINVAL','EACCES'].includes(t.error.code))return `ASC review-run: test（${oneLine(x.shown,160)}）を起動できない（${oneLine(t.error.message,120)}）。testの失敗ではない。Reviewerを起動していない。命令が見つかるようにして（依存の導入・PATH）同じ命令を実行する。log: ${x.logFile}`;
  // #2421: a test cut at the limit is no failed test: the time-out, the files still running and the elapsed time come first,
- // and only the tests that failed before it are named as failed (node:test also lists the interrupted file as failing).
+ // and the other failed tests are named, those the log shows after the cut included (node:test also lists the
+ // interrupted file as failing; that line is left out).
  if(t.error?.code==='ETIMEDOUT'){
   // (CodeRabbit on #2423) Every interrupted file is matched against every whole failed line; only what is shown is cut to 5.
   // #2759: a TAP log names the files the cut stopped in their `not ok` blocks instead (cutTapTests); those lines are not
