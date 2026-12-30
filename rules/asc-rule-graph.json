@@ -824,6 +824,19 @@
    ]
   },
   {
+   "id": "mc.check.riskTier",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "riskTier"
+   },
+   "label": "merge-check item riskTier",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
    "id": "mc.check.mergeState",
    "type": "check",
    "domain": "merge",
@@ -2746,6 +2759,56 @@
   {
    "id": "mc.emits.mergeQueue.unreadable.read-failed",
    "from": "mc.check.mergeQueue",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.riskTier",
+   "from": "mc.run",
+   "to": "mc.check.riskTier",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.riskTier.pass.satisfied",
+   "from": "mc.check.riskTier",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.riskTier.info.report-only",
+   "from": "mc.check.riskTier",
+   "to": "mc.outcome.info",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "report-only",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.riskTier.unreadable.read-failed",
+   "from": "mc.check.riskTier",
    "to": "mc.outcome.unreadable",
    "type": "emits",
    "priority": 0,
