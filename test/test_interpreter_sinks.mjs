@@ -115,7 +115,6 @@ test('a written script or build recipe that runs asks, a printed message passes'
  ])assert.match(decide(c),/^ask:/,c);
  for(const c of [
   `python3 - <<'EOF'\nprint("terraform apply is planned")\nEOF\nbash "$X"`,
-  `echo terraform apply >/dev/null; bash "$X"`,
   `python3 -c "open('a.sh','w').write('terraform apply')"; bash b.sh`,
   `python3 -c "open('a.sh','w').write('terraform plan')"; bash a.sh`,
   `python3 -c "open('a.sh','w').write('git worktree list')"; bash a.sh`,
@@ -124,6 +123,8 @@ test('a written script or build recipe that runs asks, a printed message passes'
   `python3 -c "print('terraform apply'); open('.git/config','a').write('x')"; git status`,
  ])assert.equal(decide(c),'pass',c);
  assert.equal(decide(`python3 -c "open('/tmp/r.txt','w').write('terraform apply')" && cat /tmp/r.txt`),'pass');
+ // review 006 H3: in a command that writes a file, a printed operation is a mark of the net (as on main)
+ assert.match(decide(`echo terraform apply >/dev/null; bash "$X"`),/^ask:/);
 });
 // The fetched file may supply code directly or through a second file.
 test('content fetched from outside: code that only reads it passes, a sink or a later run of what it wrote asks',()=>{

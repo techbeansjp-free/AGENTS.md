@@ -8510,6 +8510,13 @@ function dangerMarks(command,cwd){
  const root={};root.root=root;
  let pipe,sub,dir=markPath(root,cwd??'/');
  const parts=unquoted(command).split(/(\|\||\|&|\$\(|<\(|[;\n&|()`])/);
+ // Judged once for the whole command: whether any command writes a file
+ // (a redirection with a target, tee, sponge, dd of=).
+ const writesFile=parts.some((part,k)=>{
+  if(k%2)return false;
+  const ws=part.match(/>>?|[^\s<>]+/g)??[],first=base(ws[0]??'');
+  return ws.some((w,j)=>(w==='>'||w==='>>')&&j+1<ws.length)||first==='tee'||first==='sponge'||first==='sudo'&&base(ws[1]??'')==='tee'||first==='dd'&&ws.some(w=>w.startsWith('of='));
+ });
  for(let k=0;k<parts.length;k+=2){
   // Commas separate brace alternatives. A comma joining strings in a
   // program's list of examples is not a shell word boundary.
@@ -8517,12 +8524,12 @@ function dangerMarks(command,cwd){
   const ws=part.match(part.includes('{')&&part.includes(',')?/>>?|<+|[^\s{},<>]+/g:/>>?|<+|[^\s<>]+/g)??[];
   let output,consumer;
   const call=parts[k-1]==='('?parts[k-2].trimEnd():'';
-  const message=/(?:^|\W)(?:print|console\.log|write|replace)$/.test(call);
+  const message=!writesFile&&/(?:^|\W)(?:print|console\.log|write|replace)$/.test(call);
   const first=base(ws[0]??'');
   if(first==='cd'&&ws[1])dir=markPath(dir,ws[1]);
   const cd=first==='env'&&(optionValue(ws,/^(?:-C|--chdir)$/)??ws.find(w=>w.startsWith('-C')&&w.length>2)?.slice(2));
   const at=cd?markPath(dir,cd):dir;
-  const redirect=ws.indexOf('>'),target=ws[redirect+1],writes=ws.some(w=>w==='>'||w==='>>');
+  const redirect=ws.indexOf('>'),target=ws[redirect+1];
   const dest=redirect>=0&&target?markPath(dir,target):null;
   if(dest)dest.fetch=null;
   if(pipe&&(/^(?:docker|podman)$/.test(first)&&!containerInput(ws,cwd??'/')||
@@ -8530,11 +8537,9 @@ function dangerMarks(command,cwd){
     (DECOMPRESS.has(first)||COMPRESS.has(first))&&!decodesPipe(first,ws)))pipe=undefined;
   for(const {i,n,end} of markStarts(ws)){
    const cw=ws.slice(i,end);cw[0]=n;
-   // A bare printer's literal message is data even if a different
-   // command was cut. A substitution starts its own part below. Text
-   // an echo command writes to a file may be run later (review 005 H2).
-   // (A pipe is not one: quote removal also splits at a quoted |.)
-   if(message||(first==='echo'&&i>0?!writes:ws[i-1]==='echo')||/^(?:const|let|var)$/.test(ws[i-1]??''))continue;
+   // A printed message is data, unless the command writes a file: text
+   // printed into it may run later (review 005 H2, 006 H3).
+   if(message||!writesFile&&(ws[i-1]==='echo'||first==='echo'&&i>0)||/^(?:const|let|var)$/.test(ws[i-1]??''))continue;
    const op=operationMark(n,cw);
    if(op)return op;
    if(n==='curl'||n==='wget'){
@@ -8693,7 +8698,9 @@ export function externalChangeDecision(input,options={}){
  if(Array.isArray(options.positional))for(const r of readings)for(const {ifUnsure,...x} of r.bound.positional??[])if((!ifUnsure||r.bound.unsure&&!r.bound.allCovered||r.op===CUT)&&once(['p',x]))options.positional.push(r===used?{...x,fromValues:true}:x);
  // fail-closed: only a class that the table allows passes
  if(!op)return null;
- const mark=INCOMPLETE.has(cls)&&dangerMarks(command,cwd);
+ // A reading with the fixed values (#2730) that read the command whole
+ // leaves nothing unread for the net.
+ const mark=INCOMPLETE.has(cls)&&!(used&&!INCOMPLETE.has(used.cls))&&dangerMarks(command,cwd);
  if(mark){cls='listed';op=`読み切れない命令の字句に ${mark} がある`;}
  const to=EXTERNAL_DECISION[cls];
  // #2681: the class, for a caller that tells a command passed as not read from one passed as read (the tests)

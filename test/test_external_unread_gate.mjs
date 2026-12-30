@@ -210,9 +210,14 @@ test('#2825 実行する字句で決まる操作だけを確認する',()=>{
  ])listed(c);
  for(const c of ['git log -1 --format=%H | bash','git log -1 --format="gh release create v1"','bash "$X"; echo "terraform apply"',
   "echo 'ter\\x72aform plan' | sh","bash -c \"$c\" <<'EOF'\necho 'npm publish'\nEOF",
-  "printf 'echo kubectl apply' > s.sh && echo \"$c\" >> s.sh && bash s.sh",
   "printf 'kubectl apply' > s.sh && echo \"$c\" >> s.sh && bash other.sh","terraform$'\\0'x plan","{gh,} release view"])
   assert.equal(atRoot(c),null,c);
+ // review 006 H3: a command that writes a file (>, >>, tee, sponge, dd of=) may run what it printed, so a printed
+ // operation is a mark there; a message piped to a reader in a command that writes nothing stays data
+ for(const c of ["printf 'echo kubectl apply' > s.sh && echo \"$c\" >> s.sh && bash s.sh",
+  "echo ls > s.sh; echo 'kubectl delete ns x' | tee -a s.sh >/dev/null; bash s.sh","echo 'terraform apply' | sudo tee -a s.sh; bash s.sh"])
+  assert.equal(atRoot(c)?.decision,'ask',c);
+ for(const c of ['bash "$X"; echo "terraform apply" | grep x','bash "$X"; echo "gh release create" | cat'])assert.equal(atRoot(c),null,c);
 });
 
 test('#2825 実行時に命令を組み立てる code の固定引数を個別にも連結しても読む',()=>{
