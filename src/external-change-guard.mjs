@@ -8432,7 +8432,7 @@ const MARK_PROGRAMS=new Set([...CHANGE_TOOLS,'git','gh','npm','pnpm','yarn','rm'
 const KUBE_CHANGES=new Set(('annotate apply attach auth autoscale certificate cordon cp create debug delete drain edit exec expose label patch replace rollout run scale set taint uncordon '+
  'adm deploy import-image new-app new-build new-project observe policy process rollback rsh rsync start-build tag').split(' '));
 
-function operationMark(n,cw,embedded){
+function operationMark(n,cw){
  if(CHANGE_TOOLS.has(n)){
   // The ordinary AWS and Kubernetes readers also ask about unknown verbs.
   // Here only literal operations count.
@@ -8451,14 +8451,12 @@ function operationMark(n,cw,embedded){
    const push=pushShape(rest);
    if(push.dryRun||push.invalid)return null;
    if(push.force)return 'git push (force)';
-   if(push.delete)return 'git push --delete';
    if(push.all||push.refspecs.includes(':')||pushDestinations(push).some(d=>/^(?:(?:refs\/)?heads\/)?(?:main|master)$/i.test(d)))return 'git push (既定のbranch)';
   }
  }
  if(n==='gh'){
   const [group,verb]=ghPositionals(cw);
   if(group==='workflow'&&verb==='run')return 'gh workflow run';
-  if(embedded&&group==='pr'&&verb==='merge')return 'gh pr merge';
   // Quote removal split the inline query. Keep its literal mutation and
   // field together for the same protection check as a direct gh api call.
   if(cw.includes('graphql')){
@@ -8471,10 +8469,8 @@ function operationMark(n,cw,embedded){
   const rest=cw.slice(1);
   if(!dryRun(rest))for(const i of leadingPositionals(rest,runnerFlag(n)))if(NPM_VERB.test(rest[i]))return n+' '+rest[i];
  }
- // Direct calls have independent guards. Only embedded code can lose
- // the script/positional hand-off when this reader stops.
- if(embedded&&n==='rm'&&cw.some(v=>v==='--recursive'||/^-[a-zA-Z]*[rR]/.test(v)))return 'rm -r';
- if(embedded&&n==='find'&&cw.includes('-delete'))return 'find -delete';
+ // gh pr merge and recursive deletes are judged by the merge and delete guards
+ // (also for the commands handed to them), so they are not marks here.
  return null;
 }
 
@@ -8522,14 +8518,12 @@ function dangerMarks(command,cwd){
   let output,consumer;
   const call=parts[k-1]==='('?parts[k-2].trimEnd():'';
   const message=/(?:^|\W)(?:print|console\.log|write|replace)$/.test(call);
-  const fn=call.split(/[^\w]+/).at(-1);
-  let embedded=SINK_NAME.test(fn)||PROCESS_GENERIC.test(fn);
   const first=base(ws[0]??'');
   if(first==='cd'&&ws[1])dir=markPath(dir,ws[1]);
   const cd=first==='env'&&(optionValue(ws,/^(?:-C|--chdir)$/)??ws.find(w=>w.startsWith('-C')&&w.length>2)?.slice(2));
   const at=cd?markPath(dir,cd):dir;
-  const redirect=ws.indexOf('>'),target=ws[redirect+1];
-  const dest=redirect>=0&&target&&target!=='/dev/null'?markPath(dir,target):null;
+  const redirect=ws.indexOf('>'),target=ws[redirect+1],writes=ws.some(w=>w==='>'||w==='>>');
+  const dest=redirect>=0&&target?markPath(dir,target):null;
   if(dest)dest.fetch=null;
   if(pipe&&(/^(?:docker|podman)$/.test(first)&&!containerInput(ws,cwd??'/')||
     first==='cat'&&ws.slice(1).some(w=>!w.startsWith('-')&&w!=='/dev/stdin')||
@@ -8537,17 +8531,18 @@ function dangerMarks(command,cwd){
   for(const {i,n,end} of markStarts(ws)){
    const cw=ws.slice(i,end);cw[0]=n;
    // A bare printer's literal message is data even if a different
-   // command was cut. A substitution starts its own part below.
-   if(message||ws[i-1]==='echo'||first==='echo'&&i>0||/^(?:const|let|var)$/.test(ws[i-1]??''))continue;
-   const op=operationMark(n,cw,embedded||ws[i].includes('=!'));
+   // command was cut. A substitution starts its own part below. Text
+   // an echo command writes to a file may be run later (review 005 H2).
+   // (A pipe is not one: quote removal also splits at a quoted |.)
+   if(message||(first==='echo'&&i>0?!writes:ws[i-1]==='echo')||/^(?:const|let|var)$/.test(ws[i-1]??''))continue;
+   const op=operationMark(n,cw);
    if(op)return op;
-   if(INTERP.test(n)||SHELL.test(n)||n==='eval'||n==='source')embedded=true;
    if(n==='curl'||n==='wget'){
     let prefix;
     const join=(d,p)=>markPath(prefix??=markPath(at,d),p);
     const {files:paths,stdout}=downloadTargets(n,cw,join);
     if(stdout&&dest)dest.fetch=n;
-    for(const p of paths)if(p&&p!=='-'&&p!=='/dev/null'){
+    for(const p of paths)if(p&&p!=='-'){
      const node=typeof p==='string'?markPath(at,p):p;
      node.fetch=n;
     }

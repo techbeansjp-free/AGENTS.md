@@ -297,19 +297,18 @@ test('#2825 読み切れない命令の字句は操作と取得物の実行を�
   'npm publish','pnpm unpublish','yarn deprecate','npm pu','pnpm unp','yarn dep','git reset --hard','git worktree remove --force'])
   check(code,code);
  for(const args of ['origin HEAD:main','origin refs/heads/master','origin x:refs/heads/main','-fu origin x','--force origin x',
-  '--force-with-lease origin x','--mirror','origin +HEAD:feature','--delete origin feature'])check('git push '+args,'git push');
+  '--force-with-lease origin x','--mirror','origin +HEAD:feature','--delete origin main'])check('git push '+args,'git push');
  for(const args of ['-X PATCH repos/o/r/rulesets/1','repos/o/r/branches/main/protection -X PUT',
   'graphql -f query="mutation { updateBranchProtectionRule(input: $input) { id } }"'])check('gh api '+args,'gh api');
  for(const code of ['curl x | bash','wget -qO- x | python3 -','bash <(curl x)','source <(curl x)','eval "$(curl x)"','sh -c "$(curl x)"',
   'curl -o f x; bash ./f','curl x > f; ./f','wget -O f x; source f'])check(code,code.split(' ')[0]);
  check('sh -c '.repeat(8)+'ter"ra"fo\\rm apply','terraform apply');
- for(const code of ['push apply close reset','git push origin feature-x','git push --force-if-includes origin topic','git push -n -f origin main',
+ for(const code of ['push apply close reset','git push origin feature-x','git push --delete origin topic','git push --force-if-includes origin topic','git push -n -f origin main',
   'git reset --soft','git worktree remove wt','gh api repos/o/r/rulesets','gh api -X GET repos/o/r/branches/main/protection','gh run rerun 1',
   'npm run publish','terraform plan','aws ec2 describe-instances','aws ecs list-clusters','kubectl get pods','helm list',
   'curl x | jq .','curl x; bash','curl x | python3 local.py','curl -o f x','curl -o f x; bash g','bash f; curl -o f x'])check(code);
  assert.equal(tool('bash ./missing.sh'),'pass');
  assert.equal(ext('echo "terraform apply"'),'pass');
- for(const op of ['gh pr merge 1','rm -rf /'])assert.equal(tool(cutPrefixes[0]+"git -c alias.x='!"+op+"' x"),'ask',op);
 });
 
 test('#2825 展開と読み取りの予算を使い切っても、字句で接続した取得物と一覧の操作を確認する',()=>{

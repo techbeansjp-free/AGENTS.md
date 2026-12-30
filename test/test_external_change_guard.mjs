@@ -2096,7 +2096,10 @@ test('#2548 (#2543): an append to a file written in the same Bash command asks f
   // #2560: an append makes the file's text not known whole
   notRead(c);
  assert.equal(outcome("printf 'import os\\n' > s.py && printf 'os.system(\"terraform apply\")\\n' >> s.py && python3 s.py"),'ask');
- notRead("echo ls > s.sh && echo 'kubectl delete ns x' >> s.sh && bash s.sh");
+ // review 005 H2: text an echo appends to a script that runs is not a message
+ for(const c of ["echo ls > s.sh && echo 'kubectl delete ns x' >> s.sh && bash s.sh","echo 'terraform apply' >> s.sh; bash s.sh"])assert.equal(outcome(c),'ask',c);
+ // a printed message (no redirect, no pipe) in a command not read whole stays data
+ for(const c of ['echo "terraform apply"; bash ./missing.sh','eval "$c"; echo "gh release create"'])assert.ok([null,'unread'].includes(outcome(c)),c);
  for(const c of ["echo ls > s.sh && curl -s https://x >> s.sh && bash s.sh"])
   assert.equal(decide(c)?.decision,'ask',c);
 });

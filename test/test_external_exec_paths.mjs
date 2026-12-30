@@ -394,10 +394,11 @@ test('#2686: literal scripts through links ask, an unknown append or a copy alon
  const dir=fixture(t);
  fs.writeFileSync(path.join(dir,'lib.sh'),'echo lib\n');
  for(const c of [`ln -s ../scripts/check.sh out/s && echo 'terraform apply' > out/s && bash scripts/check.sh`,
-  `ln scripts/check.sh out/h && echo 'terraform apply' | tee out/h && bash scripts/check.sh`])externalAsk(c,dir);
- for(const c of [`cp -l scripts/check.sh out/h && echo 'terraform apply' >> out/h && bash scripts/check.sh`,
-  `cp -s ${dir}/scripts/check.sh out/h && sed -i 's/check/x/' out/h && bash scripts/check.sh; aws ssm get-parameter --name p`,
-  `cp -l lib.sh out/h && echo 'terraform apply' >> out/h && source ./lib.sh`]){
+  `ln scripts/check.sh out/h && echo 'terraform apply' | tee out/h && bash scripts/check.sh`,
+  // review 005 H2: an operation an echo appends to a file that runs (here through a hard link) is a mark
+  `cp -l scripts/check.sh out/h && echo 'terraform apply' >> out/h && bash scripts/check.sh`,
+  `cp -l lib.sh out/h && echo 'terraform apply' >> out/h && source ./lib.sh`])externalAsk(c,dir);
+ for(const c of [`cp -s ${dir}/scripts/check.sh out/h && sed -i 's/check/x/' out/h && bash scripts/check.sh; aws ssm get-parameter --name p`]){
   assert.equal(decide(c,dir),null,c);
  }
  // without a later write, or after a plain copy, the run elsewhere still passes
