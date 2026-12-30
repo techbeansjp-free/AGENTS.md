@@ -27,7 +27,7 @@ import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons,quest
 import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
-import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings} from './review-record.mjs';
+import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings,PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA} from './review-record.mjs';
 import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
 import {sameHeadRecheck} from './review-evidence.mjs';
 
@@ -1757,6 +1757,13 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
  // confirm inside this CLI) stops before anything starts.
  const guard=startedCommandDecision(config.testCommand,root,decide);
  if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+ // #2784: a declared test that already passed on this tree (this gate's last pass, or review-run --pre-commit's run of
+ // the same declared argv) is not run again: a host-session --previous-review called directly re-ran it every time.
+ const reused=passedGateTest(root,config.testCommand);
+ // The clean tree before the run: a pass is recorded only when the run starts and ends on it (CodeRabbit on 663681e84:
+ // a test that removed an untracked input would otherwise record a pass for a HEAD it never ran clean).
+ const treeBefore=cleanTree(root);
+ if(reused){process.stderr.write(`ASC: 再確認の前のtest（${shown}）は、同じtree ${reused.tree.slice(0,12)}で合格済み（${reused.source}）なので実行しない。\n`);return {ran:false,reused:reused.source};}
  const before=state();
  // #2606: the machine-wide test slot first; a wait past its limit stops as a test that cannot start does.
  const lease=slot??testSlotLease({label:root});let run,slotInfo,started;
@@ -1793,7 +1800,27 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
   process.stderr.write(`ASC: 宣言されたtest（${shown}）が上限${minutesSeconds(timeoutMs)}（${timeoutMs} ms）で終わらず止めた（経過${minutesSeconds(Date.now()-started)}）。結果が分からないまま再確認を起動し、この検証は未確認として記録する（合格としない）。${extend}\n`);
   return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`,timing};
  }
+ recordGateTest(root,config.testCommand,treeBefore);
  return {ran:true,timing};
+}
+/** #2784: the record of a declared test the re-check gate passed: the tree it ran on and its argv. */
+const GATE_TEST_FILE='recheck-test.json',GATE_TEST_SCHEMA='asc-recheck-test/v1';
+const cleanTree=root=>{try{return git(root,['status','--porcelain=v1','-z','--untracked-files=normal']).length===0?git(root,['rev-parse','HEAD^{tree}']).trim():null;}catch{return null;}};
+function recordGateTest(root,argv,treeBefore){
+ try{const tree=cleanTree(root),dir=reviewStateDir(root);if(!tree||tree!==treeBefore||!dir)return;fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(dir,GATE_TEST_FILE),JSON.stringify({schema:GATE_TEST_SCHEMA,tree,command:argv})+'\n',{mode:0o600});}catch{/* not recorded: the next gate runs the test */}
+}
+/** #2784: {tree, source} when the clean worktree's HEAD tree passed `argv` (a declared testCommand) before: the gate's
+ * own record, or review-run --pre-commit's record of the same declared argv (not a preCommitCommand pass). Else null. */
+export function passedGateTest(root,argv){
+ const tree=cleanTree(root),dir=tree?reviewStateDir(root):null;
+ if(!tree||!dir)return null;
+ const read=name=>{try{return JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{return null;}};
+ const same=v=>JSON.stringify(v)===JSON.stringify(argv);
+ const g=read(GATE_TEST_FILE);
+ if(g?.schema===GATE_TEST_SCHEMA&&g.tree===tree&&same(g.command))return {tree,source:'前回の再確認の前のtest'};
+ const p=read(PRE_COMMIT_FILE);
+ if(p?.schema===PRE_COMMIT_SCHEMA&&p.status==='passed'&&p.tree===tree&&p.x&&p.plan&&p.plan.preCommit===undefined&&same(p.plan.declared))return {tree,source:'review-run --pre-commitのtest'};
+ return null;
 }
 
 /** The display name is `自動: <name>`; a caller who already wrote the prefix (or `済: `) must not get it twice. */
