@@ -384,8 +384,8 @@ export function refreshedIssue(text,{first=text,read,readAt=new Date().toISOStri
  */
 export const REQUEST_PARTS_FILE='request-parts.json';
 const REQUEST_PARTS_SCHEMA='asc-review-request-parts/v1';
-export function requestPartsRecord({original,issue=null,prompts=[]},request){
- return JSON.stringify({schema:REQUEST_PARTS_SCHEMA,original,issue,prompts,requestSha256:sha256Of(Buffer.from(request,'utf8'))})+'\n';
+export function requestPartsRecord({original,issue=null,prompts=[],replaced=[]},request){
+ return JSON.stringify({schema:REQUEST_PARTS_SCHEMA,original,issue,prompts,replaced,requestSha256:sha256Of(Buffer.from(request,'utf8'))})+'\n';
 }
 /** Where the parts of the request of `promptFile` are: request-parts.json beside a run's request.md, or
  * restart-<NNN>.parts.json beside a restart request. */
@@ -399,7 +399,11 @@ export function readRequestParts(promptFile){
   if(p.requestSha256!==sha256Of(request)||!request.toString('utf8').startsWith(p.original))return null;
   const i=p.issue;
   if(i!==null&&!(i&&/^\d+$/.test(String(i.number))&&[i.at,i.bodyStart,i.bodyEnd].every(Number.isSafeInteger)&&0<=i.at&&i.at<i.bodyStart&&i.bodyStart<i.bodyEnd&&i.bodyEnd<=p.original.length&&p.original.startsWith(`### Issue #${i.number}${ISSUE_BODY_KIND}\n`,i.at)))return null;
-  return {original:p.original,issue:i,prompts:p.prompts};
+  // The lines of the chain's earlier replacements of the verification command (replacedTestLine), carried to each later
+  // re-check: the command stays replaced for the chain, though the notes of earlier rounds are left out.
+  const replaced=p.replaced===undefined?[]:p.replaced;
+  if(!Array.isArray(replaced)||!replaced.every(x=>typeof x==='string'))return null;
+  return {original:p.original,issue:i,prompts:p.prompts,replaced};
  }catch{return null;}
 }
 /**
@@ -2602,10 +2606,11 @@ export async function runReviewRun(args,deps={}){
   const own=path.join(runDir,'request.md');
   if(parts){
    const readAt=new Date().toISOString(),fresh=refreshedIssueSection(parts,{read:number=>issueOf(worktree,number),readAt});
-   const prompts=[...parts.prompts,...(addedBlock?[addedBlock]:[])];
-   const text=`${fresh.original}${parts.prompts.length?`\n${parts.prompts.join('\n')}\n`:''}${target}${notes}${referenceSection(readReference(since),readAt,{previous:previousReference(before),issueLine:fresh.line})}`;
+   const prompts=[...parts.prompts,...(addedBlock?[addedBlock]:[])],carried=[...parts.replaced,...(replaced?[replacedTestLine(replaced)]:[])];
+   const earlier=parts.replaced.length?`\n### この鎖の前の回の検証の記録（review-runが書いた。今の命令はこれを経ている）\n${bullets(parts.replaced,'')}\n`:'';
+   const text=`${fresh.original}${parts.prompts.length?`\n${parts.prompts.join('\n')}\n`:''}${target}${earlier}${notes}${referenceSection(readReference(since),readAt,{previous:previousReference(before),issueLine:fresh.line})}`;
    fs.writeFileSync(own,text,{flag:'wx',mode:0o600});
-   fs.writeFileSync(path.join(runDir,REQUEST_PARTS_FILE),requestPartsRecord({original:fresh.original,issue:fresh.issue,prompts},text),{flag:'wx',mode:0o600});
+   fs.writeFileSync(path.join(runDir,REQUEST_PARTS_FILE),requestPartsRecord({original:fresh.original,issue:fresh.issue,prompts,replaced:carried},text),{flag:'wx',mode:0o600});
   }else{
    const made=refreshed(before,since,first??before,before);
    fs.writeFileSync(own,`${made.text.trimEnd()}\n${notes}${made.reference}`,{flag:'wx',mode:0o600});
