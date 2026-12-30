@@ -111,9 +111,10 @@ test('#2719: literalVariants gives the words of a command with each reference it
  const v=literalVariants(`A=x; for n in 1 2; do echo "$A-$n" $n; done`);
  const words=v.variantsOf(2).map(c=>c.words.map(w=>w.v));
  assert.deepEqual(words,[['do','echo','x-1','1'],['do','echo','x-2','2']]);
- // an unquoted value with white space or a glob character would split or name files: not resolved
+ // an unquoted value with a glob character would name files: not resolved; one with white space is read both split
+ // (bash) and as one word (zsh) (#2739)
  const s=literalVariants(`A='a b'; echo $A "$A"; B='*'; echo $B`);
- assert.deepEqual(s.variantsOf(1).map(c=>c.words.map(w=>w.v)),[['echo','$A','a b']]);
+ assert.deepEqual(s.variantsOf(1).map(c=>c.words.map(w=>w.v)),[['echo','a','b','a b'],['echo','a b','a b']]);
  assert.deepEqual(literalVariants(`A='a b'; echo "$A"`).variantsOf(1).map(c=>c.words.map(w=>w.v)),[['echo','a b']]);
  assert.deepEqual(s.variantsOf(3).map(c=>c.words.map(w=>w.v)),[['echo','$B']]);
  // more combinations than the bound: the command as written

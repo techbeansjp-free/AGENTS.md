@@ -14,7 +14,9 @@
  * - #2536: the GraphQL enqueuePullRequest through `gh api` (merge queue) gets the same evidence check (queueCalls below);
  *   a graphql call whose query cannot be read from the text is refused.
  * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file and a
- * command built at run time (`$(…)` naming gh itself).
+ * command built at run time (`$(…)` naming gh itself). A command, program or subcommand that the text fixes in a variable
+ * (#2739, #2766: C="gh pr merge 12"; eval "$C" / $C; G=gh; S=pr; $G $S merge 12) is read with the value
+ * (src/literal-vars.mjs); sh -c and eval code named by a value the text does not fix is code not read (valueText).
  * - #2663: `gh api` calls to the REST merge route, mergePullRequest and enablePullRequestAutoMerge, and the gh calls that
  *   force or write a default branch's ref or delete the repository, are refused by ghWriteDecision below (the table of
  *   src/gh-api-write.mjs, shared with the exec-time shim).
@@ -30,7 +32,7 @@
  * - recording a subagent's review (`host-session claude-subagent --complete <dir>`) of an initial review whose diff
  *   changes authorization, each time: the authorization remediation rules (#2217; also off with ASC_REVIEW_GUIDANCE=0). */
 import {lex,ascCommandAt,QUOTED,printsOnly,printData,unquoted,dialectIn,dialectHolds} from './bash-writes.mjs';
-import {commands,commandReadings,launchReadings,innerCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,ghOperationEnd,itemReadings,isXargs,envSplitCode,runnerCode} from './external-change-guard.mjs';
+import {commands,commandReadings,launchReadings,innerCode,ownCode,INNER_DEPTH,switchedOff,holds,ghMayMerge,ghOperationEnd,itemReadings,isXargs,envSplitCode,runnerCode} from './external-change-guard.mjs';
 import {guidanceOf,IMPLEMENTATION} from './guidance-section.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,7 +45,7 @@ import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,graphqlTokens
 // #2671: a query read from a file (-F query=@<path>) is read as gh will send it, and xargs in replace mode is read.
 import {queryFromFiles,xargsFilled} from './gh-api-write.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
-import {literalVariants} from './literal-vars.mjs';
+import {literalVariants,valueText} from './literal-vars.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -314,7 +316,7 @@ function programMayBeGh(token,code){
  }
  return true;
 }
-function callReadings(cmd,code){
+function callReadings(cmd,code,top=code){
  const words=cmd.words.map(w=>w.v);
  const rds=commandReadings(words[0]==='do'?words.slice(1):words);
  if(!rds.cut&&!launchReadings(rds))rds.cut=true;
@@ -323,6 +325,21 @@ function callReadings(cmd,code){
   return {rd,tokens:cmd.words.slice(pre),lead,xa:isXargs(lead),items:itemReadings(rd.cw,rd.reps)};
  });
  const runner={unread:false};
+ // #2739 (decision A, made by the coordinator under the owner's delegation, PR #2770 comments 8200310591 and
+ // 8200311291): the code of sh -c and eval whose command is named at run time (namedAtRun: sh
+ // -c "$X", eval "$X" with a value the text does not fix) is code not read, as a runner's is. It is refused only where
+ // the text that may reach it holds the words of a merge or a write (valueText of src/literal-vars.mjs: the values the
+ // text gives the names the code refers to, in the ways listed there, else the whole text), not where the command holds them
+ // elsewhere only (eval "$(mise activate bash)"; gh pr merge … bound to a HEAD passes as before).
+ const flows=[];
+ for(const {rd,items} of reads)for(const cw of [rd.cw,...items.cut?[]:items.map(x=>x.cw)])
+  for(const own of ownCode(cmd,cw))if(namedAtRun(own))flows.push(valueText(own,code,cmd.words[0]?.start,top));
+ // the same for a command named by an unquoted reference to a value the text does not fix ($C: bash splits its value
+ // into the command and its words, X=$(echo gh pr merge 12); $X), so that $C is judged as sh -c "$C" is
+ for(const {rd,tokens} of reads){
+  const t=tokens[0],r=t&&!t.resolved&&typeof code==='string'&&Number.isInteger(t.start)&&Number.isInteger(t.adjacent)?code.slice(t.start,t.adjacent):null;
+  if(rd.cw.length&&r&&/^\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*(?::\?)?\})$/.test(r))flows.push(valueText(r,code,cmd.words[0]?.start,top));
+ }
  const nested=new Set(reads.flatMap(({rd,lead,items,tokens})=>[...innerCode(cmd,rd.cw),...envSplitCode(rd.cw,lead),...runnerCodes(cmd,rd.cw,runner,tokens,rd.reps,code),
   ...items.cut?[]:[...items.codes,...items.flatMap(x=>[...innerCode(cmd,x.cw),...envSplitCode(x.cw,x.lead),...runnerCodes(cmd,x.cw,runner,tokens.slice(x.at),[...rd.reps??[],...x.reps??[]],code)])]]));
  for(const r of cmd.redirs)for(const s of r.target?.subs??[])nested.add(s);
@@ -340,8 +357,9 @@ function callReadings(cmd,code){
  const programUnread=reads.flatMap(({rd,tokens,lead,items})=>{const pre=words.length-rd.cw.length;
   return [...rd.cw.length&&programMayBeGh(tokens[0],code)?[asGh(unreadOf(rd.cw,pre),tokens,lead)]:[],
    ...items.cut?[]:items.filter(x=>x.cw.length&&programMayBeGh(tokens[x.at],code)).map(x=>asGh(unreadOf(x.cw,pre+x.at),tokens.slice(x.at),[...lead,...x.lead]))];});
- return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread,programUnread};
+ return {words,rds,reads,nested,itemsCut:reads.some(r=>r.items.cut),runnerUnread:runner.unread,programUnread,flows};
 }
+const flowHolds=(t,clue,first)=>first(t)||holds(GH,t,{left:1,text:4*t.length+1e5})&&holds(clue,t,{left:1,text:4*t.length+1e5});
 /* #2709: the code that a program running a string runs (flock -c, script -c, su -c, runuser -c, watch, trap), read with
  * the external-change guard's reading of them (runnerCode, the one the commit guard takes too), so that gh pr merge, gh
  * api and the merge queue in it are read as sh -c code is. Where it starts a shell on its input ([null]: su u, script),
@@ -458,8 +476,9 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   }
   function scan(cmd){
    if(cmd.scope)return;
-   const {words,rds,reads,nested,itemsCut,runnerUnread,programUnread}=callReadings(cmd,code);
-   if((rds.cut||runnerUnread)&&mayMerge())merges.push({cut:true});
+   const {words,rds,reads,nested,itemsCut,runnerUnread,programUnread,flows}=callReadings(cmd,code,command);
+   // (code not read that the code of another shell repeats, X=… sh -c "$X", is one refusal, as on main)
+   if((rds.cut||runnerUnread)&&mayMerge()||flows.some(t=>flowHolds(t,MERGE,GH_MERGE))&&!merges.some(m=>m.cut))merges.push({cut:true});
    // (not ghMayMerge: an option before merge that a variable fills, "$GIT" -C "$W" merge, would be refused with it)
    if(programUnread.some(({cw,tokens})=>ghForms(cw,tokens,code).some(f=>mergeFlags(f.cw))))merges.push({chosen:true});
    // CodeRabbit (PR #2679): the commands of find, fd or parallel past the bound of reading are not known: refused where
@@ -646,8 +665,8 @@ function ghVisit(command,depth,judge,clue,first,count){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
-   const {rds,reads,nested,itemsCut,runnerUnread,programUnread}=callReadings(cmd,code);
-   if((rds.cut||itemsCut||runnerUnread)&&mayHold())out.push(DEEP);
+   const {rds,reads,nested,itemsCut,runnerUnread,programUnread,flows}=callReadings(cmd,code,command);
+   if((rds.cut||itemsCut||runnerUnread)&&mayHold()||flows.some(t=>flowHolds(t,clue,first))&&!out.includes(DEEP))out.push(DEEP);
    else if(programUnread.some(({cw,tokens,lead})=>literalOperation(cw,tokens,code)&&ghForms(cw,tokens,code).some(f=>{const r=judge(f.cw,f.tokens,f.code,lead);return r&&(r.row!=='unread'||literalWrite(f.cw));})))out.push(CHOSEN);
    // (a write the table cannot read counts where the operation is the words api or repo sync: $G api -X DELETE "$EP" and
    // $G repo sync $B are refused as gh's are; elsewhere, its refusal of words it cannot read is for gh: $F -i *.mp4 read

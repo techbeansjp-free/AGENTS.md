@@ -152,7 +152,9 @@ test('#2730 a variable set to fixed text is read as its value: the script it nam
   assert.equal(t("S=@D; cat > $S/w.sh <<'EOF'\nterraform apply\nEOF\nbash $S/w.sh"),'ask');
   assert.equal(t("S=@D; cat > $S/w.sh <<'EOF'\necho hi\nEOF\nbash $S/w.sh; git worktree list"),'pass');
   // astra's counterexample: a later write of the variable (here printf -v after command --) leaves it as written
-  assert.equal(t('A=@D/ok.sh; command -- printf -v A /dev/stdin; gh api /foo | bash "$A"'),'ask');
+  // (#2739, the allowlist: printf -v is not a way listed, so the script bash runs by "$A" is judged with the whole text,
+  // as flock /tmp/l -c "$A" is on main: the merge guard refuses it first, gh … api being in the text)
+  assert.equal(t('A=@D/ok.sh; command -- printf -v A /dev/stdin; gh api /foo | bash "$A"'),'deny');
   // each other way to set it leaves it not resolved: the same command asks as it does on main (script not located)
   for(const w of ['command -- printf -v R /dev/stdin','printf -v R %s /x','read R','mapfile R </dev/null','readarray R </dev/null',
    'declare R=$(cat f)','typeset R=$(cat f)','local R=$(cat f)','for R in $(cat f); do :; done','getopts ab R','eval "R=/x"',

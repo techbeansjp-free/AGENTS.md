@@ -13,7 +13,10 @@
  *   for the commands of the loop's body only (each value is a variant of the command, at most VARIANT_BOUND).
  * Nothing is fixed unless the whole text is of a grammar that sets no other variable: every command that runs is a
  * program, an assignment, the literal for loop, export of fixed names, or echo, cd, pwd, true, false or : (no other
- * builtin, not command, builtin or time before one); every $ is a plain reference, a command substitution or a special
+ * builtin, not command, builtin or time before one), a program word that is only a reference to fixed names whose
+ * every value is a program (#2766: G=gh; $G pr merge 12; not X=read; $X H), or eval whose words, with the values, are
+ * only such commands with no assignment, keyword, expansion or parenthesis (#2739: C='gh pr view 1'; eval "$C"; not
+ * eval 'H=x'); every $ is a plain reference, a command substitution or a special
  * parameter (outside single quotes, read with the nesting of $( … ): shellParts); no ( is attached to a word; no
  * (( … )), $[ … ], ANSI-C quote, IFS or {fd}> (see FIXED_BUILTINS). The builtins and the names the shells set or tie
  * (PARAMETERS: never fixed) are the shells' own lists. The single resolver of literal assignments (#2730 reuses it):
@@ -22,7 +25,9 @@
  * A reference is replaced only in a word whose expansions are all such references (no command substitution, backquote,
  * ANSI-C quote, other parameter form), with no glob, brace or tilde outside quotes, and, outside double quotes, only by a
  * value without white space or a glob, brace or tilde character (the shell would split it or name files), never by an
- * empty one, and not before [ or : (zsh's subscript and modifiers). Any other word stays as written. Only the commands
+ * empty one, and not before [ or : (zsh's subscript and modifiers). #2739: a word that is only an unquoted reference
+ * ($C) to a value with white space and no glob, brace, tilde, quote, backslash or $ is read both as its split words
+ * (bash, sh) and as one word (zsh), each a variant. Any other word stays as written. Only the commands
  * of this text are read: the code of another shell (sh -c '…$H') does not inherit an unexported variable.
  */
 import {lex} from './bash-writes.mjs';
@@ -113,12 +118,13 @@ const ATTACHED_PAREN=/[^\s$(|&;`]\(/;
 // (outside any quote: quoted text is a placeholder of the same length that is no space, so "/"( stays attached to
 // its word). Text in single quotes is passed as written (a program or a subshell reads it, not this shell).
 // With a here-document or a comment (a quote in either is not one) the whole text is used.
-function shellParts(code){
+function shellParts(code,word=false){
  // #2732 review 003 H1: quotes nest inside a command substitution ("$(echo "'")"): the reading follows $( … ) as a new
  // level (its quotes are its own). With a backquote, case (its patterns end in a )), a here-document, a comment, or a
  // reading that does not end at the top level, the whole text is used.
  const whole={expands:code,bare:code};
- if(/<<|(?:^|[\s;&|(])#|`|\bcase\b|\besac\b/.test(code))return whole;
+ // (one word as lex read it holds no here-document, comment or case: only a backquote is not followed)
+ if((word?/`/:/<<|(?:^|[\s;&|(])#|`|\bcase\b|\besac\b/).test(code))return whole;
  let expands='',bare='';
  // the stack of levels: 'u' (unquoted; the top, or the code of a $( … ) with its open parentheses), 'd' (double quotes),
  // 's' (single quotes)
@@ -165,8 +171,8 @@ export function literalVariants(code,options={}){
  const bump=name=>setters.set(name,(setters.get(name)??0)+1);
  const define=(name,d)=>{if(defs.has(name))bad.add(name);else defs.set(name,d);};
  const blocks=[];let depth=0;
- // #2756: commands run by a path that a name holds ("$S" after S=./m.sh): the name must stay fixed to paths (checked at the end)
- const runsByName=[];
+ // the commands whose program word is a reference or eval (#2766, #2739): {i (the command), c (the place of the word), eval}
+ const runs=[];
  // whether the definition d holds for the command i (after it, and joined by && from it when it follows &&)
  const holds=(d,i)=>{
   if(i<d.from||i>=d.to)return false;
@@ -192,16 +198,16 @@ export function literalVariants(code,options={}){
   const run=words[c];
   if(run){
    const r=raw(run);
-   // #2756 (the coordinator's decision (b)): a command named only by a name fixed before it ("$S", ${S}) runs a file by
-   // a path where every value of the name holds a slash (S=./m.sh): that is no builtin, so it sets no name; it is read
-   // as such where the name stays fixed in the end (runsByName), else the text is not read, like every other command
-   // named by an expansion
-   const byName=run.expand&&r!==null?/^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/.exec(r):null;
-   if(byName){const n=byName[2]??byName[3],d=defs.get(n);if(!d||!holds(d,i)||!d.values.every(v=>v.includes('/')))return identity(list);runsByName.push({name:n,i});}
+   // #2766: a program word that is only a reference to a name (G=gh; $G pr merge 12, ${G}, "$G") is judged when the
+   // definitions are known (checkRuns below): each of its values must be a program, never a builtin or keyword (#2756:
+   // a path, "$S" after S=./m.sh, is such a program: it runs a file and sets no name)
+   if(run.expand&&r!==null&&REF_WORD.test(r))runs.push({i,c,eval:false});
    else if(run.expand||r===null||run.v!=='['&&run.v!=='[['&&/[{}*?[\]]/.test(r))return identity(list);
+   // #2739: eval is read only where its code, with the values, sets no variable (checkRuns below)
+   else if(bare(run)==='eval')runs.push({i,c,eval:true});
    // export with bare NAME or NAME=value only (it sets those names); any other builtin, also command, builtin and time
    // before it, is refused
-   if(run.v==='export'){
+   else if(run.v==='export'){
     if(!words.slice(c+1).every(w=>{const b=bare(w);return b!==null&&(NAME.test(b)||assignment(w)&&NAME.test(assignment(w)));}))return identity(list);
     for(const w of words.slice(c+1))if(NAME.test(w.v))bump(w.v);
    }else if(BUILTINS.has(run.v)&&!FIXED_BUILTINS.has(run.v))return identity(list);
@@ -256,9 +262,8 @@ export function literalVariants(code,options={}){
  }
  // a value built from a name that is not fixed in the end is not fixed either
  for(let changed=true;changed;){changed=false;for(const [name,d] of defs)if(d.deps?.some(n=>!defs.has(n))){defs.delete(name);changed=true;}}
- if(runsByName.some(x=>!defs.has(x.name)||!holds(defs.get(x.name),x.i)))return identity(list);
  const memo=new Map();
- return {variantsOf(i){
+ const variantsOf=i=>{
   const cmd=list[i];
   if(!cmd)return [];
   if(cmd.scope||!defs.size)return [cmd];
@@ -270,11 +275,238 @@ export function literalVariants(code,options={}){
   for(const w of [...cmd.words,...targets])if(w.expand)for(const m of (raw(w)??'').matchAll(/\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*))/g)){const n=m[1]??m[2];const d=defs.get(n);if(d&&holds(d,i))names.add(n);}
   let combos=[new Map()];
   for(const n of names){combos=combos.flatMap(c=>defs.get(n).values.map(v=>new Map([...c,[n,v]])));if(combos.length>VARIANT_BOUND){combos=null;break;}}
-  const fix=vals=>w=>{if(!w.expand)return w;const v=resolveWord(raw(w),vals);return v===null?w:{...w,v,expand:false,resolved:true,subs:[],exps:[]};};
-  const out=!names.size||!combos?[cmd]:combos.map(vals=>({...cmd,words:cmd.words.map(fix(vals)),redirs:options.targets===true?cmd.redirs.map(r=>r.target?{...r,target:fix(vals)(r.target)}:r):cmd.redirs}));
+  const word=(w,v)=>({...w,v,expand:false,resolved:true,subs:[],exps:[]});
+  const fix=vals=>w=>{if(!w.expand)return w;const v=resolveWord(raw(w),vals);return v===null?w:word(w,v);};
+  // #2739: a word that is only an unquoted reference ($C) to a value with white space is read both ways: split into its
+  // words (bash, and sh: C='gh pr merge 12'; $C runs gh) and as one word (zsh without SH_WORD_SPLIT runs the program
+  // named "gh pr merge 12"). Only a value whose words hold no glob, brace, tilde, quote, backslash or $ (the shell
+  // passes them as written) is split; any other stays as written.
+  const ways=vals=>w=>{
+   const m=w.expand?SPLIT_WORD.exec(raw(w)??''):null,v=m?vals.get(m[1]??m[2]):undefined;
+   if(v===undefined||!/\s/.test(v)||!SPLITTABLE.test(v)||!v.trim())return [[fix(vals)(w)]];
+   return [v.trim().split(/\s+/).map(x=>word(w,x)),[word(w,v)]];
+  };
+  let out=[cmd];
+  if(names.size&&combos){
+   out=[];
+   for(const vals of combos){
+    let lists=[[]];
+    for(const w of cmd.words){lists=lists.flatMap(l=>ways(vals)(w).map(x=>[...l,...x]));if(lists.length>VARIANT_BOUND)break;}
+    const redirs=options.targets===true?cmd.redirs.map(r=>r.target?{...r,target:fix(vals)(r.target)}:r):cmd.redirs;
+    for(const words of lists)out.push({...cmd,words,redirs});
+    if(out.length>VARIANT_BOUND||lists.length>VARIANT_BOUND){out=[cmd];break;}
+   }
+  }
   memo.set(i,out);
   return out;
- }};
+ };
+ // #2766, #2739: a program word that is a reference, and eval, are read only where every variant holds them resolved to
+ // what sets no variable: a program word whose value is a program (not a builtin, keyword or the structure of the text:
+ // X=read; $X H would set H), and eval code that, with the values, is only commands of programs or of FIXED_BUILTINS with
+ // no assignment, expansion, keyword or parenthesis (eval 'H=x' sets H). Otherwise nothing is fixed, as before.
+ for(const {i,c,eval:ev} of runs)for(const v of variantsOf(i)){
+  const w=v.words[c];
+  if(!w||!w.resolved&&!ev)return identity(list);
+  if(!ev&&(BUILTINS.has(w.v)&&!FIXED_BUILTINS.has(w.v)||STRUCTURE.has(w.v)||RUN_PREFIX.has(w.v)))return identity(list);
+  if(ev&&!plainCode(v.words.slice(c+1)))return identity(list);
+ }
+ return {variantsOf};
+}
+
+const REF_WORD=/^(?:\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*(?::\?)?\}|"\$[A-Za-z_]\w*"|"\$\{[A-Za-z_]\w*(?::\?)?\}")$/;
+const SPLIT_WORD=/^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::\?)?\})$/;
+const SPLITTABLE=/^[^*?[\]{}~'"\\`$]+$/;
+// The words of eval (resolved or written without expansion) as code that sets no variable (see above), or false.
+function plainCode(words){
+ if(!words.length||words.some(w=>w.expand))return false;
+ const code=words.map(w=>w.v).join(' ');
+ if(/[$`()]/.test(code)||HIDDEN.test(code))return false;
+ const cmds=commands(lex(code));
+ return cmds.length>0&&cmds.every(c=>{
+  if(c.scope||!c.words.length||c.words.some(w=>w.expand||/^[A-Za-z_]\w*(?:\+?=|\[)/.test(w.v)))return false;
+  const n=c.words[0].v;
+  return !(BUILTINS.has(n)&&!FIXED_BUILTINS.has(n))&&!STRUCTURE.has(n)&&!RUN_PREFIX.has(n);
+ });
+}
+
+/* #2739 (the coordinator's decision on re-check 005: a list of the ways allowed, not of the ways refused): the text of
+ * code (own) whose command a value names at run time (eval "$X", sh -c "$X", $X), with the text that may reach it
+ * through the names it refers to, or the whole text (src) where that cannot be told. The text is followed only where
+ * - every $ of own and of each value followed is a named variable ($X, ${X}) or a command substitution (its code is in
+ *   the text), and the name is not one the shell sets (REPLY, PWD, …);
+ * - every command of src either sets no variable to text (a program, one of TEXTLESS, the words of the structure) or sets
+ *   names only in one of these ways, whose values are then the text of the name:
+ *   - a literal assignment (X=…, X=(a b), also before a command or after export, local, declare, readonly, typeset
+ *     without options),
+ *   - the list of for X in …,
+ *   - read (-r, -s) from a here-string (read -r X <<< …) or from a pipe of plain commands (… | read X,
+ *     … | while read -r X; do …; done, … done <<< …),
+ *   and code not read itself (eval "$c", $X, at any place): it may set any name, so its words and its input join the
+ *   text of every name (at: the start of the command whose code own is, whose own setting comes from this text);
+ * - the input of a command is a here-string, a pipe from a plain command (its words and its own input), the input of
+ *   the loop or group around it, or none written (the session's); a value or own holding a substitution ($(cat))
+ *   brings the input of its command too.
+ * whole: the command the hook was given. Where src is the code of another shell in it (sh -c '…', $(…)), the setters of
+ * whole are read too (export X=…; sh -c 'eval "$X"': the shell inherits them). Anything else is the whole text, as for
+ * the code of a runner (flock -c "$X", whose reading uses whole too): a positional parameter ($1, $@), ${!N}, ${X:-…}
+ * and every other form of $ in what is followed, a $ form literalVariants does not allow anywhere in src (${X=…}, zsh's
+ * ${X::=…}) and a ( attached to a word (a glob qualifier), a for without in, case, any other builtin (source, printf -v, mapfile, declare -n, set -A,
+ * …), X[0]=…, another input (a file, < <(…), a here-document, another descriptor). A name no command sets comes from
+ * the environment: no text of the command. */
+const NAMED_DOLLAR=/^\$(?:([A-Za-z_]\w*)(?![\w[])|\{([A-Za-z_]\w*)(?::\?)?\}|\((?!\())/;
+const READ_OPTION=/^-[rs]+$/;
+// The builtins that set no variable to text (at most a number or the shell's state: [ … -gt …], wait, exit), with
+// no -v or -p option (printf -v X, wait -p X); also command -v or -V, time before a command, and cd (PWD, OLDPWD: the
+// directories its words name).
+const TEXTLESS=new Set([...FIXED_BUILTINS,'printf','test','[','exit','break','wait']);
+const DECLARE=new Set(['export','local','declare','readonly','typeset']);
+const SUBSTITUTION=/\$\(|`/;
+// A ${…} that only reads (${X:-…}, ${X+…}, ${#X}, ${X[@]}, ${X%…}, ${X/…}, ${X:1}): its body's own $ are read apart. Any
+// other (${X=…}, ${X:=…}, zsh's ${X::=…}, flags ${(…)…}, ${!…}) is not allowed.
+const READ_DOLLAR=/^\$\{#?(?:[A-Za-z_]\w*|[0-9@*#?$!-])(?:\[[^\]]*\])?(?:\}|:?[-+?]|%{1,2}|#{1,2}|\/{1,2}|:(?![:=]))/;
+function setters(src,at){
+ // re-check 006 M1: a $ form that may set a name anywhere in the text (${X=…}, zsh's ${X::=…}, ${(A)X=…}) or a ( attached
+ // to a word (a zsh glob qualifier *(e:'X=…':) runs code): each word as written (and each here-document the shell
+ // expands) is read with the grammar literalVariants allows, else the whole text
+ const list=commands(lex(src));
+ const raw=w=>Number.isInteger(w?.start)&&Number.isInteger(w?.adjacent)?src.slice(w.start,w.adjacent):null;
+ const plain=t=>{for(let j=t.indexOf('$');j>=0;j=t.indexOf('$',j+1))if(!PLAIN_DOLLAR.test(t.slice(j))&&!READ_DOLLAR.test(t.slice(j)))return false;return true;};
+ for(let i=0;i<list.length;i++){
+  const c=list[i];
+  if(c.scope)continue;
+  // a ( right after a word (lexed as a subshell with no operator before it): only X=(…) and a function's f() are
+  // read, else it may be a glob qualifier
+  const n=list[i+1];
+  if(n?.scope==='('&&!n.start&&c.words.length&&!/^[A-Za-z_]\w*\+?=$/.test(c.words.at(-1).v)&&list[i+2]?.scope!==')')return null;
+  for(const w of [...c.words,...c.redirs.map(r=>r.target).filter(Boolean)]){
+   const r=raw(w);
+   if(r===null)return null;
+   const p=shellParts(r,true);
+   if(ATTACHED_PAREN.test(p.bare)||!plain(p.expands))return null;
+  }
+  if(c.redirs.some(r=>typeof r.heredoc==='string'&&!r.quoted&&!plain(r.heredoc)))return null;
+ }
+
+ // the compound (loop, if, group, subshell) each command is in: the index of the command that opens it, or -1
+ const around=[],open=[];
+ const opens=c=>{if(c.scope)return c.scope==='(';const ws=c.words.map(w=>w.v);let k=0;while(KEYWORDS.has(ws[k]))k++;return !!OPEN[ws[k]];};
+ for(let i=0;i<list.length;i++){
+  const c=list[i];
+  if(c.scope===')'||!c.scope&&CLOSE.has(c.words[0]?.v)){around.push(open.length?open[open.length-1]:-1);open.pop();continue;}
+  around.push(open.length?open[open.length-1]:-1);
+  if(opens(c))open.push(i);
+ }
+ // the redirections of a compound: those of its done, fi or }, or of the (empty) command after a subshell's )
+ const closer=o=>{
+  for(let j=o+1;j<list.length;j++)if(around[j]===o&&(list[o].scope?list[j].scope===')':!list[j].scope&&CLOSE.has(list[j].words[0]?.v)))
+   return list[o].scope?(list[j+1]&&!list[j+1].scope&&!list[j+1].words.length?list[j+1]:{redirs:[]}):list[j];
+  return null;
+ };
+ // the text of the input a command may read, or null where it is not one listed: the here-strings of fd 0 on it, the
+ // words of plain commands piped into it (and their input), and the input of the compounds around it (the redirections
+ // of their done, fi or }, the pipe into them); [] where none is written (the session's)
+ const join=(...ts)=>ts.includes(null)?null:ts.flat();
+ const written=c=>c.redirs.some(r=>r.heredoc!==undefined||/^</.test(r.op)&&!(r.op==='<<<'&&(r.fd===0||r.fd==null)))?null:c.redirs.flatMap(r=>r.op==='<<<'&&r.target?[r.target.v]:[]);
+ const piped=i=>{
+  const c=list[i];
+  if(c.start!=='|'&&c.start!=='|&')return [];
+  const p=list[i-1];
+  return !p||p.scope||!p.words.length||CLOSE.has(p.words[0].v)?null:join(p.words.map(w=>w.v),input(i-1));
+ };
+ const compound=o=>{const end=closer(o);return end?join(written(end),piped(o),around[o]<0?[]:compound(around[o])):null;};
+ const input=i=>{const c=list[i],o=!c.scope&&opens(c)?i:around[i];return join(written(c),piped(i),o<0?[]:compound(o));};
+ const values=new Map(),anyName=[];
+ let selfInput=[],bad=false;
+ // a value holding a substitution ($(cat), `cat`) reads the input of the command it is in
+ const add=(n,vs,i)=>{
+  if(!values.has(n))values.set(n,[]);
+  values.get(n).push(...vs);
+  if(vs.some(v=>SUBSTITUTION.test(v))){const t=input(i);if(t)values.get(n).push(...t);else bad=true;}
+ };
+ for(let i=0;i<list.length;i++){
+  const c=list[i];
+  if(c.scope)continue;
+  // the input of the command whose code own is (a substitution in own reads it)
+  if(at!==undefined&&c.words[0]?.start===at)selfInput=input(i);
+  const ws=c.words.map(w=>w.v);
+  let k=0;while(KEYWORDS.has(ws[k])||RUN_PREFIX.has(ws[k])||ws[k]==='time'||ws[k]==='-p'&&ws[k-1]==='time')k++;
+  // case (its patterns end in a ) that is no subshell) is not followed
+  if(ws[k]==='case')return null;
+  for(;k<ws.length;k++){
+   const m=/^([A-Za-z_]\w*)\+?=/.exec(ws[k]);
+   if(!m)break;
+   // an array written out (X=(a b)): the words up to its )
+   if(ws[k]===m[0]&&k===ws.length-1&&list[i+1]?.scope==='('){
+    let j=i+2;
+    for(;j<list.length&&!list[j].scope;j++)add(m[1],list[j].words.map(w=>w.v),i);
+    if(list[j]?.scope!==')')return null;
+    i=j;break;
+   }
+   add(m[1],[ws[k].slice(m[0].length)],i);
+  }
+  if(k<ws.length&&/^[A-Za-z_]\w*\[/.test(ws[k]))return null;
+  const run=c.words[k];
+  if(!run||CLOSE.has(run.v))continue;
+  if(run.expand||run.v==='eval'){
+   const text=input(i);
+   if(!text)return null;
+   // (not the command whose code this is: what it sets comes from its own code, which is this text)
+   if(c.words[0]?.start!==at)anyName.push(...c.words.slice(k).map(w=>w.v),...text);
+   continue;
+  }
+  if(run.v==='for'||run.v==='select'){
+   if(ws[k+2]!=='in'||!NAME.test(ws[k+1]??''))return null;
+   add(ws[k+1],ws.slice(k+3),i);
+   continue;
+  }
+  if(run.v==='read'){
+   const names=ws.slice(k+1).filter(w=>!READ_OPTION.test(w));
+   const text=input(i);
+   // read from the session's input (none written) is not one listed
+   if(!names.length||!names.every(n=>NAME.test(n))||!text?.length)return null;
+   for(const n of names)add(n,text,i);
+   continue;
+  }
+  if(DECLARE.has(run.v)){
+   for(const w of ws.slice(k+1)){
+    const m=/^([A-Za-z_]\w*)(?:\+?=|$)/.exec(w);
+    if(!m)return null;
+    add(m[1],[w.slice(m[0].length)],i);
+   }
+   continue;
+  }
+  // cd sets PWD and OLDPWD to the directories its words name
+  if(run.v==='cd'||run.v==='pushd'||run.v==='popd'){add('PWD',ws.slice(k+1),i);add('OLDPWD',ws.slice(k+1),i);continue;}
+  if(run.v==='command'?!/^-[vV]$/.test(ws[k+1]??''):BUILTINS.has(run.v)&&(!TEXTLESS.has(run.v)||ws.slice(k+1).some(w=>/^-\w*[vp]/.test(w))))return null;
+ }
+ return bad?null:{values,anyName,selfInput};
+}
+export function valueText(own,src,at,whole=src){
+ if(typeof src!=='string')return own;
+ // the setters of the code, and in the code of another shell those of the command around it too (X=… sh -c 'eval "$X"',
+ // export X=…: the shell inherits them)
+ const inner=setters(src,at),outer=whole===src?inner:setters(whole);
+ if(!inner||!outer)return whole;
+ const values=new Map(inner.values),anyName=[...inner.anyName,...(outer===inner?[]:outer.anyName)];
+ if(outer!==inner)for(const [n,vs] of outer.values)values.set(n,[...values.get(n)??[],...vs]);
+ // own holding a substitution (eval "$(cat)") reads the input of its command
+ const first=SUBSTITUTION.test(own)?inner.selfInput:[];
+ if(!first)return whole;
+ const parts=[own,...first],seen=new Set(),todo=[own,...first];
+ while(todo.length){
+  const t=todo.pop();
+  for(let i=t.indexOf('$');i>=0;i=t.indexOf('$',i+1)){
+   const m=NAMED_DOLLAR.exec(t.slice(i));
+   if(!m)return whole;
+   const n=m[1]??m[2];
+   if(!n||seen.has(n))continue;
+   if((SPECIAL.test(n)||PARAMETERS.has(n))&&n!=='PWD'&&n!=='OLDPWD')return whole;
+   seen.add(n);
+   const vs=[...values.get(n)??[],...anyName];
+   parts.push(...vs);todo.push(...vs);
+  }
+ }
+ return parts.join('\n');
 }
 
 // The text of a word as written (raw) with its references replaced by vals, or null (a part not fixed).
