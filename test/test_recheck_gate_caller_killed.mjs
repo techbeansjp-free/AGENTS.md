@@ -7,6 +7,7 @@ import {spawn,spawnSync} from 'node:child_process';import {pathToFileURL} from '
 import {tempDir} from './helpers/temp-dir.mjs';
 import {publishSource,waitForFile,waitSource} from './helpers/peer-file.mjs';
 import {runOnce,SUPERVISOR} from '../src/probe.mjs';
+import {passedGateTest} from '../src/host-session.mjs';
 const posix={skip:process.platform==='win32'};
 // Whether pid still runs: an unreaped zombie answers kill(pid, 0) too, so a process whose threads are all Z or X in
 // Linux /proc is ended (as in test_test_process_group.mjs).
@@ -229,4 +230,25 @@ test('runOnce with endWithCaller and stopGraceMs: the caller stopped by SIGTERM 
  b.driver.kill('SIGTERM');await new Promise(r=>setTimeout(r,300));b.driver.kill('SIGTERM');await b.closed;
  assert.equal(await gone(runner),true,`the runner (${runner}) is gone`);assert.equal(await gone(w2),true,`the worker (${w2}) is gone`);
  assert(Date.now()-at<15000,`the second signal did not wait for the 20 s grace (${Date.now()-at} ms)`);
+});
+
+// A test that ends cleanly (exit 0) on SIGTERM during a stop with a grace is no result: the gate records no pass for the
+// tree (the next re-check would skip the test) and its caller ends on the signal (143), not on the test's exit.
+test('host-session re-check gate: stopped by SIGTERM with a grace, a test that exits 0 on SIGTERM is not recorded as passed',{...posix,timeout:60000},async t=>{
+ const {root,dir,head}=tidyRepo(t,{testStopGraceMs:20000});
+ const argv=JSON.parse(fs.readFileSync(path.join(root,'.agent-skill-chain','light-path.json'),'utf8')).testCommand;
+ const log=path.join(dir,'driver.log'),fd=fs.openSync(log,'w');
+ const driver=spawn(process.execPath,['--input-type=module','-e',`const {recheckTestGate}=await import(${JSON.stringify(HOST_SESSION)});const r=await recheckTestGate({targetDirectory:${JSON.stringify(root)},targetHead:${JSON.stringify(head)},base:${JSON.stringify(head)}});console.log('resolved',JSON.stringify(r));`],{stdio:['ignore',fd,fd]});
+ fs.closeSync(fd);
+ t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
+ const closed=new Promise(r=>driver.on('close',code=>r(code)));
+ const output=()=>fs.readFileSync(log,'utf8');
+ await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:driver,output});
+ await waitForFile(path.join(dir,'worker.pid'),{what:'the worker pid',peer:driver,output});
+ const worker=pidOf(dir,'worker.pid');
+ driver.kill('SIGTERM');
+ assert.equal(await closed,143,output());
+ assert.doesNotMatch(output(),/resolved/,'the gate did not go on after the stop');
+ assert.equal(passedGateTest(root,argv),null,'no pass is recorded for the tree');
+ assert.equal(await gone(worker),true,`the child in another group (${worker}) was ended by the test`);
 });

@@ -282,9 +282,13 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
   };
   // probe itself stopped (Ctrl-C, SIGTERM) or exiting: take the run down with it.
   const graceful=supervised&&Number.isInteger(stopGraceMs)&&stopGraceMs>0;
+  // Once stopped with a grace the run never resolves: a test that ends cleanly on SIGTERM is not a result (it would be
+  // recorded as a pass), and only the wait below ends this process.
+  let stopped=false;
   const onSignal=signal=>{
    const code=signal==='SIGINT'?130:143;
    if(!graceful){kill();process.exit(code);}
+   stopped=true;
    // With a grace: the supervisor ends the group (SIGTERM, the grace, SIGKILL) once its stdin closes; this process waits,
    // bounded, for the group to be empty, so it does not end while the test still runs. A second signal: SIGKILL at once.
    for(const name of ['SIGINT','SIGTERM'])process.on(name,()=>{kill();process.exit(code);});
@@ -297,7 +301,7 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
   process.once('SIGINT',onSignal);process.once('SIGTERM',onSignal);process.once('exit',kill);
   let done=false,grace;
   const finish=result=>{
-   if(done)return;done=true;cancelBound();clearTimeout(grace);
+   if(done||stopped)return;done=true;cancelBound();clearTimeout(grace);
    process.off('SIGINT',onSignal);process.off('SIGTERM',onSignal);process.off('exit',kill);if(supervised)closePipes();resolve(result);
   };
   // At the bound: kill, and do not wait for 'close' longer than a moment (a process that left the group can hold the pipes).

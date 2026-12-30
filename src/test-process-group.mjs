@@ -122,7 +122,7 @@ function main(){
  // A group number must name the child's own group: never 0, 1 or a negative value, which would reach other processes.
  const pgid=Number.isSafeInteger(child.pid)&&child.pid>1?child.pid:null;
  // #2804: the watcher that ends the group if this helper is killed outright (it cannot start: the run goes on without it).
- // The descriptors handed to the command (3, …) are not handed to it: each is /dev/null there, so a pipe the caller reads
+ // The descriptors handed to the command (3, …) are not handed to it: each is the null device there, so a pipe the caller reads
  // (stdio 'inherit') is not held open by the watcher after the helper ends.
  let watcher=null;
  if(pgid)try{watcher=spawn(process.execPath,[SELF,'--watch',String(pgid),String(stopGrace),String(Math.min(cutGrace,STOP_GRACE_MAX_MS))],{stdio:['pipe',...Array(Math.max(2,...slots.filter(Number.isInteger))).fill('ignore')],detached:true});watcher.on('error',()=>{watcher=null;});watcher.stdin.on('error',()=>{});watcher.unref();watcher.stdin.unref?.();}catch{watcher=null;}
