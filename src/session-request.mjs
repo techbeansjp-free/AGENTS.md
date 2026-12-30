@@ -8,6 +8,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {STATE_DIR,gitPath,readJson,reviewStateDir} from './review-record.mjs';
 import {claudeConfigDirectory} from './session-location.mjs';
+import {ORIGIN_FILE,ORIGIN_SCHEMA,ORIGIN_LOG} from './review-names.mjs';
 
 /**
  * #2179: the user's prompts of this conversation as Claude Code recorded them, in order, to check a --request-file
@@ -131,9 +132,10 @@ export const issueRefs=text=>[...String(text).matchAll(ISSUE_REF)].map(m=>({text
  * record itself: the user's prompt that was the last one when the worktree was made starts the work, the prompts after
  * it are additions. Not the longest prompt (a longer unrelated one was taken, and this task's own short one refused),
  * and not a file the parent writes (2 of 3 measured sessions lost a turn to a file that lacked a sentence).
- * Written once (wx): a later call never moves the start.
+ * Written once (wx): a later call never moves the start. The names are defined in src/review-names.mjs (#2807: the
+ * edit-time hook reads them without this module).
  */
-export const ORIGIN_FILE='origin.json',ORIGIN_SCHEMA='asc-review-origin/v1',ORIGIN_LOG='origins.jsonl';
+export {ORIGIN_FILE,ORIGIN_SCHEMA,ORIGIN_LOG};
 export function readOrigin(stateDir){const o=readJson(path.join(stateDir,ORIGIN_FILE));return o?.schema===ORIGIN_SCHEMA&&Number.isFinite(o.createdAt)?o:null;}
 /**
  * The base a review of the worktree starts from: the branch worktree-create recorded, or the default base (the merge

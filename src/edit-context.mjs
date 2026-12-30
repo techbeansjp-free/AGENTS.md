@@ -25,10 +25,19 @@ import {authzEditWord} from './authz-line.mjs';
 import {spawnSync} from 'node:child_process';
 import {noteHookInput} from './hook-trace.mjs';
 import {ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE} from './guidance-section.mjs';
-import {requestCaptured,reviewBase,ORIGIN_FILE,ORIGIN_SCHEMA} from './session-request.mjs';
-import {STATE_DIR} from './review-evidence.mjs';
-import {localConfig,hasTestCommand} from './risk-check.mjs';
-import {preCommitState} from './review-record.mjs';
+import {STATE_DIR,ORIGIN_FILE,ORIGIN_SCHEMA} from './review-names.mjs';
+import {createRequire} from 'node:module';
+// #2807: the request record, the test declaration and the review record are read only by a `git commit` in an ASC
+// worktree and by the next-step note of an ASC worktree, so they are loaded there, not on every Bash call: required where
+// first used (Node loads an ES module so from 20.19 and 22.12 on, the one instance import gives), and the code using them
+// stays synchronous. Where Node cannot (process.features.require_module is not true), they are imported here, as the
+// static import did. A module loaded so must have no top-level await in its graph (test_hook_load checks each), and
+// nothing may require this module (it has one).
+const REQUIRE_ESM=process.features?.require_module===true,requireHere=createRequire(import.meta.url);
+const lazyModule=(specifier,preloaded)=>{let loaded=preloaded;return ()=>loaded??=requireHere(specifier);};
+const sessionRequest=lazyModule('./session-request.mjs',REQUIRE_ESM?undefined:await import('./session-request.mjs'));
+const riskCheck=lazyModule('./risk-check.mjs',REQUIRE_ESM?undefined:await import('./risk-check.mjs'));
+const reviewRecord=lazyModule('./review-record.mjs',REQUIRE_ESM?undefined:await import('./review-record.mjs'));
 import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs,DEVICE} from './bash-writes.mjs';
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
@@ -1096,7 +1105,7 @@ export function commitRecordDecision(input,options={}){
   let state=target.dir?target.edited?'edited':null:'place';
   if(!state){
    const key=`${wt.top}\0${target.form}`;if(judged.has(key)){const d=ruled();if(d)return d;continue;}judged.add(key);
-   try{state=(options.preCommitState??preCommitState)({worktree:wt.top,stateDir:path.join(wt.gitDir,STATE_DIR),index:path.join(wt.gitDir,'index'),form:target.form,budget:deadline-clock(),clock});}
+   try{state=(options.preCommitState??reviewRecord().preCommitState)({worktree:wt.top,stateDir:path.join(wt.gitDir,STATE_DIR),index:path.join(wt.gitDir,'index'),form:target.form,budget:deadline-clock(),clock});}
    catch{state='unreadable';}
    if(state==='passed'||state==='unchanged'){const d=ruled();if(d)return d;continue;}
   }
@@ -1521,7 +1530,7 @@ export function reviewNextGuidance(input,options={}){
  // (CodeRabbit 5th on cddaf73c3) The same branch as worktree-create's next: where review-run cannot take the request from
  // the conversation's record, the command has the request file and says the Issue may stand in for it.
  // #2448: the reason is in worktree-create's own next line; this note (for an output that was cut) names both kinds.
- const captured=options.captured??requestCaptured(top),skipped='会話の記録が無いか、直前の発話をこの作業の依頼と決められない';
+ const captured=options.captured??sessionRequest().requestCaptured(top),skipped='会話の記録が無いか、直前の発話をこの作業の依頼と決められない';
  // #2448: the Issue the worktree was made for (origin.issue) is named where the record gives no request.
  const issue=Number.isSafeInteger(origin.issue)&&origin.issue>0?origin.issue:null;
  const request=captured?'':`。このworktreeでは会話の記録から依頼の原文を取り込めない（${skipped}）。`+(issue?`元要求はこのworktreeのIssue #${issue} の本文として渡す。取り込まなかった発話がこの作業の依頼なら（見つけた問題を起票して直す依頼等）、その発話を一字も変えずに書いたworktreeの外のfileを--request-file <file>で--issue ${issue}に足す。Issueを読めない（ghが無い等）なら、--issueを外して利用者の依頼の原文のfileだけを渡す`:'<原文の絶対path>は利用者の依頼の原文を一字も変えずに書いたworktreeの外のfile（取り込まなかった発話がこの作業の依頼なら、その発話を含めて）。元要求が本文を読めるIssueなら代わりに--issue <N>');
@@ -1533,7 +1542,7 @@ export function reviewNextGuidance(input,options={}){
  // The base review-run reads the declaration from (reviewBase: the default base once the recorded branch is merged into it).
  // Read with Git itself, as localConfig reads the base (options.git answers this hook's own lookups).
  const gitOut=args=>{const g=spawnSync('git',['-C',top,...args],{encoding:'utf8',timeout:3000});return g.error||g.status!==0?null:String(g.stdout).trim();};
- if(testDeclared===undefined){try{const c=localConfig(top,typeof origin.base==='string'&&origin.base&&!origin.base.startsWith('-')?reviewBase(origin.base,'origin/main',gitOut):'origin/main');testDeclared=c?.invalid?true:hasTestCommand(c);}catch{testDeclared=true;}}
+ if(testDeclared===undefined){try{const c=riskCheck().localConfig(top,typeof origin.base==='string'&&origin.base&&!origin.base.startsWith('-')?sessionRequest().reviewBase(origin.base,'origin/main',gitOut):'origin/main');testDeclared=c?.invalid?true:riskCheck().hasTestCommand(c);}catch{testDeclared=true;}}
  const test=testDeclared?'':TEST_PLACEHOLDER;
  return `${REVIEW_NEXT_START}、同じBashの末尾に続けて（Edit等で編集したなら次の1回のBashで）commitと独立レビューまで行う（利用者がcommitを禁じていれば実行せず報告する）: ${commitChain(ascCli(options.packageRoot),top,{platform:options.platform,args:`${captured?'':issue?` --issue ${issue}`:" --request-file '<原文の絶対path>'"}${test}`})}（${NO_CD_IN_CHAIN}。test→git commit（このworktreeの変更）→レビューの順に走り、testが落ちればcommitせず落ちたtestを示す。testを先に別のBashで走らせない${test?`。${TEST_PLACEHOLDER_NOTE.slice(0,-1)}`:''}${request}）${sed}`;
 }
