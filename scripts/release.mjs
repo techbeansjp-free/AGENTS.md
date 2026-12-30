@@ -6,6 +6,16 @@ import {pathToFileURL} from 'node:url';
 // macOS runs Host protocol, worktree and the Mac native checks in one job, `macos` of native-verification.yml.
 export const checks=['linux','linux (engines floor)',...['ubuntu-24.04','windows-latest'].map(os=>`Host protocol (${os})`),...['ubuntu-24.04','windows-latest'].map(os=>`worktree (${os})`),'macos','base validatorで品質自己緩和を拒否'];
 const demand=(ok,message)=>{if(!ok)throw Error(message);};
+// #2795: main moved past the source while this run was working. The push run of that newer main (release.yml runs on
+// every push to main, serialized by its concurrency group) releases it, so a push run ends without a failure and without
+// writing anything (main() below). Only a source that main is strictly ahead of counts; anything else fails as before.
+export class Superseded extends Error{constructor(main){super(`Source must be current main (superseded by newer main ${main})`);this.main=main;}}
+async function demandCurrent(api,prefix,sha,main){
+ if(main===sha)return;
+ let status;try{status=(await api(`${prefix}/compare/${sha}...${main}`))?.status;}catch{status=undefined;}
+ if(status==='ahead')throw new Superseded(main);
+ throw Error('Source must be current main');
+}
 export const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function releaseVersion(version){
  demand(/^0\.5\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$/.test(version),'Invalid v0.5 release version');
@@ -66,7 +76,7 @@ export async function verify({api,repo,sha,version,wait={}}){
  const {timeoutMs,pushTimeoutMs,intervalMs,pushIntervalMs,sleep,now}={...checkWait,...wait};
  releaseVersion(version);demand(/^[0-9a-f]{40}$/.test(sha),'Invalid source SHA');
  const prefix=`/repos/${repo}`;
- const main=await api(`${prefix}/commits/main`);demand(main.sha===sha,'Source must be current main');
+ const main=await api(`${prefix}/commits/main`);await demandCurrent(api,prefix,sha,main.sha);
  const manifest=await api(`${prefix}/contents/package.json?ref=${sha}`);
  const sourceVersion=JSON.parse(Buffer.from(manifest.content,'base64')).version;
  releaseVersion(sourceVersion);
@@ -128,11 +138,11 @@ export async function verify({api,repo,sha,version,wait={}}){
   const elapsed=now()-started;
   if(failed||!(pending||pushPending)||elapsed>=timeoutMs&&(pending||elapsed>=pushTimeoutMs))break;
   await sleep(pending?intervalMs:Math.max(intervalMs,pushIntervalMs));waited=true;
-  // A newer main makes this release fail anyway; stop waiting (macos can hold the wait for pushTimeoutMs).
-  demand((await api(`${prefix}/commits/main`)).sha===sha,'Source must be current main');
+  // A newer main supersedes this release; stop waiting (macos can hold the wait for pushTimeoutMs).
+  await demandCurrent(api,prefix,sha,(await api(`${prefix}/commits/main`)).sha);
  }
  // Main may advance while waiting; stop here instead of building an artifact publish would reject.
- if(waited)demand((await api(`${prefix}/commits/main`)).sha===sha,'Source must be current main');
+ if(waited)await demandCurrent(api,prefix,sha,(await api(`${prefix}/commits/main`)).sha);
  // Report a failed check before a still-pending one so the error names the cause.
  const failedFirst=[...checks].sort((a,b)=>Number(selected.get(b)?.status==='completed'&&selected.get(b)?.conclusion!=='success')-Number(selected.get(a)?.status==='completed'&&selected.get(a)?.conclusion!=='success'));
  for(const name of failedFirst){
@@ -199,17 +209,28 @@ export async function githubApi(route,options={}){
  demand(response.ok,`GitHub API ${method} ${route} failed (${response.status})`);
  return binary?Buffer.from(await response.arrayBuffer()):response.json();
 }
+// A superseded push run ends without a failure: a notice and a summary line, and no tag, release or asset write.
+// A manual dispatch names its source on purpose, so a moved main still fails it.
+export function endSuperseded(error,{event,sha,summary=()=>{},log=console.log}){
+ if(!(error instanceof Superseded)||event!=='push')throw error;
+ log(`::notice title=Release superseded::${sha} is no longer main; the push run of ${error.main} releases the newer main.`);
+ summary(`Release superseded: ${sha} is no longer main. No release was published; the push run of ${error.main} releases it.\n`);
+}
 async function main(){
  const [mode,directory]=process.argv.slice(2),{GITHUB_REPOSITORY:repo,EXPECTED_SHA:sha,RELEASE_VERSION:version}=process.env;
  demand(['plan','verify','publish'].includes(mode)&&/^[\w.-]+\/[\w.-]+$/.test(repo??''),'Invalid release invocation');
  demand(process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_SHA===sha,'Dispatch must use exact main SHA');
+ const ending={event:process.env.GITHUB_EVENT_NAME,sha,summary:text=>{if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,text);}};
  if(mode==='plan'){
   const next=process.env.REQUESTED_VERSION||await nextVersion({api:githubApi,repo,sha});
-  await verify({api:githubApi,repo,sha,version:next});
-  fs.appendFileSync(process.env.GITHUB_OUTPUT,`version=${next}\n`);
-  console.log(JSON.stringify({sha,version:next}));return;
+  // A superseded plan still gives the build its version (release.yml is a protected file); publish stops before writing.
+  let superseded=false;
+  try{await verify({api:githubApi,repo,sha,version:next});}catch(error){endSuperseded(error,ending);superseded=true;}
+  fs.appendFileSync(process.env.GITHUB_OUTPUT,`version=${next}\nsuperseded=${superseded}\n`);
+  console.log(JSON.stringify({sha,version:next,...(superseded?{superseded}:{})}));return;
  }
- const result=await verify({api:githubApi,repo,sha,version});
+ let result;
+ try{result=await verify({api:githubApi,repo,sha,version});}catch(error){endSuperseded(error,ending);console.log(JSON.stringify({sha,version,superseded:true}));return;}
  if(mode==='verify'){console.log(JSON.stringify(result));return;}
  const filename=`agent-skill-chain-${version}.tgz`,bytes=fs.readFileSync(path.join(directory,filename));
  const files={[filename]:bytes,'SHA256SUMS':Buffer.from(`${digest(bytes)}  ${filename}\n`),'source-commit.txt':Buffer.from(`${sha}\n`)};

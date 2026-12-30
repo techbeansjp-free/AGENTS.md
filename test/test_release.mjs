@@ -272,3 +272,61 @@ test('after a merge queue the release reuses the merge_group checks on the sourc
  await assert.rejects(verify({api:verification({[onSource]:{check_runs:[]},[`/repos/${repo}/commits/${head}`]:{commit:{tree:{sha:'pr-head-tree'}}}}),repo,sha,version:'0.5.1'}),/Merged tree differs from tested PR head/);
  assert.equal((await verify({api:verification({[onSource]:{check_runs:[]}}),repo,sha,version:'0.5.1'})).testedHead,head);
 });
+
+// #2795: a merge that lands on main while a release runs supersedes it. The push run of the newer main releases that
+// main, so the superseded push run ends without a failure and writes nothing; anything else still fails.
+test('a release superseded by a newer main ends without a failure and without a write; other moves still fail',async()=>{
+ const {Superseded,endSuperseded}=await import('../scripts/release.mjs');
+ const newer='c'.repeat(40),compare=`/repos/${repo}/compare/${sha}...${newer}`,checkRoute=`/repos/${repo}/commits/${head}/check-runs?filter=latest&per_page=100&page=1`;
+ const base=verification(),calls=[];
+ // mainAt(n): main moves after the n-th read of it; status: what the compare API says of the newer main.
+ const moving=({mainAt=0,status='ahead',pending=false}={})=>{let mains=0;return async(route,options={})=>{
+  calls.push({route,...options});
+  if(route.endsWith('/commits/main'))return mains++>=mainAt?{sha:newer,commit:{tree:{sha:'tree'}}}:base(route);
+  if(route===compare){if(status instanceof Error)throw status;return {status};}
+  if(route===checkRoute&&pending&&mains<2)return {check_runs:(await base(route)).check_runs.map(r=>r.name==='linux'?{...r,status:'in_progress',conclusion:null}:r)};
+  return base(route);
+ };};
+ const wait={timeoutMs:60_000,intervalMs:1,sleep:async()=>{},now:()=>0};
+ // At the start, while waiting for a check, and after the wait: each ends as Superseded, with only reads.
+ for(const scenario of [{mainAt:0},{mainAt:1,pending:true},{mainAt:2,pending:true}]){
+  calls.length=0;
+  const error=await verify({api:moving(scenario),repo,sha,version:'0.5.1',wait}).then(()=>null,e=>e);
+  assert.ok(error instanceof Superseded,`${JSON.stringify(scenario)}: ${error}`);assert.equal(error.main,newer);
+  assert.match(error.message,/Source must be current main/);
+  assert.deepEqual(calls.filter(c=>c.method&&c.method!=='GET'),[]);
+ }
+ // A main that is not strictly ahead of the source (rewound, diverged), or a compare that cannot be read, still fails.
+ for(const status of ['behind','diverged','identical',null,Error('GitHub API GET compare failed (404)')]){
+  const error=await verify({api:moving({status}),repo,sha,version:'0.5.1',wait}).then(()=>null,e=>e);
+  assert.ok(error&&!(error instanceof Superseded),String(status));assert.equal(error.message,'Source must be current main');
+ }
+ // Only a push run ends quietly; a manual dispatch and any other error still fail.
+ const logged=[],summary=[];const superseded=new Superseded(newer);
+ endSuperseded(superseded,{event:'push',sha,summary:t=>summary.push(t),log:t=>logged.push(t)});
+ assert.match(logged[0],/^::notice title=Release superseded::/);assert.match(summary[0],/No release was published/);
+ assert.throws(()=>endSuperseded(superseded,{event:'workflow_dispatch',sha,log:()=>{}}),Superseded);
+ assert.throws(()=>endSuperseded(Error('Required check not successful: linux'),{event:'push',sha,log:()=>{}}),/linux/);
+});
+test('the release script ends a superseded push run with exit 0 in plan and publish, writing nothing; a dispatch fails',async()=>{
+ const fs=await import('node:fs'),path=await import('node:path'),{spawnSync}=await import('node:child_process'),{tempDir}=await import('./helpers/temp-dir.mjs');
+ const dir=tempDir('release-superseded-'),newer='c'.repeat(40);
+ try{
+  const preload=path.join(dir,'fetch.mjs'),writes=path.join(dir,'writes.txt');
+  fs.writeFileSync(preload,`import fs from 'node:fs';globalThis.fetch=async(url,{method='GET'}={})=>{
+   if(method!=='GET')fs.appendFileSync(${JSON.stringify(writes)},method+' '+url+'\\n');
+   const body=url.endsWith('/commits/main')?{sha:${JSON.stringify(newer)}}:url.includes('/compare/')?{status:'ahead'}:null;
+   return {ok:Boolean(body),status:body?200:404,json:async()=>body};};\n`);
+  const run=(mode,event)=>{const output=path.join(dir,`${mode}-${event}.out`),summary=path.join(dir,`${mode}-${event}.md`);
+   const result=spawnSync(process.execPath,['--import',preload,new URL('../scripts/release.mjs',import.meta.url).pathname,mode,path.join(dir,'missing')],{encoding:'utf8',env:{...process.env,GITHUB_REPOSITORY:repo,EXPECTED_SHA:sha,GITHUB_SHA:sha,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:event,REQUESTED_VERSION:'0.5.1',RELEASE_VERSION:'0.5.1',GITHUB_OUTPUT:output,GITHUB_STEP_SUMMARY:summary}});
+   return {...result,output:fs.existsSync(output)?fs.readFileSync(output,'utf8'):'',summary:fs.existsSync(summary)?fs.readFileSync(summary,'utf8'):''};};
+  const plan=run('plan','push');
+  assert.equal(plan.status,0,plan.stderr);assert.equal(plan.output,'version=0.5.1\nsuperseded=true\n');
+  assert.match(plan.stdout,/::notice title=Release superseded::/);assert.match(plan.summary,/No release was published/);
+  const published=run('publish','push');
+  assert.equal(published.status,0,published.stderr);assert.match(published.stdout,/"superseded":true/);
+  const dispatched=run('plan','workflow_dispatch');
+  assert.notEqual(dispatched.status,0);assert.match(dispatched.stderr,/Source must be current main/);
+  assert.equal(fs.existsSync(writes),false,'no write to GitHub');
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
