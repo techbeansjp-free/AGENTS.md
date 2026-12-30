@@ -208,6 +208,8 @@ test('#2825 実行する字句で決まる操作だけを確認する',()=>{
   'git log -1 --format="gh release create v1" | bash',"git log --pretty=format:'npm publish' | sh",
   "terraform$'\\0'x apply","{gh,} repo delete o/r --yes","{terraform,} apply","echo 'terraform apply' | sh"
  ])listed(c);
+ // review 008 M3: in a command not read whole, a commit message and a here-document body are read for the marks
+ for(const c of ['bash "$X"; git commit -m "terraform apply"',"bash \"$X\"; cat <<EOF\nterraform apply\nEOF"])assert.equal(ext(c),'ask',c);
  for(const c of ['git log -1 --format=%H | bash','git log -1 --format="gh release create v1"','bash "$X"; echo "terraform apply"',
   "echo 'ter\\x72aform plan' | sh","bash -c \"$c\" <<'EOF'\necho 'npm publish'\nEOF",
   "printf 'kubectl apply' > s.sh && echo \"$c\" >> s.sh && bash other.sh","terraform$'\\0'x plan","{gh,} release view"])
