@@ -2624,7 +2624,7 @@ export async function runReviewRun(args,deps={}){
   fs.writeFileSync(promptFile,request,{flag:'wx',mode:0o600});
   // #2753 (review 002 M3): the parts the re-checks build their requests from.
   const section=originalRequestSection({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel});
-  if(request.startsWith(section.original))fs.writeFileSync(path.join(runDir,REQUEST_PARTS_FILE),requestPartsRecord({...section,prompts:[]},request),{flag:'wx',mode:0o600});
+  if(request.startsWith(section.original))fs.writeFileSync(path.join(runDir,REQUEST_PARTS_FILE),requestPartsRecord({...section,prompts:[],replaced:takeoverReplaced.map(replacedTestLine)},request),{flag:'wx',mode:0o600});
  }
  if(r.authorization&&!authorizationShown)fs.writeFileSync(path.join(runDir,AUTHZ_SHOWN_MARK),`${r.head}\n`,{mode:0o600});
  if(o.restart)fs.writeFileSync(path.join(runDir,RESTART_MARK),`${r.head}\n`,{flag:'wx',mode:0o600});
