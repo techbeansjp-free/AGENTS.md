@@ -282,9 +282,19 @@ test('#2796: given an Issue heading the parent wrote, when a request is made fro
  // does not say it has no body.
  const a=refreshedIssueSection(originalRequestSection({original:'### Issue #5（親の写し）\n\n受入条件 X\n',requestFile:'f'}),{read});
  assert.doesNotMatch(a.line,/本文なし/);assert.match(a.line,/Issue #5 の本文は鎖の初回の依頼で親が渡した原文の中にある/);
- // A lower heading under it is part of its body: with --issue 42 there are two Issues (refused, as before).
- const sub=refreshedIssueSection(originalRequestSection({original:'### Issue #5（親の写し）\n#### 受入条件\n\nX\n',requestFile:'f',issueNumber:42,issue:{title:'t',url:'u',body:'old'}}),{read});
- assert.match(sub.line,/見出しが2つある/);
+ // (review 001 M1) Any heading of a pasted Issue body (`## 目的`, `#### 受入条件`) is part of it: with --issue 42 there are
+ // two Issues (refused, as before), and alone it is the parent's body.
+ for(const under of ['## 目的\n\nX\n','#### 受入条件\n\nX\n']){
+  const sub=refreshedIssueSection(originalRequestSection({original:`### Issue #5（親の写し）\n\n${under}`,requestFile:'f',issueNumber:42,issue:{title:'t',url:'u',body:'old'}}),{read});
+  assert.match(sub.line,/見出しが2つある/,under);
+  const alone=refreshedIssueSection(originalRequestSection({original:`### Issue #5（親の写し）\n\n${under}`,requestFile:'f'}),{read});
+  assert.match(alone.line,/Issue #5 の本文は鎖の初回の依頼で親が渡した原文の中にある/,under);
+ }
+ // (review 001 Q1) The parent's own `### Issue #5（本文なし）` with text under it is the parent's body too; only
+ // review-run's heading with its note that gh could not read the Issue says 本文なし.
+ const q1=refreshedIssueSection(originalRequestSection({original:'### Issue #5（本文なし）\n\n説明\n',requestFile:'f'}),{read});
+ assert.match(q1.line,/Issue #5 の本文は鎖の初回の依頼で親が渡した原文の中にある/);
+ assert.equal(reads.length,0,'nothing is read for these');
  // (b) The parent's `### Issue #5（本文なし）` with nothing under it and `--issue 42`: #42 is read again.
  const b=refreshedIssueSection(originalRequestSection({original:'### Issue #5（本文なし）\n',requestFile:'f',issueNumber:42,issue:{title:'t',url:'u',body:'old'}}),{read});
  assert.equal(b.line,null);assert.deepEqual(reads,['42']);assert.match(b.original,/\nnew\n?$/);
@@ -298,4 +308,10 @@ test('#2796: given an Issue heading the parent wrote, when a request is made fro
  assert.doesNotMatch(ta.line,/本文なし/);assert.match(ta.line,/Issue #5 の本文は鎖の初回の依頼で親が渡した原文の中にある/);
  const tb=refreshedIssue(`${head}### 依頼の原文（f）\n\n### Issue #5（本文なし）\n\n### Issue #42（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n本文: 3字（review-runが数えた。末尾の空白を除く。本文の終わりはこの字数で決める）\n\nold\n${target}`,{read});
  assert.equal(tb.line,null);assert.deepEqual(reads,['42']);assert.match(tb.text,/\n\nnew\n\n## 対象/);
+ const section42='### Issue #42（gh issue viewの本文。commentは含まない）\n\ntitle: a\nurl: b\n本文: 3字（review-runが数えた。末尾の空白を除く。本文の終わりはこの字数で決める）\n\nold\n';
+ const tc=refreshedIssue(`${head}### 依頼の原文（f）\n\n### Issue #5（親の写し）\n\n## 目的\n\nX\n${section42}${target}`,{read});
+ assert.match(tc.line,/見出しが2つある/,'review 001 M1 on the request text');
+ const td=refreshedIssue(`${head}### 依頼の原文（f）\n\n### Issue #5（本文なし）\n\n説明\n${target}`,{read});
+ assert.match(td.line,/Issue #5 の本文は鎖の初回の依頼で親が渡した原文の中にある/,'review 001 Q1 on the request text');
+ assert.deepEqual(reads,['42']);
 });

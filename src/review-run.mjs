@@ -337,23 +337,31 @@ const ISSUE_SECTION=new RegExp(`^### Issue #(\\d+)${escaped(ISSUE_BODY_KIND)}\\n
  * so no line of it counts. {count, number, withBody, sections: [{at, bodyStart, bodyEnd, number}]}; `legacy` when a
  * section with a body has no length (a request of an older review-run: its end cannot be told).
  */
-// #2796: an Issue heading counts only when text other than white space follows it before the next heading of its level
-// or above (or `end`): a heading with nothing under it (a parent's pasted `### Issue #5（本文なし）`) names no Issue to read
-// again. A lower heading (`#### 受入条件`) is part of its body.
-const headingHasBody=(text,at,end)=>{
- const from=text.indexOf('\n',at);if(from<0||from>=end)return false;
- const next=/^#{1,3} /gm;next.lastIndex=from+1;const found=next.exec(text);
- return /\S/.test(text.slice(from+1,Math.min(end,found?found.index:Infinity)));
+// #2796: the text under an Issue heading: up to the next heading of the request's own layout (another `### Issue #N（`,
+// a section review-run writes into the original) or `end`. Any other heading (`## 目的` of a pasted Issue body, a
+// `#### 受入条件`) is part of it. A heading counts only when that text is not all white space: a heading with nothing under
+// it (a parent's pasted `### Issue #5（本文なし）`) names no Issue to read again.
+const LAYOUT_HEADING=/^### (?:Issue #\d+（|依頼の原文（|作業開始の発話（|それより前の発話（|その後の利用者の発話（|別の作業場所を作った後|初回のレビューの後の利用者の発話)/gm;
+const headingBody=(text,at,end)=>{
+ const from=text.indexOf('\n',at);if(from<0||from>=end)return '';
+ const next=new RegExp(LAYOUT_HEADING.source,'gm');next.lastIndex=from+1;const found=next.exec(text);
+ return text.slice(from+1,Math.min(end,found?found.index:Infinity));
 };
-// #2796: why the one Issue heading of an original without review-run's Issue section is not read again. Only review-run's
-// own headings for no body (`（本文なし）`, or its section of an empty body) say "本文なし"; another heading (the parent's)
-// has a body, kept as the parent gave it.
-const notReadIssueWhy=(heading,number)=>heading===`### Issue #${number}（本文なし）`||heading===`### Issue #${number}${ISSUE_BODY_KIND}`
- ?`Issue #${number} は鎖の初回の依頼で本文なし`
- :`Issue #${number} の本文は鎖の初回の依頼で親が渡した原文の中にある。review-runが入れた本文の節ではないので、読み直さず原文のまま`;
+const headingHasBody=(text,at,end)=>/\S/.test(headingBody(text,at,end));
+// #2796: why the one Issue heading of an original without review-run's Issue section is not read again. "本文なし" only for
+// review-run's own sections of no body: `（本文なし）` with its note that gh could not read it (issueUnreadNote), or its
+// section of an empty body (length 0). Any other heading with text under it (the parent's, whatever it says) has a body,
+// kept as the parent gave it.
+const notReadIssueWhy=(heading,number,body)=>{
+ const lead=String(body).replace(/^\s+/,'');
+ const unread=heading===`### Issue #${number}（本文なし）`&&lead.startsWith(`Issue #${number} は読めなかった（`);
+ const empty=heading===`### Issue #${number}${ISSUE_BODY_KIND}`&&new RegExp(`^(?:${escaped(REVIEW_RUN_NOTE)}[^\\n]*\\n)?title: [^\\n]*\\nurl: [^\\n]*\\n${escaped(ISSUE_LENGTH_PREFIX)}0字`).test(lead);
+ return unread||empty?`Issue #${number} は鎖の初回の依頼で本文なし`
+  :`Issue #${number} の本文は鎖の初回の依頼で親が渡した原文の中にある。review-runが入れた本文の節ではないので、読み直さず原文のまま`;
+};
 export function originalIssueHeadings(text){
  const start=text.indexOf('\n## 元要求の原文\n');if(start<0)return {count:0,sections:[]};
- const end=nextAt(text,start+1,ORIGINAL_END),sections=[];let count=0,number=null,first=null,withBody=false,legacy=false;
+ const end=nextAt(text,start+1,ORIGINAL_END),sections=[];let count=0,number=null,first=null,firstBody='',withBody=false,legacy=false;
  const heading=/^### Issue #(\d+)（[^\n]*$/gm;heading.lastIndex=start;
  for(let m=heading.exec(text);m&&m.index<end;m=heading.exec(text)){
   const section=ISSUE_SECTION.exec(text.slice(m.index));
@@ -361,11 +369,11 @@ export function originalIssueHeadings(text){
    const bodyStart=m.index+section[0].length,bodyEnd=bodyStart+Number(section[2]);
    if(bodyEnd<=text.length&&(bodyEnd===text.length||/\s/.test(text[bodyEnd]))){count++;number??=m[1];first??=m[0];sections.push({at:m.index,bodyStart,bodyEnd,number:m[1]});withBody||=bodyEnd>bodyStart;heading.lastIndex=bodyEnd;continue;}
   }
-  if(!headingHasBody(text,m.index,end))continue;
-  count++;number??=m[1];first??=m[0];
+  const body=headingBody(text,m.index,end);if(!/\S/.test(body))continue;
+  count++;number??=m[1];if(first===null){first=m[0];firstBody=body;}
   if(m[0]===`### Issue #${m[1]}${ISSUE_BODY_KIND}`){withBody=true;legacy=true;}
  }
- return {count,number,heading:first,withBody:count===1&&withBody,legacy,sections};
+ return {count,number,heading:first,headingBody:firstBody,withBody:count===1&&withBody,legacy,sections};
 }
 /**
  * #2753 (2), (4), (7): the request `text` with the Issue body of its original request read again (`read(number)`:
@@ -378,7 +386,7 @@ export function refreshedIssue(text,{first=text,read,readAt=new Date().toISOStri
  const heads=originalIssueHeadings(first);
  if(heads.count===0)return kept('鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い');
  if(heads.count>1)return kept(`鎖の初回の依頼の元要求に「### Issue #N」の見出しが${heads.count}つある`);
- if(!heads.withBody)return kept(heads.sections.length?`Issue #${heads.number} は鎖の初回の依頼で本文なし`:notReadIssueWhy(heads.heading,heads.number));
+ if(!heads.withBody)return kept(heads.sections.length?`Issue #${heads.number} は鎖の初回の依頼で本文なし`:notReadIssueWhy(heads.heading,heads.number,heads.headingBody));
  if(heads.legacy)return kept(`Issue #${heads.number} の本文の字数の記録が無い（前の版のreview-runが書いた依頼）ので、本文の終わりを決められない`);
  const mine=originalIssueHeadings(text),section=mine.count===1?mine.sections[0]:null;
  if(!section||section.number!==heads.number)return kept(`前の依頼に Issue #${heads.number} の本文の節が見つからない`);
@@ -432,7 +440,7 @@ export function refreshedIssueSection({original,issue},{read,readAt=new Date().t
  // #2796: a heading with no body under it is not counted (headingHasBody).
  const heads=[...original.matchAll(/^### Issue #(\d+)（[^\n]*$/gm)].filter(m=>(!issue||m.index<issue.bodyStart||m.index>=issue.bodyEnd)&&(issue?.at===m.index||headingHasBody(original,m.index,original.length)));
  if(heads.length>1)return kept(`鎖の初回の依頼の元要求に「### Issue #N」の見出しが${heads.length}つある`);
- if(!issue)return kept(heads.length?`${notReadIssueWhy(heads[0][0],heads[0][1])}（review-runが入れたIssueの本文の節が無い）`:'鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い');
+ if(!issue)return kept(heads.length?`${notReadIssueWhy(heads[0][0],heads[0][1],headingBody(original,heads[0].index,original.length))}（review-runが入れたIssueの本文の節が無い）`:'鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い');
  const heading=`### Issue #${issue.number}${ISSUE_BODY_KIND}`;
  let got=null,why=null;
  try{got=read(issue.number);if(typeof got?.body!=='string')throw Error('no body');}catch(error){why=oneLine(error?.message??error,200);}
