@@ -5278,7 +5278,7 @@ function listedPayload(body,ctx,manifest=true){
    if(scripts)return Object.values(scripts).some(s=>typeof s==='string'&&listedPayload(s,ctx,false));
   }catch{/* not a package manifest */}
  }
- const script=text.replace(/(?:%n|^|\n)\s*fsmonitor\s*=\s*/gi,'\n');
+ const script=text.replace(/(?:%n|^|\n)[ \t]*fsmonitor[ \t]*=[ \t]*/gi,'\n');
  for(const cmd of commands(lex(script))){
   if(!cmd.words?.length)continue;
   for(const {cw} of commandReadings(cmd.words.map(word))){
