@@ -45,7 +45,7 @@ import {VALUE_OPTION,API_VALUE,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,gra
 // #2671: a query read from a file (-F query=@<path>) is read as gh will send it, and xargs in replace mode is read.
 import {queryFromFiles,xargsFilled} from './gh-api-write.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
-import {commandEnds,literalVariants,valueText} from './literal-vars.mjs';
+import {commandEnds,literalVariants,PARAMETERS,valueText} from './literal-vars.mjs';
 
 export const REVIEW='skills/asc/references/review.md';
 export const GRANT='skills/asc/references/merge-grant.md';
@@ -753,9 +753,9 @@ function ghVisit(command,depth,judge,clue,first,count){
  * (shellOf) as the enqueue above. Each is {row, what} (a key of WRITE_ROWS); code below the depth or whose readings are
  * cut, holding gh and a word of a call of the table, is {row:'unread', what:'deep'}. */
 const WRITE_WORD=/\bapi\b|graphql|--input\b|(?:^|\s)-[fF]|(?:^|\s)-[^\s-]*X|--method\b|\bsync\b/,GH_WRITE=after(GH,/\b(?:api|sync)\b/g),WRITE_HINT={test:s=>QUOTED.test(s)||GLOB_HINT.test(s)||PROGRAM_HINT(/\bap|\brepo\b|\bsync\b/).test(s)||GH.test(s)&&(WRITE_WORD.test(s)||/\brepo\b/.test(s))};
-// #2826: a field implies POST. Only literal GET and HEAD are safe. A value belongs to its
-// option, but a brace or glob may supply another option. Check quoting before treating a
-// pattern as live (in particular, a quoted jq expression often starts with [).
+// #2826: check the words of the call as well as the whole command text below.
+// A field implies POST. A brace or glob may supply another option. Check quoting
+// before treating a pattern as live (a quoted jq expression often starts with [).
 const BODY_FLAG=/^--(?:field|raw-field|input)(?:[=\s]|$)|^-i*[fF]/;
 const READ_METHOD=/^(?:GET|HEAD)$/i;
 // A source word can also start after an assignment or shell punctuation.
@@ -785,8 +785,10 @@ function writeMarker(words,shell){
  }
  return false;
 }
-// Read names before removing quotes ($R"suffix" reads R), then check the
-// literal pieces between them. A split value can end in just a space or '-'.
+// Read names before removing quotes ($R"suffix" reads R). Only plain names
+// qualify, never positional or special parameters. The shell can set names
+// such as _ and OPTARG without an assignment, so they aren't environment
+// inputs either. A split value can end in just a space or '-'.
 function endpointNames(endpoint){
  const names=new Set(),pieces=[];
  let end=0;
@@ -796,7 +798,9 @@ function endpointNames(endpoint){
   const piece=unquoted(endpoint.slice(end,e.at));
   if(end&&!/^[/.?&=#,:]/.test(piece))return null;
   pieces.push(piece);
-  names.add(m[1]??m[2]);
+  const name=m[1]??m[2];
+  if(PARAMETERS.has(name))return null;
+  names.add(name);
   end=e.at+m[0].length;
  }
  const tail=unquoted(endpoint.slice(end));
@@ -806,12 +810,12 @@ function endpointNames(endpoint){
 }
 // #2826: only these whole words can supply an endpoint variable. Check the
 // substitution as written (including its delimiters), literals after quote removal.
-function endpointValue(word,raw,marker,offset=0){
+function endpointValue(word,raw,offset=0){
  if(word.open||word.dialect)return false;
  const value=word.v.slice(offset);
  if(!word.expand)return !/^-|[\s$`*?[\]{}]/.test(value);
  const sub=word.exps?.length===1&&word.exps[0];
- if(marker||sub?.kind!=='cmd'||MARKER_TEXT.test(unquoted(sub.code)))return false;
+ if(sub?.kind!=='cmd')return false;
  const source=raw.slice(offset);
  // Only assignments may quote the substitution or use backquotes.
  if(!offset)return source==='$('+sub.code+')';
@@ -863,12 +867,15 @@ function mentionsEndpoint(text,names){
 // Account for every identifier, irrespective of which builtin might use it.
 // Blank only the name at an allowed definition, leaving its value and all
 // other occurrences (including later commands) subject to the same check.
-function endpointSources(code,names,marker,depth=0){
+function endpointSources(code,names,depth=0){
  const text=unquoted(code);
+ // A marker word anywhere in the command (including nested shell code)
+ // keeps a split endpoint unread even if no assignment names it. Inspect
+ // the code of substitutions, never the output they produce at run time.
+ if(depth>INNER_DEPTH||MARKER_TEXT.test(text))return false;
  // IFS changes word boundaries, and an indirect expansion or an ANSI-C
  // escape can name a variable without spelling it.
- if(depth>INNER_DEPTH||/\$\{!|\bIFS\b/.test(text)||/\bIFS\b|\$'/.test(code))return false;
- marker||=MARKER_TEXT.test(text);
+ if(/\$\{!|\bIFS\b/.test(text)||/\bIFS\b|\$'/.test(code))return false;
  const rest=code.split(''),raw=w=>w.start===undefined?'':code.slice(w.start,w.adjacent);
  const blank=(at,length)=>rest.fill(' ',at,at+length);
  for(const {cmd,ws,groups} of commandsWithInputs(code)){
@@ -881,27 +888,25 @@ function endpointSources(code,names,marker,depth=0){
    for(const w of assigns){
     const [prefix,name]=ASSIGNED.exec(raw(w));
     if(!names.has(name))continue;
-    if(code[w.adjacent]==='('||!endpointValue(w,raw(w),marker,prefix.length))return false;
+    if(code[w.adjacent]==='('||!endpointValue(w,raw(w),prefix.length))return false;
     blank(w.start,name.length);
    }
   }else if(run==='for'&&names.has(ws[k+1])&&ws[k+2]==='in'){
    const values=args.slice(2);
    if(!values.length||values.length>1&&values.some(w=>w.expand)||
-      !values.every(w=>endpointValue(w,raw(w),marker)))return false;
+      !values.every(w=>endpointValue(w,raw(w))))return false;
    blank(args[0].start,raw(args[0]).length);
   }else if(run==='read'&&names.has(ws.at(-1))&&(args.length===1||args.length===2&&args[0].v==='-r')){
-   if(marker||!runtimeInput(cmd,groups))return false;
+   if(!runtimeInput(cmd,groups))return false;
    blank(args.at(-1).start,raw(args.at(-1)).length);
   }
   for(const {cw} of commandReadings(ws.slice(k))){
-   // Source and eval can set names the caller cannot see, and these
-   // builtins can assign their default variable without spelling it.
-   if(['eval','source','.'].includes(cw[0])||cw[0]==='read'&&names.has('REPLY')&&!cw.includes('REPLY')||
-      ['mapfile','readarray'].includes(cw[0])&&names.has('MAPFILE'))return false;
+   // Source and eval can set names the caller cannot see.
+   if(['eval','source','.'].includes(cw[0]))return false;
    for(const inner of ownCode(cmd,cw)){
     const w=cmd.words.find(w=>w.v===inner&&!w.expand);
     if(!w)continue;
-    if(!endpointSources(inner,names,marker,depth+1))return false;
+    if(!endpointSources(inner,names,depth+1))return false;
     blank(w.start,raw(w).length);
    }
   }
@@ -912,7 +917,7 @@ function endpointSources(code,names,marker,depth=0){
     if(e.kind!=='cmd')continue;
     const sub=source[e.at]==='`'?'`'+e.code+'`':'$('+e.code+')';
     if(!source.startsWith(sub,e.at))continue;
-    if(!endpointSources(e.code,names,marker,depth+1))return false;
+    if(!endpointSources(e.code,names,depth+1))return false;
     blank(w.start+e.at,sub.length);
    }
   }
@@ -943,8 +948,8 @@ export function writeCalls(command,depth=0,{cwd,count}={}){
  // check. Also check a runner's own reading of its nested shell code.
  const sources=(code,names)=>{
   const key=[...names].join(',');
-  if(!checked.has(key))checked.set(key,endpointSources(command,names,false));
-  return checked.get(key)&&(code===command||endpointSources(code,names,MARKER_TEXT.test(unquoted(command))));
+  if(!checked.has(key))checked.set(key,endpointSources(command,names));
+  return checked.get(key)&&(code===command||endpointSources(code,names));
  };
  return ghVisit(command,depth,(cw,tokens,code,lead)=>hookWrite(cw,tokens,code,lead,query,sources),WRITE_WORD,GH_WRITE,count).map(w=>w===DEEP?{row:'unread',what:'deep'}:w===CHOSEN?{row:'unread',what:'chosen'}:w);
 }

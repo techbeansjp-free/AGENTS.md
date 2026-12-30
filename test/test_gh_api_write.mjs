@@ -487,21 +487,29 @@ test('#2822 (CodeRabbit on 9426dc010): a query file is read where the script run
  assert.equal(decide(root,'gh api -X POST repos/o/r/branches/feature%2Fprotection/rename -f new_name=x')?.decision==='ask',false);
 });
 
-test('#2826: marker-free variable endpoints pass per call, including literal GET and HEAD',t=>{
+test('#2826: marker-free variable endpoints and quoted reads pass',t=>{
  const root=repo(t);
  for(const command of [
   'gh api repos/o/r/pulls/$N','gh api repos/$R/pulls/1/comments','gh api $URL','gh api repos/$R','gh api repos/o/r/git/refs/heads/$B',
   'gh api repos/${R}/actions/runs/$id/jobs --paginate --jq ".jobs[].name"',
-  'gh api -X GET repos/$R','gh api repos/$R -iXHEAD','gh api --method=GET repos/$R','gh api repos/$R --method "HEAD"',
-  'gh api repos/$R -H "$HDR"','gh api repos/$R --jq=.jobs[].name','gh api repos/$R -q.foo','echo -XDELETE; gh api repos/$R | grep -F ok',
+  'gh api -X GET "repos/$R"','gh api "repos/$R" -iXHEAD','gh api --method=GET "repos/$R"','gh api "repos/$R" --method "HEAD"',
+  'gh api repos/$R -H "$HDR"','gh api repos/$R --jq=.jobs[].name','gh api repos/$R -q.foo',
   'n=$(gh api repos/o/r/runs/$r/jobs --jq "[.jobs[]|select(.x==1)]|length")',
-  'gh api repos/$R -iq "[.jobs[]]"','gh api repos/$R --jq="[{a:1,b:2}]"','gh -R o/r api repos/$R -H "-XPOST"',
-  ...['--jq','-q','--template','-t','--header','-H','--preview','-p','--hostname','--cache','--repo','-R','--subject'].map(opt=>`gh api repos/$R ${opt} "[-]Fkey=v -XDELETE"`),
+  'gh api repos/$R -iq "[.jobs[]]"','gh api repos/$R --jq="[{a:1,b:2}]"','gh -R o/r api repos/$R -H "X-Test: ok"',
+  ...['--jq','-q','--template','-t','--header','-H','--preview','-p','--hostname','--cache','--repo','-R','--subject'].map(opt=>`gh api repos/$R ${opt} "[-]Fkey=v"`),
  ]){
   assert.deepEqual(writeCalls(command),[],command);
   assert.equal(decide(root,command),null,command);
  }
- assert.deepEqual(writeCalls('gh api repos/$R; gh api -X DELETE repos/o/r').map(w=>w.row),['repoDelete']);
+});
+
+test('#2826: a marker anywhere keeps a split endpoint unread, including method flags and option values',()=>{
+ for(const c of [
+  'gh api -X GET repos/$R','gh api repos/$R -iXHEAD','gh api --method=GET repos/$R','gh api repos/$R --method "HEAD"',
+  'echo -XDELETE; gh api repos/$R | grep -F ok','gh -R o/r api repos/$R -H "-XPOST"',
+  ...['--jq','-q','--template','-t','--header','-H','--preview','-p','--hostname','--cache','--repo','-R','--subject'].map(opt=>`gh api repos/$R ${opt} "[-]Fkey=v -XDELETE"`),
+ ])assert.equal(writeCalls(c)[0]?.row,'unread',c);
+ assert.deepEqual(writeCalls('gh api repos/$R; gh api -X DELETE repos/o/r').map(w=>w.row),['unread','repoDelete']);
 });
 
 test('#2826: another split word or an unresolved possible method keeps the endpoint unread',t=>{

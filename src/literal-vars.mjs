@@ -90,6 +90,24 @@ const SHELL_PARAMETERS=[
  'reswords','saliases','signals','status','sysparams','termcap','terminfo','userdirs','usergroups','watch','widgets',
  'zcurses_attrs','zcurses_colors','zcurses_keycodes','zcurses_windows','zle_bracketed_paste','zsh_eval_context',
  'zsh_scheduled_events',
+ // Some names only appear in particular contexts: interactive history,
+ // matches, builtin results, functions, pipelines, scripts and traps.
+ 'HISTFILE','HISTFILESIZE',
+ 'BASH_REMATCH','BASH_TRAPSIG','COPROC','COPROC_PID','ERRNO','FUNCNAME','MAPFILE','MATCH','MBEGIN','MEND',
+ 'PIPESTATUS','REPLY','ZSH_DEBUG_CMD','ZSH_SCRIPT','match','mbegin','mend','reply',
+ // Programmable completion, Readline and zsh line editor widgets.
+ 'COMPREPLY','COMP_CWORD','COMP_KEY','COMP_LINE','COMP_POINT','COMP_TYPE','COMP_WORDS',
+ 'READLINE_ARGUMENT','READLINE_LINE','READLINE_MARK','READLINE_POINT',
+ 'CURRENT','IPREFIX','ISUFFIX','PREFIX','QIPREFIX','QISUFFIX','SUFFIX','compstate','words',
+ 'BUFFER','BUFFERLINES','CONTEXT','CURSOR','CUTBUFFER','HISTNO','ISEARCHMATCH_ACTIVE','ISEARCHMATCH_END',
+ 'ISEARCHMATCH_START','KEYMAP','KEYS','KEYS_QUEUED_COUNT','LASTABORTEDSEARCH','LASTSEARCH','LASTWIDGET',
+ 'LBUFFER','MARK','NUMERIC','PENDING','POSTDISPLAY','POSTEDIT','PREBUFFER','PREDISPLAY','RBUFFER',
+ 'REGION_ACTIVE','SUFFIX_ACTIVE','SUFFIX_END','SUFFIX_START','UNDO_CHANGE_NO','UNDO_LIMIT_NO','WIDGET',
+ 'WIDGETFUNC','WIDGETSTYLE','YANK_ACTIVE','YANK_END','YANK_START','ZLE_LINE_ABORTED','ZLE_RECURSIVE',
+ 'ZLE_STATE','killring','region_highlight','registers',
+ // zsh/zftp sets these during a session or transfer.
+ 'ZFTP_ACCOUNT','ZFTP_CODE','ZFTP_COUNT','ZFTP_FILE','ZFTP_HOST','ZFTP_IP','ZFTP_MODE','ZFTP_PORT','ZFTP_PWD',
+ 'ZFTP_REPLY','ZFTP_SIZE','ZFTP_SYSTEM','ZFTP_TRANSFER','ZFTP_TYPE','ZFTP_USER',
 ];
 const MORE_BUILTINS=['alias','bg','bind','break','builtin','caller','cd','command','compgen','complete','compopt','continue','declare',
  'dirs','disown','echo','enable','eval','exec','exit','export','false','fc','fg','getopts','hash','help','history','jobs','kill','let','local',
@@ -144,8 +162,8 @@ function shellParts(code,word=false){
  }
  return stack.length===1?{expands,bare}:whole;
 }
-// Names the shell itself sets or ties to other state (bash and zsh): never fixed by an assignment.
-const SPECIAL=/^(?:_.*|[A-Z_]*PWD|RANDOM|SRANDOM|SECONDS|LINENO|REPLY|reply|OPTARG|OPTIND|OPTERR|BASH\w*|ZSH\w*|PIPESTATUS|pipestatus|status|FUNCNAME|HISTCMD|EPOCH\w*|COLUMNS|LINES|PPID|UID|EUID|GID|EGID|USERNAME|MATCH|match|MBEGIN|MEND|mbegin|mend|argv|ARGC|path|PATH|cdpath|CDPATH|fpath|FPATH|manpath|MANPATH|psvar|HOME|SHLVL|PS\d|TMOUT|ERRNO|TTYIDLE|options|parameters|commands|functions|aliases|history|historywords|jobstates|jobtexts|jobdirs|modules|nameddirs|termcap|terminfo|userdirs|widgets|zsh_eval_context|signals|IFS|HISTFILE|COMP\w*|KEYMAP|BUFFER|CURSOR|LBUFFER|RBUFFER|TRY_BLOCK_\w+|LANG|LC_\w+)$/;
+// Beyond PARAMETERS, keep these families and settings unfixed for literal resolution.
+const SPECIAL=/^(?:_.*|[A-Z_]*PWD|BASH\w*|ZSH\w*|EPOCH\w*|PS\d|TMOUT|COMP\w*|TRY_BLOCK_\w+|LANG|LC_\w+)$/;
 const RUN_PREFIX=new Set(['if','while','until','{','!','do','then','else','elif']);
 const KEYWORDS=new Set(['do','then','else','elif','!']);
 const OPEN={for:'done',select:'done',while:'done',until:'done',if:'fi','{':'}'};

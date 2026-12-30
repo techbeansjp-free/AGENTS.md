@@ -67,6 +67,7 @@ test('#2720: a value that makes a write row or an enqueue is judged as written',
 
 test('#2826: reads with an unquoted path pass even when the text does not fix the variable',()=>{
  for(const c of [
+  'R=$(printf "o/r %sXDELETE" -); gh api repos/$R',
   'id=$(gh run list -q .x); gh api repos/o/r/actions/runs/$id/jobs',
   'for r in $(cat ids); do gh api repos/o/r/actions/runs/$r/jobs; done',
   'read other; gh api repos/$R',
@@ -92,7 +93,7 @@ test('#2826: reads with an unquoted path pass even when the text does not fix th
   'gh api repos/$R/pulls/1 --jq .head.sha',
   'gh api repos/${R}/runs/$id.json',
   'gh api repos/$R/pulls -q .',
-  'test -f x && P=12; gh api repos/o/r/pulls/$P/reviews',
+  'test -e x && P=12; gh api repos/o/r/pulls/$P/reviews',
   'P=12; bash -c \'gh api repos/o/r/pulls/$P/reviews\'',
  ])assert.equal(write(c),null,c);
 });
@@ -107,6 +108,15 @@ for(const c of [
 });
 
 for(const c of [
+ 'echo "o/r -XDELETE"; gh api repos/$_',
+ '[[ "o/r -XDELETE" =~ .* ]]; gh api repos/$BASH_REMATCH',
+ 'getopts x: o -x "o/r -XDELETE"; gh api repos/$OPTARG',
+ 'X=1; echo -XDELETE; gh api repos/$R',
+ 'gh api repos/$R; echo "-"XDELETE',
+ 'bash -c \'echo "-X"DELETE\'; gh api repos/$R',
+ 'echo --input=file; bash -c \'gh api repos/$R\'',
+ 'echo $(echo -XDELETE); gh api repos/$R',
+ 'test -f x && P=12; gh api repos/o/r/pulls/$P/reviews',
  'S=" "; R=o/r$S-XDELETE; gh api repos/$R',
  'S=" "; R=o/r${S}-XDELETE; gh api repos/$R',
  'S=" "; D=-; R=o/r$S$D"XDELETE"; gh api repos/$R',
@@ -190,6 +200,20 @@ for(const c of [
  const d=write(c);
  assert.equal(d?.decision,'deny');
  assert.deepEqual([...d.kinds],['ghapi.unread']);
+});
+
+test('#2826: shell parameters are not environment inputs even without a written marker',()=>{
+ for(const name of [
+  '_','BASH_REMATCH','OPTARG','OPTIND','REPLY','reply','MATCH','match','MBEGIN','MEND','mbegin','mend',
+  'MAPFILE','COPROC','COPROC_PID','PIPESTATUS','FUNCNAME','COMP_CWORD','COMP_KEY','COMP_LINE','COMP_POINT',
+  'COMP_TYPE','COMP_WORDBREAKS','COMP_WORDS','HISTFILE','READLINE_LINE','ZSH_SCRIPT','PWD','path',
+  '1','0','@','*','?','#','!','$','-',
+ ]){
+  const c=`gh api repos/$${name}`;
+  assert.deepEqual([...write(c)?.kinds??[]],['ghapi.unread'],c);
+ }
+ for(const c of ['gh api repos/$ORG/${REPLY:?}','gh api repos/${BASH_REMATCH}','MAPFILE=o/r; gh api repos/$MAPFILE'])
+  assert.deepEqual([...write(c)?.kinds??[]],['ghapi.unread'],c);
 });
 
 test('#2720: a method or write whose value the text does not fix stays unread',()=>{
