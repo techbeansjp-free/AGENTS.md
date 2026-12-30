@@ -30,13 +30,13 @@ const iso=ms=>new Date(ms).toISOString();
 const MARK='asc-design-decision';
 
 /** A first review of Issue 42 (version 1 of everything) that leaves a Medium open. */
-async function started(t,{request='Issue 42 を直す'}={}){
+async function started(t,{request='Issue 42 を直す',issue=true,issueFails=false}={}){
  const f=setup(t);git(f.repo,'remote','add','origin',`https://github.com/${REPO}.git`);
  fs.writeFileSync(f.requestFile,request);
- const world={issue:'受入条件 v1',issueFails:false,prBody:'PRの本文 v1',prAt:'2026-12-01T00:00:00Z',comments:[],prFails:false,commentsFail:false};
- const deps={gh:fakeGitHub(world),ghIssue:(cwd,n)=>{if(world.issueFails)throw Error('gh issue view failed');return {title:`Issue ${n}`,url:`https://github.com/${REPO}/issues/${n}`,body:world.issue};}};
+ const world={issue:'受入条件 v1',issueFails,issueReads:0,prBody:'PRの本文 v1',prAt:'2026-12-01T00:00:00Z',comments:[],prFails:false,commentsFail:false};
+ const deps={gh:fakeGitHub(world),ghIssue:(cwd,n)=>{world.issueReads++;if(world.issueFails)throw Error('gh issue view failed');return {title:`Issue ${n}`,url:`https://github.com/${REPO}/issues/${n}`,body:world.issue};}};
  f.review(INITIAL);
- const first=await f.run(['--request-file',f.requestFile,'--issue','42'],deps);
+ const first=await f.run(['--request-file',f.requestFile,...(issue?['--issue','42']:[])],deps);
  assert.equal(first.exitCode,0,first.stdout);
  const run=reviewRuns(stateOf(f)).at(-1),status=JSON.parse(fs.readFileSync(path.join(run.outputDir,'status.json'),'utf8'));
  return {f,world,deps,startedAt:Date.parse(status.startedAt),request:()=>fs.readFileSync(path.join(reviewRuns(stateOf(f)).at(-1).dir,'request.md'),'utf8')};
@@ -227,4 +227,50 @@ test('#2753 (review 002 M3): given a request whose kept parts do not build it (t
  const text=s.request();
  assert.match(text,/戻した発話/);assert.match(text,/## 再確認1の前の親の記載/,'carried whole');
  assert.match(text,/> PRの本文 v2/);assert.equal(text.split(`\n${REFERENCE_HEADING}`).length-1,1);
+});
+
+test('#2753 (review 003 M1, Q1): given a first review whose request has no Issue section of review-run\'s (no --issue, or a pasted Issue heading beside it), when the re-check and the new first review are made from its parts, then the Issue is not read again, one line says why and the original is unchanged',async t=>{
+ const pasted='Issue 42 を直す\n### Issue #5（gh issue viewの本文。commentは含まない）\n\ntitle: x\nurl: y\n\n貼った本文';
+ const cases=[
+  {name:'no --issue',opts:{issue:false},line:/Issueの本文：読み直していない（鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い）/},
+  {name:'pasted Issue heading',opts:{request:pasted},line:/Issueの本文：読み直していない（鎖の初回の依頼の元要求に「### Issue #N」の見出しが2つある）/},
+ ];
+ for(const c of cases){
+  const s=await started(t,c.opts);
+  const original=s.request().split('\n## 対象\n')[0];
+  s.world.issueFails=false;s.world.issue='受入条件 v2';const before=s.world.issueReads;
+  s.f.review(OPEN);await recheck(s,1);
+  const text=s.request();
+  assert.equal(s.world.issueReads,before,`${c.name}: gh issue view is not asked to read again`);
+  assert.match(text,c.line,c.name);
+  assert.ok(text.startsWith(original),`${c.name}: the original is unchanged`);
+  assert.doesNotMatch(text,/受入条件 v2/,c.name);
+  assert.ok(fs.existsSync(path.join(reviewRuns(stateOf(s.f)).at(-1).dir,reviewRun.REQUEST_PARTS_FILE)),`${c.name}: made from the kept parts`);
+  await recheck(s,2);assert.equal(s.world.issueReads,before,`${c.name}: the second re-check does not read it either`);
+  const refused=await s.f.run(['--restart'],s.deps);
+  const prompt=/--prompt-file '?([^' ]+restart-\d+\.md)'?/.exec(refused.stdout)?.[1];
+  assert(prompt,`${c.name}: ${refused.stdout}`);
+  const restart=fs.readFileSync(prompt,'utf8');
+  assert.equal(s.world.issueReads,before,`${c.name}: the new first review does not read it either`);
+  assert.match(restart,c.line,`${c.name} (restart)`);
+  assert.ok(restart.startsWith(original),`${c.name}: the original is unchanged (restart)`);
+ }
+});
+
+test('#2753 (review 003 M1): given the parts of a first review whose Issue could not be read or had an empty body, when the request is made from them, then the Issue is not read again and one line names the Issue',()=>{
+ const {originalRequestSection,refreshedIssueSection}=reviewRun;
+ let reads=0;const read=()=>{reads++;return {title:'t',url:'u',body:'b'};};
+ const unread=originalRequestSection({original:'原文',requestFile:'f',issueNumber:42,issueUnread:'gh issue view failed'});
+ assert.equal(unread.issue,null);
+ const a=refreshedIssueSection(unread,{read});
+ assert.match(a.line,/Issue #42 は鎖の初回の依頼で本文なし/);assert.equal(a.original,unread.original);
+ const empty=originalRequestSection({original:'原文',requestFile:'f',issueNumber:43,issue:{title:'t',url:'u',body:''}});
+ assert.equal(empty.issue,null,'an empty body is no section of review-run\'s');
+ const b=refreshedIssueSection(empty,{read});
+ assert.match(b.line,/Issue #43 は鎖の初回の依頼で本文なし/);assert.equal(b.original,empty.original);
+ // An Issue body that holds a heading line is not counted (only the original outside review-run's section is).
+ const inBody=originalRequestSection({original:'原文',requestFile:'f',issueNumber:44,issue:{title:'t',url:'u',body:'本文\n### Issue #9（gh issue viewの本文。commentは含まない）\n続き'}});
+ assert.ok(inBody.issue);
+ const c=refreshedIssueSection(inBody,{read});
+ assert.equal(c.line,null);assert.equal(reads,1,'only this one is read again');
 });

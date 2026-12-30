@@ -407,7 +407,12 @@ export function readRequestParts(promptFile){
  * section of review-run's, nothing is read and `line` says so.
  */
 export function refreshedIssueSection({original,issue},{read,readAt=new Date().toISOString()}){
- if(!issue)return {original,issue,line:'Issueの本文：読み直していない（鎖の初回の依頼に、review-runが入れたIssueの本文の節が無い）。元要求の原文は前の依頼のまま。'};
+ const kept=why=>({original,issue,line:`Issueの本文：読み直していない（${why}）。元要求の原文は前の依頼のまま。`});
+ // #2753 (2) (review 003 Q1): read again only when the original holds exactly one `### Issue #N（` heading. The headings
+ // are only counted (to refuse), never used to cut the text; the body of review-run's own section is not searched.
+ const heads=[...original.matchAll(/^### Issue #(\d+)（[^\n]*$/gm)].filter(m=>!issue||m.index<issue.bodyStart||m.index>=issue.bodyEnd);
+ if(heads.length>1)return kept(`鎖の初回の依頼の元要求に「### Issue #N」の見出しが${heads.length}つある`);
+ if(!issue)return kept(heads.length?`Issue #${heads[0][1]} は鎖の初回の依頼で本文なし（review-runが入れたIssueの本文の節が無い）`:'鎖の初回の依頼の元要求に「### Issue #N」の見出しが無い');
  const heading=`### Issue #${issue.number}${ISSUE_BODY_KIND}`;
  let got=null,why=null;
  try{got=read(issue.number);if(typeof got?.body!=='string')throw Error('no body');}catch(error){why=oneLine(error?.message??error,200);}
@@ -1527,7 +1532,8 @@ function originalRequestParts({original,added=[],issue,issueNumber,issueUnread,r
 /** #2753: the text of "## 元要求の原文" of a first review's request and where the Issue section review-run wrote is in it. */
 export function originalRequestSection(args){
  const parts=originalRequestParts(args),text=parts.join('\n');
- if(!args.issue)return {original:text,issue:null};
+ // A body that is empty is no Issue body (CodeRabbit on 04e345ecd): the parts hold no section, so it is not read again.
+ if(!args.issue||!String(args.issue.body).length)return {original:text,issue:null};
  const heading=`### Issue #${args.issueNumber}${ISSUE_BODY_KIND}`,body=String(args.issue.body);
  // The section is the last but one block it pushed (heading, '', title, url, length, '', body, ''): found from the end.
  const bodyEnd=text.length-1,bodyStart=bodyEnd-body.length,at=text.lastIndexOf(`${heading}\n`,bodyStart);
