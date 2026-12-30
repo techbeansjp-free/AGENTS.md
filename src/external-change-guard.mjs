@@ -4552,6 +4552,7 @@ const PY_ATTRS={os:/^(?:path|environ|getenv|getcwd|listdir|scandir|walk|stat|lst
  typing:/^(?:Any|Dict|List|Optional|Tuple|Union|Set|FrozenSet|Iterable|Iterator|Callable|Sequence|Mapping|MutableMapping|cast|NamedTuple|TypedDict|Literal|TypeVar|Generic|IO|TextIO|DefaultDict|Counter|Deque)$/,
  functools:/^(?:reduce|partial|lru_cache|cache|cached_property|cmp_to_key|wraps|total_ordering)$/};
 const PY_PATH_ATTRS=/^(?:join|exists|isfile|isdir|islink|isabs|basename|dirname|abspath|realpath|relpath|normpath|splitext|split|expanduser|getsize|getmtime|getctime|commonpath|commonprefix|samefile|sep)$/;
+const PY_MODULE_NAME=/^(?:\*|_\w*|os|posix|nt|sys|inspect|typing|builtins|importlib|subprocess|pydoc|runpy|ctypes|multiprocessing|pty|webbrowser|functools|shutil|pdb)$/;
 const PY_MODULE_ATTR=/\.\s*(?:_(?!(?:asdict|replace|fields|make)\b)\w*|os|posix|nt|sys|inspect|typing|builtins|importlib|subprocess|pydoc|runpy|ctypes|multiprocessing|pty|webbrowser|functools|shutil|pdb|help)\b|\bhelp\s*\(/;
 function pyReachOk(t){
  if(PY_MODULE_ATTR.test(t))return false;
@@ -4560,6 +4561,9 @@ function pyReachOk(t){
   spans.push([m.index,m.index+m[0].length]);
   if(m[1]!==undefined){
    const mod=m[1],re=mod==='os.path'?PY_PATH_ATTRS:PY_ATTRS[mod];
+   // review 2640-002 M1: a module taken out of another module by from … import (from glob import os as q) is reached
+   // without its name
+   if(m[2].replace(/[()]/g,'').split(',').some(x=>PY_MODULE_NAME.test(x.trim().split(/\s+/)[0]??'')))return false;
    if(!re)continue;
    for(const x of m[2].replace(/[()]/g,'').split(',')){const w=x.trim().split(/\s+/);if(w[0]&&!re.test(w[0]))return false;}
   }else for(const x of m[3].split(',')){const w=x.trim().split(/\s+/);if(/^(?:os|typing|functools)(?:\.|$)/.test(w[0]??'')&&w.length>1)return false;}
@@ -4581,6 +4585,7 @@ function fetchedLost(bound){bound.outside=true;(bound.outsideKeys??=new Set()).a
 // taken as written anywhere from then on (as on main): a command that is not a data program names it by a word or in its
 // here-document (base64 -d -i a.md -o json.py, python3 -c "…open('a.md')…open('json.py','w')…", git apply a.md), or an
 // assignment names it (GIT_CONFIG_GLOBAL=a.md git status, BASH_ENV=a.md bash x.sh: then this command asks too)
+const FETCHED_SETTERS=/^(?:printf|read|mapfile|readarray|export|declare|typeset|local|readonly|let|set|getopts|eval|source|\.)$/;
 function fetchedReach(cmd,v,bound){
  const keys=bound.fetchedData;
  if(!keys?.size||bound.outside)return false;
@@ -4592,6 +4597,9 @@ function fetchedReach(cmd,v,bound){
  // review 2640-001 H1: gh passes only where it names the file as data (gh pr edit --body-file a.md); any other gh (gh alias
  // import a.yml) may keep it where a later command reads it
  const n=base(v.cw[0]??'');
+ // review 2640-002 N1: a builtin that sets a variable (printf -v, read, mapfile, export, declare …) from a word or an
+ // input naming it may give the name to BASH_ENV, NODE_OPTIONS and the like: the command asks and the content is lost
+ if(FETCHED_SETTERS.test(n)&&!v.cw[0].includes('/')&&(n!=='printf'||v.cw.some(w=>/^-[^-]*v/.test(w)))&&[...v.cw,...(stdinCode(cmd,null)?.texts??[]),...cmd.redirs.map(r=>r.target?.v??'')].some(t=>namesFetched(keys,t))){lost();return true;}
  if(afterWriteData(v.cw,bound)&&writesFollowed(v.cw)||n==='gh'&&!v.cw[0].includes('/')&&!bound.fns?.has(v.cw[0])&&v.cw.every((w,j)=>!namesFetched(keys,w)||fetchedDataAt(v.cw,v.cw,j,n,false)))return false;
  const s=stdinCode(cmd,null);
  if([...v.cw,...(s?.texts??[])].some(t=>namesFetched(keys,t)))bound.fetchedLate=true;
