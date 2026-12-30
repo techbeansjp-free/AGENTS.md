@@ -216,19 +216,32 @@ export function ansiC(s,from,{keepNul=false}={}){
  return {text:t,end:j+1,exact,...cut?{nul:true}:{}};
 }
 // A brace expansion is taken apart to BRACE_LIMIT words at most (review: CodeRabbit, {,}{,}… doubles them); one with
-// more, or nested, returns null.
+// more, or nested, returns null. The argv reader keeps the bounded prefix
+// and skips empty unquoted words without materializing every alternative.
 const BRACE_LIMIT=64;
-export function braceWords(v,budget={left:BRACE_LIMIT}){
+export function braceWords(v,budget={}){
+ budget.left??=BRACE_LIMIT;
  const m=/^([^{}]*)\{([^{}]*)\}(.*)$/.exec(v);
  if(!m)return null;
+ // A product of entirely empty lists also emits no argv, however many
+ // combinations it denotes. Only collapse it when the whole word vanishes.
+ if(budget.argv&&budget.left===BRACE_LIMIT&&!m[1]&&m[3]&&v.endsWith('}')&&
+    v.slice(1,-1).split('}{').every(group=>group&&!group.replaceAll(',','')))return [];
  const out=[];
- for(const a of m[2].split(',')){
+ for(let start=0,end;start<=m[2].length;start=end+1){
+  end=m[2].indexOf(',',start);
+  if(end<0)end=m[2].length;
+  const candidate=m[1]+m[2].slice(start,end)+m[3];
+  if(budget.argv&&!candidate)continue;
   // Charge the first result before descending to bound the stack too.
-  if(--budget.left<0)return null;
-  const r=braceWords(m[1]+a+m[3],budget)??[m[1]+a+m[3]];
-  budget.left-=r.length-1;
-  if(budget.left<0)return null;
+  if(--budget.left<0)return budget.argv?out:null;
+  const r=braceWords(candidate,budget)??[candidate];
+  if(!budget.argv){
+   budget.left-=r.length-1;
+   if(budget.left<0)return null;
+  }
   out.push(...r);
+  if(budget.left<0)break;
  }
  return out;
 }
