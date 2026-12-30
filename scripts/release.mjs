@@ -49,8 +49,9 @@ export async function nextVersion({api,repo,sha}){
 // 1,000 requests an hour per repository, shared with rerun-not-acquired.yml (2 minutes: about 240 an hour).
 export const checkWait={timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:15_000,pushIntervalMs:2*60_000,sleep:ms=>new Promise(r=>setTimeout(r,ms)),now:()=>Date.now()};
 export const workflowFor=name=>name.startsWith('worktree (')?'worktree-execution.yml':name==='macos'?'native-verification.yml':name.startsWith('base validator')?'trusted-quality.yml':'ci.yml';
-// #2795: the newest decided macos job of the push runs on main (a job cancelled or skipped, as when no runner was acquired,
-// decides nothing; such a run's own conclusion can read failure). Passing means a release need not hold for the source's
+// #2795: the newest decided macos job of the push runs on main. Only a job no runner acquired (cancelled with no step, as
+// rerun-not-acquired.yml judges it) decides nothing; such a run's own conclusion can read failure. Any other result that
+// is not success (a failure, a cancel after its steps started such as the job timeout, a skip) decides a fail. Passing means a release need not hold for the source's
 // own push run, which can take up to pushTimeoutMs; a failure, or nothing decided in macosScan runs, keeps the hold.
 export const macosScan=10;
 export async function macosOnMainPasses({api,repo}){
@@ -62,7 +63,7 @@ export async function macosOnMainPasses({api,repo}){
   const jobs=await api(`${prefix}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
   demand(Array.isArray(jobs?.jobs),'Unreadable macOS push jobs on main');
   const job=jobs.jobs.find(j=>j.name==='macos'&&j.status==='completed');
-  if(!job||job.conclusion==='cancelled'||job.conclusion==='skipped')continue;
+  if(!job||job.conclusion==='cancelled'&&Array.isArray(job.steps)&&job.steps.length===0)continue;
   return job.conclusion==='success';
  }
  return false;

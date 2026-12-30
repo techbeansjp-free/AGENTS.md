@@ -21,7 +21,9 @@ function verification(overrides={}){
 const mainMacosList=`/repos/${repo}/actions/workflows/native-verification.yml/runs?branch=main&event=push&status=completed&per_page=10`;
 function mainMacos(...conclusions){
  const routes={[mainMacosList]:{workflow_runs:conclusions.map((_,i)=>({id:900+i,event:'push',head_branch:'main',path:'.github/workflows/native-verification.yml',conclusion:'failure'}))}};
- conclusions.forEach((conclusion,i)=>{routes[`/repos/${repo}/actions/runs/${900+i}/jobs?filter=latest&per_page=100`]={jobs:[{name:'macos',status:'completed',conclusion}]};});
+ // 'not-acquired': cancelled before any step (no runner); 'cancelled': cancelled after its steps started (a timeout).
+ conclusions.forEach((conclusion,i)=>{const job=conclusion==='not-acquired'?{conclusion:'cancelled',steps:[]}:{conclusion,steps:[{name:'Set up job',status:'completed'}]};
+  routes[`/repos/${repo}/actions/runs/${900+i}/jobs?filter=latest&per_page=100`]={jobs:[{name:'macos',status:'completed',...job}]};});
  return routes;
 }
 test('release reuses only matching merged tree and completed checks',async()=>{
@@ -355,14 +357,15 @@ test('after a merge queue macos binds to the PR HEAD run without waiting while m
    const id=Number(route.split('/').at(-1));return id===macos?{...r,head_sha:head,event:'pull_request'}:r.path.endsWith('/trusted-quality.yml')?r:{...r,head_sha:sha,event:'merge_group'};};};
  let slept=0;const wait={timeoutMs:20*60_000,pushTimeoutMs:120*60_000,intervalMs:60_000,pushIntervalMs:60_000,sleep:async ms=>{slept+=ms;},now:()=>slept};
  // The newest decided job passed (a cancelled, runner-less job before it decides nothing): no wait, the PR HEAD run.
- const passed=await verify({api:api(mainMacos('cancelled','success','failure')),repo,sha,version:'0.5.1',wait});
+ const passed=await verify({api:api(mainMacos('not-acquired','success','failure')),repo,sha,version:'0.5.1',wait});
  assert.equal(passed.macos,'pr-head');assert.equal(passed.mergeQueue,true);assert.equal(slept,0);
  // A failed or skipped macos on the PR HEAD, or a run of another event, does not pass it.
  const headRuns=(await verification()(onHead)).check_runs;
  for(const conclusion of ['failure','skipped'])await assert.rejects(verify({api:api(mainMacos('success'),{[onHead]:{check_runs:headRuns.map(r=>r.id===macos?{...r,conclusion}:r)}}),repo,sha,version:'0.5.1',wait:{timeoutMs:0,sleep:async()=>{}}}),new RegExp(`Required check not successful: macos \\(completed/${conclusion}\\)`));
  await assert.rejects(verify({api:api(mainMacos('success'),{[`/repos/${repo}/actions/runs/${macos}`]:{path:'.github/workflows/native-verification.yml',head_sha:head,event:'push',status:'completed',conclusion:'success'}}),repo,sha,version:'0.5.1'}),/Workflow run binding mismatch/);
  // macOS failed on main last, or nothing decided, or the list is unreadable: the release holds for the push run as before.
- for(const main of [mainMacos('failure','success'),mainMacos('cancelled','skipped'),mainMacos()]){
+ // A job cancelled after its steps started (its timeout) or skipped is a fail, not undecided (#2795 001 M1).
+ for(const main of [mainMacos('failure','success'),mainMacos('cancelled','success'),mainMacos('skipped','success'),mainMacos('not-acquired','not-acquired'),mainMacos()]){
   slept=0;await assert.rejects(verify({api:api(main),repo,sha,version:'0.5.1',wait}),/Required check not successful: macos \(missing\/none\)/);
   assert.equal(slept,120*60_000);
  }
