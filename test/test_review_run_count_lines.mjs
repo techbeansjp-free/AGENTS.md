@@ -208,6 +208,11 @@ test('a re-check that replaced the command and then failed on its question evide
  const input=f.launches()[2].input;
  assert.match(input,/検証の命令の差し替え/);assert(input.includes(`旧: \`${quiet.command}\``)&&input.includes(`新: \`${f.given}\``),input);
  assert.match(restarted.stdout,/差し替えた事実と新旧の命令をこの初回のレビューの依頼に入れた/);assert.doesNotMatch(restarted.stdout,/再確認の依頼に入れた/);
+ // #2753 (review 005 Q1): the re-checks of the new chain still carry that replacement once (the command stays replaced).
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0||0;\n','fix 3');f.review(CLEAN);
+ const next=await f.run([]);
+ assert.equal(f.launches().length,4,next.stdout);
+ assert.equal(f.launches()[3].input.split('検証の命令の差し替え').length-1,1,'carried once into the re-check');
 });
 
 test('the chain command merge-check and local-check run is the replaced one when a re-check replaced it (chainTestOf)',async()=>{

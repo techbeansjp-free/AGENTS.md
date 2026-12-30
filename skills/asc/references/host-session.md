@@ -58,6 +58,10 @@ node /absolute/package/bin/asc-v05.mjs host-session claude /absolute/worktree \
 - ASCは前回の`status.json`と`result.txt`を読む。前回が完了していること、結果のhashが一致すること、前回のHEADが今のHEADの祖先であることを確かめる。満たさなければ起動前に止まる。branchを書き換えた場合は、`--previous-review`を付けずに初回のレビューをやり直す。
 - 依頼には、前回の指摘（`result.txt`の全文）、前回のHEADからの是正差分、範囲の規則が自動で入る。依頼fileには元要求・対象・契約だけを書き、前回の指摘を書き写さない。
 - 前回のHEADの後にbaseのmergeがあれば、差分を是正のcommitが変えたpathに絞る（baseのmergeは、競合の解消と、どちらかの側の変更を落としたpathだけを含める）。baseの変更を採らなかったpathと、mergeの後の変更（是正のcommit・未commitの変更）が触れたpathは、baseの変更を落としても前回のHEADからの差分に現れないことがあるため、base側と対象の現在のfileとの差分も依頼に入る。base以外のbranchのmergeは、それが持ち込んだpathも含める。初回に`--diff-base`が無くbaseが分からない場合は止まる。
+- 前回のHEADの後のmergeがすべてbaseのmerge（baseの親が1つで、最後のmergeのbaseがほかを含む）なら、絞ったpathの差分を次の3つにする。完全な差分は`diff-full.patch`として出力先に残す（Reviewerには渡さない）。`git merge-tree`を使えないなど、この形にできない場合は、前回のHEADからの差分のままにする。
+  1. PR自身が前回から足した変更：前回のHEADとbaseを`git merge-tree --write-tree`で合わせたtreeから、今のHEADまでの差分。
+  2. baseの変更のうち、PRが変えた行から3行以内に重なる範囲。
+  3. 競合の解消で書いた内容と落とした内容：1の差分の中で、合わせたtreeの競合の印を置き換えた行として現れる。
 - 前回のレビューの後に是正のcommitが無い場合（HEADが同じ。ただし前回のHigh・Mediumがなく、対象内にした質問を`--in-scope-question`で渡し、再確認の回数が残る場合は同じHEADの実装を独立に確認できる）、追跡fileに未commitの変更がある場合、High・Mediumを残して再確認を2回行った後は、起動せずに止まる。是正はcommitしてから再確認する。前回にHigh・Mediumが無く（初回を除く）、その後にcommitがあれば、その差分だけの再確認（`review.kind`が`delta`、回数0から。[後のcommitの差分の再確認](review.md#重要度別の是正と再レビュー)の6）として起動する。その後のcommitがbaseのmergeだけなら、[baseの取込みの解消の確認](#baseの取込みの解消の確認)として起動する。
 - HEADの`.agent-skill-chain/light-path.json`が`testCommand`を宣言していれば、ASCは起動の前にworktreeの根でそれを1回実行する（初回と`--complete`では実行しない）。失敗した場合と、testが追跡fileを変えた場合は、出力先を作らず起動せずに止まり（終了1）、再確認の回数は消費しない。直してcommitし、同じコマンドで起動する。宣言を読めない・commandを起動できない場合も同じく止まる。上限（baseの`light-path.json`の`testTimeoutMs`。無ければ30分。`review-run`と同じ）を超えた場合（警告は上限・経過時間・延ばし方を示す）と、Windowsで起動できない場合（`npm`等の`.cmd`はshellなしで起動できない）は、標準エラーに警告を出して起動する。その検証は未確認として`status.json`の`recheckTest`と依頼に記録され、合格とは扱わない。
 - 再確認の結果は`## ASC findings`の下に、前回の指摘ごとの「resolved」か「unresolved（file:line、理由）」と、新しい指摘だけを書く。判定行は、unresolvedの前回の指摘をその重要度で数え、新しい指摘を足す。
