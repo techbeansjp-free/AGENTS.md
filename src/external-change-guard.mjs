@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {lex,substitutionsIn,shellCode,QUOTED,mayHold,printsOnly,printData,expansionsOf,dialectIn} from './bash-writes.mjs';
 import {guided,howOf} from './write-guidance.mjs';
+import {BUILTINS,setsOnlyShown,textlessBuiltin} from './literal-vars.mjs';
 import {gitCall,gitContext,hookPushShape,pushShape} from './exec-shim.mjs';
 
 const P=path.posix;
@@ -3789,7 +3790,7 @@ const wroteAt=(bound,raw,texts,dir)=>{
  // docker compose after compose.yml) or where interpreter code that names it may evaluate or run a value (fetchedCode);
  // any other command after it (gh pr view, git status, a local script, python3 - <<'EOF' reading it) passes. A copy of such a
  // file (cp a.md x.sh) or a write of it (cat a.md > json.py) while the fetch is known writes content from outside again
- if(bound.fetched&&!texts&&!bound.fetchUnfollowed&&!bound.unfollowed&&!bound.looped&&!/^~|(?:^|\/)\.(?!\.?(?:\/|$))/.test(raw)){
+ if(bound.fetched&&!texts&&!bound.fetchUnfollowed&&!bound.unfollowed&&!bound.looped&&!bound.varsMoved&&!/^~|(?:^|\/)\.(?!\.?(?:\/|$))/.test(raw)){
   const keys=reachedNames(bound,[{v:raw,dir:typeof dir==='string'?dir:null}]);
   // review 2686-009 N6: a path written as it is must be, at the time of the decision, absent or a regular file with one name.
   // review 2640-001 Q1: a path with a variable or a command substitution (> "$D/a.md") or from a directory not known may
@@ -4580,7 +4581,50 @@ const namesFetched=(keys,t)=>[...keys].some(k=>{for(let i=t.indexOf(k);i>=0;i=t.
 // #2640 (step 3): content from outside that may since have been written anywhere: the later commands are read as after
 // a write from outside not known by name (bound.outside, its key '*'), as on main; the scripts run before are not matched
 // again (the map of the files written is not changed)
-function fetchedLost(bound){bound.outside=true;(bound.outsideKeys??=new Set()).add('*');if(!bound.cloning)bound.gitRead=true;}
+// review 2640-005 H2: given the keys (the data files written), the state is the one main leaves after those writes (their
+// keys, not '*': python reading one of them as data passes as on main)
+function fetchedLost(bound,keys){bound.outside=true;const o=(bound.outsideKeys??=new Set());for(const k of keys??['*'])o.add(k);if(!bound.cloning)bound.gitRead=true;}
+// #2640 (review 2640-005 H2, the coordinator's decision on option 1: a list of the ways allowed, by the tables
+// src/literal-vars.mjs keeps for bash and zsh): whether a command sets no variable a later program may read (BASH_ENV,
+// NODE_OPTIONS, XDG_CONFIG_HOME, DOCKER_CONFIG …; which names do is not listed). The text has no $ form or syntax that
+// may assign (setsOnlyShown: not ${X:=…}, zsh's ${X::=…}, ${(P)…}, $'…', a glob qualifier, arithmetic); the command is a
+// program (not a builtin of bash or zsh, not a function of the text, not a word with =: X+=.md), or a builtin that sets
+// no variable to text (textlessBuiltin: echo, cd, printf without -v, test …). Before the write of the data file (after:
+// false), an assignment whose name and value are literal written before a program (GH_PAGER=cat gh …) keeps it too: it
+// reaches no program but that one. A command of assignments only does not, before or after the write (a name the session
+// exports is exported by it: XDG_CONFIG_HOME=/tmp; … > /tmp/gh/config.yml; gh …), nor, after the write, any assignment.
+// A number (arithmetic, test 1 -eq F=1, printf %n, ${X:F=1}: what TEXTLESS and READ_DOLLAR still let set) names no
+// data file: its value is digits.
+const LITERAL_SET=/^[A-Za-z_]\w*=[^{}*?[\]~$`\\]*$/;
+let shownLast={text:null,shown:false};
+const assignPlaces=new WeakMap();
+const shownOnce=text=>{if(shownLast.text!==text)shownLast={text,shown:setsOnlyShown(text)};return shownLast.shown;};
+function fetchedKeeps(cmd,v,bound,text,after){
+ // the whole Bash command is read once (the code nested in it is in its text; the commands of find -exec are read with
+ // bounds of their own: shownOnce keeps the last text read)
+ if(!shownOnce(bound.top??text))return false;
+ // the places of the words of the command that are assignments, once per command (the views of find -exec share it)
+ let places=assignPlaces.get(cmd);
+ if(!places){places=[];cmd.words.forEach((t,i)=>{if(/^[A-Za-z_]\w*(?:\[|\+?=)/.test(word(t)))places.push(i);});assignPlaces.set(cmd,places);}
+ const at=cmd.words.length-v.cw.length;
+ if(at<0||places.some(i=>i<at&&(after||cmd.words[i].expand!==false||!LITERAL_SET.test(word(cmd.words[i])))))return false;
+ // a command of assignments only (a word that runs no program, as the } of } > p.md, is none)
+ if(!v.cw.length)return !places.length;
+ const c0=v.cw[0];
+ // (for and select set their name too; case is a builtin of the tables)
+ if(bound.fns?.has(c0)||c0.includes('=')||c0==='for'||c0==='select')return false;
+ if(c0.includes('/'))return true;
+ return !BUILTINS.has(c0)||textlessBuiltin(c0,v.cw.slice(1));
+}
+// #2640 (review 2640-005 H2): each command is read by fetchedKeeps; one that does not keep it before content from outside
+// is written to a data file leaves the write as on main (bound.varsMoved: wroteAt), and one after it makes the content lost
+// from then on: the later commands are read as after a write from outside of these files, exactly as on main
+function varsShown(cmd,v,bound,text){
+ if(bound.outside||bound.varsMoved)return;
+ const keys=bound.fetchedData,after=!!keys?.size;
+ if(fetchedKeeps(cmd,v,bound,text,after))return;
+ if(after)fetchedLost(bound,keys);else bound.varsMoved=true;
+}
 // #2640 (step 3): where such a file may be read by a program whose effect is not followed, the content from outside is
 // taken as written anywhere from then on (as on main): a command that is not a data program names it by a word or in its
 // here-document (base64 -d -i a.md -o json.py, python3 -c "…open('a.md')…open('json.py','w')…", git apply a.md), or an
@@ -4600,20 +4644,7 @@ function fetchedReach(cmd,v,bound){
  // review 2640-002 N1: a builtin that sets a variable (printf -v, read, mapfile, export, declare …) from a word or an
  // input naming it may give the name to BASH_ENV, NODE_OPTIONS and the like: the command asks and the content is lost
  if(FETCHED_SETTERS.test(n)&&!v.cw[0].includes('/')&&(n!=='printf'||v.cw.some(w=>/^-[^-]*v/.test(w)))&&[...v.cw,...(stdinCode(cmd,null)?.texts??[]),...cmd.redirs.map(r=>r.target?.v??'')].some(t=>namesFetched(keys,t))){lost();return true;}
- // review 2640-003 N2, 2640-004 H1: a variable may be given the name built (printf -v BASH_ENV %s.md /tmp/a), through
- // another file (read BASH_ENV < n.txt), under a name the text does not fix (export "$n=$x", read -r "$n") or through a
- // nameref (declare -n r=BASH_ENV; read -r r < n.txt), which no name follows. Which names a program reads as code
- // (BASH_ENV, ENV, NODE_OPTIONS, npm_config_* …) is not listed: every setting that the text does not fix in both its
- // name and its value makes the content lost from then on (the later commands are read as after content from outside,
- // as on main). Only an assignment whose name and value are literal (S=/tmp/x, X=1) keeps it: an expansion in an
- // assignment (any name); any printf -v, read, mapfile, readarray, getopts; export, declare, typeset, local and
- // readonly (and let) with a word the shell expands or a nameref (-n); a parameter expansion that assigns (${X=…}, ${X:=…});
- // set -a, set -o allexport
- const builtin=!v.cw[0]?.includes('/');
- if(cmd.words.some(t=>/^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(word(t))&&t.expand!==false||/\$\{[#!]?[A-Za-z_]\w*(?:\[[^\]]*\])?:?=/.test(t.v??''))||
-  builtin&&(/^(?:read|mapfile|readarray|getopts)$/.test(n)||n==='printf'&&v.cw.some(w=>/^-[^-]*v/.test(w)))||
-  builtin&&/^(?:export|declare|typeset|local|readonly|let)$/.test(n)&&(cmd.words.slice(1).some(t=>t.expand!==false)||v.cw.slice(1).some(w=>/^-[A-Za-z]*n/.test(w)))||
-  n==='set'&&v.cw.slice(1).some(w=>/^-[^-]*a|^allexport$/.test(w)))lost();
+ // review 2640-003 N2, 2640-004 H1, 2640-005 H2: the settings of variables are read for every command (varsShown)
  if(afterWriteData(v.cw,bound)&&writesFollowed(v.cw)||n==='gh'&&!v.cw[0].includes('/')&&!bound.fns?.has(v.cw[0])&&v.cw.every((w,j)=>!namesFetched(keys,w)||fetchedDataAt(v.cw,v.cw,j,n,false)))return false;
  const s=stdinCode(cmd,null);
  if([...v.cw,...(s?.texts??[])].some(t=>namesFetched(keys,t)))bound.fetchedLate=true;
@@ -4621,6 +4652,8 @@ function fetchedReach(cmd,v,bound){
 }
 function writtenUse(cmd,v,bound,text){
  const {cw}=v;
+ // review 2640-005 H2: every command, of assignments only too (X=$(…), X+=.md), may set a variable a program reads
+ varsShown(cmd,v,bound,text);
  if(!cw.length)return null;
  const n=base(cw[0]),fn=bound.fns?.has(cw[0]);
  // #2640 (the decision on alternative 2, PR #2641 comment 8127860151): git asks after any content from outside, a clone

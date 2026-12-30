@@ -566,3 +566,22 @@ function resolveWord(raw,vals){
  }
  return q===null?out:null;
 }
+
+/* #2640 (review 2640-005 H2, the coordinator's decision on option 1: a list of the ways allowed, the one these tables
+ * already answer for bash and zsh): whether the text, by its grammar alone, can set no variable outside the commands
+ * and assignments it shows. It holds no $ form but a plain reference or one that only reads (PLAIN_DOLLAR, READ_DOLLAR:
+ * not ${X=…}, ${X:=…}, zsh's ${X::=…} or ${(P)…}, ${!…}, $'…'), none of HIDDEN (arithmetic, IFS, {fd}>) and no ( attached
+ * to a word (a zsh glob qualifier runs code); a here-document whose delimiter is quoted is not read (blankQuotedHeredocs). */
+export function setsOnlyShown(code){
+ if(typeof code!=='string')return false;
+ const read=blankQuotedHeredocs(code);
+ if(read===null||HIDDEN.test(read))return false;
+ const parts=shellParts(read);
+ if(ATTACHED_PAREN.test(parts.bare))return false;
+ for(let j=parts.expands.indexOf('$');j>=0;j=parts.expands.indexOf('$',j+1)){const t=parts.expands.slice(j);if(!PLAIN_DOLLAR.test(t)&&!READ_DOLLAR.test(t))return false;}
+ return true;
+}
+/** #2640: whether the builtin n (of bash or zsh, BUILTINS) with the words args sets no variable to text: one of TEXTLESS
+ * with no -v or -p option (printf -v X, wait -p X), or command -v or -V. Any other builtin (read, print -v, vared,
+ * zparseopts, set -A, declare, source, eval, hash …) may. */
+export const textlessBuiltin=(n,args)=>n==='command'?/^-[vV]$/.test(args[0]??''):TEXTLESS.has(n)&&!args.some(w=>/^-\w*[vp]/.test(w));

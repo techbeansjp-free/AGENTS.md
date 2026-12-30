@@ -35,8 +35,18 @@ const PASS=[
  ['gh pr view 1 --json body -q .body > /tmp/b.md; gh pr edit 1 --body-file /tmp/b.md','gh reading it by an option'],
  ['gh pr view 1 --json body -q .body | sed \'s/a/b/\' > /tmp/b.md; grep -c x /tmp/b.md && gh pr edit 1 --body-file /tmp/b.md >/dev/null && echo edited','sed and grep, then gh'],
  ['gh pr view 1 --json body --jq .body > /tmp/b.md; python3 - /tmp/b.md <<\'EOF\'\nimport sys\np=sys.argv[1];s=open(p).read()\ns=s.replace(\'## y\',\'## x\')\nopen(p,\'w\').write(s)\nEOF','a here-document given the path as an argument, editing it'],
- // review 2640-004 H1: a setting whose name and value are literal keeps the content as data
- ['gh api /foo > /tmp/a.log; S=/tmp/x; export S FOO=1; bash tools/x.sh','literal assignments and an export of them'],
+ // review 2640-005 H2 (a list of the ways allowed): literal assignments before the write, and after it programs and the
+ // builtins that set no variable (echo, printf, test, cd, true)
+ ['S=/tmp/s; gh api /foo > "$S/a.log" 2>&1; grep -n error "$S/a.log" | tail','a literal assignment before the write'],
+ ['gh api /foo > /tmp/a.json; echo ok; printf \'%s\\n\' x; test -f /tmp/a.json && true; cd /tmp; bash tools/x.sh','builtins that set no variable'],
+ // the content lost is read as on main, by the names of its files: python reading one of them as data passes, and an
+ // assignment after a write that main did not read as from outside adds no confirmation (the four rows of the corpus)
+ ['gh api /foo > /tmp/a.md; echo exit=$?; python3 -c "import json;print(json.load(open(\'/tmp/a.md\')))"','an argument with = and $? to echo'],
+ ['gh api /foo > /tmp/a.md; H=$(gh pr view 1 --json headRefOid -q .headRefOid); echo $H; python3 -c "print(open(\'/tmp/a.md\').read())"','an assignment of a substitution after it, then python reading it'],
+ // a number names no data file: what the tables still let set to one (${X:F=1}, test 1 -eq F=1) keeps it
+ ['gh api /foo > /tmp/a.md; : ${X:F=1}; test 1 -eq F=1; bash tools/x.sh','a number set by an expansion or test'],
+ ['GH_PAGER=cat gh api /foo > /tmp/a.json; gh pr view 1; jq .x /tmp/a.json','a literal assignment before a program, before the write'],
+ ['gh pr comment 1 --body x >/dev/null && H=$(gh pr view 1 --json headRefOid --jq .headRefOid); echo $H; node bin/x.mjs > /tmp/mc.json 2>&1; echo exit=$?; python3 -c "import json;print(json.load(open(\'/tmp/mc.json\')))"','gh, an assignment of gh output, a report and python reading it'],
 ];
 for(const [c,why] of PASS)test(`#2640 passes (${why}): ${c.split('\n')[0]}`,()=>{assert.equal(ext(c),'pass',c);assert.equal(tool(c),'pass',c);});
 
@@ -132,6 +142,29 @@ const ASK=[
  ['gh api /foo > /tmp/a.md; set -o allexport; BASH_ENV=$x; bash tools/x.sh','set -o allexport'],
  ['gh api /foo > /tmp/a.md; npm_config_x=$x npm test','a lowercase name of the environment'],
  ['gh api /foo > /tmp/a.md; let "$n=1"; bash tools/x.sh','let of a name not fixed'],
+ // review 2640-005 H2: zsh's ways (print -v, ${X::=…}, ${(P)…}, vared, zparseopts, set -A, sysread, a glob qualifier) and
+ // any other builtin or assignment after the write: a list of the ways allowed (src/literal-vars.mjs), not of the ways refused
+ ['gh api /foo > /tmp/a.md; print -v BASH_ENV -f %s.md /tmp/a; export BASH_ENV; bash tools/x.sh','zsh print -v'],
+ ['gh api /foo > /tmp/a.md; : ${BASH_ENV::=/tmp/a.md}; export BASH_ENV; bash tools/x.sh','zsh ${X::=…}'],
+ ['gh api /foo > /tmp/a.md; : ${(P)n::=/tmp/a.md}; export BASH_ENV; bash tools/x.sh','zsh ${(P)n::=…}'],
+ ['gh api /foo > /tmp/a.md; vared BASH_ENV; bash tools/x.sh','zsh vared'],
+ ['gh api /foo > /tmp/a.md; zparseopts -A o x:=BASH_ENV; bash tools/x.sh','zsh zparseopts'],
+ ['gh api /foo > /tmp/a.md; set -A BASH_ENV /tmp/a.md; bash tools/x.sh','zsh set -A'],
+ ['gh api /foo > /tmp/a.md; sysread BASH_ENV < /tmp/n.txt; bash tools/x.sh','zsh sysread'],
+ ['gh api /foo > /tmp/a.md; ls *(e:\'BASH_ENV=/tmp/a.md\':); bash tools/x.sh','a zsh glob qualifier'],
+ ['gh api /foo > /tmp/a.md; export $\'BASH_ENV=/tmp/a.md\'; bash tools/x.sh','an ANSI-C quote'],
+ ['gh api /foo > /tmp/a.md; BASH_ENV=/tmp/a; BASH_ENV+=.md; export BASH_ENV; bash tools/x.sh','+= of literal parts'],
+ ['gh api /foo > /tmp/a.md; export BASH_ENV=/tmp/a{.x,.md}; bash tools/x.sh','a brace expansion'],
+ ['gh api /foo > /tmp/a.md; hash -p /tmp/a.md ls; ls','hash -p'],
+ ['gh api /foo > /tmp/a.md; f(){ export BASH_ENV=$1; }; f /tmp/a.md; bash tools/x.sh','a function'],
+ ['gh api /foo > /tmp/a.md; wait -p BASH_ENV; bash x.sh','wait -p'],
+ ['gh api /foo > /tmp/config.json; DOCKER_CONFIG=/tmp docker pull x','a literal assignment of a directory before a program'],
+ ['gh api /foo > /tmp/gh/config.yml; XDG_CONFIG_HOME=/tmp gh foo','XDG_CONFIG_HOME before gh'],
+ ['export XDG_CONFIG_HOME=/tmp; gh api /foo > /tmp/gh/config.yml; gh foo','an export before the write'],
+ ['gh api /foo > /tmp/a.log; S=/tmp/x; export S FOO=1; bash tools/x.sh','an export after the write'],
+ ['XDG_CONFIG_HOME=/tmp; gh api /foo > /tmp/gh/config.yml; gh foo','an assignment only before the write (a name the session exports)'],
+ ['DOCKER_CONFIG=/tmp; gh api /foo > /tmp/config.json; docker pull x','DOCKER_CONFIG before the write'],
+ ['NODE_OPTIONS=--require=/tmp/a.md; gh api /foo > /tmp/a.md; node tools/x.js','NODE_OPTIONS before the write'],
 ];
 for(const [c,why] of ASK)test(`#2640 asks (${why}): ${c.split('\n')[0]}`,()=>{assert.equal(ext(c),'ask',c);assert.notEqual(tool(c),'pass',c);});
 
