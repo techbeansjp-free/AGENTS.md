@@ -157,7 +157,9 @@ export const OPERATION_ROWS=[
  {command:'gh "--repo=$R" pr view 1',base:'pass',head:'pass',merge:'pass'},
  {command:'find . -name .git -exec git --git-dir={} --work-tree={}/.. status \\;',base:'pass',head:'pass',merge:'pass'},
  {command:'gh browse "$(git rev-parse HEAD)"',base:'pass',head:'pass',merge:'pass'},
- {command:'X=pr; gh $X merge 1',base:'ask',head:'ask',merge:'deny'},
+ // #2821 (review 001 M2): the replay gives the hook's reader of the values (literal-vars), so this guard reads $X as pr
+ // and leaves the merge to the merge guard (merge: deny), as the hook does (#2730)
+ {command:'X=pr; gh $X merge 1',base:'pass',head:'pass',merge:'deny'},
  {command:'echo 1 | xargs gh api',base:'ask',head:'ask',merge:'pass'},
 ];
 /** Every row of the matrix: {writer, path, slot, key, command}. */
