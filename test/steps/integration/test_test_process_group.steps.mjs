@@ -361,3 +361,25 @@ groupSpawnSync(${JSON.stringify(`${node} stubborn.cjs pid & wait`)},{cwd:${JSON.
  while(running(fs,member)&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
  assert.equal(running(fs,member),false,`the member (${member}) must end after the grace`);
 },{mayskip:true}));
+
+// #2804: the helper killed during the grace at the time limit (10 s here, longer than the grace after a stop): the
+// watcher keeps to what is left of that grace, so the runner still has the time to report the files it was running.
+Then(...nodeTest('the helper killed during the grace at the limit: the watcher waits what is left of that grace',{...posix,timeout:90000},async t=>{
+ const g=setup(t);
+ const {spawn}=await import('node:child_process');
+ const helper=new URL('../../../src/test-process-group.mjs',import.meta.url).pathname,resultFile=path.join(g.dir,'result.json');
+ const order={command:`${node} stubborn.cjs pid & wait`,args:[],shell:true,timeout:300,graceMs:10000,slots:['ignore','ignore','ignore'],resultFile,caller:process.pid};
+ const h=spawn(process.execPath,[helper],{cwd:g.dir,stdio:['pipe','ignore','inherit']});
+ const closed=new Promise(resolve=>h.on('close',resolve));
+ h.stdin.end(JSON.stringify(order));
+ await waitForFile(path.join(g.dir,'pid'),{what:'the stubborn member started',peer:h,bound:30000,interval:50});
+ const member=g.pid('pid');
+ // 4 s into the 10 s grace at the limit: past the grace after a stop (3 s), well before the end of this one.
+ await new Promise(resolve=>setTimeout(resolve,4000));
+ process.kill(h.pid,'SIGKILL');await closed;
+ await new Promise(resolve=>setTimeout(resolve,1000));
+ assert.equal(running(fs,member),true,`the member (${member}) still has the rest of the grace at the limit`);
+ const until=Date.now()+30000;
+ while(running(fs,member)&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
+ assert.equal(running(fs,member),false,`the member (${member}) ends after the grace`);
+},{mayskip:true}));

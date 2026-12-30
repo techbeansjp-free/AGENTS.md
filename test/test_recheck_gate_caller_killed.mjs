@@ -171,3 +171,62 @@ test('runOnce with endWithCaller: the caller killed after the command ended ends
  driver.kill('SIGKILL');
  assert.equal(await gone(worker),true,`the worker (${worker}) ended with its caller`);
 });
+
+// The base's testStopGraceMs reaches the re-check gate's runner too: a stop first sends SIGTERM to the test's group and
+// gives the test that long to end what it started (here a child in a group of its own, ended 2 s after SIGTERM), before
+// SIGKILL. Without it the child was left: SIGKILL at once gave the test no time.
+const TIDY=`const {spawn}=require('node:child_process'),path=require('node:path'),dir=process.argv[2];`+
+ `const c=spawn(process.execPath,['-e',${JSON.stringify(`process.on('SIGTERM',()=>{});${publishSource("process.argv[1]",'String(process.pid)')};setInterval(()=>{},1000);`)},path.join(dir,'worker.pid')],{detached:true,stdio:'ignore'});`+
+ `process.on('SIGTERM',()=>{setTimeout(()=>{try{process.kill(c.pid,'SIGKILL');}catch{}c.on('exit',()=>process.exit(0));},2000);});`+
+ `${publishSource("path.join(dir,'runner.pid')",'String(process.pid)')};setInterval(()=>{},1000);`;
+function tidyRepo(t,config){
+ const r=repo(t);fs.writeFileSync(path.join(r.dir,'tidy.cjs'),TIDY);
+ const g=(...a)=>{const x=spawnSync('git',['-C',r.root,...a],{encoding:'utf8'});assert.equal(x.status,0,x.stderr);return x.stdout.trim();};
+ fs.writeFileSync(path.join(r.root,'.agent-skill-chain','light-path.json'),JSON.stringify({enabled:false,testCommand:[process.execPath,path.join(r.dir,'tidy.cjs'),r.dir],...config}));
+ g('add','-A');g('commit','-qm','tidy');
+ return {...r,head:g('rev-parse','HEAD')};
+}
+
+test('host-session re-check gate: with the base\'s testStopGraceMs, the caller killed by SIGKILL leaves no child of the test',{...posix,timeout:60000},async t=>{
+ const {root,dir,head}=tidyRepo(t,{testStopGraceMs:20000});
+ const log=path.join(dir,'driver.log'),fd=fs.openSync(log,'w');
+ const driver=spawn(process.execPath,['--input-type=module','-e',`const {recheckTestGate}=await import(${JSON.stringify(HOST_SESSION)});await recheckTestGate({targetDirectory:${JSON.stringify(root)},targetHead:${JSON.stringify(head)},base:${JSON.stringify(head)}});`],{stdio:['ignore',fd,fd]});
+ fs.closeSync(fd);
+ t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
+ const output=()=>fs.readFileSync(log,'utf8');
+ await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:driver,output});
+ await waitForFile(path.join(dir,'worker.pid'),{what:'the worker pid',peer:driver,output});
+ const [runner,worker]=[pidOf(dir,'runner.pid'),pidOf(dir,'worker.pid')];
+ driver.kill('SIGKILL');
+ const until=Date.now()+15000;
+ while(running(worker)&&Date.now()<until)await new Promise(r=>setTimeout(r,100));
+ assert.equal(running(worker),false,`the child in another group (${worker}) was ended by the test`);
+ assert.equal(await gone(runner),true,`the runner (${runner}) ended`);
+});
+
+test('runOnce with endWithCaller and stopGraceMs: the caller stopped by SIGTERM ends only once the test has ended its child; a second signal sends SIGKILL at once',{...posix,timeout:60000},async t=>{
+ const {dir}=repo(t);fs.writeFileSync(path.join(dir,'tidy.cjs'),TIDY);
+ const drive=(script,grace)=>{
+  const argv=[process.execPath,path.join(dir,script),dir];
+  for(const n of ['runner.pid','worker.pid'])fs.rmSync(path.join(dir,n),{force:true});
+  const log=path.join(dir,'driver.log'),fd=fs.openSync(log,'w');
+  const driver=spawn(process.execPath,['--input-type=module','-e',`const {runOnce}=await import(${JSON.stringify(PROBE)});await runOnce(${JSON.stringify(dir)},${JSON.stringify(argv)},{binPath:false,timeoutMs:600000,endWithCaller:true,stopGraceMs:${grace}});`],{stdio:['ignore',fd,fd]});
+  fs.closeSync(fd);t.after(()=>{try{driver.kill('SIGKILL');}catch{/* gone */}});
+  return {driver,closed:new Promise(r=>driver.on('close',r)),output:()=>fs.readFileSync(log,'utf8')};
+ };
+ const a=drive('tidy.cjs',20000);
+ await waitForFile(path.join(dir,'worker.pid'),{what:'the worker pid',peer:a.driver,output:a.output});
+ await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:a.driver,output:a.output});
+ const worker=pidOf(dir,'worker.pid'),started=Date.now();
+ a.driver.kill('SIGTERM');await a.closed;
+ assert.equal(await gone(worker),true,`the child in another group (${worker}) is gone when the caller ends`);
+ assert(Date.now()-started>=1500,'the caller waited for the test to end its child');
+ // A runner that ignores SIGTERM: the second signal does not wait out the grace.
+ const b=drive('runner.cjs',20000);
+ await waitForFile(path.join(dir,'worker.pid'),{what:'the worker pid',peer:b.driver,output:b.output});
+ await waitForFile(path.join(dir,'runner.pid'),{what:'the runner pid',peer:b.driver,output:b.output});
+ const [runner,w2]=[pidOf(dir,'runner.pid'),pidOf(dir,'worker.pid')],at=Date.now();
+ b.driver.kill('SIGTERM');await new Promise(r=>setTimeout(r,300));b.driver.kill('SIGTERM');await b.closed;
+ assert.equal(await gone(runner),true,`the runner (${runner}) is gone`);assert.equal(await gone(w2),true,`the worker (${w2}) is gone`);
+ assert(Date.now()-at<15000,`the second signal did not wait for the 20 s grace (${Date.now()-at} ms)`);
+});

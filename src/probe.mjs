@@ -215,7 +215,11 @@ export function selectOutcome(kind,cases,{file,name},worktree){
  * its stdin, a pipe only the caller holds, closes, also after the command ended while a worker it left is there. The group number, the bound, the output and the result are as
  * without it. host-session's re-check gate sets it: its test slot is freed when the caller is gone, so its test must
  * not go on beside the next one. env: variables added to the run's environment (the test slot's, #2606); the
- * supervisor passes them to the command with the rest. */
+ * supervisor passes them to the command with the rest. stopGraceMs (endWithCaller only; host-session's re-check gate
+ * passes the base's testStopGraceMs): a stop (the caller's SIGINT or SIGTERM, or the caller gone) first sends SIGTERM to
+ * the group and gives the command that long to end what it started (a child in a group of its own) before SIGKILL; the
+ * caller stopped by a signal waits, bounded, for the group to be empty before it exits, and a second signal sends
+ * SIGKILL at once. Without it a stop sends SIGKILL at once, as before. The bound (the time limit) is not changed by it. */
 const timerBound=(fire,ms)=>{const timer=later(fire,ms);return ()=>clearTimeout(timer);};
 /** The supervisor of an endWithCaller run (exported for its test): reads {argv, env} as one line on stdin, runs argv in
  * its own group with its stdout and stderr, and reports on fd 3, as one JSON object, how argv ended ({code, signal}) or
@@ -224,7 +228,8 @@ const timerBound=(fire,ms)=>{const timer=later(fire,ms);return ()=>clearTimeout(
  * stays: a worker argv left in the group may still hold the output, and the group must still end with the caller then.
  * Its stdin closing (the caller gone, or done) kills its group: itself and the members, never another group, as it is a
  * member. A report it cannot write kills the group at once, so the caller reads no result, never a pass. SIGINT, SIGTERM
- * and SIGHUP do not end it. */
+ * and SIGHUP do not end it. With stopGraceMs in the order, its stdin closing while the command runs sends SIGTERM to the
+ * group first, and SIGKILL once the command has ended or after stopGraceMs. */
 export const SUPERVISOR=`'use strict';const {spawn}=require('node:child_process'),fs=require('node:fs');
 const end=()=>{try{process.kill(0,'SIGKILL');}catch{}};
 // A signal the command sends to its own group does not end the supervisor before it reports (the caller's stop is SIGKILL
@@ -232,11 +237,17 @@ const end=()=>{try{process.kill(0,'SIGKILL');}catch{}};
 for(const name of ['SIGINT','SIGTERM','SIGHUP'])process.on(name,()=>{});
 const report=r=>{try{fs.writeSync(3,JSON.stringify(r));}catch{return end();}for(const fd of [1,2,3])try{fs.closeSync(fd);}catch{}};
 const fail=e=>report({error:String(e&&e.message||e)});
-let order='',child=null;
+let order='',child=null,grace=0,stopping=false;
+// The caller gone (stdin closed): with a grace and the command still running, SIGTERM to the group first; SIGKILL once
+// the command has ended (what it left in the group goes with it) or after the grace.
+const stop=()=>{if(stopping)return;stopping=true;
+ if(!(grace>0&&child&&child.exitCode===null&&child.signalCode===null))return end();
+ try{process.kill(0,'SIGTERM');}catch{}child.once('exit',end);setTimeout(end,grace);};
 // As text: a character split across two reads is joined before it is read.
 process.stdin.setEncoding('utf8');
 process.stdin.on('data',d=>{if(child)return;order+=d;const i=order.indexOf('\\n');if(i<0)return;
- let argv,env;try{({argv,env}=JSON.parse(order.slice(0,i)));}catch(e){return fail(e);}
+ let argv,env,stopGraceMs;try{({argv,env,stopGraceMs}=JSON.parse(order.slice(0,i)));}catch(e){return fail(e);}
+ grace=Number.isInteger(stopGraceMs)&&stopGraceMs>0?stopGraceMs:0;
  // fd 3 of the command is a pipe of its own, read and dropped here: the report's fd 3 (not close-on-exec) would
  // otherwise be inherited by the command and its workers, which could write into the report or hold it open.
  try{child=spawn(argv[0],argv.slice(1),{env,stdio:['ignore','inherit','inherit','pipe']});}catch(e){return fail(e);}
@@ -244,8 +255,8 @@ process.stdin.on('data',d=>{if(child)return;order+=d;const i=order.indexOf('\\n'
  child.on('error',fail);
  child.on('exit',(code,signal)=>report({code,signal}));
 });
-for(const name of ['end','close','error'])process.stdin.on(name,end);`;
-export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,bound=timerBound,endWithCaller=false,env:extraEnv={}}){
+for(const name of ['end','close','error'])process.stdin.on(name,stop);`;
+export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,bound=timerBound,endWithCaller=false,env:extraEnv={},stopGraceMs=null}){
  return new Promise(resolve=>{
   const env={...process.env,...extraEnv,CI:'1',NO_COLOR:'1',FORCE_COLOR:'0',PYTHONDONTWRITEBYTECODE:'1'};
   // A run started from inside node --test would otherwise report to that parent, not to the requested reporter.
@@ -259,7 +270,7 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
    :spawn(argv[0],argv.slice(1),{cwd:worktree,env,stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32'});}
   catch(error){resolve({error:error.message});return;}
   if(supervised){
-   child.stdin.on('error',()=>{/* the supervisor is gone: its close reports */});child.stdin.write(`${JSON.stringify({argv,env})}\n`);
+   child.stdin.on('error',()=>{/* the supervisor is gone: its close reports */});child.stdin.write(`${JSON.stringify({argv,env,...(Number.isInteger(stopGraceMs)&&stopGraceMs>0&&{stopGraceMs})})}\n`);
    child.stdio[3].on('data',b=>{report+=b.toString('utf8');});
   }
   const closePipes=()=>{for(const s of child.stdio)s?.destroy();};
@@ -270,7 +281,19 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
    try{if(process.platform==='win32')spawnSync('taskkill',['/pid',String(child.pid),'/T','/F'],{stdio:'ignore',timeout:10000});else process.kill(-child.pid,'SIGKILL');}catch{/* gone already */}
   };
   // probe itself stopped (Ctrl-C, SIGTERM) or exiting: take the run down with it.
-  const onSignal=signal=>{kill();process.exit(signal==='SIGINT'?130:143);};
+  const graceful=supervised&&Number.isInteger(stopGraceMs)&&stopGraceMs>0;
+  const onSignal=signal=>{
+   const code=signal==='SIGINT'?130:143;
+   if(!graceful){kill();process.exit(code);}
+   // With a grace: the supervisor ends the group (SIGTERM, the grace, SIGKILL) once its stdin closes; this process waits,
+   // bounded, for the group to be empty, so it does not end while the test still runs. A second signal: SIGKILL at once.
+   for(const name of ['SIGINT','SIGTERM'])process.on(name,()=>{kill();process.exit(code);});
+   child.stdin.destroy();
+   const until=Date.now()+stopGraceMs+5000;
+   const check=()=>{let alive=true;try{process.kill(-child.pid,0);}catch(error){alive=error.code==='EPERM';}
+    if(!alive)process.exit(code);if(Date.now()>=until){kill();process.exit(code);}later(check,50);};
+   check();
+  };
   process.once('SIGINT',onSignal);process.once('SIGTERM',onSignal);process.once('exit',kill);
   let done=false,grace;
   const finish=result=>{
