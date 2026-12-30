@@ -1,0 +1,21 @@
+# Steps: test/steps/integration/test_review_run_2784.steps.mjs
+@integration
+Feature: test_review_run_2784
+
+  Scenario: SCN-INT-REVIEW-RUN-2784-001 #2784: with preCommitCommand declared, --pre-commit runs only it, and the review after the commit runs the whole testCommand at HEAD
+    Then #2784: with preCommitCommand declared, --pre-commit runs only it, and the review after the commit runs the whole testCommand at HEAD
+
+  Scenario: SCN-INT-REVIEW-RUN-2784-002 #2784: without preCommitCommand, --pre-commit runs the whole test and the review after the commit takes it, as before
+    Then #2784: without preCommitCommand, --pre-commit runs the whole test and the review after the commit takes it, as before
+
+  Scenario: SCN-INT-REVIEW-RUN-2784-003 #2784: a preCommitCommand that is not an argv stops, and one the guard stops (a recursive delete outside the worktree, a production change) is not run
+    Then #2784: a preCommitCommand that is not an argv stops, and one the guard stops (a recursive delete outside the worktree, a production change) is not run
+
+  Scenario: SCN-INT-REVIEW-RUN-2784-004 #2784: a preCommitCommand declared only on the work branch has no effect
+    Then #2784: a preCommitCommand declared only on the work branch has no effect
+
+  Scenario: SCN-INT-REVIEW-RUN-2784-005 #2784: local-check runs the whole testCommand, and evidence of the preCommitCommand does not count
+    Then #2784: local-check runs the whole testCommand, and evidence of the preCommitCommand does not count
+
+  Scenario: SCN-INT-REVIEW-RUN-2784-006 #2784: the re-check gate takes a pass of the same declared test on the same clean tree, never a preCommitCommand pass
+    Then #2784: the re-check gate takes a pass of the same declared test on the same clean tree, never a preCommitCommand pass

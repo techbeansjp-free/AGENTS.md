@@ -3,7 +3,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 import {spawn,spawnSync} from 'node:child_process';import {setTimeout} from 'node:timers';import {fileURLToPath,pathToFileURL} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {testSlotLease,slotSettings,slotDirectory,processIdentity,HELD_ENV} from '../src/test-slots.mjs';
-import {runVerification} from '../src/review-run.mjs';
+import {runVerification,reviewStateDir} from '../src/review-run.mjs';
 import {localCheck} from '../src/local-check.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
 import {endedState,readStat} from '../src/proc-stat.mjs';
@@ -338,6 +338,8 @@ test("host-session's re-check gate runs the declared test inside a slot, and pas
  assert.equal(ran.ran,true);assert.ok(Number.isInteger(ran.timing.testMs)&&Number.isInteger(ran.timing.slotWaitMs));assert.equal(ran.timing.slots,2);assert.equal(ran.timing.activeAtStart,1);const seen=JSON.parse(fs.readFileSync(out,'utf8'));assert.ok(seen.held);assert.equal(seen.concurrency,null);
  assert.deepEqual(holders(slots),[],'the slot is freed');
  fs.rmSync(out);
+ // #2784: the pass above is recorded for this tree and would be taken; without it the gate runs the test again.
+ fs.rmSync(path.join(reviewStateDir(r.dir),'recheck-test.json'));
  await assert.rejects(recheckTestGate({targetDirectory:r.dir,targetHead:r.head,decide:()=>null,slot:pastWait(t)}),/再確認を起動していない。宣言されたtest（.*）を始めていない。試験の枠を0分1秒待っても取れなかった.*再確認の回数は消費していない。/);
  assert.equal(fs.existsSync(out),false,'the test did not run');
 });

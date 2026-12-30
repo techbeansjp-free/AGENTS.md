@@ -944,13 +944,13 @@ function givenTestStop(command,worktree,decide){
  * over), which a --test-command does not change (unusedTestCommand); 'replaceable': its first review's or the one that
  * replaced it, on a chain whose re-check takes a --test-command in its place (recheckTestCommand).
  */
-function execTest({worktree,declared,command,convention=false,countPattern=null,run=groupSpawnSync,platform=process.platform,recorded=null,timeoutMs=TEST_TIMEOUT_MS,slot=null}){
+function execTest({worktree,declared,command,convention=false,quick=false,countPattern=null,run=groupSpawnSync,platform=process.platform,recorded=null,timeoutMs=TEST_TIMEOUT_MS,slot=null}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
  // #2606: the machine-wide slot is taken first (a lease the caller releases; one lease covers the tests of one call). The
  // wait is outside the test's time limit and its elapsed time, and is reported apart.
  let slotInfo=null;
  if(slot){try{slotInfo=slot.hold();}catch(error){if(!['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw error;
-  return {t:{status:null,signal:null,error},log:'',logFile:null,counts:[],countStop:null,shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:0,timeoutMs,slot:null};}}
+  return {t:{status:null,signal:null,error},log:'',logFile:null,counts:[],countStop:null,shown,declared:Boolean(declared),convention,quick,recorded:declared?null:recorded,elapsedMs:0,timeoutMs,slot:null};}}
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-test-'))),logFile=path.join(dir,'test.log'),fd=fs.openSync(logFile,'w',0o600);
  const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:timeoutMs,...(slot&&Object.keys(slot.env()).length?{env:{...process.env,...slot.env()}}:{})};
  let t;const started=Date.now();
@@ -964,7 +964,7 @@ function execTest({worktree,declared,command,convention=false,countPattern=null,
  // A declared count pattern that does not finish on this log stops the verification (countStop), as an invalid one does.
  let counts=[],countStop=null;
  try{counts=countLines(log,{pattern:countPattern});}catch(error){if(error?.code!=='ASC_COUNT_PATTERN')throw error;countStop=`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestCountPatternを、test（${oneLine(shown,120)}）のlogに当てられない（${oneLine(error.message,120)}。同じ文字の繰返しを入れ子にした正規表現等）。検証の成功として扱わない。Reviewerを起動していない。baseの宣言を、行の先頭から決まった形を読む正規表現に直すか、宣言を消す。log: ${logFile}`;}
- return {t,log,logFile,counts,countStop,shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:Date.now()-started,timeoutMs,slot:slotInfo};
+ return {t,log,logFile,counts,countStop,shown,declared:Boolean(declared),convention,quick,recorded:declared?null:recorded,elapsedMs:Date.now()-started,timeoutMs,slot:slotInfo};
 }
 /**
  * #2421 (PR #2409: five commits in a row stopped on a test command cut at the time limit, with no failed test): the test
@@ -1002,6 +1002,7 @@ function testFailure(x,then){
   // to narrow it is the declaration; the convention test is the base's testConventionCommand, which neither of them
   // changes (CodeRabbit on #2423); a recorded command is not changed by --test-command either (unusedTestCommand).
   const way=x.convention?'時間のかかる試験fileを速くするか、baseの.agent-skill-chain/light-path.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）同じ命令を実行する'
+   :x.quick?'時間のかかる試験fileを速くするか、baseの.agent-skill-chain/light-path.jsonのpreCommitCommand（commitの前だけの短い検査）を見直して同じ命令を実行する'
    :x.declared?'時間のかかる試験fileを速くするか、.agent-skill-chain/light-path.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する'
    :x.recorded==='recheck'?'時間のかかる試験fileを速くして同じ命令を実行する。再確認は初回のreview-runが記録した命令で検証し、--test-commandの命令はそれに加えて実行するだけで、記録した命令を置き換えない（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、変更の中で.agent-skill-chain/light-path.jsonにtestCommandを宣言してcommitし、同じ命令を実行する（再確認は宣言の命令で検証し、宣言は差分としてReviewerが読む）'
    :x.recorded==='replaceable'?'時間のかかる試験fileを速くするか、同じtestを含む速い命令を--test-commandに渡して同じ命令を実行する。この鎖の初回の検証には件数の行が無かったので、再確認は--test-commandの命令に差し替えて検証する（Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないかを確かめる）'
@@ -1148,6 +1149,21 @@ export function commitBranchStop(worktree,base){
 }
 export {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA};
 /**
+ * #2784 (a project whose whole testCommand took 26 minutes on a loaded machine ran it before every small commit): the
+ * base's light-path.json may declare preCommitCommand (an argv, as testCommand), a short check that --pre-commit runs in
+ * place of the main test of its plan. Read at the base only, as testCommand: the change cannot declare it for itself.
+ * Its pass lets the commit through and nothing else: it is recorded with plan {preCommit} (preCommitTested takes no test
+ * from it), so the review after the commit, host-session's gate, local-check and merge-check still run or require the
+ * whole test at HEAD. A light-path.json that cannot be read keeps the whole test (fail closed); a declaration that is
+ * not such an argv stops. Returns {argv}, {} or {stop}.
+ */
+export function preCommitCommandPlan(worktree,base){
+ const c=localConfig(worktree,base);
+ if(!c||c.invalid||c.preCommitCommand===undefined)return {};
+ if(!hasTestCommand({testCommand:c.preCommitCommand}))return {stop:'ASC review-run: baseの.agent-skill-chain/light-path.jsonのpreCommitCommandが、空でない文字列の配列（argv）でない。testしていない。commitしていない。Reviewerを起動していない。baseの宣言を直すか、宣言を消す（消せばcommitの前にもtestCommandの全体を流す）。'};
+ return {argv:c.preCommitCommand};
+}
+/**
  * #2179 (x2179i): the step of --pre-commit. It commits nothing: the Host's `git -C <wt> add -A && git -C <wt> commit` after
  * it in the same Bash call does (the Host judges that commit like every other command of its own). With changes: the test the next review-run
  * would run (testPlan), on the working tree; a failure or a test that changed the tree stops (exit 2, so the && chain
@@ -1211,6 +1227,9 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
   // #2609 (A): a re-check whose recorded command the guard stops takes a --test-command in its place (recordedGuardStop)
   const shown=refused&&recheck&&bound?.guardStopped&&plan.command===bound.test?recordedGuardStop(refused,null):refused??(plan.added?givenTestStop(plan.added,worktree,decide):null);
   if(shown)return stop(shown.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
+ // #2784: the base's short check before the commit, in place of the main test (and an added one); the convention test stays.
+ const quick=preCommitCommandPlan(worktree,base);if(quick.stop)return stop(quick.stop);
+ if(quick.argv){const refused=testCommandStop(quick.argv,worktree,decide);if(refused)return stop(refused.replace('light-path.jsonのtestCommandを','light-path.jsonのpreCommitCommandを').replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return stop(limit.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  const counted=declaredCountPattern(worktree,base);if(counted.stop)return stop(counted.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // #2413: the declared tests of the rules every test file follows run first (they are few and fail fast).
@@ -1225,14 +1244,19 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
  // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
  const recorded=plan.declared?null:recheck?(recheckTestCommand(bound,o.testCommand).replaceable&&[bound.test,o.testCommand].includes(plan.command)?'replaceable':typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null):chainTest&&plan.command===chainTest?'chain':null;
- const x=execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded,timeoutMs:limit.ms,slot});
- const failure=testFailure(x,'直して同じ命令を実行する');
+ const x=quick.argv?execTest({worktree,declared:quick.argv,quick:true,countPattern:counted.pattern,run,timeoutMs:limit.ms,slot}):execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded,timeoutMs:limit.ms,slot});
+ const failure=testFailure(x,quick.argv?'commitの前だけの検査（baseのlight-path.jsonのpreCommitCommand）である。直して同じ命令を実行する':'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  if(x.countStop)return stop(x.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // CodeRabbit on #2335: a test that switched the branch (same HEAD, same tree) would leave the commit on another branch.
  const branchAfter=[base,...protectedBases].map(ref=>commitBranchStop(worktree,ref)).find(Boolean);
  if(branchAfter)return stop(branchAfter.replace('testしていない。',`testの後に確かめた（log: ${x.logFile}）。`));
  if(worktreeTree(worktree)!==tree)return stop(`ASC review-run: test（${oneLine(x.shown,160)}）の実行で作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない。Reviewerを起動していない。testが書いた変更を確かめ、戻してから同じ命令を実行する。log: ${x.logFile}`);
+ // #2784: not the review's verification: the review after the commit runs the whole test at HEAD.
+ if(quick.argv){
+  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前だけの検査（baseのlight-path.jsonのpreCommitCommand） ')}続くgit commitの後のreview-runは、レビューの前にHEADで全体のtest（${oneLine(plan.declared?plan.declared.map(a=>shellArg(a)).join(' '):plan.command,120)}）を実行する（この検査の合格は、レビュー・local-check・merge-checkの証拠にしない）。`);
+  return {lines,record:{schema:PRE_COMMIT_SCHEMA,status:'passed',tree,base,chain:last?.outputDir??null,plan:{preCommit:quick.argv},x:{shown:x.shown,counts:x.counts,logFile:x.logFile,elapsedMs:x.elapsedMs}}};
+ }
  // #2622: the command added to the recorded one runs after it; a failure of either stops before the commit
  let xa=null;
  if(plan.added){
@@ -1254,6 +1278,8 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
 export function preCommitTested({stateDir,worktree,base,o,recheck,bound,last,forced=false}){
  const record=readJson(path.join(stateDir,PRE_COMMIT_FILE));
  if(record?.schema!==PRE_COMMIT_SCHEMA||record.status!=='passed'||!record.plan||!record.x)return null;
+ // #2784: the pass of preCommitCommand only lets the commit through; the review verifies the whole test at HEAD.
+ if(record.plan.preCommit!==undefined)return null;
  const head=git(worktree,['rev-parse','HEAD']),tree=git(worktree,['rev-parse','HEAD^{tree}']);
  if(!head||tree!==record.tree||record.base!==base||record.chain!==(last?.outputDir??null)||git(worktree,['status','--porcelain'])!=='')return null;
  const p=testPlan({worktree,base,o,recheck,bound,tree,forced});
