@@ -14,7 +14,7 @@ import {loadReviewStatus,carriedProblem,verifyEvidenceChain,sha256} from '../../
 import {groupSpawnSync} from '../../../src/test-process-group.mjs';
 import {spawnSync} from 'node:child_process';
 import {reviewBase} from '../../../src/session-request.mjs';
-import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,sessionRequest,originalCheck,recordOrigin,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,UNSURE_HEADING,LIGHT_FILE} from '../../../src/review-run.mjs';
+import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,sessionRequest,originalCheck,recordOrigin,testEvidence,noopTest,testCommandStop,maskedFailure,issueReference,chainStatusFiles,runVerification,cutPlace,UNSURE_HEADING,LIGHT_FILE} from '../../../src/review-run.mjs';
 import {nextCommand} from '../../../src/worktree-execution.mjs';
 import {toolDecision} from '../../../src/edit-context.mjs';
 import {git,setup,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,shellWords,chainOf,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,splitSetup,hostReview,mergeCheckEvidence as sharedMergeEvidence} from '../../helpers/review-run-fixtures.mjs';
@@ -606,11 +606,12 @@ Then(...nodeTest('A-H4, B-M2: a --test-command whose failure cannot reach its ex
 Then(...nodeTest('#2421: a test command cut at its time limit is reported as a time-out with the running file, not as a failed test',undefined,async t=>{
  const f=setup(t,{testCommand:true});
  const head=git(f.repo,'rev-parse','HEAD');
- const cut=(log)=>(command,args,options=args)=>{fs.writeSync(options.stdio[1],log);return {error:Object.assign(Error('spawnSync node ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
+ // bytes: the log's size at the cut, as groupSpawnSync returns it (cutOutputBytes; #2759), or null for a runner that does not tell it.
+ const cut=(log,bytes=null)=>(command,args,options=args)=>{fs.writeSync(options.stdio[1],log);return {error:Object.assign(Error('spawnSync node ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM',...(bytes!==null&&{cutOutputBytes:bytes})};};
  const interrupted=['✔ fast a (1.3ms)','✔ fast s (0.9ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 3','ℹ pass 2','ℹ fail 0','ℹ cancelled 1','','✖ failing tests:','','test at test/test_slow.mjs:1:1','✖ test/test_slow.mjs (1800000.1ms)',''].join('\n');
  const v=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(interrupted)});
  assert.equal(v.ok,false);
- assert.match(v.message,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: なし。/,v.message);
+ assert.match(v.message,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。失敗した試験（打ち切りの後に出たものを含む）: なし。/,v.message);
  assert.doesNotMatch(v.message,/が失敗した/,v.message);
  // CodeRabbit on #2444: processes of the test that could not be stopped are reported: after a cut, in its message; after
  // an exit within the limit, as a failure, never as a passed test.
@@ -621,22 +622,76 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  assert.equal(stuck.ok,false);assert.match(stuck.message,/が失敗した（試験のprocess group（123）がSIGKILLの5秒後にも残っている（停止を確認できない））/,stuck.message);
  // A test that failed before the cut is still named as failed; a runner with no such section names no file.
  const both=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(interrupted.replace('✔ fast s (0.9ms)','✖ broken s (0.9ms)'))});
- assert.match(both.message,/時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: ✖ broken s \(0\.9ms\)。/,both.message);
+ assert.match(both.message,/時間切れだったfile: test\/test_slow\.mjs。失敗した試験（打ち切りの後に出たものを含む）: ✖ broken s \(0\.9ms\)。/,both.message);
  // A shell that is stopped before its node:test runner can report leaves no such section: the last test that ended is shown.
  const other=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut('✔ fast a (1.6ms)\n✔ fast s (1.7ms)\n')});
- assert.match(other.message,/時間切れだったfile: （runnerが示さない。最後に終わった試験: ✔ fast s \(1\.7ms\)）。打ち切りの前に失敗した試験: なし。/,other.message);
+ assert.match(other.message,/時間切れだったfile: （runnerが示さない。最後に終わった試験: ✔ fast s \(1\.7ms\)）。失敗した試験（打ち切りの後に出たものを含む）: なし。/,other.message);
+ // #2759: TAP (node:test's reporter off a TTY below Node 24) has no such section. When the group's SIGTERM ends a file's
+ // process before the runner itself stops, the runner reports that file as `not ok` with the signal in its block (this
+ // block is Node 22.13's own output, the file's process stopped first): the file the time-out cut, and no failed test.
+ // Every other form stays a failed test and is not named as cut: an exit code of its own; cancelledByParent (node:test
+ // says the same when a file's event loop empties with a promise pending, cut or not); a `not ok` without its block or
+ // with one the log ends in (the runner writes the line and the block apart); the signal in a nested test's block or in
+ // an error text.
+ const tap=(n,name,block)=>[`# Subtest: ${name}`,`not ok ${n} - ${name}`,...(block?['  ---','  duration_ms: 292.998968',`  location: '/tmp/x/${name}:1:1'`,...block,'  ...']:[])];
+ // The log up to the cut: the cut comes after quick.test.mjs's result (the size of this part is the size at the cut).
+ const before=['TAP version 13','# Subtest: quick','ok 1 - quick','  ---','  duration_ms: 1.449922','  ...',''].join('\n'),bytes=s=>Buffer.byteLength(s,'utf8');
+ const tapLog=(...entries)=>before+[...entries.flat(),''].join('\n');
+ const signalled=["  failureType: 'testCodeFailure'",'  exitCode: ~',"  signal: 'SIGTERM'","  error: 'test failed'","  code: 'ERR_TEST_FAILURE'"];
+ const cancelled=["  failureType: 'cancelledByParent'","  error: 'Promise resolution is still pending but the event loop has already resolved'","  code: 'ERR_TEST_FAILURE'"];
+ const exited=["  failureType: 'testCodeFailure'",'  exitCode: 1','  signal: ~',"  error: 'test failed'","  code: 'ERR_TEST_FAILURE'"];
+ const report=(log,at=bytes(before))=>runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(log,at)}).message;
+ const tapCut=report(tapLog(tap(2,'stuck.test.mjs',signalled)));
+ assert.match(tapCut,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: stuck\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: なし。/,tapCut);
+ for(const [why,log] of [['an exit code',tapLog(tap(2,'broken.test.mjs',exited))],['cancelledByParent',tapLog(tap(2,'broken.test.mjs',cancelled))],
+  ['no block',tapLog(tap(2,'broken.test.mjs',null))],['a block the log ends in',tapLog(tap(2,'broken.test.mjs',signalled)).replace(/ {2}\.\.\.\n$/,'')],
+  ['an error text',tapLog(tap(2,'broken.test.mjs',["  error: |-","    signal: 'SIGTERM'",...exited.slice(0,3)]))]]){
+  const m=report(log);
+  assert.match(m,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - broken\.test\.mjs）。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - broken\.test\.mjs。/,`${why}\n${m}`);
+ }
+ // A block not closed before the next file's line is not closed by that file's "  ...".
+ const unclosed=report(tapLog(tap(2,'broken.test.mjs',signalled).slice(0,-1),tap(3,'later.test.mjs',exited)));
+ assert.match(unclosed,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 3 - later\.test\.mjs）。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - broken\.test\.mjs \/ not ok 3 - later\.test\.mjs。/,unclosed);
+ const nested=report(tapLog(['# Subtest: outer','    # Subtest: stuck','    not ok 1 - stuck','      ---',"      signal: 'SIGTERM'",'      ...','not ok 2 - outer','  ---',...exited,'  ...']));
+ assert.match(nested,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - outer）。失敗した試験（打ち切りの後に出たものを含む）: not ok 1 - stuck \/ not ok 2 - outer。/,nested);
+ // The cut is read by position: the same line twice, once cut and once failed by itself, is still named as failed; a
+ // name TAP escaped (# and \) is shown as it is.
+ const twice=report(tapLog(tap(2,'same.test.mjs',exited),tap(2,'same.test.mjs',signalled),tap(3,'a\\#b\\\\c.test.mjs',signalled)));
+ assert.match(twice,/時間切れだったfile: same\.test\.mjs \/ a#b\\c\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - same\.test\.mjs。/,twice);
+ // CodeRabbit on #2767: the same block written before the cut (a file that ended on SIGTERM from its own test or another
+ // process, before the group got it) is a failed test; without the size at the cut (Windows, or a runner given to
+ // review-run) no block is read as cut; a spec failure of the same name earlier in the log stays failed (the TAP names
+ // are shown, not matched against the failed lines).
+ const early=tapLog(tap(2,'a.test.mjs',signalled)),late=tap(3,'b.test.mjs',signalled);
+ const selfKilled=report(tapLog(tap(2,'a.test.mjs',signalled),late),bytes(early));
+ assert.match(selfKilled,/時間切れだったfile: b\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - a\.test\.mjs。/,selfKilled);
+ // CodeRabbit on #2767: the size at the cut is a place in the bytes the log was read from, whatever they hold: bytes that
+ // are not UTF-8 (each read as U+FFFD, three bytes as text: 300 of them, more than the block before the cut) and a U+FFFD the log really holds, before the cut, leave the
+ // block after it read as cut; a block before it stays failed.
+ for(const head of [Buffer.alloc(300,0xff),Buffer.from('\uFFFD\n','utf8')]){
+  const log=Buffer.concat([head,Buffer.from(before),Buffer.from(tapLog(tap(2,'early.test.mjs',signalled)).slice(before.length)),Buffer.from([tap(3,'stuck.test.mjs',signalled),''].flat().join('\n'))]);
+  const m=report(log,head.length+bytes(tapLog(tap(2,'early.test.mjs',signalled))));
+  assert.match(m,/時間切れだったfile: stuck\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - early\.test\.mjs。/,`${head.toString('hex')}\n${m}`);
+ }
+ // A character cut in two at that size counts as after it; a U+FFFD the bytes hold there is a whole character.
+ assert.equal(cutPlace(Buffer.from('aé\n','utf8'),2),1);assert.equal(cutPlace(Buffer.from('a\uFFFDb','utf8'),4),2);
+ assert.equal(cutPlace(Buffer.from([0x61,0xff,0x62]),2),2);assert.equal(cutPlace(Buffer.from('a'),undefined),null);
+ const unknown=report(tapLog(tap(2,'stuck.test.mjs',signalled)),null);
+ assert.match(unknown,/時間切れだったfile: （runnerが示さない。最後に終わった試験: not ok 2 - stuck\.test\.mjs）。失敗した試験（打ち切りの後に出たものを含む）: not ok 2 - stuck\.test\.mjs。/,unknown);
+ const spec='✖ same.test.mjs (2ms)\n',sameName=report(spec+tapLog(tap(2,'same.test.mjs',signalled)),bytes(spec+before));
+ assert.match(sameName,/時間切れだったfile: same\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: ✖ same\.test\.mjs \(2ms\)。/,sameName);
  // CodeRabbit on #2423: a file name with brackets keeps them (only the trailing "(<file>:<line>:<col>)" is dropped), a long
  // name is matched whole before a line is shortened, every interrupted file is matched (only the shown list is cut to 5,
  // so a failure after five interrupted lines is still named), and a declared command is narrowed in its declaration.
  const section=names=>['✔ fast a (1.3ms)','','Interrupted while running:','',...names.map(n=>`⚠ ${n} (${n}:1:1)`),...names.map(n=>`✖ ${n} (1800000.1ms)`),'✖ real failure (2ms)',''].join('\n');
  const bracket=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section(['route(auth).test.mjs']))});
- assert.match(bracket.message,/時間切れだったfile: route\(auth\)\.test\.mjs。打ち切りの前に失敗した試験: ✖ real failure \(2ms\)。/,bracket.message);
+ assert.match(bracket.message,/時間切れだったfile: route\(auth\)\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: ✖ real failure \(2ms\)。/,bracket.message);
  const longName=`${'a'.repeat(139)}.test.mjs`;
  const long=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section([longName]))});
- assert.match(long.message,/打ち切りの前に失敗した試験: ✖ real failure \(2ms\)。/,long.message);
+ assert.match(long.message,/失敗した試験（打ち切りの後に出たものを含む）: ✖ real failure \(2ms\)。/,long.message);
  const six=['t1','t2','t3','t4','t5','t6'].map(n=>`test/${n}.test.mjs`);
  const many=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section(six))});
- assert.match(many.message,/時間切れだったfile: test\/t1\.test\.mjs \/ (?:test\/t\d\.test\.mjs \/ ){3}test\/t5\.test\.mjs ほか1件。打ち切りの前に失敗した試験: ✖ real failure \(2ms\)。/,many.message);
+ assert.match(many.message,/時間切れだったfile: test\/t1\.test\.mjs \/ (?:test\/t\d\.test\.mjs \/ ){3}test\/t5\.test\.mjs ほか1件。失敗した試験（打ち切りの後に出たものを含む）: ✖ real failure \(2ms\)。/,many.message);
  assert.match(many.message,/\.agent-skill-chain\/light-path\.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する/,many.message);
  const plain=setup(t);
  const given=runVerification({worktree:plain.repo,base:'main',head:git(plain.repo,'rev-parse','HEAD'),o:{testCommand:'npm test'},run:cut(section(six))});
@@ -646,7 +701,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
  const step=await preCommitStep({worktree:f.repo,base:'main',o:{},recheck:false,bound:null,last:null,run:cut(interrupted),cmd:()=>'review-run',warn:()=>[]});
  assert.equal(step.stop,true);const stopLine=step.lines.at(-1);
- assert.match(stopLine,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。打ち切りの前に失敗した試験: なし。commitしていない。Reviewerを起動していない。/,stopLine);
+ assert.match(stopLine,/が時間切れで打ち切られた（上限30分0秒、経過\d+分\d+秒）。時間切れだったfile: test\/test_slow\.mjs。失敗した試験（打ち切りの後に出たものを含む）: なし。commitしていない。Reviewerを起動していない。/,stopLine);
  assert.doesNotMatch(stopLine,/が失敗した/,stopLine);
  // CodeRabbit on #2423: a convention test (the base's testConventionCommand) cut at the limit is narrowed in that
  // declaration; testCommand and --test-command do not change it.
@@ -659,39 +714,59 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  // r0-Q1, #2430: a real node:test run stopped at the limit (here after seconds and not 30 minutes) prints the section read
  // above, so the file still running is named from the runner's own output and not from a written log. The command runs
  // as the leader of its own process group and the whole group gets SIGTERM, so the runner gets it through a shell too,
- // on Linux and macOS.
- // #2446: the cut is read only after quick.test.mjs has finished. stuck.test.mjs writes the marker its environment names
- // as it starts (with --test-concurrency=1 the runner starts it only after quick.test.mjs ended); a run cut before that
- // (a loaded machine that had not got so far; #2421 review 002 L2) is run again with a longer time-out and its own
- // marker. A run that has not got so far even at the last time-out is stopped at the bound, apart from a failure of the
- // report under test, in the words test/steps/e2e/test_delegation_check.steps.mjs uses for its own longer time-outs (#2427). stuck.test.mjs
- // waits far past every time-out.
+ // on Linux and macOS. The cut is review-run's own (groupSpawnSync's limit), not a signal this test sends: that the
+ // group's SIGTERM reaches the runner through the shell is what this part shows.
+ // #2759: the result is decided by what the processes did, not by when the cut came. stuck.test.mjs (run only after
+ // quick.test.mjs ended, --test-concurrency=1) waits until the runner's log shows quick.test.mjs's result, then writes the
+ // marker of its start; when the cut's SIGTERM reaches it, it writes a second marker and ends only after the runner has
+ // ended (its parent changed). So the runner always handles the SIGTERM before stuck.test.mjs's process ends (when that
+ // process ended first, Node 22 printed `not ok 2 - stuck.test.mjs`, once in CI: run 52534975062; the cases above fix
+ // that form), and the log the report reads is the same on every run. The time-outs only bound a run that has not got so
+ // far (a loaded machine; #2421 review 002 L2, #2446): it is run again with a longer one and markers of its own, and one
+ // that has not got so far at the last is stopped at the bound, in the words test/steps/e2e/test_delegation_check.steps.mjs
+ // uses for its own longer time-outs (#2427).
  const real=tempDir('asc-review-run-cut-');t.after(()=>fs.rmSync(real,{recursive:true,force:true}));
  fs.writeFileSync(path.join(real,'quick.test.mjs'),"import {test} from 'node:test';test('quick',()=>{});\n");
- fs.writeFileSync(path.join(real,'stuck.test.mjs'),"import {test} from 'node:test';import fs from 'node:fs';test('stuck',()=>{fs.writeFileSync(process.env.ASC_STUCK_MARKER,'');return new Promise(r=>setTimeout(r,180000));});\n");
+ fs.writeFileSync(path.join(real,'stuck.test.mjs'),["import {test} from 'node:test';import fs from 'node:fs';","test('stuck',async()=>{",
+  " while(!/^(?:ok 1 - quick|✔ quick)/m.test(fs.readFileSync(process.env.ASC_RUNNER_LOG,'utf8')))await new Promise(r=>setTimeout(r,20));",
+  " const parent=process.ppid;",
+  " process.on('SIGTERM',()=>{fs.writeFileSync(process.env.ASC_STUCK_CUT,'');setInterval(()=>{if(process.ppid!==parent)process.exit(0);},20);});",
+  " fs.writeFileSync(process.env.ASC_STUCK_MARKER,'');return new Promise(r=>setTimeout(r,180000));","});",""].join('\n'));
  // NODE_TEST_CONTEXT is dropped: with it the inner runner reports to this test runner instead of to its log.
  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>k!=='NODE_TEST_CONTEXT'));
- const g=setup(t),cuts=[15000,45000,120000];
+ const g=setup(t),cuts=[5000,30000,120000];
  // Node 22.13 (the engines floor) prints no such section off a TTY (its default reporter is TAP; CodeRabbit on #2423), so
  // below 24 the explicit fallback is accepted. Either way the time-out is told apart and the finished quick.test.mjs is
  // never named as the file that ran out of time. Windows has no process group here (spawnSync, as before).
  const strict=Number(process.versions.node.split('.')[0])>=24&&process.platform!=='win32';
  const running=strict?'stuck\\.test\\.mjs':'(?:stuck\\.test\\.mjs|（runnerが示さない。最後に終わった試験: (?:✔ quick|ok 1 - quick)[^）]*）)';
  const runner=`${JSON.stringify(process.execPath)} --test --test-concurrency=1 quick.test.mjs stuck.test.mjs`;
- let stopped,marker,started=false;
+ let stopped,started=false,reached=false,result=null;
  for(const [i,cut] of cuts.entries()){
-  marker=path.join(real,`stuck-started-${i}`);
-  // CodeRabbit on #2454: the marker is read as soon as the cut returns, before the log is read.
+  const marker=path.join(real,`stuck-started-${i}`),cutMarker=path.join(real,`stuck-cut-${i}`),log=path.join(real,`runner-${i}.log`);
+  // The runner writes to a log stuck.test.mjs can read; the log is then passed on to review-run's own, which it reads.
+  // CodeRabbit on #2454: the markers are read as soon as the cut returns, before the log is read.
   const short=(command,args,options)=>{
-   const o={...(Array.isArray(args)?options:args),cwd:real,env:{...env,ASC_STUCK_MARKER:marker},timeout:cut};
-   const r=Array.isArray(args)?groupSpawnSync(command,args,o):groupSpawnSync(command,o);started=fs.existsSync(marker);return r;
+   const given=Array.isArray(args)?options:args,fd=fs.openSync(log,'w');
+   const o={...given,stdio:['ignore',fd,fd],cwd:real,env:{...env,ASC_STUCK_MARKER:marker,ASC_STUCK_CUT:cutMarker,ASC_RUNNER_LOG:log},timeout:cut};
+   let r;try{r=Array.isArray(args)?groupSpawnSync(command,args,o):groupSpawnSync(command,o);}finally{fs.closeSync(fd);}
+   started=fs.existsSync(marker);reached=fs.existsSync(cutMarker);result=r;fs.writeSync(given.stdio[1],fs.readFileSync(log));return r;
   };
   // A compound command: the shell does not run the runner as itself, so only the group's SIGTERM reaches the runner.
   stopped=runVerification({worktree:g.repo,base:'main',head:git(g.repo,'rev-parse','HEAD'),o:{testCommand:`cd . && ${runner}`},run:short});
-  if(started)break;
+  if(reached||(process.platform==='win32'&&started))break;
  }
- assert.ok(started,`stuck.test.mjs did not start within the longest time-out of ${cuts.at(-1)} ms, so quick.test.mjs had not finished (a loaded machine, not the result under test)\n${stopped.message??JSON.stringify(stopped)}`);
- assert.match(stopped.message??JSON.stringify(stopped),new RegExp(`が時間切れで打ち切られた（上限30分0秒、経過[0-2]分\\d+秒）。時間切れだったfile: ${running}。打ち切りの前に失敗した試験: なし。`),stopped.message);
+ // CodeRabbit on #2767: on Windows spawnSync's time-out ends the child without its SIGTERM handler, so the second marker is
+ // never written there; the run is decided on the start, as before.
+ if(process.platform==='win32')reached=started;
+ assert.ok(reached,`the cut did not reach a started stuck.test.mjs within the longest time-out of ${cuts.at(-1)} ms (started: ${started}; a loaded machine, not the result under test)\n${stopped.message??JSON.stringify(stopped)}`);
+ assert.match(stopped.message??JSON.stringify(stopped),new RegExp(`が時間切れで打ち切られた（上限30分0秒、経過[0-2]分\\d+秒）。時間切れだったfile: ${running}。失敗した試験（打ち切りの後に出たものを含む）: なし。`),stopped.message);
+ // CodeRabbit on #2767: stuck.test.mjs stays until the runner ends; groupSpawnSync returns only once the group is empty
+ // (or reports what is left), so its process is seen ended.
+ assert.doesNotMatch(stopped.message??'',/打ち切りの後も試験のprocessが残っている/,stopped.message);
+ // CodeRabbit on #2767: that holds only for the helper's own result (its pid, the time-out it reports, nothing left), off
+ // Windows; there spawnSync runs the command directly and this is not shown.
+ if(process.platform!=='win32'){assert.ok(Number.isSafeInteger(result?.pid),JSON.stringify(result));assert.equal(result.error?.code,'ETIMEDOUT',JSON.stringify(result));assert.equal(result.groupLeft,undefined,JSON.stringify(result));}
  // Any other error is still a failed test.
  const failed=runVerification({worktree:f.repo,base:'main',head,o:{},run:()=>({status:1})});
  assert.match(failed.message,/が失敗した（exit 1）/,failed.message);

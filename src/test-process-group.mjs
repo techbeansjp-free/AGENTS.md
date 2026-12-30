@@ -45,7 +45,8 @@ const SELF=fileURLToPath(import.meta.url);
 /**
  * spawnSync(command, [args], options) with the command leading its own process group (off Windows). Options used:
  * cwd, env, stdio (each of the three 'ignore', 'inherit' or a file descriptor), shell, timeout, and graceMs (the time
- * between SIGTERM and SIGKILL at the limit; TERM_GRACE_MS by default).
+ * between SIGTERM and SIGKILL at the limit; TERM_GRACE_MS by default). A run cut at the limit whose stdout is a file also
+ * returns cutOutputBytes: that file's size when the group got SIGTERM (#2759).
  */
 export function groupSpawnSync(command,args,options){
  if(!Array.isArray(args)){options=args;args=[];}
@@ -72,7 +73,7 @@ export function groupSpawnSync(command,args,options){
  if(r.error)return {status:null,signal:cutSignal(r.error.code,r.signal),error:r.error};
  let out;try{out=JSON.parse(text);}catch{out=null;}
  if(!out||typeof out!=='object')return {status:null,signal:r.signal??null,error:Object.assign(Error(`test process group runner ended without a result (exit ${r.status??r.signal}): ${String(r.stderr).trim().slice(0,300)}`),{code:'ASC_TEST_GROUP'})};
- return {pid:out.pid,status:out.status,signal:cutSignal(out.error?.code,out.signal??null),...(out.groupLeft&&{groupLeft:true}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
+ return {pid:out.pid,status:out.status,signal:cutSignal(out.error?.code,out.signal??null),...(out.groupLeft&&{groupLeft:true}),...(Number.isSafeInteger(out.cutOutputBytes)&&out.cutOutputBytes>=0&&{cutOutputBytes:out.cutOutputBytes}),...(out.error&&{error:Object.assign(Error(out.error.message),{code:out.error.code})})};
 }
 
 /**
@@ -141,10 +142,16 @@ function main(){
  };
  const timedOutError={code:'ETIMEDOUT',message:`spawn ${shell?'/bin/sh':command} ETIMEDOUT`};
  const leftError={code:'ASC_TEST_GROUP_LEFT',message:`試験のprocess group（${pgid}）がSIGKILLの${KILL_WAIT_MS/1000}秒後にも残っている（停止を確認できない）`};
+ // #2759: the size of the command's stdout (a file) when the group got SIGTERM: what the log held before the cut, so the
+ // caller can tell a test the cut ended (reported after it) from one that ended on the same signal before it. Read just
+ // after the signal, so a line written in between counts as before the cut (a failure, never a hidden one); null when
+ // stdout is not a file this helper can read.
+ const outputBytes=()=>{const fd=slots[1];if(typeof fd!=='number')return null;try{const s=fs.fstatSync(fd);return s.isFile()?s.size:null;}catch{return null;}};
  const cut=()=>{
-  timedOut=true;signalGroup('SIGTERM');
+  timedOut=true;signalGroup('SIGTERM');const cutOutputBytes=outputBytes();
+  const timedOutResult={error:timedOutError,...(cutOutputBytes!==null&&{cutOutputBytes})};
   // The runner prints the files it was running after SIGTERM; the leader (a shell) may end before it, so wait on the group.
-  waitGone(graceMs,()=>{if(!groupAlive())return finish({error:timedOutError});signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>finish({error:timedOutError}));});
+  waitGone(graceMs,()=>{if(!groupAlive())return finish(timedOutResult);signalGroup('SIGKILL');waitGone(KILL_WAIT_MS,()=>finish(timedOutResult));});
  };
  if(timeout)later(timeout,cut);
  child.on('error',error=>{if(!finished&&!timedOut&&exit===null)finish({error:{code:error.code,message:error.message}});});

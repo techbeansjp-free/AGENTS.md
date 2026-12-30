@@ -616,17 +616,29 @@ export function originalCheck(original,identified,session){
 // …"; "# " before it where node:test passes a child's stderr on), and the hint line Node prints right after it. Neither
 // says why a test failed; on Node 22 node:sqlite prints one, after or before the reason as the run happens to order them.
 const NODE_WARNING=/^(?:# )?\(node:\d+\) (?:\[[A-Z0-9_]+\] )?\S*Warning: /,NODE_WARNING_HINT=/^(?:# )?\(Use `node --trace-(?:warnings|deprecation)\b/;
-/** The lines of a test log without colours, trimmed, without Node's warning lines (a hint only right after a warning). */
-function testLogLines(log){
- const lines=[];let warned=false;
- for(const l of String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim())){
-  const hint=warned&&NODE_WARNING_HINT.test(l);warned=NODE_WARNING.test(l);
-  if(!warned&&!hint)lines.push(l);
+/**
+ * The lines of a test log without colours and without Node's warning lines (a hint only right after a warning), each as
+ * {raw, line}: raw keeps its indentation (#2759: a TAP block's own keys are read at its indentation), line is trimmed.
+ */
+function testLogEntries(log){
+ const entries=[];let warned=false,at=0;
+ // at: the line's first character in the log (#2759: read against the size of the log at the cut).
+ for(const part of String(log).split(/(\r?\n)/)){
+  if(/^\r?\n$/.test(part)){at+=part.length;continue;}
+  const raw=part.replace(/\x1b\[[0-9;]*m/g,''),l=raw.trim(),hint=warned&&NODE_WARNING_HINT.test(l);warned=NODE_WARNING.test(l);
+  if(!warned&&!hint)entries.push({raw,line:l,at});
+  at+=part.length;
  }
- return lines;
+ return entries;
 }
-/** Every line of a test log that names a failure (node:test, TAP, jest, vitest, pytest, go), whole and once each. */
-const failedLines=log=>[...new Set(testLogLines(log).filter(l=>/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&!/^✖ failing tests:?$/.test(l)))];
+/** The lines of a test log without colours, trimmed, without Node's warning lines (a hint only right after a warning). */
+const testLogLines=log=>testLogEntries(log).map(e=>e.line);
+/**
+ * Every line of a test log that names a failure (node:test, TAP, jest, vitest, pytest, go), whole and once each.
+ * `skip`: positions in testLogLines that are not failures (#2759: the files a time-out cut, by position, so the same text
+ * at another position, a test that failed by itself, is still named).
+ */
+const failedLines=(log,skip=new Set())=>[...new Set(testLogLines(log).filter((l,i)=>!skip.has(i)&&/^(?:✖|not ok\b|FAIL(?:ED)?\b|●|--- FAIL\b|×)/.test(l)&&!/^✖ failing tests:?$/.test(l)))];
 /** Lines of a test log that name a failure, at most 5; the last 2 lines if none (Node's warning lines are never shown). */
 export function failedTests(log){
  const hits=failedLines(log);
@@ -960,11 +972,13 @@ function execTest({worktree,declared,command,convention=false,countPattern=null,
   // through it (as a --test-command is), so a command that cannot start there is not taken for a failing test.
   if(declared&&t.error&&['ENOENT','EINVAL'].includes(t.error.code)&&platform==='win32')t=run(declared.map(x=>/^[\w./:=@\\-]+$/.test(x)?x:`"${x.replaceAll('"','""')}"`).join(' '),{...io,shell:true});
  }finally{fs.closeSync(fd);}
- let log='';try{log=fs.readFileSync(logFile,'utf8');}catch{/* no output */}
+ // #2759: the log is read as bytes first, so the size at a cut (cutOutputBytes) is turned into a place in the text from
+ // those bytes, whatever they hold (a byte that is not UTF-8 is read as U+FFFD, one character for any number of bytes).
+ let log='',cutAt=null;try{const bytes=fs.readFileSync(logFile);log=bytes.toString('utf8');cutAt=cutPlace(bytes,t.cutOutputBytes);}catch{/* no output */}
  // A declared count pattern that does not finish on this log stops the verification (countStop), as an invalid one does.
  let counts=[],countStop=null;
  try{counts=countLines(log,{pattern:countPattern});}catch(error){if(error?.code!=='ASC_COUNT_PATTERN')throw error;countStop=`ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestCountPatternを、test（${oneLine(shown,120)}）のlogに当てられない（${oneLine(error.message,120)}。同じ文字の繰返しを入れ子にした正規表現等）。検証の成功として扱わない。Reviewerを起動していない。baseの宣言を、行の先頭から決まった形を読む正規表現に直すか、宣言を消す。log: ${logFile}`;}
- return {t,log,logFile,counts,countStop,shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:Date.now()-started,timeoutMs,slot:slotInfo};
+ return {t,log,logFile,cutAt,counts,countStop,shown,declared:Boolean(declared),convention,recorded:declared?null:recorded,elapsedMs:Date.now()-started,timeoutMs,slot:slotInfo};
 }
 /**
  * #2421 (PR #2409: five commits in a row stopped on a test command cut at the time limit, with no failed test): the test
@@ -982,6 +996,44 @@ export function interruptedTests(log){
   names.push((/^(.+?)\s+\(\1:\d+:\d+\)$/.exec(item)??/^(.+?)\s+\([^()]*:\d+:\d+\)$/.exec(item)??[item,item])[1]);}
  return [...new Set(names)];
 }
+/**
+ * #2759: the files a TAP log (node:test's reporter off a TTY below Node 24, which prints no "Interrupted while running:")
+ * reports as ended by the cut and not as failed by themselves: a `not ok` at the top level, written after the cut
+ * (`cutAt`: the place in the log's text when the group got SIGTERM, cutPlace of groupSpawnSync's cutOutputBytes; a file that ended on
+ * SIGTERM before it, from its own test or another process, failed by itself), whose own closed block (its keys at two
+ * spaces: a line of an error text or of a nested test is not one) names the cut's signal, `signal: 'SIGTERM'` (the
+ * file's process ended on the group's SIGTERM before the runner did; Node 22.13's own output). Without `cutAt` (a
+ * runner that does not tell it: Windows, or one given to review-run) none is read as cut. Each as {index, name}:
+ * its position in testLogLines, and the name TAP escapes unescaped (`\#`, `\\`). Any other form is not read as cut and
+ * stays a failed test: an exit code of its own, `cancelledByParent` (node:test reports a file whose event loop emptied
+ * with a promise pending in the same words as one its runner cancelled), a `not ok` without a block or with one not
+ * closed before the next line at the top level or the log's end (the runner writes the line and the block apart, and
+ * may stop between them), and a nested test.
+ */
+export function cutTapTests(log,cutAt){
+ if(!Number.isSafeInteger(cutAt)||cutAt<0)return [];
+ const entries=testLogEntries(log),cut=[],from=cutAt;
+ for(const [i,{raw,at}] of entries.entries()){
+  const m=/^not ok \d+ - (.*?)(?: # .*)?$/.exec(raw);if(at<from||!m||entries[i+1]?.raw!=='  ---')continue;
+  // The block ends at its own "  ..." only: one not closed before the next line at the top level is not read further.
+  let end=-1;for(let j=i+2;j<entries.length;j++){const r=entries[j].raw;if(r==='  ...'){end=j;break;}if(r&&!/^\s/.test(r))break;}
+  if(end<0)continue;
+  if(entries.slice(i+2,end).some(e=>e.raw==="  signal: 'SIGTERM'"))cut.push({index:i,name:m[1].replace(/\\([\\#])/g,'$1')});
+ }
+ return cut;
+}
+/**
+ * #2759: the place in the text of a log read from `bytes` (a Buffer) that its first `size` bytes end at (groupSpawnSync's
+ * cutOutputBytes), or null without a size. The first bytes are decoded as the whole is (a byte that is not UTF-8 is one
+ * U+FFFD in both; CodeRabbit on #2767), so the place is the same text; a character cut in two at that size counts as
+ * after it.
+ */
+export function cutPlace(bytes,size){
+ if(!Number.isSafeInteger(size)||size<0)return null;
+ const head=bytes.subarray(0,size).toString('utf8'),whole=bytes.toString('utf8');
+ // The decoder ends a character cut in two with U+FFFD; that character is not in the whole text there.
+ return head.endsWith('\uFFFD')&&!whole.startsWith(head)?head.length-1:head.length;
+}
 /** The last line of the log that reports a test (✔ ✖ ok not ok PASS FAIL), or null: where a cut run had got to. */
 const lastProgress=log=>String(log).split(/\r?\n/).map(l=>l.replace(/\x1b\[[0-9;]*m/g,'').trim()).filter(l=>/^(?:✔|✖|ok\b|not ok\b|PASS\b|FAIL\b)/.test(l)).at(-1)??null;
 /** The line of a test that could not start or failed (`then`: what the parent does next), or null when it passed. */
@@ -990,13 +1042,18 @@ function testFailure(x,then){
  if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(t.error?.code))return `ASC review-run: test（${oneLine(x.shown,160)}）を始めていない。${t.error.message} testの失敗ではない。Reviewerを起動していない。`;
  if(t.error&&['ENOENT','EINVAL','EACCES'].includes(t.error.code))return `ASC review-run: test（${oneLine(x.shown,160)}）を起動できない（${oneLine(t.error.message,120)}）。testの失敗ではない。Reviewerを起動していない。命令が見つかるようにして（依存の導入・PATH）同じ命令を実行する。log: ${x.logFile}`;
  // #2421: a test cut at the limit is no failed test: the time-out, the files still running and the elapsed time come first,
- // and only the tests that failed before it are named as failed (node:test also lists the interrupted file as failing).
+ // and the other failed tests are named, those the log shows after the cut included (node:test also lists the
+ // interrupted file as failing; that line is left out).
  if(t.error?.code==='ETIMEDOUT'){
   // (CodeRabbit on #2423) Every interrupted file is matched against every whole failed line; only what is shown is cut to 5.
-  const running=interruptedTests(x.log),limit=x.timeoutMs??TEST_TIMEOUT_MS;
+  // #2759: a TAP log names the files the cut stopped in their `not ok` blocks instead (cutTapTests); those lines are not
+  // failed tests either.
+  // The TAP names are shown only; their lines are left out of the failures by position (CodeRabbit on #2767: a spec line
+  // of the same name before them is another run's failure), and the section's names by name, as before.
+  const interrupted=interruptedTests(x.log),tapCut=cutTapTests(x.log,x.cutAt),running=[...new Set([...interrupted,...tapCut.map(c=>c.name)])],limit=x.timeoutMs??TEST_TIMEOUT_MS;
   // A longer limit is named only while one can be declared: at the maximum, a larger value is refused (testTimeout).
-  const cut=l=>{const rest=l.replace(/^✖\s+/,'');return running.some(n=>rest===n||rest.startsWith(`${n} (`));};
-  const failed=failedLines(x.log).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
+  const cut=l=>{const rest=l.replace(/^✖\s+/,'');return interrupted.some(n=>rest===n||rest.startsWith(`${n} (`));};
+  const failed=failedLines(x.log,new Set(tapCut.map(c=>c.index))).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
   const shownRunning=running.slice(0,5).map(n=>oneLine(n,150)).join(' / ')+(running.length>5?` ほか${running.length-5}件`:'');
   // Only a way this state takes is named (A declared testCommand runs before --test-command (runVerification), so the way
   // to narrow it is the declaration; the convention test is the base's testConventionCommand, which neither of them
@@ -1007,7 +1064,7 @@ function testFailure(x,then){
    :x.recorded==='replaceable'?'時間のかかる試験fileを速くするか、同じtestを含む速い命令を--test-commandに渡して同じ命令を実行する。この鎖の初回の検証には件数の行が無かったので、再確認は--test-commandの命令に差し替えて検証する（Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないかを確かめる）'
    :x.recorded==='chain'?'時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）'
    :'時間のかかる試験fileを速くして同じ命令を実行する。--test-commandには全部の試験を流す命令を渡し、変更が届く試験だけを選んだ命令に替えない（commitの前の合格は、独立レビューとmerge-checkの証拠として再利用される）';
-  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(limit)}、経過${minutesSeconds(x.elapsedMs??limit)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。打ち切りの前に失敗した試験: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。${way}。${limit<TEST_TIMEOUT_MAX_MS?`testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。`:`この上限はbaseのtestTimeoutMsで宣言できる最大（${minutesSeconds(TEST_TIMEOUT_MAX_MS)}）で、これより延ばせない。`}log: ${x.logFile}`;
+  return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(limit)}、経過${minutesSeconds(x.elapsedMs??limit)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。失敗した試験（打ち切りの後に出たものを含む）: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。${way}。${limit<TEST_TIMEOUT_MAX_MS?`testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。`:`この上限はbaseのtestTimeoutMsで宣言できる最大（${minutesSeconds(TEST_TIMEOUT_MAX_MS)}）で、これより延ばせない。`}log: ${x.logFile}`;
  }
  if(t.error||t.status!==0)return `ASC review-run: test（${oneLine(x.shown,160)}）が失敗した（${t.error?oneLine(t.error.message,120):`exit ${t.status??t.signal}`}）。Reviewerを起動していない。落ちたtest: ${failedTests(x.log).join(' / ')||'（logを読む）'}。${then}。log: ${x.logFile}`;
  return null;
