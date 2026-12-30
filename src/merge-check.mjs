@@ -224,11 +224,40 @@ function commitStatuses(gh,repo,sha){
  };
 }
 
+/**
+ * #2799: what on the HEAD may still produce a required check that has neither a check run nor a commit status yet. A job
+ * that waits for others (`needs:`) gets its check run only when they end, so for minutes the check is absent while its
+ * workflow runs. A check suite of the rule's app (any app when the rule names none) that is not completed counts when it
+ * already has check runs, or is the suite of a workflow run on the HEAD that is not completed: a suite GitHub leaves
+ * `queued` with no run at all (an installed app that never runs) does not. Only GET routes are read, once per check.
+ * Returns the runs waited for (empty: none, the check stays missing), or {error} when they could not be read.
+ */
+function producersOf(gh,repo,head){
+ let read;
+ return integrationId=>{
+  read??=(()=>{try{
+   const suites=pages(gh,`repos/${repo}/commits/${head}/check-suites`,d=>d?.check_suites,d=>d?.total_count).filter(s=>s&&s.status!=='completed'&&(s.head_sha===undefined||s.head_sha===head));
+   if(!suites.length)return {suites,runs:[]};
+   const runs=pages(gh,`repos/${repo}/actions/runs?head_sha=${head}`,d=>d?.workflow_runs,d=>d?.total_count).filter(r=>r&&r.status!=='completed'&&r.head_sha===head);
+   return {suites,runs};
+  }catch(error){return {error:error.message};}})();
+  if(read.error)return read;
+  const out=[];
+  for(const s of read.suites){
+   if(integrationId!==null&&s.app?.id!==integrationId)continue;
+   const run=read.runs.find(r=>r.check_suite_id===s.id);
+   if(run)out.push(`the workflow run ${JSON.stringify(run.name??String(run.id))} (${run.status})`);
+   else if(Number.isInteger(s.latest_check_runs_count)&&s.latest_check_runs_count>0)out.push(`the check suite ${s.id} of ${s.app?.slug??'an app'} (${s.status})`);
+  }
+  return out;
+ };
+}
+
 function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,lightItem=null){
  const required=rules.contexts;
  if(!required.length)return checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem);
  const runs=pages(gh,`repos/${repo}/commits/${head}/check-runs`,d=>d.check_runs,d=>d.total_count);
- const statusOf=commitStatuses(gh,repo,head);
+ const statusOf=commitStatuses(gh,repo,head),producers=producersOf(gh,repo,head);
  const results=required.map(req=>{
   const candidates=runs.filter(r=>r.name===req.context&&(r.head_sha===undefined||r.head_sha===head)&&(req.integrationId===null||r.app?.id===req.integrationId));
   // #2281: ids that are not integers cannot be ordered, so the latest run would be a guess.
@@ -249,7 +278,14 @@ function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,ligh
    ...(status?[{state:status.state==='success'?'pass':status.state==='pending'?'pending':'fail',conclusion:status.state,runId:null,url:status.target_url??null}]:[])
   ];
   if(!found.length&&unverified.length)return {context:req.context,source:req.source,state:'unverified',conclusion:unverified[0].state??null,runId:null,url:null,...issuers,why};
-  if(!found.length)return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null,...issuers,...(why?{why}:{})};
+  if(!found.length){
+   // #2799: absent while a run that may produce it has not finished is waiting, not missing; it still does not pass.
+   const waiting=producers(req.integrationId);
+   if(Array.isArray(waiting)&&waiting.length)return {context:req.context,source:req.source,state:'pending',waiting:true,conclusion:null,runId:null,url:null,...issuers,
+    why:`${why} (no check run yet; ${waiting.join(', ')} on this HEAD has not finished)`};
+   const unread=waiting.error?` (whether a run on this HEAD may still produce it could not be read: ${waiting.error})`:'';
+   return {context:req.context,source:req.source,state:'missing',conclusion:null,runId:null,url:null,...issuers,...(why||unread?{why:`${why}${unread}`}:{})};
+  }
   const rank=['fail','unverified','cancelled','pending','pass'],worst=found.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state))[0];
   return {context:req.context,source:req.source,...worst,...issuers,...(worst.state==='unverified'?{why}:{})};
  });
@@ -283,7 +319,9 @@ export function kindOf(entry){
  if(entry.status==='unreadable')return RECORD_ITEMS.has(entry.name)&&!GH_READ_ERROR.test(String(entry.detail??''))?UNMET:UNDETERMINED;
  if(entry.name==='requiredChecks'&&Array.isArray(entry.checks)){
   const off=entry.checks.filter(c=>c.state!=='pass');
-  return off.length&&off.every(c=>['missing','unverified'].includes(c.state))?UNDETERMINED:UNMET;
+  // #2799: a check still waiting for its run to create it (waiting) beside one ASC cannot find is held as before; waiting
+  // alone is a pending check, as one whose check run is running.
+  return off.length&&off.every(c=>['missing','unverified'].includes(c.state)||c.waiting===true)&&off.some(c=>c.waiting!==true)?UNDETERMINED:UNMET;
  }
  return UNMET;
 }
