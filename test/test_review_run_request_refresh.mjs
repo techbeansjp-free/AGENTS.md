@@ -207,6 +207,27 @@ test('#2775 (option 1): given a chain begun by --restart that carried open findi
  assert.match(text,/comment 30: the comment could not be dated after the first review of the chain was started/);
 });
 
+test('#2775 (review 001 Q2): given three chains, each new first review carrying the one before, when the third chain\'s requests are made, then a decision made during the first chain is in them (the line is followed to its first chain)',async t=>{
+ const s=await started(t),aStart=s.startedAt;
+ s.world.comments.push(comment(41,`${MARK}\n> 最初の鎖の間の決定。`,iso(aStart+1)));
+ // Two Mediums open after the first chain, one after the second: the second new first review shows progress.
+ s.f.review(OPEN.replace('ASC-REVIEW high=0 medium=1','- M2: add drops negative zero (lib/calc.mjs:1, add(-0,0) -> 0)\nASC-REVIEW high=0 medium=2'));await recheck(s,1);await recheck(s,2);
+ const restartOnce=async n=>{
+  s.f.commit('lib/calc.mjs',`export const add=(a,b)=>Number(a)+Number(b)||${n};\n`,`fix ${n}`);
+  const r=await s.f.run(['--request-file',s.f.requestFile,'--issue','42','--restart'],s.deps);assert.equal(r.exitCode,0,r.stdout);
+  const run=reviewRuns(stateOf(s.f)).at(-1),status=JSON.parse(fs.readFileSync(path.join(run.outputDir,'status.json'),'utf8'));
+  assert.equal(status.review.kind,'initial');assert.ok(status.review.carried?.statusSha256?.length>0,'carried');
+ };
+ await restartOnce(3);s.f.review(OPEN);await recheck(s,4);await recheck(s,5);
+ // The new first review's request (restart-<NNN>.md) made from the second chain, which itself carried the first.
+ s.f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||6;\n','fix 6');
+ const refused=await s.f.run(['--restart'],s.deps);
+ const prompt=/--prompt-file '?([^' ]+restart-\d+\.md)'?/.exec(refused.stdout)?.[1];assert(prompt,refused.stdout);
+ assert.match(fs.readFileSync(prompt,'utf8'),/- comment 41（[\s\S]*最初の鎖の間の決定。/,'restart request');
+ await restartOnce(7);await recheck(s,8);
+ assert.match(s.request(),/- comment 41（[\s\S]*最初の鎖の間の決定。/,'the third chain\'s re-check');
+});
+
 test('#2775 (criterion 2): given a chain begun by --restart that carried nothing, when its re-check is made, then decisions count from that chain\'s own first review, as before',async t=>{
  const s=await started(t),earlierStart=s.startedAt;
  s.f.review(RESOLVED_ALL);await recheck(s,1);
