@@ -17,7 +17,7 @@ import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {probeNotApplicable,runOnce} from './probe.mjs';
 import {testSlotLease,slotNote} from './test-slots.mjs';
-import {localConfig,localAuthorizationHits,hasTestCommand,testTimeout,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
+import {localConfig,localAuthorizationHits,hasTestCommand,testTimeout,testStopGrace,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -1752,6 +1752,9 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
   if(limit.stop)throw Error(`${RECHECK_STOP}${limit.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}${RECHECK_UNUSED}`);
   timeoutMs=limit.ms;
  }
+ // The grace after a stop is review-run's (the base's testStopGraceMs); without one a stop sends SIGKILL at once, as before.
+ const grace=testStopGrace(base?localConfig(root,base):null);
+ if(grace.stop)throw Error(`${RECHECK_STOP}${grace.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}${RECHECK_UNUSED}`);
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
  // confirm inside this CLI) stops before anything starts.
@@ -1771,7 +1774,7 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
   try{slotInfo=await lease.holdAsync();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を始めていない。${error.message}${RECHECK_UNUSED}`,{cause:error});throw error;}
   started=Date.now();
   // The test ends with this process however it ends, SIGKILL too: the next run must not find it still running.
-  run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,endWithCaller:true,env:lease.env(),...bound?{bound}:{}});
+  run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,endWithCaller:true,env:lease.env(),...bound?{bound}:{},...(grace.ms!==null&&{stopGraceMs:grace.ms})});
  }finally{lease.release();}
  // The time the test took and its wait for the slot, apart (a record for the report; nothing decides on it).
  const timing={testMs:Date.now()-started,slotWaitMs:slotInfo?.waitedMs??null,slots:slotInfo?.slots??null,activeAtStart:slotInfo?.active??null};

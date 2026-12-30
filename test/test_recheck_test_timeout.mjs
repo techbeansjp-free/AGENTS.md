@@ -6,7 +6,9 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import fs
 import {spawnSync} from 'node:child_process';import {setImmediate} from 'node:timers';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
-import {TEST_TIMEOUT_MS} from '../src/review-run.mjs';
+import {TEST_TIMEOUT_MS,runVerification,preCommitStep} from '../src/review-run.mjs';
+import {testStopGrace} from '../src/risk-check.mjs';
+import {groupSpawnSync,STOP_GRACE_MIN_MS,STOP_GRACE_MAX_MS} from '../src/test-process-group.mjs';
 import {localCheck,verifyLocalCheck} from '../src/local-check.mjs';
 
 const MIN=60*1000,TAKES=12*MIN;
@@ -78,4 +80,51 @@ test('local-check: the limit is the base\'s testTimeoutMs (30 minutes without on
  }
  const {root,base,head}=repo(t,{testTimeoutMs:'long'});
  assert.throws(()=>localCheck(root,{head,base,spawn:()=>assert.fail('nothing runs')}),/testTimeoutMs/);
+});
+
+// The grace after a stop of the test (between SIGTERM to its group and SIGKILL): the base's testStopGraceMs (1 second to
+// 2 minutes), as declared, or nothing (the helper then keeps its own grace, at most STOP_GRACE_MS). It reaches the runner
+// from local-check and from each test review-run runs; a value out of range stops before any test.
+test('testStopGrace: nothing without a declaration, the declared value in range, a stop for any other value',()=>{
+ assert.deepEqual(testStopGrace(null),{ms:null});assert.deepEqual(testStopGrace({enabled:false}),{ms:null});
+ assert.deepEqual(testStopGrace({invalid:true}),{ms:null},'an unreadable file keeps the default');
+ for(const ms of [STOP_GRACE_MIN_MS,30000,STOP_GRACE_MAX_MS])assert.deepEqual(testStopGrace({testStopGraceMs:ms}),{ms});
+ assert.equal(STOP_GRACE_MIN_MS,1000);assert.equal(STOP_GRACE_MAX_MS,120000);
+ for(const bad of [999,120001,0,-1,1.5,'30000',null,true,[30000]]){
+  const r=testStopGrace({testStopGraceMs:bad});
+  assert.equal(r.ms,undefined,JSON.stringify(bad));
+  assert.match(r.stop,/baseの\.agent-skill-chain\/light-path\.jsonのtestStopGraceMs（.+）が、1000以上120000以下の整数（testを止める合図の後に待つミリ秒。1秒から2分）でない。testしていない。Reviewerを起動していない。/,r.stop);
+ }
+ // The runner refuses an out-of-range value too (a caller that skips testStopGrace), before it starts anything.
+ assert.throws(()=>groupSpawnSync(process.execPath,['-e','0'],{stopGraceMs:STOP_GRACE_MAX_MS+1}),/stopGraceMs/);
+});
+
+test('local-check: the base\'s testStopGraceMs reaches the runner; none without it; a value out of range stops',t=>{
+ for(const [config,want] of [[{testStopGraceMs:30000},30000],[{},undefined]]){
+  const {root,base,head}=repo(t,config);
+  const seen=[];
+  const r=localCheck(root,{head,base,spawn:(command,args,options)=>{seen.push(options.stopGraceMs);return {status:0,signal:null};}});
+  assert.equal(r.passed,true,JSON.stringify(r));assert.deepEqual(seen,[want]);
+ }
+ // A declaration on the work branch only does not lengthen it (read at the base).
+ const {root,base,g}=repo(t,{});
+ fs.writeFileSync(path.join(root,'.agent-skill-chain','light-path.json'),JSON.stringify({enabled:false,testCommand:[process.execPath,'-e','0'],testStopGraceMs:60000}));
+ g('add','-A');g('commit','-qm','lengthen on the branch');
+ const seen=[];localCheck(root,{head:g('rev-parse','HEAD'),base,spawn:(command,args,options)=>{seen.push(options.stopGraceMs);return {status:0,signal:null};}});
+ assert.deepEqual(seen,[undefined]);
+ const bad=repo(t,{testStopGraceMs:999999});
+ assert.throws(()=>localCheck(bad.root,{head:bad.head,base:bad.base,spawn:()=>assert.fail('nothing runs')}),/testStopGraceMs/);
+});
+
+test('review-run: the base\'s testStopGraceMs reaches the runner, before and after the commit; a value out of range stops',async t=>{
+ const {root,head}=repo(t,{testStopGraceMs:45000});
+ const seen=[],run=(command,args,options=args)=>{seen.push(options.stopGraceMs);fs.writeSync(options.stdio[1],'✔ a (1ms)\nℹ tests 1\nℹ pass 1\nℹ fail 0\n');return {status:0,signal:null};};
+ const v=runVerification({worktree:root,base:'main',head,o:{},run});
+ assert.equal(v.ok,true,v.message);assert.deepEqual(seen,[45000]);
+ fs.writeFileSync(path.join(root,'change.txt'),'y\n');
+ const step=await preCommitStep({worktree:root,base:'main',o:{uncertain:[]},recheck:false,bound:null,last:null,run,cmd:()=>'review-run',warn:()=>[]});
+ assert.notEqual(step.stop,true,step.lines?.join('\n'));assert.deepEqual(seen,[45000,45000]);
+ const bad=repo(t,{testStopGraceMs:'long'});
+ const refused=runVerification({worktree:bad.root,base:'main',head:bad.head,o:{},run:()=>assert.fail('nothing runs')});
+ assert.equal(refused.ok,false);assert.match(refused.message,/testStopGraceMs（"long"）/);
 });

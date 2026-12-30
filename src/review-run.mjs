@@ -31,7 +31,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {groupSpawnSync} from './test-process-group.mjs';
 import {testSlotLease,slotNote} from './test-slots.mjs';
-import {riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout} from './risk-check.mjs';
+import {riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
 import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp} from './review-evidence.mjs';
@@ -1070,10 +1070,11 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  // The declared argv is judged as a given command is (it too runs here and not through the Bash tool).
  {const refused=declared?testCommandStop(declared,worktree,decide):givenTestStop(o.testCommand,worktree,decide);if(refused)return {ok:false,message:refused};}
  const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return {ok:false,message:limit.stop};
+ const grace=testStopGrace(localConfig(worktree,base));if(grace.stop)return {ok:false,message:grace.stop};
  // The count line form is the base's, whatever `config` is (a re-check passes none: it verifies with the chain's command).
  const counted=declaredCountPattern(worktree,base);if(counted.stop)return {ok:false,message:counted.stop};
  const lease=slot??testSlotLease({label:worktree});
- let x;try{x=execTest({worktree,declared,command:o.testCommand,countPattern:counted.pattern,run,platform,recorded,timeoutMs:limit.ms,slot:lease});}finally{lease.release();}
+ let x;try{x=execTest({worktree,declared,command:o.testCommand,countPattern:counted.pattern,run,platform,recorded,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot:lease});}finally{lease.release();}
  const failure=testFailure(x,FIX_AND_CHAIN);if(failure)return {ok:false,message:failure};
  if(x.countStop)return {ok:false,message:x.countStop};
  const after=git(worktree,['rev-parse','HEAD']),status=git(worktree,['status','--porcelain']);
@@ -1179,7 +1180,7 @@ function givenTestStop(command,worktree,decide){
  * over), which a --test-command does not change (unusedTestCommand); 'replaceable': its first review's or the one that
  * replaced it, on a chain whose re-check takes a --test-command in its place (recheckTestCommand).
  */
-function execTest({worktree,declared,command,convention=false,quick=false,countPattern=null,run=groupSpawnSync,platform=process.platform,recorded=null,timeoutMs=TEST_TIMEOUT_MS,slot=null}){
+function execTest({worktree,declared,command,convention=false,quick=false,countPattern=null,run=groupSpawnSync,platform=process.platform,recorded=null,timeoutMs=TEST_TIMEOUT_MS,stopGraceMs=null,slot=null}){
  const shown=declared?declared.map(x=>shellArg(x)).join(' '):command;
  // #2606: the machine-wide slot is taken first (a lease the caller releases; one lease covers the tests of one call). The
  // wait is outside the test's time limit and its elapsed time, and is reported apart.
@@ -1187,7 +1188,7 @@ function execTest({worktree,declared,command,convention=false,quick=false,countP
  if(slot){try{slotInfo=slot.hold();}catch(error){if(!['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw error;
   return {t:{status:null,signal:null,error},log:'',logFile:null,counts:[],countStop:null,shown,declared:Boolean(declared),convention,quick,recorded:declared?null:recorded,elapsedMs:0,timeoutMs,slot:null};}}
  const dir=path.resolve(fs.mkdtempSync(path.join(os.tmpdir(),'asc-review-run-test-'))),logFile=path.join(dir,'test.log'),fd=fs.openSync(logFile,'w',0o600);
- const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:timeoutMs,...(slot&&Object.keys(slot.env()).length?{env:{...process.env,...slot.env()}}:{})};
+ const io={cwd:worktree,stdio:['ignore',fd,fd],timeout:timeoutMs,...(stopGraceMs!==null&&{stopGraceMs}),...(slot&&Object.keys(slot.env()).length?{env:{...process.env,...slot.env()}}:{})};
  let t;const started=Date.now();
  try{
   t=declared?run(declared[0],declared.slice(1),io):run(command,{...io,shell:true});
@@ -1513,11 +1514,12 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  const quick=plan.added?{}:preCommitCommandPlan(worktree,base);if(quick.stop)return stop(quick.stop);
  if(quick.argv){const refused=testCommandStop(quick.argv,worktree,decide);if(refused)return stop(refused.replace('light-path.jsonのtestCommandを','light-path.jsonのpreCommitCommandを').replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return stop(limit.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+ const grace=testStopGrace(localConfig(worktree,base));if(grace.stop)return stop(grace.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  const counted=declaredCountPattern(worktree,base);if(counted.stop)return stop(counted.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // #2413: the declared tests of the rules every test file follows run first (they are few and fail fast).
  if(plan.conventions){
   const refused=testCommandStop(plan.conventions,worktree,decide);if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
-  const cx=execTest({worktree,declared:plan.conventions,convention:true,countPattern:counted.pattern,run,timeoutMs:limit.ms,slot});
+  const cx=execTest({worktree,declared:plan.conventions,convention:true,countPattern:counted.pattern,run,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot});
   const failed=testFailure(cx,'試験fileが従う規約（baseのlight-path.jsonのtestConventionCommand）の試験である。直して同じ命令を実行する');
   if(failed)return stop(failed.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   if(cx.countStop)return stop(cx.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1526,7 +1528,7 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
  // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
  const recorded=plan.declared?null:recheck?(recheckTestCommand(bound,o.testCommand).replaceable&&[bound.test,o.testCommand].includes(plan.command)?'replaceable':typeof bound?.test==='string'&&bound.test&&plan.command===bound.test?'recheck':null):chainTest&&plan.command===chainTest?'chain':null;
- const x=quick.argv?execTest({worktree,declared:quick.argv,quick:true,countPattern:counted.pattern,run,timeoutMs:limit.ms,slot}):execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded,timeoutMs:limit.ms,slot});
+ const x=quick.argv?execTest({worktree,declared:quick.argv,quick:true,countPattern:counted.pattern,run,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot}):execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot});
  const failure=testFailure(x,quick.argv?'commitの前だけの検査（baseのlight-path.jsonのpreCommitCommand）である。直して同じ命令を実行する':'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  if(x.countStop)return stop(x.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1542,7 +1544,7 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  // #2622: the command added to the recorded one runs after it; a failure of either stops before the commit
  let xa=null;
  if(plan.added){
-  xa=execTest({worktree,command:plan.added,countPattern:counted.pattern,run,timeoutMs:limit.ms,slot});
+  xa=execTest({worktree,command:plan.added,countPattern:counted.pattern,run,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot});
   const failed=testFailure(xa,'追加した命令（--test-command）の試験である。直して同じ命令を実行する');
   if(failed)return stop(failed.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
   if(xa.countStop)return stop(xa.countStop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
