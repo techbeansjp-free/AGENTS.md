@@ -265,6 +265,10 @@ test('#2821: a push whose destination a variable the text fixes gives is read wi
  for(const c of ['F=--force; B=main; git push $F origin $B','F=--force; B=main; git push $F origin fix/x; git push origin $B','B=main; git push origin +$B'])
   assert.match(asked(c,work)??'',/既定のbranch|force push/,c);
  assert.equal(decide('F=--force; B=fix/x; git push $F origin $B',work),null);
+ // a mirror push that a value gives writes every ref, a default branch too: asked as such (review 004 M1); --no-mirror
+ // after it clears it
+ assert.match(asked('M=--mirror; git push $M origin',work)??'',/既定のbranch/);
+ assert.equal(decide('M=--mirror; git push $M --no-mirror origin fix/x',work),null);
  // a value that is no default branch, and a variable that the text does not fix, pass as before (not read: no new stop)
  for(const c of ['B=feature; git push origin $B','B=fix/x; git push origin "HEAD:refs/heads/$B"','git push origin "$B"','git push origin $B','for B in a b; do git push origin $B; done',
   'R=origin; B=fix/x; git push $R $B',"B=feature; git pu''sh origin $B",'B=main; echo push $B','B=main; git log $B && git push origin fix/x'])
