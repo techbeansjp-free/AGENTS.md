@@ -8470,7 +8470,10 @@ function operationMark(n,cw){
   if(!dryRun(rest))for(const i of leadingPositionals(rest,runnerFlag(n)))if(NPM_VERB.test(rest[i]))return n+' '+rest[i];
  }
  // gh pr merge and recursive deletes are judged by the merge and delete guards
- // (also for the commands handed to them), so they are not marks here.
+ // (also for the commands handed to them), so they are not marks here. Code a
+ // git alias (=!…) runs after a reading limit is not judged by those guards:
+ // the forms that reach such a limit are outside this guard's scope (PR #2828
+ // comment 8232868659).
  return null;
 }
 
@@ -8514,8 +8517,9 @@ function dangerMarks(command,cwd){
  // (a redirection with a target, tee, sponge, dd of=).
  const writesFile=parts.some((part,k)=>{
   if(k%2)return false;
-  const ws=part.match(/>>?|[^\s<>]+/g)??[],first=base(ws[0]??'');
-  return ws.some((w,j)=>(w==='>'||w==='>>')&&j+1<ws.length)||first==='tee'||first==='sponge'||first==='sudo'&&base(ws[1]??'')==='tee'||first==='dd'&&ws.some(w=>w.startsWith('of='));
+  // Any word, so a wrapper with options (sudo -u x tee, doas, env) is one too.
+  const ws=part.match(/>>?|[^\s<>]+/g)??[],names=new Set(ws.map(w=>base(w)));
+  return ws.some((w,j)=>(w==='>'||w==='>>')&&j+1<ws.length)||names.has('tee')||names.has('sponge')||names.has('dd')&&ws.some(w=>w.startsWith('of='));
  });
  for(let k=0;k<parts.length;k+=2){
   // Commas separate brace alternatives. A comma joining strings in a

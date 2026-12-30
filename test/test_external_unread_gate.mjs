@@ -217,7 +217,12 @@ test('#2825 実行する字句で決まる操作だけを確認する',()=>{
  for(const c of ["printf 'echo kubectl apply' > s.sh && echo \"$c\" >> s.sh && bash s.sh",
   "echo ls > s.sh; echo 'kubectl delete ns x' | tee -a s.sh >/dev/null; bash s.sh","echo 'terraform apply' | sudo tee -a s.sh; bash s.sh"])
   assert.equal(atRoot(c)?.decision,'ask',c);
- for(const c of ['bash "$X"; echo "terraform apply" | grep x','bash "$X"; echo "gh release create" | cat'])assert.equal(atRoot(c),null,c);
+ // review 007 H1・M1: a writer behind a wrapper with options is a write too
+ for(const c of ["echo 'kubectl delete ns x' | sudo -u deploy tee -a s.sh; sudo -u deploy bash s.sh","echo 'terraform apply' | doas tee -a s.sh; bash s.sh",
+  "echo 'terraform apply' | env tee -a s.sh; bash s.sh","echo 'kubectl delete ns x' | sudo -u root tee -a s.sh >/dev/null; bash s.sh",
+  "echo 'terraform apply' | sudo dd of=s.sh conv=notrunc oflag=append; bash s.sh"])assert.equal(atRoot(c)?.decision,'ask',c);
+ for(const c of ['bash "$X"; echo "terraform apply" | grep x','bash "$X"; echo "gh release create" | cat','bash "$X"; echo "terraform apply" | sudo -u x cat'])
+  assert.equal(atRoot(c),null,c);
 });
 
 test('#2825 実行時に命令を組み立てる code の固定引数を個別にも連結しても読む',()=>{
