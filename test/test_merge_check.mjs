@@ -141,6 +141,45 @@ test('a ready PR passes every item and only read-only gh calls are made',()=>{
  for(const args of log){assert.equal(args[0],'api');assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));if(args[1]==='graphql')assert.doesNotMatch(args[3],/mutation/);}
 });
 
+// #2831: a long check reads again what its pass is bound to (the PR, the base rules and checks, the revocation), and its
+// read counts from that second read only when all of it is as read before; the expiry itself stays the same.
+test('#2831: a long check binds its pass to a second read of the same content, and keeps the first start on any change',()=>{
+ const timed=(w,{confirmAfterMs,change=()=>{}}={},options={})=>{
+  const calls=[];let prReads=0;const inner=runner(w);
+  const result=mergeCheck({...base,...options},{runner:args=>{
+   const isPr=args[1]==='graphql'&&args[3].includes('reviewThreads');
+   if(isPr&&++prReads===2)change(w);
+   // Each read takes a moment, so a later read starts at a later millisecond.
+   const until=Date.now()+2;while(Date.now()<until);
+   calls.push(Date.now());return inner(args);
+  },sleep:()=>{},...(confirmAfterMs===undefined?{}:{confirmAfterMs})});
+  return {result,calls,prReads};
+ };
+ const usual=timed(world());
+ assert.equal(usual.result.passed,true);assert.equal(usual.prReads,1,'a quick check reads the PR once');
+ assert(Date.parse(usual.result.read.startedAt)<usual.calls[0],'the read counts from before its first read');
+ const long=timed(world(),{confirmAfterMs:0});
+ assert.equal(long.result.passed,true);assert.equal(long.prReads,2,'a long check reads the PR again');
+ const lastFirstRead=long.calls[usual.calls.length-1];
+ assert(Date.parse(long.result.read.startedAt)>=lastFirstRead,'the read counts from the second read, after every read of the judgement');
+ assert(Date.parse(long.result.read.startedAt)<=Date.parse(long.result.read.finishedAt));
+ assert.deepEqual(long.result.read.content,usual.result.read.content,'the content bound is the one both reads gave');
+ // Anything bound that changed between the reads, or a revocation answer that changed, keeps the first start.
+ for(const [why,change,options] of [
+  ['a thread reopened',w=>{w.threads=[{id:'t1',isResolved:false}];}],
+  ['the body changed',w=>{w.pr.body='Relates to #2';}],
+  ['the HEAD moved',w=>{w.pr.headRefOid=MAIN;}],
+  ['a required check reran',w=>{w.runs=w.runs.map(r=>({...r,id:r.id+10,details_url:r.details_url.replace('/runs/1','/runs/2')}));}],
+  ['the base moved',w=>{w.pr.baseRefOid='9'.repeat(40);}],
+  ['the grant was revoked',w=>{w.search=[{number:7,user:{login:'u'},body:'x',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];w.comments[7]=[{id:1,body:'asc-merge-grant-revoked',author_association:'OWNER',user:{id:41,login:'u'},created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];w.issues[7].comments=1;},{grantAt:GRANT,scopes:[{kind:'repo',value:REPO}]}],
+ ]){
+  const changed=timed(world(),{confirmAfterMs:0,change},options);
+  assert.equal(changed.result.passed,true,`${why}: the verdict is the first read's`);
+  assert.equal(changed.prReads,2,why);
+  assert(Date.parse(changed.result.read.startedAt)<changed.calls[0],`${why}: the first start stays`);
+ }
+});
+
 test('#2437: a before-merge check binds what it read of the PR and when, not its verdict',()=>{
  const passed=run(world()),failed=run(world(),{reviewed:MAIN});
  assert.equal(passed.passed,true);assert.equal(failed.passed,false);
