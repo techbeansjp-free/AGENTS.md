@@ -136,24 +136,40 @@ export async function runCodexHook(kind,stream=process.stdin,write=text=>process
  try{decision=await codexHook(kind,stream,trace.wrap(write),{spawn,env:{...env,ASC_HOOK_TRACE:''},childEnv:true});}
  finally{trace.end(decision);}
 }
+// The Codex form of a PreToolUse deny that the Claude Code hook gives (unreadHookOutput of src/edit-context.mjs).
+const codexDeny=out=>{const o=JSON.parse(out).hookSpecificOutput;return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:o.permissionDecision,permissionDecisionReason:o.permissionDecisionReason}})+'\n';};
 async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
  const pre=kind==='edit-context';
- let raw,text;
+ let raw,text,head=null;
+ // #2829 (D1): a PreToolUse input the hook cannot read whole (over the bound, cut off, invalid) or judge gets no decision
+ // (Codex's approval decides), except the deny of a Bash call whose readable text holds a merge's words
+ const unread=async readable=>{
+  if(!pre)return 'error';
+  try{const out=(await import('./edit-context.mjs')).unreadHookOutput(readable);if(out){write(codexDeny(out));return;}}catch{/* no decision */}
+  return 'error';
+ };
  try{
-  text=await readHookInput(stream,{timeoutMs:LATE_INPUT_WAIT_MS,maxBytes:INPUT_LIMITS[kind],untilJson:true});
+  text=await readHookInput(stream,{timeoutMs:LATE_INPUT_WAIT_MS,maxBytes:INPUT_LIMITS[kind],untilJson:true,...pre?{onOver:t=>{head=t;}}:{}});
   raw=JSON.parse(text);
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.hook_event_name!==EVENTS[kind])throw Error('Invalid hook event');
  }catch{
-  return 'error';
+  return unread(head??text);
  }
  const input={...raw,asc_host:'codex'};
  try{
   if(pre||kind==='spec-check'){
    // A Bash request over the reader's bound (1 MiB, as the Claude Code hook reads) is not judged, as there: the Host
    // decides it. A structured apply_patch is not a shell command.
-   if(pre&&input.tool_name==='Bash'&&Buffer.byteLength(text)>1024*1024)return;
+   // #2829 (D1): except the deny of one whose command holds a merge's words
+   if(pre&&input.tool_name==='Bash'&&Buffer.byteLength(text)>1024*1024){
+    const out=(await import('./edit-context.mjs')).unreadMergeOutput(typeof input.tool_input?.command==='string'?input.tool_input.command:text);
+    if(out)write(codexDeny(out));
+    return;
+   }
    const tools=pre?{edit:(await import('./edit-context.mjs')).preToolUse}:{spec:(await import('./spec-check.mjs')).specCheckHookOutput};
-   const result=codexToolHook(input,tools);
+   let result;
+   try{result=codexToolHook(input,tools);}
+   catch(error){if(pre&&input.tool_name==='Bash')return unread(text);throw error;}
    if(result)write(JSON.stringify(result)+'\n');
    return;
   }

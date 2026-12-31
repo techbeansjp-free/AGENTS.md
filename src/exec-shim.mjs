@@ -679,15 +679,16 @@ export function mayBeStopped(prog,args){
 
 /**
  * The shim's verdict on one call. decision: what the guards (toolDecision) answered for the call written as one Bash
- * command, or null. Returns {action:'refuse'|'pass', row, reason}.
+ * command, or null. Returns {action:'refuse'|'pass'|'log', row, reason} (log: it runs, and the judge logs a failed-pass).
  */
 export function shimVerdict({prog,args,decision,defaultBranches,config,current,query}){
  const shape=shimShape(prog,args,{defaultBranches,config,current,query});
  if(shape)return {action:'refuse',row:shape,reason:shape==='optionUnread'?optionUnreadReason(prog,unknownLeadingOption(prog,args)):ROW_REASONS[shape]};
  if(decision!==null&&decision!==undefined){
   // a guard that could not judge (check.failed): refused only where the call may be one of rows 1–5, as when the judge
-  // cannot start (the launcher's asc_risky); the rest runs (it is not one ASC stops)
-  if(kindsOf(decision).includes('check.failed'))return mayBeStopped(prog,args)?{action:'refuse',row:'failed',reason:failedReason(prog)}:{action:'pass',row:null,reason:null};
+  // cannot start (the launcher's asc_risky); the rest runs (it is not one ASC stops) with a failed-pass log line, as the
+  // launcher logs a judge that failed (CodeRabbit on cf9247bdd: USAGE's log of the calls passed after a failed judgement)
+  if(kindsOf(decision).includes('check.failed'))return mayBeStopped(prog,args)?{action:'refuse',row:'failed',reason:failedReason(prog)}:{action:'log',row:'failed',reason:decision.reason};
   // A deny, and any answer the guards do not give (a malformed decision): refused (fail-closed).
   if(decision?.decision==='deny'&&typeof decision.reason==='string'&&decision.reason)return {action:'refuse',row:'deny',reason:decision.reason};
   return {action:'refuse',row:decision?.decision==='deny'?'deny':'failed',reason:decision?.decision==='deny'?'ASCのshim（起動時の確認）：既定のhookがこの呼び出しを拒否した。':failedReason(prog)};

@@ -64,6 +64,8 @@ const ROWS=[
  {kind:'merge.queue.unbound',why:'enqueue without expectedHeadOid',refused:`gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:"${ID}"}){clientMutationId}}'`,follow:enqueue,pass:true},
  {kind:'merge.queue.deep',why:'gh api nested past the depth read',refused:`sh -c "sh -c \\"sh -c 'sh -c \\\\\\"gh \\$A --input q.json\\\\\\"'\\""`,follow:enqueue,pass:true},
  {kind:'merge.queue.chosen',why:'gh api under a program name the shell changes',refused:'$G api graphql --input q.json',follow:enqueue,pass:true},
+ // #2829 D1: a Bash merge the hook cannot read (here a shape it cannot read: an invalid agent_id); written readable, it passes
+ {kind:'merge.unread',why:'a merge in an input the hook cannot read',refused:merge,guard:(input,o)=>toolDecision({...input,agent_id:'bad id!'},o),follow:merge,pass:true},
  {kind:'ghapi.merge',why:'the REST merge route',refused:'gh api -X PUT repos/o/r/pulls/12/merge',follow:merge,pass:true},
  {kind:'merge.evidence',why:'no merge-check passed',refused:merge,follow:merge,pass:true},
  {kind:'merge.evidence',why:'the merge-check pass expired',setup:root=>pass(root,T0-60*60*1000),refused:merge,follow:merge,pass:true},

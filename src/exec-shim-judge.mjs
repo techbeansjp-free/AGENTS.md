@@ -233,6 +233,7 @@ async function main(){
   process.stderr.write(`${verdict.reason}\n`);
   return REFUSED;
  }
+ if(verdict.action==='log')log({action:'failed-pass',row:verdict.row,args,reason:verdict.reason});
  return 0;
 }
 

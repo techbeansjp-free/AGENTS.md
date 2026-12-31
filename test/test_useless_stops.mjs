@@ -82,7 +82,7 @@ test('a tool passes with broken identifiers or shape (#2829: Bash, Monitor, Agen
   assert.equal(toolDecision(input),null,JSON.stringify(input));
 });
 
-test('an input over the limit gives no decision for any tool (#2829: Bash, Monitor, Agent and Task too)',async()=>{
+test('an input over the limit gives no decision for any tool (#2829: Bash, Monitor, Agent and Task too; a Bash merge is refused, test_hook_no_ask)',async()=>{
  const run=async tool=>{
   let out='';const stream=new PassThrough(),done=runEditContextHook(stream,{},{write:c=>{out+=c;}});
   stream.end(`{"session_id":"s","tool_name":"${tool}","tool_input":{"x":"${'a'.repeat(1.5*1024*1024)}"}}`);

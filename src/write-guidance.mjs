@@ -47,6 +47,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'merge.chosen':entry('merge','`gh pr merge`などのsubcommandとその前のoptionは字句で直接書く（xargsの入力・`$(…)`で埋めない。変数は引用してoptionの値に置く：`gh -R "$REPO" pr view 1`）。mergeは確認済みの完全なSHAつきで1件ずつ書く'),
  'merge.deep':entry('merge','入れ子を浅くし、`gh pr merge`を確認済みの完全なSHAつきで直接書く'),
  'merge.dialect':entry('merge','二重引用符の中の`${…}`に`\'`・`$\'`を置かない（既定値は先に変数へ入れ、`"${X:-$D}"`と書く）。`gh pr merge`は確認済みの完全なSHAつきで直接書く'),
+ 'merge.unread':entry('merge','hookが読み切れる形（入力が1 MiB以内。長い本文はfileに書いて別のBashで渡す）で、`gh pr merge`を確認済みの完全なSHAつきで直接書く'),
  'merge.queue.unreadable':entry('merge','queryと値は`-f query=\'…\'`・`-f <名前>=<値>`で直接書くか、同じBashの命令の前で字句の値を入れた変数（`T=PRRT_x;`・`for t in PRRT_a PRRT_b;`）で書き、他のoptionの変数は`"$X"`と引用する。queryをfileで渡すなら、fileは前のBashの命令で普通のfileとして書き、`-F query=@<path>`のpathは字句で書く（同じ命令の他の語でそのfileと置き場所のdirectoryに触れない。相対pathは`cd`しない命令で）。'),
  'merge.queue.unbound':entry('merge','`next`の命令をそのまま実行する。'),
  'merge.queue.deep':entry('merge','入れ子を浅くして直接書く。'),

@@ -16,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {WRITE_GUIDANCE,GUIDANCE_GROUPS,howOf,guided,kindsOf,writeGuidanceIndex} from '../../../src/write-guidance.mjs';
-import {toolDecision,preToolUse,commitRuleDecision,commitChainDecision,commitRecordDecision} from '../../../src/edit-context.mjs';
+import {toolDecision,preToolUse,commitRuleDecision,commitChainDecision,commitRecordDecision,startedCommandDecision} from '../../../src/edit-context.mjs';
 import {recordOrigin} from '../../../src/review-run.mjs';
 import {setup} from '../../helpers/review-run-fixtures.mjs';
 import {mergeDecision,ruleGate} from '../../../src/merge-guard.mjs';
@@ -58,6 +58,9 @@ function examples(dir,ctx){
   'merge.queue.chosen':()=>mergeDecision(bash('$G api graphql --input q.json',dir),{env:{}}),
   'merge.evidence':()=>t(`gh pr merge 1 --merge --match-head-commit ${SHA}`),
   'ghapi.merge':()=>t('gh api -X PUT repos/o/r/pulls/1/merge'),
+  // #2829: a merge in a Bash input the hook cannot read (D1), and a judgement that fails where no Host decides (D4)
+  'merge.unread':()=>toolDecision({...bash('gh pr merge 1 --merge',dir),agent_id:'bad id!'},{env:ENV}),
+  'check.failed':()=>startedCommandDecision(['ls'],dir,()=>{throw Error('boom');}),
   'ghapi.force':()=>t('gh api -X PATCH repos/o/r/git/refs/heads/feature-x -F sha=abc -F force=true'),
   'ghapi.default':()=>t('gh api -X DELETE repos/o/r/git/refs/heads/main'),
   'ghapi.repo':()=>t('gh api -X DELETE repos/o/r'),

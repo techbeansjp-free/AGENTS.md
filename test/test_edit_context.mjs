@@ -224,11 +224,14 @@ test('#2271: invalid JSON or over 1 MiB gives nothing, at the limit the merge gu
  const sized=n=>bash(n-Buffer.byteLength(bash(0)));
  const late=JSON.stringify({tool_input:{tool_name:'Write',command:'あ'.repeat(400000)+'; gh pr merge'},tool_name:'Bash'});
  // #2829: an input the hook cannot read whole or parse gets no decision (the Host decides the call)
- for(const input of [sized(1048642),late,'','not json','{','{"session_id":"x"}']){
+ for(const input of ['','not json','{','{"session_id":"x"}']){
   const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input});
   assert.equal(r.status,0);assert.equal(r.stderr,'');assert.equal(r.stdout,'',input.slice(0,40));
  }
  const run=input=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input}).stdout;
+ // #2829 D1: except a Bash call over 1 MiB whose command holds a merge's words (tool_name after tool_input too: an input
+ // of at most 8 MiB is parsed to look for them), refused as merge.unread
+ for(const input of [sized(1048642),late])assert.deepEqual([ctx(run(input)).permissionDecision,/読み切れなかった/.test(ctx(run(input)).permissionDecisionReason)],['deny',true],input.slice(0,40));
  assert.equal(ctx(run(sized(1<<20))).permissionDecision,'deny');
  assert.equal(run(JSON.stringify({session_id:'s',tool_name:'Write',tool_input:{content:'あ'.repeat(400000)}})),'');
 });

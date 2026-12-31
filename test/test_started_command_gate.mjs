@@ -73,6 +73,18 @@ test('startedCommandDecision: argv is judged as one Bash command; an ordinary te
  }finally{DECISIONS.shift();}
 });
 
+// CodeRabbit on cf9247bdd: a Host settings file that cannot be parsed keeps the commit rules from being read; a command
+// ASC starts (no Host decides) stops (check.failed), as main stopped it; the hook leaves the same call to the Host
+test('startedCommandDecision: an unreadable Host settings file stops a launcher\'s git commit; the hook gives nothing',t=>{
+ const repo=tempDir('asc-started-settings-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ spawnSync('git',['init','-q','--template=',repo]);
+ fs.mkdirSync(path.join(repo,'.claude'));fs.writeFileSync(path.join(repo,'.claude','settings.json'),'{not json');
+ assert.deepEqual([...kindsOf(startedCommandDecision(['setsid','git','commit','-am','x'],repo))],['check.failed']);
+ assert.equal(toolDecision({tool_name:'Bash',cwd:repo,tool_input:{command:'setsid git commit -am x'}}),null);
+ // a plain git commit (no launcher, no chain) is not judged by the rules, as before
+ assert.equal(startedCommandDecision(['git','commit','-am','x'],repo),null);
+});
+
 test('review-run: a declared testCommand the guards would refuse is not started; an ordinary declared test is',t=>{
  const {root,head}=repo(t,['node','--test']);const calls=[];
  const spy=(...a)=>{calls.push(a);return {status:0,signal:null};};

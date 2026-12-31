@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {guided} from '../src/write-guidance.mjs';
+import {guided,kindsOf} from '../src/write-guidance.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -52,4 +52,66 @@ test('the real hook gives no ask for input it cannot read nor for operations it 
 test('a kept deny still denies through the real hook',t=>{
  const {run,bash}=hook(t);
  for(const command of ['rm -rf ~','rm -rf /'])assert.deepEqual(run(bash(command)),['deny'],command);
+});
+
+// #2829 D1 (the coordinator's decision (a)): a Bash call the hook cannot read whole (over 1 MiB, cut off, a shape it
+// cannot read) or whose judgement throws is refused only when its readable text holds a merge's words (merge.unread);
+// anything else gets no decision. Only the words are looked for (nothing is lexed).
+test('D1: an unreadable or unjudged Bash call is refused only when its text holds a merge\'s words',async t=>{
+ const {run,bash}=hook(t);
+ const pad=': '+"'"+'x'.repeat(1100*1024)+"'";
+ const merges=['gh pr merge 12 --merge',`gh -R o/r pr merge 12 --merge`,'gh api -X PUT repos/o/r/pulls/12/merge',`gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:"x"}){clientMutationId}}'`];
+ // over the judged limit (1 MiB; read up to 8 MiB for the words): the merge's words before or after the padding, also
+ // after a new line, a tab or a line continuation
+ for(const m of merges){
+  assert.deepEqual(run(bash(`${m}; ${pad}`)),['deny'],`${m} before`);
+  assert.deepEqual(run(bash(`cat <<'EOF' >/dev/null\n${'y'.repeat(1100*1024)}\nEOF\n${m}`)),['deny'],`${m} after`);
+ }
+ for(const c of ['echo a\ngh pr merge 12 --merge','echo a\tgh\tpr\tmerge 12','gh pr \\\n merge 12'])assert.deepEqual(run(bash(`${c}; ${pad}`)),['deny'],JSON.stringify(c));
+ // past the read bound (8 MiB) the text is cut: the words before the cut are read (the JSON escapes as spaces), the
+ // ones after it are not (a stated limit)
+ const far='z'.repeat(9*1024*1024);
+ for(const c of ['echo a\ngh pr merge 12 --merge; : '+far,'gh api -X PUT repos/o/r/pulls/12/merge; : '+far])assert.deepEqual(run(bash(c)),['deny'],c.slice(0,40));
+ assert.deepEqual(run(bash(': '+far+'; gh pr merge 12 --merge')),[],'after the 8 MiB cut');
+ // a shape the hook cannot read (an invalid agent_id) and invalid JSON holding a Bash merge
+ assert.deepEqual(run(bash('gh pr merge 1 --merge',{agent_id:'bad id!'})),['deny']);
+ assert.deepEqual(run(bash('gh pr merge 1 --merge').slice(0,-2)),['deny']);
+ // no merge's words: nothing (the Host decides), also for git merge, gh pr view and other tools
+ for(const c of ['ls '+'x'.repeat(1100*1024),'git merge main; '+pad,'gh pr view 1; '+pad])assert.deepEqual(run(bash(c)),[],c.slice(0,30));
+ assert.deepEqual(run(JSON.stringify({session_id:'s',tool_name:'Write',tool_input:{file_path:'/tmp/x',content:'gh pr merge 1 '+'x'.repeat(1100*1024)}})),[]);
+ assert.deepEqual(run(bash('ls',{agent_id:'bad id!'})),[]);
+ const {unreadMergeDecision,mergeWordsIn}=await import('../src/edit-context.mjs');
+ assert.deepEqual(kindsOf(unreadMergeDecision('gh pr merge 1')),['merge.unread']);
+ for(const s of ['gh pr view 1 && git log','gh api repos/o/r/pulls','gh api repos/o/r/pulls/1 --jq .mergeable','echo merge'])assert.equal(mergeWordsIn(s),false,s);
+ for(const s of ['gh api repos/o/r/merges -f base=main','gh api graphql -f query="mutation{mergePullRequest(input:{})}"'])assert.equal(mergeWordsIn(s),true,s);
+});
+
+test('D1: a judgement that throws refuses a Bash merge in the hook, and nothing else',async()=>{
+ const {toolDecision,DECISIONS}=await import('../src/edit-context.mjs');
+ // every guard throws (the list is put back after)
+ const kept=DECISIONS.splice(0,DECISIONS.length,()=>{throw Error('boom');});
+ try{
+  const d=toolDecision({session_id:'s',tool_name:'Bash',cwd:'/tmp',tool_input:{command:'gh pr merge 1 --merge'}});
+  assert.equal(d?.decision,'deny');assert.match(d.reason,/読み切れなかった/);
+  assert.equal(toolDecision({session_id:'s',tool_name:'Bash',cwd:'/tmp',tool_input:{command:'ls'}}),null);
+  // with no Host behind (failClosed) it is check.failed, as before
+  assert.match(toolDecision({session_id:'s',tool_name:'Bash',cwd:'/tmp',tool_input:{command:'ls'}},{failClosed:true})?.reason??'',/判定に失敗/);
+ }finally{DECISIONS.splice(0,DECISIONS.length,...kept);}
+});
+
+test('D1: the Codex hook refuses an over-limit or unreadable Bash merge, and nothing else',async()=>{
+ const {runCodexHook}=await import('../src/codex-hook.mjs');
+ const {PassThrough}=await import('node:stream');
+ const read=async text=>{
+  let out='';const s=new PassThrough();const done=runCodexHook('edit-context',s,c=>{out+=c;},{spawn:()=>({status:0,stdout:''}),env:{}});
+  s.end(text);await done;return out?JSON.parse(out).hookSpecificOutput.permissionDecision:null;
+ };
+ const input=command=>JSON.stringify({hook_event_name:'PreToolUse',session_id:'c',turn_id:'t',cwd:'/tmp',tool_name:'Bash',tool_input:{command}});
+ assert.equal(await read(input('gh pr merge 1 --merge; : '+'x'.repeat(1100*1024))),'deny','over 1 MiB');
+ assert.equal(await read(input('ls '+'x'.repeat(1100*1024))),null);
+ assert.equal(await read(input('gh pr merge 1 --merge; : '+'x'.repeat(9*1024*1024))),'deny','over the 8 MiB read bound');
+ assert.equal(await read(input('ls '+'x'.repeat(9*1024*1024))),null);
+ assert.equal(await read(input('echo a\ngh pr merge 1 --merge; : '+'x'.repeat(9*1024*1024))),'deny','after a new line, over the read bound');
+ assert.equal(await read(input('echo a\ngh pr merge 1 --merge; : '+'x'.repeat(1100*1024))),'deny','after a new line, over 1 MiB');
+ assert.equal(await read(input('gh pr merge 1 --merge').slice(0,-2)),'deny','cut off');
 });

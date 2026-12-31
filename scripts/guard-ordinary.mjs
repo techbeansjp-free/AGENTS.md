@@ -175,15 +175,17 @@ export const CEILING=Object.freeze({
 
 // The replay of the real corpus (outside the repository), per 1,000 weighted rows of toolDecision on the real file
 // system and of the external-change guard alone (guard-replay, stub and --real-fs), with the guard's commit.
+// #2829: the hook never asks (ask 0); measured on cf9247bdd's guards (the later #2829 commits change no row of the corpus:
+// the per-row replay of both gives the same decisions and reasons).
 export const CORPUS=Object.freeze({
- commit:'44be4ff35',
- measured:'2026-12-29',
+ commit:'cf9247bdd',
+ measured:'2026-12-31',
  rows:24414,
  weighted:28498,
- toolDecision:Object.freeze({fs:'real',ask:68.5,deny:50.0}),
- toolDecisionStub:Object.freeze({fs:'stub',ask:57.5,deny:50.5}),
- externalStub:Object.freeze({fs:'stub',ask:66.0,deny:0.04}),
- externalRealFs:Object.freeze({fs:'real',ask:78.7,deny:0.04}),
+ toolDecision:Object.freeze({fs:'real',ask:0,deny:48.5}),
+ toolDecisionStub:Object.freeze({fs:'stub',ask:0,deny:49.0}),
+ externalStub:Object.freeze({fs:'stub',ask:0,deny:0.04}),
+ externalRealFs:Object.freeze({fs:'real',ask:0,deny:0.04}),
 });
 
 /** The rates per 1,000 weighted rows of the whole hook's decisions on a corpus, and whether they are above CORPUS. */

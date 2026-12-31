@@ -109,6 +109,12 @@ test('#2326 (review M1, re-check): a deny rule for a bare git commit in any sett
  assert.equal(toolDecision(call(chain,start),{commitRules:RULES})?.decision,'deny');
  put(wt,{permissions:{ask:['Bash(git add *)']}});
  assert.equal(decide(chain,start),null);
+ // #2829 D2: no ask rule is applied, also one written for commits or for the git -C form (v05/USAGE.md tells the user
+ // that Bash(git commit:*) does not reach the chain and Bash(git -C:*) does, on the Host)
+ for(const ask of ['Bash(git commit:*)','Bash(git -C:*)']){put(wt,{permissions:{ask:[ask]}});assert.equal(decide(chain,start),null,ask);}
+ const usage=fs.readFileSync(new URL('../v05/USAGE.md',import.meta.url),'utf8');
+ assert.match(usage,/`Bash\(git commit:\*\)`・`Bash\(git add:\*\)`は、ASCの手順が書く`git -C <worktree> add`・`git -C <worktree> commit`に当たらない/);
+ assert.match(usage,/`Bash\(git -C:\*\)`をaskに書く/);
  // Rules that do not name git add or commit are not applied.
  put(wt,{permissions:{deny:['Bash(git push * main*)','Read(./secrets/**)']}});
  assert.equal(decide(chain,start),null);

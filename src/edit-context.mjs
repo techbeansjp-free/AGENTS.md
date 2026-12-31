@@ -12,6 +12,7 @@
  * a refused gh/git operation chosen only at run time, src/external-change-guard.mjs; a refused `gh pr merge`, src/merge-guard.mjs, which
  * also gives the merge sections, and the sections of a PR creation and of a `host-session` launch, which reach the model with the
  * call's result). It never asks: an operation outside those rules, and an input or a decision that fails, get no decision and
+ * (#2829 D1: except a Bash call of those whose readable text holds a merge's words, refused as merge.unread)
  * are left to the Host's permissions, its sandbox and the protection of the system operated on. Guidance failures give no guidance. It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
  * no Git, no network, and of the project only the names of its top-level files and of directories two levels down, for the Docker and workspace paragraphs of 実装と検証の実行 (projectFacts, #2179 C5; unreadable gives them). #2179: the authorization section (認可を変えるとき) also comes with the first
  * edit of code whose own text (the edit tool's input, or the Bash command that statically writes the file) names
@@ -583,7 +584,7 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
  const specific=mine.find(({s})=>!s.common)??mine[0];
  return {output,section:specific.s.id,sections:mine.map(({s})=>s.id),...(seen.length?{read:seen.map(({s})=>s.id)}:{})};
 }
-// The hook input on stdin (at most 1 MiB, 2 seconds).
+// The hook input on stdin (at most maxBytes, 2 seconds).
 function readInput(stream,{timeoutMs=2000,maxBytes=1<<20}={}){
  return new Promise(resolve=>{
   const chunks=[];let size=0,done=false;
@@ -884,7 +885,7 @@ export function commitChainDecision(input,options={}){
  // so it does not stop the chain's `git -C <wt> commit`. A deny rule that would stop a bare git add or commit in any
  // settings file the Host reads is applied here to the chain (an ask rule, and a settings file that cannot be read, are not).
  // Only for a chain that stages or commits (review L1); a relative worktree is read from the shell's directory (review M1).
- if(committing&&wt&&!wt.expand&&wt.v)return commitRuleDecision(cwd,path.resolve(cwd,wt.v),{...options.commitRules,commands:ran});
+ if(committing&&wt&&!wt.expand&&wt.v)return commitRuleDecision(cwd,path.resolve(cwd,wt.v),{...options.commitRules,commands:ran,failClosed:options.failClosed});
  return null;
 }
 /** #2603 (commitRecordDecision): a `git commit` in a worktree made by worktree-create (its origin record) whose tree
@@ -1100,7 +1101,7 @@ export function commitRecordDecision(input,options={}){
  for(const target of commitTargets(command,cwd)){
   const wt=ascWorktreeOf(target.dir??target.fallback);
   // A commit behind a launcher that the record lets through still gets the deny of a Host rule for git commit.
-  const ruled=()=>target.launched&&cwd?commitRuleDecision(cwd,wt?.top??target.dir??target.fallback,{...options.commitRules,commands:[target.launched],exact:true,at:'launcherの後ろの`git commit`',guard:'ASC'}):null;
+  const ruled=()=>target.launched&&cwd?commitRuleDecision(cwd,wt?.top??target.dir??target.fallback,{...options.commitRules,commands:[target.launched],exact:true,at:'launcherの後ろの`git commit`',guard:'ASC',failClosed:options.failClosed}):null;
   if(!wt){const d=ruled();if(d)return d;continue;}
   let state=target.dir?target.edited?'edited':null:'place';
   if(!state){
@@ -1143,13 +1144,15 @@ export function bashRuleMatches(rule,commands){
 }
 /** #2326: the deny a settings rule gives a bare git add or commit, applied to the chain's git -C form (and to a
  * commit behind a launcher, options.at); null if none. An ask rule of the settings is the Host's own and not judged here
- * (the hook never asks), nor is a settings file that cannot be read. */
+ * (the hook never asks), nor is a settings file that cannot be read (options.failClosed: it throws, check.failed). */
 export function commitRuleDecision(cwd,worktree,options={}){
  // A launcher's commit is matched as the plain commit the Host matches: its own text only (options.exact).
  const commands=[...(options.exact?[]:['git add','git add -A','git commit','git commit -F x','git commit -m x']),...(options.commands??[])];
  for(const file of options.files??commitSettingsFiles(cwd,worktree,options)){
   let json;
-  try{json=JSON.parse(fs.readFileSync(file,'utf8'));}catch{continue;}
+  // CodeRabbit on cf9247bdd: with no Host behind the call (options.failClosed) a settings file that exists but cannot be
+  // read or parsed is a judgement that failed (check.failed), as main stopped it; the hook skips it (the Host decides)
+  try{json=JSON.parse(fs.readFileSync(file,'utf8'));}catch(error){if(options.failClosed===true&&error?.code!=='ENOENT'&&error?.code!=='ENOTDIR')throw error;continue;}
   const list=json?.permissions?.deny;
   if(!Array.isArray(list))continue;
   const hit=list.find(rule=>bashRuleMatches(rule,commands));
@@ -1169,7 +1172,7 @@ export function commitRuleDecision(cwd,worktree,options={}){
 // scripts and the wrapper "$@" commands that the command runs, so the other guards judge them). Each is a function
 // (input, options) -> null | {decision: 'deny', reason}, without network or process (#2603: commitRecordDecision runs
 // git, only for a top-level `git commit` in a worktree whose origin record it found by reading files). A decision that
-// fails gives nothing: the call is left to the Host.
+// fails gives nothing: the call is left to the Host (#2829 D1: but a Bash merge's words are refused, unreadMergeDecision).
 export const DECISIONS=[deleteDecision,memoryWriteDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision,commitChainDecision,commitRecordDecision,externalChangeDecision];
 // the guards that judge the code of a script file run as written directly (toolDecision): merge, delete and gh api
 const SCRIPT_DECISIONS=[deleteDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision];
@@ -1196,6 +1199,41 @@ function malformedInput(input){
  if(tool==='Agent'||tool==='Task')return !plainObject(t)||!optional(t.prompt,'string')||!optional(t.subagent_type,'string')||!optional(t.run_in_background,'boolean');
  return false;
 }
+// #2829 (D1, the coordinator's decision (a)): a Bash call the hook could not read whole (over the input limit, cut off,
+// a shape it cannot read) or whose judgement threw is refused only when its readable text holds the words of a merge
+// (gh … pr … merge, gh … api … merge, enqueuePullRequest, mergePullRequest), as the merge rule is ASC's own work rule;
+// anything else gets no decision (the Host decides). Only the words are looked for: nothing is lexed. Each word is
+// searched for after the one before it (linear in the text, as merge-guard's `after`).
+const follows=(...res)=>s=>{let at=0;for(const re of res){re.lastIndex=at;const m=re.exec(s);if(!m)return false;at=m.index+m[0].length;}return true;};
+const MERGE_WORDS=[follows(/\bgh\b/g,/\bpr\b/g,/\bmerge\b/g),follows(/\bgh\b/g,/\bapi\b/g,/\bmerges?\b|enqueuePullRequest|mergePullRequest/g),s=>/enqueuePullRequest|mergePullRequest/.test(s)];
+/** Whether a text holds the words of a merge (#2829 D1; the words only, nothing lexed). */
+export const mergeWordsIn=text=>typeof text==='string'&&MERGE_WORDS.some(t=>t(text));
+const UNREAD_MERGE_REASON='ASCのhookの読取り：mergeの語を含むBashの命令を読み切れなかった（入力が上限を超えた・形を読めない・判定に失敗した）ので、merge-checkを経たmergeか確かめられない。';
+/** The deny of a Bash call the hook could not read or judge whose text holds a merge's words (#2829 D1), else null. */
+export function unreadMergeDecision(text){return mergeWordsIn(text)?guided('deny','merge.unread',UNREAD_MERGE_REASON):null;}
+// The readable text of a Bash call's input that the hook could not read as a whole: its command, else the input as JSON.
+// (An input whose fields throw when read gives null.)
+const bashText=input=>{
+ try{
+  if(input?.tool_name!=='Bash')return null;
+  const t=input.tool_input;if(typeof t?.command==='string')return t.command;
+  return JSON.stringify(t)??null;
+ }catch{return null;}
+};
+// The hook's raw input that it could not parse (cut at the limit, a time-out, invalid JSON): a Bash call (its tool_name,
+// which the Host writes before tool_input) with a merge's words is refused; anything else gets nothing.
+// A JSON string escape (\n, \t, \", \\, \uXXXX) is read as a space, so a word after a new line or a tab is a word.
+const RAW_BASH=/"tool_name"\s*:\s*"Bash"/,JSON_ESCAPE=/\\(?:u[0-9a-fA-F]{4}|.)/g;
+/** The PreToolUse output of unreadMergeDecision for a Bash command (#2829 D1): a deny, or ''. */
+export function unreadMergeOutput(command){const d=unreadMergeDecision(command);return d?permissionOutput(d):'';}
+/** The PreToolUse output for a raw hook input that could not be read whole (#2829 D1): a deny, or ''. */
+export function unreadHookOutput(text){
+ const d=typeof text==='string'&&RAW_BASH.test(text)?unreadMergeDecision(text.replace(JSON_ESCAPE,' ')):null;
+ return d?permissionOutput(d):'';
+}
+// #2829 (D1): the hook judges an input of at most INPUT_LIMIT bytes; a longer one is read up to SCAN_LIMIT (the Codex
+// adapter's bound) only to look for a merge's words in its Bash command.
+const INPUT_LIMIT=1<<20,SCAN_LIMIT=8<<20;
 // #2609 (C): how deep the commands that wrappers' "$@" run (bash w.sh bash w.sh …) are judged; deeper ones are refused.
 const POSITIONAL_DEPTH=4;
 /** The hook's decision on a tool call: a deny (guided, ASC's own rules above), or null. */
@@ -1203,7 +1241,8 @@ export function toolDecision(input,options={}){
  // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused here, whatever a decision says: a wrong
  // stop there leaves the user unable to implement at all.
  if(EDIT_TOOLS.has(input?.tool_name))return null;
- try{if(malformedInput(input))return null;}catch{return null;}
+ // #2829 (D1): a shape the hook cannot read gives no decision, except a Bash call holding a merge's words
+ try{if(malformedInput(input))return unreadMergeDecision(bashText(input));}catch{return unreadMergeDecision(bashText(input));}
  const positional=[],scripts=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
  let refused=null,failed=false;
  // #2756: a command judged for the merge, delete and gh api guards only (options.guardsOnly): those guards, and the
@@ -1227,7 +1266,7 @@ export function toolDecision(input,options={}){
    // gh `true` pr "$@": the merge guard's merge.chosen, as for gh `true` pr merge 1); else the guard's own refusal
    if(d?.decision==='deny'&&decide===externalChangeDecision&&(positional.length||scripts.length)){refused=d;break;}
    if(d?.decision==='deny')return d;
-  }catch{failed=true;/* a decision that fails gives nothing in the hook (the call is left to the Host); see failClosed */}
+  }catch{failed=true;/* a decision that fails gives nothing in the hook (the call is left to the Host), except a merge's words (#2829 D1); see failClosed */}
  }
  // #2609 (C): each command a wrapper's "$@" runs is judged by every guard as if written directly where the wrapper runs
  // (bash w.sh gh pr merge 1 as gh pr merge 1), so reading the wrapper's "$@" does not let a merge or deletion through
@@ -1277,7 +1316,8 @@ export function toolDecision(input,options={}){
  }
  // options.failClosed: a caller with no Host behind it (a command ASC starts itself, the exec-time shim) is refused when a
  // guard could not judge it, so a failing guard does not let a merge or a deletion run there unconfirmed
- return refused??(failed&&options.failClosed===true?guided('deny','check.failed','ASCのguardの判定に失敗した。Hostの確認が無い所で起動する命令なので、実行しない。'):null);
+ // #2829 (D1): in the hook, a judgement that failed refuses a Bash call holding a merge's words only
+ return refused??(!failed?null:options.failClosed===true?guided('deny','check.failed','ASCのguardの判定に失敗した。Hostの確認が無い所で起動する命令なので、実行しない。'):unreadMergeDecision(bashText(input)));
 }
 /**
  * The guards' judgement of a command ASC starts itself, not through the Bash tool, so no PreToolUse hook saw it: a test
@@ -1540,8 +1580,10 @@ export function preToolUse(input,options={}){
  options=Object.defineProperty(Object.create(Object.getPrototypeOf(original),Object.getOwnPropertyDescriptors(original)),'storageReady',{
   value:()=>{ready??=storageCapability(original.stateDir??defaultStateDir());return ready();},enumerable:true,configurable:true,
  });
- // an input whose shape the hook cannot read gets nothing from it: no decision, no guidance (the Host decides)
- try{if(malformedInput(input))return '';}catch{return '';}
+ // an input whose shape the hook cannot read gets nothing from it: no decision, no guidance (the Host decides), except
+ // the deny of a Bash call holding a merge's words (#2829 D1)
+ const unread=()=>{const d=unreadMergeDecision(bashText(input));return d?permissionOutput(d):'';};
+ try{if(malformedInput(input))return unread();}catch{return unread();}
  const d0=toolDecision(input,options.decision);
  const gate=gateOf(input,options);
  const d=gate?guided('deny',[...kindsOf(d0),...kindsOf(gate)],d0?`${d0.reason}\n\n${gate.reason}`:gate.reason):d0;
@@ -1558,10 +1600,18 @@ export function preToolUse(input,options={}){
 export async function runEditContextHook(stream=process.stdin,options={},stdout=process.stdout){
  let output;
  try{
-  const {text,incomplete}=await readInput(stream);
+  const {text,incomplete}=await readInput(stream,{maxBytes:SCAN_LIMIT});
   // an input the hook cannot read whole (over the limit, a time-out, a read error) or cannot parse gets nothing: the
-  // Host decides the call as it would without ASC
-  output=incomplete?'':preToolUse(JSON.parse(text),options);
+  // Host decides the call as it would without ASC; #2829 (D1): except the deny of a Bash call holding a merge's words
+  // (its command when it parses, else the text read)
+  let input;
+  if(!incomplete){try{input=JSON.parse(text);}catch{input=undefined;}}
+  if(input===undefined)output=unreadHookOutput(text);
+  else if(Buffer.byteLength(text)>INPUT_LIMIT)output=unreadMergeOutput(bashText(input));
+  else{
+   try{output=preToolUse(input,options);}
+   catch{const d=unreadMergeDecision(bashText(input));output=d?permissionOutput(d):'';}
+  }
  }catch{output='';}
  if(output)stdout.write(output+'\n');
 }
