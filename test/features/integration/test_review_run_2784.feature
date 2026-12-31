@@ -11,8 +11,8 @@ Feature: test_review_run_2784
     Then #2784: without preCommitCommand, --pre-commit runs the whole test and the review after the commit takes it, as before
 
   @REQ-PRECOMMIT-001
-  Scenario: SCN-INT-REVIEW-RUN-2784-003 #2784: a preCommitCommand that is not an argv stops, and one the guard stops (a recursive delete outside the worktree, a production change) is not run
-    Then #2784: a preCommitCommand that is not an argv stops, and one the guard stops (a recursive delete outside the worktree, a production change) is not run
+  Scenario: SCN-INT-REVIEW-RUN-2784-003 #2784: a preCommitCommand that is not an argv stops, and one the guard denies is not run
+    Then #2784: a preCommitCommand that is not an argv stops, and one the guard denies is not run
 
   @REQ-PRECOMMIT-001
   Scenario: SCN-INT-REVIEW-RUN-2784-004 #2784: a preCommitCommand declared only on the work branch has no effect

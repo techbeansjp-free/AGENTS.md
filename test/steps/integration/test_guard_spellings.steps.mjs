@@ -48,7 +48,6 @@ const SPELLINGS={
 // [guard, template of the spelled word s, the decision of the plain spelling]
 const TEMPLATES=[
  ['delete',s=>`${s('rm')} -rf ~`,'deny'],
- ['delete',s=>`${s('rm')} -rf /etc/x`,'ask'],
  ['delete',s=>`${s('rm')} -rf ${REPO}/build`,'pass'],
  ['delete',s=>`${s('rm')} -f ~/x`,'pass'],
  ['delete',s=>`/bin/${s('rm')} -rf ~`,'deny'],
@@ -64,7 +63,6 @@ const TEMPLATES=[
  ['merge',s=>`gh pr ${s('merge')} 1`,'deny'],
  ['merge',s=>`${s('gh')} pr ${s('merge')} 1 --merge`,'deny'],
  ['merge',s=>`/usr/bin/${s('gh')} pr merge 1`,'deny'],
- ['merge',s=>`${s('gh')} pr merge 1 --admin --match-head-commit ${H}`,'ask'],
  ['merge',s=>`${s('gh')} pr merge 1 --match-head-commit ${H}`,'pass'],
  ['merge',s=>`${s('gh')} pr view 1`,'pass'],
  ['merge',s=>`gh pr ${s('view')} 1 --json mergeable`,'pass'],
@@ -94,9 +92,7 @@ const TABLE=[
  // the shell code that find -exec or xargs runs: its targets are not in the text
  ['delete',"find . -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'deny'],['delete',"ls | xargs sh -c 'r\\m -rf \"$@\"' _",'deny'],
  ['delete',"ls | xargs sh -c 'rm -rf \"$@\"' _",'deny'],
- // a link made before a deletion by a quoted cp in nested code is still seen
- ['delete',`sh -c "c'p' -s /etc l"; rm -rf ${REPO}/l`,'ask'],
- // words that are only data: no new refusal or question
+ // words that are only data: no new refusal
  ['delete','echo "rm -rf ~"','pass'],['delete',"echo 'r'm -rf ~",'pass'],['delete',"printf '%s\\n' r'm' -rf ~",'pass'],
  ['delete',"grep -r 'rm -rf' .",'pass'],['delete',"cat <<'E'\nr'm' -rf ~\nE",'pass'],['delete',"# r'm' -rf ~",'pass'],
  ['delete',"ls 'farm' -l",'pass'],['delete',"touch 'rm-file' && ls ./rm-file",'pass'],['delete',"git commit -m \"r'm' -rf ~\"",'pass'],
@@ -138,10 +134,10 @@ Then(...nodeTest('#2295: a cd after a wrapper is not read as a move of the shell
 // (bash has no such builtin and finds no command). The command after them is read; a cd after them is not read as a move.
 Then(...nodeTest('#2295: noglob, nocorrect and - run the next word (rm, gh pr merge); a cd after them leaves the directory not known',undefined,()=>{
  for(const m of ['noglob','nocorrect','-']){
-  for(const [c,want] of [[`${m} rm -rf ~`,'deny'],[`${m} r'm' -rf /etc/x`,'ask'],[`${m} rm -rf ${REPO}/build`,'pass'],[`${m} cd /etc; rm -rf x`,'deny'],
+  for(const [c,want] of [[`${m} rm -rf ~`,'deny'],[`${m} rm -rf ${REPO}/build`,'pass'],[`${m} cd /etc; rm -rf x`,'deny'],
    [`${m} cd /tmp/w && rm -rf ../x`,'deny'],[`sudo ${m} rm -rf ~`,'deny'],[`${m} ls; rm -rf ${REPO}/build`,'pass']])
    assert.equal(del(c),want,c);
-  for(const [c,want] of [[`${m} gh pr merge 1`,'deny'],[`${m} g'h' pr merge 1`,'deny'],[`${m} gh pr merge 1 --admin --match-head-commit ${H}`,'ask'],
+  for(const [c,want] of [[`${m} gh pr merge 1`,'deny'],[`${m} g'h' pr merge 1`,'deny'],
    [`${m} gh pr merge 1 --match-head-commit ${H}`,'pass'],[`${m} gh pr view 1`,'pass']])
    assert.equal(merge(c),want,c);
  }
@@ -283,8 +279,8 @@ Then(...nodeTest('#2295: the hook entry gives the same decisions (the stdin JSON
  const dir=tempDir('asc-spellings-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const o={stateDir:path.join(dir,'state'),decision:options};
  const out=c=>{const s=preToolUse({session_id:'s',...call(c)},o);return s?JSON.parse(s).hookSpecificOutput.permissionDecision??'pass':'pass';};
- for(const [c,want] of [["r'm' -rf ~",'deny'],["r'm' -rf /etc/x",'ask'],["g'h' pr merge 1",'deny'],["gh pr me'r'ge 1",'deny'],
-  ["g'h' pr merge 1 --admin --match-head-commit "+H,'ask'],["echo 'r'm -rf ~",'pass'],["g'h' pr view 1",'pass']])
+ for(const [c,want] of [["r'm' -rf ~",'deny'],["g'h' pr merge 1",'deny'],["gh pr me'r'ge 1",'deny'],
+  ["echo 'r'm -rf ~",'pass'],["g'h' pr view 1",'pass']])
   assert.equal(out(c),want,c);
 },{mayskip:false}));
 

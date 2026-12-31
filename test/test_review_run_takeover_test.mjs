@@ -122,6 +122,7 @@ test('given the re-check limit and a recorded command the guard now stops, when 
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,launches);assert.equal(f.testRuns(),tests);
  assert.match(stopped.stdout,/testだけを実行する命令を--test-commandに渡して同じ命令を実行する/);
  assert.doesNotMatch(stopped.stdout,/light-path.jsonにtestだけを実行するtestCommandを宣言する/);
+ assert(stopped.stdout.includes(`止める命令なので実行しない（${STOP_REASON}）`),stopped.stdout);
  const r=await f.run(['--request-file',f.requestFile,'--restart','--test-command',replacement.command],deps);
  assert.equal(r.exitCode,0,r.stdout);assert.equal(f.launches().length,launches+1,r.stdout);
  assert.equal(replacement.runs(),1);assert.equal(f.testRuns(),tests,'the stopped command did not run');

@@ -140,14 +140,11 @@ test('the chain: a launcher before git commit is read only where nothing but the
  assert.equal(piped?.decision,'deny');assert.doesNotMatch(piped.reason,/commitの間に別の命令/,'refused for the launcher, not as a command between');
 });
 
-test('a change to production and an irreversible delete behind a launcher still ask or are refused, also after a commit that passes',async t=>{
+test('an irreversible delete behind a launcher is still refused, also after a commit that passes',async t=>{
  const f=ascRepo(t),inside=path.join(f.repo,'lib');
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  const commit='mise exec -- git commit -am x';
  assert.equal(toolDecision(call(commit,inside)),null,'the commit alone passes');
- for(const c of ['mise exec -- terraform apply','mise x -- kubectl apply -f prod.yaml','mise exec node@24 -- npm publish','mise exec -- gh release create v1']){
-  for(const command of [c,`${commit} && ${c}`]){const d=toolDecision(call(command,inside));assert.equal(d?.decision,'ask',command);}
- }
  // an irreversible delete in the same call as a commit behind a launcher is refused as without the commit
  for(const c of ['rm -rf "$DIR"','rm -rf ~','rm -rf /']){
   for(const command of [c,`${commit} && ${c}`,`${commit}; ${c}`])assert.equal(toolDecision(call(command,inside))?.decision,'deny',command);
@@ -177,13 +174,13 @@ test('--no-all after -a commits the index: a staged change that differs from the
  }
 });
 
-test('a Host rule that denies or asks for git commit gives a separate launcher commit the same outcome (Claude Code matches the start)',async t=>{
+test('a Host rule that denies git commit gives a separate launcher commit the same outcome (Claude Code matches the start)',async t=>{
  const f=ascRepo(t),inside=path.join(f.repo,'lib');
  assert.equal((await f.run(['--pre-commit'])).exitCode,0);
  const config=tempDir('asc-commit-launcher-rule-'),rules={env:{CLAUDE_CONFIG_DIR:config},platform:'linux',managed:path.join(config,'no-managed.json')};
  const settings=p=>fs.writeFileSync(path.join(config,'settings.json'),JSON.stringify({permissions:p}));
  const decide=c=>commitRecordDecision(call(c,inside),{commitRules:rules});
- for(const [p,want] of [[{deny:['Bash(git commit:*)']},'deny'],[{ask:['Bash(git commit*)']},'ask'],[{deny:['Bash(git commit -am*)']},'deny']]){
+ for(const [p,want] of [[{deny:['Bash(git commit:*)']},'deny'],[{deny:['Bash(git commit -am*)']},'deny']]){
   settings(p);
   for(const l of LAUNCHED){
    const d=decide(`${l} git commit -am x`);
@@ -194,8 +191,8 @@ test('a Host rule that denies or asks for git commit gives a separate launcher c
  }
  settings({deny:['Bash(git -C *)']});
  for(const l of LAUNCHED)assert.equal(decide(`${l} git -C ${f.repo} commit -am x`)?.decision,'deny',l);
- // a rule that stops neither, and no rule: the launcher commit passes as the plain one does
- settings({deny:['Bash(git push:*)'],ask:['Bash(npm publish*)']});
+ // a rule that stops neither, an ask rule (the Host's own, #2829), and no rule: the launcher commit passes as the plain one does
+ settings({deny:['Bash(git push:*)'],ask:['Bash(git commit*)']});
  for(const l of LAUNCHED)assert.equal(decide(`${l} git commit -am x`),null,l);
  // only the commit's own text is matched, as the Host matches a plain commit: no git add, no other commit form
  settings({deny:['Bash(git add*)','Bash(git commit -m*)']});
@@ -210,8 +207,8 @@ test('a Host rule that denies or asks for git commit gives a separate launcher c
  settings({deny:['Bash(git commit:*)']});
  assert.equal(decide('git commit -am x'),null);
  assert.equal(decide('git commit -am x; mise exec -- git commit -am y')?.decision,'deny');
- // an ask does not hide a later refusal of the record
- settings({ask:['Bash(git commit:*)']});
+ // a passing launcher commit does not hide a later refusal of the record
+ settings({});
  assert.equal(decide(`mise exec -- git commit -am x; git -C ${f.repo} commit -am y >out`)?.decision,'deny');
 });
 

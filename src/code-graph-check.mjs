@@ -168,8 +168,7 @@ function report({root,extractors,graph,inspected,unhandled,unreadable,outputDir}
 /**
  * Checks the repository. Throws (exit 1) when it cannot check; otherwise writes the results to outputDir (a new
  * directory; by default one under the system temporary directory) and returns {exitCode, report, outputDir}.
- * decide: the guards' judgement of each extractor's argv; any decision (deny or ask) stops before that extractor starts,
- * since nobody can confirm inside the CLI.
+ * decide: the guards' judgement of each extractor's argv; a deny stops before that extractor starts.
  */
 // Unhandled files are the tracked ones. Exceptions are also read from files not yet added (and not ignored): the
 // extractors read the working tree, and a test before the commit must see the same exceptions as one after it.
@@ -217,7 +216,7 @@ export async function extractGraph(root,config,decide){
  for(const extractor of config.extractors){
   const argv=[...extractor.command,root];
   const guard=startedCommandDecision(argv,root,decide);
-  if(guard)fail(`抽出器 ${extractor.name} を起動しない: ASC の確認が${guard.decision==='deny'?'拒否':'利用者への確認'}と判定した（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。CLI の中では確認できないため止める`);
+  if(guard)fail(`抽出器 ${extractor.name} を起動しない: ASC の確認が拒否と判定した（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）`);
   const run=await runExtractor(argv,root,JSON.stringify(chained),{timeoutMs:extractor.timeoutSeconds*1000});
   if(run.failure)fail(`抽出器 ${extractor.name} が失敗した: ${run.failure}。残りの結果だけでは検査しない`);
   let output;

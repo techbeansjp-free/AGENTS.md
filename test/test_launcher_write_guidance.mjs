@@ -1,6 +1,6 @@
 /** A command that a launcher starts (mise exec --, uv run, setsid …) gets the same write guidance as the same command
  * written alone (#2694): src/bash-writes.mjs reads the launcher with the external-change guard's grammar (LAUNCHERS:
- * launchStarts…, given by src/edit-context.mjs), and only the guidance changes; the decisions (deny, ask, pass) stay as
+ * launchStarts…, given by src/edit-context.mjs), and only the guidance changes; the decisions (deny, pass) stay as
  * they were. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -119,9 +119,8 @@ test('the decisions stay: a launched write into the memory is not newly refused;
  for(const c of ['mise exec -- rm -rf ./build','uv run touch ./x','setsid tee out','mise exec -- npm test','uv run pytest','mise exec --cd sub -- touch a','pnpm exec touch a'])assert.equal(decide(c),'pass',c);
 });
 
-test('本番の変更・取り消せない削除の確認が残る：a launched production change is asked, an irreversible deletion and a merge without a grant are refused',()=>{
+test('a launched irreversible deletion and a launched merge without a grant are refused',()=>{
  const decide=c=>toolDecision({session_id:'s',cwd:'/tmp/w',tool_name:'Bash',tool_input:{command:c}})?.decision??'pass';
- for(const c of ['mise exec -- kubectl apply -f x.yaml','kubectl apply -f x.yaml'])assert.equal(decide(c),'ask',c);
  for(const c of ['mise exec -- rm -rf /','uv run rm -rf ~','rm -rf /','mise exec -- gh pr merge 12 --merge'])assert.equal(decide(c),'deny',c);
 });
 

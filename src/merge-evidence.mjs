@@ -14,7 +14,7 @@
  *   must be the HEAD of a usable pass whose read content names the same PR node id (prNodeId, src/merge-check.mjs); a
  *   pass without it (an older merge-check) is not used for it. Other commands are not checked (#2186);
  *   ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard. ASC_MERGE_EVIDENCE=0 turns off this check alone: the
- *   binding to a full --match-head-commit, the --admin confirmation and the refusals of src/merge-guard.mjs stay. It is
+ *   binding to a full --match-head-commit and the refusals of src/merge-guard.mjs stay. It is
  *   the person's way past a merge-check that misjudges or cannot determine a PR; no word of anyone makes merge-check pass.
  * - A failure record names what failed and how (outcome: the failing items by kind, unmet or undetermined, and the command
  *   that runs the same check again), and a refusal of a HEAD that such a record names says it, so no refusal leaves the
@@ -391,7 +391,7 @@ function failureNote(sha,found,common,pr=null){
  // with the same HEAD (an enqueue names a node id, a merge without a number the current branch) may have failed on its own
  // findings, which are not this PR's (CodeRabbit on PR #2705). merge-check gives it in blocking.ownerExit either way.
  if(o.unmet.length)return `。最後のmerge-check（${last.recordedAt}）では、満たされていない条件がある（${o.unmet.join('、')}${o.undetermined.length?`。確かめられない項目：${o.undetermined.join('、')}`:''}）。その出力の各項目の手順で直してから、${run}で判定し直す${pr!==null&&o.unmet.some(n=>REVIEW_ITEMS.includes(n))?`。${REVIEW_EXIT}`:''}`;
- if(o.undetermined.length)return `。最後のmerge-check（${last.recordedAt}）は、ASCが確かめられない項目（${o.undetermined.join('、')}）だけで不合格になり、PRは保留にしてある（満たされていない条件は見つかっていない）。${run}で判定し直す。人の承認では合格にならない。判定し直しても確かめられないときは、利用者だけが、Hostの設定の\`ASC_MERGE_EVIDENCE=0\`で合格の記録の照合だけを外せる（HEADの拘束と\`--admin\`の確認は残る）`;
+ if(o.undetermined.length)return `。最後のmerge-check（${last.recordedAt}）は、ASCが確かめられない項目（${o.undetermined.join('、')}）だけで不合格になり、PRは保留にしてある（満たされていない条件は見つかっていない）。${run}で判定し直す。人の承認では合格にならない。判定し直しても確かめられないときは、利用者だけが、Hostの設定の\`ASC_MERGE_EVIDENCE=0\`で合格の記録の照合だけを外せる（HEADの拘束は残る。Hostの確認とは別である）`;
  return o.error?`。最後のmerge-check（${last.recordedAt}）は実行時の誤りで終わった（記録された誤りの文：「${o.error}」）。${run}で判定し直す`:'';
 }
 const ADVICE=`${howOf('merge.evidence')}、${EVIDENCE_TTL_MS/60000}分以内に同じHEADの完全なSHAを\`--match-head-commit\`に直接書いてmergeする。exit 0以外ならmergeしない（skills/asc/references/merge-grant.mdの「許可されたmergeの直前」）。mergeの許可が無ければmergeしない。`;

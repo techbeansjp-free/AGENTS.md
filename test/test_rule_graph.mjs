@@ -16,7 +16,6 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {runChecks,compareBaseline,DEFAULT_GRAPH,DEFAULT_BASELINE} from '../scripts/rule-graph-check.mjs';
 import {reviewTransitions,transitionOf,MAX_RECHECKS,REVIEW_KINDS} from '../src/review-evidence.mjs';
-import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {mergeDecision,ghWriteDecision} from '../src/merge-guard.mjs';
 import {mergeEvidenceDecision} from '../src/merge-evidence.mjs';
 import {DECISIONS} from '../src/question-decisions.mjs';
@@ -38,10 +37,10 @@ test('the checker finds no violation outside the baseline, no stale entry, and e
  assert.deepEqual(fresh.map(v=>`${v.check} ${v.key}: ${v.message}`),[]);
  assert.deepEqual(stale,[]);
  const labels=new Set(known.map(v=>v.label));
- // A1 and A3 are resolved by #2548 (a script file's listed operation asks; code not read without a sign is not asked about: refused with guidance, #2560)
- // A2 is resolved by #2708: a listed word only in a string or a comment of interpreter code written in the command passes; code reaching a sink asks.
+ // A1–A4 (the external-change confirmation) are resolved: A1 and A3 by #2548, A2 by #2708, and A4 by #2829, which removed
+ // the hook's confirmations.
  // B3 (the gh api merge route reached merged without merge-check) is resolved by #2663: the hook refuses it.
- for(const label of ['A4','B1','B2','B4','C1','C2','C3','C4','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
+ for(const label of ['B1','B2','B4','C1','C2','C3','C4','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
  // C2 alone compares a declared attribute: what a word says, read in the #2550 analysis (no owner decision is recorded;
  // the owner renames the words in phase 2). Its effect is found in the doc. Every other label is derived from the rows, whose conditions and meanings are written by hand from the code
  // and compared with it below.
@@ -249,25 +248,6 @@ test('merge-check items, outcomes and the aggregation equal the code',()=>{
   const a=Object.fromEntries(aggVars.map(v=>[v,present.some(o=>node(`mc.outcome.${o}`).attrs.presenceVar===v)]));
   assert.equal(winner(agg,a)[0].to,passed?'mc.passed':pending?'mc.pending':'mc.failed',present.join(','));
  }
-});
-
-test('each external-change form decides as its example does in externalChangeDecision',()=>{
- const examples=graph.examples.filter(x=>x.node==='ext.input'),rows=graph.edges.filter(e=>e.from==='ext.input').map(e=>({priority:0,...e}));
- assert.deepEqual([...new Set(examples.map(x=>x.assign.form))].sort(),[...variable('form').values].sort());
- const exercised=new Set();
- for(const x of examples){
-  const cwd=tempDir('asc-rule-graph-ext-');
-  try{
-   for(const [name,content] of Object.entries(x.files??{}))fs.writeFileSync(path.join(cwd,name),content);
-   const command=x.command??`${x.repeat.prefix}${Array(x.repeat.count).fill(x.repeat.unit).join(' ')}${x.repeat.suffix}`;
-   const d=externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{}});
-   const w=winner(rows,x.assign);
-   assert.equal(w.length,1,json(x.assign));exercised.add(w[0].id);
-   assert.equal(d?.decision==='ask'?'ext.ask':d?.decision==='deny'?'ext.deny':'ext.allow',x.expect,`${json(x.assign)}: ${command.slice(0,60)}`);
-   assert.equal(w[0].to,x.expect,`the row of ${json(x.assign)}`);
-  }finally{fs.rmSync(cwd,{recursive:true,force:true});}
- }
- assert.deepEqual([...exercised].sort(),rows.map(r=>r.id).sort(),'every row of the hook has an example');
 });
 
 test('each merge action of the examples is refused by a merge hook, or passes them where the graph says it is not read',()=>{

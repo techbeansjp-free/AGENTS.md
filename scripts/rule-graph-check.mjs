@@ -17,9 +17,8 @@
  * - that every code, doc and test ref resolves (the file exists and names the declaration, heading or test).
  * - #2594, the ways to write (writeGuidance, against src/write-guidance.mjs): every kind of WRITE_GUIDANCE is listed in
  *   the graph and every kind of the graph is in it (missing, orphan); every decision of the hook has a kind: each function
- *   of DECISIONS (src/edit-context.mjs) is the code of a kind, and
- *   each class of EXTERNAL_DECISION that asks is named by a kind (uncovered); a deny or ask is built only through guided()
- *   (literal: no `decision:'deny'|'ask'` in src/ outside src/write-guidance.mjs); each kind names a line of the index and
+ *   of DECISIONS (src/edit-context.mjs) is the code of a kind; a deny is built only through guided() (literal: no
+ *   `decision:'deny'|'ask'` in src/ outside src/write-guidance.mjs; the hooks never ask); each kind names a line of the index and
  *   the index is at most 10 lines (group).
  * A violation is keyed by its check and the ids of its elements, never by its message. The baseline
  * (rules/asc-rule-graph.baseline.json) pins the known ones with a label (B1…, C1…): the run fails on a violation not in it
@@ -388,10 +387,10 @@ export const INDEX_MAX_LINES=10;
 /** #2594: what the ways to write are checked against, read from the code under root (tests pass their own). */
 export async function guidanceSources(root){
  const load=f=>import(pathToFileURL(path.join(root,f)).href);
- const [wg,ec,ext]=await Promise.all([load('src/write-guidance.mjs'),load('src/edit-context.mjs'),load('src/external-change-guard.mjs')]);
+ const [wg,ec]=await Promise.all([load('src/write-guidance.mjs'),load('src/edit-context.mjs')]);
  const srcDir=path.join(root,'src'),files=Object.fromEntries(fs.readdirSync(srcDir).filter(f=>f.endsWith('.mjs')).sort().map(f=>[`src/${f}`,fs.readFileSync(path.join(srcDir,f),'utf8')]));
  return {guidance:wg.WRITE_GUIDANCE,groups:wg.GUIDANCE_GROUPS,index:wg.writeGuidanceIndex(),
-  decisions:ec.DECISIONS.map(f=>f.name),externalDecision:{...ext.EXTERNAL_DECISION},files};
+  decisions:ec.DECISIONS.map(f=>f.name),files};
 }
 // A comment line (// …, * … of a block comment) only describes the form.
 const COMMENT_LINE=/^\s*(?:\/\/|\/?\*)/;
@@ -402,8 +401,6 @@ function guidanceChecks(graph,src,add){
  for(const k of listed.keys())if(!Object.hasOwn(src.guidance,k))add({check:'guidance',key:`orphan:${k}`,basis:'derived',elements:[k],message:`writeGuidance ${k} has no way to write in src/write-guidance.mjs`});
  const deciders=new Set([...listed.values()].map(w=>{try{return parseRef(w.code).name;}catch{return null;}}));
  for(const f of src.decisions)if(!deciders.has(f))add({check:'guidance',key:`decider:${f}`,basis:'derived',elements:[f],message:`the hook decision ${f} (DECISIONS of src/edit-context.mjs) is the code of no kind in writeGuidance`});
- const named=new Set(Object.values(src.guidance).flatMap(e=>e.classes??[]));
- for(const [cls,to] of Object.entries(src.externalDecision))if(to==='ask'&&!named.has(cls))add({check:'guidance',key:`class:${cls}`,basis:'derived',elements:[cls],message:`the external class ${cls} asks, and no kind names it (classes)`});
  for(const [k,e] of Object.entries(src.guidance))if(!Object.hasOwn(src.groups,e.group))add({check:'guidance',key:`group:${k}`,basis:'derived',elements:[k],message:`${k} names the index line ${e.group}, which is not in GUIDANCE_GROUPS`});
  const lines=src.index.split('\n').length;
  if(lines>INDEX_MAX_LINES)add({check:'guidance',key:'index',basis:'derived',elements:[],message:`the index of the ways to write has ${lines} lines (at most ${INDEX_MAX_LINES})`});

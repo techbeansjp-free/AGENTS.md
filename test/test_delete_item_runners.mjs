@@ -2,7 +2,7 @@
  * #2762: a recursive deletion that busybox, toybox, chronic, gtimeout, GNU parallel or fd -x runs is judged as the same
  * deletion written alone (busybox rm -rf ~ as rm -rf ~, parallel rm -rf ::: ~ as rm -rf ~, fd . / -x rm -rf as
  * find / -exec rm -rf {} ;). A deletion in the working areas through them still passes, and so does a command that
- * deletes nothing. The confirmations before a change of production and an irreversible deletion stay.
+ * deletes nothing.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,11 +25,12 @@ test('#2762: a deletion of home or root through busybox, toybox, chronic, gtimeo
   ['parallel -j 4 rm -rf ::: /','rm -rf /'],
   ['fd . / -x rm -rf','find / -exec rm -rf {} +'],
   ['fd . ~ -X rm -rf','find ~ -exec rm -rf {} +'],
-  ['fd -e log . / -x rm -rf','find / -name *.log -exec rm -rf {} ;'],
  ]){
   assert.notEqual(decide(alone),'pass',alone);
   assert.equal(decide(command),decide(alone),command);
  }
+ // A selective find from the root passes written alone (#2829), and so through fd -e.
+ assert.equal(decide('fd -e log . / -x rm -rf'),decide('find / -name *.log -exec rm -rf {} ;'));
 });
 
 test('#2762 (review 001 H1, H2, M1, Q1): a form of parallel or chronic not read whole, whose words may hold a deletion, stops',()=>{
@@ -37,8 +38,8 @@ test('#2762 (review 001 H1, H2, M1, Q1): a form of parallel or chronic not read 
   'parallel rm -rf :::: ./items.txt','parallel rm -rf ::::+ ./items.txt','parallel -a ./items.txt rm -rf',
   'parallel sudo rm -rf ::: /','parallel timeout 5 rm -rf ::: ~',"parallel bash -c 'rm -rf {}' ::: ~","parallel ::: 'rm -rf ~'",
   'parallel --retries 3 rm -rf ::: ~',"parallel rm -rf 'x; rm -rf ~' ::: a","parallel rm -rf '$HOME' ::: a","parallel rm -rf '`echo /`' ::: a",
-"parallel ::: 'npm run clean'","fd -e log -x rm -rf ';' . ~","fd -e log -x rm -rf ';' . /",
-  "fd -e log -x rm -rf ';' --search-path ~","fd -e log -x rm -rf ';' --unknown x",'parallel --halt now,fail=1 rm -rf ::: ~','parallel rm -rf {//} ::: /etc/passwd',
+"parallel ::: 'npm run clean'",
+  "fd -e log -x rm -rf ';' --unknown x",'parallel --halt now,fail=1 rm -rf ::: ~','parallel rm -rf {//} ::: /etc/passwd',
  ])assert.notEqual(decide(command),'pass',command);
  for(const command of ['chronic -e rm -rf ~','chronic -v rm -rf ~','chronic -ev rm -rf ~'])
   assert.equal(decide(command),decide('rm -rf ~'),command);

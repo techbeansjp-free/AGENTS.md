@@ -1,7 +1,7 @@
 /**
  * The judge the exec-time shim starts (src/exec-shim.mjs launcherText): node exec-shim-judge.mjs <shim dir> <gh|git>
  * <words…>. Exit 0 runs the program, REFUSED refuses it (the reason on stderr); any other end is a failed judgement,
- * which the launcher handles (rows 1–5 refused, the rest run and logged).
+ * which the launcher handles (rows 1–5 refused, the rest run).
  *
  * What it reads is fixed when the session started: the switches (ASC_*, CLAUDE_PROJECT_DIR) come from pinned.json in
  * the shim directory, never from the environment of the call, so `ASC_MERGE_GUARD=0 gh pr merge 1` changes nothing.
@@ -177,7 +177,7 @@ function resolveGh(words){
  if(!split)return {words,refuse:'aliasUnread'};
  return {words:[...before,...split,...after.filter((_,k)=>!used.has(k))]};
 }
-// What the table needs to read a git call (exec-shim.mjs gitContext: the same reading as the hook's push confirmation),
+// What the table needs to read a git call (exec-shim.mjs gitContext),
 // with the real git; unread configuration of a push throws: a failed judgement, which the launcher refuses.
 const gitContext=words=>readGitContext(words,(globals,gitArgs)=>{const r=spawnSync('git',[...globals,...gitArgs],{encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});return {status:r.status,stdout:r.stdout,error:r.error,signal:r.signal};});
 // The default branches a gh api call or gh repo sync must not write: main, master and the HEAD of every remote of the
@@ -222,7 +222,9 @@ async function main(){
  let decision=null;
  if(!shimShape(prog,words,context)){
   const {toolDecision,startedCommandDecision}=await import('./edit-context.mjs');
-  const decide=input=>toolDecision(input,{env:process.env});
+  // no Host decides at exec time: a guard that cannot judge refuses (check.failed; shimVerdict lets it through unless
+  // the call may be one of rows 1–5)
+  const decide=input=>toolDecision(input,{env:process.env,failClosed:true});
   decision=shell!==undefined?decide({tool_name:'Bash',cwd:process.cwd(),tool_input:{command:shell}}):startedCommandDecision([prog,...words],process.cwd(),decide);
  }
  const verdict=shimVerdict({prog,args:words,decision,...context});
@@ -231,7 +233,7 @@ async function main(){
   process.stderr.write(`${verdict.reason}\n`);
   return REFUSED;
  }
- if(verdict.action==='log')log({action:'asked-pass',args,reason:verdict.reason});
+ if(verdict.action==='log')log({action:'failed-pass',row:verdict.row,args,reason:verdict.reason});
  return 0;
 }
 

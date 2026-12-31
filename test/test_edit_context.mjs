@@ -215,30 +215,28 @@ test('#2271: guidance errors cannot create or discard a permission decision',()=
  const options={decision:{env:{}},get stateDir(){throw Error('guidance failed');}};
  const run=command=>preToolUse({tool_name:'Bash',tool_input:{command}},options);
  assert.equal(run('ls'),'');
- assert.equal(ctx(run('helm test r')).permissionDecision,'ask');
+ // Asked on main (a production change); #2829: passes with no decision.
+ assert.doesNotMatch(run('helm test r'),/permissionDecision/);
  assert.equal(ctx(run('gh pr merge 1')).permissionDecision,'deny');
 });
-const FAILED_REASON='ASCの安全判定ができなかった。操作を確かめてから許可する\nAgentは、命令を短く分けて字句で書き直して再試行する';
-const OVERSIZED='ASCの安全判定ができなかった：hookへの入力が上限（1 MiB）を超え、commandの全体を読めない。長い内容はfileに書いてcommandを短くするか、分けて実行する。そのまま行うなら操作を確かめてから許可する';
-test('#2271: invalid JSON or over 1 MiB asks, at the limit the merge guard still runs',()=>{
+test('#2271: invalid JSON or over 1 MiB gives nothing, at the limit the merge guard still runs',()=>{
  const bash=n=>JSON.stringify({tool_name:'Bash',tool_input:{command:' '.repeat(n)+'gh pr merge'}});
  const sized=n=>bash(n-Buffer.byteLength(bash(0)));
  const late=JSON.stringify({tool_input:{tool_name:'Write',command:'あ'.repeat(400000)+'; gh pr merge'},tool_name:'Bash'});
- // #2295 (carried from PR #2304, 6): an input over the limit still asks; its reason names the limit and how to go on.
- for(const [input,reason] of [[sized(1048642),OVERSIZED],[late,OVERSIZED],['',FAILED_REASON],['not json',FAILED_REASON],['{',FAILED_REASON]]){
+ // #2829: an input the hook cannot read whole or parse gets no decision (the Host decides the call)
+ for(const input of ['','not json','{','{"session_id":"x"}']){
   const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input});
-  assert.equal(r.status,0);assert.equal(r.stderr,'');
-  assert.equal(ctx(r.stdout).permissionDecision,'ask');
-  assert.equal(ctx(r.stdout).permissionDecisionReason,reason);
+  assert.equal(r.status,0);assert.equal(r.stderr,'');assert.equal(r.stdout,'',input.slice(0,40));
  }
  const run=input=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input}).stdout;
+ // #2829 D1: except a Bash call over 1 MiB whose command holds a merge's words (tool_name after tool_input too: an input
+ // of at most 8 MiB is parsed to look for them), refused as merge.unread
+ for(const input of [sized(1048642),late])assert.deepEqual([ctx(run(input)).permissionDecision,/読み切れなかった/.test(ctx(run(input)).permissionDecisionReason)],['deny',true],input.slice(0,40));
  assert.equal(ctx(run(sized(1<<20))).permissionDecision,'deny');
  assert.equal(run(JSON.stringify({session_id:'s',tool_name:'Write',tool_input:{content:'あ'.repeat(400000)}})),'');
- // #2281: an input without a tool name is not a tool call the hook can judge, so it asks (it was let through before).
- assert.equal(ctx(run('{"session_id":"x"}')).permissionDecision,'ask');
 });
-test('#2281: a Bash, Agent or Task input of the wrong shape asks; an edit tool or another tool name is not judged',()=>{
- const FAILED='ASCの安全判定ができなかった。操作を確かめてから許可する\nAgentは、命令を短く分けて字句で書き直して再試行する',env={env:{}};
+test('#2281: a Bash, Agent or Task input of the wrong shape gets no decision or guidance; an edit tool or another tool name is not judged',()=>{
+ const env={env:{}};
  const malformed=[null,7,'Bash',[],{},{tool_name:7},{tool_name:['Bash'],tool_input:{command:'ls'}},
   {tool_name:'Bash'},{tool_name:'Bash',tool_input:null},{tool_name:'Bash',tool_input:[]},{tool_name:'Bash',tool_input:'rm -rf /'},
   {tool_name:'Bash',tool_input:{}},{tool_name:'Bash',tool_input:{command:7}},{tool_name:'Bash',tool_input:{command:['rm','-rf','/']}},
@@ -247,15 +245,10 @@ test('#2281: a Bash, Agent or Task input of the wrong shape asks; an edit tool o
   {tool_name:'Agent',tool_input:null},{tool_name:'Task',tool_input:'x'},{tool_name:'Agent',tool_input:[]},
   {tool_name:'Agent',tool_input:{subagent_type:['asc-independent-reviewer'],prompt:'review'}},
   {tool_name:'Agent',tool_input:{prompt:7}},{tool_name:'Agent',tool_input:{prompt:'x',run_in_background:'true'}}];
+ // #2829: the hook does not judge what it cannot read (the Host decides the call)
  for(const input of malformed){
-  const d=toolDecision(input,env);
-  assert.equal(d?.decision,'ask',JSON.stringify(input));assert.equal(d.reason,FAILED,JSON.stringify(input));
-  assert.equal(ctx(preToolUse(input,{decision:env})).permissionDecision,'ask',JSON.stringify(input));
- }
- // The issue's reproduction through the CLI: JSON that parses to a wrong shape asks too.
- for(const text of ['null','7','[]','"x"','{}','{"tool_name":"Bash","tool_input":null}','{"tool_name":"Bash","tool_input":{"command":7}}']){
-  const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input:text});
-  assert.equal(r.status,0);assert.equal(r.stderr,'');assert.equal(ctx(r.stdout).permissionDecision,'ask',text);
+  assert.equal(toolDecision(input,env),null,JSON.stringify(input));
+  assert.equal(preToolUse(input,{decision:env}),'',JSON.stringify(input));
  }
  // Well-formed calls keep their decisions: an edit tool is never judged (#2186), a tool the guards do not read is not
  // judged, and a plain command or launch is not asked. cwd and the Agent fields the guards read stay optional.
@@ -749,11 +742,10 @@ test('after compaction or /clear the once-per-session sections are given again; 
  // The once-only guidance of the other hooks (the model paragraph at a host-session launch that names a model) comes again too.
  const launch=()=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',env,cwd:root,input:JSON.stringify({session_id:'r',cwd:root,tool_name:'Bash',tool_input:{command:"node bin/asc-v05.mjs host-session claude /w --name x --model m --prompt-file p --output-dir o --diff-base main"}})}).stdout;
  const request=out=>out.includes('このsessionで1回だけ');
- // #2179 (owner decision 2026-12-15): the first launch that names a model is refused once with the model-selection rule.
- const refused=()=>['deny','ask'].includes(JSON.parse(launch()||'{}').hookSpecificOutput?.permissionDecision);
- assert(refused(),'the first launch is refused with the rule');
- assert(request(launch()),'unconfirmed delivery requires confirmation');assert(request(launch()),'without transcript evidence the rule remains available');
- assert.equal(resume('r','compact').status,0);assert(refused(),'after compaction the rule comes again before the launch');assert(request(launch()),'after compaction');
+ // #2829: without the call's identity (no tool_use_id) the delivery cannot be confirmed, so the launch is not refused;
+ // the rule comes with it once, and again after compaction.
+ assert(request(launch()),'the first launch gives the rule');assert(!request(launch()),'once per session');
+ assert.equal(resume('r','compact').status,0);assert(request(launch()),'after compaction the rule comes again');
  // A link is never followed or removed: a marker directory that is a symlink, or a link named like a marker.
  if(process.platform!=='win32'){
   const real=path.join(opts.dir,'real');fs.mkdirSync(real);const own=createHash('sha256').update('l').digest('hex').slice(0,32);
@@ -1322,14 +1314,6 @@ test('publication receipts separate peer conflict from a failed release of our l
  }
 });
 
-test('a peer publication conflict plus our failed lock release retains Host confirmation',t=>{
- const {stateDir}=state(t),link=fs.linkSync,unlink=fs.unlinkSync;let injected=false;
- fs.linkSync=(from,target)=>{const result=link(from,target);if(String(target).endsWith('.once-model-selection.notice-lock')&&!injected){injected=true;fs.writeFileSync(String(target).slice(0,-'.notice-lock'.length),JSON.stringify({pending:'peer',at:Date.now(),generation:'peer',probe:'rule'}));}return result;};
- fs.unlinkSync=target=>{if(String(target).endsWith('.once-model-selection.notice-lock')){const error=new Error('release failed');error.code='EIO';throw error;}return unlink(target);};
- try{const result=rawPreToolUse({session_id:'safe-conflict',tool_use_id:'current',cwd:'/w',tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'m',prompt:'synthetic'}},{stateDir,decision:{env:{}}});assert.equal(injected,true);assert.equal(ctx(result).permissionDecision,'ask');}
- finally{fs.linkSync=link;fs.unlinkSync=unlink;}
-});
-
 test('current facts and guidance survive owned read-only storage and old cache',t=>{
  const {dir}=state(t),stateDir=path.join(dir,'readonly');fs.mkdirSync(stateDir);
  const sid='current-facts',prefix=createHash('sha256').update(sid).digest('hex').slice(0,32),cache=path.join(stateDir,prefix+'.facts');
@@ -1355,8 +1339,9 @@ test('state capability failures prevent all prior state reads and preserve ordin
    const input={session_id:'blocked',tool_use_id:'call',transcript_path:transcript,cwd:'/w',tool_name:'Write',tool_input:{file_path:'/w/src/a.mjs'}};
    assert.equal(alreadyRead(input,{stateDir})('proof'),false);const once=onceGiven(input,stateDir);assert.equal(once.state('model-selection'),'unknown');assert.equal(once('model-selection','rule'),null);
    assert.ok(rawEditContext(input,{stateDir,probe:NO_FACTS}).output);
-   const gate=JSON.parse(rawPreToolUse({...input,tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'opus',prompt:'synthetic local task'}},{stateDir})).hookSpecificOutput;
-   assert.equal(gate.permissionDecision,'ask');assert.match(gate.permissionDecisionReason,/モデル/);assert.equal(reads,0);
+   // #2829: a rule whose delivery cannot be confirmed leaves the launch to the Host (no decision)
+   const gate=rawPreToolUse({...input,tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'opus',prompt:'synthetic local task'}},{stateDir});
+   assert.equal(gate?JSON.parse(gate).hookSpecificOutput?.permissionDecision:undefined,undefined);assert.equal(reads,0);
   }finally{fs.openSync=open;fs.unlinkSync=unlink;fs.readFileSync=read;fs.writeSync=write;fs.closeSync=close;}
  }
 });

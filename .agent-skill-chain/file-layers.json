@@ -15,7 +15,6 @@
     "src/delete-guard.mjs",
     "src/exec-shim.mjs",
     "src/execution-budget.mjs",
-    "src/external-change-allow.mjs",
     "src/external-change-guard.mjs",
     "src/provider-failure.mjs",
     "src/review-names.mjs",
@@ -40,7 +39,6 @@
     "src/codex-runtime.mjs",
     "src/compile-cache.mjs",
     "src/execution-host.mjs",
-    "src/external-change-allow-read.mjs",
     "src/gh-query-file.mjs",
     "src/github.mjs",
     "src/hook-trace.mjs",
@@ -323,8 +321,6 @@
     "src/exec-shim-judge.mjs",
     "src/exec-shim-session.mjs",
     "src/exec-shim.mjs",
-    "src/external-change-allow.mjs",
-    "src/external-change-allow-read.mjs",
     "src/external-change-guard.mjs",
     "src/gh-api-write.mjs",
     "src/gh-query-file.mjs",
@@ -491,7 +487,7 @@
    "file": "src/external-change-guard.mjs",
    "uses": "process",
    "count": 3,
-   "reason": "options.env が渡されないときの既定として、環境変数（HOME・GIT_* と、ASC_EXTERNAL_CHANGE_ASK 等の切り替え）を読む。ほかに、Git の根の持ち主を確かめるため process.getuid() を読む。呼び出し側が必ず渡すようにするまで"
+   "reason": "options.env が渡されないときの既定として、環境変数（HOME・GIT_* 等）を読む。ほかに、Git の根の持ち主を確かめるため process.getuid() を読む。呼び出し側が必ず渡すようにするまで"
   },
   {
    "kind": "effect",

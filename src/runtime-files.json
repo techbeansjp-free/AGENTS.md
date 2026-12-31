@@ -99,8 +99,6 @@
   "src/edit-context.mjs",
   "src/delete-guard.mjs",
   "src/design-warnings.mjs",
-  "src/external-change-allow.mjs",
-  "src/external-change-allow-read.mjs",
   "src/external-change-guard.mjs",
   "src/notice-delivery.mjs",
   "src/notify.mjs",

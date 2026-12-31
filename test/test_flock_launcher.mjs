@@ -7,7 +7,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {deleteDecision} from '../src/delete-guard.mjs';
-import {externalChangeDecision,launchedCommand,launcherNamed} from '../src/external-change-guard.mjs';
+import {launchedCommand,launcherNamed} from '../src/external-change-guard.mjs';
 import {mergeDecision} from '../src/merge-guard.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +16,6 @@ import {tempDir} from './helpers/temp-dir.mjs';
 const REPO='/r/repo',HOME='/Users/u';
 const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
 const del=command=>deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},options)?.decision??'pass';
-const external=command=>externalChangeDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{env:{}})?.decision??'pass';
 const merge=command=>mergeDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{env:{}})?.decision??'pass';
 const FLOCKS=['flock /tmp/l','flock -w 5 /tmp/l','flock -nw 5 /tmp/l','flock -w5 /tmp/l','flock --timeout=5 /tmp/l','flock --wait 5 /tmp/l',
  'flock -E 3 /tmp/l','flock -E3 /tmp/l','flock --conflict-exit-code 3 /tmp/l','flock -s /tmp/l','flock -x -n /tmp/l','flock -o /tmp/l',
@@ -35,24 +34,18 @@ test('flock is a launcher of the shared table; launchedCommand reads its lock fi
 test('the delete guard judges a deletion behind flock as the deletion written alone, also in its -c code (fails before the fix)',()=>{
  for(const f of FLOCKS){
   for(const c of ['rm -rf ~','rm -rf /','rm -rf "$X"'])assert.equal(del(`${f} ${c}`),'deny',`${f} ${c}`);
-  assert.equal(del(`${f} rm -rf /opt/x`),'ask',f);
   assert.equal(del(`${f} rm -rf dist`),'pass',f);
  }
  for(const c of ["flock /tmp/l -c 'rm -rf ~'","flock /tmp/l --command 'rm -rf /'","flock -w 5 /tmp/l -c 'rm -rf ~'","flock -Z /tmp/l rm -rf ~","flock \"$L\" rm -rf ~"])assert.equal(del(c),'deny',c);
- assert.equal(del("flock /tmp/l -c 'rm -rf /opt/x'"),'ask');
  for(const c of ["flock /tmp/l -c 'rm -rf dist'",'flock /tmp/l ls','flock 9','flock -u 9'])assert.equal(del(c),'pass',c);
 });
 
-test('merge and the external change behind flock are refused and asked as before',()=>{
+test('merge behind flock is refused as before',()=>{
  for(const f of FLOCKS)assert.equal(merge(`${f} gh pr merge 12`),'deny',f);
- for(const f of ['flock /tmp/l','flock -w 5 /tmp/l'])assert.equal(external(`${f} terraform apply`),'ask',f);
 });
 
-// 本番の変更・取り消せない削除の確認が残ることの試験
-test('the confirmation before a change of production and before an irreversible deletion stays',()=>{
- for(const c of ['terraform apply','kubectl delete deployment web','gh release create v1','npm publish','flock /tmp/l npm publish'])assert.equal(external(c),'ask',c);
+test('an irreversible deletion stays refused',()=>{
  for(const c of ['rm -rf /','rm -rf ~','flock /tmp/l rm -rf ~'])assert.equal(del(c),'deny',c);
- for(const c of ['rm -rf /opt/x','flock /tmp/l rm -rf /opt/x'])assert.equal(del(c),'ask',c);
 });
 
 // With the reading of delete tools and package.json scripts (#2703): a script or a delete tool behind flock is judged as
@@ -68,7 +61,6 @@ test('a package.json script and a delete tool behind flock are judged as the com
   'rimraf /opt/x','npx rimraf /','del-cli ~','shx rm -rf ~','shx rm -rf dist'];
  for(const f of FLOCKS)for(const c of bare)assert.equal(judge(`${f} ${c}`),judge(c),`${f} ${c}`);
  for(const c of ['flock /tmp/l npm run nuke','flock /tmp/l rimraf ~','flock -nw 5 /tmp/l rimraf /'])assert.equal(judge(c),'deny',c);
- for(const c of ['flock /tmp/l npm run wide','flock /tmp/l rimraf /opt/x'])assert.equal(judge(c),'ask',c);
  for(const c of ['flock /tmp/l npm run clean','flock /tmp/l npm test','flock /tmp/l rimraf dist'])assert.equal(judge(c),'pass',c);
  // in flock's -c code too
  assert.equal(judge(`flock /tmp/l -c 'npm run nuke'`),'deny');

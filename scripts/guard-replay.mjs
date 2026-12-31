@@ -11,9 +11,10 @@
  * machine.
  *
  * The corpus stays outside the repository (it holds real commands): a JSON Lines file of {command, cwd?, count?} or a
- * JSON array of {command, cwd?, tool?}; --synthetic replays the matrix of scripts/guard-matrix.mjs (and its OPERATION_ROWS) instead. The report
+ * JSON array of {command, cwd?, tool?}; --synthetic replays the OPERATION_ROWS of scripts/guard-matrix.mjs instead. The report
  * holds counts and, for the rows that newly pass or newly stop, the command with its identifiers redacted (redact()).
- * A regression is a row that newly stops (pass to ask, deny or error: the hook asks when the guard throws) or newly
+ * A regression is a row that newly stops (pass to ask, deny or error: a guard that throws is a defect, though the hook
+ * ignores the throw since #2829) or newly
  * denies. With the stub no script file has content, so a decision that reads one (bash ./run.sh holding curl … | sh)
  * is not covered: the result holds for the stub; --real-fs covers them on this machine (not deterministic).
  *
@@ -28,7 +29,7 @@ import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {syncBuiltinESMExports} from 'node:module';
 import {parse} from '@babel/parser';
-import {rows as matrixRows,OPERATION_ROWS} from './guard-matrix.mjs';
+import {OPERATION_ROWS} from './guard-matrix.mjs';
 import {redact,redactTrace} from './guard-redact.mjs';
 import {scanScript} from '../src/design-warnings.mjs';
 
@@ -204,7 +205,8 @@ export async function loadGuard(root,{realFs=false}={}){
 const LITERALS=new WeakMap();
 /** The decision of a guard module on a row: {decision: pass|ask|deny|error, reason, trace}; on an exception reason is
  * null and error is the class name of the exception (its message is dropped). */
-// The reader of git that the hook gives the guard for a push's destination (src/edit-context.mjs hookGit): with --real-fs
+// The reader of git that a hook before #2829 gave the guard for a push's destination (its gitRun option; a newer guard
+// ignores it): with --real-fs
 // the real git in the row's directory; with the stub, a repository with no configuration files and no branch (git
 // config --list prints the command's own -c values, as git does; every other call fails), so a report does not depend
 // on the machine.
@@ -264,7 +266,7 @@ export function reasonKey(reason,fragments=[]){
  for(const f of fragments)for(let i=reason.indexOf(f);i>=0;i=reason.indexOf(f,i+1))keep.fill(1,i,i+f.length);
  let t='';
  for(let i=0;i<reason.length;i++)if(keep[i])t+=reason[i];else if(!t.endsWith('…'))t+='…';
- const m=/読み切れなかった箇所：([^。]*?)(?:。|$)/.exec(t)??/^ASCの外部変更の確認：(.*?)(?: は、|。|$)/.exec(t);
+ const m=/読み切れなかった箇所：([^。]*?)(?:。|$)/.exec(t)??/^ASC(?:の外部変更の確認|のhookの読取り)：(.*?)(?: は、|。| ため|$)/.exec(t);
  let k=m?m[1]:t;
  if(k.length>160)k=k.slice(0,160)+'…';
  return k;
@@ -291,7 +293,7 @@ export function compare(base,head,rows,opts={}){
    // through the words of a trace (TRACE)
    writer:b.trace?.writer==null?null:redactTrace(b.trace.writer),consumer:b.trace?.consumer==null?null:Array.isArray(b.trace.consumer)?b.trace.consumer.map(x=>redact(x)).join(' '):redact(b.trace.consumer),why:b.trace?.why==null?null:redactTrace(b.trace.why)};
   if(a.decision!=='pass'&&b.decision==='pass')newlyPassing.push(row);
-  // the hook asks when the guard throws (FAILED_CHECK in src/edit-context.mjs): an error stops as an ask does
+  // an error counts as a stop: a guard that throws is a defect (the hook ignores the throw since #2829)
   if(a.decision==='pass'&&b.decision!=='pass'||a.decision!=='deny'&&b.decision==='deny')regressions.push(row);
  }
  const byText=(x,y)=>x.command<y.command?-1:x.command>y.command?1:0;
@@ -359,7 +361,7 @@ async function main(argv){
  if(!o.base||!o.head||(!o.corpus.length&&!o.synthetic)){process.stderr.write('guard-replay: --base, --head and --corpus or --synthetic are needed\n');return 2;}
  let rows,base,head,skipped=0;
  try{
-  rows=o.synthetic?[...matrixRows(),...OPERATION_ROWS].map(r=>({command:r.command,cwd:'/r/repo',count:1,tool:'Bash'})):[];
+  rows=o.synthetic?OPERATION_ROWS.map(r=>({command:r.command,cwd:'/r/repo',count:1,tool:'Bash'})):[];
   for(const f of o.corpus){const c=readCorpus(f);rows.push(...c);skipped+=c.skipped;}
   rows=mergeRows(rows);
   [base,head]=await Promise.all([loadGuard(o.base,{realFs:o.realFs}),loadGuard(o.head,{realFs:o.realFs})]);

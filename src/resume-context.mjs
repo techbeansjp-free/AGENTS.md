@@ -188,12 +188,13 @@ export function hookSource(input){
 // with no notification). The Notification/Stop and UserPromptSubmit hooks wait this long, and stop reading as soon as the
 // input is one whole JSON value, so a stdin the Host keeps open does not cost the full wait.
 export const LATE_INPUT_WAIT_MS=5000;
-export function readHookInput(stream,{timeoutMs=2000,maxBytes=MAX_INPUT,untilJson=false}={}){
+// onOver (#2829 D1): given the first maxBytes bytes of an input over the bound (the input itself is still read as '').
+export function readHookInput(stream,{timeoutMs=2000,maxBytes=MAX_INPUT,untilJson=false,onOver}={}){
  return new Promise(resolve=>{
   const chunks=[];let size=0,done=false;
   const finish=()=>{if(done)return;done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();const text=Buffer.concat(chunks).toString('utf8');noteHookInput(text);resolve(text);};
   const timer=setTimeout(finish,timeoutMs);
-  stream.on('data',chunk=>{size+=chunk.length;if(size>maxBytes){chunks.length=0;finish();return;}chunks.push(chunk);if(untilJson){try{JSON.parse(Buffer.concat(chunks).toString('utf8'));finish();}catch{/* not whole yet */}}});
+  stream.on('data',chunk=>{size+=chunk.length;if(size>maxBytes){if(onOver){try{onOver(Buffer.concat([...chunks,Buffer.from(chunk)]).subarray(0,maxBytes).toString('utf8'));}catch{/* no head */}}chunks.length=0;finish();return;}chunks.push(chunk);if(untilJson){try{JSON.parse(Buffer.concat(chunks).toString('utf8'));finish();}catch{/* not whole yet */}}});
   stream.on('end',finish);stream.on('error',finish);
  });
 }

@@ -1,12 +1,12 @@
 /**
- * No refusal at a merge leaves the session without a way on. For every kind of refusal and confirmation the merge hooks
+ * No refusal at a merge leaves the session without a way on. For every kind of refusal the merge hooks
  * give (the merge group of src/write-guidance.mjs: src/merge-guard.mjs, src/merge-evidence.mjs, the gh api merge route of
  * src/gh-api-write.mjs, the merge rule gate) and for every kind of failure merge-check gives (unmet, undetermined), one row
  * says what was refused and what its guidance leads to: a command that then passes, or a command that runs the
  * judgement again. A new kind of the merge group with no row fails here.
  * It also holds what must not move: the switch that turns off only the pass-evidence check (ASC_MERGE_EVIDENCE=0) leaves
- * the HEAD binding, the --admin confirmation, the gh api merge refusal and the confirmations before a production change
- * and an irreversible deletion in place, and no person's word turns a held check into a pass.
+ * the HEAD binding, the gh api merge refusal and the refusal of an irreversible deletion in place, and no person's word
+ * turns a held check into a pass.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -60,11 +60,12 @@ const ROWS=[
  // the merge guard read alone (guard)
  {kind:'merge.dialect',why:'a quote in a quoted ${…}',refused:`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,guard:mergeDecision,
   whole:'merge.dialect',follow:merge,pass:true},
- {kind:'merge.admin',decision:'ask',why:'--admin',setup:root=>pass(root),refused:`gh pr merge 12 --admin --match-head-commit ${H}`,follow:merge,pass:true},
  {kind:'merge.queue.unreadable',why:'a query from a file',refused:'gh api graphql --input q.json',follow:enqueue,pass:true},
  {kind:'merge.queue.unbound',why:'enqueue without expectedHeadOid',refused:`gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:"${ID}"}){clientMutationId}}'`,follow:enqueue,pass:true},
  {kind:'merge.queue.deep',why:'gh api nested past the depth read',refused:`sh -c "sh -c \\"sh -c 'sh -c \\\\\\"gh \\$A --input q.json\\\\\\"'\\""`,follow:enqueue,pass:true},
  {kind:'merge.queue.chosen',why:'gh api under a program name the shell changes',refused:'$G api graphql --input q.json',follow:enqueue,pass:true},
+ // #2829 D1: a Bash merge the hook cannot read (here a shape it cannot read: an invalid agent_id); written readable, it passes
+ {kind:'merge.unread',why:'a merge in an input the hook cannot read',refused:merge,guard:(input,o)=>toolDecision({...input,agent_id:'bad id!'},o),follow:merge,pass:true},
  {kind:'ghapi.merge',why:'the REST merge route',refused:'gh api -X PUT repos/o/r/pulls/12/merge',follow:merge,pass:true},
  {kind:'merge.evidence',why:'no merge-check passed',refused:merge,follow:merge,pass:true},
  {kind:'merge.evidence',why:'the merge-check pass expired',setup:root=>pass(root,T0-60*60*1000),refused:merge,follow:merge,pass:true},
@@ -83,7 +84,7 @@ test('every kind of refusal at a merge has a row, and following its guidance pas
   row.setup?.(root);
   const refused=row.guard?row.guard({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:row.refused}},{env:{}}):decide(root,row.refused);
   if(row.whole){const d=decide(root,row.refused);assert.equal(d?.decision,'deny',row.why);assert(d.kinds.includes(row.whole),`${row.why}: ${d.kinds}`);assert(d.reason.includes(WRITE_GUIDANCE[row.whole].how),row.why);assert.doesNotMatch(d.reason,/削除|rm -rf/,row.why);}
-  assert.equal(refused?.decision,row.decision??'deny',`${row.why}: ${row.refused}`);
+  assert.equal(refused?.decision,'deny',`${row.why}: ${row.refused}`);
   assert(refused.kinds.includes(row.kind),`${row.why}: ${refused.kinds}`);
   if(row.rerun){
    assert.match(refused.reason,row.rerun,row.why);
@@ -115,26 +116,21 @@ test('ASC_MERGE_EVIDENCE=0 turns off only the pass-evidence check',t=>{
  assert.equal(decide(root,merge)?.decision,'deny','without a pass the merge is refused');
  assert.equal(decide(root,merge,off),null,'the switch lets a bound merge through without a pass');
  assert.equal(decide(root,enqueue,off),null,'and a bound enqueue');
- // What stays: the HEAD binding, --admin, the gh api merge route, an enqueue that cannot be read.
- for(const [command,decision,kind] of [['gh pr merge 12 --merge','deny','merge.head'],[`gh pr merge 12 --admin --match-head-commit ${H}`,'ask','merge.admin'],
-  ['gh api -X PUT repos/o/r/pulls/12/merge','deny','ghapi.merge'],['gh api graphql --input q.json','deny','merge.queue.unreadable']]){
-  const d=decide(root,command,off);assert.equal(d?.decision,decision,command);assert(d.kinds.includes(kind),`${command}: ${d.kinds}`);
+ // What stays: the HEAD binding, the gh api merge route, an enqueue that cannot be read.
+ for(const [command,kind] of [['gh pr merge 12 --merge','merge.head'],['gh api -X PUT repos/o/r/pulls/12/merge','ghapi.merge'],['gh api graphql --input q.json','merge.queue.unreadable']]){
+  const d=decide(root,command,off);assert.equal(d?.decision,'deny',command);assert(d.kinds.includes(kind),`${command}: ${d.kinds}`);
  }
  // ASC_MERGE_GUARD=0 is the other, wider switch: it turns the HEAD binding off too (as before).
  assert.equal(decide(root,'gh pr merge 12 --merge',{ASC_MERGE_GUARD:'0'}),null);
  assert.equal(decide(root,'gh pr merge 12 --merge',off)?.decision,'deny');
 });
 
-// 本番の変更・取り消せない削除の確認が残ることの試験: with either merge switch off, a production change and an
-// irreversible deletion are still confirmed or refused.
-test('the confirmations before a production change and an irreversible deletion stay with the merge switches off',t=>{
+// With either merge switch off, an irreversible deletion and a repository deletion are still refused.
+test('the refusals of an irreversible deletion stay with the merge switches off',t=>{
  const root=checkout(t);
  for(const env of [{},{ASC_MERGE_EVIDENCE:'0'},{ASC_MERGE_GUARD:'0'}]){
-  for(const [command,why] of [['vercel deploy --prod','a production deploy'],['terraform apply -auto-approve','an infrastructure change'],['kubectl apply -f prod.yaml','a cluster change'],['npm publish','a publication']]){
-   const d=decide(root,command,env);assert(['ask','deny'].includes(d?.decision),`${why} with ${JSON.stringify(env)}: ${JSON.stringify(d)}`);
-  }
   for(const command of ['rm -rf /','rm -rf ~','rm -rf "$HOME"']){
-   const d=decide(root,command,env);assert(['ask','deny'].includes(d?.decision),`${command} with ${JSON.stringify(env)}`);
+   const d=decide(root,command,env);assert.equal(d?.decision,'deny',`${command} with ${JSON.stringify(env)}`);
   }
   const d=decide(root,'gh api -X DELETE repos/o/r',env);assert.equal(d?.decision,'deny',`repository deletion with ${JSON.stringify(env)}`);
  }

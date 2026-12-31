@@ -25,7 +25,7 @@ const BEFORE=['flock /tmp/l','flock -w 5 /tmp/l','timeout 5','timeout --signal K
 
 test('a deletion tool or a script behind a launcher or a wrapper is judged as the bare form',t=>{
  const decide=decider(fixture(t));
- assert.deepEqual(BARE.map(b=>decide(b)),['deny','pass','ask','pass','deny','ask','pass','deny','deny']);
+ assert.deepEqual(BARE.map(b=>decide(b)),['deny','pass','pass','pass','deny','pass','pass','deny','deny']);
  for(const p of BEFORE)for(const b of BARE)assert.equal(decide(`${p} ${b}`),decide(b),`${p} ${b}`);
  for(const b of ['npm run nuke','rimraf ~'])assert.equal(decide(`flock /tmp/l -c "${b}"`),decide(b),b);
 });
@@ -35,6 +35,5 @@ test('env -C reads the tool and the script in the directory it moves to',t=>{
  assert.equal(decide(`env -C ${repo}/other npm run clean`),decide('npm run clean',path.join(repo,'other')));
  assert.equal(decide(`env -C ${repo}/other npm run clean`),'deny');
  assert.equal(decide('env -C /etc rimraf ssl'),decide('rimraf /etc/ssl'));
- assert.equal(decide('env -C /etc rimraf ssl'),'ask');
  assert.equal(decide(`env -C ${repo} rimraf dist`),'pass');
 });

@@ -7,7 +7,8 @@
  * rule on every Host (its stderr). (astra・Fable on #2313) The permission boundaries themselves stay in the entry as
  * short sentences (SKILL.md and the rules worktree-create prints): explicit grant, nothing inferred, no release; Fable,
  * Astra, snapshot and the Controller only when the user chose them.
- * The safety of a merge is not weakened: the expected HEAD binding and the --admin ask stay as they were.
+ * The safety of a merge is not weakened: the expected HEAD binding stays as it was (#2829: --admin is left to the Host).
+ * A rule whose delivery cannot be confirmed (no session, no notice storage) does not stop the call: the Host decides it.
  * gate-11 (docs/evidence/1987-structure-inventory/gate-11.md:120, #1887): counterexamples 3, 4, 5 and 9 (a search index
  * that lags, a revocation comment edited or deleted, no Issue or PR in progress, a revocation that arrives just before
  * the merge) are not verified by these tests or by the real-Host runs of #2313, and are left out of its claim that the
@@ -54,7 +55,7 @@ test('#2716: the first bound gh pr merge of a session runs; the merge rule comes
 });
 
 
-test('an unbound merge is refused for its binding only; the bound merge runs; --admin is asked',t=>{
+test('an unbound merge is refused for its binding only; the bound merge runs, --admin too',t=>{
  const o=state(t);
  const first=out(bash('gh pr merge 12 --merge','g4'),o);
  assert.equal(first.permissionDecision,'deny');
@@ -62,7 +63,7 @@ test('an unbound merge is refused for its binding only; the bound merge runs; --
  assert(!first.permissionDecisionReason.includes(blocks('merge-grant')[0]));
  assert.equal(out(bash(`gh pr merge 12 --merge --match-head-commit ${H}`,'g4'),o).permissionDecision,undefined);
  assert.equal(out(bash('gh pr merge 12 --merge','g4'),o).permissionDecision,'deny');
- assert.equal(out(bash(`gh pr merge 12 --admin --match-head-commit ${H}`,'g4'),o).permissionDecision,'ask');
+ assert.equal(out(bash(`gh pr merge 12 --admin --match-head-commit ${H}`,'g4'),o).permissionDecision,undefined);
 });
 
 test('the first subagent launch of a session is refused once with the model rule; the same launch then runs',t=>{
@@ -82,15 +83,15 @@ test('the first subagent launch of a session is refused once with the model rule
  assert.equal(out(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m3'),o).permissionDecision,undefined);
 });
 
-test('missing session and unavailable notice storage require Host confirmation',t=>{
+test('missing session and unavailable notice storage give no refusal (the Host decides)',t=>{
  const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- assert.equal(out({...agent('x'),session_id:undefined},o).permissionDecision,'ask');
+ assert.equal(out({...agent('x'),session_id:undefined},o).permissionDecision,undefined);
  // #2716: a merge is not gated, so missing identifiers do not stop it.
  assert.equal(out({...bash(merge,'x'),session_id:undefined},o).permissionDecision,undefined);
- // A state directory that cannot be made (a file in its place): delivery cannot be recorded, so Host confirmation is required.
+ // A state directory that cannot be made (a file in its place): delivery cannot be recorded, so the gate does not refuse.
  const file=path.join(path.dirname(o.stateDir),'blocked');fs.writeFileSync(file,'');
  const lost={...o,stateDir:path.join(file,'state')};
- for(let i=0;i<2;i++)assert.equal(out(agent('m9'),lost).permissionDecision,'ask');
+ assert.equal(out(agent('m9'),lost).permissionDecision,undefined);
 });
 
 // astra M1 (gate review): the snapshot and the Controller routes are chosen without any launch the gate sees, so the

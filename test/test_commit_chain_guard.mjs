@@ -93,7 +93,7 @@ test('#2326: the decision is one of the hook\'s, and a deny there refuses the ca
  assert.equal(commitChainDecision({tool_name:'Read',tool_input:{file_path:'/x'}}),null);
 });
 
-test('#2326 (review M1, re-check): a deny or ask rule for a bare git commit in any settings the Host reads applies to the chain',()=>{
+test('#2326 (review M1, re-check): a deny rule for a bare git commit in any settings the Host reads applies to the chain',()=>{
  const root=tempDir('asc-2326-rules-'),start=path.join(root,'start'),wt=path.join(root,'repo','.worktrees','w');
  fs.mkdirSync(path.join(start,'.claude'),{recursive:true});fs.mkdirSync(wt,{recursive:true});
  const chain=commitChain('/pkg/bin/asc-v05.mjs',wt).replace("'<commit messageのfile（worktreeの外）>'",path.join(root,'msg.txt'));
@@ -103,13 +103,18 @@ test('#2326 (review M1, re-check): a deny or ask rule for a bare git commit in a
  // M1's counterexample: a deny written as Bash(git commit:*) in the session's start directory stops the git -C commit.
  put(start,{permissions:{deny:['Bash(git commit:*)']}});
  const d=decide(chain,start);assert.equal(d?.decision,'deny',JSON.stringify(d));assert.match(d.reason,/git commit:\*/);
- // In the worktree's own settings too, and as an ask.
- put(start,{});fs.mkdirSync(path.join(wt,'.claude'),{recursive:true});put(wt,{permissions:{ask:['Bash(git add *)']}});
- assert.equal(decide(chain,start)?.decision,'ask');
- // An unreadable settings file asks; the whole hook combines it with the others.
- fs.writeFileSync(path.join(wt,'.claude','settings.json'),'{not json');
- assert.equal(decide(chain,start)?.decision,'ask');
- assert.equal(toolDecision(call(chain,start),{commitRules:RULES})?.decision,'ask');
+ // In the worktree's own settings too, also through the whole hook. #2829: an ask rule is the Host's own (not applied here).
+ put(start,{});fs.mkdirSync(path.join(wt,'.claude'),{recursive:true});put(wt,{permissions:{deny:['Bash(git add *)']}});
+ assert.equal(decide(chain,start)?.decision,'deny');
+ assert.equal(toolDecision(call(chain,start),{commitRules:RULES})?.decision,'deny');
+ put(wt,{permissions:{ask:['Bash(git add *)']}});
+ assert.equal(decide(chain,start),null);
+ // #2829 D2: no ask rule is applied, also one written for commits or for the git -C form (v05/USAGE.md tells the user
+ // that Bash(git commit:*) does not reach the chain and Bash(git -C:*) does, on the Host)
+ for(const ask of ['Bash(git commit:*)','Bash(git -C:*)']){put(wt,{permissions:{ask:[ask]}});assert.equal(decide(chain,start),null,ask);}
+ const usage=fs.readFileSync(new URL('../v05/USAGE.md',import.meta.url),'utf8');
+ assert.match(usage,/`Bash\(git commit:\*\)`・`Bash\(git add:\*\)`は、ASCの手順が書く`git -C <worktree> add`・`git -C <worktree> commit`に当たらない/);
+ assert.match(usage,/`Bash\(git -C:\*\)`をaskに書く/);
  // Rules that do not name git add or commit are not applied.
  put(wt,{permissions:{deny:['Bash(git push * main*)','Read(./secrets/**)']}});
  assert.equal(decide(chain,start),null);
@@ -156,7 +161,7 @@ test('#2326 (review M2): an empty worktree or -C is refused',()=>{
 test('#2326 (review L1): the settings rules are applied only to a chain that stages or commits',()=>{
  const root=tempDir('asc-2326-l1-'),start=path.join(root,'start');
  fs.mkdirSync(path.join(start,'.claude'),{recursive:true});
- fs.writeFileSync(path.join(start,'.claude','settings.json'),JSON.stringify({permissions:{ask:['Bash(git commit:*)']}}));
+ fs.writeFileSync(path.join(start,'.claude','settings.json'),JSON.stringify({permissions:{deny:['Bash(git commit:*)']}}));
  assert.equal(decide(`node /pkg/bin/asc-v05.mjs review-run ${WT} --pre-commit`,start),null);
- assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m.txt && ${rr}`,start)?.decision,'ask');
+ assert.equal(decide(`${rr} --pre-commit && git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m.txt && ${rr}`,start)?.decision,'deny');
 });

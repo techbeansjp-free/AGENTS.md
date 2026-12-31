@@ -1064,7 +1064,7 @@ test('Codex hooks are previewed, registered, reused and removed without touching
  assert.equal(fs.existsSync(path.join(f.work,'.claude/settings.json')),false);
  const invoke=(command,input)=>spawnBounded(command,[],{shell:true,cwd:f.work,input:JSON.stringify(input),encoding:'utf8'});
  const hook=hooks.PreToolUse[0].hooks[0].command;
- for(const [tool,expected] of [['git status --short',undefined],['terraform apply','deny']]){
+ for(const [tool,expected] of [['git status --short',undefined],['terraform apply',undefined],['gh pr merge 1','deny']]){
   const r=invoke(hook,{hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:tool},cwd:f.work,session_id:'11111111-1111-1111-1111-111111111111'});
   assert.equal(r.status,0,r.stderr);assert.equal((r.stdout?JSON.parse(r.stdout):{}).hookSpecificOutput?.permissionDecision,expected,r.stdout);
  }

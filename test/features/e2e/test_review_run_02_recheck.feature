@@ -5,8 +5,8 @@ Feature: test_review_run_02_recheck
   Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-001 every command the output prints, on every route, runs as printed: the table covers each kind the source prints (#2179 review M2, L1)
     Then every command the output prints, on every route, runs as printed: the table covers each kind the source prints (#2179 review M2, L1)
 
-  Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-002 H3: a --test-command the guards deny or ask about is not run, also when it is the stored command of a chain
-    Then H3: a --test-command the guards deny or ask about is not run, also when it is the stored command of a chain
+  Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-002 H3: a --test-command the guards deny is not run, also when it is the stored command of a chain
+    Then H3: a --test-command the guards deny is not run, also when it is the stored command of a chain
 
   Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-003 H4: --no-test is refused where the project has tests, a command that verifies nothing is not a pass, and an unrun verification is said to the end
     Then H4: --no-test is refused where the project has tests, a command that verifies nothing is not a pass, and an unrun verification is said to the end

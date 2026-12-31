@@ -14,8 +14,8 @@ Feature: test_notice_delivery
   Scenario: SCN-E2E-NOTICE-DELIVERY-004 without a transcript ordinary guidance is re-shown
     Then without a transcript ordinary guidance is re-shown
 
-  Scenario: SCN-E2E-NOTICE-DELIVERY-005 Codex missing prompt or call notice recovers ordinary display and requires Host confirmation
-    Then Codex missing prompt or call notice recovers ordinary display and requires Host confirmation
+  Scenario: SCN-E2E-NOTICE-DELIVERY-005 Codex missing prompt or call notice recovers ordinary display and leaves the call to the Host
+    Then Codex missing prompt or call notice recovers ordinary display and leaves the call to the Host
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-006 criterion 2: a gate refusal whose hook was cancelled does not let the next model-naming launch through
     Then criterion 2: a gate refusal whose hook was cancelled does not let the next model-naming launch through
@@ -53,23 +53,11 @@ Feature: test_notice_delivery
   Scenario: SCN-E2E-NOTICE-DELIVERY-017 both concurrent gate decisions refuse when only one notice claim succeeds
     Then both concurrent gate decisions refuse when only one notice claim succeeds
 
-  Scenario: SCN-E2E-NOTICE-DELIVERY-018 unknown delivery requires Host confirmation on every gated retry without manufacturing proof
-    Then unknown delivery requires Host confirmation on every gated retry without manufacturing proof
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-019 unknown delivery asks with every rule needed by a combined call
-    Then unknown delivery asks with every rule needed by a combined call
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-020 safety rules require valid identifiers and storage failures request Host confirmation
-    Then safety rules require valid identifiers and storage failures request Host confirmation
-
   Scenario: SCN-E2E-NOTICE-DELIVERY-021 delivery proof is cached for the exact immutable marker and survives bounded transcript loss
     Then delivery proof is cached for the exact immutable marker and survives bounded transcript loss
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-022 read-path notices use delivery state while work facts retain existence semantics
     Then read-path notices use delivery state while work facts retain existence semantics
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-023 unknown delivery confirmation preserves an existing safety confirmation reason
-    Then unknown delivery confirmation preserves an existing safety confirmation reason
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-024 unknown recovery only retires the observed notice generation
     Then unknown recovery only retires the observed notice generation
@@ -82,9 +70,6 @@ Feature: test_notice_delivery
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-027 record exclusion survives process interruption and advisory guidance still reaches each call
     Then record exclusion survives process interruption and advisory guidance still reaches each call
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-028 an interrupted safety-record lock requests user confirmation on every applicable operation
-    Then an interrupted safety-record lock requests user confirmation on every applicable operation
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-029 a deterministically released record lock succeeds on the next bounded publication attempt
     Then a deterministically released record lock succeeds on the next bounded publication attempt

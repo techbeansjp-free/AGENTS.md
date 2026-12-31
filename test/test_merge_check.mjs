@@ -2568,8 +2568,8 @@ function localFixture(t,exit=0){
  const object=(type,data)=>git(['hash-object','-w','-t',type,'--stdin'],data);
  const tree=entries=>git(['mktree'],entries.join('\n')+'\n');
  const blob=(name,body)=>`100644 blob ${object('blob',body)}\t${name}`;
- // The check is a file of the tree, not node -e code: code that starts processes (git) is a command the guards ask about,
- // and local-check runs no command they would ask about (src/edit-context.mjs startedCommandDecision).
+ // The check is a file of the tree, not node -e code: local-check runs no command the guards would refuse
+ // (src/edit-context.mjs startedCommandDecision).
  const script=`
   const fs=require('node:fs'),git=(...args)=>require('node:child_process').execFileSync('git',args,{encoding:'utf8'}).trim();
   if(fs.readFileSync('value','utf8')!=='PR'||fs.existsSync('untracked')||git('status','--porcelain'))process.exit(77);
