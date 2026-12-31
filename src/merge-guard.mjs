@@ -2,18 +2,19 @@
  * a leading literal cd directory for a conditional HEAD assignment (no Git, no network).
  * - Without `--match-head-commit <full commit ID>` it refuses (deny): the reason says how to re-run it bound to the
  *   checked HEAD, so the Agent goes on at once.
- * - Command substitutions can return an empty value. Only a 40- or 64-digit SHA or a checked variable is accepted (#2719: a
- *   variable the text fixes to a SHA, H=<sha>; … $H, is read as that SHA: src/literal-vars.mjs). The variable
- *   must stop the shell if unset or empty (`${HEAD:?}`) and requires a command without remote reads. `--disable-auto` is not a merge.
- * - #2314: a bound merge without the evidence of a passed merge-check is refused after this (src/merge-evidence.mjs),
- *   and so is a variable HEAD (`${HEAD:?}`), which that check cannot compare.
+ * - #2826 (simplified, as #2829 removed the asks): only a merge written plainly is judged. A value the shell fills (a
+ *   variable, `$(…)`) is not judged by how it is written: the evidence check then compares the PR and repository
+ *   (src/merge-evidence.mjs), and GitHub binds the merge to the value. A literal value must be a full SHA (40 or 64 hex
+ *   digits). Code that is not read (nested past the depth, an operation chosen at run time, a dialect) is not refused
+ *   for that: the Host's permissions and GitHub's protection keep their part. `--disable-auto` is not a merge.
+ * - #2314: a bound merge without the evidence of a passed merge-check is refused after this (src/merge-evidence.mjs).
  * - `--admin` is not judged here: it is left to the Host's permissions and the branch protection (the ASC procedure never
  *   adds it).
  * - Every other `gh pr merge` gets the merge sections of skills/asc/references/merge-grant.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
  *   not run; its corrected command gets the sections).
  * - #2536: the GraphQL enqueuePullRequest through `gh api` (merge queue) gets the same evidence check (queueCalls below);
- *   a graphql call whose query cannot be read from the text is refused.
+ *   an enqueue read but not in the guided shape is refused; a query not read is not (#2826).
  * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file and a
  * command built at run time (`$(…)` naming gh itself). A command, program or subcommand that the text fixes in a variable
  * (#2739, #2766: C="gh pr merge 12"; eval "$C" / $C; G=gh; S=pr; $G $S merge 12) is read with the value
@@ -108,14 +109,18 @@ function mergeFlags(cw){
 export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
  if(!flags)return null;
  if(flags.some(v=>v==='-h'||v==='--help'||v==='--disable-auto'||/^--disable-auto=(?!false$)/.test(v)))return null;
- let head='missing';
+ let head='missing',variable=false;
  for(let i=1;i<cw.length;i++){
   const eq=/^--match-head-commit=(.*)$/s.exec(cw[i]);
   if(cw[i]!=='--match-head-commit'&&!eq){if(VALUE_OPTION.test(cw[i]))i++;continue;}
-  head=headOf(eq?eq[1]:cw[i+1],tokens[eq?i:i+1],live,source);
+  const value=eq?eq[1]:cw[i+1];
+  head=headOf(value,tokens[eq?i:i+1],live,source);
+  // #2826 (simplified): a value the shell fills (a variable, $(…)) is not judged by how it is written: the evidence
+  // check compares the PR and repository instead (src/merge-evidence.mjs); GitHub binds the merge to the value
+  variable=head!=='missing'&&tokens[eq?i:i+1]?.expand===true;
   if(!eq)i++;
  }
- return {head};
+ return variable?{head,variable}:{head};
 }
 
 // Called only for commands other than gh pr merge. A file or ref named ls-remote is data.
@@ -563,7 +568,7 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  }
  visit(command,depth);
  return merges.map(({cut,deep,chosen,dialect,cw,tokens,code,flags})=>{
-  const c=cut?{head:'live'}:deep?{head:'deep'}:chosen?{head:'chosen'}:dialect?{head:'dialect'}:mergeCall(cw,tokens,live,code,flags);
+  const c=cut?{head:'cut'}:deep?{head:'deep'}:chosen?{head:'chosen'}:dialect?{head:'dialect'}:mergeCall(cw,tokens,live,code,flags);
   return c&&detail&&cw?{...c,cw,at:code===command?tokens[0]?.start:undefined,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
  }).filter(Boolean);
 }
@@ -652,8 +657,10 @@ function enqueueBinding(doc,fields){
  };
  const id=value(keys.get('pullRequestId')),sha=value(keys.get('expectedHeadOid'));
  if(id===undefined||sha===undefined)return {problem:'unbound'};
- if(id===null||sha===null)return {problem:'unreadable'};
- return NODE_ID.test(id)&&FULL_ID.test(sha)?{id,sha:sha.toLowerCase()}:{problem:'unbound'};
+ if(id!==null&&!NODE_ID.test(id)||sha!==null&&!FULL_ID.test(sha))return {problem:'unbound'};
+ // #2826 (simplified): a value the text does not fix (a variable, $(…)) is compared by what is read (src/merge-evidence.mjs)
+ if(id===null||sha===null)return {variable:true,id,sha:sha?.toLowerCase()??null};
+ return {id,sha:sha.toLowerCase()};
 }
 // The enqueue judgement of one `gh api` call: null (not an enqueue), {problem}, or {id, sha}.
 function queueCall(cw,tokens,code,lead,query){
@@ -684,7 +691,7 @@ export function queueCalls(command,depth=0,{cwd,count,detail=false}={}){
  const query=queryFileReader(command,cwd);
  return ghVisit(command,depth,(cw,tokens,code,lead)=>{
   const q=queueCall(cw,tokens,code,lead,query);
-  return detail&&q?.sha&&code===command?{...q,at:tokens[0]?.start}:q;
+  return detail&&(q?.sha||q?.variable)&&code===command?{...q,at:tokens[0]?.start}:q;
  },API_WORD,GH_API,count).map(q=>q===DEEP?{problem:'deep'}:q===CHOSEN?{problem:'chosen'}:q);
 }
 const DEEP=Symbol('deep');
@@ -779,54 +786,35 @@ export function ghWriteDecision(input,options={}){
  return guided('deny',WRITE_KIND[hit.row],`ASCのGitHubの書換えの確認：${what}は止めた。${WRITE_ROWS[hit.row]}ため。${howOf(WRITE_KIND[hit.row])}`);
 }
 const QUEUE_NOTE=`merge queueに入れる\`gh api graphql\`の\`enqueuePullRequest\`は、\`gh pr merge\`と同じく合格したmerge-checkの記録と照合する（${GRANT}の「合格の記録の照合」）`;
+// #2826 (simplified, as #2829 for the asks): only a merge written plainly is judged. A call the text does not show (nested
+// below the depth, an operation chosen at run time, a dialect, a query not read) is not refused for that: the Host's
+// permissions and the protection of GitHub keep their part. What stays refused: a merge without --match-head-commit, a
+// value written as a literal that is not a full SHA, an enqueue read as one but not in the guided shape, and (in
+// src/merge-evidence.mjs) every merge and enqueue read without a usable passed merge-check.
 const QUEUE_REASON={
- unreadable:`ASCのmergeの照合：\`gh api graphql\`のquery、またはその変数の値を命令の文字から読めない（\`--input\`、\`-F <名前>=@<file>\`・\`@-\`、値を命令の文字から決められない変数・command置換、引用しない変数（語が増え得る。同じBashの命令の前で字句の値を入れた変数は値として読む）、hookの知らないoption）。${QUEUE_NOTE}ため、照合できない形は実行しない。${howOf('merge.queue.unreadable')}`,
  unbound:`ASCのmergeの照合：\`enqueuePullRequest\`を、merge-checkの\`mergeQueue\`項目の\`next\`が示す形（入力が\`pullRequestId\`（PRのnode id）と\`expectedHeadOid\`（確認済みの完全なSHA）だけで、1回だけ呼ぶ）で読めない。${QUEUE_NOTE}ため、${howOf('merge.queue.unbound')}`,
- chosen:`ASCのmergeの照合：命令の名前、またはsubcommandなど操作を選ぶ語を、変数・引用していないglob・中括弧の展開でshellが実行時に変え、\`gh api graphql\`の\`enqueuePullRequest\`になり得るかを命令の文字から確かめられない。${QUEUE_NOTE}ため、${howOf('merge.queue.chosen')}`,
- deep:`ASCのmergeの照合：\`gh … api\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えるか読み方が多すぎて読み切れず、\`enqueuePullRequest\`を含むかを確かめられない。${QUEUE_NOTE}ため、${howOf('merge.queue.deep')}`,
 };
 
 const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
 const SECTION_NOTE=`（${GRANT}の「許可されたmergeの直前」「許可されたmergeの実行」）`;
 const DENY_REASON={
  missing:`ASCのmergeの期待HEAD拘束：\`gh pr merge\`に\`--match-head-commit <確認済みの完全HEAD>\`が無い。確認の後に別のpushが入ったHEADをmergeし得るため、このままでは実行しない。mergeの許可が無ければmergeしない。`,
- invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`には完全なcommit ID（40桁または64桁の16進）が必要である。command置換は空になり得るため使えない。`,
- live:`ASCのmergeの期待HEAD拘束：同じ命令にremoteを読む呼出しか、入れ子が深く解析できないコードがあり、確認済みのHEADと取り直した値を区別できない。`,
+ invalid:`ASCのmergeの期待HEAD拘束：\`--match-head-commit\`に字句で書いた値が完全なcommit ID（40桁または64桁の16進）でない。`,
 };
-// #2330: a merge in code below the depth read; the variable note does not apply to it.
-const DEEP_REASON=`ASCのmergeの期待HEAD拘束：\`gh pr merge\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えて読み切れず、期待HEADの拘束とmerge-checkの記録を確かめられない。${howOf('merge.deep')}${SECTION_NOTE}。`;
-// #2640 (step 2): gh whose command or subcommand is filled at run time; the variable note does not apply to it.
-const CHOSEN_REASON=`ASCのmergeの期待HEAD拘束：\`gh\`のcommand・subcommand・その前のoptionの語が、xargs・find・parallelの入力、コマンド置換か変数で実行時に決まり、\`gh pr merge\`になり得る（引用していないglob・中括弧の展開でshellが語を変える場合と、命令の名前の語をshellが変える場合も同じ）。期待HEADの拘束とmerge-checkの記録を確かめられないため、実行しない。${howOf('merge.chosen')}${SECTION_NOTE}。`;
-// #2640 (step 2, re-check N4): a word whose end differs between shells; the variable note does not apply to it.
-const DIALECT_REASON=`ASCのmergeの期待HEAD拘束：二重引用符の中の\`\${…}\`にある\`'\`・\`$'\`で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない。\`gh pr merge\`を含み得るので、期待HEADの拘束とmerge-checkの記録を確かめられず、実行しない。${howOf('merge.dialect')}${SECTION_NOTE}。`;
-// #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
-const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。同じBashの命令でmergeの前に字句の完全なSHAを代入した変数（\`H=<SHA>; … --match-head-commit "$H"\`）は、そのSHAとして照合する。mergeを含む命令まで（loop内ならloop全体）が program・代入・字句の for・echo・cd・単純な文字列やfileの検査（\`[ … ]\`・\`test\`）等だけの時に限る。\`&&\`の後の代入は、mergeまで\`&&\`で続くか、先頭のcdの直後で移動先の絶対pathが字句で書かれ、判定時にそのdirectoryがある時に読む。pipe・\`( )\`・ifやloopの中の代入、ほかの builtin・算術・\`${'$'}{H:…}\` 等の形がある時は読まない。`;
+const HEAD_NOTE=`${howOf('merge.head')}${SECTION_NOTE}。`;
 
-/** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, else null (--admin is
- * left to the Host's permissions and to the branch protection, which only an administrator can bypass). options.env: the
+/** The hook decision on a tool call: a deny for a `gh pr merge` read without --match-head-commit (or with a literal value
+ * that is not a full SHA), or for an enqueuePullRequest read but not in the guided shape, else null (--admin is left to
+ * the Host's permissions and to the branch protection, which only an administrator can bypass). options.env: the
  * environment (default process.env). */
-const UNREAD_HEADS=new Set(['deep','chosen','dialect']);
 export function mergeDecision(input,options={}){
  if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string'||OFF.test((options.env??process.env).ASC_MERGE_GUARD??''))return null;
- let unread=null;
  if(enabled(input,options)){
-  const calls=mergeCalls(input.tool_input.command);
-  // a script file's code (options.script): a call whose words are not read does not hide a merge read after it (it is
-  // given only where nothing else is found; the caller drops it: code that only cannot be read is not refused)
-  const unbound=(options.script?calls.find(c=>c.head!=='ok'&&!UNREAD_HEADS.has(c.head)):undefined)??calls.find(c=>c.head!=='ok');
-  const refusal=unbound=>unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):unbound.head==='dialect'?guided('deny','merge.dialect',DIALECT_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
-  if(unbound&&!(options.script&&UNREAD_HEADS.has(unbound.head)))return refusal(unbound);
-  if(unbound)unread=refusal(unbound);
+  const unbound=mergeCalls(input.tool_input.command).find(c=>c.head==='missing'||c.head==='invalid'&&!c.variable);
+  if(unbound)return guided('deny','merge.head',`${DENY_REASON[unbound.head]}${HEAD_NOTE}`);
  }
- // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.
- // a script file's call whose program is named at run time (chosen) is not read, as merge.chosen is not (review:
- // CodeRabbit: the local script G=echo; "$G" api graphql --input q.json is not newly refused)
- const queues=queueCalls(input.tool_input.command,0,{cwd:input.cwd}).filter(q=>q.problem&&!(options.script&&q.problem==='chosen'));
- const queued=(options.script?queues.find(q=>q.problem==='unbound'):undefined)??queues[0];
- const q=queued?guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]):null;
- // a script file's code: a query not read (unreadable, deep) does not hide a merge read in it
- if(q&&!(options.script&&queued.problem!=='unbound'))return q;
- return unread??q;
+ // #2536: an enqueuePullRequest read but not in the guided shape is refused; a read one is compared by src/merge-evidence.mjs.
+ return queueCalls(input.tool_input.command,0,{cwd:input.cwd}).some(q=>q.problem==='unbound')?guided('deny','merge.queue.unbound',QUEUE_REASON.unbound):null;
 }
 
 /** The merge sections as additionalContext text for a Bash command holding `gh pr merge`, or ''. options.packageRoot:

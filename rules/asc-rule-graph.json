@@ -3918,31 +3918,11 @@
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },
   {
-   "kind": "merge.deep",
-   "code": "code:src/merge-guard.mjs#mergeDecision"
-  },
-  {
-   "kind": "merge.chosen",
-   "code": "code:src/merge-guard.mjs#mergeDecision"
-  },
-  {
    "kind": "merge.dialect",
-   "code": "code:src/merge-guard.mjs#mergeDecision"
-  },
-  {
-   "kind": "merge.queue.unreadable",
-   "code": "code:src/merge-guard.mjs#mergeDecision"
+   "code": "code:src/delete-guard.mjs#deleteDecision"
   },
   {
    "kind": "merge.queue.unbound",
-   "code": "code:src/merge-guard.mjs#mergeDecision"
-  },
-  {
-   "kind": "merge.queue.deep",
-   "code": "code:src/merge-guard.mjs#mergeDecision"
-  },
-  {
-   "kind": "merge.queue.chosen",
    "code": "code:src/merge-guard.mjs#mergeDecision"
   },
   {

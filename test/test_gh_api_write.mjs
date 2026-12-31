@@ -119,9 +119,9 @@ test('criterion 1: other spellings of the same writes are refused too',t=>{
   // The value of an option of gh repo sync that may split into words (B='x --force').
   ['gh repo sync --branch $B','ghapi.unread'],
   // A word the shell may change may be repo or sync (S=repo, C=sync, C='sync --force').
-  // #2640 (step 2, PR #2679 comment 8135628623): an unquoted $S may also be pr merge (S='pr merge'): the merge guard refuses
-  // it first (without it, ghapi.unread: below)
-  ['gh $S sync --force','merge.chosen'],
+  // #2640 (step 2, PR #2679 comment 8135628623): an unquoted $S may also be pr merge (S='pr merge'); #2826: the merge guard
+  // no longer refuses a merge it cannot read, so this table's refusal is the decision (below)
+  ['gh $S sync --force','ghapi.unread'],
   ['gh "$S" sync --force','ghapi.unread'],
   ['gh repo "$C" --force','ghapi.unread'],
   ['gh repo $C','ghapi.unread'],
@@ -182,8 +182,9 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh api --input file.json repos/o/r/git/refs','ghapi.unread','新しく止まる'],
   // gh sends -f values as written (only -F reads @file); a query that is a file name is not read, on the safe side.
   ['gh api graphql -f query=@file','ghapi.unread','新しく止まる'],
-  ['gh api graphql -F query=@file','merge.queue.unreadable','今も止まる'],
-  ['gh api graphql --input q.json','merge.queue.unreadable','今も止まる'],
+  // #2826: refused by this table (the merge guard no longer refuses a query it cannot read)
+  ['gh api graphql -F query=@file','ghapi.unread','今も止まる'],
+  ['gh api graphql --input q.json','ghapi.unread','今も止まる'],
   ['gh api -X PATCH repos/o/r/git/refs/heads/feature-x --input body.json','ghapi.unread','新しく止まる'],
   ['gh api -X PATCH repos/o/r/git/refs/heads/feature-x -F sha=abc -F force=@f','ghapi.unread','新しく止まる'],
   ['gh api -X POST repos/o/r/merges -f "base=$B" -f head=x','ghapi.unread','新しく止まる'],
@@ -215,7 +216,7 @@ test('criterion 3: a method, body or query that the words do not show is refused
   ['gh api "repos/$R/issues/1/comments" -F body=@msg.md','ghapi.unread','新しく止まる'],
   // A subcommand the shell may change, with a method after it (gh "$S" -X DELETE …, S=api).
   ['gh "$S" -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
-  ['gh $S -X DELETE repos/o/r','merge.chosen','新しく止まる'],
+  ['gh $S -X DELETE repos/o/r','ghapi.unread','新しく止まる'],
   ['gh "$S" --method=PATCH repos/o/r/git/refs/heads/main','ghapi.unread','新しく止まる'],
   // An unquoted endpoint may split into words that bring a method (URL='repos/o/r -X DELETE').
   ['gh api $URL','ghapi.unread','新しく止まる'],
@@ -229,7 +230,7 @@ test('criterion 3: a method, body or query that the words do not show is refused
   // An endpoint not read takes a POST as GraphQL, a ref's creation or a merge of branches: judged by the body.
   ['gh api "$URL" -f ref=refs/heads/main -f sha=abc','ghapi.default','新しく止まる'],
   [`gh api "$URL" -f query=${q('mutation{deleteRef(input:{refId:"R"}){clientMutationId}}')}`,'ghapi.refs','新しく止まる'],
-  ['gh api "$URL" --input body.json','merge.queue.unreadable','今も止まる'],
+  ['gh api "$URL" --input body.json','ghapi.unread','今も止まる'],
   [gql('mutation($in:UpdateRefInput!){updateRef(input:$in){clientMutationId}}'),'ghapi.unread','新しく止まる'],
  ]){
   const d=decide(root,command);
@@ -357,10 +358,10 @@ test('the decision on PR #2666 (comment 8132463303): no for-loop exception; a se
   'gh api repos/o/r/issues --input $F','gh --hostname $GH_HOST api repos/o/r/issues','gh api -H "$@" repos/o/r/issues',
   'gh api -H $H','gh api -H {x,-XDELETE} repos/o/r','gh api -H ?XDELETE repos/o/r','gh api -X DELETE -H repos/o/*','gh api repos/o/r -[X]DELETE',
  ])unread(command);
- // #2640 (step 2): an unquoted variable before gh's command may be pr merge too: the merge guard refuses it first; without
- // the merge guard this table refuses the same calls
+ // #2640 (step 2): an unquoted variable before gh's command may be pr merge too; #2826: the merge guard no longer refuses
+ // a merge it cannot read, and this table refuses the same calls, with or without the merge guard
  for(const command of ['gh -H $H api repos/o/r/issues','gh $S sync --force','gh $S -X DELETE repos/o/r']){
-  assert.ok(kindsOf(decide(root,command)).includes('merge.chosen'),command);
+  assert.ok(kindsOf(decide(root,command)).includes('ghapi.unread'),command);
   assert.ok(kindsOf(decide(root,command,{env:{ASC_MERGE_GUARD:'0'}})).includes('ghapi.unread'),command);
  }
  for(const command of [

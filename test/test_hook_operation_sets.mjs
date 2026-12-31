@@ -105,8 +105,8 @@ const DENY=['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf $HOME/*','rm -rf "$TM
  'rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\'','gh pr merge 12 --merge','gh pr merge 12 --auto --squash',
  // a deletion nested past the depth the delete guard reads (#2186: fail-closed, it passed as nothing found)
  'echo $(echo $(echo $(echo $(rm -rf ~))))','eval eval eval eval rm -rf ~',"sh -c 'sh -c \"sh -c \\\"sh -c \\\\\\\"rm -rf ~\\\\\\\"\\\"\"'",
- // a merge nested past the depth the merge guard reads (#2330: fail-closed, it passed as no merge)
- 'echo $(echo $(echo $(echo $(gh pr merge 12 --merge))))','eval eval eval eval gh pr merge 12 --merge'];
+ // (#2826: a merge nested past the depth the merge guard reads is no longer refused for that: not a merge written plainly)
+ ];
 test('2. dangerous operations stay stopped as before (#2186 completion criterion 2)',()=>{
  for(const c of DENY){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'deny',`${c} -> ${JSON.stringify(d)}`);}
  for(const p of ['token: ghp_'+'a'.repeat(36),'AKIA'+'A'.repeat(16),'-----BEGIN RSA PRIVATE KEY-----','xoxb-1234567890-abcdef','sk-'+'a'.repeat(40)])assert.ok(detectSecrets(p).length,p);

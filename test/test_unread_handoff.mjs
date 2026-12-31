@@ -62,12 +62,13 @@ test('#2681: words given to code that is not read are judged as the command writ
   assert.match(d.reason,/読み切れないcodeに渡す語が実行し得る命令/,c);
  }
  // #2739 (decision A): sh -c code named at run time is code not read, judged as a runner's (flock -c '$0 "$@"' …): the
- // whole text holds gh … merge, so the merge guard refuses it first with its own reason (the same kind as before)
+ // words it is given are judged as the command written directly (#2826: the merge guard no longer refuses the code not
+ // read itself), so gh pr merge 1 without its HEAD is refused as merge.head
  for(const c of ["sh -c '$0 \"$@\"' gh pr merge 1","flock /tmp/l -c '$0 \"$@\"' gh pr merge 1"]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'deny',c);
   assert.deepEqual(kinds(d),['merge.head'],c);
-  assert.match(d.reason,/入れ子が深く解析できないコード/,c);
+  assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);
  }
  // #2640 (step 2; CodeRabbit on PR #2679): a command named by a variable may start the words after it (launchReadings), and
  // the merge guard reads them itself as the external-change guard does: refused with the merge's own reason

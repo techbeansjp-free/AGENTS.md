@@ -100,8 +100,9 @@ test('a query file is judged as the same query written in the command',t=>{
  assert.equal(decide(root,enqueue()),null);
  assert.match(decide(root,enqueue(OTHER))?.reason??'',/記録が無い/);
  assert.match(decide(root,enqueue(H,'PR_other'))?.reason??'',/確かめられない/);
- // The id filled by xargs is not read: refused even with the pass in place.
- assert.match(decide(root,`echo ${ID} | xargs -I{} gh api graphql -F query=@${file(root,'enqueue')} -f id={} -f h=${H}`)?.reason??'',/命令の文字から読めない/);
+ // #2826 (simplified): the id filled by xargs is not read: compared by the HEAD that is read (its pass lets it through)
+ assert.equal(decide(root,`echo ${ID} | xargs -I{} gh api graphql -F query=@${file(root,'enqueue')} -f id={} -f h=${H}`),null);
+ assert.match(decide(root,`echo ${ID} | xargs -I{} gh api graphql -F query=@${file(root,'enqueue')} -f id={} -f h=${OTHER}`)?.reason??'',/記録が無い/);
  // The rows of the write table, read from the file.
  for(const [name,k] of [['merge','ghapi.merge'],['autoMerge','ghapi.merge'],['repoDelete','ghapi.repo'],['force','ghapi.force'],['refs','ghapi.refs'],['createMain','ghapi.default']]){
   assert.deepEqual(kind(`gh api graphql -F query=@${file(root,name)}`),[k],name);

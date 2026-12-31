@@ -18,7 +18,6 @@ import {toolDecision,preToolUse} from '../src/edit-context.mjs';
 import {WRITE_GUIDANCE} from '../src/write-guidance.mjs';
 import {writeEvidence,revokeFailed,rerunCommand,EVIDENCE_DIR} from '../src/merge-evidence.mjs';
 import {mergeCheck,kindOf} from '../src/merge-check.mjs';
-import {mergeDecision} from '../src/merge-guard.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {world,runner,SHA} from './helpers/merge-world.mjs';
@@ -50,20 +49,16 @@ const MERGE_CHECK_RUN=/`cd [^`]+ && [^`]+ merge-check o\/r 12 --head [0-9a-f]{40
 const ROWS=[
  {kind:'merge.head',why:'no --match-head-commit',refused:'gh pr merge 12 --merge',follow:merge,pass:true},
  {kind:'merge.head',why:'a short SHA',refused:'gh pr merge 12 --merge --match-head-commit 0123abc',follow:merge,pass:true},
- {kind:'merge.head',why:'a variable beside a remote read',refused:`H=$(gh pr view 12 --json headRefOid -q .headRefOid) && gh pr merge 12 --match-head-commit "\${H:?}"`,follow:merge,pass:true},
- {kind:'merge.deep',why:'nesting past the depth read',refused:`sh -c "sh -c \\"sh -c 'sh -c \\\\\\"gh pr merge 12\\\\\\"'\\""`,follow:merge,pass:true},
- // gh's operation words chosen at run time (xargs's input, an unquoted variable); the guidance: write them directly
- {kind:'merge.chosen',why:'an operation from xargs',refused:'cat f | xargs gh',follow:merge,pass:true},
- {kind:'merge.chosen',why:'an operation from an unquoted variable',refused:'gh $S 12',follow:merge,pass:true},
+ // #2826 (simplified): a variable HEAD (also beside a remote read) is compared by its PR: refused without a pass of it
+ {kind:'merge.evidence',why:'a variable beside a remote read, without a pass',refused:`H=$(gh pr view 12 --json headRefOid -q .headRefOid) && gh pr merge 12 --match-head-commit "\${H:?}"`,follow:merge,pass:true},
+ // #2826 (simplified): a merge or enqueue not read (nested past the depth, operation words chosen at run time, a query
+ // not read) is not refused by the merge guard for that: no kind, no row
  // a ${…} whose end bash and zsh/dash read differently; the guidance: no quote in it, the merge written directly. The
- // whole hook gives this refusal (#2700: named by the gh in the text, not by the first guard of DECISIONS), and so does
- // the merge guard read alone (guard)
- {kind:'merge.dialect',why:'a quote in a quoted ${…}',refused:`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,guard:mergeDecision,
+ // whole hook gives this refusal (#2700: named by the gh in the text, not by the first guard of DECISIONS; #2826: the
+ // merge guard read alone no longer gives it)
+ {kind:'merge.dialect',why:'a quote in a quoted ${…}',refused:`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,
   whole:'merge.dialect',follow:merge,pass:true},
- {kind:'merge.queue.unreadable',why:'a query from a file',refused:'gh api graphql --input q.json',follow:enqueue,pass:true},
  {kind:'merge.queue.unbound',why:'enqueue without expectedHeadOid',refused:`gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:"${ID}"}){clientMutationId}}'`,follow:enqueue,pass:true},
- {kind:'merge.queue.deep',why:'gh api nested past the depth read',refused:`sh -c "sh -c \\"sh -c 'sh -c \\\\\\"gh \\$A --input q.json\\\\\\"'\\""`,follow:enqueue,pass:true},
- {kind:'merge.queue.chosen',why:'gh api under a program name the shell changes',refused:'$G api graphql --input q.json',follow:enqueue,pass:true},
  // #2829 D1: a Bash merge the hook cannot read (here a shape it cannot read: an invalid agent_id); written readable, it passes
  {kind:'merge.unread',why:'a merge in an input the hook cannot read',refused:merge,guard:(input,o)=>toolDecision({...input,agent_id:'bad id!'},o),follow:merge,pass:true},
  {kind:'ghapi.merge',why:'the REST merge route',refused:'gh api -X PUT repos/o/r/pulls/12/merge',follow:merge,pass:true},
@@ -116,8 +111,8 @@ test('ASC_MERGE_EVIDENCE=0 turns off only the pass-evidence check',t=>{
  assert.equal(decide(root,merge)?.decision,'deny','without a pass the merge is refused');
  assert.equal(decide(root,merge,off),null,'the switch lets a bound merge through without a pass');
  assert.equal(decide(root,enqueue,off),null,'and a bound enqueue');
- // What stays: the HEAD binding, the gh api merge route, an enqueue that cannot be read.
- for(const [command,kind] of [['gh pr merge 12 --merge','merge.head'],['gh api -X PUT repos/o/r/pulls/12/merge','ghapi.merge'],['gh api graphql --input q.json','merge.queue.unreadable']]){
+ // What stays: the HEAD binding, the gh api merge route, and (the gh api guard's) a graphql call that cannot be read.
+ for(const [command,kind] of [['gh pr merge 12 --merge','merge.head'],['gh api -X PUT repos/o/r/pulls/12/merge','ghapi.merge'],['gh api graphql --input q.json','ghapi.unread']]){
   const d=decide(root,command,off);assert.equal(d?.decision,'deny',command);assert(d.kinds.includes(kind),`${command}: ${d.kinds}`);
  }
  // ASC_MERGE_GUARD=0 is the other, wider switch: it turns the HEAD binding off too (as before).

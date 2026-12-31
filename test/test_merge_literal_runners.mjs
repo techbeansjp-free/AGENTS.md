@@ -4,6 +4,8 @@
  * decision of the command written out (src/literal-vars.mjs reads a program word that is a reference, eval, and an
  * unquoted reference whose value splits). A readable value that is no merge or write passes. A value the text does not
  * fix stays as before; nothing that may set a variable (eval 'H=x', X=read; $X H) is read.
+ * #2826 (simplified): code not read that may hold a merge is still found (mergeCalls), but the merge guard no longer
+ * refuses it for that (only a merge written plainly is judged); the gh api writes keep their refusals.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -93,12 +95,11 @@ test('#2766 criteria 1, 2: a program and subcommand put in literal variables get
 test('#2766 criterion 3: a form that resolves to no merge, or whose value the text does not fix, keeps its decision',()=>{
  for(const c of ['G=gh; S=pr; $G $S view 12','G=gh; $G pr checks 12','G=gh; S=pr; $G $S list --state open'])
   assert.deepEqual(outcome(c),{decision:null,kinds:[],merges:[],writes:[]},c);
- // not fixed: a substitution, two assignments, an unknown variable, a for list of a substitution: refused as before
- // (merge.chosen: the program may be gh and the words are read as gh's)
+ // not fixed: a substitution, two assignments, an unknown variable, a for list of a substitution: found as a program
+ // that may be gh (chosen); #2826 (simplified): not refused by the merge guard for that
  for(const c of ['G=$(which gh); $G pr merge 12','G=gh; G=x; $G pr merge 12','$X pr merge 12','for G in $(which gh); do $G pr merge 12; done']){
-  const o=outcome(c);
-  assert.equal(o.decision,'deny',c);
-  assert.deepEqual(o.kinds,['merge.chosen'],c);
+  assert.equal(merge(c),null,c);
+  assert(mergeCalls(c).some(m=>m.head==='chosen'),c);
  }
  // a value the text fixes that is no gh: no merge ("$GIT" merge origin/main is git's merge)
  for(const c of ['GIT=git; $GIT merge origin/main','GIT=git; "$GIT" -C /r/repo merge --ff-only origin/main'])
@@ -106,7 +107,7 @@ test('#2766 criterion 3: a form that resolves to no merge, or whose value the te
 });
 
 test('#2739, #2766: a value that may set a variable (eval of an assignment, a builtin as the program) fixes nothing',()=>{
- // each refers to H after code that may change it: the HEAD is not read as the SHA (refused as before)
+ // each refers to H after code that may change it: the HEAD is not read as the SHA (#2826 simplified: compared by its PR)
  for(const c of [
   `H=${H}; eval 'H=ffff'; gh pr merge 12 --merge --match-head-commit $H`,
   `H=${H}; eval "H=ffff"; gh pr merge 12 --merge --match-head-commit $H`,
@@ -117,7 +118,7 @@ test('#2739, #2766: a value that may set a variable (eval of an assignment, a bu
   `H=${H}; C='read H'; eval "$C"; gh pr merge 12 --merge --match-head-commit $H`,
   `H=${H}; C='read H'; $C; gh pr merge 12 --merge --match-head-commit $H`,
  ]){
-  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(merge(c),null,c);
   assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.sha===H),false,c);
  }
  // the delete guard keeps its refusals on the same shapes (as on main)
@@ -140,15 +141,15 @@ test('#2739: literalVariants reads an unquoted reference whose value has white s
  assert.deepEqual(literalVariants(`C='X=1'; eval "$C"; echo $C`).variantsOf(2).map(x=>x.words.map(w=>w.v)),[['echo','$C']]);
 });
 
-test('#2739 decision A: sh -c and eval code named at run time is code not read, refused where the text reaching it holds a merge or write',()=>{
+test('#2739 decision A: sh -c and eval code named at run time is code not read: found where the text reaching it holds a merge, refused where it holds a write',()=>{
  // as flock -c "$X" on main: the value the text does not fix, but the text that may reach the code holds gh … merge
+ // (#2826 simplified: found, not refused by the merge guard for that)
  for(const f of ['sh -c "$X"','eval "$X"','flock /tmp/l -c "$X"','bash -c "$X"']){
   const c=`X=$(echo gh pr merge 12); ${f}`;
-  assert.equal(whole(c)?.decision,'deny',c);
-  assert.deepEqual(mergeCalls(c),[{head:'live'}],c);
+  assert.equal(merge(c),null,c);
+  assert.deepEqual(mergeCalls(c),[{head:'cut'}],c);
  }
  for(const c of [`export C="gh pr merge 12"; sh -c '$C'`,`sh -c "$1" sh 'gh pr merge 12'`,`eval "$(echo gh pr merge 12)"`,`sh -c "$(echo gh pr merge 12)"`,`for X in 'gh pr merge 12'; do eval "$X"; done`]){
-  assert.equal(whole(c)?.decision,'deny',c);
   assert.equal(mergeCalls(c).length>0,true,c);
  }
  for(const f of ['sh -c "$X"','eval "$X"']){
@@ -178,10 +179,10 @@ test('#2739 decision A: unread code whose reaching text holds no merge or write 
 // of the seven forms is refused alike where that text holds the merge or write, and passes alike where it holds a read
 const SETTERS=[v=>`X=$(echo ${v})`,v=>`read -r X <<< '${v}'`,v=>`printf -v X '${v}'`,v=>`Y=$(echo ${v}); X="$Y"`,v=>`mapfile -t X <<< '${v}'`];
 const UNFIXED=FORMS.map(f=>f.replaceAll('$C','$X'));
-test('#2739 review 001 H1: the seven forms with a value the text does not fix are refused alike where its text holds a merge or write',()=>{
+test('#2739 review 001 H1: the seven forms with a value the text does not fix are found alike where its text holds a merge, refused where it holds a write',()=>{
  for(const set of SETTERS)for(const f of UNFIXED){
   const m=`${set('gh pr merge 12')}; ${f}`;
-  assert.equal(whole(m)?.decision,'deny',m);
+  assert.equal(merge(m),null,m);
   assert.equal(mergeCalls(m).length>0,true,m);
   const w=`${set('gh api -X DELETE repos/o/r')}; ${f}`;
   assert.equal(whole(w)?.decision,'deny',w);
@@ -202,11 +203,13 @@ test('#2739: a value read from a pipe reaches the code with the text of its inpu
  // re-check 005 (the allowlist): input from a file is not one of the ways listed, so the whole text is judged, as a
  // runner's code is: refused only because the text holds a merge (no command of the collected corpus has this shape)
  const f=`while read -r c; do eval "$c"; done < cmds.txt; gh pr merge 12 --merge --match-head-commit ${H}`;
- assert.equal(merge(f)?.decision,'deny',f);
+ // #2826 (simplified): the code not read is not refused for that; the bound merge is compared with the evidence
+ assert.equal(merge(f),null,f);
+ assert.equal(whole(f),null,f);
  assert.deepEqual(mergeCalls(f.replace(/gh pr merge.*/,'gh pr view 12')),[],f);
- // the input written in the text holds the merge: refused
+ // the input written in the text holds the merge: found (#2826 simplified: not refused by the merge guard for that)
  for(const c of [`echo 'gh pr merge 12' | while read -r c; do eval "$c"; done`,`printf '%s\\n' 'gh pr merge 12' | while read -r c; do sh -c "$c"; done`,`while read -r c; do eval "$c"; done <<'E'\ngh pr merge 12\nE`]){
-  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(merge(c),null,c);
   assert.equal(mergeCalls(c).length>0,true,c);
  }
 });
@@ -227,14 +230,14 @@ test('#2739 review 002 H1: a value given by an input not followed is judged with
  ];
  for(const set of SET)for(const f of UNFIXED){
   const m=`${set('gh pr merge 12')}; ${f}`;
-  assert.equal(whole(m)?.decision,'deny',m);
+  assert.equal(merge(m),null,m);
   assert.equal(mergeCalls(m).length>0,true,m);
   const w=`${set('gh api -X DELETE repos/o/r')}; ${f}`;
   assert.equal(whole(w)?.decision,'deny',w);
   assert.equal(writeCalls(w).length>0,true,w);
  }
  for(const c of [`while read -r c; do eval "$c"; done < <(echo 'gh pr merge 12')`,`{ echo gh pr merge 12; } | while read -r c; do eval "$c"; done`,`(echo gh pr merge 12) | while read -r c; do sh -c "$c"; done`,`while true; do read -r c || break; eval "$c"; done <<< 'gh pr merge 12'`,`while true; do\n read -r X || break\n eval "$X"\ndone <<< 'gh pr merge 12'`]){
-  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(merge(c),null,c);
   assert.equal(mergeCalls(c).length>0,true,c);
  }
  // the same shapes with no merge or write in the text pass
@@ -250,7 +253,7 @@ test('#2739 review 004 H1: positional parameters, exec and other descriptors bri
  const FD=[v=>`exec 3<<< '${v}'; read -r X <&3`,v=>`exec 3<<< '${v}'; read -u 3 X`,v=>`exec <<< '${v}'; read -r X`,v=>`read -r X 3<<< '${v}' <&3`];
  const cases=v=>[...POS.map(p=>p(v)),...FD.flatMap(s=>UNFIXED.map(f=>`${s(v)}; ${f}`))];
  for(const c of cases('gh pr merge 12')){
-  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(merge(c),null,c);
   assert.equal(mergeCalls(c).length>0,true,c);
  }
  for(const c of cases('gh api -X DELETE repos/o/r')){
@@ -270,7 +273,7 @@ test('#2739 re-check 005: positional parameters, ${!N} and a for without in, rea
   ...UNFIXED.map(f=>`set -- '${v}'; X=$1; ${f}`),...UNFIXED.map(f=>`X='${v}'; N=X; Y="\${!N}"; ${f.replaceAll('$X','$Y')}`),
  ];
  for(const c of cases('gh pr merge 12')){
-  assert.equal(whole(c)?.decision,'deny',c);
+  assert.equal(merge(c),null,c);
   assert.equal(mergeCalls(c).length>0,true,c);
  }
  for(const c of cases('gh api -X DELETE repos/o/r')){
@@ -291,13 +294,13 @@ test('#2739 re-check 005: eval, flock -c and $X agree on substitutions reading i
  ];
  for(const s of shapes)for(const f of ['eval "$X"','flock /tmp/l -c "$X"','$X']){
   const m=s('gh pr merge 12').replaceAll('RUN',f);
-  assert.equal(merge(m)?.decision,'deny',m);
+  assert.equal(merge(m),null,m);
   const w=s('gh api -X DELETE repos/o/r').replaceAll('RUN',f);
   assert.equal(writeCalls(w).length>0,true,w);
   const c=s('gh pr view 1').replaceAll('RUN',f);
   assert.deepEqual({merges:mergeCalls(c),writes:writeCalls(c)},{merges:[],writes:[]},c);
  }
- for(const c of [`echo 'gh pr merge 12' | sh -c "$(cat)"`,`echo 'gh pr merge 12' | eval "$(cat)"`])assert.equal(merge(c)?.decision,'deny',c);
+ for(const c of [`echo 'gh pr merge 12' | sh -c "$(cat)"`,`echo 'gh pr merge 12' | eval "$(cat)"`]){assert.equal(merge(c),null,c);assert(mergeCalls(c).length>0,c);}
 });
 
 // the ways listed: where the text that reaches the code holds no merge, a merge bound to a checked HEAD elsewhere in the
@@ -330,7 +333,7 @@ test('#2739 review 006 M1: an assigning $ form or a glob qualifier anywhere brin
  const SET=[v=>`: \${X::='${v}'}`,v=>`: \${(A)X::='${v}'}`,v=>`: \${X='${v}'}`,v=>`echo \${X:='${v}'}`,v=>`true *(e:'X="${v}"':)`];
  for(const set of SET)for(const f of UNFIXED){
   const m=`${set('gh pr merge 12')}; ${f}`;
-  assert.equal(whole(m)?.decision,'deny',m);
+  assert.equal(merge(m),null,m);
   assert.equal(mergeCalls(m).length>0,true,m);
   const w=`${set('gh api -X DELETE repos/o/r')}; ${f}`;
   assert.equal(whole(w)?.decision,'deny',w);

@@ -25,8 +25,6 @@ const decide=(command,env={})=>mergeDecision(call(command),{env});
 // #2314: a passed merge-check of PR 12 at H, so a bound merge also passes the evidence check of the hook.
 const EVIDENCE=passedEvidence([[12,H]]);
 
-// All refusal messages now limit their variable advice to commands without remote reads.
-const VARIABLE_ADVICE=/完全なSHAを直接書く。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:\?}の形を含む）では照合できず拒否する/;
 const DENY=[
  'gh pr merge 12 --merge','gh pr merge --squash','gh pr merge 12 --merge --match-head-commit','gh pr merge 12 --match-head-commit=',
  'git fetch && gh pr merge 12 --merge','env GH_TOKEN=x gh pr merge 12 --merge','sudo -u me gh pr merge 12',
@@ -35,7 +33,8 @@ const DENY=[
  `gh pr merge 1 --match-head-commit ${H} && gh pr merge 2 --merge`,
 ];
 const INVALID=['gh pr merge 12 --match-head-commit abc123','gh pr merge 12 --match-head-commit=HEAD',`gh pr merge 12 --match-head-commit ${H.slice(0,39)}`];
-// #2116 review M1: a value that reads the PR's HEAD at run time binds nothing (also through a variable of the same command).
+// #2826 (simplified): a value the shell fills, also one read from GitHub at run time, is not judged by how it is written
+// here: the evidence check compares the PR (test_merge_evidence.mjs), and GitHub binds the merge to the value.
 const LIVE=[
  'gh pr merge 12 --merge --match-head-commit "$(gh pr view 12 --json headRefOid -q .headRefOid)"',
  'gh pr merge 12 --match-head-commit=`gh api repos/o/r/pulls/12 -q .head.sha`',
@@ -57,18 +56,17 @@ const NOT_MERGE=['gh pr view 12','gh pr checks 12','gh pr list --search merge','
 test('denies a merge without a full --match-head-commit, through chains, wrappers and shell code',()=>{
  for(const c of DENY){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/--match-head-commit <確認済みの完全HEAD>/,c);}
  for(const c of INVALID){const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/完全なcommit ID/,c);}
+ // #2826 (simplified): left to the evidence check, which needs a usable pass of the PR
  for(const c of LIVE){
-  const d=decide(c);assert.equal(d?.decision,'deny',c);assert.match(d.reason,/同じ命令にremoteを読む呼出し/,c);
-  assert.match(d.reason,VARIABLE_ADVICE);
-  assert.doesNotMatch(d.reason,/確認時に代入した変数を使う/);
+  assert.equal(decide(c),null,c);
+  const d=toolDecision(call(c),{env:{},evidenceDir:EVIDENCE});
+  if(/merge 12/.test(c))assert.equal(d,null,c);else assert.deepEqual([...d.kinds],['merge.evidence'],c);
  }
- // Every reason says that an empty variable binds nothing.
- for(const c of [DENY[0],INVALID[0],LIVE[0]])assert.match(decide(c).reason,/\$\{HEAD:\?\}/,c);
  // L2: the value of a value-taking option is not help (`-t -h` is a subject; gh merges).
  for(const c of ['gh pr merge 12 -t -h','gh pr merge 12 --subject --help --merge'])assert.equal(decide(c)?.decision,'deny',c);
 });
 
-test('#2271: a remote read anywhere requires literal IDs, regardless of how values travel',()=>{
+test('#2271 (#2826 simplified): a remote read beside a variable HEAD is read, and no longer refused here',()=>{
  const read='gh pr view 1 --json headRefOid -q .headRefOid';
  for(const sep of [' ','=']){
   const prefix='gh pr merge 1 --merge --match-head-commit'+sep;
@@ -77,8 +75,9 @@ test('#2271: a remote read anywhere requires literal IDs, regardless of how valu
    `mapfile -t H < <(${read}); ${merge}`,`readarray H < <(curl url); ${merge}`,`${read} | while read H; do ${merge}; done`,
    `${read} > h; H=$(cat h); ${merge}`,`wget -O h url; ${merge}`,`git -C repo ls-remote origin; ${merge}`,
    `${merge}; gh pr checks 1`,`sh -c '${read}'; ${merge}`,`${read}; sh -c '${merge}'`,`echo $(curl url); ${merge}`]){
-   assert.equal(decide(c)?.decision,'deny',c);
+   assert.equal(decide(c),null,c);
    assert.equal(mergeCalls(c)[0].head,'live',c);
+   assert.equal(mergeCalls(c)[0].variable,true,c);
   }
   for(const c of [`${read}; ${prefix}${H}`,`curl url; ${prefix}${'f'.repeat(64)}`,`${merge}; ${merge}`,
    `echo "${read}"; ${merge}`,`H=$(git rev-parse HEAD); ${merge}`,`git log -- ls-remote; ${merge}`,`gh pr merge 1 --disable-auto; ${merge}`])
@@ -86,21 +85,22 @@ test('#2271: a remote read anywhere requires literal IDs, regardless of how valu
  }
 });
 
-test('#2271: reject an expected HEAD that may expand to an empty value',()=>{
- for(const arg of [' "$HEAD"',' $HEAD',' ${HEAD}','=$HEAD','="${HEAD}"',' ${HEAD:-}',' ${HEAD?}',' ${HEAD:?}suffix']){
-  const d=decide('gh pr merge 1 --merge --match-head-commit'+arg);
-  assert.equal(d?.decision,'deny',arg);
-  assert.match(d.reason,VARIABLE_ADVICE);
- }
+test('#2271 (#2826 simplified): a HEAD that may expand to an empty value is left to the evidence check',()=>{
+ for(const arg of [' "$HEAD"',' $HEAD',' ${HEAD}','=$HEAD','="${HEAD}"',' ${HEAD:-}',' ${HEAD?}',' ${HEAD:?}suffix'])
+  assert.equal(decide('gh pr merge 1 --merge --match-head-commit'+arg),null,arg);
+ // without a usable pass of PR 1 the evidence check refuses it
+ assert.deepEqual([...toolDecision(call('gh pr merge 1 --merge --match-head-commit "$HEAD"'),{env:{},evidenceDir:EVIDENCE}).kinds],['merge.evidence']);
+ assert.equal(toolDecision(call('gh pr merge 12 --merge --match-head-commit "$HEAD"'),{env:{},evidenceDir:EVIDENCE}),null);
 });
 
-test('#2271: both option forms accept only a full ID (40 or 64 hex digits) or a required nonempty variable',()=>{
+test('#2271: a literal value must be a full ID (40 or 64 hex digits); a value the shell fills is not judged here',()=>{
  for(const sep of [' ','=']){
   const merge='gh pr merge 1 --merge --match-head-commit'+sep;
-  for(const arg of ['"$(echo $HEAD)"','"$(cat .head)"','"$(git rev-parse HEAD)"','`cat .head`','"`git rev-parse HEAD`"','a'.repeat(63),"'${HEAD:?}'",'"\\${HEAD:?}"','"$""{HEAD:?}"']){
+  for(const arg of ['"$(echo $HEAD)"','"$(cat .head)"','"$(git rev-parse HEAD)"','`cat .head`','"`git rev-parse HEAD`"'])assert.equal(decide(merge+arg),null,merge+arg);
+  for(const arg of ['a'.repeat(63),"'${HEAD:?}'"]){
    const d=decide(merge+arg);
    assert.equal(d?.decision,'deny',merge+arg);
-   assert.match(d.reason,VARIABLE_ADVICE);
+   assert.match(d.reason,/字句で書いた値が完全なcommit ID/);
   }
   for(const arg of [H,H.toUpperCase(),'a'.repeat(64),'${HEAD:?}','"${CHECKED_SHA:?}"'])assert.equal(decide(merge+arg),null,merge+arg);
  }
@@ -114,22 +114,23 @@ test('a bound merge passes, --admin too; other gh commands and quoted text give 
   assert.equal(decide(c),null,c);assert.equal(toolDecision(call(c),{env:{},evidenceDir:EVIDENCE}),null,c);
  }
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
+ // #2826: a merge without --match-head-commit stays refused even with a usable pass of its PR
+ for(const c of ['gh pr merge 12 --merge','gh pr merge 12 --admin','gh pr merge 12 --auto --squash'])
+  assert.deepEqual([...toolDecision(call(c),{env:{},evidenceDir:EVIDENCE}).kinds],['merge.head'],c);
  assert.equal(toolDecision(call(`gh pr merge 13 --admin --match-head-commit ${H}`),{env:{},evidenceDir:EVIDENCE})?.decision,'deny','no passed merge-check of PR 13');
 });
 
-// #2640 (step 2): given gh whose command or subcommand the input of xargs or a command substitution fills (it may be
-// gh pr merge), when the merge guard decides, then it refuses it with the way to write the subcommand directly; the same
-// words read by both guards (operationChosen). git and gh calls whose operation is written are not merges here.
-test('#2640 step 2: gh whose subcommand xargs or a substitution fills is refused as a merge not read; ASC_MERGE_GUARD=0 drops it',()=>{
+// #2640 (step 2), #2826 (simplified): given gh whose command or subcommand the input of xargs or a command substitution
+// fills (it may be gh pr merge), when the merge guard decides, then it passes it (only a merge written plainly is judged);
+// the external-change guard keeps its own refusal of an operation chosen at run time.
+test('#2640 step 2 (#2826): gh whose subcommand xargs or a substitution fills is not refused by the merge guard',()=>{
  const wrong=[];
  for(const r of OPERATION_ROWS){const got=decide(r.command)?.decision??'pass';if(got!==r.merge)wrong.push(`${got}, expected ${r.merge}: ${r.command}`);}
  assert.deepEqual(wrong,[]);
- const d=decide('echo pr | xargs -I{} gh {} merge 1');
- assert.match(d.reason,/実行時に決まり、`gh pr merge`になり得る/);assert.match(d.reason,/subcommandとその前のoptionは字句で直接書く/);
+ assert.equal(decide('echo pr | xargs -I{} gh {} merge 1'),null);
  assert.deepEqual(mergeCalls('cat f | xargs gh'),[{head:'chosen'}]);
  assert.deepEqual(mergeCalls('git "$(echo push)" --force origin main'),[]);
- assert.equal(decide('gh "$(echo pr)" merge 1',{ASC_MERGE_GUARD:'0'}),null);
- // both guards: the first refusal (the merge guard) is the decision; without the merge guard the external-change guard refuses
+ // the external-change guard refuses it either way
  assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{}})?.decision,'deny');
  assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0'}})?.decision,'deny');
 });
@@ -155,10 +156,15 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   'parallel '+Array.from({length:16},(_,i)=>`--env V${i}`).join(' ')+' gh < tasks',
   "printf 'pr merge 1\\n' | find . -maxdepth 0 -exec xargs gh \\;",'find . -exec xargs gh pr \\;',
   'echo "${X:-{}"; gh pr merge 1 # }"']){
-  assert.equal(decide(c)?.decision,'deny',c);
-  assert.equal(toolDecision(call(c),{env:{}})?.decision,'deny',c);
+  // #2826 (simplified): the merge guard refuses the merges it reads (no --match-head-commit); one whose words are not
+  // read is not refused for that (the external-change guard refuses some of them as operations chosen at run time)
+  const read=mergeCalls(c).some(m=>m.head==='missing');
+  assert.equal(decide(c)?.decision??'pass',read?'deny':'pass',c);
+  if(read)assert.equal(toolDecision(call(c),{env:{}})?.decision,'deny',c);
  }
- assert.match(decide('gh "$X" pr merge 1').reason,/変数で実行時に決まり/);
+ // a gh whose words a variable fills is left to the Host's permissions (no guard reads it as a merge)
+ assert.equal(decide('gh "$X" pr merge 1'),null);
+ assert.equal(decide('find . -name x -exec gh pr merge 1 \\;')?.decision,'deny');
  // a literal merge there is bound as one written directly: read as gh pr merge (its HEAD and evidence)
  assert.deepEqual(mergeCalls('find . -name x -exec gh pr merge 1 \\;'),[{head:'missing'}]);
  for(const c of ['find . -name x -exec gh pr view {} \\;','fd x -x git push','gh -R "$REPO" pr view 1','git "$X" push --force origin main',
@@ -175,7 +181,9 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   `echo "\${X:-'}"; g\\h pr merge 1; echo "'}"`,`echo "\${X:-'}"; "g"h pr merge 1; echo "'}"`,
   // #2700 review M1: after the form's own $', an ANSI-C gh (paired wrongly by one reading)
   `echo "\${X:-$'}"; g$'h' pr merge 1; echo "'}"`,`echo "\${X:-$'}"; $'\\147\\150' pr merge 1; echo "'}"`]){
-  assert.deepEqual(decide(c)?.kinds,['merge.dialect'],c);
+  // #2826 (simplified): not refused by the merge guard for the dialect (a merge read in one reading may still be refused
+  // for its missing HEAD); the delete guard refuses the dialect form for every guard
+  assert(!(decide(c)?.kinds??[]).includes('merge.dialect'),c);
   assert.equal(toolDecision(call(c),{env:{}})?.decision,'deny',c);
  }
  // #2700: with no gh in the text (quotes and backslashes removed) it holds no merge: the merge guard gives no merge's
@@ -440,7 +448,7 @@ test('worktree-verify and a look at CI get their blocks once; other commands, he
  assert(JSON.parse(preToolUse({...call('gh pr checks 1','d2'),cwd:'/w'},opts)).hookSpecificOutput.additionalContext.includes(CI.text));
 });
 
-test('#2277: remote reads can supply even a local rev-parse, and unparsed code requires a literal ID',()=>{
+test('#2277 (#2826 simplified): a remote read beside a variable HEAD is read as live, and left to the evidence check',()=>{
  const prefix='gh pr merge 1 --match-head-commit ',variable=prefix+'"${H:?}"';
  for(const code of ['git fetch origin pull/1/head && H=$(git rev-parse FETCH_HEAD)',
   "bash -O extglob <<<'git fetch origin'",
@@ -452,7 +460,7 @@ test('#2277: remote reads can supply even a local rev-parse, and unparsed code r
   'H=$(echo $(echo $(echo $(gh pr view 1))))','echo $(echo $(echo $(echo $(printf local))))',
   'echo $(echo $(echo $(read H < <(git fetch))))',"echo $(echo $(echo $(sh -c 'git pull')))"]){
   const c=code+' && '+variable;
-  assert.equal(decide(c)?.decision,'deny',c);
+  assert.equal(decide(c),null,c);
   assert.equal(mergeCalls(c)[0].head,'live',c);
   assert.equal(decide(code+' && '+prefix+H),null,code);
  }
@@ -471,11 +479,12 @@ test('#2186 (review L1): a wrapper named by its path (/usr/bin/env, /usr/bin/sud
  // #2186 (B): env --chdir, --unset and --split-string take the next word, so the command after it is read
  for(const c of ['env --chdir /w gh pr merge 12 --merge','env --unset GH_TOKEN gh pr merge 12','env -C /w gh pr merge 12'])
   assert.equal(decide(c)?.decision,'deny',c);
- // a remote read through a path-named wrapper makes the variable binding live, as without the path
+ // a remote read through a path-named wrapper makes the variable binding live, as without the path (#2826: not refused
+ // for that here; the evidence check compares the PR)
  const variable='gh pr merge 1 --match-head-commit "${H:?}"';
  for(const code of ['/usr/bin/env git fetch','git fetch']){
   const c=code+' && '+variable;
-  assert.equal(decide(c)?.decision,'deny',c);
+  assert.equal(decide(c),null,c);
   assert.equal(mergeCalls(c)[0].head,'live',c);
  }
  assert.equal(decide('/usr/bin/env git log && '+variable),null);
@@ -502,14 +511,14 @@ test('#2186 (review M1, property): other spellings of a wrapper option give the 
   const heads=mergeCalls(`${f} gh pr merge 12 --admin --match-head-commit ${H}`).map(m=>m.head);assert(heads.length&&heads.every(h=>h==='ok'),`${f}: ${heads}`);n++;
  }
  assert.equal(n,21*4);
- // too many readings of the wrappers' options are not read: refused, not passed
- assert.equal(decide(`env ${'--frob '.repeat(200)}gh pr merge 12 --merge --match-head-commit ${H}`)?.decision,'deny');
+ // too many readings of the wrappers' options are not read: #2826 (simplified): not refused for that
+ assert.equal(decide(`env ${'--frob '.repeat(200)}gh pr merge 12 --merge --match-head-commit ${H}`),null);
+ assert.deepEqual(mergeCalls(`env ${'--frob '.repeat(200)}gh pr merge 12 --merge --match-head-commit ${H}`).map(m=>m.head),['cut']);
 });
 
-// #2330: nested code past the depth the guard reads (INNER_DEPTH, 3 levels) passed as no merge (null): 4 levels of $(…),
-// eval or sh -c around gh pr merge, even a bound one, which then also skipped the check of merge-check's evidence. Code
-// left unread that may hold gh … merge (quotes, backslashes and the $ of $'…' and $"…" removed) is refused (fail-closed).
-test('#2330: a gh pr merge nested past the depth read is refused, in any form of nesting and spelling',()=>{
+// #2330: nested code past the depth the guard reads (INNER_DEPTH, 3 levels) that may hold gh … merge is found ('deep').
+// #2826 (simplified): it is no longer refused for that (such nesting is not a merge written plainly).
+test('#2330 (#2826): a gh pr merge nested past the depth read is found, and not refused for that',()=>{
  const q=s=>"'"+s.replace(/'/g,"'\\''")+"'";
  const nest=(wrap,n,code)=>{for(let i=0;i<n;i++)code=wrap(code);return code;};
  const bq=(n,code)=>{for(let i=0;i<n;i++)code='echo `'+code.replace(/[\\`$]/g,c=>'\\'+c)+'`';return code;};
@@ -525,10 +534,7 @@ test('#2330: a gh pr merge nested past the depth read is refused, in any form of
    // a mixed chain: eval, sh -c, $(…) and backquotes
    [`mixed${depth}`,nest(c=>`eval ${q(`sh -c ${q(`echo $(${c})`)}`)}`,depth-2,'gh pr merge 12')]];
   for(const [k,c] of cases){
-   const d=decide(c);
-   assert.equal(d?.decision,'deny',`${k}: ${c}`);
-   assert.match(d.reason,/入れ子.*読む深さ（3段）を超えて/,k);
-   assert.doesNotMatch(d.reason,/undefined/,k);
+   assert.equal(decide(c),null,`${k}: ${c}`);
    assert.deepEqual(mergeCalls(c).map(m=>m.head),['deep'],k);
    n++;
   }

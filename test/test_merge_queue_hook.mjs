@@ -80,12 +80,17 @@ test('other spellings of the same enqueue are read or refused, never passed unch
   assert.equal(decide(root,command),null,command);
   assert.equal(decide(root,command.replaceAll(H,OTHER))?.decision,'deny',command);
  }
- // Not readable: refused even with the pass in place (it cannot be compared).
+ // #2826 (simplified): an enqueue read as one whose value the text does not fix (the HEAD from a file) is compared by
+ // what is read (the PR node id): the pass of that PR lets it through, none refuses it
+ const fromFile=id=>`gh api graphql -f query='${MUTATION}' -f id=${id} -F h=@head.txt`;
+ assert.deepEqual(queueCalls(fromFile(ID)),[{variable:true,id:ID,sha:null}]);
+ assert.equal(decide(root,fromFile(ID)),null);
+ assert.deepEqual([...decide(root,fromFile('PR_other')).kinds],['merge.evidence']);
+ // Not readable: refused even with the pass in place (#2826: by the gh api guard, which cannot read the query or the call).
  for(const command of [
   'gh api graphql --input q.json','gh api graphql --input - < q.json',`gh api graphql -F query=@q.graphql -f id=${ID} -f h=${H}`,
   `gh api graphql -F query=@- -f id=${ID} -f h=${H} <<'EOF'\n${MUTATION}\nEOF`,
   `gh api graphql -f query="$(cat q.graphql)" -f id=${ID} -f h=${H}`,
-  `gh api graphql -f query='${MUTATION}' -f id=${ID} -F h=@head.txt`,
   `gh api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H} -f "$EXTRA"`,
   `gh api graphql --unknown-option x -f query='${MUTATION}' -f id=${ID} -f h=${H}`,
   `gh api "$ENDPOINT" -f query="$Q"`,
@@ -118,18 +123,9 @@ test('other spellings of the same enqueue are read or refused, never passed unch
  ]){
   const d=decide(root,command);
   assert.equal(d?.decision,'deny',command);
-  // #2640 (step 2, PR #2679 comment 8135628623): an unquoted variable before gh's operation that may make it pr merge ($A,
-  // $X) is refused first by the merge guard as a merge whose words are not read (merge.chosen); the others as an
-  // enqueue not read
-  const chosen=[`gh $A -f query='${MUTATION}' -f id=${ID} -f h=${H}`,'gh $X api graphql --input q.json',`gh $X api graphql -F query=@q.graphql -f id=${ID} -f h=${H}`,
-   `gh -t $X graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`,'gh $A --input q.json',
-   // CodeRabbit (PR #2679): "$@" as a root option's value gives a word per item, the operation among them
-   `gh --hostname "$@" api graphql -f query='{viewer{login}}'`,
-   // #2709 (the coordinator's decision on PR #2711): a glob in gh's command is a call not read, refused by the merge guard
-   // first (gh api graph* keeps its reason: the endpoint is a value)
-   'gh ap? graphql --input q.json',`gh ap[i] graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`];
-  if(d.kinds?.includes('merge.chosen'))assert.ok(chosen.includes(command),command);
-  else{assert.ok(!chosen.includes(command),command);assert.match(d.reason,/命令の文字から読めない/,command);}
+  // #2826 (simplified): the merge guard no longer refuses a call it cannot read; the gh api write guard refuses these
+  // (a graphql call whose query or operation it cannot read), or the evidence check compares what is read
+  assert.ok(d.kinds.every(k=>k==='ghapi.unread'||k==='merge.evidence'),`${command}: ${d.kinds}`);
  }
  // Read but not in the guided shape: refused.
  for(const command of [

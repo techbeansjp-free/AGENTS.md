@@ -18,23 +18,20 @@ test('guided itself cuts nothing: a rule paragraph shown whole is found again by
  assert(guided('deny','gate.model-selection',twice).reason.startsWith(twice));
 });
 
-test('a merge HEAD from a variable beside a remote read says the variable rule once',()=>{
+test('a merge HEAD from a variable beside a remote read is left to the evidence check (#2826), with no variable rule',()=>{
  const d=decide('H=$(gh pr view 12 --json headRefOid -q .headRefOid) && gh pr merge 12 --match-head-commit "${H:?}"');
  assert.equal(d?.decision,'deny');
- assert.doesNotMatch(d.reason,/変数や置換を使えない/,d.reason);
- assert.match(d.reason,/変数（\$\{HEAD:\?\}の形を含む）では照合できず拒否する/);
- assert.match(d.reason,/同じ命令にremoteを読む呼出し/);
+ assert.deepEqual([...d.kinds],['merge.evidence']);
+ assert.doesNotMatch(d.reason,/変数や置換を使えない|では照合できず拒否する|同じ命令にremoteを読む呼出し/,d.reason);
 });
 
-test('an enqueue whose query cannot be read gives the file rule once, as the how says it',()=>{
+test('a graphql call whose query cannot be read gives the gh api rule once, with the query file conditions (#2826: no merge queue refusal)',()=>{
  for(const c of ['gh api graphql --input q.json','gh api graphql -F query=@/abs/q.graphql -f id=1 && ls /abs']){
   const d=decide(c);
   assert.equal(d?.decision,'deny',c);
-  assert(d.reason.includes(howOf('merge.queue.unreadable')),d.reason);
-  assert.doesNotMatch(d.reason,/時だけ中身で読む/,d.reason);
-  // review M1: the conditions of a query file stay stated (an ordinary file, written before, nothing else touches it)
-  assert.match(d.reason,/前のBashの命令で普通のfileとして書き/,c);
-  assert.match(d.reason,/同じ命令の他の語でそのfileと置き場所のdirectoryに触れない/,c);
+  assert.deepEqual([...d.kinds],['ghapi.unread'],c);
+  assert(d.reason.includes(howOf('ghapi.unread')),d.reason);
+  assert.equal(d.reason.split(howOf('ghapi.unread')).length,2,d.reason);
  }
 });
 

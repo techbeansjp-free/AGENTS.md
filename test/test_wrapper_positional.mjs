@@ -56,8 +56,9 @@ test('a "$@" wrapper stays not known where its words are not literals, or the wr
   `bash ${dir}/w.sh cargo test; cd "$D" && bash ${dir}/w.sh gh pr merge 1`,`bash ${dir}/w.sh cargo test; bash ${dir}/w.sh "$X"`,`bash w.sh cargo test; cd - && bash ${dir}/w.sh ls`,`cd "$D" && bash ${dir}/w.sh cargo test`,`cd - && bash ${dir}/w.sh cargo test`,'find . -exec bash w.sh {} \\;','bash fn.sh','bash sq.sh','bash cd.sh ls','bash shift.sh x rm -rf /','bash set.sh ls','bash one.sh cargo test','source w.sh cargo test','bash v.sh pr merge 1'])
   // #2681: a command not read passes (#2560 refused it); what its words may run is judged as written directly: a merge
   // or a deletion among them is refused by its own guard. #2709 (the coordinator's decision on PR #2711): $T "$@" with
-  // pr merge 1 is $T pr merge 1, a program name the shell changes whose words as gh's are gh pr merge: refused as merge.chosen
-  if(/gh pr merge 1|rm -rf \/|^bash sq\.sh$|^bash v\.sh pr merge 1$/.test(c)){const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.ok(d.kinds.some(k=>/^(?:merge|delete)\./.test(k)),`${c}: ${d.kinds}`);}
+  // pr merge 1 is $T pr merge 1, a program name the shell changes whose words as gh's are gh pr merge (#2826: not refused
+  // for that, as a merge not written plainly)
+  if(/gh pr merge 1|rm -rf \/|^bash sq\.sh$/.test(c)){const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.ok(d.kinds.some(k=>/^(?:merge|delete)\./.test(k)),`${c}: ${d.kinds}`);}
   else assert.equal(decide(c,dir),null,c);
  // The external-change guard alone (a caller that does not judge the words) reads "$@" as before: not known (it passes as
  // code not read, and gives no command to judge)

@@ -10,6 +10,7 @@ import {literalVariants,blankQuotedHeredocs} from '../src/literal-vars.mjs';
 import {lex} from '../src/bash-writes.mjs';
 import {commands} from '../src/external-change-guard.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
+import {mergeCalls} from '../src/merge-guard.mjs';
 import {passedEvidence} from './helpers/merge-evidence.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567';
@@ -63,10 +64,13 @@ test('#2817 merges and deletions keep their decision with a quoted here-document
  const note="cat <<'EOF' > /tmp/n.md\nnote (x) $(y)\nEOF\n";
  // the value of H outside the here-document is read: the merge is judged as with the SHA written in it
  assert.equal(tool(`H=${H}; ${note}gh pr merge 12 --merge --match-head-commit $H`),tool(`${note}gh pr merge 12 --merge --match-head-commit ${H}`));
- // << in quotes: H is set again on the next line, so it is not fixed (refused, as on main)
- assert.equal(tool(`H=${H}; echo "<<'E'"\nH=$(git rev-parse HEAD)\nE\ngh pr merge 12 --merge --match-head-commit $H`),'deny');
- // an empty H stays refused
- assert.equal(tool(`H=; ${note}gh pr merge 12 --merge --match-head-commit "$H"`),'deny');
+ // << in quotes: H is set again on the next line, so it is not fixed; #2826 (simplified): a HEAD the text does not fix is
+ // compared by its PR (EVIDENCE holds a pass of PR 12), and of another PR refused
+ assert.deepEqual(mergeCalls(`H=${H}; echo "<<'E'"\nH=$(git rev-parse HEAD)\nE\ngh pr merge 12 --merge --match-head-commit $H`,0,{detail:true}).map(c=>c.sha),[null]);
+ assert.equal(tool(`H=${H}; echo "<<'E'"\nH=$(git rev-parse HEAD)\nE\ngh pr merge 13 --merge --match-head-commit $H`),'deny');
+ // an empty H is not read as a SHA either (compared by its PR)
+ assert.deepEqual(mergeCalls(`H=; ${note}gh pr merge 12 --merge --match-head-commit "$H"`,0,{detail:true}).map(c=>c.sha),[null]);
+ assert.equal(tool(`H=; ${note}gh pr merge 13 --merge --match-head-commit "$H"`),'deny');
  assert.equal(tool(`D=/System/AscNoSuchDir; ${note}rm -rf $D`),tool('D=/System/AscNoSuchDir; rm -rf $D'));
  assert.equal(tool(`D=/; ${note}rm -rf "$D"`),'deny');
 });

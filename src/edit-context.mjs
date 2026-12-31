@@ -1181,7 +1181,7 @@ const SCRIPT_DECISIONS=[deleteDecision,mergeDecision,mergeEvidenceDecision,ghWri
 // Bash command had without the script's code (the owner's decision: code that only cannot be read is not refused), so a
 // script that deletes its own "$D/slot$i" or runs gh "$@" with words not known is not newly stopped. A merge, a deletion
 // of a root, home or a place outside the worktree, and a gh api write read as such keep their decision.
-const UNREAD_KINDS=new Set(['delete.rewrite','merge.chosen','merge.deep','merge.dialect','merge.queue.unreadable','merge.queue.deep','ghapi.unread','shell.dialect']);
+const UNREAD_KINDS=new Set(['delete.rewrite','merge.dialect','ghapi.unread','shell.dialect']);
 // #2281: the guards answer null both for a call they do not apply to and for an input they cannot read, so the shape of
 // what they read is checked here first: a wrong shape is not judged (nothing in the hook reads it; the Host decides).
 // A tool name the guards do not read (Read, an MCP tool under a wider matcher) is not judged; optional fields stay optional.

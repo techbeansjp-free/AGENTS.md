@@ -92,11 +92,12 @@ test('an irreversible deletion in a script file is refused as written directly',
 const ENV=()=>({HOME:os.homedir()});
 test('code in a read script that is refused only for a value or form not read keeps the decision it had before',t=>{
  const {dir,put}=fixture(t);
- // written directly these are refused (delete.rewrite, merge.chosen, ghapi.unread: a value not read); in a script read they
+ // written directly these are refused (delete.rewrite, ghapi.unread: a value not read; #2826: gh "$@" by the gh api guard,
+ // no longer as merge.chosen); in a script read they
  // are not newly stopped, as code that only cannot be read is not refused
  const cases=[['W=/tmp/zz-work; rm -rf "$W/part-$n"','delete.rewrite'],['cd "$(dirname "$0")"\nrm -rf dist','delete.rewrite'],
   ['rm -rf "$1"','delete.rewrite'],['rm -rf "$1/build"','delete.rewrite'],['cd "$X" && rm -rf .','delete.rewrite'],
-  ['gh "$@"','merge.chosen'],['gh api "$@"','ghapi.unread']];
+  ['gh "$@"','ghapi.unread'],['gh api "$@"','ghapi.unread']];
  for(const [code,kind] of cases){
   assert.ok(kindsOf(decide(code,dir)).includes(kind),code);
   put('u.sh',`#!/bin/sh\n${code}\n`);
@@ -151,9 +152,9 @@ test('in a script, a merge queue query not read does not hide a merge read after
  const input={tool_name:'Bash',cwd:'/',tool_input:{command:'gh api graphql -f query="$Q"\ngh pr merge 1'}};
  const d=mergeDecision(input,{env:{},script:{}});
  assert.equal(d?.decision,'deny');assert.ok(kindsOf(d).includes('merge.head'),kindsOf(d).join());
- // written directly the query not read is refused, as before
+ // #2826 (simplified): written directly the query not read is not refused by the merge guard (the gh api guard refuses it)
  const query={...input,tool_input:{command:'gh api graphql -f query="$Q"'}};
- assert.ok(kindsOf(mergeDecision(query,{env:{}})).includes('merge.queue.unreadable'));
+ assert.equal(mergeDecision(query,{env:{}}),null);
 });
 
 test('reading the scripts after one that runs a production change judges what they are given as written directly',t=>{

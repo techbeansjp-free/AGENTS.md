@@ -19,7 +19,7 @@ import {WRITE_GUIDANCE,GUIDANCE_GROUPS,howOf,guided,kindsOf,writeGuidanceIndex} 
 import {toolDecision,preToolUse,commitRuleDecision,commitChainDecision,commitRecordDecision,startedCommandDecision} from '../../../src/edit-context.mjs';
 import {recordOrigin} from '../../../src/review-run.mjs';
 import {setup} from '../../helpers/review-run-fixtures.mjs';
-import {mergeDecision,ruleGate} from '../../../src/merge-guard.mjs';
+import {ruleGate} from '../../../src/merge-guard.mjs';
 import {resumeContext} from '../../../src/resume-context.mjs';
 import {RESUME_HOOK_COMMAND,WRITE_GUIDANCE_INDEX_FILE} from '../../../src/project-assets.mjs';
 import {runCodexHook} from '../../../src/codex-hook.mjs';
@@ -30,9 +30,6 @@ const root=path.resolve(path.dirname(fileURLToPath(__origUrl)),'..');
 const SHA='a'.repeat(40);
 const bash=(command,cwd)=>({tool_name:'Bash',cwd,tool_input:{command}});
 const ENV={};
-const q=s=>`'${s.replaceAll("'","'\\''")}'`;
-// code four levels of sh -c deep: past the depth the guards read (3)
-const nest=c=>[1,2,3,4].reduce(x=>`sh -c ${q(x)}`,c);
 
 // One call per kind, each giving a decision of that kind. dir: a directory with ok.sh (the external examples read files);
 // ctx: the test (the commit record example makes an ASC worktree).
@@ -48,14 +45,9 @@ function examples(dir,ctx){
   'delete.rewrite':()=>t('rm -rf "$X"'),
   'delete.root':()=>t('rm -rf /'),
   'merge.head':()=>t('gh pr merge 1 --merge'),
-  'merge.deep':()=>mergeDecision(bash(nest('gh pr merge 12 --merge'),dir),{env:{}}),
-  'merge.chosen':()=>mergeDecision(bash('echo pr | xargs -I{} gh {} merge 12',dir),{env:{}}),
-  'merge.dialect':()=>mergeDecision(bash(`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,dir),{env:{}}),
+  'merge.dialect':()=>t(`echo "\${X:-'}"; gh pr merge 12; echo "'}"`),
   'shell.dialect':()=>t(`echo "\${X:-'}"; ls; echo "'}"`),
-  'merge.queue.unreadable':()=>t('gh api graphql --input q.json'),
   'merge.queue.unbound':()=>t("gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:\"P\"}){clientMutationId}}'"),
-  'merge.queue.deep':()=>mergeDecision(bash(nest('gh api graphql -f query=x'),dir),{env:{}}),
-  'merge.queue.chosen':()=>mergeDecision(bash('$G api graphql --input q.json',dir),{env:{}}),
   'merge.evidence':()=>t(`gh pr merge 1 --merge --match-head-commit ${SHA}`),
   'ghapi.merge':()=>t('gh api -X PUT repos/o/r/pulls/1/merge'),
   // #2829: a merge in a Bash input the hook cannot read (D1), and a judgement that fails where no Host decides (D4)

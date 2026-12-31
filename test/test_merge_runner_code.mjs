@@ -117,7 +117,7 @@ test('a shell that the program starts on its input reads a here-document or here
  assert.deepEqual(mergeCalls('sh <<EOF\ngh pr merge 12\nEOF').map(x=>x.head),['missing']);
 });
 
-test('code that is not read from the command text is refused where the command may hold the call (新しく止まる)',t=>{
+test('code that is not read from the command text is found where the command may hold the call (#2826: a merge not read is not refused for that)',t=>{
  const root=repo(t);
  const refused=['C="gh pr merge 12"; flock /tmp/l -c "$C"',"C='gh pr merge 12'; flock /tmp/l -c '$C'",'C="gh pr merge 12"; su -c "$C"',
   'C="gh pr merge 12"; watch "$C"','flock /tmp/l -c "$(cat c.sh)" # gh pr merge','echo "gh pr merge 12" | su u','printf "gh pr merge 12" | script -q',
@@ -145,11 +145,12 @@ test('code that is not read from the command text is refused where the command m
   // zsh's MULTIOS joins the pipe with a here-string (echo x | cat <<<y prints x and y)
   "echo 'gh pr merge 12' | su u <<<true","echo 'gh pr merge 12' |& su u <<<true","echo 'gh pr merge 12' | script -q /dev/null <<<true"];
  for(const c of refused){
-  // live: code not read; missing: a value the text fixes (#2719, merged from main) makes the code read, as gh pr merge
-  // without its HEAD (C="gh pr merge 12"; flock /tmp/l -c "$C")
+  // cut: code not read (#2826 simplified: not refused by the merge guard for that); missing: a value the text fixes
+  // (#2719) makes the code read, as gh pr merge without its HEAD (C="gh pr merge 12"; flock /tmp/l -c "$C"): refused
   const heads=mergeCalls(c).map(x=>x.head);
-  assert.ok(heads.length===1&&['live','missing'].includes(heads[0]),`${c}: ${heads}`);
-  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+  assert.ok(heads.length===1&&['cut','missing'].includes(heads[0]),`${c}: ${heads}`);
+  // (a cut one may still be refused: words given to the code are judged as the command written directly, #2681)
+  if(heads[0]==='missing')assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
  for(const c of ['C="gh api -X DELETE repos/o/r"; flock /tmp/l -c "$C"','echo "gh api -X DELETE repos/o/r" | su u',
   'su u -c {"gh api -X PUT repos/o/r/pulls/1/merge",}','flock /tmp/l -c {"gh api -X PUT repos/o/r/pulls/1/merge",}','watch {gh,} api -X PUT repos/o/r/pulls/1/merge',
@@ -166,22 +167,22 @@ test('code that is not read from the command text is refused where the command m
   assert.deepEqual(mergeCalls(c).map(x=>x.head),['missing'],c);
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
- // review 008 M1: a glob in the code word is refused as unread too (the merge read in it, HEAD missing, besides)
- assert.deepEqual(mergeCalls('watch gh pr merge 1?').map(x=>x.head),['live','missing']);
- // and a brace in the program name of the code: unread code (live), and the program may be gh (chosen)
- assert.deepEqual(mergeCalls('watch {gh,} pr merge 12').map(x=>x.head),['live','chosen']);
- assert.deepEqual(mergeCalls('watch =gh pr merge 12').map(x=>x.head),['live','chosen']);
- assert.ok(kindsOf(decide(root,'watch {gh,} pr merge 12')).length);
- assert.ok(kindsOf(decide(root,'watch gh pr merge 1?')).length);
+ // review 008 M1: a glob in the code word is unread too (the merge read in it, HEAD missing, besides: refused for that)
+ assert.deepEqual(mergeCalls('watch gh pr merge 1?').map(x=>x.head),['cut','missing']);
+ // and a brace in the program name of the code: unread code (cut), and the program may be gh (chosen): not refused
+ assert.deepEqual(mergeCalls('watch {gh,} pr merge 12').map(x=>x.head),['cut','chosen']);
+ assert.deepEqual(mergeCalls('watch =gh pr merge 12').map(x=>x.head),['cut','chosen']);
+ assert.equal(decide(root,'watch {gh,} pr merge 12'),null);
+ assert.deepEqual(kindsOf(decide(root,'watch gh pr merge 1?')),['merge.head']);
 });
 
-test('gh whose command or subcommand the shell changes by a glob or a brace expansion is a call not read (新しく止まる)',t=>{
+test('gh whose command or subcommand the shell changes by a glob or a brace expansion is a call not read (#2826: no merge refusal for that)',t=>{
  const root=repo(t);
  // the coordinator's decision on PR #2711: the same class as the code of a runner (the outer shell changes the word)
  for(const c of ['gh pr merg[e] 12','gh pr merg{e,} 12','gh p? merge 12','gh {pr,} merge 12','gh -R o/r pr mer* 12','flock /tmp/l gh pr merg[e] 12',
   "su -c 'gh pr merg[e] 12' u",'gh repo deploy-key delet[e] 1']){
   assert.deepEqual(mergeCalls(c).map(x=>x.head),['chosen'],c);
-  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+  assert.ok(!kindsOf(decide(root,c)).some(k=>k.startsWith('merge.')),`${c}: no merge refusal`);
  }
  // gh api whose command is globbed was refused before too (its table reads it as a call not read); it stays refused
  for(const c of ['gh ap[i] -X DELETE repos/o/r','gh {api,} -X PUT repos/o/r/pulls/1/merge','gh ap? graphql -f query=x',
@@ -190,12 +191,13 @@ test('gh whose command or subcommand the shell changes by a glob or a brace expa
   assert.ok(writeCalls(c).length,c);
   assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
  }
- // the program name the shell changes (a glob, a brace, an expansion or zsh's =) may be gh: refused with the word merge
- // in the same command (the coordinator's decision on PR #2711), and with api or repo for the writes
+ // the program name the shell changes (a glob, a brace, an expansion or zsh's =) may be gh: found with the word merge
+ // in the same command (the coordinator's decision on PR #2711; #2826: not refused by the merge guard for that), and
+ // refused with api or repo for the writes
  for(const c of ['{gh,} pr merge 12','g[h] pr merge 12','g? pr merge 12','$G pr merge 12','"$G" pr merge 12','`which gh` pr merge 12','=gh pr merge 12',
   'flock /tmp/l g[h] pr merge 12','sudo {gh,} pr merge 12']){
   assert.deepEqual(mergeCalls(c).map(x=>x.head),['chosen'],c);
-  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+  assert.ok(!kindsOf(decide(root,c)).some(k=>k.startsWith('merge.')),`${c}: no merge refusal`);
  }
  for(const c of ['{gh,} api -X DELETE repos/o/r','g[h] api -X PUT repos/o/r/pulls/1/merge',`$G api graphql -f query='mutation{deleteRef(input:{refId:"R"}){clientMutationId}}'`]){
   assert.ok(writeCalls(c).some(w=>w.what==='chosen'),c);
@@ -203,16 +205,17 @@ test('gh whose command or subcommand the shell changes by a glob or a brace expa
  }
  // gh repo delete is not a call of the write table: the program the shell changes gets what gh itself gets
  assert.deepEqual(kindsOf(decide(root,'{gh,} repo delete o/r --yes')),kindsOf(decide(root,'gh repo delete o/r --yes')));
- // the queue guard names the program name the shell changes (not the depth of nesting), and so does the write guard
+ // the queue reading names the program name the shell changes (not the depth of nesting); #2826: the merge guard
+ // refuses it no longer, the write guard does
  assert.deepEqual(queueCalls('g[h] api graphql --input q.json'),[{problem:'chosen'}]);
- assert.deepEqual(kindsOf(decide(root,'$G api graphql --input q.json')),['merge.queue.chosen']);
+ assert.deepEqual(kindsOf(decide(root,'$G api graphql --input q.json')),['ghapi.unread']);
  assert.doesNotMatch(JSON.stringify(decide(root,'$G api graphql --input q.json')),/入れ子/);
  assert.doesNotMatch(JSON.stringify(decide(root,'{gh,} api -X DELETE repos/o/r')),/入れ子/);
  // a reading that starts with gh later in the command reads only its own words: the words before it, of the program
  // that may be gh, stay unread (the coordinator's decision on PR #2711, option 1)
  for(const c of ['$G pr merge 12 --body gh','{gh,} pr merge 12 --body gh','g[h] pr merge 12 -t gh']){
   assert.ok(mergeCalls(c).some(x=>x.head==='chosen'),c);
-  assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+  assert.ok(!kindsOf(decide(root,c)).some(k=>k.startsWith('merge.')),`${c}: no merge refusal`);
  }
  assert.ok(writeCalls('$G api -X DELETE repos/o/r --jq gh').some(w=>w.what==='chosen'));
  assert.ok(kindsOf(decide(root,'$G api -X DELETE repos/o/r --jq gh')).length);
@@ -225,7 +228,9 @@ test('gh whose command or subcommand the shell changes by a glob or a brace expa
   '$G repo -b main sync $B','$G repo --branch main sync $B','$G repo -s o/up sync $B','$G repo --source o/up sync $X','$G repo --branch=main sync $B',
   // with the value of an option written by a variable (review 015 N3)
   '$G repo -b "$BR" sync $B','$G -R "$REPO" repo sync $B','$G -R "$REPO" api -X DELETE "$EP"','$G repo --source "$UP" sync $X','$G --hostname "$H" api -X PUT "$U"'])assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
- for(const c of ['$G ap[i] -X DELETE repos/o/r','$G {api,} -X DELETE repos/o/r','$G -R o/r api -X DELETE repos/o/r','$G pr merg[e] 12','$G p? merge 12','$G ap? graphql --input q.json'])assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+ for(const c of ['$G ap[i] -X DELETE repos/o/r','$G {api,} -X DELETE repos/o/r','$G -R o/r api -X DELETE repos/o/r','$G ap? graphql --input q.json'])assert.ok(kindsOf(decide(root,c)).length,`${c}: hook refuses`);
+ // #2826: a merge under a program name the shell changes is not refused for that
+ for(const c of ['$G pr merg[e] 12','$G p? merge 12'])assert.equal(decide(root,c),null,c);
  // a launcher named by a variable in front of gh keeps the judgment of gh's own words
  assert.deepEqual(mergeCalls('$RUN gh pr merge 12').map(x=>x.head),['missing']);
  assert.deepEqual(kindsOf(decide(root,'"$(which env)" gh api -X DELETE repos/o/r')),['ghapi.repo']);
@@ -316,6 +321,6 @@ test('a program name the shell changes: bounded readings, words read after one i
  const root=repo(t);
  fs.writeFileSync(`${root}/f.sh`,'G=echo; "$G" api graphql --input q.json\n');
  assert.equal(decide(root,'bash f.sh'),null);
- // the same command written in the Bash command stays refused
- assert.deepEqual(kindsOf(decide(root,'"$G" api graphql --input q.json')),['merge.queue.chosen']);
+ // the same command written in the Bash command stays refused (#2826: by the write guard)
+ assert.deepEqual(kindsOf(decide(root,'"$G" api graphql --input q.json')),['ghapi.unread']);
 });

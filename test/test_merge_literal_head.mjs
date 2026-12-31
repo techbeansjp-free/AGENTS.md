@@ -2,7 +2,8 @@
  * #2719 (#2681 item 9): a full SHA put in a variable by a literal assignment of the same Bash command
  * (`H=<sha>; …; gh pr merge 12 --match-head-commit $H`) is read as that SHA: the merge gets the same decision as one
  * with the SHA written in it (the evidence of a passed merge-check is compared with it). A value the text does not fix
- * stays refused as merge.head (src/literal-vars.mjs).
+ * is not read as a SHA (src/literal-vars.mjs); #2826 (simplified): it is no longer refused as merge.head, and the
+ * evidence check compares its PR instead (test_merge_evidence.mjs).
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +23,11 @@ const EVIDENCE=passedEvidence([[12,H]]);
 const call=command=>({session_id:'s',cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
 const merge=command=>mergeDecision(call(command),{env:{}});
 const whole=command=>toolDecision(call(command),{env:{},evidenceDir:EVIDENCE});
+// #2826 (simplified): a reference the text does not fix is not read as the SHA, and the merge guard does not refuse it
+const unread=command=>{
+ assert.equal(merge(command),null,command);
+ assert.equal(mergeCalls(command,0,{detail:true}).some(x=>x.sha===H),false,command);
+};
 
 // The forms of a reference to a variable given a full SHA by a literal assignment that surely runs before the merge.
 const RESOLVED=[
@@ -102,12 +108,8 @@ const UNRESOLVED=[
  `H=${H}; gh pr merge 12 --match-head-commit $H:t`,
 ];
 
-test('#2719: a value the text does not fix, or an assignment that may not run before the merge, stays refused',()=>{
- for(const c of UNRESOLVED){
-  const d=merge(c);
-  assert.equal(d?.decision,'deny',c);
-  assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.sha===H&&x.head==='ok'),false,c);
- }
+test('#2719: a value the text does not fix, or an assignment that may not run before the merge, is not read as the SHA',()=>{
+ for(const c of UNRESOLVED)unread(c);
 });
 
 test('#2719: literalVariants gives the words of a command with each reference it can fix replaced; any other word stays as written',()=>{
@@ -144,13 +146,13 @@ test('#2719: code that may set a variable the text does not name keeps every ref
   `H=${H}; f () { :; }; gh pr merge 12 --match-head-commit $H`,`H=${H}; echo $((N=1)); gh pr merge 12 --match-head-commit $H`,
   `H=${H}; IFS=0; gh pr merge 12 --match-head-commit $H`,`H=${H}; while read "$N"; do :; done; gh pr merge 12 --match-head-commit $H`,
   `H=${H}; wait -p "$N"; gh pr merge 12 --match-head-commit $H`,`H=${H}; export "$N=x"; gh pr merge 12 --match-head-commit $H`])
-  assert.equal(merge(c)?.decision,'deny',c);
+  unread(c);
  // text in single quotes is passed as written (a quoted eval, ( or $ form); a program reads it, not this shell
  for(const c of [`H=${H}; echo 'eval . let \${X:F=1} f(x)'; gh pr comment 12 --body 'HEAD'; gh pr merge 12 --match-head-commit $H`])
   assert.equal(merge(c),null,c);
  // the operator forms (${H:0:9}, ${#H}) and printf (its format) are outside the grammar: the reference stays as written
  for(const c of [`H=${H}; gh pr comment 12 --body "HEAD \${H:0:9} \${#H}"; gh pr merge 12 --match-head-commit $H`,`H=${H}; printf '%s' "$H"; gh pr merge 12 --match-head-commit $H`])
-  assert.equal(merge(c)?.decision,'deny',c);
+  unread(c);
 });
 
 test('#2719 review 001 (H1-H3): a word that only looks like an assignment, a name spelled by escapes and forms that assign are not read',()=>{
@@ -175,7 +177,7 @@ test('#2719 review 001 (H1-H3): a word that only looks like an assignment, a nam
   `H=${H}; zstat -A G f; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; private G; gh pr merge 12 --match-head-commit "$H"`,
   `_=${H}; gh pr merge 12 --match-head-commit "$_"`,`for PWD in ${H}; do gh pr merge 12 --match-head-commit $PWD; done`,`OPTARG=${H}; gh pr merge 12 --match-head-commit "$OPTARG"`,
  ]){
-  assert.equal(merge(c)?.decision,'deny',c);
+  unread(c);
   assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.head==='ok'),false,c);
  }
 });
@@ -199,7 +201,7 @@ test('#2719 PR #2732: arithmetic, printf %n, a wrapped builtin and a zsh glob qu
  for(const c of [`H=${H}; command -- read H <<<'${'f'.repeat(40)}'; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; builtin -- read H; gh pr merge 12 --match-head-commit "$H"`,
   `H=${H}; command -p read H; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; time -p read H; gh pr merge 12 --match-head-commit "$H"`,
   `H=${H}; read H; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; unset H; gh pr merge 12 --match-head-commit "$H"`]){
-  assert.equal(merge(c)?.decision,'deny',c);
+  unread(c);
   assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.head==='ok'),false,c);
  }
 });
@@ -209,7 +211,7 @@ test('#2719: a word that only holds the name sets nothing; a word that may set i
  for(const c of [`H=${H}; git commit -m H=x; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; H+=x; gh pr merge 12 --match-head-commit "$H"`,
   `H=${H}; H[1]=x; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; export H; gh pr merge 12 --match-head-commit "$H"`,
   `H=${H}; exec {H}>f; gh pr merge 12 --match-head-commit "$H"`,`H=${H}; : {H}>f; gh pr merge 12 --match-head-commit "$H"`])
-  assert.equal(merge(c)?.decision,'deny',c);
+  unread(c);
 });
 
 // PR #2732 (after the strict grammar): a quoted word before a zsh glob qualifier is still attached to it; names the
@@ -308,7 +310,8 @@ test('#2826: a literal HEAD survives remote reads and commands after the merge, 
  assert.deepEqual([...whole(command).kinds],['merge.evidence']);
  const twice=`H=${H}; gh pr merge 12 --match-head-commit $H; read H; gh pr merge 12 --match-head-commit $H`;
  assert.deepEqual(mergeCalls(twice,0,{detail:true}).map(x=>x.sha),[H,null]);
- assert.equal(merge(twice)?.decision,'deny');
+ // #2826 (simplified): the second is compared by its PR
+ assert.equal(merge(twice),null);
 });
 
 test('#2826: a retaken HEAD or a possible change before a merge or its next iteration remains refused',()=>{
@@ -318,11 +321,11 @@ test('#2826: a retaken HEAD or a possible change before a merge or its next iter
    'let H=1','unset H','eval "H=x"','source x','. x','((H=1))','trap "H=x" DEBUG','alias gh=x','f(){ H=x; }; f','shift'].map(s=>`H=${H}; ${s}`),
  ]){
   const c=`${start}; ${run}; [ -z "$X" ]`;
-  assert.equal(merge(c)?.decision,'deny',c);
+  unread(c);
   assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.sha),false,c);
  }
  for(const after of [`H=${OTHER}`,'read H','trap "H=x" DEBUG'])
-  assert.equal(merge(`H=${H}; for i in 1 2; do ${run}; ${after}; done; [ -z "$X" ]`)?.decision,'deny',after);
+  unread(`H=${H}; for i in 1 2; do ${run}; ${after}; done; [ -z "$X" ]`);
 });
 
 test('#2826: literal string and file tests preserve a fixed HEAD in an && chain',()=>{
@@ -347,10 +350,10 @@ test('#2826: tests with arithmetic, other operators, extra words or variable ari
   '-n ""$X""','-n *','-n {x,y}','-n $SPACE','-n $EMPTY','-n $GLOB','-n $LATER','-n "${H:0:9}"',
  ])for(const check of [`[ ${args} ]`,`test ${args}`]){
   const c=`H=${H}; SPACE='a b'; EMPTY=''; GLOB='*'; LATER=x; ${check}; LATER=y; ${run}`;
-  assert.equal(merge(c)?.decision,'deny',c);
+  unread(c);
  }
  for(const check of ['[ -n x','[ -n x "]"','test -n x ]','[ -n x ] ]','for x in one "two words"; do [ -n $x ]; done'])
-  assert.equal(merge(`H=${H}; ${check}; ${run}`)?.decision,'deny',check);
+  unread(`H=${H}; ${check}; ${run}`);
 });
 
 for(const sh of ['bash','zsh'])test(`#2826: string and file tests do not set variables in ${sh}`,t=>{
@@ -372,9 +375,9 @@ for(const tail of ['&& true &','&& true | cat &','&& false || true &','&& { true
   const dir=tempDir('asc-head-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const command=`cd ${dir} && H=${H} ${tail} gh pr merge 12 --match-head-commit "$H"`;
   assert.deepEqual(mergeCalls(command,0,{detail:true}).map(c=>c.sha),[null]);
-  const d=whole(command);
-  assert.equal(d?.decision,'deny');
-  assert.deepEqual([...d.kinds],['merge.head']);
+  // #2826 (simplified): compared by its PR (a pass of PR 12 at H is in EVIDENCE; none of PR 13)
+  assert.equal(whole(command),null);
+  assert.deepEqual([...whole(command.replace('merge 12','merge 13')).kinds],['merge.evidence']);
   // The variable reader can independently reject an unbalanced block. The cd
   // itself must also be ineligible for the HEAD prefix retry.
   assert.equal(leadingCd(command,commands(lex(command))),null);
@@ -418,9 +421,9 @@ for(const command of [
 ]){
  test(`#2826: no literal HEAD from a background list or piped assignment: ${command}`,()=>{
   assert.deepEqual(mergeCalls(command,0,{detail:true}).map(c=>c.sha),[null]);
-  const d=whole(command);
-  assert.equal(d?.decision,'deny');
-  assert.deepEqual([...d.kinds],['merge.head']);
+  // #2826 (simplified): compared by its PR
+  assert.equal(merge(command),null);
+  assert.deepEqual([...whole(command.replace('merge 12','merge 13')).kinds],['merge.evidence']);
  });
 }
 
@@ -439,9 +442,9 @@ test('#2826: a cd without search permission can skip the HEAD assignment',{skip:
  const command=`cd ${dir} && H=${H}; gh pr merge 12 --match-head-commit "$H"`;
  assert.equal(whole(command),null);
  fs.chmodSync(dir,0o000);
- const d=whole(command);
- assert.equal(d?.decision,'deny');
- assert.deepEqual([...d.kinds],['merge.head']);
+ // the assignment may be skipped: not read as the SHA (#2826 simplified: compared by its PR, not refused here)
+ assert.deepEqual(mergeCalls(command,0,{detail:true}).map(c=>c.sha),[null]);
+ assert.equal(merge(command),null);
 });
 
 test('#2826: only merge HEAD can rely on a first literal cd to an existing directory before &&',t=>{
@@ -458,6 +461,6 @@ test('#2826: only merge HEAD can rely on a first literal cd to an existing direc
  for(const before of [`cd ${dir}/missing`,`cd ${file}`,'cd .','cd "$D"','cd ~/x',`cd ${dir}/*`,`cd "${dir}"/`,
   `cd -P ${dir}`,`cd ${dir} extra`,`echo ok; cd ${dir}`,`cd ${dir} && false`,`cd ${dir} || false`]){
   const c=`${before} && ${run}`;
-  assert.deepEqual([...whole(c).kinds],['merge.head'],c);
+  assert.deepEqual(mergeCalls(c,0,{detail:true}).map(x=>x.sha),[null],c);
  }
 });
