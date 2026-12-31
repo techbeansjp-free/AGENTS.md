@@ -986,8 +986,56 @@ function ledgerInventory(common,branches=null){
  const keys=(branches?branches.map(branch=>path.basename(ledgerBranchDir(common,branch))):[...new Set([...ledgerNames(root),...ledgerNames(expected)])].filter(key=>/^[a-f0-9]{32}$/.test(key))).sort();
  return JSON.stringify(keys.map(key=>[key,ledgerNames(path.join(root,key)).filter(name=>ENTRY_NAME.test(name)),ledgerNames(path.join(expected,key)).filter(name=>ENTRY_NAME.test(name))]));
 }
-// The patch options of every patch-id compared for copies (#2434), and of the patch sizes the commit index keeps (#2831).
+// The patch options of every patch-id compared for copies (#2434), for the judgement and the commit index alike (#2831).
 const DIFF=['--no-color','--no-ext-diff','--no-textconv','--no-renames'];
+/* #2831 (review N1・r0-Q1): one definition of "the same change", used by the judgement (a copy of a commit or of a merge's
+ * change) and by the commit index (its keys and patch sizes) alike: the patch-id (`git patch-id --stable`) of the patch the
+ * plumbing `diff-tree -p` gives in Git's default settings. The user's and the system configuration are not read, the
+ * repository's own settings that plumbing reads are given their defaults, and attributes are read from an empty tree (no
+ * .gitattributes of a worktree, a branch or the index applies). Full object names, so the abbreviation (which grows with
+ * the repository) does not change a binary change's id. A repository's info/attributes still applies to Git: there the
+ * judgement compares as it reads, and the index clears no record (repositoryAttributes). */
+const EMPTY_TREE={40:'4b825dc642cb6eb9a060e54bf8d69288fbee4904',64:'6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321'};
+const PATCH_GIT=[...ISOLATED_GIT_ARGS,'-c','core.quotePath=true','-c','core.bigFileThreshold=512m','-c','patchid.verbatim=false','--no-replace-objects'];
+const PATCH=[...DIFF,'--full-index','--ignore-submodules=none'];
+const patchGit=(cwd,args,sha,options={})=>gitRun(cwd,[...PATCH_GIT,...args],{env:{...isolatedGitEnv(),GIT_ATTR_SOURCE:EMPTY_TREE[sha.length]},maxBuffer:PATCH_LOG_BYTES,...options});
+/** The patch-id of each commit of a `commit <sha>`-led patch log (a commit with an empty patch has none). null: unreadable. */
+function patchIdsIn(cwd,log,sha){
+ if(!log)return new Map();
+ const ids=patchGit(cwd,['patch-id','--stable'],sha,{input:log});
+ return ids.status!==0||ids.error?null:new Map(ids.stdout.split('\n').filter(Boolean).map(line=>line.split(' ')).map(([id,commit])=>[commit,id]));
+}
+/** Each commit (not a merge) of shas: {id, bytes} (id null for an empty change; bytes, the size of its part of the patch
+ * log), or null when Git does not give it. Read in bounded parts; a part that fails is read one commit at a time. */
+export function commitPatchFacts(cwd,shas){
+ const out=new Map();
+ const read=chunk=>{
+  const log=patchGit(cwd,['diff-tree','--stdin','-r','-p',...PATCH,'--pretty=medium','--root'],chunk[0],{input:`${chunk.join('\n')}\n`});
+  const ids=log.status===0&&!log.error?patchIdsIn(cwd,log.stdout,chunk[0]):null;
+  if(!ids){if(chunk.length>1)for(const sha of chunk)read([sha]);else out.set(chunk[0],null);return;}
+  // A part's size does not depend on its place in the log (the last part has no separating line).
+  const sizes=new Map(logParts(log.stdout).map(([sha,part])=>[sha,Buffer.byteLength(part.replace(/\n*$/,'\n'))]));
+  for(const sha of chunk)out.set(sha,{id:ids.get(sha)??null,bytes:sizes.get(sha)??0});
+ };
+ for(let at=0;at<shas.length;at+=INDEX_CHUNK)read(shas.slice(at,at+INDEX_CHUNK));
+ return out;
+}
+/** The change of merge M against one parent: {id, bytes} (no id when empty or past the bound), or null when unreadable. */
+export function mergePatchFacts(cwd,merge,parent){
+ const diff=patchGit(cwd,['diff-tree','-p',...PATCH,parent,merge],merge);
+ if(diff.status!==0||diff.error)return null;
+ const part=diff.stdout?`commit ${merge}\n${diff.stdout}`:'',bytes=Buffer.byteLength(part);
+ if(!part||bytes>PATCH_LOG_BYTES)return {id:null,bytes};
+ const ids=patchIdsIn(cwd,part,merge);
+ return ids===null?null:{id:ids.get(merge)??null,bytes};
+}
+/** Whether the repository has an info/attributes file, which Git applies whatever the attribute source (true when it
+ * cannot be told): the index then clears no record and its entries are coarse. */
+function repositoryAttributes(cwd){
+ const common=gitRun(cwd,['rev-parse','--path-format=absolute','--git-common-dir']),dir=gitPathOutput(common.stdout??'');
+ if(common.status!==0||!dir)return true;
+ try{return fs.statSync(path.join(dir,'info','attributes')).size>0;}catch(error){return error.code!=='ENOENT';}
+}
 /** Whether merge M (of exactly two parents) is the merge Git makes of them: its tree is merge-tree's. null: unreadable. */
 function cleanMergeIn(cwd,merge,parents){
  if(parents.length!==2)return false;
@@ -999,20 +1047,20 @@ function cleanMergeIn(cwd,merge,parents){
  return merged.stdout.split('\n')[0].trim()===tree.stdout.trim();
 }
 /* #2831: the commit index. An entry is what the SHAs of a reviewed commit (point) and of a commit of the merge target
- * (base) alone decide: the commits of point outside base; for each that is not a merge, the paths it changes; for each
- * merge, the paths its change against a parent touches (a clean merge of base's history is base's, as prReviewBranches
- * compares it); and the size of their patches. Git's patch-id and cherry-mark take two changes as the same only when
- * they change the same paths, so the path sets are a coarser key that no Git setting or attribute of a worktree changes
- * (they are read with plumbing commands in an isolated configuration). The facts never change, so an entry is kept in
- * the common directory (asc-review-index/v1/<point>/<base>.json), outside the review ledger, and read by later checks.
- * merge-check looks up a deleted branch's record against this PR's own commits: a record whose entry shares no commit
- * and no path set with them cannot reach this PR, so the history is not compared again, and the cost does not grow
- * with the number of past branches. An entry Git does not give whole is coarse: its record is always compared. A file
- * that is broken, of another form, or does not match its own digest is not used and is computed again. */
-export const COMMIT_INDEX_DIR='asc-review-index',COMMIT_INDEX_SCHEMA='asc-review-commit-index/v1';
+ * (base) alone decide: the commits of point outside base; the patch-id of each that is not a merge; for each merge, the
+ * patch-ids of its changes against its parents (a clean merge of base's history is base's, as prReviewBranches compares
+ * it); and the size of their patches. They are computed by the same functions (commitPatchFacts, mergePatchFacts) the
+ * judgement compares with, so a change the judgement takes as a copy has the same id in the index, wherever and whenever
+ * either is computed. The facts never change, so an entry is kept in the common directory
+ * (asc-review-index/v2/<point>/<base>.json; v1 kept other keys and is not read), outside the review ledger, and read by
+ * later checks. merge-check looks up a deleted branch's record against this PR's own commits: a record whose entry shares
+ * no commit and no patch-id with them cannot reach this PR, so the history is not compared again, and the cost does not
+ * grow with the number of past branches. An entry Git does not give whole is coarse: its record is always compared. A
+ * file that is broken, of another form, or does not match its own digest is not used and is computed again. */
+export const COMMIT_INDEX_DIR='asc-review-index',COMMIT_INDEX_SCHEMA='asc-review-commit-index/v2';
 const INDEX_NAME=/^([a-f0-9]{40}|[a-f0-9]{64})\.json$/,INDEX_FILE_BYTES=64*1024*1024,INDEX_CHUNK=256;
-const indexDir=(common,point)=>path.join(common,COMMIT_INDEX_DIR,'v1',point);
-const indexBody=entry=>JSON.stringify([entry.schema,entry.point,entry.base,entry.commits,entry.commitPaths,entry.mergePaths,entry.patchBytes,entry.coarse]);
+const indexDir=(common,point)=>path.join(common,COMMIT_INDEX_DIR,'v2',point);
+const indexBody=entry=>JSON.stringify([entry.schema,entry.point,entry.base,entry.commits,entry.commitIds,entry.mergeIds,entry.patchBytes,entry.coarse]);
 const sortedShas=list=>Array.isArray(list)&&list.every((value,index)=>validHead(value)&&(!index||list[index-1]<value));
 /** The usable entries of a point: an entry that cannot be read or trusted is left out. */
 export function readCommitIndex(common,point){
@@ -1025,7 +1073,7 @@ export function readCommitIndex(common,point){
    const file=path.join(indexDir(common,point),name),stat=fs.lstatSync(file);
    if(!stat.isFile()||stat.size>INDEX_FILE_BYTES)continue;
    const entry=JSON.parse(fs.readFileSync(file,'utf8'));
-   if(entry?.schema!==COMMIT_INDEX_SCHEMA||entry.point!==point||entry.base!==base||!sortedShas(entry.commits)||!sortedShas(entry.commitPaths)||!sortedShas(entry.mergePaths)||!Number.isSafeInteger(entry.patchBytes)||entry.patchBytes<0||typeof entry.coarse!=='boolean'||entry.sha256!==sha256(indexBody(entry)))continue;
+   if(entry?.schema!==COMMIT_INDEX_SCHEMA||entry.point!==point||entry.base!==base||!sortedShas(entry.commits)||!sortedShas(entry.commitIds)||!sortedShas(entry.mergeIds)||!Number.isSafeInteger(entry.patchBytes)||entry.patchBytes<0||typeof entry.coarse!=='boolean'||entry.sha256!==sha256(indexBody(entry)))continue;
    out.push(entry);
   }catch{/* not usable: computed again */}
  }
@@ -1044,62 +1092,41 @@ function writeCommitIndex(common,entry){
 }
 /** Each `commit <sha>` part of a patch log. */
 const logParts=text=>text.split(/^(?=commit [0-9a-f]{40,64}$)/m).map(part=>[/^commit ([0-9a-f]{40,64})$/m.exec(part)?.[1],part]).filter(([sha])=>sha);
-/** One key for a set of changed paths (the order Git lists them in does not matter). */
-const pathsKey=paths=>sha256(JSON.stringify([...paths].sort()));
-/** The changed paths of each commit in `diff-tree --raw -z` output: a `:`-led status field is followed by its path, any
- * other field names the commit the following paths belong to (a path never stands where a status field does). */
-function rawPaths(text,first=null){
- const out=new Map(),fields=text.split('\0');let commit=first;
- for(let at=0;at<fields.length;at++){
-  const field=fields[at];if(!field)continue;
-  if(field.startsWith(':')){const changed=fields[++at];if(commit===null||changed===undefined)return null;if(!out.has(commit))out.set(commit,[]);out.get(commit).push(changed);}
-  else if(validHead(field.trim()))commit=field.trim();
-  else return null;
- }
- return out;
-}
 /** The entries of these points against base, computed together: one history read, and the changes in bounded parts.
- * A point is left out when its history cannot be read; a change whose paths or patch size cannot be read makes the
- * entries that contain it coarse. */
+ * A point is left out when its history cannot be read; a change whose patch cannot be read makes the entries that
+ * contain it coarse, and so does a repository's info/attributes. */
 export function computeCommitIndex(cwd,points,base){
  const out=new Map(),wanted=[...new Set(points.filter(validHead))];
  if(!wanted.length||!validHead(base))return out;
- const plain=(args,options={})=>gitRun(cwd,[...ISOLATED_GIT_ARGS,'--no-replace-objects',...args],{env:isolatedGitEnv(),maxBuffer:PATCH_LOG_BYTES,...options});
- const list=plain(['rev-list','--parents','--stdin'],{input:`${wanted.join('\n')}\n^${base}\n`});
+ const list=gitRun(cwd,[...ISOLATED_GIT_ARGS,'--no-replace-objects','rev-list','--parents','--stdin'],{env:isolatedGitEnv(),input:`${wanted.join('\n')}\n^${base}\n`,maxBuffer:PATCH_LOG_BYTES});
  if(list.status!==0||list.error)return out;
  // Every commit of the points outside base: a parent not listed is in base.
  const parents=new Map(list.stdout.split('\n').filter(Boolean).map(line=>{const [sha,...rest]=line.split(' ');return [sha,rest];}));
- const keys=new Map(),mergeKeys=new Map(),bytes=new Map(),coarse=new Set();
- const single=[...parents].filter(([,of])=>of.length<2).map(([sha])=>sha);
- for(let at=0;at<single.length;at+=INDEX_CHUNK){
-  const chunk=single.slice(at,at+INDEX_CHUNK),input=`${chunk.join('\n')}\n`;
-  const raw=plain(['diff-tree','--stdin','-r','--raw','-z','--no-renames','--root'],{input});
-  const changed=raw.status===0&&!raw.error?rawPaths(raw.stdout):null;
-  // The size of the patches prReviewBranches would compare (as text, so not smaller than what it reads), for its bound.
-  const log=plain(['log','-p',...DIFF,'--text','--pretty=medium','--no-decorate','--no-merges','--no-walk=unsorted','--stdin'],{input});
-  if(!changed||log.status!==0||log.error){for(const sha of chunk)coarse.add(sha);continue;}
-  for(const [sha,paths] of changed)if(parents.has(sha))keys.set(sha,pathsKey(paths));
-  for(const [sha,part] of logParts(log.stdout))bytes.set(sha,(bytes.get(sha)??0)+Buffer.byteLength(part));
+ const ids=new Map(),mergeIds=new Map(),bytes=new Map(),coarse=new Set();
+ const attributes=repositoryAttributes(cwd);
+ for(const [sha,fact] of commitPatchFacts(cwd,[...parents].filter(([,of])=>of.length<2).map(([sha])=>sha))){
+  if(!fact){coarse.add(sha);continue;}
+  if(fact.id)ids.set(sha,fact.id);
+  bytes.set(sha,fact.bytes);
  }
  for(const [merge,of] of parents){
   if(of.length<2)continue;
-  mergeKeys.set(merge,new Set());
+  mergeIds.set(merge,new Set());
   let clean;
   for(const parent of of){
    if(of.filter(sha=>sha!==parent).every(sha=>!parents.has(sha))){clean??=cleanMergeIn(cwd,merge,of);if(clean===null){coarse.add(merge);break;}if(clean)continue;}
-   const raw=plain(['diff-tree','-r','--raw','-z','--no-renames',parent,merge]),changed=raw.status===0&&!raw.error?rawPaths(raw.stdout,merge):null;
-   const diff=plain(['diff-tree','-p',...DIFF,'--text',parent,merge]);
-   if(!changed||diff.status!==0||diff.error){coarse.add(merge);break;}
-   if(changed.has(merge))mergeKeys.get(merge).add(pathsKey(changed.get(merge)));
-   bytes.set(merge,(bytes.get(merge)??0)+Buffer.byteLength(diff.stdout));
+   const fact=mergePatchFacts(cwd,merge,parent);
+   if(!fact){coarse.add(merge);break;}
+   if(fact.id)mergeIds.get(merge).add(fact.id);
+   bytes.set(merge,(bytes.get(merge)??0)+fact.bytes);
   }
  }
  const sorted=values=>[...new Set(values)].sort();
  for(const point of wanted){
   const commits=[],stack=parents.has(point)?[point]:[],seen=new Set(stack);
   while(stack.length){const sha=stack.pop();commits.push(sha);for(const parent of parents.get(sha))if(parents.has(parent)&&!seen.has(parent)){seen.add(parent);stack.push(parent);}}
-  out.set(point,{schema:COMMIT_INDEX_SCHEMA,point,base,commits:sorted(commits),commitPaths:sorted(commits.filter(sha=>keys.has(sha)).map(sha=>keys.get(sha))),mergePaths:sorted(commits.flatMap(sha=>[...(mergeKeys.get(sha)??[])])),
-   patchBytes:commits.reduce((sum,sha)=>sum+(bytes.get(sha)??0),0),coarse:commits.some(sha=>coarse.has(sha))});
+  out.set(point,{schema:COMMIT_INDEX_SCHEMA,point,base,commits:sorted(commits),commitIds:sorted(commits.filter(sha=>ids.has(sha)).map(sha=>ids.get(sha))),mergeIds:sorted(commits.flatMap(sha=>[...(mergeIds.get(sha)??[])])),
+   patchBytes:commits.reduce((sum,sha)=>sum+(bytes.get(sha)??0),0),coarse:attributes||commits.some(sha=>coarse.has(sha))});
  }
  return out;
 }
@@ -1114,8 +1141,8 @@ function indexReviewedCommit(common,point,base){
 }
 /** The lookup of one judgement (this PR's HEAD against the merge target's tip). clears(points) is true only when every
  * point is a commit Git has, has a usable entry (its base in the tip; missing ones are computed and kept), and shares no
- * commit and no changed path set with this PR's commits outside the tip; then no comparison of prReviewBranches can tie it to this
- * PR. Anything else is false, and the caller compares as before. */
+ * commit and no patch-id with this PR's commits outside the tip; then no comparison of prReviewBranches can tie it to this
+ * PR. Anything else (a repository with info/attributes included) is false, and the caller compares as before. */
 function commitIndexLookup(worktree,common,head,baseTip){
  const cache=new Map();let pr;
  const present=shas=>{
@@ -1150,17 +1177,18 @@ function commitIndexLookup(worktree,common,head,baseTip){
  const prSide=()=>{
   if(pr!==undefined)return pr;
   const have=present([head,baseTip]);
-  if(!have?.has(head)||!have.has(baseTip))return pr=null;
+  if(!have?.has(head)||!have.has(baseTip)||repositoryAttributes(worktree))return pr=null;
   load([head]);const entry=cache.get(head);
-  return pr=entry&&!entry.coarse?{commits:new Set(entry.commits),commitPaths:new Set(entry.commitPaths),mergePaths:new Set(entry.mergePaths),patchBytes:entry.patchBytes}:null;
+  return pr=entry&&!entry.coarse?{commits:new Set(entry.commits),commitIds:new Set(entry.commitIds),mergeIds:new Set(entry.mergeIds),patchBytes:entry.patchBytes}:null;
  };
  // The ties prReviewBranches compares: a shared commit; a commit's change in this PR as a commit or a merge's change; a
- // merge's change of the record carried by a commit of this PR (each only between the same changed paths). Where a merge
- // is compared, prReviewBranches stops on patches past PATCH_LOG_BYTES: a record that may reach that bound (half of it,
- // as this size is read in another configuration) is compared, so it stops as before.
+ // merge's change of the record carried by a commit of this PR (each by the same patch-id). Where a merge is compared,
+ // prReviewBranches stops on patches past PATCH_LOG_BYTES: a record that may reach that bound (half of it, as the index
+ // sums every commit outside its base, and the message part of a size may be read in another encoding) is compared, so it
+ // stops as before.
  const nearBound=bytes=>bytes>PATCH_LOG_BYTES/2;
- const reaches=entry=>entry.coarse||entry.commits.some(sha=>pr.commits.has(sha))||entry.commitPaths.some(key=>pr.commitPaths.has(key)||pr.mergePaths.has(key))||entry.mergePaths.some(key=>pr.commitPaths.has(key))
-  ||(entry.mergePaths.length>0||pr.mergePaths.size>0)&&(nearBound(entry.patchBytes)||nearBound(pr.patchBytes));
+ const reaches=entry=>entry.coarse||entry.commits.some(sha=>pr.commits.has(sha))||entry.commitIds.some(id=>pr.commitIds.has(id)||pr.mergeIds.has(id))||entry.mergeIds.some(id=>pr.commitIds.has(id))
+  ||(entry.mergeIds.length>0||pr.mergeIds.size>0)&&(nearBound(entry.patchBytes)||nearBound(pr.patchBytes));
  return {
   prefetch(points){if(prSide())load(points);},
   clears(points){if(!points.length||!prSide())return false;load(points);return points.every(point=>{const entry=cache.get(point);return Boolean(entry)&&!reaches(entry);});},
@@ -1232,7 +1260,8 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // #2434: a branch whose mapping is unknown owes this PR its open findings only when Git history ties them to the merge:
  // a reviewed commit or a local tip of the branch outside the merge target that shares a commit of this PR (a merge,
  // a fast-forward, or a branch started from this PR), or whose patch an equivalent commit of this PR carries (a
- // cherry-pick or rebase; `git rev-list --cherry-mark` compares patch-ids; a merge commit of the branch copied with
+ // cherry-pick or rebase; their patch-ids are compared, as `git rev-list --cherry-mark` does, in Git's default settings
+ // (commitPatchFacts); a merge commit of the branch copied with
  // `cherry-pick -m` is compared by its change against each parent). A review of uncommitted content, or history Git cannot
  // compare or that is shallow, keeps the stop. Limit: a squash, or a copy edited while applied, changes the patch, so Git cannot tie it to
  // the branch and it is not seen (the same holds for review questions, which use the same patch comparison).
@@ -1240,23 +1269,31 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  const UNREADABLE='Git cannot establish that this PR and its merge target do not contain its reviewed commits';
  // Only the commits outside the merge target are compared, on both sides: a copy that reached this PR through the target
  // is the target's (review M1), and an old fork point costs no patch-ids of the target's history (review Q1).
- const patchIdsOf=patches=>{
-  if(!patches)return new Set();
-  const ids=gitRun(worktree,['patch-id','--stable'],{input:patches,maxBuffer:PATCH_LOG_BYTES});
-  return ids.status!==0||ids.error?null:new Set(ids.stdout.split('\n').filter(Boolean).map(line=>line.split(' ')[0]));
- };
  // #2783: what a commit's id alone decides (its patch-id, a merge's change against a parent, whether a merge is the one
  // Git makes) is computed once per judgement, not again for each record of a branch that is gone. A failed read is not
  // kept, so it is asked again (and fails closed as before).
  const commitPatchIds=new Map(),mergePatches=new Map(),cleanMerges=new Map();
+ // #2831 (review N1・r0-Q1): the patch-ids are those of commitPatchFacts and mergePatchFacts, as in the commit index.
+ const commitFacts=shas=>{
+  const missing=shas.filter(sha=>!commitPatchIds.has(sha));
+  if(missing.length)for(const [sha,fact] of commitPatchFacts(worktree,missing))if(fact)commitPatchIds.set(sha,fact);
+  return shas.every(sha=>commitPatchIds.has(sha))?shas.map(sha=>commitPatchIds.get(sha)):null;
+ };
  const equivalentIn=(point,other,targets)=>{
-  const answer=gitRun(worktree,['--no-replace-objects','rev-list','--left-only','--cherry-mark','--no-merges',`${point}...${other}`,'--not',...targets]);
-  if(answer.status!==0)return null;
-  // An empty commit has the same (empty) patch as every other one: it carries no change of the branch.
-  for(const sha of answer.stdout.split('\n').filter(line=>line.startsWith('=')).map(line=>line.slice(1).trim())){
-   const empty=gitRun(worktree,['--no-replace-objects','diff-tree','--quiet','--no-commit-id','-r','--root',sha]).status;
-   if(empty===1)return true;
-   if(empty!==0)return null;
+  // The commits (not merges) of one side outside the other side and the targets.
+  const commitsOf=(from,into)=>{
+   const list=gitRun(worktree,['--no-replace-objects','rev-list','--no-merges',into,'--not',from,...targets]);
+   return list.status!==0||list.error?null:list.stdout.split('\n').filter(Boolean);
+  };
+  // A commit of the branch whose patch-id a commit of this PR has (what `rev-list --cherry-mark` marks). An empty commit has
+  // no patch-id: it carries no change of the branch.
+  const mine=commitsOf(other,point),theirs=commitsOf(point,other);
+  if(!mine||!theirs)return null;
+  if(mine.length&&theirs.length){
+   const a=commitFacts(mine),b=commitFacts(theirs);
+   if(!a||!b)return null;
+   const ids=new Set(b.map(({id})=>id).filter(Boolean));
+   if(a.some(({id})=>id&&ids.has(id)))return true;
   }
   // (CodeRabbit) `cherry-pick -m <parent> M` copies the change of a merge M against that parent, which no single commit
   // carries and `--no-merges` leaves out. Each side's merges are compared with the other side's commits (a merge of the
@@ -1267,10 +1304,9 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const inTargets=sha=>{let unknown=false;for(const target of targets){const answer=contains(sha,target);if(answer)return true;if(answer===null)unknown=true;}return unknown?null:false;};
   const cleanMerge=(merge,parents)=>{
    const key=[merge,...parents].join(' ');
-   if(!cleanMerges.has(key)){const clean=cleanMergeOf(merge,parents);if(clean===null)return null;cleanMerges.set(key,clean);}
+   if(!cleanMerges.has(key)){const clean=cleanMergeIn(worktree,merge,parents);if(clean===null)return null;cleanMerges.set(key,clean);}
    return cleanMerges.get(key);
   };
-  const cleanMergeOf=(merge,parents)=>cleanMergeIn(worktree,merge,parents);
   const mergeChanges=(from,into)=>{
    const list=gitRun(worktree,['--no-replace-objects','rev-list','--merges','--parents',from,'--not',into,...targets]);
    if(list.status!==0)return null;
@@ -1282,44 +1318,20 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
      if(others.includes(null))return null;
      if(others.every(Boolean)){const clean=cleanMerge(merge,parents);if(clean===null)return null;if(clean)continue;}
      const key=`${merge} ${parent}`;
-     if(!mergePatches.has(key)){
-      const diff=gitRun(worktree,['--no-replace-objects','diff-tree','-p',...DIFF,parent,merge],{maxBuffer:PATCH_LOG_BYTES});
-      if(diff.status!==0||diff.error)return null;
-      const part=diff.stdout?`commit ${merge}\n${diff.stdout}`:'';
-      const id=part&&Buffer.byteLength(part)<=PATCH_LOG_BYTES?patchIdsOf(part):new Set();
-      if(id===null)return null;
-      mergePatches.set(key,{bytes:Buffer.byteLength(part),ids:[...id]});
-     }
+     if(!mergePatches.has(key)){const fact=mergePatchFacts(worktree,merge,parent);if(!fact)return null;mergePatches.set(key,fact);}
      const known=mergePatches.get(key);
      if(known.bytes&&(bytes+=known.bytes)>PATCH_LOG_BYTES)return null;
-     for(const id of known.ids)ids.add(id);
+     if(known.id)ids.add(known.id);
     }
    }
    return ids;
   };
   // The patch-ids of the commits (not merges) of `into` outside `from` and the targets; only a commit not seen before in
-  // this judgement is read (one log for all of them, bounded as before).
+  // this judgement is read. (review L1) Each commit's part of the patch log is kept with its size, so the range's whole
+  // log is bounded as before.
   const commitCopies=(from,into)=>{
-   const list=gitRun(worktree,['--no-replace-objects','rev-list','--no-merges',into,'--not',from,...targets]);
-   if(list.status!==0||list.error)return null;
-   const shas=list.stdout.split('\n').filter(Boolean),missing=shas.filter(sha=>!commitPatchIds.has(sha));
-   if(missing.length){
-    const log=gitRun(worktree,['--no-replace-objects','log','-p',...DIFF,'--pretty=medium','--no-decorate','--no-merges','--no-walk=unsorted','--stdin'],{input:`${missing.join('\n')}\n`,maxBuffer:PATCH_LOG_BYTES});
-    if(log.status!==0||log.error)return null;
-    const found=new Map(),sizes=new Map();
-    if(log.stdout){
-     const ids=gitRun(worktree,['patch-id','--stable'],{input:log.stdout,maxBuffer:PATCH_LOG_BYTES});
-     if(ids.status!==0||ids.error)return null;
-     for(const [id,sha] of ids.stdout.split('\n').filter(Boolean).map(line=>line.split(' ')))found.set(sha,id);
-     // (review L1) Each commit's part of the log (from its `commit` line, undecorated whatever log.decorate says;
-     // --pretty=medium indents the message, and a diff line has its own first character) is kept with its size, so the range's whole log is bounded as before.
-     for(const part of log.stdout.split(/^(?=commit [0-9a-f]{40,64}$)/m)){const sha=/^commit ([0-9a-f]{40,64})$/m.exec(part)?.[1];if(sha)sizes.set(sha,Buffer.byteLength(part));}
-    }
-    // A commit with no patch-id (an empty change) has none to compare.
-    for(const sha of missing)commitPatchIds.set(sha,{id:found.get(sha)??null,bytes:sizes.get(sha)??0});
-   }
-   const known=shas.map(sha=>commitPatchIds.get(sha));
-   if(known.reduce((sum,{bytes})=>sum+bytes,0)>PATCH_LOG_BYTES)return null;
+   const shas=commitsOf(from,into),known=shas&&commitFacts(shas);
+   if(!known||known.reduce((sum,{bytes})=>sum+bytes,0)>PATCH_LOG_BYTES)return null;
    return new Set(known.map(({id})=>id).filter(Boolean));
   };
   const copied=(from,into)=>{

@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {mergedPrBranchOf} from '../src/merge-check.mjs';
-import {prReviewBranches,recordReview,rememberQuestionHead,patchLog,computeCommitIndex,readCommitIndex,COMMIT_INDEX_DIR} from '../src/review-ledger.mjs';
+import {prReviewBranches,recordReview,rememberQuestionHead,patchLog,computeCommitIndex,readCommitIndex,commitPatchFacts,COMMIT_INDEX_DIR} from '../src/review-ledger.mjs';
 import {emptyQuestionRecord,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
@@ -527,7 +527,7 @@ test('#2783: records of many deleted branches compare each merge and commit of t
   try{result=prReviewBranches(f.repo,'o/r','published-topic',{head,base:f.base,baseTip:later,commitIndex:false});}catch(error){result=error;}finally{process.env.PATH=before;}
   const calls=fs.readFileSync(log,'utf8').split('\n').filter(Boolean);
   const of=what=>calls.filter(line=>line.includes(what));
-  return {f,result,head,later,diffs:of(' diff-tree -p '),mergeTrees:of(' merge-tree '),patchIds:of(' patch-id ').length,logs:of(' log -p ').length};
+  return {f,result,head,later,diffs:of(' diff-tree -p '),mergeTrees:of(' merge-tree '),patchIds:of(' patch-id ').length,logs:of(' diff-tree --stdin -r -p ').length};
  };
  const one=run(1),many=run(12);
  assert.deepEqual(one.result.branches,['published-topic']);assert.deepEqual(many.result.branches,['published-topic']);
@@ -656,23 +656,23 @@ test('#2831: an index entry that is broken, of another form or not matching its 
  f.git('switch','-q','--detach',f.head);f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
  f.git('branch','-q','-D','wip-topic');
  f.findings('wip-topic',f.wip,{scopeBase:f.base});
- const file=path.join(indexRoot(f),'v1',f.wip,`${f.base}.json`);
+ const file=path.join(indexRoot(f),'v2',f.wip,`${f.base}.json`);
  assert(fs.existsSync(file),'recording the review kept the entry of its reviewed commit');
  const good=fs.readFileSync(file,'utf8'),entry=JSON.parse(good);
- assert.equal(entry.coarse,false);assert.deepEqual(entry.commits,[f.wip]);assert.equal(entry.commitPaths.length,1);
+ assert.equal(entry.coarse,false);assert.deepEqual(entry.commits,[f.wip]);assert.equal(entry.commitIds.length,1);
  const stops=()=>assert.throws(()=>f.map(head,f.base,f.tip),f.named('equivalent change'));
  const clears=()=>assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
  // An entry that would clear the record (no changed paths), with its digest fixed or not, in other forms.
- const forged={...entry,commitPaths:[]};delete forged.sha256;
- for(const [why,text] of [['truncated',good.slice(0,20)],['not JSON','\0\0'],['another schema',JSON.stringify({...entry,schema:'asc-review-commit-index/v0'})],['its digest does not match',JSON.stringify(forged)],['unsorted lists',JSON.stringify({...entry,commits:[f.wip,f.base]})]]){
+ const forged={...entry,commitIds:[]};delete forged.sha256;
+ for(const [why,text] of [['truncated',good.slice(0,20)],['not JSON','\0\0'],['another schema',JSON.stringify({...entry,schema:'asc-review-commit-index/v1'})],['its digest does not match',JSON.stringify(forged)],['unsorted lists',JSON.stringify({...entry,commits:[f.wip,f.base]})]]){
   for(const name of fs.readdirSync(path.dirname(file)))fs.rmSync(path.join(path.dirname(file),name),{force:true});
   fs.writeFileSync(file,text);
   stops();
   const again=readCommitIndex(f.common,f.wip);
-  assert(again.some(item=>item.commitPaths.length===1),`${why}: a usable entry is computed again`);
+  assert(again.some(item=>item.commitIds.length===1),`${why}: a usable entry is computed again`);
  }
  // A directory where a file is expected, or an unreadable index directory, is no entry either.
- fs.rmSync(path.join(indexRoot(f),'v1',f.wip),{recursive:true,force:true});fs.mkdirSync(file,{recursive:true});
+ fs.rmSync(path.join(indexRoot(f),'v2',f.wip),{recursive:true,force:true});fs.mkdirSync(file,{recursive:true});
  stops();
  fs.rmSync(indexRoot(f),{recursive:true,force:true});fs.writeFileSync(indexRoot(f),'not a directory');
  stops();clears();
@@ -732,7 +732,7 @@ test('#2831: an index-less older record is computed once, and a later check asks
    return fs.readFileSync(log,'utf8').split('\n').filter(Boolean);
   };
   const first=run(),second=run();
-  return {first,second,entries:fs.readdirSync(path.join(f.common,COMMIT_INDEX_DIR,'v1')).length};
+  return {first,second,entries:fs.readdirSync(path.join(f.common,COMMIT_INDEX_DIR,'v2')).length};
  };
  const few=count(2),many=count(24);
  assert.equal(many.entries,25,'each reviewed commit, and this PR, has its entry after the first check');
@@ -743,12 +743,12 @@ test('#2831: an index-less older record is computed once, and a later check asks
  assert(!many.second.some(line=>/ (log|patch-id|merge-base|diff-tree) /.test(` ${line} `)),many.second.join('\n'));
 });
 
-test('#2831 property: what cherry-mark takes as the same change has the same index key',t=>{
+test('#2831 property: the index keys are the same change as cherry-mark takes it, in Git\'s default settings',t=>{
  const repo=tempDir('asc-commit-index-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
  const git=(...args)=>{const result=spawnSync('git',['-C',repo,...ISOLATED_GIT_ARGS,...args],{encoding:'utf8',env:isolatedGitEnv()});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
  git('init','-q','-b','main');git('config','user.email','t@example.com');git('config','user.name','t');git('config','commit.gpgsign','false');
  const write=(file,bytes)=>{fs.mkdirSync(path.dirname(path.join(repo,file)),{recursive:true});fs.writeFileSync(path.join(repo,file),bytes);};
- write('t.txt','a\nb\n');write('b.bin',Buffer.from([0,1,2]));write('m.sh','x\n');write('r.txt','rename me\n'.repeat(20));write('crlf.txt','one\r\ntwo\r\n');write('.gitattributes','*.dat binary\n');write('x.dat','text\n');
+ write('t.txt','a\nb\n');write('b.bin',Buffer.from([0,1,2]));write('m.sh','x\n');write('r.txt','rename me\n'.repeat(20));write('crlf.txt','one\r\ntwo\r\n');write('.gitattributes','*.dat binary\n');write('x.dat','text\n');write('my file.txt','1\n2\n');
  git('add','-A');git('commit','-q','-m','base');const base=git('rev-parse','HEAD');
  const sides={
   whitespace:[()=>write('t.txt','a\nb  c\n'),()=>write('t.txt','a\nbc\n')],
@@ -762,6 +762,9 @@ test('#2831 property: what cherry-mark takes as the same change has the same ind
   crlf:[()=>write('crlf.txt','one\r\ntwo\r\nthree\r\n'),()=>write('crlf.txt','one\r\ntwo\r\nthree\r\n')],
   attributeBinary:[()=>write('x.dat','other\n'),()=>write('x.dat','other\n')],
   deletion:[()=>fs.rmSync(path.join(repo,'b.bin')),()=>fs.rmSync(path.join(repo,'b.bin'))],
+  // (review N1) A copy amended with a change of mode only, and the same change at a path that differs only by spaces.
+  modeAmend:[()=>write('t.txt','a\nB\n'),()=>{write('t.txt','a\nB\n');fs.chmodSync(path.join(repo,'m.sh'),0o755);}],
+  spacePath:[()=>write('my file.txt','1\nX\n'),()=>{fs.rmSync(path.join(repo,'my file.txt'));write('myfile.txt','1\nX\n');}],
  };
  const commitOn=(name,make)=>{git('switch','-q','-C',name,base);make();git('add','-A');git('commit','-q','--allow-empty','-m',name);return git('rev-parse','HEAD');};
  // A gitlink (submodule entry) written directly into the index.
@@ -772,20 +775,77 @@ test('#2831 property: what cherry-mark takes as the same change has the same ind
   const same=git('rev-list','--left-only','--cherry-mark','--no-merges',`${left}...${right}`).startsWith('=');
   const index=computeCommitIndex(repo,[left,right],base),[a,b]=[index.get(left),index.get(right)];
   assert.equal(a.coarse||b.coarse,false,name);
-  // Only this direction can hide a copy: the same change for cherry-mark must have the same key in the index.
-  if(same)assert.deepEqual(a.commitPaths,b.commitPaths,name);
-  assert.equal(a.commitPaths.length,1,`${name}: a change has its key`);
+  // The index takes two changes as the same exactly when cherry-mark does (here, with no attribute of a worktree).
+  assert.equal(a.commitIds[0]===b.commitIds[0],same,name);
+  assert.equal(a.commitIds.length,1,`${name}: a change has its key`);
   assert(a.patchBytes>0,`${name}: its patch size is kept`);
  }
  // An empty commit has none, and is not coarse.
  const empty=computeCommitIndex(repo,[commitOn('empty',()=>{})],base);
- assert.deepEqual([...empty.values()].map(entry=>[entry.commitPaths,entry.coarse]),[[[],false]]);
+ assert.deepEqual([...empty.values()].map(entry=>[entry.commitIds,entry.coarse]),[[[],false]]);
  // (review H1) The key does not depend on where or how it is computed: the common directory, a worktree whose attributes
  // or diff settings differ, give the same entry.
- const [, left]=pairs.find(([name])=>name==='whitespace');
- const inCommon=computeCommitIndex(path.join(repo,'.git'),[left],base).get(left);
- write('.gitattributes','t.txt -diff\n');git('config','diff.noprefix','true');git('config','diff.algorithm','histogram');git('config','core.quotePath','false');
- assert.deepEqual(computeCommitIndex(repo,[left],base).get(left).commitPaths,inCommon.commitPaths);
+ const shas=pairs.flatMap(([,left,right])=>[left,right]);
+ const inCommon=computeCommitIndex(path.join(repo,'.git'),shas,base);
+ const facts=commitPatchFacts(repo,shas);
+ write('.gitattributes','t.txt -diff\n*.bin diff\n');
+ for(const [key,value] of [['diff.noprefix','true'],['diff.algorithm','histogram'],['diff.context','0'],['diff.interHunkContext','9'],['core.quotePath','false'],['core.abbrev','4'],['core.bigFileThreshold','1'],['patchid.verbatim','true'],['diff.ignoreSubmodules','all']])git('config',key,value);
+ // (review N1・r0-Q1) The judgement reads the same ids and sizes, whatever the worktree's attributes or the settings say.
+ assert.deepEqual(commitPatchFacts(repo,shas),facts);
+ const again=computeCommitIndex(repo,shas,base);
+ for(const sha of shas){assert.deepEqual(again.get(sha),inCommon.get(sha),sha);assert.deepEqual(inCommon.get(sha).commitIds,facts.get(sha).id?[facts.get(sha).id]:[]);assert.equal(inCommon.get(sha).patchBytes,facts.get(sha).bytes);}
+ // A repository's info/attributes applies whatever the attribute source: the entries are coarse (always compared).
+ fs.writeFileSync(path.join(repo,'.git','info','attributes'),'*.txt binary\n');
+ assert([...computeCommitIndex(repo,shas,base).values()].every(entry=>entry.coarse));
+});
+
+// (review N1) A copy amended with a change of mode only, and a copy at a path that differs only by spaces, get the verdict
+// cherry-mark gives them (the second stops, the first is not the same change for Git), with the index and without it.
+test('#2831 (review N1): an amended copy and a copy at a path differing by spaces are judged as cherry-mark judges them',t=>{
+ const f=unpushed(t);
+ const at=sha=>f.git('switch','-q','--detach',sha),now=()=>f.git('rev-parse','HEAD');
+ // The merge target gets the files; this PR takes them with a clean merge of the target.
+ at(f.tip);fs.writeFileSync(path.join(f.repo,'run.sh'),'s\n');fs.writeFileSync(path.join(f.repo,'my file.txt'),'1\n2\n');f.git('add','-A');f.git('commit','-q','-m','files');const files=now(),tip=files;
+ at(files);fs.writeFileSync(path.join(f.repo,'x.txt'),'x\n');f.git('add','-A');f.git('commit','-q','-m','x');const reviewed=now();
+ at(files);fs.writeFileSync(path.join(f.repo,'my file.txt'),'1\nX\n');f.git('commit','-q','-am','space');const spaced=now();
+ at(f.head);f.git('merge','-q','--no-ff','-m','files',files);const pr=now();
+ f.git('cherry-pick',reviewed);fs.chmodSync(path.join(f.repo,'run.sh'),0o755);f.git('add','run.sh');f.git('commit','-q','--amend','-m','x and mode');const amended=now();
+ at(pr);f.git('mv','my file.txt','myfile.txt');f.git('commit','-q','-m','rename');f.git('cherry-pick',spaced);const renamed=now();
+ f.git('switch','-q','published-topic');f.git('branch','-q','-D','wip-topic');
+ const cherry=(left,right)=>f.git('rev-list','--left-only','--cherry-mark','--no-merges',`${left}...${right}`,'--not',tip);
+ assert.match(cherry(spaced,renamed),/^=/m,'Git takes the change at the other path as the same');
+ assert.doesNotMatch(cherry(reviewed,amended),/^=/m,'Git does not take the amended change as the same');
+ f.findings('wip-topic',spaced,{scopeBase:f.base});
+ assert.match(judgedAlike(f,renamed,tip,'a path differing by spaces').message??'',/equivalent change/);
+ clearAll(f);f.findings('wip-topic',reviewed,{scopeBase:f.base});
+ assert.deepEqual(judgedAlike(f,amended,tip,'amended with a change of mode'),{branches:['published-topic']});
+ f.git('switch','-q','--detach',pr);f.git('cherry-pick',reviewed);const copy=now();f.git('switch','-q','published-topic');
+ assert.match(judgedAlike(f,copy,tip,'the unchanged copy').message??'',/equivalent change/);
+});
+
+// (r0-Q1) The user's global settings (diff.context and others porcelain reads) change neither the judgement's patch-ids and
+// sizes nor the index's: a copy of a commit, and of a merge, stop as before.
+test('#2831 (r0-Q1): a global diff.context changes neither the verdict nor the patch sizes',t=>{
+ const f=unpushed(t);
+ const at=sha=>f.git('switch','-q','--detach',sha),now=()=>f.git('rev-parse','HEAD');
+ at(f.base);f.change('side1.txt');const side=now();
+ f.git('switch','-q','wip-topic');f.change('wip-more.txt');f.git('merge','-q','--no-ff','-m','merge side',side);const merge=now();
+ at(f.head);f.git('cherry-pick','-m','1',merge);const mergeCopy=now();
+ at(f.head);f.git('cherry-pick',f.wip);const copy=now();
+ f.git('switch','-q','published-topic');f.git('branch','-q','-D','wip-topic');
+ const facts=commitPatchFacts(f.repo,[f.wip,copy]);
+ const home=tempDir('asc-global-');t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(home,'.gitconfig'),'[diff]\n\tcontext = 100000\n\tinterHunkContext = 100000\n\tnoprefix = true\n\talgorithm = histogram\n[core]\n\tabbrev = 4\n');
+ const before=process.env.HOME;process.env.HOME=home;
+ try{
+  assert.equal(spawnSync('git',['config','--global','--get','diff.context'],{encoding:'utf8',env:Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)))}).stdout.trim(),'100000','the global setting is read by Git');
+  assert.deepEqual(commitPatchFacts(f.repo,[f.wip,copy]),facts,'the same ids and sizes');
+  f.findings('wip-topic',f.wip,{scopeBase:f.base});
+  assert.match(judgedAlike(f,copy,f.tip,'a copy, global diff.context').message??'',/equivalent change/);
+  clearAll(f);f.findings('wip-topic',merge,{scopeBase:f.base});
+  assert.match(judgedAlike(f,mergeCopy,f.tip,'a merge copy, global diff.context').message??'',/equivalent change/);
+  assert.deepEqual(judgedAlike(f,f.head,f.tip,'neither, global diff.context'),{branches:['published-topic']});
+ }finally{if(before===undefined)delete process.env.HOME;else process.env.HOME=before;}
 });
 
 test('#2831 (review H1): a copy stops as before when the PR worktree reads its files with other attributes or diff settings',t=>{
@@ -796,7 +856,7 @@ test('#2831 (review H1): a copy stops as before when the PR worktree reads its f
  f.findings('wip-topic',f.wip,{scopeBase:f.base});
  assert(readCommitIndex(f.common,f.wip).length>0);
  fs.writeFileSync(path.join(f.repo,'.gitattributes'),'wip.txt -diff\n*.txt binary\n');
- f.git('config','diff.noprefix','true');f.git('config','diff.algorithm','patience');f.git('config','diff.renames','copies');
+ f.git('config','diff.noprefix','true');f.git('config','diff.algorithm','patience');f.git('config','diff.renames','copies');f.git('config','diff.context','0');f.git('config','core.abbrev','4');
  assert.match(judgedAlike(f,head,f.tip,'other attributes and settings in the PR worktree').message??'',/equivalent change/);
  assert.deepEqual(judgedAlike(f,f.head,f.tip,'without the copy'),{branches:['published-topic']});
 });
