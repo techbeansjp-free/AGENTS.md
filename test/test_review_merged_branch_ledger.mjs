@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {mergedPrBranchOf} from '../src/merge-check.mjs';
-import {prReviewBranches,recordReview,rememberQuestionHead,patchLog,computeCommitIndex,readCommitIndex,commitPatchFacts,COMMIT_INDEX_DIR} from '../src/review-ledger.mjs';
+import {prReviewBranches,recordReview,rememberQuestionHead,patchLog,computeCommitIndex,readCommitIndex,commitPatchFacts,attrSourceIsolates,indexReaches,COMMIT_INDEX_DIR} from '../src/review-ledger.mjs';
 import {emptyQuestionRecord,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
@@ -859,4 +859,40 @@ test('#2831 (review H1): a copy stops as before when the PR worktree reads its f
  f.git('config','diff.noprefix','true');f.git('config','diff.algorithm','patience');f.git('config','diff.renames','copies');f.git('config','diff.context','0');f.git('config','core.abbrev','4');
  assert.match(judgedAlike(f,head,f.tip,'other attributes and settings in the PR worktree').message??'',/equivalent change/);
  assert.deepEqual(judgedAlike(f,f.head,f.tip,'without the copy'),{branches:['published-topic']});
+});
+
+test('#2831 (review N2): with a Git that ignores the attribute source, the index clears no record and keeps no entry',t=>{
+ if(process.platform==='win32')return t.skip('the Git wrapper is a POSIX shell script');
+ const f=unpushed(t);
+ f.git('switch','-q','--detach',f.head);f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ f.git('branch','-q','-D','wip-topic');
+ // The record's entry is computed in the common directory by a Git that isolates the attributes.
+ f.findings('wip-topic',f.wip,{scopeBase:f.base});
+ const [recorded]=readCommitIndex(f.common,f.wip);assert(recorded);
+ fs.writeFileSync(path.join(f.repo,'.gitattributes'),'wip.txt -diff\n');
+ // An older Git: GIT_ATTR_SOURCE does nothing, so the worktree's .gitattributes applies to the PR side only.
+ const real=spawnSync('which',['git'],{encoding:'utf8'}).stdout.split('\n')[0],bin=path.join(f.repo,'.git','old-git-bin');fs.mkdirSync(bin);
+ fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nunset GIT_ATTR_SOURCE\nexec '${real}' "$@"\n`,{mode:0o755});
+ const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;
+ try{
+  assert.equal(attrSourceIsolates(),false);
+  // Without the check, this PR's copy would get another id than the record's, and the index would clear the record.
+  assert(!recorded.commitIds.includes(commitPatchFacts(f.repo,[head]).get(head).id));
+  const index=path.join(f.common,COMMIT_INDEX_DIR,'v2');
+  const kept=fs.readdirSync(index).sort();
+  assert.match(judgedAlike(f,head,f.tip,'an older Git, -diff in the PR worktree').message??'',/equivalent change/);
+  assert.deepEqual(judgedAlike(f,f.head,f.tip,'an older Git, without the copy'),{branches:['published-topic']});
+  assert.deepEqual(fs.readdirSync(index).sort(),kept,'no entry is computed or kept');
+  assert.equal(computeCommitIndex(f.repo,[head],f.base).size,0);
+ }finally{process.env.PATH=before;}
+ assert.equal(attrSourceIsolates(),true);
+});
+
+test('#2831 (review N3): a record or a PR near the patch bound is compared whether or not a merge has an id',()=>{
+ const none={commits:new Set(),commitIds:new Set(),mergeIds:new Set(),patchBytes:0};
+ const entry=patchBytes=>({coarse:false,commits:['a'.repeat(40)],commitIds:['1'.repeat(40)],mergeIds:[],patchBytes});
+ assert.equal(indexReaches(entry(50),none,100),false);
+ assert.equal(indexReaches(entry(51),none,100),true,'the record near the bound, its merge without an id');
+ assert.equal(indexReaches(entry(0),{...none,patchBytes:51},100),true,'this PR near the bound');
+ assert.equal(indexReaches(entry(0),{...none,patchBytes:50},100),false);
 });

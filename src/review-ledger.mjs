@@ -14,6 +14,7 @@
  * detached reviews. A re-check needs the recorded branch; branchless findings continue through a full named review.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
@@ -999,6 +1000,34 @@ const EMPTY_TREE={40:'4b825dc642cb6eb9a060e54bf8d69288fbee4904',64:'6ef19b41225c
 const PATCH_GIT=[...ISOLATED_GIT_ARGS,'-c','core.quotePath=true','-c','core.bigFileThreshold=512m','-c','patchid.verbatim=false','--no-replace-objects'];
 const PATCH=[...DIFF,'--full-index','--ignore-submodules=none'];
 const patchGit=(cwd,args,sha,options={})=>gitRun(cwd,[...PATCH_GIT,...args],{env:{...isolatedGitEnv(),GIT_ATTR_SOURCE:EMPTY_TREE[sha.length]},maxBuffer:PATCH_LOG_BYTES,...options});
+/* #2831 (review N2): a Git that does not know GIT_ATTR_SOURCE ignores it, and a worktree's .gitattributes then applies to
+ * one side of the index only. Whether it applies is asked of this Git once per PATH (the git it runs): in a new scratch
+ * repository (no template), a path whose worktree .gitattributes says -diff must give its text patch with the attributes
+ * read from an empty tree. Any other answer, or a failure, is false: the index then clears no record and keeps no entry,
+ * and every record is compared as before. */
+const attrSourceAnswers=new Map();
+export function attrSourceIsolates(){
+ const key=`${process.env.PATH??''}\0${process.env.GIT_EXEC_PATH??''}`;
+ if(attrSourceAnswers.has(key))return attrSourceAnswers.get(key);
+ let answer=false,dir=null;
+ try{
+  dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-attr-source-'));
+  const env=isolatedGitEnv(),git=(args,input)=>spawnSync('git',['-C',dir,...args],{encoding:'utf8',timeout:30000,env,input});
+  if(git(['init','-q','--template=']).status===0){
+   fs.writeFileSync(path.join(dir,'.gitattributes'),'f -diff\n');
+   fs.writeFileSync(path.join(dir,'a'),'a\n');fs.writeFileSync(path.join(dir,'b'),'b\n');
+   const blobs=git(['hash-object','-w','--','a','b']),[one,two]=blobs.status===0?blobs.stdout.split('\n'):[];
+   const trees=one&&two?git(['mktree','--batch'],`100644 blob ${one}\tf\n\n100644 blob ${two}\tf\n`):null;
+   const [from='',to='']=trees?.status===0?trees.stdout.split('\n'):[];
+   if(EMPTY_TREE[from.length]&&to.length===from.length){
+    const diff=spawnSync('git',['-C',dir,...PATCH_GIT,'diff-tree','-p',...PATCH,from,to],{encoding:'utf8',timeout:30000,env:{...env,GIT_ATTR_SOURCE:EMPTY_TREE[from.length]}});
+    answer=diff.status===0&&!diff.error&&/^-a$/m.test(diff.stdout)&&/^\+b$/m.test(diff.stdout);
+   }
+  }
+ }catch{answer=false;}finally{if(dir)fs.rmSync(dir,{recursive:true,force:true});}
+ attrSourceAnswers.set(key,answer);
+ return answer;
+}
 /** The patch-id of each commit of a `commit <sha>`-led patch log (a commit with an empty patch has none). null: unreadable. */
 function patchIdsIn(cwd,log,sha){
  if(!log)return new Map();
@@ -1097,7 +1126,7 @@ const logParts=text=>text.split(/^(?=commit [0-9a-f]{40,64}$)/m).map(part=>[/^co
  * contain it coarse, and so does a repository's info/attributes. */
 export function computeCommitIndex(cwd,points,base){
  const out=new Map(),wanted=[...new Set(points.filter(validHead))];
- if(!wanted.length||!validHead(base))return out;
+ if(!wanted.length||!validHead(base)||!attrSourceIsolates())return out;
  const list=gitRun(cwd,[...ISOLATED_GIT_ARGS,'--no-replace-objects','rev-list','--parents','--stdin'],{env:isolatedGitEnv(),input:`${wanted.join('\n')}\n^${base}\n`,maxBuffer:PATCH_LOG_BYTES});
  if(list.status!==0||list.error)return out;
  // Every commit of the points outside base: a parent not listed is in base.
@@ -1139,10 +1168,22 @@ function indexReviewedCommit(common,point,base){
   if(entry)writeCommitIndex(common,entry);
  }catch{/* best effort */}
 }
+/** Whether the comparison of prReviewBranches can tie a record's entry to this PR's (pr: its commits, ids and size as
+ * sets): a shared commit; a commit's change in this PR as a commit or a merge's change; a merge's change of the record
+ * carried by a commit of this PR (each by the same patch-id). Where a merge is compared, prReviewBranches stops on patches
+ * past PATCH_LOG_BYTES: a record or a PR that may reach that bound (half of it, as the index sums every commit outside
+ * its base, and the message part of a size may be read in another encoding) is compared, so it stops as before. (review
+ * N3) Whether or not either has a merge with an id: a merge past the bound has none. */
+export function indexReaches(entry,pr,bound=PATCH_LOG_BYTES){
+ const nearBound=bytes=>bytes>bound/2;
+ return entry.coarse||entry.commits.some(sha=>pr.commits.has(sha))||entry.commitIds.some(id=>pr.commitIds.has(id)||pr.mergeIds.has(id))||entry.mergeIds.some(id=>pr.commitIds.has(id))
+  ||nearBound(entry.patchBytes)||nearBound(pr.patchBytes);
+}
 /** The lookup of one judgement (this PR's HEAD against the merge target's tip). clears(points) is true only when every
  * point is a commit Git has, has a usable entry (its base in the tip; missing ones are computed and kept), and shares no
  * commit and no patch-id with this PR's commits outside the tip; then no comparison of prReviewBranches can tie it to this
- * PR. Anything else (a repository with info/attributes included) is false, and the caller compares as before. */
+ * PR. Anything else (a repository with info/attributes, or a Git whose attribute source does not isolate, included) is
+ * false, and the caller compares as before. */
 function commitIndexLookup(worktree,common,head,baseTip){
  const cache=new Map();let pr;
  const present=shas=>{
@@ -1176,19 +1217,13 @@ function commitIndexLookup(worktree,common,head,baseTip){
  };
  const prSide=()=>{
   if(pr!==undefined)return pr;
+  if(!attrSourceIsolates())return pr=null;
   const have=present([head,baseTip]);
   if(!have?.has(head)||!have.has(baseTip)||repositoryAttributes(worktree))return pr=null;
   load([head]);const entry=cache.get(head);
   return pr=entry&&!entry.coarse?{commits:new Set(entry.commits),commitIds:new Set(entry.commitIds),mergeIds:new Set(entry.mergeIds),patchBytes:entry.patchBytes}:null;
  };
- // The ties prReviewBranches compares: a shared commit; a commit's change in this PR as a commit or a merge's change; a
- // merge's change of the record carried by a commit of this PR (each by the same patch-id). Where a merge is compared,
- // prReviewBranches stops on patches past PATCH_LOG_BYTES: a record that may reach that bound (half of it, as the index
- // sums every commit outside its base, and the message part of a size may be read in another encoding) is compared, so it
- // stops as before.
- const nearBound=bytes=>bytes>PATCH_LOG_BYTES/2;
- const reaches=entry=>entry.coarse||entry.commits.some(sha=>pr.commits.has(sha))||entry.commitIds.some(id=>pr.commitIds.has(id)||pr.mergeIds.has(id))||entry.mergeIds.some(id=>pr.commitIds.has(id))
-  ||(entry.mergeIds.length>0||pr.mergeIds.size>0)&&(nearBound(entry.patchBytes)||nearBound(pr.patchBytes));
+ const reaches=entry=>indexReaches(entry,pr);
  return {
   prefetch(points){if(prSide())load(points);},
   clears(points){if(!points.length||!prSide())return false;load(points);return points.every(point=>{const entry=cache.get(point);return Boolean(entry)&&!reaches(entry);});},
