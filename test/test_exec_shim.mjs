@@ -14,10 +14,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {toolDecision,FAILED_CHECK} from '../src/edit-context.mjs';
+import {toolDecision} from '../src/edit-context.mjs';
 import {guided} from '../src/write-guidance.mjs';
 import {writeEvidence,revokeEvidence,EVIDENCE_TTL_MS} from '../src/merge-evidence.mjs';
-import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,pushRemote,pushesWhereFetched,writesBranch,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,failedJudgeReason,unknownLeadingOption,configListRead} from '../src/exec-shim.mjs';
+import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,impliedPush,pushRemote,pushesWhereFetched,writesBranch,envConfigWords,GIT_FAST_CONFIG,ROW_REASONS,MARKER,LOG,REFUSED,unknownLeadingOption,configListRead} from '../src/exec-shim.mjs';
 import {writeShimDir,sessionStart,envLine,pinnedEnv,codexShim,STALE_MS} from '../src/exec-shim-session.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,EXEC_SHIM_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -392,7 +392,7 @@ test('a valid merge record lets the bound merge through; missing, expired, revok
  assert.equal(through(merge),false,'expired');
 });
 
-// What the static hook lets through or asks for: the shim runs all of it (asks are logged).
+// What the static hook lets through: the shim runs all of it.
 const PASSED=[
  ['gh','pr','view','12'],['gh','pr','list','--state','open'],['gh','pr','create','--base','main','--title','x','--body','y'],
  ['gh','issue','comment','1','--body','x'],['gh','release','create','v1'],['gh','api','repos/o/r/pulls/1'],
@@ -418,7 +418,7 @@ const PASSED=[
  ['git','push','origin','refs/tags/*:refs/tags/*'],['git','push','origin','refs/heads/feat:refs/heads/feat'],['git','push','origin','refs/heads/x/*:refs/heads/x/*'],
  ['git','push','--repo=origin'],['git','push','--repo','origin','feat'],
 ];
-test('everything the static hook passes or asks for runs through the shim; the asks are logged',t=>{
+test('everything the static hook passes runs through the shim',t=>{
  const s=setup(t);
  for(const argv of PASSED){
   const d=toolDecision({tool_name:'Bash',cwd:s.repo,tool_input:{command:line(argv)}},{env:{}});
@@ -426,7 +426,6 @@ test('everything the static hook passes or asks for runs through the shim; the a
   s.clear();
   const r=s.sh(line(argv));
   assert(s.called().includes(`${argv[0]} ${argv.slice(1).join(' ')}`),`${argv.join(' ')} did not run: ${r.stderr}`);
-  if(d?.decision==='ask')assert(s.log().some(e=>e.action==='asked-pass'&&e.args.join(' ')===argv.slice(1).join(' ')),`ask not logged: ${argv.join(' ')}`);
  }
 });
 
@@ -476,7 +475,7 @@ test('configuration the guards pass runs through the judge, also carried in the 
  // The judge's own reads of git (an alias, the builtin list) reach the fake too: the call itself must not.
  const stopped=(argv,env={})=>{s.clear();const r=s.sh(line(argv),env);return {refused:r.status!==0&&!s.called().split('\n').includes(argv.join(' ')),stderr:r.stderr};};
  // #2681: a command-valued key whose value the shell expands ($SSH runs when git starts the command) is code that is not
- // read, which the guards pass: the shim, which asks them, runs it too, given as -c or in the environment.
+ // read, which the guards pass: the shim runs it too, given as -c or in the environment.
  const guard=toolDecision({tool_name:'Bash',cwd:s.repo,tool_input:{command:line(['git','-c','core.sshCommand=$SSH','status'])}},{env:{}});
  assert.equal(guard,null);
  for(const words of [['status'],['fetch','origin']])assert.equal(stopped(['git','-c','core.sshCommand=$SSH',...words]).refused,false,words.join(' '));
@@ -718,18 +717,14 @@ test('Codex: the entry carries a literal PATH with the shim first (Codex does no
 
 test('the refusal code is distinct from a failed judgement',()=>{assert.equal(REFUSED,77);});
 
-test('fail-closed verdicts: a deny, a malformed answer and a failed ask of a stoppable call refuse; only null passes',()=>{
+test('fail-closed verdicts: a deny and a malformed answer refuse; only null passes',()=>{
  const issue=['issue','comment','1','--body','x'];
  assert.equal(shimVerdict({prog:'gh',args:issue,decision:null}).action,'pass');
  assert.equal(shimVerdict({prog:'gh',args:issue,decision:undefined}).action,'pass');
  for(const decision of [{decision:'deny',reason:'r'},{decision:'deny'},{decision:'block'},{},'deny',1,{decision:undefined}])
   assert.equal(shimVerdict({prog:'gh',args:issue,decision}).action,'refuse',JSON.stringify(decision));
- // #2675 (1): the decisions the guards really give (guided, FAILED_CHECK), not objects written here.
- assert.equal(shimVerdict({prog:'gh',args:issue,decision:guided('ask','external.ask','r')}).action,'log');
- assert.deepEqual(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:guided('ask','check.failed','r')}),{action:'refuse',row:'failed',reason:failedJudgeReason('gh')});
- assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:FAILED_CHECK}).row,'failed');
- assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:guided('ask',['external.ask','check.failed'],'r')}).row,'failed');
- assert.equal(shimVerdict({prog:'gh',args:issue,decision:guided('ask','check.failed','r')}).action,'log');
+ // #2675 (1): a decision the guards really give (guided), not an object written here.
+ assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:guided('deny','external.operation','r')}).action,'refuse');
  assert.equal(shimShape('sh',['x']),null);assert.equal(mayBeStopped('sh',[]),true);
 });
 

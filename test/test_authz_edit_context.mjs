@@ -136,5 +136,5 @@ test('fail-open: an error in reading the text gives the other sections and no ru
  assert.equal(ok.status,0,ok.stderr);const h=ctx(ok.stdout);
  assert.equal(h.permissionDecision,undefined);assert(h.additionalContext.includes('#認可を変えるとき'));
  const garbage=run('{"session_id":"g","tool_name":"Edit","tool_input":');
- assert.equal(garbage.status,0);assert.equal(ctx(garbage.stdout).permissionDecision,'ask');
+ assert.equal(garbage.status,0);assert.equal(garbage.stdout,'','an input that cannot be read gets nothing (#2829)');
 });

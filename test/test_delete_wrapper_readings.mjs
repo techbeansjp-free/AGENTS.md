@@ -6,23 +6,21 @@
  * (flock file command, mise exec -- …), and the programs that run a string as shell code (flock -c, watch, su -c,
  * runuser -c, script -c, trap) by runnerCode. A deletion behind any of them is judged as the same deletion written
  * without it. Words that may hold a recursive deletion but cannot be read whole (an option not known: more than one
- * place where the command may start) are refused. Ordinary commands behind them stay as they were, and the
- * confirmations before a change of production and an irreversible deletion stay.
+ * place where the command may start) are refused. Ordinary commands behind them stay as they were, and an irreversible
+ * deletion stays refused.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {deleteDecision} from '../src/delete-guard.mjs';
-import {externalChangeDecision} from '../src/external-change-guard.mjs';
 
 const REPO='/r/repo',HOME='/Users/u';
 const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
 const decide=(command,cwd=REPO)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},options)?.decision??'pass';
-const external=command=>externalChangeDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{env:{}})?.decision??'pass';
 
-// Deletions with each decision when written alone (deny: a root, a variable not assigned; ask: outside the working
-// areas; pass: inside them, or not recursive).
+// Deletions with each decision when written alone (deny: a root, a variable not assigned; pass: any other path, or not
+// recursive).
 const ALONE={deny:['rm -rf /','rm -rf ~','rm -rf "$DIR"','rm -rf .git','find / -delete'],
- ask:['rm -rf /opt/homebrew/var/x','rm -rf ~/other/build','rm -rf /etc/ssl'],pass:['rm -rf ./build','rm -rf /tmp/asc-x','rm -f "$DIR/x"']};
+ pass:['rm -rf ./build','rm -rf /tmp/asc-x','rm -f "$DIR/x"']};
 // Wrappers whose options are read by getopt (WRAPPER_OPTIONS of src/external-change-guard.mjs): long options with the
 // value in the next word or after =, short ones glued or apart, and the program named by its path.
 const WRAPPED=['sudo --user root','sudo --user=root','sudo -u root','sudo -uroot','sudo -n -u root','sudo --non-interactive --user root',
@@ -53,7 +51,6 @@ test('a deletion behind a wrapper is judged as the deletion written without it, 
 test('the place that a wrapper option moves the command to (env -C, sudo -D) resolves the target',()=>{
  for(const w of ['env -C /etc','env --chdir /etc','env --chdir=/etc','env -C/etc','sudo -D /etc','sudo --chdir /etc','sudo --chdir=/etc','sudo -u root -D /etc'])
   assert.equal(decide(`${w} rm -rf ssl`),decide('rm -rf /etc/ssl'),w);
- assert.equal(decide('rm -rf /etc/ssl'),'ask');
  assert.equal(decide('env -C / rm -rf etc'),decide('rm -rf /etc'));
  assert.equal(decide('env -C / rm -rf .'),'deny');
  // a place inside the working areas: as there
@@ -81,7 +78,6 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
  for(const r of ['su -c','su root -c','su - root -c','su -l root -c','su --command','runuser -l root -c']){
   assert.equal(decide(`${r} 'rm -rf ~'`),'deny',r);
   assert.equal(decide(`${r} 'rm -rf /'`),'deny',r);
-  assert.equal(decide(`${r} 'rm -rf /etc/ssl'`),'ask',r);
   assert.equal(decide(`${r} 'rm -rf build'`),'pass',r);
   assert.equal(decide(`${r} 'rm -rf .'`),'deny',r);
  }
@@ -98,7 +94,7 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
  for(const c of ['runuser -u root -- ls','watch -x make test','watch -n 5 -x ls -la','runuser -u root -- rm -rf build',"runuser -u root -- sh -c 'make test'","runuser -u root -- echo 'rm -rf /'","su - root -- -c 'make test'",'su root','su -'])assert.equal(decide(c),'pass',c);
  // trap runs its code later: it is judged where it is written and as written at the end of the command (the worse of
  // the two), with the values that trap's word expanded when it ran
- const RANK={pass:0,ask:1,deny:2},worse=(...cs)=>cs.map(c=>decide(c)).sort((x,y)=>RANK[y]-RANK[x])[0];
+ const RANK={pass:0,deny:1},worse=(...cs)=>cs.map(c=>decide(c)).sort((x,y)=>RANK[y]-RANK[x])[0];
  for(const [c,now,end] of [["trap 'rm -rf ~' EXIT",'rm -rf ~','rm -rf ~'],["trap 'rm -rf /etc/ssl' EXIT",'rm -rf /etc/ssl','rm -rf /etc/ssl'],
   ["trap 'rm -rf /tmp/asc-x' EXIT",'rm -rf /tmp/asc-x','rm -rf /tmp/asc-x'],["trap 'rm -rf build' EXIT",'rm -rf build','rm -rf build'],
   ["trap 'rm -rf build' EXIT; cd ~/other",'rm -rf build','cd ~/other; rm -rf build'],["trap 'rm -rf build' EXIT; pushd /etc",'rm -rf build','pushd /etc; rm -rf build'],
@@ -110,16 +106,15 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
   ["T=$(mktemp -d); trap 'rm -rf \"$T\"' EXIT",'T=$(mktemp -d); rm -rf "$T"','T=$(mktemp -d); rm -rf "$T"'],
   ["T=$(mktemp -d); trap 'rm -rf \"$T\"' EXIT; T=/",'T=$(mktemp -d); rm -rf "$T"','T=/; rm -rf "$T"']])
   assert.equal(decide(c),worse(now,end),c);
- for(const [c,want] of [["trap 'rm -rf build' EXIT; cd ~/other",'ask'],["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; D=~",'deny'],
+ for(const [c,want] of [["D=/tmp/asc-x; trap 'rm -rf \"$D\"' EXIT; D=~",'deny'],
   ["trap -- 'rm -rf ~' INT TERM",'deny'],['T=$(mktemp -d); trap "rm -rf $T" EXIT','pass'],["trap 'echo done' EXIT; rm -rf ./build",'pass']])assert.equal(decide(c),want,c);
  // a trap set in a subshell runs when the subshell ends, in its directory (review 002 N1)
  for(const [c,want] of [["( trap 'rm -rf build' EXIT; cd ~/other )",decide('cd ~/other; rm -rf build')],["( trap 'rm -rf .' EXIT; cd / ); make",'deny'],
   ["( trap 'rm -rf build' EXIT; make ); cd ~/other",'pass'],["( cd /tmp/asc-x; trap 'rm -rf build' EXIT )",'pass']])assert.equal(decide(c),want,c);
- assert.equal(decide("( trap 'rm -rf build' EXIT; cd ~/other )"),'ask');
 });
 
 test('the same readings hold in nested code, in find -exec and after another wrapper',()=>{
- for(const c of ['sh -c "sudo --user root rm -rf /"','bash -c "timeout --signal KILL 5 rm -rf ~"','eval "env -C /etc rm -rf ssl"',
+ for(const c of ['sh -c "sudo --user root rm -rf /"','bash -c "timeout --signal KILL 5 rm -rf ~"',
   'sh -c "watch \'rm -rf ~\'"','nice -n 5 flock /tmp/l -c "rm -rf ~"','sudo --user root su -c "rm -rf /"','echo $(sudo --user root rm -rf /)'])
   assert.notEqual(decide(c),'pass',c);
  assert.equal(decide('find . -exec sudo --user root rm -rf / \\;'),'deny');
@@ -146,9 +141,7 @@ test('ordinary commands behind the same wrappers and runners gain no confirmatio
   assert.equal(decide(c),'pass',c);
 });
 
-test('本番の変更・取り消せない削除の確認が残ることの試験: production changes are asked and irreversible deletions refused behind the wrappers',()=>{
- for(const c of ['kubectl delete pod x','sudo --user root kubectl delete pod x','timeout --signal KILL 5 terraform apply','aws s3 rb s3://b --force'])
-  assert.equal(external(c),'ask',c);
+test('irreversible deletions stay refused behind the wrappers',()=>{
  for(const c of ['rm -rf /','rm -rf ~','sudo rm -rf /','sudo --user root rm -rf /','env -C / rm -rf .','flock /tmp/l -c "rm -rf ~"'])
   assert.equal(decide(c),'deny',c);
 });

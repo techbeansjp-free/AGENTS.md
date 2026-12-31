@@ -2,9 +2,9 @@
  * Commands ASC starts itself, not through the Bash tool: no PreToolUse hook sees them, so the guards judge them before
  * they start (src/edit-context.mjs startedCommandDecision). Each path that runs a declared testCommand (review-run's
  * verification and --pre-commit, host-session's re-check gate, local-check) stops before it starts a child process when
- * the guards would ask or refuse; an ordinary test runs as before. Also: a command named with ANSI-C quoting ($'\x74…')
- * is read by the same rules as one written plainly (src/bash-writes.mjs ansiC). No test writes to an external service:
- * the external word is after an exit, so it never runs even when the command does.
+ * the guards would refuse (#2829: they never ask); an ordinary test runs as before. Also: a command named with ANSI-C
+ * quoting ($'\x67…') is read by the same rules as one written plainly (src/bash-writes.mjs ansiC). No test merges: the
+ * refused word is after an exit, so it never runs even when the command does.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,8 +13,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {ansiC,lex} from '../src/bash-writes.mjs';
-import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {deleteDecision} from '../src/delete-guard.mjs';
+import {mergeDecision} from '../src/merge-guard.mjs';
 import {startedCommandDecision} from '../src/edit-context.mjs';
 import {runVerification,runReviewRun} from '../src/review-run.mjs';
 import {runSelected} from '../src/probe.mjs';
@@ -22,7 +22,6 @@ import {recheckTestGate} from '../src/host-session.mjs';
 import {localCheck} from '../src/local-check.mjs';
 
 const ENV={};
-const ext=command=>externalChangeDecision({tool_name:'Bash',cwd:'/tmp',tool_input:{command}},{env:ENV})?.decision??null;
 
 test('ansiC decodes $\'…\' as bash does: the escapes, octal, hex, unicode, control, an unknown escape, a NUL',()=>{
  const d=body=>ansiC(`${body}'`,0).text;
@@ -36,21 +35,16 @@ test('ansiC decodes $\'…\' as bash does: the escapes, octal, hex, unicode, con
 });
 
 test('a command named with ANSI-C quoting is judged as the same command written plainly; reads stay as they were',()=>{
- for(const c of ["$'\\x74erraform' apply","$'\\164erraform' apply","$'\\u0074erraform' apply","t$'\\x65'rraform apply",
-  "$'\\x6b'ubectl delete pod x","$'np\\x6d' publish","sh -c $'\\x74erraform apply'"])assert.equal(ext(c),'ask',c);
- for(const c of ["$'\\x6c\\x73' -la","$'\\x63at' a.txt","echo $'\\x74erraform apply'","echo $'\\z'","ls $'\\0'"])assert.equal(ext(c),null,c);
- // M2 of the review: a $'…' another shell or version may read otherwise (an escape left as written, a NUL) in a command's
- // name is not known, so it is asked about as a name made by an expansion is.
- // #2548: such a name is code that is not read; it asks with a sign of the list (terraform in it, or decoded from \x{74}),
- // and a name that no reading makes a listed program is not read with no sign: it passes (#2681)
- for(const c of ["$'\\x{74}erraform' apply","terraform$'\\0'x apply"])assert.equal(ext(c),'ask',c);
- for(const c of ["$'\\x'erraform apply","$'\\z'ls -la"])assert.equal(ext(c),null,c);
+ // The merge guard reads the decoded words: gh spelled $'\x67h' is gh.
+ const merge=c=>mergeDecision({tool_name:'Bash',cwd:'/tmp',tool_input:{command:c}},{env:ENV})?.decision??null;
+ for(const c of ["$'\\x67h' pr merge 1 --merge","$'\\147h' pr merge 1","g$'\\x68' pr merge 1","sh -c $'\\x67h pr merge 1'"])assert.equal(merge(c),'deny',c);
+ for(const c of ["$'\\x67h' pr view 1","echo $'\\x67h pr merge 1'","echo $'\\z'","ls $'\\0'"])assert.equal(merge(c),null,c);
  // The delete guard reads the same words: rm spelled $'\x72m' is rm.
  const del=c=>deleteDecision({tool_name:'Bash',cwd:'/tmp',tool_input:{command:c}},{env:ENV})?.decision??null;
- assert.equal(del("$'\\x72m' -rf ~/x"),'ask');assert.equal(del("$'\\x72m' -rf /"),'deny');
+ assert.equal(del("$'\\x72m' -rf /"),'deny');assert.equal(del("$'\\x72m' -rf ~"),'deny');
 });
 
-const EXTERNAL_AFTER_EXIT=log=>['sh','-c',`node -e "require('fs').appendFileSync(process.argv[1],'run\\n')" ${log}; exit 0; terraform apply`];
+const REFUSED_AFTER_EXIT=log=>['sh','-c',`node -e "require('fs').appendFileSync(process.argv[1],'run\\n')" ${log}; exit 0; gh pr merge 1 --merge`];
 const runs=log=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').filter(Boolean).length:0;
 const DENIED=['gh','pr','merge','1','--merge'];
 function repo(t,testCommand){
@@ -64,41 +58,41 @@ function repo(t,testCommand){
  return {root,head:g('rev-parse','HEAD')};
 }
 
-test('startedCommandDecision: argv is judged as one Bash command; an ordinary test is not stopped; a failing judgement asks',()=>{
+test('startedCommandDecision: argv is judged as one Bash command; an ordinary test is not stopped; a failing judgement gives none',()=>{
  assert.equal(startedCommandDecision(['node','--test'],'/tmp'),null);
- assert.equal(startedCommandDecision(['terraform','apply'],'/tmp')?.decision,'ask');
- assert.equal(startedCommandDecision(['sh','-c',"$'\\x74erraform' apply"],'/tmp')?.decision,'ask');
- assert.equal(startedCommandDecision('npm publish','/tmp')?.decision,'ask');
- assert.equal(startedCommandDecision(['x'],'/tmp',()=>{throw Error('boom');})?.decision,'ask');
+ assert.equal(startedCommandDecision(DENIED,'/tmp')?.decision,'deny');
+ assert.equal(startedCommandDecision(['sh','-c',"$'\\x67h' pr merge 1 --merge"],'/tmp')?.decision,'deny');
+ assert.equal(startedCommandDecision('rm -rf /','/tmp')?.decision,'deny');
+ assert.equal(startedCommandDecision(['x'],'/tmp',()=>{throw Error('boom');}),null);
 });
 
-test('review-run: a declared testCommand the guards would ask about is not started; an ordinary declared test is',t=>{
+test('review-run: a declared testCommand the guards would refuse is not started; an ordinary declared test is',t=>{
  const {root,head}=repo(t,['node','--test']);const calls=[];
  const spy=(...a)=>{calls.push(a);return {status:0,signal:null};};
- for(const testCommand of [['terraform','apply'],['sh','-c',"$'\\x74erraform' apply"],EXTERNAL_AFTER_EXIT('/dev/null')]){
+ for(const testCommand of [DENIED,['sh','-c',"$'\\x67h' pr merge 1 --merge"],REFUSED_AFTER_EXIT('/dev/null')]){
   const v=runVerification({worktree:root,base:'main',head,o:{uncertain:[]},config:{testCommand},run:spy});
-  assert.equal(v.ok,false,JSON.stringify(testCommand));assert.match(v.message,/利用者の確認を求める命令/);assert.match(v.message,/light-path\.jsonのtestCommand/);
+  assert.equal(v.ok,false,JSON.stringify(testCommand));assert.match(v.message,/ASCのguardが拒否する命令/);assert.match(v.message,/light-path\.jsonのtestCommand/);
  }
  assert.equal(calls.length,0,'no child process was started');
  const ok=runVerification({worktree:root,base:'main',head,o:{uncertain:[]},config:{testCommand:['node','--test']},run:spy});
  assert.equal(calls.length,1,'the ordinary test ran');assert.equal(ok.ok,true,ok.message);
 });
 
-test('host-session re-check gate: a declared testCommand the guards would ask about stops before it starts; an ordinary one runs',async t=>{
+test('host-session re-check gate: a declared testCommand the guards would refuse stops before it starts; an ordinary one runs',async t=>{
  const log=path.join(tempDir('asc-started-log-'),'runs.log');t.after(()=>fs.rmSync(path.dirname(log),{recursive:true,force:true}));
- const {root,head}=repo(t,EXTERNAL_AFTER_EXIT(log));
+ const {root,head}=repo(t,REFUSED_AFTER_EXIT(log));
  const error=await recheckTestGate({targetDirectory:root,targetHead:head}).then(()=>null,e=>e);
- assert(error,'the re-check is refused');assert.match(error.message,/利用者の確認を求める命令/);assert.match(error.message,/再確認の回数は消費していない/);
+ assert(error,'the re-check is refused');assert.match(error.message,/ASCのguardが拒否する命令/);assert.match(error.message,/再確認の回数は消費していない/);
  assert.equal(runs(log),0,'no child process was started');
  const plain=repo(t,['node','-e',`require('fs').appendFileSync(${JSON.stringify(log)},'run\\n')`]);
  assert.equal((await recheckTestGate({targetDirectory:plain.root,targetHead:plain.head})).ran,true);
  assert.equal(runs(log),1,'the ordinary test ran');
 });
 
-test('local-check: a declared testCommand the guards would ask about is not run; an ordinary one is',t=>{
+test('local-check: a declared testCommand the guards would refuse is not run; an ordinary one is',t=>{
  const log=path.join(tempDir('asc-started-log-'),'runs.log');t.after(()=>fs.rmSync(path.dirname(log),{recursive:true,force:true}));
- const {root,head}=repo(t,EXTERNAL_AFTER_EXIT(log));
- assert.throws(()=>localCheck(root,{head,base:head}),/the declared testCommand is not run: the ASC guards would ask the user about it/);
+ const {root,head}=repo(t,REFUSED_AFTER_EXIT(log));
+ assert.throws(()=>localCheck(root,{head,base:head}),/the declared testCommand is not run: the ASC guards would refuse it/);
  assert.equal(runs(log),0,'no child process was started');
  const plain=repo(t,['node','-e',`require('fs').appendFileSync(${JSON.stringify(log)},'run\\n')`]);
  const r=localCheck(plain.root,{head:plain.head,base:plain.head});
@@ -106,9 +100,9 @@ test('local-check: a declared testCommand the guards would ask about is not run;
  fs.rmSync(path.dirname(r.evidence),{recursive:true,force:true});
 });
 
-test('review-run --pre-commit: a declared testCommand the guards would ask about or refuse is not started, and nothing is committed',async t=>{
+test('review-run --pre-commit: a declared testCommand the guards would refuse is not started, and nothing is committed',async t=>{
  const log=path.join(tempDir('asc-started-log-'),'runs.log');t.after(()=>fs.rmSync(path.dirname(log),{recursive:true,force:true}));
- for(const [testCommand,word] of [[EXTERNAL_AFTER_EXIT(log),'利用者の確認を求める命令'],[DENIED,'拒否する命令']]){
+ for(const [testCommand,word] of [[REFUSED_AFTER_EXIT(log),'拒否する命令'],[DENIED,'拒否する命令']]){
   const {root}=repo(t,testCommand);
   spawnSync('git',['-C',root,'checkout','-qb','feature']);
   fs.writeFileSync(path.join(root,'a.mjs'),'export const a=2;\n');
@@ -125,10 +119,10 @@ test('the refusal wording: a declared testCommand the guards refuse stops host-s
  assert.throws(()=>localCheck(root,{head,base:head}),/the ASC guards would refuse it/);
 });
 
-test('probe: a declared test command the guards would ask about is not started (the runs and the runner version)',async t=>{
+test('probe: a declared test command the guards would refuse is not started (the runs and the runner version)',async t=>{
  const log=path.join(tempDir('asc-started-log-'),'runs.log');t.after(()=>fs.rmSync(path.dirname(log),{recursive:true,force:true}));
  const {root}=repo(t,['node','--test']);
- const r=await runSelected(root,{argv:[...EXTERNAL_AFTER_EXIT(log),'jest'],binPath:false},{file:'a.test.js',name:'x'},{timeoutMs:10000});
- assert.match(r.unsupported??'',/is not run: the ASC guards would ask the user about it/);
+ const r=await runSelected(root,{argv:[...REFUSED_AFTER_EXIT(log),'jest'],binPath:false},{file:'a.test.js',name:'x'},{timeoutMs:10000});
+ assert.match(r.unsupported??'',/is not run: the ASC guards would refuse it/);
  assert.equal(runs(log),0,'no child process was started');
 });

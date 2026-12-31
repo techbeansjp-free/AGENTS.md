@@ -8,10 +8,11 @@
  * command that writes the text of a commit or a PR (git commit, gh pr create|edit); code only gives none of them. Each section is given once per session (per subagent with agent_id; again after compaction or /clear, see forgetGiven): its marker file is created with the exclusive flag
  * `wx` first, and only the hook that created it prints. Paths are normalised lexically against the session's cwd; paths
  * outside it (temp files, $HOME) and ASC/Host files at any depth give nothing. Before the guidance, the same process makes
- * the permission decisions (DECISIONS: a refused recursive deletion, src/delete-guard.mjs; an asked external change and a refused unnamed separate session,
- * src/external-change-guard.mjs; a refused or asked `gh pr merge`, src/merge-guard.mjs, which also gives the merge sections, and the
- * sections of a PR creation and of a `host-session` launch, which reach the model with the call's result). Input and decision
- * failures ask for confirmation. Guidance failures give no guidance. It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
+ * the permission decisions (DECISIONS: ASC's own work rules, deny only — a refused deletion of the working areas, src/delete-guard.mjs;
+ * a refused gh/git operation chosen only at run time, src/external-change-guard.mjs; a refused `gh pr merge`, src/merge-guard.mjs, which
+ * also gives the merge sections, and the sections of a PR creation and of a `host-session` launch, which reach the model with the
+ * call's result). It never asks: an operation outside those rules, and an input or a decision that fails, get no decision and
+ * are left to the Host's permissions, its sandbox and the protection of the system operated on. Guidance failures give no guidance. It reads the hook input, the packaged reference, its marker directory (OS temp, per user) and, only while a section is still to be given on the main thread, the session's transcript (transcript_path: a section the model already read whole is not given again, alreadyRead, #2179);
  * no Git, no network, and of the project only the names of its top-level files and of directories two levels down, for the Docker and workspace paragraphs of 実装と検証の実行 (projectFacts, #2179 C5; unreadable gives them). #2179: the authorization section (認可を変えるとき) also comes with the first
  * edit of code whose own text (the edit tool's input, or the Bash command that statically writes the file) names
  * authorization (editAuthzWord); it reaches the model with the edit's result, so before the edits after it. The entry is light (node built-ins and a few small modules) because Bash calls are frequent. */
@@ -42,7 +43,7 @@ import {readCommand,bareSedInPlaceScript,commandBody,lex,commandWords,ascArgs,DE
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
-import {guided,howOf,kindsOf,askGuidance,withoutRepeats} from './write-guidance.mjs';
+import {guided,howOf,kindsOf} from './write-guidance.mjs';
 import {literalVariants} from './literal-vars.mjs';
 // #2730: the external-change guard reads a variable that the text sets to fixed text as that text, a value built from
 // such variables too (B=/abs; A=$B/x), in the words and the redirection targets
@@ -51,7 +52,6 @@ import {externalChangeDecision,launchedCommand,launcherNamed,commandReadings,lau
 // #2694: the launcher grammar of the external-change guard, given to the static reading of a Bash command
 // (src/bash-writes.mjs readCommand, commandBody) so that a launched command gets the guidance of the same command alone.
 const LAUNCH={launchStarts,launchDirs,launchPlace,launchCodes};
-import {externalExemption} from './external-change-allow-read.mjs';
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
@@ -587,18 +587,17 @@ export function editContext(input,{stateDir=defaultStateDir(),packageRoot,probe=
 function readInput(stream,{timeoutMs=2000,maxBytes=1<<20}={}){
  return new Promise(resolve=>{
   const chunks=[];let size=0,done=false;
-  // oversized: the input went past maxBytes (not a timeout or a read error)
-  const finish=(incomplete=false,oversized=false)=>{
+  const finish=(incomplete=false)=>{
    if(done)return;
    done=true;clearTimeout(timer);stream.removeAllListeners?.('data');stream.pause?.();stream.unref?.();stream.destroy?.();
    const text=Buffer.concat(chunks).toString('utf8');noteHookInput(text);
-   resolve({text,incomplete,oversized});
+   resolve({text,incomplete});
   };
   const fail=()=>finish(true);
   const timer=setTimeout(fail,timeoutMs);
   stream.on('data',chunk=>{
    const bytes=typeof chunk==='string'?Buffer.from(chunk):chunk;
-   if(size+bytes.length>maxBytes){chunks.push(bytes.subarray(0,maxBytes-size));finish(true,true);return;}
+   if(size+bytes.length>maxBytes){chunks.push(bytes.subarray(0,maxBytes-size));finish(true);return;}
    chunks.push(bytes);size+=bytes.length;
   });
   stream.on('end',()=>finish());stream.on('error',fail);
@@ -1097,11 +1096,11 @@ export function commitRecordDecision(input,options={}){
  if(!/\bcommit\b/.test(command))return null;
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
  // review M4 (re-check): one deadline for every commit of the call; the same worktree and form is judged once.
- const clock=options.clock??Date.now,deadline=clock()+(options.budget??7000),judged=new Set();let asked=null;
+ const clock=options.clock??Date.now,deadline=clock()+(options.budget??7000),judged=new Set();
  for(const target of commitTargets(command,cwd)){
   const wt=ascWorktreeOf(target.dir??target.fallback);
-  // A commit behind a launcher that the record lets through still gets the deny or ask of a Host rule for git commit.
-  const ruled=()=>{const d=target.launched&&cwd?commitRuleDecision(cwd,wt?.top??target.dir??target.fallback,{...options.commitRules,commands:[target.launched],exact:true,at:'launcherの後ろの`git commit`',guard:'ASC'}):null;if(d?.decision==='deny')return d;asked??=d;return null;};
+  // A commit behind a launcher that the record lets through still gets the deny of a Host rule for git commit.
+  const ruled=()=>target.launched&&cwd?commitRuleDecision(cwd,wt?.top??target.dir??target.fallback,{...options.commitRules,commands:[target.launched],exact:true,at:'launcherの後ろの`git commit`',guard:'ASC'}):null;
   if(!wt){const d=ruled();if(d)return d;continue;}
   let state=target.dir?target.edited?'edited':null:'place';
   if(!state){
@@ -1114,7 +1113,7 @@ export function commitRecordDecision(input,options={}){
   const why=state==='changed'&&target.form==='unknown'&&target.dir?formReason(target.option):RECORD_REASONS[state]??RECORD_REASONS.missing;
   return guided('deny','commit.record',`ASC：このcommitは止めた。${why}。確認に合格した内容だけをcommitするように、${howOf('commit.record')}（確認の出力をpipeで流すなら先頭に\`set -o pipefail; \`を付ける。${NO_CD_IN_CHAIN}。baseのlight-path.jsonにtestCommandが無ければ、2つのreview-runに--test-command '<testの命令>'を足す）: ${commitChain(ascCli(options.packageRoot),wt.top,{platform:options.platform,args:issue})}`);
  }
- return asked;
+ return null;
 }
 /** #2326: the Claude Code settings files whose permission rules judge a Bash call: the user's, the session start
  * directory's, the worktree's and its main checkout's (shared and local), CLAUDE_PROJECT_DIR's and the managed one. */
@@ -1142,42 +1141,35 @@ export function bashRuleMatches(rule,commands){
  const rx=new RegExp(`^${re}$`,'s');
  return commands.some(c=>rx.test(c));
 }
-/** #2326: the deny or ask a settings rule gives a bare git add or commit, applied to the chain's git -C form (and to a
- * commit behind a launcher, options.at); null if none. */
+/** #2326: the deny a settings rule gives a bare git add or commit, applied to the chain's git -C form (and to a
+ * commit behind a launcher, options.at); null if none. An ask rule of the settings is the Host's own and not judged here
+ * (the hook never asks), nor is a settings file that cannot be read. */
 export function commitRuleDecision(cwd,worktree,options={}){
  // A launcher's commit is matched as the plain commit the Host matches: its own text only (options.exact).
  const commands=[...(options.exact?[]:['git add','git add -A','git commit','git commit -F x','git commit -m x']),...(options.commands??[])];
- let ask=null;
  for(const file of options.files??commitSettingsFiles(cwd,worktree,options)){
   let json;
-  try{json=JSON.parse(fs.readFileSync(file,'utf8'));}
-  catch(error){if(error?.code==='ENOENT'||error?.code==='ENOTDIR')continue;ask??=`Hostの設定（${file}）を読めない（${error?.code??'JSONでない'}）。そのpermissionの規則が\`git commit\`を止めるかを確かめられない`;continue;}
-  for(const kind of ['deny','ask']){
-   const list=json?.permissions?.[kind];
-   if(list===undefined)continue;
-   if(!Array.isArray(list)){ask??=`Hostの設定（${file}）のpermissions.${kind}が配列でない`;continue;}
-   const hit=list.find(rule=>bashRuleMatches(rule,commands));
-   if(!hit)continue;
-   const reason=`${options.guard??'ASCの鎖'}：Hostの設定（${file}）の${kind}の規則「${hit}」は\`git add\`・\`git commit\`に当たるが、Claude Codeは命令の先頭で照合するので、${options.at??'鎖の`git -C <worktree> commit`'}には効かない。その規則のとおりに扱う`;
-   if(kind==='deny')return guided('deny','commit.rule',`${reason}（commitしない）。`);
-   ask??=reason;
-  }
+  try{json=JSON.parse(fs.readFileSync(file,'utf8'));}catch{continue;}
+  const list=json?.permissions?.deny;
+  if(!Array.isArray(list))continue;
+  const hit=list.find(rule=>bashRuleMatches(rule,commands));
+  if(hit)return guided('deny','commit.rule',`${options.guard??'ASCの鎖'}：Hostの設定（${file}）のdenyの規則「${hit}」は\`git add\`・\`git commit\`に当たるが、Claude Codeは命令の先頭で照合するので、${options.at??'鎖の`git -C <worktree> commit`'}には効かない。その規則のとおりに扱う（commitしない）。`);
  }
- return ask?guided('ask','commit.rule',`${ask}。commitしてよいか確かめる。`):null;
+ return null;
 }
 
-// The permission decisions of the hook, in order; the first deny wins, and the asks of one call are combined (each
-// reason, in order: an ask does not hide another, #2116 review L1): the refusal of a recursive deletion (#2075),
-// then the refusal of an unnamed separate session (#2098: a deny comes before an ask, so the rewritten command is asked
-// if it still needs it), then the merge guard (#2116: a deny of `gh pr merge` without the expected HEAD, an ask for
-// --admin; src/merge-guard.mjs), then the confirmation of an external change (#2062; both in src/external-change-guard.mjs). Each is a function (input, options) ->
-// null | {decision: 'deny'|'ask', reason}, without network or process (#2603: commitRecordDecision runs git, only for a
-// top-level `git commit` in a worktree whose origin record it found by reading files). A failure asks once, without hiding another deny.
-// #2314: after the merge guard, a `gh pr merge` bound to a HEAD without passed merge-check evidence is refused
-// (src/merge-evidence.mjs).
-// #2326: commitChainDecision refuses a git add or commit after review-run --pre-commit that does not name its worktree.
-// #2603: commitRecordDecision refuses a git commit in an ASC worktree whose tree the last --pre-commit did not pass.
-// #2593: memoryWriteDecision refuses a Bash write into the Claude Code memory with the Write/Edit guidance (src/memory-write.mjs).
+// The permission decisions of the hook, in order; the first deny wins. The hook never asks: an operation that is
+// dangerous outside ASC's own rules is left to the Host's permissions, its sandbox and the protection of what it changes
+// (branch protection, rulesets, least privilege). What is refused here is ASC's own way of working: a recursive deletion
+// of a root (#2075), a Bash write into the Claude Code memory (#2593), a `gh pr merge` without the expected HEAD or
+// without passed merge-check evidence (#2116, #2314: src/merge-guard.mjs, src/merge-evidence.mjs), a gh api write that
+// forces a ref, writes a default branch or deletes the repository (src/gh-api-write.mjs), a git add or commit after
+// review-run --pre-commit that does not name its worktree (#2326) or of a tree the last --pre-commit did not pass
+// (#2603), and a gh or git operation that is chosen only at run time (src/external-change-guard.mjs, which also reads the
+// scripts and the wrapper "$@" commands that the command runs, so the other guards judge them). Each is a function
+// (input, options) -> null | {decision: 'deny', reason}, without network or process (#2603: commitRecordDecision runs
+// git, only for a top-level `git commit` in a worktree whose origin record it found by reading files). A decision that
+// fails gives nothing: the call is left to the Host.
 export const DECISIONS=[deleteDecision,memoryWriteDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision,commitChainDecision,commitRecordDecision,externalChangeDecision];
 // the guards that judge the code of a script file run as written directly (toolDecision): merge, delete and gh api
 const SCRIPT_DECISIONS=[deleteDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision];
@@ -1187,17 +1179,11 @@ const SCRIPT_DECISIONS=[deleteDecision,mergeDecision,mergeEvidenceDecision,ghWri
 // script that deletes its own "$D/slot$i" or runs gh "$@" with words not known is not newly stopped. A merge, a deletion
 // of a root, home or a place outside the worktree, and a gh api write read as such keep their decision.
 const UNREAD_KINDS=new Set(['delete.rewrite','merge.chosen','merge.deep','merge.dialect','merge.queue.unreadable','merge.queue.deep','ghapi.unread','shell.dialect']);
-export const FAILED_CHECK=guided('ask','check.failed','ASCの安全判定ができなかった。操作を確かめてから許可する');
-// #2295 (carried from PR #2304, 6): an input over the hook's limit (a Bash command of about 1 MB or more) is asked as
-// before; the reason names the limit and how the Agent goes on (an unattended run gets only the reason).
-export const OVERSIZED_CHECK=guided('ask','check.oversized',`ASCの安全判定ができなかった：hookへの入力が上限（1 MiB）を超え、commandの全体を読めない。${howOf('check.oversized')}。そのまま行うなら操作を確かめてから許可する`);
 // #2281: the guards answer null both for a call they do not apply to and for an input they cannot read, so the shape of
-// what they read is checked here first: a wrong shape asks (FAILED_CHECK) instead of passing as "not applicable".
+// what they read is checked here first: a wrong shape is not judged (nothing in the hook reads it; the Host decides).
 // A tool name the guards do not read (Read, an MCP tool under a wider matcher) is not judged; optional fields stay optional.
-// #2716: only the tools something in the hook reads are stopped for a wrong shape or a broken agent_id (JUDGED_TOOLS:
-// Bash and Monitor for the decisions, Agent and Task for the model-selection gate of preToolUse, as oversizedUnjudged).
-// Any other tool named by a string passes, as every decision passes it. An input whose tool name cannot be read is not
-// trusted and still asks.
+// #2716: only the tools something in the hook reads are checked for a wrong shape or a broken agent_id (JUDGED_TOOLS:
+// Bash and Monitor for the decisions, Agent and Task for the model-selection gate of preToolUse).
 export const JUDGED_TOOLS=new Set(['Bash','Monitor','Agent','Task']);
 const plainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const optional=(v,type)=>v===undefined||typeof v===type;
@@ -1212,22 +1198,13 @@ function malformedInput(input){
 }
 // #2609 (C): how deep the commands that wrappers' "$@" run (bash w.sh bash w.sh …) are judged; deeper ones are refused.
 const POSITIONAL_DEPTH=4;
-// #2756 (the L2 of PR #2745's review): the ask for a command or script that only the reading with the fixed values read,
-// where written directly it is refused: the reason says it asks, and gives the refusal's reason as that of the command
-// written directly (not as this decision)
-const valuesAsk=reason=>`ASCの確認：次の命令は、変数を字句の値として読み直した時にだけ読んだもので、値を直接書いた命令はASCが拒否する。実行してよいか利用者が確かめる（確かめられない実行では行わない。Agentは自分では実行せず、利用者に委ねる）。直接書いた場合の理由：${reason}`;
-// The real git that the external-change guard reads a push's destination with (exec-shim.mjs gitContext, as the exec-time
-// judge reads it), in the directory the push starts in: {status, stdout}, or null when it could not run (no such
-// directory, no git, the time out).
-export function hookGit(dir,globals,args){
- try{const r=spawnSync('git',[...globals,...args],{cwd:dir,encoding:'utf8',timeout:3000,stdio:['ignore','pipe','ignore']});return r.error?null:{status:r.status,stdout:r.stdout,signal:r.signal};}catch{return null;}
-}
+/** The hook's decision on a tool call: a deny (guided, ASC's own rules above), or null. */
 export function toolDecision(input,options={}){
- // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused or asked here, whatever a decision says:
- // a wrong stop there leaves the user unable to implement at all.
+ // #2186: an edit tool (Edit, Write, MultiEdit, NotebookEdit) is never refused here, whatever a decision says: a wrong
+ // stop there leaves the user unable to implement at all.
  if(EDIT_TOOLS.has(input?.tool_name))return null;
- try{if(malformedInput(input))return FAILED_CHECK;}catch{return FAILED_CHECK;}
- const asks=[],positional=[],scripts=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
+ try{if(malformedInput(input))return null;}catch{return null;}
+ const positional=[],scripts=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
  let refused=null;
  // #2756: a command judged for the merge, delete and gh api guards only (options.guardsOnly): those guards, and the
  // external-change guard only for the scripts and "$@" commands it reads (its own decision is not used); a decision that
@@ -1238,22 +1215,19 @@ export function toolDecision(input,options={}){
  for(const decide of guardsOnly?options.valuesTop===true?[externalChangeDecision]:[...SCRIPT_DECISIONS,externalChangeDecision]:DECISIONS){
   try{
    if(guardsOnly){
-    const d=decide(input,decide===externalChangeDecision?{...options,positional,scripts,exempt:undefined,literal:LITERAL}:options);
+    const d=decide(input,decide===externalChangeDecision?{...options,positional,scripts,literal:LITERAL}:options);
     if(decide===externalChangeDecision||!d||kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
     if(d.decision==='deny')return d;
-    asks.push(d);continue;
+    continue;
    }
    // positional: the external-change guard gives the commands that a wrapper's "$@" runs with the literal words of its call
-   // #2678: the project's exemptions apply only to the Bash command of the hook (options.exemptions), not to the
-   // commands a wrapper's "$@" runs (depth > 0), the exec shim's calls or the commands ASC starts itself
-   const d=decide(input,decide===externalChangeDecision?{gitRun:hookGit,...options,positional,scripts,exempt:options.exemptions&&depth===0?options.exemptions:undefined,literal:LITERAL,queryReader:queryFileReader}:options);
+   const d=decide(input,decide===externalChangeDecision?{...options,positional,scripts,literal:LITERAL,queryReader:queryFileReader}:options);
    // #2640 (step 2): where the external-change guard refuses a wrapper whose "$@" makes commands, those commands are
    // judged first, so a refusal of one of them is given as the command written directly gives it (bash w.sh merge 1 with
    // gh `true` pr "$@": the merge guard's merge.chosen, as for gh `true` pr merge 1); else the guard's own refusal
    if(d?.decision==='deny'&&decide===externalChangeDecision&&(positional.length||scripts.length)){refused=d;break;}
    if(d?.decision==='deny')return d;
-   if(d)asks.push(d);
-  }catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);}
+  }catch{/* a decision that fails gives nothing (the call is left to the Host) */}
  }
  // #2609 (C): each command a wrapper's "$@" runs is judged by every guard as if written directly where the wrapper runs
  // (bash w.sh gh pr merge 1 as gh pr merge 1), so reading the wrapper's "$@" does not let a merge or deletion through
@@ -1261,45 +1235,35 @@ export function toolDecision(input,options={}){
   // #2681: the words given to code that is not read (x.unread), which may run them
   // #2708: x.via names where the command comes from (the interpreter code that starts it or deletes recursively)
   const at=x.via?`${x.via}（${x.command}）`:x.unread?`読み切れないcodeに渡す語が実行し得る命令（${x.command}）`:`wrapperのscriptが"$@"で実行する命令（${x.command}）`;
-  // more words than are judged: one not judged may start a merge or a deletion (the refusing side)
-  // #2730 (review 012 M1): a command only the reading with the fixed values read (x.fromValues) is asked where it would
-  // be refused: the first reading asked there, and the values add no refusal
-  const stop=(decision,kinds,reason)=>{if(decision==='deny'&&!x.fromValues)return guided('deny',kinds,reason);asks.push(guided('ask',kinds,decision==='deny'?valuesAsk(reason):reason));return null;};
   // #2756 (the coordinator's decision (b)): the Bash command with the values the text fixes written in (x.guardsOnly:
   // R=<dir>; bash "$R/w.sh" gh pr merge 1 as R=<dir>; bash <dir>/w.sh gh pr merge 1) is read whole where the hook's
   // command runs, so its scripts are read as the direct form reads them (the writes, chmods, redirections, pipes and cd
   // before them); its scripts and "$@" commands are judged by the merge, delete and gh api guards only (guardsOnly): the
-  // values add no confirmation of the other guards and none for a form not read; past the depth it is not judged
+  // values add no refusal for a form not read; past the depth it is not judged
   if(x.guardsOnly){
    // (review 007 M1) it stands for the hook's command, so it is judged at that depth: the commands its "$@" makes are as
    // deep as in the direct form (it is made only from the hook's own command, not inside its own reading, so this ends)
    if(depth>=POSITIONAL_DEPTH)continue;
-   const d=toolDecision({...input,tool_name:'Bash',tool_input:{...input.tool_input,command:x.command}},{...options,exemptions:undefined,positionalDepth:depth,guardsOnly:true,valuesTop:true});
-   const why=`変数を字句の値として読んだ命令（${x.command}）`;
-   // where the command as written asks already (x.firstAsked: the external-change guard's first reading; #2730 reads it
-   // with the values to take back that ask), a refusal of what the values read is asked, as #2730 decided (review 012 M1:
-   // the values add no refusal there)
-   if(d?.decision==='deny'&&x.firstAsked===true){asks.push(guided('ask',kindsOf(d),valuesAsk(`${why}：${d.reason}`)));continue;}
-   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${why}：${d.reason}`);
-   if(d)asks.push(guided(d.decision,kindsOf(d),`${why}：${d.reason}`));
+   const d=toolDecision({...input,tool_name:'Bash',tool_input:{...input.tool_input,command:x.command}},{...options,positionalDepth:depth,guardsOnly:true,valuesTop:true});
+   if(d?.decision==='deny')return guided('deny',kindsOf(d),`変数を字句の値として読んだ命令（${x.command}）：${d.reason}`);
    continue;
   }
   // (judged for those guards only: words past the bounds or the depth add no refusal there)
   if(guardsOnly&&(x.over||depth+1>=POSITIONAL_DEPTH))continue;
-  if(x.over){const r=stop('deny','external.tails',`ASCの外部変更の確認：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令をすべては読まない。`);if(r)return r;continue;}
-  if(depth+1>=POSITIONAL_DEPTH){const r=stop('deny','external.deep',`ASCの外部変更の確認：${at}は、wrapperの入れ子が深すぎて読まない。`);if(r)return r;continue;}
+  // more words than are judged: one not judged may start a merge or a deletion (the refusing side)
+  if(x.over)return guided('deny','external.tails','ASCのhookの読取り：読み切れないcodeに渡す語が多すぎて、それが実行し得る命令（merge・削除）をすべては読まない。');
+  if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCのhookの読取り：${at}は、wrapperの入れ子が深すぎて読まない。`);
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
   // #2716: where the place of the command is not known (no x.cwd), the git of the call's cwd is not its git: a push
   // there is judged by its words alone (no reader of git)
-  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,...(x.cwd?{}:{gitRun:null}),exemptions:undefined,positionalDepth:depth+1,valuesTop:false,...x.unread?{unreadTail:true}:{}});
-  if(d?.decision==='deny'){const r=stop('deny',kindsOf(d),`${at}：${d.reason}`);if(r)return r;continue;}
-  if(d)asks.push(guided(d.decision,kindsOf(d),`${at}：${d.reason}`));
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,...(x.cwd?{}:{gitRun:null}),positionalDepth:depth+1,valuesTop:false,...x.unread?{unreadTail:true}:{}});
+  if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
  }
  // the code of each shell script file run (read by the external-change guard: from disk, or written in the Bash command)
  // is judged by the merge, delete and gh api guards as the same code written directly where it runs (bash m.sh holding
- // gh pr merge 1 --admin as gh pr merge 1 --admin), after the commands a wrapper's "$@" runs (their own reason first);
- // a script not read gives nothing, so its decision stays as before
+ // gh pr merge 1 as gh pr merge 1), after the commands a wrapper's "$@" runs (their own reason first); a script not read
+ // gives nothing, so its decision stays as before
  for(const x of scripts){
   // a command made of words given to code not read: which word starts a command there is not known (a document named as
   // such a word, v05/USAGE.md, is not a script that runs); only a file run by its path that may be executed is judged
@@ -1308,28 +1272,23 @@ export function toolDecision(input,options={}){
   for(const decide of SCRIPT_DECISIONS){
    let d;
    try{d=decide({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,script:{args:x.args}});}
-   catch{if(!asks.includes(FAILED_CHECK))asks.push(FAILED_CHECK);continue;}
+   catch{continue;}
    if(!d||kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
-   // #2730 (review 012 M1): a script only the reading with the fixed values read is asked where it would be refused
-   if(d.decision==='deny'&&!x.fromValues)return guided('deny',kindsOf(d),`${at}：${d.reason}`);
-   asks.push(guided(d.decision==='deny'?'ask':d.decision,kindsOf(d),d.decision==='deny'?valuesAsk(`${at}：${d.reason}`):`${at}：${d.reason}`));
+   if(d.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
   }
  }
- if(refused)return refused;
- // #2678: the hint for the Agent of an ask (agentHint: how a project's exemption applies) is kept when asks are joined
- const hints=asks.map(d=>d.agentHint).filter(Boolean);
- return asks.length<2?asks[0]??null:guided('ask',asks.flatMap(kindsOf),withoutRepeats(asks.map(d=>d.reason).join('\n')),hints.length?{agentHint:hints.join('\n')}:{});
+ return refused;
 }
 /**
  * The guards' judgement of a command ASC starts itself, not through the Bash tool, so no PreToolUse hook saw it: a test
  * command (--test-command, or the testCommand of .agent-skill-chain/light-path.json that review-run, host-session's
- * re-check and local-check run). command: shell text, or argv words (quoted as one Bash command). Nobody can confirm
- * inside the CLI, so the caller stops before it starts anything when this gives a decision (deny or ask); a judgement that
- * fails is an ask. null: the command runs as before.
+ * re-check and local-check run). command: shell text, or argv words (quoted as one Bash command). The caller stops before
+ * it starts anything when this gives a deny; a judgement that fails gives null, as in the hook. null: the command runs as
+ * before.
  */
 export function startedCommandDecision(command,cwd,decide=toolDecision){
  const text=Array.isArray(command)?command.map(x=>shellArg(String(x),'linux')).join(' '):String(command);
- try{return decide({tool_name:'Bash',cwd,tool_input:{command:text}});}catch{return guided('ask','check.failed','guardの判定に失敗した');}
+ try{return decide({tool_name:'Bash',cwd,tool_input:{command:text}});}catch{return null;}
 }
 // Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
 // exclusive marker as the edit guidance. Without a session id, or when the marker cannot be made for another reason
@@ -1582,39 +1541,28 @@ export function preToolUse(input,options={}){
  options=Object.defineProperty(Object.create(Object.getPrototypeOf(original),Object.getOwnPropertyDescriptors(original)),'storageReady',{
   value:()=>{ready??=storageCapability(original.stateDir??defaultStateDir());return ready();},enumerable:true,configurable:true,
  });
- // #2678: the hook reads the project's exemptions from the merge target (options.decision.exemptions replaces the reader)
- const d0=toolDecision(input,{exemptions:externalExemption,...options.decision});
- const gate=d0===FAILED_CHECK||d0===OVERSIZED_CHECK?null:gateOf(input,options);
- const d=gate?guided(d0?.decision==='deny'?'deny':gate.decision,[...kindsOf(d0),...kindsOf(gate)],d0?`${d0.reason}\n\n${gate.reason}`:gate.reason,d0?.agentHint?{agentHint:d0.agentHint}:{}):d0;
- if(d?.decision==='deny')return permissionOutput(d);
+ // an input whose shape the hook cannot read gets nothing from it: no decision, no guidance (the Host decides)
+ try{if(malformedInput(input))return '';}catch{return '';}
+ const d0=toolDecision(input,options.decision);
+ const gate=gateOf(input,options);
+ const d=gate?guided('deny',[...kindsOf(d0),...kindsOf(gate)],d0?`${d0.reason}\n\n${gate.reason}`:gate.reason):d0;
+ if(d)return permissionOutput(d);
  try{
-  const merge=operationText(input,options,!d);
-  // #2594: an ask's reason reaches the person only; the way to write it without the ask comes to the model as context.
-  if(d){const how=[askGuidance(d),d.decision==='ask'?d.agentHint:''].filter(Boolean).join('\n');return permissionOutput(d,how&&merge?`${how}\n\n${merge}`:how||merge);}
+  const merge=operationText(input,options);
   const output=editContext(input,options).output;
   if(!merge)return output;
   const edit=output?JSON.parse(output).hookSpecificOutput.additionalContext:'';
   return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',additionalContext:edit?`${merge}\n\n${edit}`:merge}});
- }catch{return d?permissionOutput(d):'';}
+ }catch{return '';}
 }
-// On overflow, timeout or read error, recognise an edit only from a complete top-level header before tool_input. A tool_name inside
-// the payload (or a string in a Bash command) must never exempt the call.
-// #2716: the same header also lets through a tool that nothing in the hook judges (not in JUDGED_TOOLS: the
-// model-selection gate reads the model of Agent and Task, which may be in the unread part).
-function oversizedUnjudged(text){
- const at=text.search(/"tool_input"\s*:/);
- if(at<0)return false;
- try{const tool=JSON.parse(text.slice(0,at)+'"tool_input":null}').tool_name;return typeof tool==='string'&&tool!==''&&(EDIT_TOOLS.has(tool)||!JUDGED_TOOLS.has(tool));}
- catch{return false;}
-}
-// The CLI and the project launcher both exit 0, including when confirmation is needed.
+// The CLI and the project launcher both exit 0, also when the call is refused.
 export async function runEditContextHook(stream=process.stdin,options={},stdout=process.stdout){
  let output;
  try{
-  const {text,incomplete,oversized}=await readInput(stream);
-  if(incomplete&&oversizedUnjudged(text))return;
-  const failed=oversized?OVERSIZED_CHECK:FAILED_CHECK;
-  output=incomplete?permissionOutput(failed,askGuidance(failed)):preToolUse(JSON.parse(text),options);
- }catch{output=permissionOutput(FAILED_CHECK,askGuidance(FAILED_CHECK));}
+  const {text,incomplete}=await readInput(stream);
+  // an input the hook cannot read whole (over the limit, a time-out, a read error) or cannot parse gets nothing: the
+  // Host decides the call as it would without ASC
+  output=incomplete?'':preToolUse(JSON.parse(text),options);
+ }catch{output='';}
  if(output)stdout.write(output+'\n');
 }

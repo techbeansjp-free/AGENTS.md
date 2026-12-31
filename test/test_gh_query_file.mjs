@@ -87,7 +87,7 @@ test('a query file without enqueuePullRequest or a mutation of the table is read
  }
 });
 
-test('本番の変更・取り消せない削除の確認が残る: a query file is judged as the same query written in the command',t=>{
+test('a query file is judged as the same query written in the command',t=>{
  const root=repo(t);
  const kind=command=>{const d=decide(root,command);assert.equal(d?.decision,'deny',command);return kindsOf(d);};
  // merge queue: an enqueue read from a file needs the passed merge-check of the same HEAD and PR node id.

@@ -259,13 +259,10 @@ test('item 3: merge-check names the same way out when a review item is unmet, an
  assert.equal(check(world()).blocking,undefined);
 });
 
-// 本番の変更・取り消せない削除の確認が残ることの試験
-test('the confirmations before a production change and an irreversible deletion stay',t=>{
+test('an irreversible deletion stays refused',t=>{
  const root=repo(t);
  assert.equal(decide(root,'rm -rf /')?.decision,'deny');
  assert.equal(decide(root,'rm -rf ~')?.decision,'deny');
- for(const command of ['terraform apply','setsid terraform apply -auto-approve','stdbuf -oL kubectl delete namespace prod','gh repo delete o/r --yes','mise exec -- gh repo delete o/r --yes'])
-  assert.ok(['ask','deny'].includes(decide(root,command)?.decision),command);
  // the gh api forms of an irreversible deletion are refused behind a launcher too (item 1)
  assert.equal(decide(root,'setsid gh api -X DELETE repos/o/r')?.decision,'deny');
 });

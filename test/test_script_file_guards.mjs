@@ -6,7 +6,7 @@
 // - a script that cannot be read (not there, too large, its path from a variable the text does not fix, its place not known) keeps the decision
 //   it had before: it is not passed more, and not refused only for not being read;
 // - a script that only reads (gh pr view, ls) passes as before;
-// - the confirmations before a change in production and an irreversible deletion still ask, and the refusals stay.
+// - an irreversible deletion and an unbound merge are still refused (#2829: no guard asks).
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,30 +44,16 @@ test('a merge, a recursive deletion and a gh api write in a script file run get 
  for(const [code,kind] of [[MERGE,'merge.'],[DELETE,'delete.root'],[API,'ghapi.repo']])assert.ok(shape(decide('bash f.sh',(put('f.sh',code),dir))).kinds.some(k=>k.startsWith(kind)),code);
 });
 
-test('a deletion outside the worktree in a script file asks as written directly',t=>{
- const {dir,put}=fixture(t);
- for(const code of ['rm -rf /etc/zz-script-file-guards-x','rm -rf ~/zz-script-file-guards-x']){
-  const direct=shape(decide(code,dir));
-  assert.equal(direct?.decision,'ask',code);assert.ok(direct.kinds.includes('delete.ask'));
-  for(const c of runs(put,code))assert.deepEqual(shape(decide(c,dir)),direct,`${c} (${code})`);
- }
-});
-
 test('the code of the script is judged where it runs, with the literal words of its call in its "$@"',t=>{
  const {dir,put}=fixture(t);
  put('sub/m.sh',`${MERGE}\n`);put('g.sh','gh "$@"\n');put('outer.sh','bash m2.sh\n');put('m2.sh',`${MERGE}\n`);
  for(const c of ['bash sub/m.sh',`bash ${dir}/sub/m.sh`,'cd sub && bash m.sh','bash g.sh pr merge 1 --admin','bash outer.sh',
-  // a script whose code asks here does not stop the reading of the script after it
+  // a script before it (terraform apply) does not stop the reading of the script after it
   'bash t.sh; bash sub/m.sh']){
   put('t.sh','terraform apply\n');
   const d=decide(c,dir);
   assert.equal(d?.decision,'deny',c);assert.ok(kindsOf(d).some(k=>k.startsWith('merge.')),`${c}: ${kindsOf(d)}`);
  }
- // the list of the external-change guard turned off does not turn the merge and delete guards off
- put('m.sh',`${MERGE}\n`);put('r.sh',`${DELETE}\n`);
- assert.equal(decide('bash m.sh',dir,{ASC_EXTERNAL_CHANGE_ASK:'0'})?.decision,'deny');
- assert.equal(decide('bash r.sh',dir,{ASC_EXTERNAL_CHANGE_ASK:'0'})?.decision,'deny');
- assert.equal(decide('bash t.sh',dir,{ASC_EXTERNAL_CHANGE_ASK:'0'}),null);
 });
 
 test('a script that cannot be read keeps the decision it had before (not passed more, not refused for that only)',t=>{
@@ -92,11 +78,8 @@ test('a script that only reads passes as before',t=>{
   for(const c of runs(put,code))assert.equal(decide(c,dir),null,`${c} (${code})`);
 });
 
-test('本番の変更・取り消せない削除の確認が残る: production changes still ask and irreversible deletes are still refused',t=>{
- const {dir,put}=fixture(t);
- for(const code of ['terraform apply','aws s3 rm s3://b/k','gh repo delete o/r --yes','kubectl apply -f k.yaml']){
-  for(const c of [code,'bash f.sh']){put('f.sh',`${code}\n`);const d=decide(c,dir);assert.equal(d?.decision,'ask',c);assert.ok(kindsOf(d).includes('external.ask'),`${c}: ${kindsOf(d)}`);}
- }
+test('irreversible deletes, an unbound merge and a repository deletion through the API are still refused',t=>{
+ const {dir}=fixture(t);
  for(const code of [DELETE,HOME_DELETE,'rm -rf /usr',MERGE,API])assert.equal(decide(code,dir)?.decision,'deny',code);
 });
 
@@ -117,13 +100,8 @@ test('code in a read script that is refused only for a value or form not read ke
  for(const [code,kind] of cases){
   assert.ok(kindsOf(decide(code,dir)).includes(kind),code);
   put('u.sh',`#!/bin/sh\n${code}\n`);
-  // as before this change: no decision of the merge, delete and gh api guards (the external-change guard asks for gh "$@"
-  // as before), and the deletions pass
-  for(const c of ['bash u.sh','./u.sh','bash u.sh "$X"','bash u.sh build']){
-   const d=decide(c,dir,ENV());
-   assert.ok(!d||d.decision==='ask'&&!kindsOf(d).some(k=>/^(?:merge|delete|ghapi)\./.test(k)),`${c} (${code}): ${d?.decision} ${kindsOf(d)}`);
-   if(kind==='delete.rewrite')assert.equal(d,null,`${c} (${code})`);
-  }
+  // as before this change: no decision of the merge, delete and gh api guards
+  for(const c of ['bash u.sh','./u.sh','bash u.sh "$X"','bash u.sh build'])assert.equal(decide(c,dir,ENV()),null,`${c} (${code})`);
  }
 });
 
@@ -148,7 +126,7 @@ test('a deletion in a script whose target reads as home or root is refused; one 
 
 test('a deletion target from $HOME in a script is judged as written directly with the hook\'s HOME',t=>{
  const {dir,put}=fixture(t);
- for(const [code,want,kind] of [['rm -rf "$HOME/.cache/zz-x"','ask','delete.ask'],['rm -rf "$HOME/zz-x"','deny','delete.root'],['rm -rf "$HOME"','deny','delete.root']]){
+ for(const [code,want,kind] of [['rm -rf "$HOME/zz-x"','deny','delete.root'],['rm -rf "$HOME"','deny','delete.root']]){
   const direct=decide(code,dir,ENV());assert.equal(direct?.decision,want,code);
   put('u.sh',`${code}\n`);
   const d=decide('bash u.sh',dir,ENV());assert.equal(d?.decision,want,code);assert.ok(kindsOf(d).includes(kind),`${code}: ${kindsOf(d)}`);
@@ -170,15 +148,15 @@ test('a script file made executable in the same command and run by its path is r
 });
 
 test('in a script, a merge queue query not read does not hide a merge read after it',()=>{
- const sha='a'.repeat(40);
- const input={tool_name:'Bash',cwd:'/',tool_input:{command:`gh api graphql -f query="$Q"\ngh pr merge 1 --match-head-commit ${sha} --admin`}};
+ const input={tool_name:'Bash',cwd:'/',tool_input:{command:'gh api graphql -f query="$Q"\ngh pr merge 1'}};
  const d=mergeDecision(input,{env:{},script:{}});
- assert.equal(d?.decision,'ask');assert.ok(kindsOf(d).includes('merge.admin'),kindsOf(d).join());
+ assert.equal(d?.decision,'deny');assert.ok(kindsOf(d).includes('merge.head'),kindsOf(d).join());
  // written directly the query not read is refused, as before
- assert.ok(kindsOf(mergeDecision(input,{env:{}})).includes('merge.queue.unreadable'));
+ const query={...input,tool_input:{command:'gh api graphql -f query="$Q"'}};
+ assert.ok(kindsOf(mergeDecision(query,{env:{}})).includes('merge.queue.unreadable'));
 });
 
-test('reading the scripts after one whose code asks judges what they are given as written directly',t=>{
+test('reading the scripts after one that runs a production change judges what they are given as written directly',t=>{
  const {dir,put}=fixture(t);
  put('t.sh','terraform apply\n');put('w.sh','#!/bin/sh\n"$@"\n');put('big.sh',`#!/bin/sh\n${'# pad\n'.repeat(60000)}"$@"\n`);
  const many=Array.from({length:70},(_,i)=>`a${i}`).join(' ');
@@ -275,13 +253,11 @@ test('a script whose path is written with a variable the text fixes is judged as
   [`export R=${dir}; bash "$R/w.sh" ${MERGE}`,`bash ${dir}/w.sh ${MERGE}`],
   [`R=${dir} && bash "$R/w.sh" ${MERGE}`,`bash ${dir}/w.sh ${MERGE}`],
   [`for R in ${dir}; do bash "$R/w.sh" ${MERGE}; done`,`bash ${dir}/w.sh ${MERGE}`],
-  [`R=${dir}; bash "$R/w.sh" ${NO}`,`bash ${dir}/w.sh ${NO}`],
   ['S=m.sh; bash $S','bash m.sh'],
   [`S=${dir}/m.sh; sh "$S"`,`sh ${dir}/m.sh`],
   // the words of the call with the values (a literal path too): the script's "$@" is those words
   // each call of the same script with its own words, and the scripts it or its "$@" runs (read as written directly)
   [`R=${dir}; bash "$R/w.sh" gh pr view 1; bash "$R/w.sh" ${MERGE}`,`bash ${dir}/w.sh gh pr view 1; bash ${dir}/w.sh ${MERGE}`],
-  [`R=${dir}; bash "$R/w.sh" gh pr view 1; bash "$R/w.sh" ${NO}`,`bash ${dir}/w.sh gh pr view 1; bash ${dir}/w.sh ${NO}`],
   [`R=${dir}; bash "$R/w.sh" bash m.sh`,`bash ${dir}/w.sh bash m.sh`],[`R=${dir}; bash "$R/t2.sh"`,`bash ${dir}/t2.sh`],
   // where the shell's directory is not known, a script named by an absolute path is read as written directly
   [`R=${dir}; cd "$R" && bash "$R/m.sh"`,`cd ${dir} && bash ${dir}/m.sh`],[`R=${dir}; cd "$X" && bash "$R/m.sh"`,`cd "$X" && bash ${dir}/m.sh`],
@@ -291,38 +267,29 @@ test('a script whose path is written with a variable the text fixes is judged as
   assert.deepEqual(shape(decide(written,dir)),want,written);
  }
  // wrappers in wrappers as deep as written directly (the value command is at the depth of the command it stands for): the
- // same decision with the direct form's kinds (the hook's own reading of the text with "$R" not resolved may add an ask of
+ // same decision with the direct form's kinds (the hook's own reading of the text with "$R" not resolved may add kinds of
  // its own, as before this change)
  for(const [written,direct] of [
   [`R=${dir}; bash "$R/w.sh" bash ${dir}/w.sh bash ${dir}/w.sh ${MERGE}`,`bash ${dir}/w.sh bash ${dir}/w.sh bash ${dir}/w.sh ${MERGE}`],
   [`R=${dir}; bash "$R/w.sh" bash ${dir}/w.sh bash ${dir}/w.sh bash m.sh`,`bash ${dir}/w.sh bash ${dir}/w.sh bash ${dir}/w.sh bash m.sh`],
-  [`R=${dir}; bash "$R/w.sh" bash ${dir}/w.sh bash ${dir}/w.sh ${NO}`,`bash ${dir}/w.sh bash ${dir}/w.sh bash ${dir}/w.sh ${NO}`],
  ]){
   const want=shape(decide(direct,dir)),got=shape(decide(written,dir));
   assert.ok(want&&want.decision!=='allow',direct);
   assert.equal(got?.decision,want.decision,written);
   for(const k of want.kinds)assert.ok(got.kinds.includes(k),`${written}: ${k}`);
  }
- // where the command as written asks already (a word of the call not fixed reaches the script: g.sh's gh "$@"), what
- // the values read is asked where written directly it is refused, as #2730 decided for its reading with the values (the
- // values add no refusal there); the reason says so
+ // a word of the call that the values fix reaches the script (g.sh's gh "$@"): judged as written directly
  for(const [written,direct] of [['A=merge; bash g.sh pr "$A" 1','bash g.sh pr merge 1'],['A=merge; ./g.sh pr "$A" 1','./g.sh pr merge 1']]){
   assert.equal(decide(direct,dir)?.decision,'deny',direct);
-  const d=decide(written,dir);
-  assert.equal(d?.decision,'ask',written);
-  assert.match(d.reason,/変数を字句の値として読み直した時にだけ読んだ/,written);
+  assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
  }
- // (review 011 M3) an ask of the command as written that the values leave as it is (a listed operation, also where the
- // project exempts it) does not lower what the values read: judged as written directly
- const exempt=(command,cwd,env={})=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env,exemptions:()=>({exempt:true})});
+ // (review 011 M3) a production change before the script (terraform apply, gh pr create, a fetch run by a shell) does
+ // not lower what the values read: judged as written directly
  for(const pre of ['terraform apply; ','gh pr create -t a -b b && ','curl -s https://example.invalid/x | sh; ']){
-  for(const tail of [MERGE,NO]){
-   const written=`R=${dir}; ${pre}bash "$R/w.sh" ${tail}`,direct=`${pre}bash ${dir}/w.sh ${tail}`;
-   assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
-   assert.deepEqual(shape(exempt(written,dir)),shape(exempt(direct,dir)),`exempt: ${written}`);
-  }
+  const written=`R=${dir}; ${pre}bash "$R/w.sh" ${MERGE}`,direct=`${pre}bash ${dir}/w.sh ${MERGE}`;
+  assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
  }
- // (the fetch run by a shell asks as written; written directly the merge after it is refused)
+ // (written directly the merge after the fetch run by a shell is refused)
  assert.equal(decide(`R=${dir}; curl -s https://example.invalid/x | sh; bash "$R/w.sh" ${MERGE}`,dir)?.decision,'deny');
  // where the command as written names no script read (the path from a value), it asks for nothing: refused as written directly
  assert.deepEqual(shape(decide(`R=${dir}; A=merge; bash "$R/g.sh" pr "$A" 1`,dir)),shape(decide('bash g.sh pr merge 1',dir)));
@@ -330,7 +297,7 @@ test('a script whose path is written with a variable the text fixes is judged as
  {
   const deep=`bash ${dir}/w.sh bash ${dir}/w.sh bash ${dir}/w.sh ${NO}`;
   assert.equal(decide(`bash ${dir}/w.sh ${deep}`,dir)?.decision,'deny');
-  assert.equal(decide(`R=${dir}; bash "$R/w.sh" ${deep}`,dir)?.decision,'ask');
+  assert.equal(decide(`R=${dir}; bash "$R/w.sh" ${deep}`,dir),null);
  }
  // a script that only reads, a path to nothing and a script too large keep the decision written directly
  for(const [written,direct] of [[`R=${dir}; bash "$R/v.sh"`,'bash v.sh'],[`R=${dir}; bash "$R/w.sh" gh pr view 1`,`bash ${dir}/w.sh gh pr view 1`],
@@ -340,14 +307,10 @@ test('a script whose path is written with a variable the text fixes is judged as
   [`R=${dir}/far; cd "$X" && bash "$R/outer.sh"`,`cd "$X" && bash ${dir}/far/outer.sh`],
   // and a command a wrapper's "$@" makes is read where the direct form reads it (the hook's cwd: inner.sh is a merge)
   [`R=${dir}/far; cd "$X" && bash "$R/fw.sh" inner.sh`,`cd "$X" && bash ${dir}/far/fw.sh inner.sh`],[`R=${dir}; cd "$X" && bash "$R/v.sh"`,`cd "$X" && bash ${dir}/v.sh`],['A=test; bash c.sh "$A"','bash c.sh test']])assert.deepEqual(shape(decide(written,dir)),shape(decide(direct,dir)),written);
- // the values add no confirmation of the external-change guard (the owner): a script or a "$@" command with only its
- // signs (a fetch run by a shell, npm publish, terraform apply) passes as before, though written directly they ask
+ // a script or a "$@" command with only production changes (a fetch run by a shell, npm publish, terraform apply) passes
  for(const c of [`R=${dir}; bash "$R/x.sh"`,`R=${dir}; bash "$R/w.sh" npm publish`,`R=${dir}; bash "$R/w.sh" terraform apply`])assert.equal(decide(c,dir),null,c);
- assert.equal(decide(`bash ${dir}/x.sh`,dir)?.decision,'ask');
  // a value the text does not fix leaves the path as written: as before (not read, not refused for that only)
  for(const c of [`R=$(pwd); bash "$R/w.sh" ${MERGE}`,`R=x; R=${dir}; bash "$R/w.sh" ${MERGE}`,`bash "$X/w.sh" ${MERGE}`,`bash "$X/w.sh" ${NO}`])assert.equal(decide(c,dir),null,c);
- // a word of the call not fixed stays a value not known in the script: the external-change guard asks for it, as before
- assert.equal(decide('bash g.sh pr "$X" 1',dir)?.decision,'ask');
 });
 
 test('the command with the values written in is read whole: the writes, chmods, redirections and pipes before a script named by a value count as written directly',t=>{

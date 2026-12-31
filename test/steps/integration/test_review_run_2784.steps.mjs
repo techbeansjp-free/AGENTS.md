@@ -76,19 +76,20 @@ Then(...nodeTest('#2784: without preCommitCommand, --pre-commit runs the whole t
  assert.match(r.stdout,/commitの前のtest 成功/);assert.doesNotMatch(r.stdout,/preCommitCommand/);
 },{mayskip:false}));
 
-Then(...nodeTest('#2784: a preCommitCommand that is not an argv stops, and one the guard stops (a recursive delete outside the worktree, a production change) is not run',undefined,async t=>{
+Then(...nodeTest('#2784: a preCommitCommand that is not an argv stops, and one the guard denies is not run',undefined,async t=>{
  const bad=setup(t,{testCommand:true,light:{preCommitCommand:'npm test'}});fs.writeFileSync(bad.requestFile,'原文');bad.review(CLEAN);
  const head=git(bad.repo,'rev-parse','HEAD');edit(bad);
  const r=await runChain(chain(bad),bad.deps);
  assert.equal(r.exitCode,2,r.stdout);assert.deepEqual(r.ran,['review-run --pre-commit']);assert.equal(git(bad.repo,'rev-parse','HEAD'),head);
  assert.match(r.stdout,/preCommitCommandが、空でない文字列の配列（argv）でない。testしていない。commitしていない。/);assert.equal(bad.testRuns(),0);
- // Never run: the guard stops each before it starts (a recursive delete outside the worktree, a production change).
- for(const argv of [['rm','-rf','/Users/asc-2784-absent/data'],['kubectl','delete','namespace','production'],['terraform','apply','-auto-approve']]){
+ // Never run: the guard stops it before it starts (#2829: the guards only deny; a git operation chosen at run time, which
+ // would be the harmless git status if it ran).
+ for(const argv of [['sh','-c','echo status | xargs git']]){
   const f=setup(t,{testCommand:true,light:{preCommitCommand:argv}});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);edit(f);
   const before=git(f.repo,'rev-parse','HEAD');
   const s=await runChain(chain(f),f.deps);
   assert.equal(s.exitCode,2,s.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),before,'no commit');
-  assert.match(s.stdout,/この検証の命令は実行しない。Bashで実行すればASCのguardが利用者の確認を求める命令/,s.stdout);
+  assert.match(s.stdout,/この検証の命令は実行しない。Bashで実行すればASCのguardが拒否する命令/,s.stdout);
   assert.match(s.stdout,/light-path\.jsonのpreCommitCommandを、testだけを実行する命令にする/);
   assert.equal(f.testRuns(),0);assert.equal(f.launches().length,0);
  }

@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
-import {editContext,preToolUse,toolDecision,onceGiven,defaultStateDir} from '../../../src/edit-context.mjs';
+import {editContext,preToolUse,onceGiven,defaultStateDir} from '../../../src/edit-context.mjs';
 import {promptContext} from '../../../src/prompt-context.mjs';
 import {ruleGate} from '../../../src/merge-guard.mjs';
 import {deliveryOf,readMarker,pendingContent,removeIfSame,publishNotice,noticeState,withNoticeLock} from '../../../src/notice-delivery.mjs';
@@ -83,7 +83,7 @@ Then(...nodeTest('without a transcript ordinary guidance is re-shown',undefined,
 const bash=(sid,id,command,file)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command},tool_use_id:id,transcript_path:file});
 const agent=(sid,id,file)=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'},tool_use_id:id,transcript_path:file});
 
-Then(...nodeTest('Codex missing prompt or call notice recovers ordinary display and requires Host confirmation',undefined,t=>{
+Then(...nodeTest('Codex missing prompt or call notice recovers ordinary display and leaves the call to the Host',undefined,t=>{
  const earlier=Date.now()-10_000;
  const rollout=(offset,type,payload)=>({type,timestamp:new Date(earlier+offset).toISOString(),payload});
  const backdate=stateDir=>{
@@ -109,8 +109,8 @@ Then(...nodeTest('Codex missing prompt or call notice recovers ordinary display 
   assert.match(pending.reason,/同じ応答/);
   w([boundary(),laterOutput()]);
   const recovering=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
-  assert.equal(recovering.decision,'ask',origin);
-  assert.match(recovering.reason,/Hostの通常の確認/);
+  // #2829: an unconfirmed delivery is left to the Host (the hooks never ask)
+  assert.equal(recovering,null,origin);
   assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/サブエージェントのモデル選択/,origin);
   const pendingAgain=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
   // New notice generation has no proof of delivery; the gate never grants permission from the old generation.
@@ -200,7 +200,7 @@ Then(...nodeTest('restarted review M1: a prompt rule with no record of the promp
  assert.match(ctx(promptContext(prompt('q1'),{stateDir,env:{}})).additionalContext,/サブエージェントのモデル選択/);
  // Neither the prompt hook's context nor an assistant record is written yet.
  w([]);
- assert.equal(ctx(preToolUse(merge('q1'),o)).permissionDecision,'ask');
+ assert.equal(ctx(preToolUse(merge('q1'),o)).permissionDecision,undefined);
  promptContext(prompt('q2'),{stateDir,env:{}});
  w([{type:'attachment',timestamp:new Date(Date.now()+5000).toISOString(),attachment:{type:'hook_cancelled',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u3',timedOut:true}}]);
  const refused=ctx(preToolUse(merge('q2'),o));
@@ -255,7 +255,7 @@ Then(...nodeTest('third initial review M1: in a transcript over the part read, r
  assert.equal(ctx(preToolUse(merge('c2','u1'),o)).permissionDecision,'deny');
  const after2=new Date(Date.now()+5000).toISOString();
  big(after2,[{...use('u5'),timestamp:after2},{...result('u5'),timestamp:after2}]);
- assert.equal(ctx(preToolUse(merge('c2','u6'),o)).permissionDecision,'ask');
+ assert.equal(ctx(preToolUse(merge('c2','u6'),o)).permissionDecision,undefined);
  // (3) The marker's call in the part read, not over yet: the calls of the same response are refused with the short reason.
  assert.equal(ctx(preToolUse(merge('c3','v1'),o)).permissionDecision,'deny');
  big(before,[{...use('v1'),timestamp:new Date(Date.now()+5000).toISOString()}]);
@@ -345,37 +345,6 @@ Then(...nodeTest('both concurrent gate decisions refuse when only one notice cla
  assert.equal(fs.readdirSync(stateDir).some(name=>name.startsWith('.notice-')),false);
 },{mayskip:false}));
 
-Then(...nodeTest('unknown delivery requires Host confirmation on every gated retry without manufacturing proof',undefined,t=>{
- const {stateDir}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
- const merge=id=>agent('unknown-gate',id,undefined);
- assert.equal(ctx(preToolUse(merge('u1'),o)).permissionDecision,'deny');
- for(const id of ['u2','u3']){
-  const r=ctx(preToolUse(merge(id),o));
-  assert.equal(r.permissionDecision,'ask');
-  assert.match(r.permissionDecisionReason,/規則の配達を確認できない/);
- }
-},{mayskip:false}));
-
-Then(...nodeTest('unknown delivery asks with every rule needed by a combined call',undefined,()=>{
- const once=Object.assign(()=>false,{given:()=>false,state:()=>'unknown'});
- const result=ruleGate({session_id:'combined',tool_use_id:'combined-call',cwd:'/w',tool_name:'Bash',tool_input:{command:`node bin/asc-v05.mjs host-session codex /w --name x --model m --prompt-file p --output-dir o && gh pr merge 12 --merge --match-head-commit ${H}`}},{once,env:{}});
- assert.equal(result.decision,'ask');
- // #2716: a merge is not gated: only the model rule is asked for
- assert.doesNotMatch(result.reason,/許可の段階と範囲/);
- assert.match(result.reason,/モデル/);
-},{mayskip:false}));
-
-Then(...nodeTest('safety rules require valid identifiers and storage failures request Host confirmation',undefined,t=>{
- const {stateDir,file}=setup(t),o={stateDir,decision:{env:{}}};
- for(const key of ['session_id','tool_use_id'])for(const value of [undefined,null,'',12]){
-  const input={...agent('metadata','call',file),[key]:value};
-  assert.equal(ctx(preToolUse(input,o)).permissionDecision,'ask',`${key} ${value}`);
- }
- const link=fs.linkSync;t.after(()=>{fs.linkSync=link;});
- fs.linkSync=()=>{const e=new Error('unavailable');e.code='EACCES';throw e;};
- for(const id of ['a','b'])assert.equal(ctx(preToolUse(agent('storage-failure',id,file),o)).permissionDecision,'ask');
-},{mayskip:false}));
-
 Then(...nodeTest('delivery proof is cached for the exact immutable marker and survives bounded transcript loss',undefined,t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
  const shown=editContext(write('cache-proof','one',file),o);
@@ -399,19 +368,6 @@ Then(...nodeTest('read-path notices use delivery state while work facts retain e
  const read=editContext({...base,tool_use_id:'read',tool_name:'Bash',tool_input:{command:'cat tax.mjs'}},o);
  assert.ok(read.sections.includes('money'),'unconfirmed money notice remains a read candidate');
  assert.ok(!read.sections.includes('precheck'),'proved base notice is retained');
-},{mayskip:false}));
-
-
-Then(...nodeTest('unknown delivery confirmation preserves an existing safety confirmation reason',undefined,t=>{
- const {stateDir,file,write:w}=setup(t),o={stateDir,decision:{env:{}}};
- const command='terraform apply && node bin/asc-v05.mjs host-session codex /w --name x --model m --prompt-file p --output-dir o';
- const first=bash('ask-reasons','one',command,file);
- const safety=toolDecision(first,o.decision);assert.equal(safety.decision,'ask');
- preToolUse(first,o);w([use('one'),result('one')]);
- const output=ctx(preToolUse(bash('ask-reasons','two',command,file),o));
- assert.equal(output.permissionDecision,'ask');
- assert.ok(output.permissionDecisionReason.includes(safety.reason));
- assert.match(output.permissionDecisionReason,/規則の配達を確認できない/);
 },{mayskip:false}));
 
 Then(...nodeTest('unknown recovery only retires the observed notice generation',undefined,t=>{
@@ -438,7 +394,6 @@ Then(...nodeTest('prompt guidance remains visible on storage failure without tre
  for(let n=0;n<2;n++)assert.match(ctx(promptContext(input,{stateDir,env:{}})).additionalContext,/許可の段階と範囲/);
 },{mayskip:false}));
 
-
 Then(...nodeTest('once-notice recovery retains a concurrently published pending generation',undefined,t=>{
  const {file,stateDir,write:w}=setup(t);
  const original=bash('once-generation','old','echo x',file);
@@ -451,7 +406,6 @@ Then(...nodeTest('once-notice recovery retains a concurrently published pending 
  assert.equal(onceGiven(bash('once-generation','reader','echo x',file),stateDir)('custom','notice'),false);
  assert.equal(injected,true);assert.equal(readMarker(marker).tool,'peer');
 },{mayskip:false}));
-
 
 Then(...nodeTest('record exclusion survives process interruption and advisory guidance still reaches each call',undefined,async t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
@@ -470,14 +424,6 @@ Then(...nodeTest('record exclusion survives process interruption and advisory gu
  // Explicit maintenance after every writer is stopped, never automatic stale-lock removal.
  fs.unlinkSync(marker+'.notice-lock');
  assert.ok(editContext(write('lock-recovery','recovered',file),o).sections.includes('precheck'));
-},{mayskip:false}));
-
-Then(...nodeTest('an interrupted safety-record lock requests user confirmation on every applicable operation',undefined,t=>{
- const {file,stateDir}=setup(t),o={stateDir,decision:{env:{}}};
- assert.equal(ctx(preToolUse(agent('safety-lock','one',file),o)).permissionDecision,'deny');
- const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-model-selection')));
- fs.writeFileSync(marker+'.notice-lock','');
- for(const id of ['two','three'])assert.equal(ctx(preToolUse(agent('safety-lock',id,file),o)).permissionDecision,'ask');
 },{mayskip:false}));
 
 Then(...nodeTest('a deterministically released record lock succeeds on the next bounded publication attempt',undefined,t=>{
@@ -714,7 +660,7 @@ Then(...nodeTest('invalid thread metadata never reads parent delivery or already
  try{
   for(const agent_id of [17,null,'',false,[],{},undefined,'../parent','line\nbreak','a'.repeat(201)]){
    const invalid={...parent,tool_use_id:'invalid',agent_id};
-   assert.equal(ctx(preToolUse(invalid,o)).permissionDecision,'ask');
+   assert.equal(ctx(preToolUse(invalid,o)).permissionDecision,undefined);
    assert.equal(onceGiven(invalid,stateDir).state('model-selection'),'unknown');
    assert.equal(alreadyRead(invalid,{stateDir})('parent proof'),false);assert.equal(responseTranscript(invalid).file,null);
    assert.ok(editContext({...write('identity-parent','edit',file),agent_id},{stateDir,probe:()=>({docker:false,workspace:false})}).output);

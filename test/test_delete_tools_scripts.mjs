@@ -1,17 +1,16 @@
 /**
  * A recursive deletion by a deletion tool other than rm (rimraf, del, del-cli, shx rm) or by a script of package.json
  * that a package manager runs (npm run NAME, pnpm NAME, yarn NAME, bun run NAME) is judged by the delete guard as the
- * same deletion written with rm -rf: a root or home is refused, a path outside the working areas is asked, and a path
- * inside them passes. trash (recoverable) is not a deletion. A script that is not read (no package.json, no such
+ * same deletion written with rm -rf: a root or home is refused, and any other path passes as with rm -rf (#2829: no
+ * ask). trash (recoverable) is not a deletion. A script that is not read (no package.json, no such
  * script, a workspace selector) is not refused for that alone; a script read whole that deletes a path not known is
- * refused as rm -rf "$X" is. The confirmations before a change of production and before an irreversible deletion stay.
+ * refused as rm -rf "$X" is. An irreversible deletion stays refused.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {deleteDecision} from '../src/delete-guard.mjs';
-import {externalChangeDecision} from '../src/external-change-guard.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const HOME='/Users/u';
@@ -38,7 +37,6 @@ test('criterion 1: a deletion tool is judged as rm -rf of the same targets (fail
  }
  for(const c of ['rimraf ~','npx rimraf /','pnpm exec rimraf ~','bunx rimraf ~','npx rimraf@5 ~','npx -y del-cli /','yarn dlx rimraf ~','mise exec -- rimraf ~',
   'del-cli ~','shx rm -rf ~','/usr/local/bin/rimraf /','sh -c "rimraf ~"','find . -name x -exec rimraf / \\;','ls | xargs rimraf','ls | xargs shx rm -rf'])assert.equal(decide(c),'deny',c);
- assert.equal(decide('rimraf /opt/x'),'ask');
  for(const c of ['rimraf dist','rimraf ./dist coverage','del dist "!dist/keep"','del-cli "dist/**"','shx rm -rf dist','rimraf /tmp/asc-x'])assert.equal(decide(c),'pass',c);
 });
 
@@ -54,7 +52,6 @@ test('criterion 2: a script of package.json is judged as its code written in the
   'npm run chain','npm test','npm run var','npm run wipe -- ~','pnpm wipe ~','yarn wipe ~','npm run nuke -- -w a','npm --prefix other run clean',
   'pnpm -C other clean','yarn --cwd other clean','bun run --cwd other clean','cd other && npm run clean','mise exec -- npm run nuke','sh -c "npm run nuke"',
   'npm run --silent nuke','pnpm test'])assert.equal(decide(c),'deny',c);
- assert.equal(decide('npm run opt'),'ask');
  // inside the package directory: the shell's directory is not where the script runs (npm runs it at the package root)
  for(const c of ['npm run clean','npm run build','npm run inside','yarn inside','pnpm del','bun run shx','cd sub/.. && npm run inside','npm run trash','npm run lint',
   'cd other && npm run tidy','npm --prefix other run tidy'])assert.equal(decide(c),'pass',c);
@@ -70,13 +67,9 @@ test('criterion 2: a script that is not read passes as before (no new stop witho
  assert.equal(decide('npm run nuke','/r/none'),'pass','no package.json');
 });
 
-// 本番の変更・取り消せない削除の確認が残ることの試験
-test('the confirmation before a change of production and before an irreversible deletion stays',()=>{
+test('an irreversible deletion stays refused',()=>{
  const decide=decider(fixture());
  for(const c of ['rm -rf /','rm -rf ~','rm -rf "$DIR"','find / -delete','npx rm -rf /'])assert.equal(decide(c),'deny',c);
- for(const c of ['rm -rf /opt/x','rimraf /opt/x'])assert.equal(decide(c),'ask',c);
- for(const c of ['terraform apply','kubectl delete deployment web','gh release create v1','npm publish'])
-  assert.equal(externalChangeDecision({tool_name:'Bash',cwd:'/r/repo',tool_input:{command:c}},{env:{}})?.decision,'ask',c);
 });
 
 // review 1 (M1, M2): the command that find -exec and xargs run is read (shx rm, a script), and only that command
@@ -171,9 +164,9 @@ test('a chain of scripts is read to its end once per script (a loop ends); code 
  for(const c of ['npm run p2',nest('npm run nuke',4),nest('npm run nuke',6),nest('npm run p2',5)])assert.equal(decide(c),'deny',c);
 });
 
-// re-check 2 of the new initial review (N2, N3): code past the bound is collected as above it (substitutions,
-// here-documents, a launcher's code), and a script is read again after a cp, mv or ln changed the links
-test('past the bound: a script run in a substitution, a here-document or a launcher; a script run again after mv is judged again',()=>{
+// re-check 2 of the new initial review (N2): code past the bound is collected as above it (substitutions,
+// here-documents, a launcher's code)
+test('past the bound: a script run in a substitution, a here-document or a launcher is judged',()=>{
  const root=tempDir('asc-delete-nested-'),repo=path.join(root,'repo');
  fs.mkdirSync(path.join(repo,'.git'),{recursive:true});
  fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{nuke:'rm -rf ~',ok:'tsc',clean:'rm -rf dist'}}));
@@ -183,10 +176,6 @@ test('past the bound: a script run in a substitution, a here-document or a launc
  for(const c of [nest('echo $(npm run nuke)',4),nest('echo `npm run nuke`',4),nest('cat <<EOF\n$(npm run nuke)\nEOF',4),nest('mise exec -- npm run nuke',4),
   nest('echo $(npm run nuke)',6)])assert.equal(decide(c),'deny',c);
  for(const c of [nest('echo $(npm run ok)',4),nest('echo `npm run ok`',4),nest('mise exec -- npm run ok',4)])assert.equal(decide(c),'pass',c);
- // N3: the second run is read after the mv put a link where it deletes
- const link=path.join(root,'l');fs.symlinkSync('/opt',link);
- assert.equal(decide(`npm run clean; mv ${link} dist; npm run clean`),'ask');
- assert.equal(decide(`rm -rf dist; mv ${link} dist; rm -rf dist`),'ask');
  assert.equal(decide('npm run clean && npm run clean'),'pass');
 });
 

@@ -127,16 +127,13 @@ test('#2719: literalVariants gives the words of a command with each reference it
 });
 
 // #2719 criterion 3 (#2681: "delete: resolve the variables assigned literally in the same command; pass under the session
-// scratchpad and .worktrees when no link may lead out"): the delete guard already does so; kept here as a regression.
-test('#2719: the delete guard resolves a literal variable under the scratchpad and .worktrees, and still asks when a link is made',t=>{
+// scratchpad and .worktrees"): the delete guard already does so; kept here as a regression.
+test('#2719: the delete guard resolves a literal variable under the scratchpad and .worktrees',t=>{
  const R=fs.realpathSync(tempDir('asc-literal-delete-'));fs.mkdirSync(path.join(R,'.git'));
  t.after(()=>fs.rmSync(R,{recursive:true,force:true}));
  const del=command=>toolDecision({session_id:'s',cwd:R,tool_name:'Bash',tool_input:{command}},{env:{HOME:'/home/u'}});
  for(const c of ['D=/tmp/asc-x; rm -rf $D','S=/private/tmp/claude-1/s/1/scratchpad; rm -rf "$S/out"',`W=${R}/.worktrees/20261229_000000-1-x; rm -rf $W/build`,'for d in /tmp/a /tmp/b; do rm -rf "$d"; done'])
   assert.equal(del(c),null,c);
- const asked=del('D=/tmp/asc-x; rm -rf $D; ln -s /etc $D');
- assert.equal(asked?.decision,'ask');
- assert.deepEqual([...asked.kinds],['delete.ask']);
  // a value the text does not fix is still refused
  assert.equal(del('D=$(cat /tmp/d.txt); rm -rf "$D/review"')?.decision,'deny');
 });

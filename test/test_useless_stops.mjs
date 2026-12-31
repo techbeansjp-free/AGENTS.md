@@ -1,8 +1,8 @@
-/** #2716: the stops that guard nothing are gone; the stops that guard a merge, an irreversible delete or a production change
+/** #2716: the stops that guard nothing are gone; the stops that guard a merge or an irreversible delete
  * stay. Removed: the refusal of the first `gh pr merge` that only gave the merge rule (merge-check gives it, and a merge
  * cannot run without a passed merge-check), the off-by-default refusals of an unnamed separate session and of a reviewer
- * subagent (ASC_SESSION_NAMING_DENY, ASC_REVIEW_WAIT), the ask for a tool no decision reads when its identifiers or its
- * shape are broken, and the block of a Stop (a message instead; ASC_STOP_BLOCK=1 brings the block back). */
+ * subagent (ASC_SESSION_NAMING_DENY, ASC_REVIEW_WAIT), the ask for a tool whose identifiers or shape are broken (#2829:
+ * for every tool), and the block of a Stop (a message instead; ASC_STOP_BLOCK=1 brings the block back). */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -48,15 +48,12 @@ test('the merge rule still arrives before a merge: merge-check prints it, and th
  assert(view.additionalContext.includes(blocks('merge-grant')[0]));
 });
 
-// 本番の変更・取り消せない削除の確認が残ることの試験
-test('the merge HEAD binding, the merge-check evidence, the --admin ask, delete refusals and production asks remain',t=>{
+test('the merge HEAD binding, the merge-check evidence and delete refusals remain',t=>{
  const o=state(t);
  assert.equal(hook(preToolUse(bash('gh pr merge 12 --merge','b1'),o)).permissionDecision,'deny','merge.head');
  assert.equal(hook(preToolUse(bash(`gh pr merge 13 --merge --match-head-commit ${H}`,'b2'),o)).permissionDecision,'deny','merge.evidence: no passed merge-check for this PR');
- assert.equal(hook(preToolUse(bash(`gh pr merge 12 --merge --admin --match-head-commit ${H}`,'b3'),o)).permissionDecision,'ask','--admin');
  assert.equal(toolDecision(bash('rm -rf /'))?.decision,'deny','root delete');
  assert.equal(toolDecision(bash('rm -rf ~'))?.decision,'deny','home delete');
- for(const c of ['terraform apply','kubectl apply -f k8s/','gh release create v1'])assert.equal(toolDecision(bash(c))?.decision,'ask',c);
 });
 
 test('the model-selection gate stays: a first model-naming launch is refused once',t=>{
@@ -76,23 +73,22 @@ test('ASC_SESSION_NAMING_DENY and ASC_REVIEW_WAIT no longer stop anything; the d
   assert.equal(toolDecision({session_id:'s',tool_name:'Agent',tool_input:{subagent_type:'asc-independent-reviewer',prompt:'review',run_in_background}},{env}),null);
 });
 
-test('a tool no decision reads passes with broken identifiers or shape; Bash, Monitor, Agent and Task still ask, and so does an unreadable tool name',()=>{
+test('a tool passes with broken identifiers or shape (#2829: Bash, Monitor, Agent, Task and an unreadable tool name too)',()=>{
  for(const tool of ['Read','Grep','mcp__x__y','WebFetch','TodoWrite']){
   assert.equal(toolDecision({session_id:'s',agent_id:'bad id!',tool_name:tool,tool_input:{}}),null,`${tool} agent_id`);
   assert.equal(toolDecision({session_id:'s',tool_name:tool,cwd:42,tool_input:{prompt:{}}}),null,`${tool} shape`);
  }
  for(const input of [{session_id:'s',agent_id:'bad id!',tool_name:'Bash',tool_input:{command:'ls'}},{session_id:'s',tool_name:'Bash',tool_input:null},{session_id:'s',agent_id:'bad id!',tool_name:'Monitor',tool_input:{command:'tail -f x'}},{session_id:'s',agent_id:'bad id!',tool_name:'Agent',tool_input:{prompt:'x'}},{session_id:'s',tool_name:'Task',tool_input:{prompt:{}}},{session_id:'s',tool_input:{}},{session_id:'s',tool_name:42},null])
-  assert.equal(toolDecision(input)?.decision,'ask',JSON.stringify(input));
+  assert.equal(toolDecision(input),null,JSON.stringify(input));
 });
 
-test('an input over the limit passes for a tool nothing judges (from its top-level header); Bash, Monitor, Agent and Task still ask',async()=>{
+test('an input over the limit gives no decision for any tool (#2829: Bash, Monitor, Agent and Task too)',async()=>{
  const run=async tool=>{
   let out='';const stream=new PassThrough(),done=runEditContextHook(stream,{},{write:c=>{out+=c;}});
   stream.end(`{"session_id":"s","tool_name":"${tool}","tool_input":{"x":"${'a'.repeat(1.5*1024*1024)}"}}`);
   await done;return out;
  };
- for(const tool of ['Read','mcp__x__y','Write'])assert.equal(await run(tool),'',tool);
- for(const tool of ['Bash','Monitor','Agent','Task'])assert.match(await run(tool),/"permissionDecision":"ask"/,tool);
+ for(const tool of ['Read','mcp__x__y','Write','Bash','Monitor','Agent','Task'])assert.equal(await run(tool),'',tool);
 });
 
 test('a Stop with a reason ends with a message for the person, not a block; ASC_STOP_BLOCK=1 brings the block back',async t=>{

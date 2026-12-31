@@ -72,10 +72,9 @@ export function localCheck(worktree,{head,base,decide,reviewStatus=null,slot=nul
   const {config,timeoutMs,stopGraceMs}=declaredAt(dir,base);
   if(!config&&!reviewStatus)throw Error(`No testCommand in ${CONFIG_FILE} at base ${base}: ${NO_DECLARATION}`);
   const argv=config?command(config):null,fromChain=config?null:chainCommand(reviewStatus);
-  // The argv runs here and not through the Bash tool: the guards judge it first; a deny or an ask (nobody can confirm
-  // inside this CLI) stops before it starts.
+  // The argv runs here and not through the Bash tool: the guards judge it first; a deny stops before it starts.
   const guard=startedCommandDecision(argv??fromChain.command,dir,decide);
-  if(guard)throw Error(`local-check: the ${argv?'declared testCommand':'command the review chain recorded'} is not run: the ASC guards would ${guard.decision==='deny'?'refuse':'ask the user about'} it as a Bash command (${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}), and nobody can confirm inside local-check. ${argv?'Declare a testCommand that only runs the tests.':'Review with a test command that only runs the tests.'}`);
+  if(guard)throw Error(`local-check: the ${argv?'declared testCommand':'command the review chain recorded'} is not run: the ASC guards would refuse it as a Bash command (${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}). ${argv?'Declare a testCommand that only runs the tests.':'Review with a test command that only runs the tests.'}`);
   // #2606: the machine-wide test slot first (its wait is not in the test's time limit; both are recorded).
   const lease=slot??testSlotLease({label:worktree});
   let p,slotInfo,started;

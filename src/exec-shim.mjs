@@ -23,14 +23,13 @@
  *  ref, writes a default branch, deletes the repository, names a ref by an id, or cannot be read is refused by the one
  *  table the hook also uses (src/gh-api-write.mjs ghWriteShape, given the argv and the default branches read here).
  *  Its merge row is row 1: left to the hook's decision, which follows ASC_MERGE_GUARD.
- *  6 what the hook asks to confirm: run, and logged
- *  7 the rest: run
+ *  6 the rest: run (the hook never asks; the Host's permissions decide what is dangerous)
  * Any other refusal of the hook (its deny) is kept as it is. ruleGate (the review gate of the static hook) does not apply
  * here: that is intended.
  */
 
 import {ghWriteShape,WRITE_ROWS,WRITE_KINDS} from './gh-api-write.mjs';
-import {howOf,kindsOf} from './write-guidance.mjs';
+import {howOf} from './write-guidance.mjs';
 
 // The exit code the judge gives the launcher for a refusal. 0 runs the program; any other code is a failed judgement.
 export const REFUSED=77;
@@ -413,27 +412,6 @@ export function gitContext(args,git){
  else for(const name of (text(['for-each-ref','--format=%(symref:lstrip=3)','refs/remotes/*/HEAD'])??'').split('\n'))if(name)names.add(name);
  return {defaultBranches:[...names],...out};
 }
-/**
- * The hook's reading of a git push (the words after git, launchers and wrappers taken off): 'force' or 'default' by
- * shimShape's rows 3 and 4 (the same table as the exec-time shim, on the same context: gitContext), else null (a push to
- * a work branch, git push --delete of a work branch, every other git command). Only these forms are asked: a force
- * push, a push whose destination is a default branch (from its refspecs and from its configuration), and the deletion
- * of a default branch; a dry run (--dry-run, -n) writes nothing and a push with an ambiguous option prefix stops in git:
- * neither is asked. context: gitContext's answer, or null when it could not be read: then the push is read by its
- * words alone (its own -c values, main and master, no current branch), so what only the configuration decides (a push
- * without refspecs, HEAD) is not asked: the hook asks only for what it reads as one of the three forms (the owner's
- * condition: no confirmation that is not needed); the exec-time shim judges such a push with what git reads when it runs.
- */
-export function hookPushShape(args,context){
- const a=words(args),g=gitCall(a);
- if(g.sub!=='push')return null;
- // A dry run (--dry-run, -n) writes nothing, and git stops at an ambiguous option prefix (--fo: --force-if-includes or
- // --follow-tags) before it pushes: neither is asked (the shim, which reads no such exception, judges it).
- const shape=pushShape(g.rest);
- if(shape.dryRun||shape.invalid)return null;
- const row=shimShape('git',a,context??{});
- return row==='force'||row==='default'?row:null;
-}
 // The refspec that sends the branch b (a short name, or refs/heads/<b>) to its upstream (branch.<b>.merge), or null.
 // pairs: [key, value] with keys as configKey gives them, a later one winning.
 function upstreamRefspec(pairs,b,spec=b){
@@ -701,19 +679,15 @@ export function mayBeStopped(prog,args){
 
 /**
  * The shim's verdict on one call. decision: what the guards (toolDecision) answered for the call written as one Bash
- * command, or null. Returns {action:'refuse'|'log'|'pass', row, reason}.
+ * command, or null. Returns {action:'refuse'|'pass', row, reason}.
  */
 export function shimVerdict({prog,args,decision,defaultBranches,config,current,query}){
  const shape=shimShape(prog,args,{defaultBranches,config,current,query});
  if(shape)return {action:'refuse',row:shape,reason:shape==='optionUnread'?optionUnreadReason(prog,unknownLeadingOption(prog,args)):ROW_REASONS[shape]};
- if(decision!==null&&decision!==undefined&&(typeof decision!=='object'||decision.decision!=='ask')){
+ if(decision!==null&&decision!==undefined){
   // A deny, and any answer the guards do not give (a malformed decision): refused (fail-closed).
   if(decision?.decision==='deny'&&typeof decision.reason==='string'&&decision.reason)return {action:'refuse',row:'deny',reason:decision.reason};
   return {action:'refuse',row:decision?.decision==='deny'?'deny':'failed',reason:decision?.decision==='deny'?'ASCのshim（起動時の確認）：既定のhookがこの呼び出しを拒否した。':failedReason(prog)};
- }
- if(decision){
-  if(kindsOf(decision).includes('check.failed')&&mayBeStopped(prog,args))return {action:'refuse',row:'failed',reason:failedReason(prog)};
-  return {action:'log',row:'ask',reason:decision.reason};
  }
  return {action:'pass',row:null,reason:null};
 }

@@ -1,8 +1,8 @@
 import {deliveredNotice} from './helpers/delivered-notice.mjs';
 /**
  * #2116: at `gh pr merge` the PreToolUse hook refuses a merge without the expected HEAD (--match-head-commit with a
- * full commit ID), asks for --admin, and gives the merge sections of skills/asc/references/merge-grant.md with every other
- * merge; read from the command text only, through chains, wrappers and shell code, off with ASC_MERGE_GUARD=0.
+ * full commit ID) and gives the merge sections of skills/asc/references/merge-grant.md with every other merge (#2829:
+ * --admin is not judged, as the Host's permissions and the branch protection decide it); read from the command text only, through chains, wrappers and shell code, off with ASC_MERGE_GUARD=0.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -106,17 +106,15 @@ test('#2271: both option forms accept only a full ID (40 or 64 hex digits) or a 
  }
 });
 
-test('a bound merge passes; --admin asks; other gh commands and quoted text give nothing',()=>{
+test('a bound merge passes, --admin too; other gh commands and quoted text give nothing',()=>{
  for(const c of PASS)assert.equal(decide(c),null,c);
  for(const c of NOT_MERGE){assert.equal(decide(c),null,c);assert.deepEqual(mergeCalls(c),[],c);}
- const asked=decide(`gh pr merge 12 --admin --merge --match-head-commit ${H}`);
- assert.equal(asked?.decision,'ask');assert.match(asked.reason,/--admin/);
- assert.equal(decide(`gh pr merge 12 --admin=false --match-head-commit ${H}`),null);
- // L1: the asks of one call are combined (the merge ask does not hide the external-change ask).
- const two=toolDecision(call(`gh pr merge 12 --admin --match-head-commit ${H} && gh release create v1`),{env:{},evidenceDir:EVIDENCE});
- assert.equal(two?.decision,'ask');assert.match(two.reason,/--admin/);assert.match(two.reason,/release/);
- // A missing HEAD is refused before the --admin question: the corrected command is asked if it keeps --admin.
+ // #2829: --admin is left to the Host's permissions and the branch protection; the HEAD binding and the evidence still apply
+ for(const c of [`gh pr merge 12 --admin --merge --match-head-commit ${H}`,`gh pr merge 12 --admin=false --match-head-commit ${H}`]){
+  assert.equal(decide(c),null,c);assert.equal(toolDecision(call(c),{env:{},evidenceDir:EVIDENCE}),null,c);
+ }
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
+ assert.equal(toolDecision(call(`gh pr merge 13 --admin --match-head-commit ${H}`),{env:{},evidenceDir:EVIDENCE})?.decision,'deny','no passed merge-check of PR 13');
 });
 
 // #2640 (step 2): given gh whose command or subcommand the input of xargs or a command substitution fills (it may be
@@ -128,22 +126,18 @@ test('#2640 step 2: gh whose subcommand xargs or a substitution fills is refused
  assert.deepEqual(wrong,[]);
  const d=decide('echo pr | xargs -I{} gh {} merge 1');
  assert.match(d.reason,/実行時に決まり、`gh pr merge`になり得る/);assert.match(d.reason,/subcommandとその前のoptionは字句で直接書く/);
- assert.deepEqual(mergeCalls('cat f | xargs gh'),[{admin:false,head:'chosen'}]);
+ assert.deepEqual(mergeCalls('cat f | xargs gh'),[{head:'chosen'}]);
  assert.deepEqual(mergeCalls('git "$(echo push)" --force origin main'),[]);
  assert.equal(decide('gh "$(echo pr)" merge 1',{ASC_MERGE_GUARD:'0'}),null);
  // both guards: the first refusal (the merge guard) is the decision; without the merge guard the external-change guard refuses
  assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{}})?.decision,'deny');
  assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0'}})?.decision,'deny');
- assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_EXTERNAL_CHANGE_ASK:'0'}})?.decision,'deny');
- assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0',ASC_EXTERNAL_CHANGE_ASK:'0'}}),null);
 });
 
 // #2640 (step 2; PR #2679 comment 8135628623): given gh run by find -exec, fd -x, parallel or env -S, or gh with a variable
-// before its operation or in its place, when the merge guard decides with the external-change guard off
-// (ASC_EXTERNAL_CHANGE_ASK=0), then it still reads the merge and refuses one that is not bound or not read: the merge guard
-// does not depend on the setting of the other guard.
+// before its operation or in its place, when the merge guard decides, then it reads the merge itself and refuses one that is
+// not bound or not read.
 test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and env -S, and a variable before the operation, by itself',()=>{
- const off={ASC_EXTERNAL_CHANGE_ASK:'0'};
  for(const c of ['find . -name x -exec gh pr merge 1 \\;','echo 1 | parallel gh pr merge {}',"parallel 'gh pr merge {}' ::: 1",'fd x -x gh pr merge',"env -S 'gh pr merge 1'",
   'find . -name x -exec sh -c "gh pr merge 1" \\;','echo pr | parallel gh {} merge 1','fd x -X gh','find . -exec gh {} \\;','gh "$X" pr merge 1','gh pr "$X" 1','gh $X pr merge 1','gh "$X" merge 1','gh "$X" "$Y" 1',
   // new initial review M1: "$@" and "${a[@]}" give a word per item (pr merge 1)
@@ -161,17 +155,17 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   'parallel '+Array.from({length:16},(_,i)=>`--env V${i}`).join(' ')+' gh < tasks',
   "printf 'pr merge 1\\n' | find . -maxdepth 0 -exec xargs gh \\;",'find . -exec xargs gh pr \\;',
   'echo "${X:-{}"; gh pr merge 1 # }"']){
-  assert.equal(decide(c,off)?.decision,'deny',c);
-  assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
+  assert.equal(decide(c)?.decision,'deny',c);
+  assert.equal(toolDecision(call(c),{env:{}})?.decision,'deny',c);
  }
  assert.match(decide('gh "$X" pr merge 1').reason,/変数で実行時に決まり/);
  // a literal merge there is bound as one written directly: read as gh pr merge (its HEAD and evidence)
- assert.deepEqual(mergeCalls('find . -name x -exec gh pr merge 1 \\;'),[{admin:false,head:'missing'}]);
+ assert.deepEqual(mergeCalls('find . -name x -exec gh pr merge 1 \\;'),[{head:'missing'}]);
  for(const c of ['find . -name x -exec gh pr view {} \\;','fd x -x git push','gh -R "$REPO" pr view 1','git "$X" push --force origin main',
   // a quoted variable that no reading makes gh pr merge (S=pr gives gh pr view; an option or its value: no merge)
   'gh "$S" view 12','gh "$S" sync','gh -H "$H" api repos/o/r/issues','gh "$*" view 12','gh "${a[*]}" view 12',
   // new initial review M2: a "…" in a quoted ${…} is one word
-  'gh -R "${R:-"$(echo o/r)"}" pr view 1',"gh -R \"${X:-'}'}\" pr view 1"])assert.equal(decide(c,off),null,c);
+  'gh -R "${R:-"$(echo o/r)"}" pr view 1',"gh -R \"${X:-'}'}\" pr view 1"])assert.equal(decide(c),null,c);
  // the two readings ending the word elsewhere is its own reason (merge.dialect), N3's form and N4's
  // new initial review 007 M1: also a gh that may be gh pr merge without the word merge (xargs gh, gh $S, gh pr "$M");
  // re-check 1 N5: every such word, once the entry check matched (coordinator's decision on PR #2679)
@@ -181,25 +175,25 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   `echo "\${X:-'}"; g\\h pr merge 1; echo "'}"`,`echo "\${X:-'}"; "g"h pr merge 1; echo "'}"`,
   // #2700 review M1: after the form's own $', an ANSI-C gh (paired wrongly by one reading)
   `echo "\${X:-$'}"; g$'h' pr merge 1; echo "'}"`,`echo "\${X:-$'}"; $'\\147\\150' pr merge 1; echo "'}"`]){
-  assert.deepEqual(decide(c,off)?.kinds,['merge.dialect'],c);
-  assert.equal(toolDecision(call(c),{env:off})?.decision,'deny',c);
+  assert.deepEqual(decide(c)?.kinds,['merge.dialect'],c);
+  assert.equal(toolDecision(call(c),{env:{}})?.decision,'deny',c);
  }
  // #2700: with no gh in the text (quotes and backslashes removed) it holds no merge: the merge guard gives no merge's
  // refusal (nor its rules), and the hook refuses the form as shell.dialect
  for(const c of [`echo "\${X:-'}"; ls; echo "'}"`,`echo "\${X:-'}"`]){
-  assert.equal(decide(c,off),null,c);assert.deepEqual(mergeCalls(c),[],c);
-  assert.deepEqual(toolDecision(call(c),{env:off})?.kinds,['shell.dialect'],c);
+  assert.equal(decide(c),null,c);assert.deepEqual(mergeCalls(c),[],c);
+  assert.deepEqual(toolDecision(call(c),{env:{}})?.kinds,['shell.dialect'],c);
  }
 });
 
-test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions ask',()=>{
+test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions give no decision',()=>{
  for(const v of ['0','off','false','no']){assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:v}),null,v);assert.equal(mergeGuidance(call('gh pr merge 12'),{env:{ASC_MERGE_GUARD:v}}),'',v);}
  assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:'1'})?.decision,'deny');
  assert.equal(mergeDecision({tool_name:'Edit',tool_input:{command:'gh pr merge 1'}},{env:{}}),null);
  assert.equal(mergeDecision({tool_name:'Bash',tool_input:{command:42}},{env:{}}),null);
  assert.equal(mergeDecision(null,{env:{}}),null);
  const broken={tool_name:'Bash',session_id:'s',get tool_input(){throw Error('broken input');}};
- assert.equal(toolDecision(broken,{env:{}})?.decision,'ask');
+ assert.equal(toolDecision(broken,{env:{}}),null);
 });
 
 test('the merge sections are whole, under the cap, and given with every merge',()=>{
@@ -210,7 +204,7 @@ test('the merge sections are whole, under the cap, and given with every merge',(
  assert.equal(mergeGuidance(call('gh pr view 12'),{env:{}}),'');
 });
 
-test('hook: a deny gives the decision alone; an ask and a passing merge carry the sections each time',t=>{
+test('hook: a deny gives the decision alone; a passing merge, --admin too, carries the sections each time',t=>{
  assert.ok(DECISIONS.includes(mergeDecision));
  assert.ok(DECISIONS.indexOf(mergeDecision)<DECISIONS.indexOf(externalChangeDecision));
  const dir=tempDir('asc-merge-guard-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -218,11 +212,9 @@ test('hook: a deny gives the decision alone; an ask and a passing merge carry th
  const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
  const denied=out('gh pr merge 12 --merge');
  assert.deepEqual(Object.keys(denied),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(denied.permissionDecision,'deny');
- const asked=out(`gh pr merge 12 --admin --match-head-commit ${H}`);
- assert.equal(asked.permissionDecision,'ask');assert.match(asked.additionalContext,/許可されたmergeの直前/);
- for(let i=0;i<2;i++){
-  const passed=out(`gh pr merge 12 --merge --match-head-commit ${H}`);
-  assert.equal(passed.permissionDecision,undefined);assert.match(passed.additionalContext,/許可されたmergeの実行/);
+ for(const c of [`gh pr merge 12 --merge --match-head-commit ${H}`,`gh pr merge 12 --admin --match-head-commit ${H}`])for(let i=0;i<2;i++){
+  const passed=out(c);
+  assert.equal(passed.permissionDecision,undefined,c);assert.match(passed.additionalContext,/許可されたmergeの実行/,c);
  }
  // In a command that also writes code, the merge sections come first and the edit guidance is kept.
  const both=out(`echo x > src/a.mjs && gh pr merge 12 --match-head-commit ${H}`).additionalContext;
@@ -338,7 +330,7 @@ test('#2224: a CLI path assigned earlier in the same command is read; what the s
  assert.equal(JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{},evidenceDir:EVIDENCE}})).hookSpecificOutput.permissionDecision,'deny');
  const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{},evidenceDir:EVIDENCE}})).hookSpecificOutput;
  assert.equal(hook.permissionDecision,undefined);assert(hook.additionalContext.includes('独立レビューのモデルはASCが決める'));
- // Decisions are read as before: a merge in such a command is refused or asked exactly as without the assignment.
+ // Decisions are read as before: a merge in such a command is decided exactly as without the assignment.
  for(const c of ['gh pr merge 12 --merge',`gh pr merge 12 --admin --match-head-commit ${H}`,`gh pr merge 12 --match-head-commit ${H}`])
   assert.deepEqual(decide(`A=/p/bin/asc.mjs; node $A host-session claude /w && ${c}`),decide(`node /p/bin/asc.mjs host-session claude /w && ${c}`),c);
 });
@@ -398,7 +390,7 @@ test('hook: creation and launch sections join the edit guidance; the model parag
  const o={stateDir:path.join(dir,'state'),decision:{env:{},evidenceDir:EVIDENCE}};
  // #2179 (owner decision 2026-12-15): these sessions were shown the merge and model rules already (a first merge or
  // launch is refused once with them: test/test_rule_gate.mjs); what is tested here is the guidance of the calls after.
- for(const sid of ['s','fresh','other','ask']){
+ for(const sid of ['s','fresh','other']){
   preToolUse({...call('gh pr view 12'),session_id:sid},o);
   preToolUse({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{subagent_type:'general-purpose',model:'m',prompt:'synthetic'}},o);
  }
@@ -412,13 +404,6 @@ test('hook: creation and launch sections join the edit guidance; the model parag
  assert(!context(preToolUse(call(launch),o)).includes('独立レビューの経路を選ぶ')&&!context(preToolUse({...call(launch),session_id:'fresh'},o)).includes('依頼文には次を含める。'));
  // Another session gets the paragraph again.
  assert(JSON.parse(preToolUse({...call(launch),session_id:'other'},o)).hookSpecificOutput.additionalContext.includes(MODEL));
- // An asked call carries the paragraph without using it up (refused, it reaches no one): the next launch still gets it.
- const askedLaunch=c=>JSON.parse(preToolUse({...call(c),session_id:'ask'},o)).hookSpecificOutput;
- for(let i=0;i<2;i++){const h=askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`);assert.equal(h.permissionDecision,'ask');assert(h.additionalContext.includes(MODEL),String(i));}
- assert(askedLaunch(launch).additionalContext.includes(MODEL));
- assert(!context(preToolUse({...call(launch),session_id:'ask'},o)).includes(MODEL));
- // Given already, an asked call does not repeat it.
- assert(!(askedLaunch(`gh pr merge 12 --admin --match-head-commit ${H} && ${launch}`).additionalContext??'').includes(MODEL));
  // Off: exactly the guidance as before.
  const off={stateDir:path.join(dir,'off'),decision:{env:{ASC_SUBMIT_GUIDANCE:'0'}}},ref={stateDir:path.join(dir,'ref')};
  const c='gh pr create --draft -t x -b y';
@@ -514,7 +499,7 @@ test('#2186 (review M1, property): other spellings of a wrapper option give the 
   for(const [c,want] of [[`${f} gh pr merge 12 --merge`,'deny'],[`${f} gh pr merge 12 --merge --match-head-commit ${H}`,null],[`${f} gh pr view 12 --merge`,null]]){
    assert.equal(decide(c)?.decision??null,want,c);n++;
   }
-  assert.equal(mergeCalls(`${f} gh pr merge 12 --admin --match-head-commit ${H}`).some(m=>m.admin),true,f);n++;
+  const heads=mergeCalls(`${f} gh pr merge 12 --admin --match-head-commit ${H}`).map(m=>m.head);assert(heads.length&&heads.every(h=>h==='ok'),`${f}: ${heads}`);n++;
  }
  assert.equal(n,21*4);
  // too many readings of the wrappers' options are not read: refused, not passed

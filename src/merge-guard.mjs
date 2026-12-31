@@ -7,8 +7,9 @@
  *   must stop the shell if unset or empty (`${HEAD:?}`) and requires a command without remote reads. `--disable-auto` is not a merge.
  * - #2314: a bound merge without the evidence of a passed merge-check is refused after this (src/merge-evidence.mjs),
  *   and so is a variable HEAD (`${HEAD:?}`), which that check cannot compare.
- * - With `--admin` it asks (the owner confirms the bypass of branch protection; the ASC procedure never adds it).
- * - Every other `gh pr merge` (and the asked one) gets the merge sections of skills/asc/references/merge-grant.md as
+ * - `--admin` is not judged here: it is left to the Host's permissions and the branch protection (the ASC procedure never
+ *   adds it).
+ * - Every other `gh pr merge` gets the merge sections of skills/asc/references/merge-grant.md as
  *   additionalContext, each time: the rules arrive when they are needed. A refused call gets only the reason (it does
  *   not run; its corrected command gets the sections).
  * - #2536: the GraphQL enqueuePullRequest through `gh api` (merge queue) gets the same evidence check (queueCalls below);
@@ -100,7 +101,7 @@ function mergeFlags(cw){
  return pos[0]==='pr'&&pos[1]==='merge'?flags:null;
 }
 
-// {admin, head: 'missing'|'invalid'|'live'|'ok'} or null (mergeCalls adds 'deep': code not read that may merge, #2330; 'chosen': gh whose subcommand is filled at run time, #2640). A remote read anywhere in the same Bash input
+// {head: 'missing'|'invalid'|'live'|'ok'} or null (mergeCalls adds 'deep': code not read that may merge, #2330; 'chosen': gh whose subcommand is filled at run time, #2640). A remote read anywhere in the same Bash input
 // rules out variables, including values passed via loops, stdin, a file or a nested shell.
 export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
  if(!flags)return null;
@@ -112,7 +113,7 @@ export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
   head=headOf(eq?eq[1]:cw[i+1],tokens[eq?i:i+1],live,source);
   if(!eq)i++;
  }
- return {admin:flags.some(v=>v==='--admin'||/^--admin=(?!false$)/.test(v)),head};
+ return {head};
 }
 
 // Called only for commands other than gh pr merge. A file or ref named ls-remote is data.
@@ -560,7 +561,7 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  }
  visit(command,depth);
  return merges.map(({cut,deep,chosen,dialect,cw,tokens,code,flags})=>{
-  const c=cut?{admin:false,head:'live'}:deep?{admin:false,head:'deep'}:chosen?{admin:false,head:'chosen'}:dialect?{admin:false,head:'dialect'}:mergeCall(cw,tokens,live,code,flags);
+  const c=cut?{head:'live'}:deep?{head:'deep'}:chosen?{head:'chosen'}:dialect?{head:'dialect'}:mergeCall(cw,tokens,live,code,flags);
   return c&&detail&&cw?{...c,cw,at:code===command?tokens[0]?.start:undefined,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
  }).filter(Boolean);
 }
@@ -798,14 +799,14 @@ const CHOSEN_REASON=`ASCのmergeの期待HEAD拘束：\`gh\`のcommand・subcomm
 const DIALECT_REASON=`ASCのmergeの期待HEAD拘束：二重引用符の中の\`\${…}\`にある\`'\`・\`$'\`で、語の終わりがbashとzsh・dash・POSIX modeのbashとで違い、その後ろの命令を読めない。\`gh pr merge\`を含み得るので、期待HEADの拘束とmerge-checkの記録を確かめられず、実行しない。${howOf('merge.dialect')}${SECTION_NOTE}。`;
 // #2314: the hook then compares the HEAD with the evidence of a passed merge-check, which a variable (${HEAD:?}) cannot give.
 const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head')}。hookは合格したmerge-checkの記録とHEADを照合するため、変数（\${HEAD:?}の形を含む）では照合できず拒否する${SECTION_NOTE}。同じBashの命令でmergeの前に字句の完全なSHAを代入した変数（\`H=<SHA>; … --match-head-commit "$H"\`）は、そのSHAとして照合する。mergeを含む命令まで（loop内ならloop全体）が program・代入・字句の for・echo・cd・単純な文字列やfileの検査（\`[ … ]\`・\`test\`）等だけの時に限る。\`&&\`の後の代入は、mergeまで\`&&\`で続くか、先頭のcdの直後で移動先の絶対pathが字句で書かれ、判定時にそのdirectoryがある時に読む。pipe・\`( )\`・ifやloopの中の代入、ほかの builtin・算術・\`${'$'}{H:…}\` 等の形がある時は読まない。`;
-const ADMIN_REASON=`ASCのmergeの確認：\`gh pr merge --admin\`は、branch保護・必須checkを迂回してmergeする。ASCの手順はこの迂回を使わない${SECTION_NOTE}。利用者が迂回を求めた場合だけ実行する（確かめられない実行では行わない）。`;
 
-/** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, an ask for one with
- * --admin, else null. options.env: the environment (default process.env). */
+/** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, else null (--admin is
+ * left to the Host's permissions and to the branch protection, which only an administrator can bypass). options.env: the
+ * environment (default process.env). */
 const UNREAD_HEADS=new Set(['deep','chosen','dialect']);
 export function mergeDecision(input,options={}){
  if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string'||OFF.test((options.env??process.env).ASC_MERGE_GUARD??''))return null;
- let ask=null,unread=null;
+ let unread=null;
  if(enabled(input,options)){
   const calls=mergeCalls(input.tool_input.command);
   // a script file's code (options.script): a call whose words are not read does not hide a merge read after it (it is
@@ -814,7 +815,6 @@ export function mergeDecision(input,options={}){
   const refusal=unbound=>unbound.head==='deep'?guided('deny','merge.deep',DEEP_REASON):unbound.head==='chosen'?guided('deny','merge.chosen',CHOSEN_REASON):unbound.head==='dialect'?guided('deny','merge.dialect',DIALECT_REASON):guided('deny','merge.head',`${DENY_REASON[unbound.head]}${VARIABLE_NOTE}`);
   if(unbound&&!(options.script&&UNREAD_HEADS.has(unbound.head)))return refusal(unbound);
   if(unbound)unread=refusal(unbound);
-  if(calls.some(c=>c.admin))ask=guided('ask','merge.admin',ADMIN_REASON);
  }
  // #2536: an enqueuePullRequest that cannot be read is refused; a bound one is compared by src/merge-evidence.mjs.
  // a script file's call whose program is named at run time (chosen) is not read, as merge.chosen is not (review:
@@ -822,9 +822,9 @@ export function mergeDecision(input,options={}){
  const queues=queueCalls(input.tool_input.command,0,{cwd:input.cwd}).filter(q=>q.problem&&!(options.script&&q.problem==='chosen'));
  const queued=(options.script?queues.find(q=>q.problem==='unbound'):undefined)??queues[0];
  const q=queued?guided('deny',`merge.queue.${queued.problem}`,QUEUE_REASON[queued.problem]):null;
- // a script file's code: a query not read (unreadable, deep) does not hide a merge read in it (--admin asks)
+ // a script file's code: a query not read (unreadable, deep) does not hide a merge read in it
  if(q&&!(options.script&&queued.problem!=='unbound'))return q;
- return ask??unread??q;
+ return unread??q;
 }
 
 /** The merge sections as additionalContext text for a Bash command holding `gh pr merge`, or ''. options.packageRoot:
@@ -1095,21 +1095,23 @@ export function ruleGate(input,options={}){
  const once=options.once;
  const needed=gatedRules(input,options);
  if(!needed.length)return null;
- if(!validNoticeContext(input,{requireTool:true})||typeof once?.given!=='function')return guided('ask','gate.unconfirmed',needed.map(id=>ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot})).join('\n\n')+'\nASC：識別情報がなく規則の配達を確認できない。今回の操作を確認してHostの通常の確認で許可する。');
+ // without the identity of the call, the delivery of the rule cannot be confirmed: the call is left to the Host
+ if(!validNoticeContext(input,{requireTool:true})||typeof once?.given!=='function')return null;
  // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
  // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
- const shown=[],siblings=[],unconfirmed=[];
+ const shown=[],siblings=[];
  for(const id of needed){
   // #2325 (completion criterion 2): a marker alone does not let the call through. Delivered (the transcript shows the
   // rule reached the model): runs, unless it is of the same response. Pending (the call that gave the rule is not over,
   // or its records are not written yet): refused with the short reason, as a call of the same response. Lost (that
   // call's hook was cancelled, its output never arrived): 'none', so the rule is given again here.
   const st=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
-  if(st==='unknown'){unconfirmed.push(ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot}));continue;}
+  // a rule whose delivery cannot be confirmed (unknown, or a marker with no source) does not stop the call: the Host decides
+  if(st==='unknown')continue;
   if(st==='pending'){siblings.push(SIBLING[id]);continue;}
   if(st==='delivered'){
    const earlier=once.source?.(id);
-   if(earlier===null){unconfirmed.push(ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot}));continue;}
+   if(earlier===null)continue;
    if(earlier&&options.sameResponse?.(earlier)===true)siblings.push(SIBLING[id]);
    continue;
   }
@@ -1117,13 +1119,12 @@ export function ruleGate(input,options={}){
   // An exclusive marker may have been created by another hook since the initial read.
   // The losing call must wait for the rule too, even if the marker is already readable as delivered.
   const claim=once(id,text,{delivered:!text});
-  if(claim===null){unconfirmed.push(text);continue;}
+  if(claim===null)continue;
   if(!claim){
    if(text){
     const current=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
-    if(current==='unknown')unconfirmed.push(ruleText(id,{moment:GATE[id].moment,packageRoot:options.packageRoot}));
-    else if(current==='none')shown.push(`${GATE[id].lead}\n${text}`);
-    else siblings.push(SIBLING[id]);
+    if(current==='none')shown.push(`${GATE[id].lead}\n${text}`);
+    else if(current!=='unknown')siblings.push(SIBLING[id]);
    }
    continue;
   }
@@ -1131,8 +1132,7 @@ export function ruleGate(input,options={}){
   if(!text)continue;
   shown.push(`${GATE[id].lead}\n${text}`);
  }
- if(unconfirmed.length&&!shown.length&&!siblings.length)return guided('ask','gate.unconfirmed',`ASC：規則の配達を確認できない。次の規則と今回の操作を確認してからHostの通常の確認で許可する。確認できなければ操作せず、${howOf('gate.unconfirmed')}。\n${unconfirmed.join('\n\n')}`);
- return shown.length||siblings.length||unconfirmed.length?guided('deny',[...needed.map(id=>`gate.${id}`),...(unconfirmed.length?['gate.unconfirmed']:[])],[...shown,...siblings,...unconfirmed].join('\n\n')):null;
+ return shown.length||siblings.length?guided('deny',needed.map(id=>`gate.${id}`),[...shown,...siblings].join('\n\n')):null;
 }
 
 // --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---

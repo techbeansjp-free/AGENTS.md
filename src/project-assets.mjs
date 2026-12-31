@@ -90,8 +90,8 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The opt-in exec-time shim for gh and git (src/exec-shim.mjs, src/exec-shim-judge.mjs, src/exec-shim-session.mjs): 385
 // (same reserve).
 // The table of the gh calls that write GitHub's refs or repository through the API, src/gh-api-write.mjs: 386 (same reserve).
-// The operations a project exempts from the external-change ask (src/external-change-allow.mjs and its reader
-// src/external-change-allow-read.mjs): 388 (same reserve).
+// The operations a project exempted from the external-change ask (src/external-change-allow.mjs and its reader
+// src/external-change-allow-read.mjs): 388 (same reserve); removed with the hook's asks.
 // The reader of a workflow's `on:` that risk-check and merge-check --light share, src/workflow-triggers.mjs: 389 (same reserve).
 // The reader of the query file of `gh api graphql -F query=@<path>` the hook and the shim share, src/gh-query-file.mjs: 390
 // (same reserve).
@@ -112,8 +112,10 @@ const defaultPackage=fileURLToPath(new URL('..',import.meta.url));
 // src/merge-guard.mjs was distributed by v0.5.197 and removed by #1988.
 // v05/optional-skills/model-deliberation/ (SKILL.md, agents/openai.yaml) was folded into
 // skills/engineering-judgment/references/deliberation.md by #2065.
+// src/external-change-allow.mjs and src/external-change-allow-read.mjs (the exemptions from the hook's external-change
+// confirmation) were removed with the hook's confirmations.
 // Retired paths and hook identities are static for release comparison.
-const retiredAssetPaths=Object.freeze(['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml']);
+const retiredAssetPaths=Object.freeze(['.agent-skill-chain/managed-runtime/src/repository-facts.mjs','.agent-skill-chain/managed-runtime/src/merge-guard.mjs','.agent-skill-chain/managed-runtime/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0001.md','.agent-skill-chain/managed-runtime/v05/ARCHITECTURE_DECISION_0002.md','.agent-skill-chain/v05/RELEASE_READINESS.json','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/SKILL.md','.agent-skill-chain/managed-runtime/v05/optional-skills/model-deliberation/agents/openai.yaml','.agent-skill-chain/managed-runtime/src/external-change-allow.mjs','.agent-skill-chain/managed-runtime/src/external-change-allow-read.mjs']);
 function demand(ok,message){if(!ok)throw Error(message);}
 function inspect(root,name){
  safeName(name);let cursor=root;

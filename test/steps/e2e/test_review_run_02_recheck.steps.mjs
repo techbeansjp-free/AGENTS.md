@@ -129,14 +129,14 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
  assert.deepEqual(new Set(rows.map(r=>r.site)),new Set(SITES),'every site that prints a command has a route in this table');
 },{mayskip:false}));
 
-Then(...nodeTest('H3: a --test-command the guards deny or ask about is not run, also when it is the stored command of a chain',undefined,async t=>{
+Then(...nodeTest('H3: a --test-command the guards deny is not run, also when it is the stored command of a chain',undefined,async t=>{
  assert.match(testCommandStop('gh pr merge 12 --merge','/w'),/guardが拒否する命令/);
- assert.match(testCommandStop('npm publish','/w'),/guardが利用者の確認を求める命令/,'nobody can confirm inside the CLI: an ask is refused too');
  assert.equal(testCommandStop('node --test','/w'),null,'an ordinary test command passes');
- assert.match(testCommandStop('x','/w',()=>{throw Error('boom');}),/確認を求める/,'a failing judgement is not a pass');
+ // #2829: the hooks never ask: a judgement that fails is ignored as in the PreToolUse hook
+ assert.equal(testCommandStop('x','/w',()=>{throw Error('boom');}),null);
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const marker=path.join(f.root,'ran');
- for(const command of [`gh pr merge 12 --merge && touch ${marker}`,`npm publish && touch ${marker}`]){
+ for(const command of [`gh pr merge 12 --merge && touch ${marker}`]){
   const stopped=await f.run(['--request-file',f.requestFile,'--test-command',command]);
   assert.equal(stopped.exitCode,2,command);assert.equal(f.launches().length,0);assert(!fs.existsSync(marker),'the command did not run');
   assert.match(stopped.stdout,/^ASC review-run: この検証の命令は実行しない。.*Reviewerを起動していない。/m);

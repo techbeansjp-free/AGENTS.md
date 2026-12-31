@@ -14,7 +14,7 @@
  *   must be the HEAD of a usable pass whose read content names the same PR node id (prNodeId, src/merge-check.mjs); a
  *   pass without it (an older merge-check) is not used for it. Other commands are not checked (#2186);
  *   ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard. ASC_MERGE_EVIDENCE=0 turns off this check alone: the
- *   binding to a full --match-head-commit, the --admin confirmation and the refusals of src/merge-guard.mjs stay. It is
+ *   binding to a full --match-head-commit and the refusals of src/merge-guard.mjs stay. It is
  *   the person's way past a merge-check that misjudges or cannot determine a PR; no word of anyone makes merge-check pass.
  * - A failure record names what failed and how (outcome: the failing items by kind, unmet or undetermined, and the command
  *   that runs the same check again), and a refusal of a HEAD that such a record names says it, so no refusal leaves the

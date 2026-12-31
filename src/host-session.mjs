@@ -1756,10 +1756,10 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
  const grace=testStopGrace(base?localConfig(root,base):null);
  if(grace.stop)throw Error(`${RECHECK_STOP}${grace.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}${RECHECK_UNUSED}`);
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
- // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny or an ask (nobody can
- // confirm inside this CLI) stops before anything starts.
+ // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny stops before
+ // anything starts.
  const guard=startedCommandDecision(config.testCommand,root,decide);
- if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが${guard.decision==='deny'?'拒否する':'利用者の確認を求める'}命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。ASCが起動するtestでは利用者に確かめられないので、起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+ if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが拒否する命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
  // #2784: a declared test that already passed on this tree (this gate's last pass, or review-run --pre-commit's run of
  // the same declared argv) is not run again: a host-session --previous-review called directly re-ran it every time.
  const reused=passedGateTest(root,config.testCommand);

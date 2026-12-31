@@ -6,7 +6,6 @@ import path from 'node:path';
 import {readHookInput,LATE_INPUT_WAIT_MS} from './resume-context.mjs';
 import {switchedOff} from './external-change-guard.mjs';
 import {startTrace} from './hook-trace.mjs';
-import {guided} from './write-guidance.mjs';
 // (#2380 D3) The tool hooks (edit-context, spec-check) are imported only for a tool event: a Stop or a prompt never
 // loads them.
 
@@ -21,13 +20,13 @@ function edits(input){
  return [...new Set(files)].map(file_path=>({...input,tool_name:'Edit',tool_input:{file_path,new_string:patch}}));
 }
 
-/** Codex cannot ask through PreToolUse. An ask must stop the pending call; never silently treat it as permission. */
+/** The ASC hooks on a Codex tool event: the first deny of the hook (ASC never asks; the Host's approval decides what is
+ * dangerous), else the joined additionalContext, else null. */
 export function codexToolHook(input,{edit,spec}={}){
  const event=input?.hook_event_name;
  const outputs=edits(input).map(item=>event==='PreToolUse'?edit(item):spec(item,{projectDir:input.cwd})).filter(Boolean).map(text=>JSON.parse(text).hookSpecificOutput).filter(Boolean);
- const decision=outputs.find(output=>['deny','ask'].includes(output.permissionDecision));
- // The reason is the guided one of the hook (with the way to write it); an ask becomes a deny here, its way to write kept.
- if(decision)return {hookSpecificOutput:{hookEventName:event,permissionDecision:decision.permissionDecision==='ask'?'deny':decision.permissionDecision,permissionDecisionReason:decision.permissionDecisionReason+(decision.permissionDecision==='ask'?' Codex does not support a hook permission prompt. Ask the owner to run the confirmed operation in their own terminal.':'')+(decision.additionalContext?`\n${decision.additionalContext}`:'')}};
+ const decision=outputs.find(output=>output.permissionDecision==='deny');
+ if(decision)return {hookSpecificOutput:{hookEventName:event,permissionDecision:decision.permissionDecision,permissionDecisionReason:decision.permissionDecisionReason+(decision.additionalContext?`\n${decision.additionalContext}`:'')}};
  const context=[...new Set(outputs.map(output=>output.additionalContext).filter(Boolean))].join('\n\n');
  if(context)return {hookSpecificOutput:{hookEventName:event,additionalContext:context}};
  return null;
@@ -127,7 +126,6 @@ export function stopMayBlock(input,{env=process.env,cwd=process.cwd()}={}){
 
 const EVENTS={'edit-context':'PreToolUse','spec-check':'PostToolUse','resume-context':'SessionStart','secret-guard':'UserPromptSubmit','prompt-context':'UserPromptSubmit','delegation-stop':'Stop'};
 const INPUT_LIMITS={'edit-context':8*1024*1024,'spec-check':8*1024*1024,'secret-guard':4*1024*1024,'prompt-context':1024*1024,'delegation-stop':1024*1024,'resume-context':65536};
-const unreadableToolInput=()=>{const d=guided('deny','check.oversized','ASC could not read the complete tool request. Shorten the input and retry, or ask the owner to confirm the operation.');return {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason}};};
 /** spawn(args, options): starts the CLI for the hooks run by asc-v05.mjs (a test passes a fake). */
 export async function runCodexHook(kind,stream=process.stdin,write=text=>process.stdout.write(text),{spawn=(args,options)=>spawnSync(process.execPath,args,options),env=process.env}={}){
  if(!Object.hasOwn(EVENTS,kind))return;
@@ -146,15 +144,16 @@ async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
   raw=JSON.parse(text);
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.hook_event_name!==EVENTS[kind])throw Error('Invalid hook event');
  }catch{
-  if(pre)write(JSON.stringify(unreadableToolInput())+'\n');
   return 'error';
  }
  const input={...raw,asc_host:'codex'};
  try{
   if(pre||kind==='spec-check'){
-   // Bash retains its original safety-reader bound; a structured apply_patch is not a shell command.
+   // A Bash request over the reader's bound (1 MiB, as the Claude Code hook reads) is not judged, as there: the Host
+   // decides it. A structured apply_patch is not a shell command.
+   if(pre&&input.tool_name==='Bash'&&Buffer.byteLength(text)>1024*1024)return;
    const tools=pre?{edit:(await import('./edit-context.mjs')).preToolUse}:{spec:(await import('./spec-check.mjs')).specCheckHookOutput};
-   const result=pre&&input.tool_name==='Bash'&&Buffer.byteLength(text)>1024*1024?unreadableToolInput():codexToolHook(input,tools);
+   const result=codexToolHook(input,tools);
    if(result)write(JSON.stringify(result)+'\n');
    return;
   }
@@ -170,7 +169,6 @@ async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
   if(child.status===0&&child.stdout)write(child.stdout);
   else if(child.status!==0)return 'error';
  }catch{
-  if(pre)write(JSON.stringify(unreadableToolInput())+'\n');
   return 'error';
  }
 }

@@ -338,7 +338,7 @@ export function runOnce(worktree,argv,{binPath,timeoutMs,tail:keepEnd=false,boun
  });
 }
 
-const refusedLine=(argv,d)=>`the command ${JSON.stringify(argv)} is not run: the ASC guards would ${d.decision==='deny'?'refuse':'ask the user about'} it as a Bash command (${String(d.reason).replace(/\s+/g,' ').slice(0,200)}), and nobody can confirm inside probe`;
+const refusedLine=(argv,d)=>`the command ${JSON.stringify(argv)} is not run: the ASC guards would refuse it as a Bash command (${String(d.reason).replace(/\s+/g,' ').slice(0,200)})`;
 /** Run the selected test RUNS times; flaky when the runs differ. */
 export async function runSelected(worktree,command,test,{timeoutMs=DEFAULT_TIMEOUT_MS}={}){
  const runs=[];let kind=null;
@@ -347,7 +347,7 @@ export async function runSelected(worktree,command,test,{timeoutMs=DEFAULT_TIMEO
   try{
    const report=path.join(dir,'report'),inv=runnerInvocation(command.argv,test,report);
    if(inv.reason)return {unsupported:inv.reason};
-   // It runs here and not through the Bash tool: a deny or an ask stops before anything starts.
+   // It runs here and not through the Bash tool: a deny stops before anything starts.
    const guard=startedCommandDecision(inv.argv,worktree);
    if(guard)return {unsupported:refusedLine(inv.argv,guard)};
    kind=inv.kind;
