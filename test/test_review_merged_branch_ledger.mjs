@@ -523,10 +523,11 @@ test('#2783: records of many deleted branches compare each merge and commit of t
   const head=f.git('rev-parse','HEAD');
   const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;
   let result;
-  try{result=f.map(head,f.base,later);}catch(error){result=error;}finally{process.env.PATH=before;}
+  // #2831: the full comparison (without the commit index, which clears these records before it) is counted.
+  try{result=prReviewBranches(f.repo,'o/r','published-topic',{head,base:f.base,baseTip:later,commitIndex:false});}catch(error){result=error;}finally{process.env.PATH=before;}
   const calls=fs.readFileSync(log,'utf8').split('\n').filter(Boolean);
   const of=what=>calls.filter(line=>line.includes(what));
-  return {f,result,diffs:of(' diff-tree -p '),mergeTrees:of(' merge-tree '),patchIds:of(' patch-id ').length,logs:of(' log -p ').length};
+  return {f,result,head,later,diffs:of(' diff-tree -p '),mergeTrees:of(' merge-tree '),patchIds:of(' patch-id ').length,logs:of(' log -p ').length};
  };
  const one=run(1),many=run(12);
  assert.deepEqual(one.result.branches,['published-topic']);assert.deepEqual(many.result.branches,['published-topic']);
@@ -539,6 +540,9 @@ test('#2783: records of many deleted branches compare each merge and commit of t
  // The same comparison still stops a PR that carries a copy of one of the reviewed commits.
  const copied=run(12,true);
  assert.ok(copied.result instanceof Error&&copied.result.code==='ASC_CHAIN_UNREADABLE'&&copied.result.message.includes('(gone-11)')&&copied.result.message.includes('equivalent change'),String(copied.result?.message));
+ // With the commit index, the same verdicts.
+ assert.deepEqual(prReviewBranches(many.f.repo,'o/r','published-topic',{head:many.head,base:many.f.base,baseTip:many.later}).branches,['published-topic']);
+ assert.throws(()=>prReviewBranches(copied.f.repo,'o/r','published-topic',{head:copied.head,base:copied.f.base,baseTip:copied.later}),error=>error.message===copied.result.message);
 });
 
 // #2783: a caller sees this PR's branches before the other branches' records are compared, so its own refusal (a review
@@ -655,17 +659,17 @@ test('#2831: an index entry that is broken, of another form or not matching its 
  const file=path.join(indexRoot(f),'v1',f.wip,`${f.base}.json`);
  assert(fs.existsSync(file),'recording the review kept the entry of its reviewed commit');
  const good=fs.readFileSync(file,'utf8'),entry=JSON.parse(good);
- assert.equal(entry.coarse,false);assert.deepEqual(entry.commits,[f.wip]);assert.equal(entry.commitIds.length,1);
+ assert.equal(entry.coarse,false);assert.deepEqual(entry.commits,[f.wip]);assert.equal(entry.commitPaths.length,1);
  const stops=()=>assert.throws(()=>f.map(head,f.base,f.tip),f.named('equivalent change'));
  const clears=()=>assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
- // An entry that would clear the record (no patch-id), with its digest fixed or not, in other forms.
- const forged={...entry,commitIds:[]};delete forged.sha256;
+ // An entry that would clear the record (no changed paths), with its digest fixed or not, in other forms.
+ const forged={...entry,commitPaths:[]};delete forged.sha256;
  for(const [why,text] of [['truncated',good.slice(0,20)],['not JSON','\0\0'],['another schema',JSON.stringify({...entry,schema:'asc-review-commit-index/v0'})],['its digest does not match',JSON.stringify(forged)],['unsorted lists',JSON.stringify({...entry,commits:[f.wip,f.base]})]]){
   for(const name of fs.readdirSync(path.dirname(file)))fs.rmSync(path.join(path.dirname(file),name),{force:true});
   fs.writeFileSync(file,text);
   stops();
   const again=readCommitIndex(f.common,f.wip);
-  assert(again.some(item=>item.commitIds.length===1),`${why}: a usable entry is computed again`);
+  assert(again.some(item=>item.commitPaths.length===1),`${why}: a usable entry is computed again`);
  }
  // A directory where a file is expected, or an unreadable index directory, is no entry either.
  fs.rmSync(path.join(indexRoot(f),'v1',f.wip),{recursive:true,force:true});fs.mkdirSync(file,{recursive:true});
@@ -739,7 +743,7 @@ test('#2831: an index-less older record is computed once, and a later check asks
  assert(!many.second.some(line=>/ (log|patch-id|merge-base|diff-tree) /.test(` ${line} `)),many.second.join('\n'));
 });
 
-test('#2831 property: what cherry-mark takes as the same change has the same index patch-id',t=>{
+test('#2831 property: what cherry-mark takes as the same change has the same index key',t=>{
  const repo=tempDir('asc-commit-index-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
  const git=(...args)=>{const result=spawnSync('git',['-C',repo,...ISOLATED_GIT_ARGS,...args],{encoding:'utf8',env:isolatedGitEnv()});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
  git('init','-q','-b','main');git('config','user.email','t@example.com');git('config','user.name','t');git('config','commit.gpgsign','false');
@@ -768,11 +772,31 @@ test('#2831 property: what cherry-mark takes as the same change has the same ind
   const same=git('rev-list','--left-only','--cherry-mark','--no-merges',`${left}...${right}`).startsWith('=');
   const index=computeCommitIndex(repo,[left,right],base),[a,b]=[index.get(left),index.get(right)];
   assert.equal(a.coarse||b.coarse,false,name);
-  // Only this direction can hide a copy: the same change for cherry-mark must have the same patch-id in the index.
-  if(same)assert.deepEqual(a.commitIds,b.commitIds,name);
-  assert.equal(a.commitIds.length,1,`${name}: a change has its patch-id`);
+  // Only this direction can hide a copy: the same change for cherry-mark must have the same key in the index.
+  if(same)assert.deepEqual(a.commitPaths,b.commitPaths,name);
+  assert.equal(a.commitPaths.length,1,`${name}: a change has its key`);
+  assert(a.patchBytes>0,`${name}: its patch size is kept`);
  }
  // An empty commit has none, and is not coarse.
  const empty=computeCommitIndex(repo,[commitOn('empty',()=>{})],base);
- assert.deepEqual([...empty.values()].map(entry=>[entry.commitIds,entry.coarse]),[[[],false]]);
+ assert.deepEqual([...empty.values()].map(entry=>[entry.commitPaths,entry.coarse]),[[[],false]]);
+ // (review H1) The key does not depend on where or how it is computed: the common directory, a worktree whose attributes
+ // or diff settings differ, give the same entry.
+ const [, left]=pairs.find(([name])=>name==='whitespace');
+ const inCommon=computeCommitIndex(path.join(repo,'.git'),[left],base).get(left);
+ write('.gitattributes','t.txt -diff\n');git('config','diff.noprefix','true');git('config','diff.algorithm','histogram');git('config','core.quotePath','false');
+ assert.deepEqual(computeCommitIndex(repo,[left],base).get(left).commitPaths,inCommon.commitPaths);
+});
+
+test('#2831 (review H1): a copy stops as before when the PR worktree reads its files with other attributes or diff settings',t=>{
+ const f=unpushed(t);
+ f.git('switch','-q','--detach',f.head);f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');f.git('switch','-q','published-topic');
+ f.git('branch','-q','-D','wip-topic');
+ // The entry of the reviewed commit is computed in the common directory when the review is recorded.
+ f.findings('wip-topic',f.wip,{scopeBase:f.base});
+ assert(readCommitIndex(f.common,f.wip).length>0);
+ fs.writeFileSync(path.join(f.repo,'.gitattributes'),'wip.txt -diff\n*.txt binary\n');
+ f.git('config','diff.noprefix','true');f.git('config','diff.algorithm','patience');f.git('config','diff.renames','copies');
+ assert.match(judgedAlike(f,head,f.tip,'other attributes and settings in the PR worktree').message??'',/equivalent change/);
+ assert.deepEqual(judgedAlike(f,f.head,f.tip,'without the copy'),{branches:['published-topic']});
 });

@@ -141,8 +141,8 @@ test('a ready PR passes every item and only read-only gh calls are made',()=>{
  for(const args of log){assert.equal(args[0],'api');assert(!args.some(a=>['-X','--method','-F','--field','--input'].includes(a)));if(args[1]==='graphql')assert.doesNotMatch(args[3],/mutation/);}
 });
 
-// #2831: a long check reads again what its pass is bound to (the PR, the base rules and checks, the revocation), and its
-// read counts from that second read only when all of it is as read before; the expiry itself stays the same.
+// #2831: a long check makes every GitHub read again, and its read begins at that second read only when every answer is
+// the same; the expiry itself stays the same.
 test('#2831: a long check binds its pass to a second read of the same content, and keeps the first start on any change',()=>{
  const timed=(w,{confirmAfterMs,change=()=>{}}={},options={})=>{
   const calls=[];let prReads=0;const inner=runner(w);
@@ -171,7 +171,10 @@ test('#2831: a long check binds its pass to a second read of the same content, a
   ['the HEAD moved',w=>{w.pr.headRefOid=MAIN;}],
   ['a required check reran',w=>{w.runs=w.runs.map(r=>({...r,id:r.id+10,details_url:r.details_url.replace('/runs/1','/runs/2')}));}],
   ['the base moved',w=>{w.pr.baseRefOid='9'.repeat(40);}],
-  ['the grant was revoked',w=>{w.search=[{number:7,user:{login:'u'},body:'x',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];w.comments[7]=[{id:1,body:'asc-merge-grant-revoked',author_association:'OWNER',user:{id:41,login:'u'},created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];w.issues[7].comments=1;},{grantAt:GRANT,scopes:[{kind:'repo',value:REPO}]}],
+  ['the review decision changed',w=>{w.pr.reviewDecision='CHANGES_REQUESTED';}],
+  ['the PR entered the merge queue',w=>{w.pr.isInMergeQueue=true;}],
+  ['the base became strict',w=>{w.rules=w.rules.map(r=>r.type==='required_status_checks'?{...r,parameters:{...r.parameters,strict_required_status_checks_policy:false}}:r);}],
+  ['the grant was revoked',w=>{w.search=[{number:7,repository_url:`https://api.github.com/repos/${REPO}`,user:{login:'u'},body:'x',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];w.comments[7]=[{id:1,body:'asc-merge-grant-revoked',author_association:'OWNER',user:{id:41,login:'u'},created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];w.issues[7].comments=1;},{grantAt:GRANT,scopes:[{kind:'repo',value:REPO}]}],
  ]){
   const changed=timed(world(),{confirmAfterMs:0,change},options);
   assert.equal(changed.result.passed,true,`${why}: the verdict is the first read's`);
