@@ -342,3 +342,12 @@ test('the command with the values written in is read whole: the writes, chmods, 
  assert.deepEqual(resolved('S=./m.sh; "$S" a; bash "$S"'),['./m.sh','./m.sh']);
  for(const c of ['S=read; "$S" X; bash "$S"','S=./m.sh; S=read; "$S" X','S=./m.sh; "$S" X; S=read','S=./m.sh; for f in a; do "${S}x"; done'])assert.deepEqual(resolved(c),[],c);
 });
+
+// (CodeRabbit on a5de703e4) A quoted interpreter name (b'a's'h' m) runs the file m as bash does: the word that may run
+// code is read after quote removal, so the merge in m is refused as written directly, and a reading file m still passes.
+test('a script file run by a quoted interpreter name gets the decision written directly',t=>{
+ const {dir,put}=fixture(t);
+ put('m','gh pr merge 1 --merge\n');put('r','gh pr view 1\n');
+ for(const c of [`b'a's'h' m`,`"bash" m`,`b\\ash m`])assert.deepEqual(shape(decide(c,dir)),shape(decide('gh pr merge 1 --merge',dir)),c);
+ assert.equal(decide(`b'a's'h' r`,dir),null);
+});

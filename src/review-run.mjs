@@ -1154,7 +1154,7 @@ const replacedTestLine=({from,to,why})=>`検証の命令の差し替え：${repl
 function chainGuardStop(chainTest,worktree,decide,restart){
  const refused=testCommandStop(chainTest,worktree,decide);
  if(!refused)return null;
- const why=/（(.*)）。ASCが起動する検証では/.exec(refused)?.[1]??'';
+ const why=/命令である（(.*)）。起動する前に止めた/.exec(refused)?.[1]??'';
  return `ASC review-run: 引き継ぐ再確認の鎖が記録した検証の命令 ${JSON.stringify(chainTest)} は、今のASCのguardが止める命令なので実行しない（${oneLine(why,200)}）。Reviewerを起動していない。続けるには、testだけを実行する命令を--test-commandに渡して同じ命令を実行する（記録した命令をその命令に差し替えて検証し、差し替えた事実と新旧の命令をReviewerへの依頼に書く。--pre-commitを使うなら、commitの後のreview-runにも同じ--test-commandを付ける）。作業のbranchのlight-path.jsonの宣言は、初回の検証には使わない。新しい初回から検証を選び直すなら、${restart}`;
 }
 /**

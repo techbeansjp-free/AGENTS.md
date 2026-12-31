@@ -5671,7 +5671,7 @@ function checkCode(command,ctx,depth,bound){
  // the shell (review M3).
  // N3: code read below the Bash command that may write a file (or derive one from a file written from outside) is read
  // too, so the scripts that the Bash command runs are matched against what it wrote (a path is not needed there)
- if(!RUNS_CODE.test(command)&&!(depth>0&&(NPX.test(command)||WRITES.test(command)||bound.writtenUnknown))&&!(ctx.out&&mayHold(MOVES,command)))return null;
+ if(!mayHold(RUNS_CODE,command)&&!(depth>0&&(NPX.test(command)||WRITES.test(command)||bound.writtenUnknown))&&!(ctx.out&&mayHold(MOVES,command)))return null;
  // Re-check N1: the command list being read (S): dir, where its next command runs on the path where all before it ran
  // and succeeded; after, where the shell is after the list; moved, a move in the list; or, a || in it; prev, where the
  // last command ran (a pipeline runs its parts there). frames: the compound commands and parentheses around it, each
@@ -6053,9 +6053,9 @@ export function externalChangeDecision(input,options={}){
  if(Array.isArray(options.positional)&&options.guardsOnly!==true&&typeof options.literal==='function'&&command.includes('$')){
   // a failure only leaves the values not read (review 009 H3)
   let texts;try{const v=options.literal(command);texts=v?valueTexts(command,v):[];}catch{texts=[];}
-  for(const t of texts)if(RUNS_CODE.test(t)&&once(['v',t]))options.positional.push({command:t,guardsOnly:true});
+  for(const t of texts)if(mayHold(RUNS_CODE,t)&&once(['v',t]))options.positional.push({command:t,guardsOnly:true});
  }
- if(!RUNS_CODE.test(command))return null;
+ if(!mayHold(RUNS_CODE,command))return null;
  const env=options.env??process.env;
  const scripts=Array.isArray(options.scripts)?options.scripts:null;
  const cwd=typeof input.cwd==='string'&&P.isAbsolute(input.cwd)?P.normalize(input.cwd):null;
