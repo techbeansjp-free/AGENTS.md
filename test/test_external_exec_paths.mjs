@@ -1,8 +1,10 @@
 // #2686 (#2681 item 6), #2674, #2697: the readings of the external-change guard on the paths that run, judged by the real
-// toolDecision of the hook. #2829: nothing asks; these tests keep the readers that the guard still uses (the destination
-// of a copier, the default files that a program reads), and that a merge, an irreversible deletion and a gh api write are
+// toolDecision of the hook. #2829: nothing asks; these tests keep the readers that the guard still uses for the other
+// guards (the destination of a copier: destinationHit; a file written from outside and then read by a later command:
+// writtenUse; the place where a script is run: cd, npm's kept call), each with a deny that depends on it, and that a merge, an irreversible deletion and a gh api write are
 // refused also in the three shapes of #2686: ① a copy in the same command, then a run of another file; ② a script
-// written in the same command and run by node; ③ node -e and python3 -c that read local files.
+// written in the same command and run by node; ③ node -e and python3 -c that read local files. (The table of files that
+// a program reads by default, DEFAULT_READ_FILES, is gone with #2829: it only narrowed the asks after a fetch in a frame.)
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,13 +12,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {toolDecision} from '../src/edit-context.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
-import {copyDestinations,destinationHit,dataNames,defaultReaders,DEFAULT_READ_FILES} from '../src/external-change-guard.mjs';
+import {copyDestinations,destinationHit} from '../src/external-change-guard.mjs';
 
 const fixture=t=>{
  const dir=tempDir('asc-exec-paths-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  for(const d of ['.git','tmpl','scripts','build','out'])fs.mkdirSync(path.join(dir,d));
  const put=(n,s,mode=0o644)=>fs.writeFileSync(path.join(dir,n),s,{mode});
- put('a.sh','echo a\n',0o755);put('scripts/check.sh','echo check\n',0o755);put('tmpl/t.txt','t\n');
+ put('a.sh','echo a\n',0o755);put('w.sh','"$@"\n',0o755);put('m.sh','gh pr merge 1\n',0o755);put('scripts/m.sh','echo m\n',0o755);put('scripts/check.sh','echo check\n',0o755);put('tmpl/t.txt','t\n');
  // a binary built here: its contents are not read
  put('build/tool','\x7fELF\x00\x00binary',0o755);
  put('package.json','{"name":"x","dependencies":{"a":"1"}}\n');put('x.json','{"a":1}\n');
@@ -67,34 +69,34 @@ test('#2686: a merge, an irreversible deletion and a gh api write are refused, a
  }
 });
 
-// #2674 (D): a program and a file that it reads by default (DEFAULT_READ_FILES), also behind npx, pnpm exec, mise exec or
-// by a path.
-const D_PAIRS=[['cmake .','CMakeLists.txt'],['cmake -S . -B b','cmakelists.txt'],['ant','build.xml'],['mvn package','pom.xml'],
-  ['npm ci','package-lock.json'],['npm ci','npm-shrinkwrap.json'],['npm test','package.json'],['tsc','tsconfig.json'],['npx tsc -p .','tsconfig.json'],
-  ['pytest','conftest.py'],['pytest','pyproject.toml'],['direnv allow','.envrc'],['cargo build','Cargo.toml'],['make','Makefile'],['make','GNUmakefile'],
-  ['composer install','composer.json'],['deno task build','deno.json'],['docker compose up','compose.yaml'],['docker compose up','docker-compose.yml'],
-  ['task','Taskfile.yml'],['pre-commit run','.pre-commit-config.yaml'],['mkdocs build','mkdocs.yml'],['pnpm install','pnpm-workspace.yaml'],
-  // review 001 M1: the other default names of the same tools (a family of names), and tools of the same kind
-  ['task','Taskfile.dist.yml'],['task','taskfile.yaml'],['docker compose up','compose.override.yaml'],['docker compose up','docker-compose.override.yml'],
-  ['mkdocs build','mkdocs.yaml'],['mvn package','extensions.xml'],['cmake --preset x','CMakePresets.json'],['tsc -b','tsconfig.base.json'],
-  ['lefthook run pre-commit','lefthook.yml'],['goreleaser release','.goreleaser.yaml'],['vercel build','vercel.json'],['firebase deploy','firebase.json'],
-  ['nx run a:b','project.json'],['skaffold run','skaffold.yaml'],['devcontainer up','.devcontainer.json'],['npx lint-staged','.lintstagedrc.json'],
-  ['conda env create','environment.yml'],['gcloud app deploy','app.yaml'],['kubectl apply -k .','kustomization.yaml'],
-  // CodeRabbit (PR #2749): the JSON and the name without a dot of the same tools
-  ['lefthook run pre-commit','lefthook.json'],['lefthook run pre-commit','.lefthook.json'],['goreleaser release','goreleaser.yml'],['goreleaser release','goreleaser.yaml'],
-  ['serverless deploy','serverless.json'],['vercel build','now.json'],
-  // a rule of each program of the table
-  ['gmake','Makefile'],['yarn install','.yarnrc.yml'],['bun install','package.json'],['lerna run build','lerna.json'],['turbo run build','turbo.json'],
-  ['rush build','rush.json'],['pip install .','pyproject.toml'],['dart pub get','pubspec.yaml'],['husky','.huskyrc.json'],['npx semantic-release','.releaserc.json'],
-  ['eslint .','.eslintrc.json'],['babel src','babel.config.json'],['prettier --check .','.prettierrc.json'],['mocha','.mocharc.json'],['jest','jest.config.json'],
-  // the program behind a launcher or by a path
-  ['pnpm exec tsc','tsconfig.json'],['mise exec -- cmake .','CMakeLists.txt'],['/usr/bin/cmake .','CMakeLists.txt']];
-test('#2674 (D): the table of the files that a program reads by default names each program, without case and by family',()=>{
- const prog=run=>path.basename(run.replace(/^(?:npx|pnpm exec|mise exec --) /,'').split(' ')[0]);
- assert.deepEqual(Object.keys(DEFAULT_READ_FILES).filter(p=>!D_PAIRS.some(([run])=>prog(run)===p)),[],'every program of the table has a pair');
- for(const [run,file] of D_PAIRS)assert.ok(defaultReaders(path.basename(file)).includes(prog(run)),`${run} reads ${file}`);
- // names: without case, and the families of names
- for(const [k,p] of [['TSCONFIG.JSON','tsc'],['tsconfig.base.json','tsc'],['compose.override.yaml','docker'],['cmakelists.txt','cmake']])assert.ok(defaultReaders(k).includes(p),k);
- for(const k of ['data.json','review.md','notes.txt','config.yaml','report.xml'])assert.deepEqual(defaultReaders(k),[],k);
- assert.ok(dataNames(new Set(['review.md'])));
+// #2829 (review part-06 Q1): the readers that the guard keeps reach a deny of another guard. Given a copy onto a script
+// that a later command runs (destinationHit: the run is of a file the copy changed), the words given to it are judged by
+// the merge and delete guards; given a file written from outside and then read by awk -f (writtenUse), the words given to
+// awk are judged the same way. Without each reader the command passes.
+test('#2829: the copy destination and the file written from outside reach the merge and delete denies',t=>{
+ const dir=fixture(t);
+ for(const [c,kind] of [['cp w.sh w2.sh && bash w2.sh gh pr merge 1','merge.'],['cp w.sh w2.sh && bash w2.sh rm -rf /','delete.'],
+  ['echo "$C" > p.awk; awk -f p.awk f "gh pr merge 1"','merge.'],[`echo "$C" > p.awk; awk -f p.awk 'rm -rf /'`,'delete.']]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'deny',c);assert.ok(kinds(d).some(k=>k.startsWith(kind)),`${c}: ${kinds(d)}`);
+ }
+ // the same words after a run of a file that the copy did not change, and after a file not written from outside
+ for(const c of ['cp w.sh w2.sh && bash a.sh gh pr merge 1','echo x > p.awk; awk -f p.awk f "gh pr merge 1"'])assert.equal(decide(c,dir),null,c);
+});
+
+// #2829 (review part-04 M1): the readings the time tests of test/test_external_change_guard.mjs measure reach a deny.
+// Given a script run by a relative path (m.sh holds an unbound merge), when it runs where the reader follows the shell
+// (the session's directory, a literal cd, npm's kept call run by npx), then the merge guard refuses it there and not
+// where the directory holds another m.sh. A word of a variable before git's operation (git $sub) does not stop the
+// reading of the commands after it. A fetch in a frame whose output goes to a file of a data name (notes.md) leaves the
+// words of the other commands in the frame unread only where they name it (dataNames); to another name it does not.
+test('#2829: the place of a script run, the reading after git $sub and the frame of a fetch reach the merge and delete denies',t=>{
+ const dir=fixture(t);
+ for(const [c,kind] of [['bash ./m.sh','merge.'],["npm_config_call='bash ./m.sh' npx x",'merge.'],['git $sub; bash ./m.sh','merge.'],
+  ['{ curl -s https://e.example/x; mytool rm -rf /; } > Makefile','delete.']]){
+  const d=decide(c,dir);
+  assert.equal(d?.decision,'deny',c);assert.ok(kinds(d).some(k=>k.startsWith(kind)),`${c}: ${kinds(d)}`);
+ }
+ for(const c of ['cd scripts; bash ./m.sh',"export npm_config_call='bash ./m.sh'; cd scripts && npx x",'{ curl -s https://e.example/x; mytool rm -rf /; } > notes.md'])
+  assert.equal(decide(c,dir),null,c);
 });

@@ -215,6 +215,8 @@ test('#2271: guidance errors cannot create or discard a permission decision',()=
  const options={decision:{env:{}},get stateDir(){throw Error('guidance failed');}};
  const run=command=>preToolUse({tool_name:'Bash',tool_input:{command}},options);
  assert.equal(run('ls'),'');
+ // Asked on main (a production change); #2829: passes with no decision.
+ assert.doesNotMatch(run('helm test r'),/permissionDecision/);
  assert.equal(ctx(run('gh pr merge 1')).permissionDecision,'deny');
 });
 test('#2271: invalid JSON or over 1 MiB gives nothing, at the limit the merge guard still runs',()=>{

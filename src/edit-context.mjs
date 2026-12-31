@@ -881,8 +881,8 @@ export function commitChainDecision(input,options={}){
   return chainDeny(wt,why,'');
  }
  // #2326 (review M1, re-check): Claude Code matches a rule written as `Bash(git commit:*)` against the command's start,
- // so it does not stop the chain's `git -C <wt> commit`. A deny or ask rule that would stop a bare git add or commit in
- // any settings file the Host reads is applied here to the chain (an unreadable settings file asks).
+ // so it does not stop the chain's `git -C <wt> commit`. A deny rule that would stop a bare git add or commit in any
+ // settings file the Host reads is applied here to the chain (an ask rule, and a settings file that cannot be read, are not).
  // Only for a chain that stages or commits (review L1); a relative worktree is read from the shell's directory (review M1).
  if(committing&&wt&&!wt.expand&&wt.v)return commitRuleDecision(cwd,path.resolve(cwd,wt.v),{...options.commitRules,commands:ran});
  return null;
@@ -1205,7 +1205,7 @@ export function toolDecision(input,options={}){
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{if(malformedInput(input))return null;}catch{return null;}
  const positional=[],scripts=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
- let refused=null;
+ let refused=null,failed=false;
  // #2756: a command judged for the merge, delete and gh api guards only (options.guardsOnly): those guards, and the
  // external-change guard only for the scripts and "$@" commands it reads (its own decision is not used); a decision that
  // only says a form was not read (UNREAD_KINDS) adds nothing, as for the scripts. The Bash command with the values
@@ -1227,7 +1227,7 @@ export function toolDecision(input,options={}){
    // gh `true` pr "$@": the merge guard's merge.chosen, as for gh `true` pr merge 1); else the guard's own refusal
    if(d?.decision==='deny'&&decide===externalChangeDecision&&(positional.length||scripts.length)){refused=d;break;}
    if(d?.decision==='deny')return d;
-  }catch{/* a decision that fails gives nothing (the call is left to the Host) */}
+  }catch{failed=true;/* a decision that fails gives nothing in the hook (the call is left to the Host); see failClosed */}
  }
  // #2609 (C): each command a wrapper's "$@" runs is judged by every guard as if written directly where the wrapper runs
  // (bash w.sh gh pr merge 1 as gh pr merge 1), so reading the wrapper's "$@" does not let a merge or deletion through
@@ -1255,9 +1255,7 @@ export function toolDecision(input,options={}){
   if(depth+1>=POSITIONAL_DEPTH)return guided('deny','external.deep',`ASCのhookの読取り：${at}は、wrapperの入れ子が深すぎて読まない。`);
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
-  // #2716: where the place of the command is not known (no x.cwd), the git of the call's cwd is not its git: a push
-  // there is judged by its words alone (no reader of git)
-  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,...(x.cwd?{}:{gitRun:null}),positionalDepth:depth+1,valuesTop:false,...x.unread?{unreadTail:true}:{}});
+  const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,positionalDepth:depth+1,valuesTop:false,...x.unread?{unreadTail:true}:{}});
   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
  }
  // the code of each shell script file run (read by the external-change guard: from disk, or written in the Bash command)
@@ -1272,28 +1270,30 @@ export function toolDecision(input,options={}){
   for(const decide of SCRIPT_DECISIONS){
    let d;
    try{d=decide({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,script:{args:x.args}});}
-   catch{continue;}
+   catch{failed=true;continue;}
    if(!d||kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
    if(d.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
   }
  }
- return refused;
+ // options.failClosed: a caller with no Host behind it (a command ASC starts itself, the exec-time shim) is refused when a
+ // guard could not judge it, so a failing guard does not let a merge or a deletion run there unconfirmed
+ return refused??(failed&&options.failClosed===true?guided('deny','check.failed','ASCのguardの判定に失敗した。Hostの確認が無い所で起動する命令なので、実行しない。'):null);
 }
 /**
  * The guards' judgement of a command ASC starts itself, not through the Bash tool, so no PreToolUse hook saw it: a test
  * command (--test-command, or the testCommand of .agent-skill-chain/light-path.json that review-run, host-session's
  * re-check and local-check run). command: shell text, or argv words (quoted as one Bash command). The caller stops before
- * it starts anything when this gives a deny; a judgement that fails gives null, as in the hook. null: the command runs as
- * before.
+ * it starts anything when this gives a deny; a judgement that fails is a deny too (check.failed: no Host decides here).
+ * null: the command runs as before.
  */
 export function startedCommandDecision(command,cwd,decide=toolDecision){
  const text=Array.isArray(command)?command.map(x=>shellArg(String(x),'linux')).join(' '):String(command);
- try{return decide({tool_name:'Bash',cwd,tool_input:{command:text}});}catch{return null;}
+ try{return decide({tool_name:'Bash',cwd,tool_input:{command:text}},{failClosed:true});}catch{return guided('deny','check.failed','ASCのguardの判定に失敗した。');}
 }
 // Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
 // exclusive marker as the edit guidance. Without a session id, or when the marker cannot be made for another reason
-// than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (an asked
-// call: refused, it runs nothing and its guidance reaches no one) it only reads the marker, so a refusal does not use
+// than an existing one, it is given (a lost marker repeats a section; it never drops one). With mark false (a refused
+// call: it runs nothing and its guidance reaches no one) it only reads the marker, so a refusal does not use
 // up the section.
 // State is observed only after the lazy storage-capability check; no factory call creates state.
 export function onceGiven(input,stateDir=defaultStateDir(),mark=true,storageReady=storageCapability(stateDir)){
@@ -1326,7 +1326,7 @@ export function onceGiven(input,stateDir=defaultStateDir(),mark=true,storageRead
    const observed=readMarker(at(id)),recovery={};
    const observedState=noticeState(at(id),input,transcript??=responseTranscript(input).file,observed,recovery);
    // #2380 D4: without a transcript the marker of an earlier call stays (once per session); the safety gate reads
-   // state(), which stays 'unknown', so it still asks (#2325).
+   // state(), which stays 'unknown', so the call is left to the Host (#2325, #2829).
    if(observedState==='unknown'&&observed&&recovery.noTranscript&&!recovery.releaseFailed)return false;
    if(observedState==='unknown'&&observed&&recovery.canRetire)removeIfSame(at(id),observed.raw,recovery);
    if(recovery.releaseFailed){unavailable.add(id);return null;}
@@ -1519,16 +1519,15 @@ function operationText(input,options,mark=true){
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and
 // the rewritten or confirmed command gets it), else the guidance as before (byte for byte: a call without a decision
 // gives exactly editContext's output). A `gh pr merge` adds the merge sections (#2116), and a PR creation or a
-// `host-session` launch adds theirs: to an ask (the confirmed call runs with them) and before the edit guidance of the
-// same call; a deny stays the decision alone. Without a decision the context reaches the model with the call's result.
-// An ask gives the once-per-session sections not given yet without marking them: a refused call does not use them up.
+// `host-session` launch adds theirs, before the edit guidance of the same call; a deny stays the decision alone (the
+// hook never asks). Without a decision the context reaches the model with the call's result.
 function permissionOutput(d,additionalContext=''){
  return JSON.stringify({hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:d.decision,permissionDecisionReason:d.reason,...(additionalContext?{additionalContext}:{})}});
 }
 // #2179 (owner decision 2026-12-15): the model-selection rule comes before the first model-naming launch of a session,
 // as a refusal whose reason holds the rule (ruleGate of src/merge-guard.mjs; #2716: the merge rule is not gated, it comes
 // from merge-check). With another refusal of the same
-// call both reasons come at once (one retry); an ask is replaced by the refusal and comes again with the retry.
+// call both reasons come at once (one retry).
 function gateOf(input,options){
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  try{

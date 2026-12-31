@@ -3998,6 +3998,10 @@
    "code": "code:src/edit-context.mjs#commitRuleDecision"
   },
   {
+   "kind": "check.failed",
+   "code": "code:src/edit-context.mjs#startedCommandDecision"
+  },
+  {
    "kind": "external.operation",
    "code": "code:src/external-change-guard.mjs#externalChangeDecision"
   },

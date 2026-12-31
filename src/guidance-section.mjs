@@ -374,7 +374,7 @@ export const shellArg=(x,platform=process.platform)=>platform==='win32'?`"${x}"`
  * refused `cd <wt> && … git commit` 4 of 4 times), and none is needed. The hook refuses a git add or commit after
  * --pre-commit that does not name the same worktree (commitChainDecision, src/edit-context.mjs). Claude Code matches a rule written as
  * `Bash(git commit:*)` against the command as written (measured: it does not stop `git -C <wt> commit`), so the hook
- * applies the deny and ask rules for git add and commit of the settings the Host reads to the chain (commitRuleDecision).
+ * applies the deny rules for git add and commit of the settings the Host reads to the chain (commitRuleDecision).
  * The message is best a file outside the worktree (`git add -A` would commit one inside it); the hook does not judge it. `review-run --pre-commit` runs the test on the working tree before it (a
  * failure, or a test that changes the tree, ends the && chain before the commit); the review-run after it does not run
  * that test again when HEAD holds the tested tree. `args`/`after`: the arguments of the two review-run calls after the

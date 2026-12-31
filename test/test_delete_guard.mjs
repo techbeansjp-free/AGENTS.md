@@ -78,12 +78,46 @@ const PASS=[
  'gh pr create --title "x" --body "find / -delete"','grep -rn "rm -rf" src','npm test','git status',
 ];
 
+// #2829: every command that asked on main now passes (null), each in the fixture it asked in. A deny here would be a new stop.
+const FORMER_ASK={
+ plain:['rm -rf /Users/u/Library/Caches','rm -rf ~/other-project/build','rm -rf /opt/homebrew/var/x','sudo rm -rf /usr/local','echo hi && rm --recursive ~/x',
+  `rm -rf ${REPO}/.git/rebase-merge`,'find ~ -name "*.log" -delete','rm -rf /var/folders/qc/sqx/C/cache','find /data -name "*.tmp" -exec rm {} \\;',
+  'rm -rf .g*/objects','rm -rf .[g]it/index','find .gi?/objects -delete','rm -rf .g[x]*/objects'],
+ quoted:['rm -rf build[1]/dist',"rm -rf 'a\\\\*'?/dist",'rm -rf build[0-9]/dist','rm -rf packages/*/build[1]/dist',
+  "rm -rf packages/*/'build[1]'/dist","rm -rf packages/*/'build[1]'/dist/"],
+ links:['rm -rf "DIR/link/project-data"','find -L "DIR/link" -delete','find link/sub -delete','find -H link -name "*.log" -delete',
+  'rm -r link/../project-data','rm -rf link/*','cd link && rm -rf sub','find -L local -delete'],
+ follow:['find -L build -name "*.log" -delete','find -L build -name "*.log" -exec rm {} +','find -L build -depth -exec rm -rf {} +',
+  'find build -follow -delete','find build -follow -execdir rm {} +','find -P -L build -delete',"find build -name '-follow' -follow -delete",
+  "find build -name '-name' -follow -delete","find build -printf '-name' -follow -delete",'find -L -P build -follow -delete',
+  'find build -exec echo -fprintf \\; -follow -delete','find build -exec echo -name {} + -follow -delete','find build -ok echo -name \\; -follow -delete'],
+ globs:['find -L apps/* -name "*.log" -delete','rm -rf link/*/x','rm -rf alias/*/x','find -L link/* -delete','rm -rf packages/*/cache/x','rm -rf packages/**/tmp'],
+ copies:['ln -s ~ l && rm -rf l/project-data','mv old l; rm -rf l/data','cp -s src l && rm -rf l/data',
+  'cp --symbolic-link src l; rm -rf l/a/b','ln -s ~ l && find -L l -delete','sudo /bin/ln -s ~ l; find -H l -delete',
+  'ln -s ~ l && sh -c "rm -rf l/data"','ln -s ~ l && rm -rf l/*/data','sh -c "ln -s ~ l"; rm -rf l/data',
+  'echo $(ln -s ~ l); rm -rf l/data','ln -s ~ existing/l && rm -rf existing/*/data',
+  'ln -s ~ l && rm -rf l','ln -s ~ l && find l -delete','cp -as src dst; rm -rf other','cp -l src dst; rm -rf other',
+  'rm -rf other; cp --link src dst','cp -a src dst; rm -rf dst','mv missing dst; rm -rf dst','mv alias dst; rm -rf dst',
+  'mv build dst; rm -rf dst/h/data','cp -t dst src; rm -rf dst/x','mv --target-directory dst src; rm -rf dst/x',
+  'cp --target-directory=dst src; rm -rf dst/x','cp -atdst src; rm -rf dst/x','cp src "$D"; rm -rf other',
+  'mv src */dst; rm -rf other','cp src $(cat dest); rm -rf other','cp src existing/l; rm -rf existing/*/data',
+  'cp src alias/l; rm -rf build/l/data','cp src dst; rm -rf ds[t]/data','cp src dst; rm -rf ds[!x]/data','cp -a src alias; rm -rf build/src/data','cd build; cp ../src l; cd ..; rm -rf build/l/x',
+  'sh -c "cp src dst"; rm -rf dst/x','cp src dst; sh -c "rm -rf dst/x"'],
+ loops:['while :; do rm -rf l/data; mv other l; break; done','for i in 1 2; do rm -rf l/data; mv other l; done',
+  'f(){ rm -rf l/data; }; mv other l; f','function f { rm -rf l/data; }; mv other l; f','rm -rf l/data & mv other l','mv other l; rm -rf l/data'],
+ replaced:['rm -rf l && ln -s ~ l && rm -rf l/project-data','ln -sfn ~ l && rm -rf l/data'],
+ inherited:['rm -rf $HOME/.npm/_cacache','rm -rf "$HOME/Library/Caches"','rm -rf "${HOME}/.cache/x"','rm -rf "$HOME/r/repo/dist"',
+  'TMPDIR=/; rm -rf "$TMPDIR/x"','H="$HOME"; rm -rf "$H/.npm/_cacache"'],
+};
+const formerAsksPass=(at,list,dir='')=>{for(const c of list){const r=at(c.replaceAll('DIR',dir));assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);}};
+
 test('deny: an unassigned variable, a command substitution, roots and their contents, the repository root and .git',()=>{
  for(const c of DENY){const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の拒否：.*明示の絶対pathで書き直/,c);}
 });
 test('pass: worktree cleanup, explicit paths in the working areas, mktemp -d, and deletion text that is only data',()=>{
  for(const c of PASS)assert.equal(decide(c),null,c);
  for(const tool of ['Edit','Write','Read'])assert.equal(deleteDecision({tool_name:tool,cwd:REPO,tool_input:{command:'rm -rf /',file_path:'/x'}},options),null);
+ formerAsksPass(decide,FORMER_ASK.plain);
 });
 test('the reasons say what was refused and how to go on (an explicit absolute path; a root itself is not deleted)',()=>{
  assert.match(decide('rm -rf "$TMPDIR"').reason,/対象 \$TMPDIR は、このcommandの中で値を入れていない変数 \$TMPDIR を使う.*rm -rf \/tmp\/作業名/);
@@ -197,6 +231,7 @@ test('#2277: quoted glob characters name literal paths, including real symlinks'
  fs.symlinkSync('/usr/share',path.join(dir,'packages/a/build[1]'));
  for(const c of ["rm -rf 'link[1]/.git'","rm -rf 'link[1]'/.g*","rm -rf '.git'","find . -name '.g*' -delete"])
   assert.equal(at(c)?.decision,'deny',c);
+ formerAsksPass(at,FORMER_ASK.quoted);
 });
 
 test('#2277: shells read code on stdin after option values, scripts and cat receive data',()=>{
@@ -230,6 +265,7 @@ test('#2271: check existing symlinks before normalising a recursive deletion, ev
   assert.equal(at(c)?.decision,'deny',c);
  for(const c of ['rm -rf local/sub','find -H local -delete','rm -rf missing/sub','rm -rf link'])
   assert.equal(at(c),null,c);
+ formerAsksPass(at,FORMER_ASK.links,dir);
 });
 
 test('#2271: find -L and -follow can traverse links below each starting point, deny still wins',t=>{
@@ -243,6 +279,7 @@ test('#2271: find -L and -follow can traverse links below each starting point, d
   "find build -name '-follow' -delete","find build -iname '-follow' -delete",'find -L -P build -delete',
   'find -L -H build -delete','find build -exec rm -rf out {} +','find build -exec echo -follow \\; -delete'])
   assert.equal(at(c),null,c);
+ formerAsksPass(at,FORMER_ASK.follow);
 });
 
 test('#2271: a root glob that reaches a dot entry is denied regardless of shell settings',t=>{
@@ -324,6 +361,7 @@ test('#2271: parent globs pass for ordinary directories; a root glob or .git is 
  for(const c of ['rm -rf ./*','rm -rf ./**','rm -rf ./**/.git','rm -rf .git/*/tmp','rm -rf link/*/x; rm -rf /',
   'rm -rf .*/objects','rm -rf .*/build','rm -rf .?*/refs'])
   assert.equal(at(c)?.decision,'deny',c);
+ formerAsksPass(at,FORMER_ASK.globs);
 });
 
 test('#2271: copies, moves and links before a deletion pass; a deny in the same command still wins',t=>{
@@ -342,6 +380,21 @@ test('#2271: copies, moves and links before a deletion pass; a deny in the same 
   'mkdir -p out && rm -rf out/tmp','echo "ln -s ~ l" && rm -rf l/data','ln -s ~ l && rm -f l','rm -rf ./build'])
   assert.equal(at(c),null,c);
  assert.equal(at('ln -s ~ l && rm -rf ./build && rm -rf /')?.decision,'deny');
+ formerAsksPass(at,FORMER_ASK.copies);
+});
+
+test('#2829: loops, functions, background jobs and a replaced directory or link that delete through a link pass',t=>{
+ const dir=tempDir('asc-delete-order-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
+ fs.symlinkSync(HOME,path.join(dir,'other'));
+ fs.mkdirSync(path.join(dir,'build'));
+ formerAsksPass(at,FORMER_ASK.loops);
+ const link=path.join(dir,'l');
+ fs.mkdirSync(link);
+ formerAsksPass(at,FORMER_ASK.replaced.slice(0,1));
+ fs.renameSync(link,path.join(dir,'local'));
+ fs.symlinkSync('local',link);
+ formerAsksPass(at,FORMER_ASK.replaced.slice(1));
 });
 
 const state=t=>{const dir=tempDir('asc-delete-hook-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {stateDir:path.join(dir,'state'),decision:options};};
@@ -404,6 +457,7 @@ test('#2186: an inherited $TMPDIR or $HOME is the hook\'s own value when absolut
   for(const c of ['rm -rf "$TMPDIR/x"','rm -rf $HOME/.npm/_cacache'])assert.equal(at(c,bad)?.decision,'deny',`${c} ${JSON.stringify(bad)}`);
  }
  assert.equal(at('HOME=/tmp/h; rm -rf "$HOME/x"',env),null);
+ formerAsksPass(c=>at(c,env),FORMER_ASK.inherited);
 });
 test('#2186 review: an assignment, env, unset, eval, source or a function that may change $TMPDIR or $HOME keeps them unknown',()=>{
  const T=options.tempDirs[0];

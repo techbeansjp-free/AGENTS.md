@@ -132,8 +132,8 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
 Then(...nodeTest('H3: a --test-command the guards deny is not run, also when it is the stored command of a chain',undefined,async t=>{
  assert.match(testCommandStop('gh pr merge 12 --merge','/w'),/guardが拒否する命令/);
  assert.equal(testCommandStop('node --test','/w'),null,'an ordinary test command passes');
- // #2829: the hooks never ask: a judgement that fails is ignored as in the PreToolUse hook
- assert.equal(testCommandStop('x','/w',()=>{throw Error('boom');}),null);
+ // a judgement that fails stops the test command: ASC starts it itself, so no Host decides it (#2829: check.failed)
+ assert.match(testCommandStop('x','/w',()=>{throw Error('boom');}),/guardの判定に失敗した/);
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const marker=path.join(f.root,'ran');
  for(const command of [`gh pr merge 12 --merge && touch ${marker}`]){

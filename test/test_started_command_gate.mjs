@@ -15,7 +15,8 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {ansiC,lex} from '../src/bash-writes.mjs';
 import {deleteDecision} from '../src/delete-guard.mjs';
 import {mergeDecision} from '../src/merge-guard.mjs';
-import {startedCommandDecision} from '../src/edit-context.mjs';
+import {startedCommandDecision,toolDecision,DECISIONS} from '../src/edit-context.mjs';
+import {kindsOf} from '../src/write-guidance.mjs';
 import {runVerification,runReviewRun} from '../src/review-run.mjs';
 import {runSelected} from '../src/probe.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
@@ -58,12 +59,18 @@ function repo(t,testCommand){
  return {root,head:g('rev-parse','HEAD')};
 }
 
-test('startedCommandDecision: argv is judged as one Bash command; an ordinary test is not stopped; a failing judgement gives none',()=>{
+test('startedCommandDecision: argv is judged as one Bash command; an ordinary test is not stopped; a failing judgement stops it (no Host decides there)',()=>{
  assert.equal(startedCommandDecision(['node','--test'],'/tmp'),null);
  assert.equal(startedCommandDecision(DENIED,'/tmp')?.decision,'deny');
  assert.equal(startedCommandDecision(['sh','-c',"$'\\x67h' pr merge 1 --merge"],'/tmp')?.decision,'deny');
  assert.equal(startedCommandDecision('rm -rf /','/tmp')?.decision,'deny');
- assert.equal(startedCommandDecision(['x'],'/tmp',()=>{throw Error('boom');}),null);
+ assert.deepEqual([...kindsOf(startedCommandDecision(['x'],'/tmp',()=>{throw Error('boom');}))],['check.failed']);
+ // a guard that throws inside the judgement refuses too (failClosed), while the hook leaves the same call to the Host
+ DECISIONS.unshift(()=>{throw Error('boom');});
+ try{
+  assert.deepEqual([...kindsOf(startedCommandDecision(['node','--test'],'/tmp'))],['check.failed']);
+  assert.equal(toolDecision({tool_name:'Bash',cwd:'/tmp',tool_input:{command:'node --test'}}),null);
+ }finally{DECISIONS.shift();}
 });
 
 test('review-run: a declared testCommand the guards would refuse is not started; an ordinary declared test is',t=>{

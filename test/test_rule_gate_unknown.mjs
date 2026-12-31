@@ -24,3 +24,10 @@ test('a launch with a merge in one command is gated for the model rule only, wit
  assert.ok(!outcome.reason.includes(ruleText('merge-grant',{moment:'before operation'}).split('\n').slice(1).join('\n')));
 });
 
+// #2829: a rule whose delivery cannot be confirmed asked on main; now the call passes (null) and the Host decides.
+test('an unconfirmed delivery passes: unknown state, a delivered marker with no source, a lost claim read back as unknown',()=>{
+ const unknown=Object.assign(()=>false,{given:()=>false,state:()=>'unknown'});
+ const noSource=Object.assign(()=>false,{given:()=>true,state:()=>'delivered',source:()=>null});
+ for(const [name,once] of [['unknown state',unknown],['delivered without a source',noSource],['lost claim, then unknown',competing({'model-selection':'unknown'})]])
+  assert.equal(ruleGate(agent,{once,env:{}}),null,name);
+});

@@ -5,7 +5,10 @@ import {tempDir} from './helpers/temp-dir.mjs';
  * of gh or git that the input, a substitution or the lexer's reading of a word chooses only at run time (#2640 step 2).
  * Else it reads the command for the other guards (options.scripts, options.positional: test/test_wrapper_positional.mjs,
  * test/test_external_unread_gate.mjs). These tests keep the refusal, the lexer's record of the expansions, and the time
- * bounds of the reader (linear in the words, bounded on cut-offs).
+ * bounds of the reader (linear in the words, bounded on cut-offs). The bounded-time tests of long commands end with a
+ * refused command (P), so a bound that cuts the reading short shows in the decision, not only in the time. The linear
+ * tests of the directory readings end with a script run by a relative path (M); the denies that depend on where it is
+ * read (cd, env -C, npm's kept call) are in test/test_external_exec_paths.mjs.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +22,16 @@ import {assertLinear} from './helpers/linear-time.mjs';
 import {CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 
 const CWD='/r/repo';
+// A later command that is refused (external.operation): the reading of a long command before it must still find it.
+const P='; git $(echo push) -f';
+// A script run by a relative path: read where the reader follows the shell's directory (cd, env -C, npm's call), and
+// handed to the other guards from there (options.scripts; its denies: test/test_external_exec_paths.mjs).
+const M='bash ./m.sh';
+// A command cut by its readings (CUT: nested npm exec readings past the bound) and code nested in a command whose word
+// ends elsewhere in bash than in zsh (dialect): checkExternal stops reading at either, so only chosenOperationIn finds a
+// chosen operation after them (CodeRabbit on PR #2679, architecture finding; #2829 review part-05 M1).
+const CUT_PREFIX=['npm',...Array(300).fill('--o exec --o npm --o exec --o npm')].join(' ')+' eslint; ';
+const DIALECT_PREFIX=`bash -c 'echo "\${X:-'"'"'}"'; `;
 const decide=(command,cwd=CWD,env={})=>externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
 // A shell word of s (single quotes). #2295 (CodeRabbit, carried from #2186): a temporary path in a command is quoted with
 // it, so a TMPDIR with a space in it gives the same words.
@@ -45,28 +58,29 @@ function checkouts(t){
 
 test('#2253 (review M1): many readings of npm exec are decided in bounded time',()=>{
  const unit='--o exec --o npm --o exec --o npm';
- const tail='; aws s3 rm s3://prod/k --recursive';
- const cases=[['npm',...Array(15).fill(unit)].join(' ')+tail,
-  "npm exec -c 'true' "+Array(15).fill('npm --o exec --o').join(' ')+tail,
-  // nested runners whose readings are not all read before the limit
-  ['npm',...Array(300).fill(unit)].join(' ')+' eslint push',
-  ['npm',...Array(15).fill(unit)].join(' ')+' eslint push'];
- for(const [,ms] of decideTimed(cases))assert.ok(ms<2000,`${ms} ms of CPU`);
+ const cases=[['npm',...Array(15).fill(unit)].join(' ')+P,
+  "npm exec -c 'true' "+Array(15).fill('npm --o exec --o').join(' ')+P,
+  // nested runners whose readings are not all read before the limit (cut: the later command is still read)
+  ['npm',...Array(300).fill(unit)].join(' ')+' eslint'+P,
+  ['npm',...Array(15).fill(unit)].join(' ')+' eslint'+P];
+ for(const [d,ms] of decideTimed(cases)){assert.equal(d,'deny');assert.ok(ms<2000,`${ms} ms of CPU`);}
 });
 
 test('#2253 (review 2 M2): a long command is decided in bounded time',()=>{
  const rep=(s,n)=>Array(n).fill(s).join(' ');
- const unit='--o exec --o npm --o exec --o npm',near=['npm',...Array(19).fill(unit)].join(' ')+' eslint push';
- const cases=['tar -cf a.tar '+rep('--exclude x',20000)+'; npm publish',
-  'npm '+rep('--x y',5000)+' publish','yarn '+rep('--x npm',20000)+' publish','docker '+rep('--x image',20000)+' push',
-  'gh '+rep('--x release',20000)+' create','npx '+rep('--x y',20000)+' aws s3 rm s3://prod/k',
-  'gh '+rep('--x release',20000)+' view','docker '+rep('--x image',20000)+' pull; echo push','yarn '+rep('--x npm',20000)+' install; echo publish',
+ const unit='--o exec --o npm --o exec --o npm',near=['npm',...Array(19).fill(unit)].join(' ')+' eslint';
+ // the readers of the words of runners (npm, yarn, npx), of gh's operation words and of a launcher's words; the
+ // refused command after them is still found
+ const cases=['tar -cf a.tar '+rep('--exclude x',20000)+P,
+  'npm '+rep('--x y',5000)+P,'yarn '+rep('--x npm',20000)+P,'docker '+rep('--x image',20000)+' pull'+P,
+  'gh '+rep('--x pr',20000)+' view 1'+P,'npx '+rep('--x y',20000)+P,'yarn '+rep('--x npm',20000)+' install'+P,
   // many commands that each read up to near the bound share one bound
-  Array(40).fill(near).join('; ')+'; echo push'];
+  Array(40).fill(near).join('; ')+P];
  // One child process per command: all of them in one argument list would pass the system's limit.
  for(const c of cases){
   // Measured 0.3-1.7 s each on a loaded machine (linear in the length); before the fix these passed 8 s or more.
-  const [[,ms]]=decideTimed([c]);
+  const [[d,ms]]=decideTimed([c]);
+  assert.equal(d,'deny',c.slice(0,40));
   assert.ok(ms<5000,`${ms} ms of CPU: ${c.slice(0,40)}`);
  }
 });
@@ -82,22 +96,20 @@ test('#2186 (CodeRabbit 1): the call key of npm config set is read in time linea
 test('#2295 (CodeRabbit, carried from #2186): many npm_config_call assignments and chdirs are read in linear time',t=>{
  const {wt,other}=checkouts(t);
  const chain=(n,f=i=>`d${i}`)=>Array.from({length:n},(_,i)=>`-C ${f(i)}`).join(' ');
- // work counts: a chdir below a path that is not there is not looked up again (each looked up every step before it), and
- // git's .git is looked for from the part that is there (not from each part below it); also for steps with ., .. and /
+ // work counts: a chdir of env -C below a path that is not there is not looked up again (each looked up every step
+ // before it); also for steps with ., .. and / (the script it runs is looked for where it lands)
  for(const f of [undefined,i=>`./d${i}`,i=>`d${i}/`,i=>`x/d${i} -C ..`,i=>`../d${i}/e`]){
   let lookups=0;const {realpathSync,lstatSync}=fs;
   fs.realpathSync=(...a)=>{lookups++;return realpathSync(...a);};
   fs.lstatSync=(...a)=>{lookups++;return lstatSync(...a);};
-  try{
-   decide(`env -C ${sq(other)}/a ${chain(3000,f)} git reset --hard`,wt);
-   decide(`git -C ${sq(other)}/a ${chain(3000,f)} reset --hard`,wt);
-  }finally{Object.assign(fs,{realpathSync,lstatSync});}
+  try{decide(`env -C ${sq(other)}/a ${chain(3000,f)} ${M}`,wt);}finally{Object.assign(fs,{realpathSync,lstatSync});}
   assert.ok(lookups<300,`${f}: ${lookups} lookups`);
  }
  // linear in the number (each assignment and each chdir copied the list before it): #2427, told by the ratio of the CPU
- // times of 16,000 and 64,000 (assertLinear), not by a bound in milliseconds
- const assigned=n=>Array.from({length:n},(_,i)=>`npm_config_call=x${i}`).join(' ')+` npm_config_call='terraform apply' npx`;
- const moved=n=>`export npm_config_call='git reset --hard'; env -C ${sq(other)} ${chain(n)} npx x`;
+ // times of 16,000 and 64,000 (assertLinear), not by a bound in milliseconds. The kept call is read as code where npx
+ // runs it (a script it runs is handed from there)
+ const assigned=n=>Array.from({length:n},(_,i)=>`npm_config_call=x${i}`).join(' ')+` npm_config_call='${M}' npx`;
+ const moved=n=>`export npm_config_call='${M}'; env -C ${sq(other)} ${chain(n)} npx x`;
  for(const [make,label] of [[assigned,'many assignments'],[moved,'many chdirs']])
   assertLinear(c=>decide(c,wt),make,label);
 });
@@ -105,10 +117,10 @@ test('#2295 (CodeRabbit, carried from #2186): many npm_config_call assignments a
 test('#2295: long data words and long chdir chains through links are decided in linear time',t=>{
  const {wt,other,src}=checkouts(t);
  fs.mkdirSync(path.join(wt,'cd'));fs.mkdirSync(path.join(other,'sub'));fs.symlinkSync(path.join(other,'sub'),path.join(wt,'lnk'));
- const S=sq(src),R='git reset --hard';
+ const S=sq(src),R=M;
  for(const make of [n=>`echo ${'cd '.repeat(n)}; ${R}`,n=>`printf '%s\\n' ${'pushd '.repeat(n)}; ${R}`,
   n=>`${'set -o; '.repeat(n/2)}${R}`,n=>`echo ${"'>&-' ".repeat(n)}; cd ${S} 2>&1; ${R}`,n=>`echo ${'HOME=/x '.repeat(n)}; bash -c '${R}'`,
-  n=>`cd cd; ${R} ${'x '.repeat(n)}`,n=>`git ${'-C src/.. '.repeat(n/2)}reset --hard`,n=>`git ${'-C lnk/.. -C ../wt '.repeat(n/4)}reset --hard`,
+  n=>`cd cd; ${R} ${'x '.repeat(n)}`,n=>`env ${'-C src/.. '.repeat(n/2)}${R}`,n=>`env ${'-C lnk/.. -C ../wt '.repeat(n/4)}${R}`,
   n=>`echo ${'cd '.repeat(n)} | source /dev/stdin; ${R}`,n=>`eval "$(echo ${'x '.repeat(n)}cd ${sq(other)})"; ${R}`,
   n=>`echo ${'cd '.repeat(n)}; alias echo=cd; ${R}`,n=>`sh -c 'echo ${'cd '.repeat(n)}'; ${R}`,
   n=>`echo cd ${'| cat '.repeat(n/2)}2>&1; ${R}`,n=>`echo ${'cd || true 2>&1 | head; echo '.repeat(n/8)}; ${R}`,n=>`echo ${'cd '.repeat(n)}| xargs -I % sh -c '%; ${R}'`]){
@@ -119,12 +131,12 @@ test('#2295: long data words and long chdir chains through links are decided in 
 
 test('#2311: many replacement options, placeholders and runs of find and parallel are decided in linear time',t=>{
  const {wt}=checkouts(t);
- const R='git reset --hard';
+ const R=M;
  // #2640 (step 2): -I a fills the a of status (git st<input>tus: the subcommand is chosen by the input), so it is refused
  for(const [make,want] of [[n=>`xargs ${'-I % '.repeat(n/3)}sh -c '%; ${R}' < f`,null],[n=>`xargs ${'-I a xargs '.repeat(n/4)}git status < f; ${R}`,'deny'],
   [n=>`xargs -I % sh -c '${'echo %; '.repeat(n/3)}${R}' < f`,null],[n=>`xargs -I % echo ${'% '.repeat(n)}; ${R}`,null],
   [n=>`find . ${'-exec echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`find . ${'-exec '.repeat(n)}\\;; ${R}`,null],
-  [n=>`fd . ${'-x echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`xargs -I % git ${'-c a=b '.repeat(n/3)}reset --hard % < f`,null],
+  [n=>`fd . ${'-x echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`xargs -I % git ${'-c a=b '.repeat(n/3)}log % < f`,null],
   [n=>`parallel ${'-j 2 '.repeat(n/3)}echo ::: 1; ${R}`,null],[n=>`parallel echo ${'{} '.repeat(n)}::: 1; ${R}`,null]]){
   const label=make(4).slice(0,40);
   assertLinear(c=>assert.equal(decide(c,wt)?.decision??null,want,label),make,label);
@@ -149,7 +161,7 @@ test('#2640 step 2: nested ${…}, $((…)) and "…" and a wide ${…} body are
 // The options of sed (-i, -I alone are read both ways: no value, or the next word as the suffix) are read in linear time.
 test('many -i and -I options of sed are decided in linear time',t=>{
  const {wt}=checkouts(t);
- const R='git reset --hard';
+ const R=M;
  for(const make of [n=>`sed ${'-i '.repeat(n)}'s/a/b/' f; ${R}`,n=>`sed ${'-I '.repeat(n)}'s/a/b/' f; ${R}`,
   n=>`gsed ${'-i '.repeat(n)}'s/a/b/' f; ${R}`,n=>`sed ${'-i '.repeat(n)}"$s" f`]){
   const label=make(4).slice(0,40);
@@ -187,7 +199,7 @@ test('commands in deep nesting are decided in linear time',t=>{
 // read in time linear in their length (#2427: told by the ratio of the CPU times of 16,000 and 64,000, assertLinear).
 test('shell settings, assignments and the scripts of sed and awk are read in linear time',t=>{
  const {wt}=checkouts(t);
- const R='git reset --hard';
+ const R=M;
  for(const [make,label] of [[n=>`f() { :; }${'\n'.repeat(n)}${R}`,'line breaks after a function'],[n=>`trap '${'\n'.repeat(n)}x' EXIT; ${R}`,'line breaks in a trap'],
   [n=>`f() { :; }${'\n \t'.repeat(n)}${R}`,'blanks after a function'],[n=>`${'export '.repeat(n)}${R}`,'many exports'],[n=>`${'2>& '.repeat(n)}${R}`,'many redirections'],
   [n=>`A=/p/x.mjs;${' '.repeat(n)}node $A x`,'spaces after an assignment'],
@@ -333,22 +345,28 @@ test('#2640 step 2: a substitution in an unquoted ${…} of an option value is r
 
 // CodeRabbit (PR #2679): given a word of gh or git that chooses the operation filled at run time (gh --$(echo repo=o/r)
 // release create v1), when the guard decides, then it refuses it; given an xargs that find runs before gh or git, then its
-// input is appended there and refused. An operation found first does not hide a later chosen one (architecture finding).
+// input is appended there and refused. A reading that stops early (a cut, nested code whose word ends elsewhere in zsh)
+// does not hide a later chosen one (architecture finding: chosenOperationIn); a word of a variable before the operation
+// (git $sub, gh "$X" view 1) does not stop the reading (#2829).
 test('#2640 step 2: a chosen operation word refuses, also after another command; find -exec xargs gh refuses',()=>{
  for(const c of ['gh --$(echo repo=o/r) release create v1','git --$(echo git-dir=x) worktree remove --force wt',
   "printf 'pr merge 1\\n' | find . -maxdepth 0 -exec xargs gh \\;",'find . -exec xargs gh \\;','find . -exec xargs git \\;',
-  'terraform apply; git $(echo push) --force origin main','npm publish && echo push | xargs git','terraform apply; sh -c "git \\$(echo push) -f"',
-  'gh "$X" view 1; git $(echo push) --force origin main'])
-  assert.equal(decide(c)?.decision,'deny',c);
+  `${CUT_PREFIX}git $(echo push) --force origin main`,`${CUT_PREFIX}echo push | xargs git`,`${CUT_PREFIX}sh -c "git \\$(echo push) -f"`,
+  `${DIALECT_PREFIX}git $(echo push) --force origin main`,`${DIALECT_PREFIX}echo pr | xargs -I{} gh {} merge 1`,
+  'git $sub; git $(echo push) --force origin main','gh "$X" view 1; git $(echo push) --force origin main'])
+  assert.equal(decide(c)?.decision,'deny',c.slice(-60));
+ // the prefixes alone give no decision (the refusal comes from the later command)
+ for(const c of [`${CUT_PREFIX}gh pr view 1`,`${DIALECT_PREFIX}gh pr view 1`,'git $sub; gh pr view 1'])assert.equal(decide(c),null,c.slice(-60));
  for(const c of ['gh -R "$REPO" pr view 1','find . -exec xargs -I % gh pr view % \\;','find . -name x -exec xargs git add \\;','setsid gh pr view 1'])
   assert.equal(decide(c),null,c);
 });
 
-// re-check 013 M1: given a command not read (gh "$X" view 1) and nested parallel codes after it, when the guard looks for
-// a chosen operation in the later commands (chosenOperationIn), then each code at a level is read once: four times the
+// re-check 013 M1: given code whose reading stops the reading of the Bash command (DIALECT_PREFIX: nested code whose word
+// ends elsewhere in zsh) and nested parallel codes after it, when the guard looks for a chosen operation in the later
+// commands (chosenOperationIn, reached only after such a stop), then each code at a level is read once: four times the
 // words take well under the time of reading each code again for each parent.
 test('#2640 step 2: the later commands after a command not read are read once each for a chosen operation',()=>{
- const make=n=>'gh "$X" view 1; '+'parallel '.repeat(n)+'gh pr view 1';
+ const make=n=>DIALECT_PREFIX+'parallel '.repeat(n)+'gh pr view 1';
  const once=n=>{const t=process.cpuUsage();assert.equal(decide(make(n)),null);const u=process.cpuUsage(t);return (u.user+u.system)/1000;};
  once(16);
  const a=Math.min(once(16),once(16)),b=Math.min(once(64),once(64));

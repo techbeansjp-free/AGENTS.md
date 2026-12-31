@@ -222,7 +222,9 @@ async function main(){
  let decision=null;
  if(!shimShape(prog,words,context)){
   const {toolDecision,startedCommandDecision}=await import('./edit-context.mjs');
-  const decide=input=>toolDecision(input,{env:process.env});
+  // no Host decides at exec time: a guard that cannot judge refuses (check.failed; shimVerdict lets it through unless
+  // the call may be one of rows 1–5)
+  const decide=input=>toolDecision(input,{env:process.env,failClosed:true});
   decision=shell!==undefined?decide({tool_name:'Bash',cwd:process.cwd(),tool_input:{command:shell}}):startedCommandDecision([prog,...words],process.cwd(),decide);
  }
  const verdict=shimVerdict({prog,args:words,decision,...context});

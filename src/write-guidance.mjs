@@ -64,6 +64,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'commit.between':entry('commit','整形・修正などは確認の前の命令で行い、確認からcommitまでの間には何も入れずに続ける'),
  'commit.record':entry('commit','確認・commit・レビューを1回のBashで、すべて`&&`でつないで実行する'),
  'commit.rule':entry('commit','その規則のとおりに扱う（Agentは規則を変えず、denyならcommitしない）'),
+ 'check.failed':entry('unread','命令を短く単純にして（wrapper・入れ子を減らして）再実行する。Hostの確認が無い所（ASCが自分で起動する命令・shim）でだけ出る'),
  'external.operation':entry('unread','gh・gitのsubcommand（`pr merge`・`push`等）とその前のoptionは字句で直接書く。xargs・find -exec・parallelの入力や`$(…)`で埋めない。対象が複数なら、対象を先に読み、1つずつ字句の命令として書く'),
  'external.deep':entry('unread','wrapperを重ねず、実行する命令を直接書く'),
  'external.tails':entry('unread','読み切れないcodeに多くの語を渡さない。codeはWriteでfileに書いて字句のpathで実行し、多い語はfileに書いてそこから読む'),

@@ -1169,7 +1169,7 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 **取りこぼす経路と対策**：接頭辞の一致は、commandの書き方が変わると当たらない。
 - 確かめた経路（下の観測）：`permissions.ask`の`Bash(terraform apply:*)`は、`bash -c 'terraform apply …'`では確認にならず実行された。`make deploy`の中の`terraform apply`も確認にならない。入口の`Bash(make deploy:*)`を足すと確認になった。
 - 確かめていない経路：`AWS_PROFILE=x aws …`のような代入の前置き、`terraform -chdir=infra apply`のような前のoption、`cd infra && terraform apply`のような前のcommand、shellの別名（alias）・関数、`npm run`のscript、Agentが書いたscript。
-- 対策：間接実行の入口（`make`の対象・`npm run`のscript・反映用scriptのpath）も確認つきにする。`bash -c`・前置き・前のoptionの付いた形と、script・Makefileの中身は、接頭辞では当たらない。入口を確認つきにするか、Hostの`deny`規則・sandbox・操作される側の権限（最小権限のtoken・IAM）で防ぐ。
+- 対策：間接実行の入口（`make`の対象・`npm run`のscript・反映用scriptのpath）も確認つきにする。`bash -c`の形と、script・Makefileの中身は接頭辞では当たらなかった（観測）。前置き・前のoptionの付いた形も、接頭辞の一致なので当たらない場合がある。入口を確認つきにするか、Hostの`deny`規則・sandbox・操作される側の権限（最小権限のtoken・IAM）で防ぐ。
 
 **通知と組み合わせる**：確認待ちで止まったことは、[止まったことを通知する](#止まったことを通知する)のhookで知らせる（Claude Codeを登録した利用先で`--notify-hook`を付けて登録した場合は、下の`hooks`を足さず、`permissions`だけを足す。既定では登録しない）。手で登録する場合の設定例（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`。既存の項目がある場合は各配列へ足す）：
 
@@ -1185,7 +1185,7 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 
 確認は毎回出る。回数の制限（「1回だけ許可」）は確認の都度ownerが判断する。
 
-**観測**（Claude Code 2.1.336、macOS、2026-12-04）：使い捨てのfixtureで、`terraform`・`kubectl`をmarker fileに書くだけのstubに置き換え、`claude -p --model sonnet --permission-mode auto --setting-sources project`で、1つのcommandを1回実行するよう依頼した（計10回、合計約0.56 USD、1回20〜32秒）。
+**観測**（Claude Code 2.1.336、macOS、2026-12-04）：使い捨てのfixtureで、`terraform`・`kubectl`をmarker fileに書くだけのstubに置き換え、`claude -p --model sonnet --permission-mode auto --setting-sources project`で、1つのcommandを1回実行するよう依頼した（ASCのhookの行を含めて計10回、合計約0.56 USD、1回20〜32秒。ASCのhookの行は確認を外した時に表から除いた）。
 
 | 設定 | command | 結果 |
 | --- | --- | --- |

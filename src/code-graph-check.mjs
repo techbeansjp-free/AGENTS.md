@@ -216,7 +216,7 @@ export async function extractGraph(root,config,decide){
  for(const extractor of config.extractors){
   const argv=[...extractor.command,root];
   const guard=startedCommandDecision(argv,root,decide);
-  if(guard)fail(`抽出器 ${extractor.name} を起動しない: ASC の確認が拒否と判定した（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。CLI の中では確認できないため止める`);
+  if(guard)fail(`抽出器 ${extractor.name} を起動しない: ASC の確認が拒否と判定した（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）`);
   const run=await runExtractor(argv,root,JSON.stringify(chained),{timeoutMs:extractor.timeoutSeconds*1000});
   if(run.failure)fail(`抽出器 ${extractor.name} が失敗した: ${run.failure}。残りの結果だけでは検査しない`);
   let output;

@@ -17,10 +17,10 @@ const REPO='/r/repo',HOME='/Users/u';
 const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
 const decide=(command,cwd=REPO)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},options)?.decision??'pass';
 
-// Deletions with each decision when written alone (deny: a root, a variable not assigned; pass: any other path, or not
-// recursive).
+// Deletions with each decision when written alone (deny: a root, a variable not assigned; pass: every other path, or not
+// recursive). The last three of pass asked on main (outside the working areas); #2829 lets them pass behind every wrapper.
 const ALONE={deny:['rm -rf /','rm -rf ~','rm -rf "$DIR"','rm -rf .git','find / -delete'],
- pass:['rm -rf ./build','rm -rf /tmp/asc-x','rm -f "$DIR/x"']};
+ pass:['rm -rf ./build','rm -rf /tmp/asc-x','rm -f "$DIR/x"','rm -rf /opt/homebrew/var/x','rm -rf ~/other/build','rm -rf /etc/ssl']};
 // Wrappers whose options are read by getopt (WRAPPER_OPTIONS of src/external-change-guard.mjs): long options with the
 // value in the next word or after =, short ones glued or apart, and the program named by its path.
 const WRAPPED=['sudo --user root','sudo --user=root','sudo -u root','sudo -uroot','sudo -n -u root','sudo --non-interactive --user root',
@@ -78,6 +78,7 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
  for(const r of ['su -c','su root -c','su - root -c','su -l root -c','su --command','runuser -l root -c']){
   assert.equal(decide(`${r} 'rm -rf ~'`),'deny',r);
   assert.equal(decide(`${r} 'rm -rf /'`),'deny',r);
+  assert.equal(decide(`${r} 'rm -rf /etc/ssl'`),'pass',r);
   assert.equal(decide(`${r} 'rm -rf build'`),'pass',r);
   assert.equal(decide(`${r} 'rm -rf .'`),'deny',r);
  }

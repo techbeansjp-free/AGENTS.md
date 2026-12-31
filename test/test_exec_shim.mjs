@@ -725,6 +725,10 @@ test('fail-closed verdicts: a deny and a malformed answer refuse; only null pass
   assert.equal(shimVerdict({prog:'gh',args:issue,decision}).action,'refuse',JSON.stringify(decision));
  // #2675 (1): a decision the guards really give (guided), not an object written here.
  assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:guided('deny','external.operation','r')}).action,'refuse');
+ // a guard that could not judge (check.failed, failClosed): refused where the call may be one of rows 1–5, else run
+ const failed=guided('deny','check.failed','r');
+ assert.deepEqual(Object.values(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:failed})).slice(0,2),['refuse','failed']);
+ assert.equal(shimVerdict({prog:'gh',args:['pr','view','1'],decision:failed}).action,'pass');
  assert.equal(shimShape('sh',['x']),null);assert.equal(mayBeStopped('sh',[]),true);
 });
 

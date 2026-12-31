@@ -20,7 +20,7 @@ const P=path.posix;
 // decide; a quote or a backslash may join one (r'm', r\m, "rm", $'rm', a line continuation), so such a text is lexed
 // (mayHold, the same test as src/external-change-guard.mjs).
 // The deletion tools (TOOLS below: rimraf, del, del-cli, shx rm) are named here too.
-const HINT=/\b(?:rm|find|xargs|rimraf|del|del-cli|shx)\b/,LINKS=/\b(?:ln|cp|mv)\b/;
+const HINT=/\b(?:rm|find|xargs|rimraf|del|del-cli|shx)\b/;
 // A command that names a package manager may run a script of package.json (scriptRun): it is lexed too, at the entry only
 // (code below the bound of the reading that names one is refused only where a script it runs deletes: deepScriptDeletes).
 const RUNS=/\b(?:npm|pnpm|yarn|bun)\b/;
@@ -646,7 +646,6 @@ function deletion(cw,data=false){
    if(k!==j){j=k;continue;}
    if(args[j].v==='-follow'){followTest=true;break;}
   }
-  const traverse=args[i-1]?.v==='-L'||followTest;
   const follow=['-H','-L'].includes(args[i-1]?.v)||followTest;
   const targets=[];for(;i<args.length;i++){if(/^[-(!]/.test(args[i].v))break;targets.push(args[i]);}
   // Selective: a -name test whose pattern is not all entries (or -empty), without a negation, an alternative or a
@@ -658,7 +657,7 @@ function deletion(cw,data=false){
   const names=tests.flatMap((a,i)=>/^-i?name$/.test(a.v)&&tests[i+1]?[[a.v,tests[i+1].v]]:[]);
   // Paths that -exec rm deletes besides the found ones ({}).
   const extra=execs.filter(removes).flatMap(c=>{const r=[];for(const w of c.slice(name(c[0])==='shx'?c.findIndex((a,i)=>i>0&&a.v==='rm')+1:1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
-  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow,traverse};
+  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow};
  }
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');
@@ -1034,7 +1033,7 @@ function changedDir(cw,seen,base,vars,ctx){
 /** null, or {decision: 'deny', reason} of the first refused target in a Bash command.
  * ctx.cwd null: the directory is not known (code run after a cd that is not static). */
 export function checkDelete(command,ctx,depth=0,vars=new Map()){
- if(typeof command!=='string'||!mayHold(HINT,command)&&!mayHold(RUNS,command)&&!(depth&&LINKS.test(command)))return null;
+ if(typeof command!=='string'||!mayHold(HINT,command)&&!mayHold(RUNS,command))return null;
  // launched: the launcher whose unknown directory base is (ctx.launcher: this is the code it runs), until a cd moves it
  let base=ctx.cwd,deep=false,launched=ctx.cwd===null?ctx.launcher:undefined,traps;const scopes=[];
  // the refusal of trap codes run now, in base and launched, with the variables now except those its word
