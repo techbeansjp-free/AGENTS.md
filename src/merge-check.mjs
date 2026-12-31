@@ -1302,7 +1302,9 @@ function verdictOf(items,passed){
   reason:`ASC could not determine ${undetermined.join(', ')} (each item's detail says what it read), and found no condition unmet: the PR is held, not failed. Run the same merge-check again (hold.rerun, when the CLI ran it); a person's approval does not make it pass. The person may turn off only the merge hook's check of a passed merge-check (ASC_MERGE_EVIDENCE=0 in the Host settings); the HEAD binding (--match-head-commit) and the --admin confirmation stay`}}:{})};
 }
 
-export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null,testEvidence=defaultTestEvidence}={}){
+/** #2831: a check that ran this long before its verdict makes its GitHub reads again before its pass is bound (confirmRead). */
+export const CONFIRM_AFTER_MS=5*60*1000;
+export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null,testEvidence=defaultTestEvidence,confirmAfterMs=CONFIRM_AFTER_MS}={}){
  const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
  const snapshots=options.reviewSnapshots??new Map();
  let {reviewed=null}=options;
@@ -1322,10 +1324,16 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
  for(const s of scopes)if(!(s.kind==='repo'?REPO:OWNER).test(s.value))throw Error(`Invalid revocation scope ${s.value}`);
- const counter={calls:0},gh=readOnlyGh(retrying(runner,sleep,counter),counter),items=[],mergedPrBranches=new Map();
+ const counter={calls:0},readGh=readOnlyGh(retrying(runner,sleep,counter),counter),items=[],mergedPrBranches=new Map();
+ // #2831: every answer of every GitHub read of this check (a failed read too, by its message), so that a long check can
+ // read all of them again before its pass is bound to that later read (confirmRead). (CodeRabbit) A read answered in two
+ // ways within the check (an item may have used the earlier one), or answered otherwise again, keeps the first time.
+ const ghReads=new Map(),answerOf=args=>{try{const data=readGh(args);return [JSON.stringify({ok:data}),null,data];}catch(error){return [JSON.stringify({error:String(error?.message??error)}),error];}};
+ const gh=args=>{const key=JSON.stringify(args),[answer,error,data]=answerOf(args);if(!ghReads.has(key))ghReads.set(key,new Set());ghReads.get(key).add(answer);if(error)throw error;return data;};
+ const confirmRead=()=>[...ghReads].every(([key,answers])=>answers.size===1&&answerOf(JSON.parse(key))[0]===[...answers][0]);
  // #2437: before the first read of this check, so a pass bound to it is ordered against a failure by when each read.
  // Date.now, the clock the merge evidence is written and judged by (src/merge-evidence.mjs).
- const readStartedAt=new Date(Date.now()).toISOString();
+ let readStartedAt=new Date(Date.now()).toISOString();
  let prData,judgedTip=null;
  try{
   prData=readPr(gh,repo,pr);
@@ -1451,7 +1459,17 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   const name=reviewStatus?'reviewEvidence':'openFindings',index=items.findIndex(entry=>entry.name===name),failure=item(name,'fail',error.message);
   if(index>=0)items[index]=failure;else items.push(failure);
  }
- const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status)),observedAt=new Date(Date.now()).toISOString();
+ const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));
+ // #2831: a pass is not kept when its read began more than the expiry before it passed (src/merge-evidence.mjs; the
+ // expiry of a kept pass counts from when it is written). A check whose judgement took longer than CONFIRM_AFTER_MS
+ // makes every GitHub read of the check again and compares the review records it kept once more; when every answer is
+ // the same, its read begins at that second read. The expiry is not longer, and a change, a failure or an error leaves
+ // the first start (as before #2831).
+ if(passed&&!afterMerge&&Date.now()-Date.parse(readStartedAt)>=confirmAfterMs){
+  const at=new Date(Date.now()).toISOString();
+  try{if(confirmRead()){verifyRetainedSplitSnapshots(snapshots);readStartedAt=at;}}catch{/* the first start stays */}
+ }
+ const observedAt=new Date(Date.now()).toISOString();
  // #2488: a script that merged through a merge queue tells waiting (pending: read again, bounded) from a failure (stop).
  const pending=!passed&&items.some(i=>i.status==='pending')&&items.every(i=>['pass','info','not-applicable','pending'].includes(i.status));
  return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,...(judgedTip?{baseTip:judgedTip}:{}),read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(afterMerge?{}:verdictOf(items,passed)),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
