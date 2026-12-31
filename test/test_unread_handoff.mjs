@@ -1,13 +1,9 @@
 // #2681 (item 5, owner 2026-12-28: 読み切れない拒否を外して進めて): a command that only cannot be read passes the external-change
-// guard, and the protections stay, by the real toolDecision of the hook:
-// - the confirmations before a change in production and an irreversible deletion (terraform, aws, gh repo delete, gh
-//   release delete, the listed operations, delete.ask) still ask;
-// - the refusals of a merge, a deletion and a gh api write still come with their own kind, written directly, after code
-//   that is not read, and as words given to code that is not read (an unreadable or touched script, a script whose place
-//   is not known, code or a command name from a variable): code not read may run its arguments, so they are judged as a
-//   command written directly (the coordinator's decision B under the owner's approval).
-// force push and a push to the default branch are asked by the external-change guard's git push confirmation, written
-// directly or as words given to code that is not read; git push --delete of a work branch is not stopped.
+// guard, and the refusals of a merge, a deletion and a gh api write still come with their own kind, written directly,
+// after code that is not read, and as words given to code that is not read (an unreadable or touched script, a script
+// whose place is not known, code or a command name from a variable): code not read may run its arguments, so they are
+// judged as a command written directly (the coordinator's decision B under the owner's approval), by the real
+// toolDecision of the hook. #2829: the hook asks for nothing.
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,19 +27,6 @@ const fixture=t=>{
 };
 const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{}});
 const kinds=d=>[...kindsOf(d)];
-
-test('#2681: the confirmations before a change in production and an irreversible deletion still ask',t=>{
- const dir=fixture(t);
- for(const c of ['terraform apply','aws ecs update-service --cluster c --service s --force-new-deployment','aws s3 rm s3://b/k','gh repo delete o/r --yes',
-  'gh release delete v1 --yes','npm publish','kubectl apply -f k.yaml','gh workflow run ci.yml','helm upgrade --install r c',
-  // the same after code that is not read, and given to it
-  'bash -c "$X"; terraform apply','eval "$C" && aws s3 rm s3://b/k','bash -c "$X" _ gh release delete v1 --yes',`bash ${dir}/big.sh terraform apply`]){
-  const d=decide(c,dir);
-  assert.equal(d?.decision,'ask',c);assert.ok(kinds(d).includes('external.ask'),`${c}: ${kinds(d)}`);
- }
- const d=decide(`find -L ${dir}/x -delete`,dir);
- assert.equal(d?.decision,'ask');assert.ok(kinds(d).includes('delete.ask'),kinds(d).join());
-});
 
 test('#2681: the merge, deletion and gh api denies keep their own kinds, written directly and after code that is not read',t=>{
  const dir=fixture(t);
@@ -159,21 +142,6 @@ test('#2681: code that is not read given more words than are judged is refused, 
  }
  // shell code written in the command that only prints its arguments is read, and passes as before
  for(const c of [`bash -c 'printf "%s\\n" "$@"' _ 'gh pr merge 1'`,`bash -c 'echo "$@"' _ rm -rf /`])assert.equal(decide(c,dir),null,c);
- // review 2681-009 M2 (coordinator: option 1): a later script adds text to a file written and run before and runs it
- // again (one level, and two levels of nesting): the text added is read as code, as the external-change guard reads it
- for(const c of [`printf 'echo ok\n' > c1.sh; printf 'printf "terraform apply" > c1.sh; bash c1.sh\n' > d1.sh; bash c1.sh; bash d1.sh`,
-  `printf 'echo ok\n' > c3.sh; printf 'printf "terraform apply" > c3.sh; bash c3.sh\n' > e3.sh; printf 'bash e3.sh\n' > d3.sh; bash c3.sh; bash d3.sh`])
-  assert.deepEqual(kinds(decide(c,dir)),['external.ask'],c);
- // CodeRabbit (#2681): words given to code that is read do not turn the ask of a listed operation elsewhere into a refusal
- assert.deepEqual([decide(`bash -c 'echo "$@"' _ rm -rf /; terraform apply`,dir)?.decision,kinds(decide(`bash -c 'echo "$@"' _ rm -rf /; terraform apply`,dir))],['ask',['external.ask']]);
  // the bound of the words given is counted in UTF-8 bytes
  assert.deepEqual(kinds(decide(`bash -c "$X" _ ${'あ'.repeat(50000)}`,dir)),['external.tails']);
-});
-
-test('force push and a push to the default branch are asked (the git push confirmation), wrapped or not; git push --delete of a work branch is not stopped',t=>{
- const dir=fixture(t);
- for(const c of ['git push --force origin main','git push origin main','bash -c "$X"; git push --force origin main','bash -c "$X" _ git push --force origin main'])
-  assert.equal(decide(c,dir)?.decision,'ask',c);
- for(const c of ['git push --delete origin topic','bash -c "$X" _ git push --delete origin topic'])
-  assert.equal(decide(c,dir),null,c);
 });

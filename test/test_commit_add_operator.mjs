@@ -122,13 +122,10 @@ test('the chain through the hook in a real worktree: the loose join is refused, 
  for(const op of LOOSE)assert.equal(decide(tail(op),f.root)?.decision,'deny',JSON.stringify(op));
 });
 
-test('本番の変更・取り消せない削除の確認が残る: a production change still asks and an irreversible delete is still refused after the commit',async t=>{
+test('an irreversible delete is still refused after the commit',async t=>{
  const f=await stagedBeforePass(t),inside=path.join(f.repo,'lib');
  const commit=`git -C ${f.repo} add -A && git -C ${f.repo} commit -m x`;
  assert.equal(decide(commit,inside),null,'the commit alone passes');
- for(const c of ['terraform apply','kubectl apply -f prod.yaml','npm publish','gh release create v1']){
-  for(const command of [c,`${commit} && ${c}`,`${commit}; ${c}`])assert.equal(decide(command,inside)?.decision,'ask',command);
- }
  for(const c of ['rm -rf "$DIR"','rm -rf ~','rm -rf /']){
   for(const command of [c,`${commit} && ${c}`,`${commit}; ${c}`,`git -C ${f.repo} add -A; git -C ${f.repo} commit -m x; ${c}`])assert.equal(decide(command,inside)?.decision,'deny',command);
  }

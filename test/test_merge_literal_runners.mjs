@@ -86,8 +86,8 @@ test('#2766 criteria 1, 2: a program and subcommand put in literal variables get
   assert.deepEqual(merge(c),merge(d),c);
  }
  assert.equal(merge('G=gh; S=pr; $G $S merge 12')?.decision,'deny');
- // --admin bound to a checked HEAD asks (the owner confirms the bypass), as written out
- assert.equal(merge(`G=gh; S=pr; M=merge; $G $S $M 12 --merge --match-head-commit ${H} --admin`)?.decision,'ask');
+ // --admin bound to a checked HEAD passes, as written out (#2829: --admin is the Host's and the branch protection's)
+ assert.equal(whole(`G=gh; S=pr; M=merge; $G $S $M 12 --merge --match-head-commit ${H} --admin`),null);
 });
 
 test('#2766 criterion 3: a form that resolves to no merge, or whose value the text does not fix, keeps its decision',()=>{
@@ -120,14 +120,8 @@ test('#2739, #2766: a value that may set a variable (eval of an assignment, a bu
   assert.equal(whole(c)?.decision,'deny',c);
   assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.sha===H),false,c);
  }
- // the delete guard keeps its decisions on the same shapes (as on main)
- for(const [c,d] of [
-  [`D=/safe; eval 'D=/'; rm -rf "$D"`,'ask'],
-  [`eval 'readonly D=/'; D=/safe; rm -rf "$D"`,'ask'],
-  [`X=eval; $X 'D=/'; rm -rf "$D"`,'deny'],
-  [`B=read; $B D <<< /; rm -rf "$D"`,'deny'],
-  [`D=/safe; eval "for D in /; do :; done"; rm -rf "$D"`,'ask'],
- ])assert.equal(whole(c)?.decision,d,c);
+ // the delete guard keeps its refusals on the same shapes (as on main)
+ for(const c of [`X=eval; $X 'D=/'; rm -rf "$D"`,`B=read; $B D <<< /; rm -rf "$D"`])assert.equal(whole(c)?.decision,'deny',c);
 });
 
 test('#2739: literalVariants reads an unquoted reference whose value has white space both split (bash) and as one word (zsh)',()=>{
@@ -151,7 +145,7 @@ test('#2739 decision A: sh -c and eval code named at run time is code not read, 
  for(const f of ['sh -c "$X"','eval "$X"','flock /tmp/l -c "$X"','bash -c "$X"']){
   const c=`X=$(echo gh pr merge 12); ${f}`;
   assert.equal(whole(c)?.decision,'deny',c);
-  assert.deepEqual(mergeCalls(c),[{admin:false,head:'live'}],c);
+  assert.deepEqual(mergeCalls(c),[{head:'live'}],c);
  }
  for(const c of [`export C="gh pr merge 12"; sh -c '$C'`,`sh -c "$1" sh 'gh pr merge 12'`,`eval "$(echo gh pr merge 12)"`,`sh -c "$(echo gh pr merge 12)"`,`for X in 'gh pr merge 12'; do eval "$X"; done`]){
   assert.equal(whole(c)?.decision,'deny',c);
@@ -171,13 +165,12 @@ test('#2739 decision A: unread code whose reaching text holds no merge or write 
   'eval "$(mise activate bash)"; gh pr view 1; git merge origin/main',
   'sh -c "$CMD"; gh pr checks 12 && git merge --ff-only origin/main',
  ])assert.deepEqual(outcome(c),{decision:null,kinds:[],merges:[],writes:[]},c);
- // a bound merge after such code keeps the merge reading of the merge alone, and no merge refusal (the external-change
- // guard asks for eval of a substitution, as on main)
+ // a bound merge after such code keeps the merge reading of the merge alone, and no refusal
  const bound=`gh pr merge 12 --merge --match-head-commit ${H}`;
  assert.equal(whole(bound),null);
  for(const c of [`eval "$(mise activate bash)"; ${bound}`,`eval "$(mise activate zsh)" && ${bound}`]){
   assert.deepEqual(mergeCalls(c),mergeCalls(bound),c);
-  assert.deepEqual(outcome(c).kinds,['external.ask'],c);
+  assert.equal(outcome(c).decision,null,c);
  }
 });
 

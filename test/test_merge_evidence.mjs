@@ -54,8 +54,8 @@ test('a passed merge-check lets the same repository, PR and HEAD through until i
   // --auto needs the same pass: merge-check passes only when the required checks have passed.
   `gh pr merge 12 --auto --merge --match-head-commit ${H}`,
  ])assert.equal(decide(root,command),null,command);
- // The other decisions stay: --admin is still asked.
- assert.equal(decide(root,`gh pr merge 12 --admin --match-head-commit ${H}`)?.decision,'ask');
+ // #2829: --admin is not judged by the hook; with the evidence it passes as the same merge without it.
+ assert.equal(decide(root,`gh pr merge 12 --admin --match-head-commit ${H}`),null);
  assert.match(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{now:T0+EVIDENCE_TTL_MS+1})?.reason??'',/期限/);
  // A time before the check (a clock set back past a minute) is no pass either.
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{now:T0-120000})?.decision,'deny');

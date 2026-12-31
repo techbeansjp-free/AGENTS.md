@@ -1,8 +1,7 @@
 /**
- * #2640: the synthetic matrix of the external-change guard (scripts/guard-matrix.mjs) and the replay harness
- * (scripts/guard-replay.mjs). Writer form × path form × the slot the content reaches: every row that reaches a slot asks
- * (not denied): after content from outside, every later command that is not a data program asks, and git asks after a
- * clone too (step 3). NOT_REACHED (the rows that pass, with their reason) is empty; the gaps of main (GAPS_CLOSED) ask; the reported false positives (FALSE_ASKS) pass.
+ * #2640: the operation rows of the external-change guard (scripts/guard-matrix.mjs OPERATION_ROWS) and the replay harness
+ * (scripts/guard-replay.mjs): its stubbed file system, its comparison of a base and a head, the redaction of its report
+ * and its CLI. #2829: the synthetic matrix of writes from outside (every row asked) is gone with the asks.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,13 +10,12 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import util from 'node:util';
-import {rows,WRITERS,PATHS,SLOTS,NOT_REACHED,GAPS_CLOSED,FALSE_ASKS,CONTROLS,OPERATION_ROWS} from '../scripts/guard-matrix.mjs';
+import {OPERATION_ROWS} from '../scripts/guard-matrix.mjs';
 import {allowed,redactTrace} from '../scripts/guard-redact.mjs';
 import {compare,decide,mergeRows,metrics,reasonFragments,reasonKey,redact,stubFs,stubReaches,localImports,withFs,installForwarders,loadGuard,ENV} from '../scripts/guard-replay.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {scanScript,regexProblems} from '../src/design-warnings.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {lex,dialectIn} from '../src/bash-writes.mjs';
 
 const ROOT=path.dirname(path.dirname(new URL(import.meta.url).pathname));
 // as the replay loads it: the forwarders are installed before the guard is loaded (a function it copied out of node:fs
@@ -25,44 +23,18 @@ const ROOT=path.dirname(path.dirname(new URL(import.meta.url).pathname));
 const guard=await loadGuard(ROOT);
 const d=c=>decide(guard,{command:c,cwd:'/r/repo'}).decision;
 
-test('the matrix covers every writer, path form and slot',()=>{
- const all=rows();
- assert.equal(all.length,Object.keys(WRITERS).length*Object.keys(PATHS).length*Object.keys(SLOTS).length);
- assert.deepEqual(new Set(all.map(r=>r.writer)),new Set(['curl','gh','clone','unpack','tee','redirect']));
- assert.deepEqual(new Set(all.map(r=>r.path)),new Set(['literal','variable','relative','cwd']));
- for(const s of ['execute','source','load-awk','load-node','load-make','build','cd-build','git','git-hookspath','env-node','env-python','env-bash','env-git','move-cp','move-mv','move-ln','move-tee'])
-  assert.ok(Object.hasOwn(SLOTS,s),s);
- for(const k of [...NOT_REACHED.keys(),...GAPS_CLOSED.keys()])assert.ok(all.some(r=>r.key===k),k);
-});
-
-// #2640 (step 3): the gaps of main (GAPS_CLOSED) ask too, and so does git after a clone (NOT_REACHED is empty)
-test('every row whose content reaches a slot asks (not deny); the rows that pass are listed with the reason',()=>{
- const wrong=[];
- for(const r of rows()){
-  const want=NOT_REACHED.has(r.key)?'pass':'ask',got=d(r.command);
-  if(got!==want)wrong.push(`${r.key}: ${got}, expected ${want}: ${r.command}`);
- }
- assert.deepEqual(wrong,[]);
-});
-
 // #2640 (step 2): given a word of gh or git that chooses the operation, filled by the input of xargs, find or parallel or
-// by a command substitution, when the guard decides, then it refuses (it asked or passed on main); the data positions, the
-// values of the options before the operation and a variable decide as on main (OPERATION_ROWS: base and head).
+// by a command substitution, when the guard decides, then it refuses (it asked or passed on main); the data positions and
+// the values of the options before the operation decide as on main (OPERATION_ROWS: base and head); #2829: a row that
+// asked passes.
 test('#2640 step 2: a gh or git operation that the input or a substitution chooses is refused; data positions as before',()=>{
  const wrong=[];
  for(const r of OPERATION_ROWS){const got=d(r.command);if(got!==r.head)wrong.push(`${got}, expected ${r.head}: ${r.command}`);}
  assert.deepEqual(wrong,[]);
- // every form the decision names is a row that moves to deny (a variable there: to ask, PR #2679 comment 8135628623); the
- // rows of data positions do not move
- assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head).every(r=>r.head==='deny'||r.head==='ask'&&(/"?\$(?:X\b|@|\{a\[@\]\})/.test(r.command)||dialectIn(lex(r.command)))));
+ // every row that moves goes to deny, or from an ask to a pass (#2829); the rows of data positions do not move
+ assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head).every(r=>r.head==='deny'||r.base==='ask'&&r.head==='pass'));
+ assert.ok(!OPERATION_ROWS.some(r=>r.head==='ask'));
  assert.ok(OPERATION_ROWS.filter(r=>r.base===r.head).length>=10);
-});
-
-// #2640 (step 3): the reported false positives pass (they asked on main), and the trace says why: no content from outside
-// is written (curl -o /dev/null; gh --url names an Issue, not a clone). Each half alone passes as before.
-test('the reported false positives pass with the reason of the trace; each half alone passes',()=>{
- for(const f of FALSE_ASKS){const x=decide(guard,{command:f.command,cwd:'/r/repo'});assert.equal(x.decision,'pass',f.id);assert.equal(x.trace?.why,'no-outside-write',f.id);}
- for(const c of CONTROLS)assert.equal(d(c),'pass',c);
 });
 
 test('the stubbed file system: every path an empty directory, .git only at the row cwd; the row is active only inside withFs',()=>{
@@ -116,7 +88,7 @@ test('compare counts transitions, reason changes, regressions and the rows that 
  assert.equal(listed.newlyPassing[0].consumer,'jq cat <command>');
  assert.equal(r.newlyPassing[0].baseReason,'実行内容が静的に決まらないcommand…');
  assert.equal(r.traced,true);
- // an exception of the guard stops (the hook asks on it): pass to error is a regression, error to pass newly passes
+ // an exception of the guard stops (a defect, though the hook ignores it): pass to error is a regression, error to pass newly passes
  const thrower={externalChangeDecision:i=>{if(i.tool_input.command==='q')throw new Error('boom');return null;}};
  const e=compare({externalChangeDecision:()=>null},thrower,mergeRows([{command:'q',cwd:null,count:1,tool:'Bash'}]),{realFs:true});
  assert.deepEqual(e.transitions,{'pass->error':1});assert.equal(e.regressions.length,1);
@@ -233,9 +205,8 @@ test('redact writes only allowlisted tokens; the leak forms of M1, N1 and N4 are
  assert.equal(redact("cat > /tmp/x.py <<'EOF'\nimport secretthing\nEOF\npython3 /tmp/x.py"),'cat > <value> << <here-document> ; python3 <value>');
  assert.equal(redact('cat <<-END\n\tfoo bar\n\tEND\nls'),'cat << <here-document> ; ls');
  assert.equal(redact('cat <<<word'),'cat <<< <value>');
- // every emitted token is allowlisted, on the matrix, the reports and random text
- for(const r of rows())only(redact(r.command,4000));
- for(const f of FALSE_ASKS)only(redact(f.command,4000));
+ // every emitted token is allowlisted, on the operation rows and random text
+ for(const r of OPERATION_ROWS)only(redact(r.command,4000));
  let seed=2640;const rnd=n=>{seed=(seed*1103515245+12345)%2147483648;return seed%n;};
  const ALPHA="ab-=/.:@'\"$()<>|&;\\\n\t #{}!~0123456789xX_";
  for(let k=0;k<2000;k++){let c='';for(let n=rnd(60);n>0;n--)c+=ALPHA[rnd(ALPHA.length)];only(redact(c,4000));}
@@ -251,7 +222,7 @@ test('redact writes only allowlisted tokens; the leak forms of M1, N1 and N4 are
   ['ASCの外部変更の確認：','このcommandは中身を読み切れないため実行しない。読み切れなかった箇所：','実行内容が静的に決まらないcommand（','）。これは']),'実行内容が静的に決まらないcommand（…）');
 });
 
-test('the CLI replays the synthetic matrix of a root against itself with no regression; it needs its inputs',()=>{
+test('the CLI replays the operation rows of a root against itself with no regression; it needs its inputs',()=>{
  const t=tempDir('asc-2640-');
  try{
   const out=path.join(t,'r.json');

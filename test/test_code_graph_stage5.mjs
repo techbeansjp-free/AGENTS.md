@@ -238,8 +238,8 @@ test('stage 5: the section compares the merge base (a clean checkout) with HEAD;
  assert.match(failed,/差が無いとは読まない/);assert.doesNotMatch(failed,/差は無い/);
  // An extractor the guards would not start is a reason too.
  s.write('scripts/extract.mjs',EXTRACTOR);const fixed=s.commit();
- const asked=(await codeGraphDiffSection({worktree:s.repo,base:s.base,head:fixed,decide:()=>({decision:'ask',reason:'確認'})})).join('\n');
- assert.match(asked,/コードグラフの差を出せない（HEAD のコードグラフを作れない: .*利用者への確認と判定した/);
+ const refused=(await codeGraphDiffSection({worktree:s.repo,base:s.base,head:fixed,decide:()=>({decision:'deny',reason:'拒否'})})).join('\n');
+ assert.match(refused,/コードグラフの差を出せない（HEAD のコードグラフを作れない: .*拒否と判定した/);
  // The extractor file is named when the change touches it.
  s.write('scripts/extract.mjs',EXTRACTOR+'// v2\n');const touched=s.commit();
  assert.match((await codeGraphDiffSection({worktree:s.repo,base:s.base,head:touched,decide:allow})).join('\n'),/抽出器の file が変わった: scripts\/extract\.mjs/);

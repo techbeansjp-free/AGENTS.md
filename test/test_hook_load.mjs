@@ -80,7 +80,7 @@ console.log(JSON.stringify({REQUIRE_ESM,d:${JSON.stringify(commands)}.map(comman
  const lazy=run([]),eager=run(['--no-experimental-require-module']);
  assert.equal(lazy.REQUIRE_ESM,true);assert.equal(eager.REQUIRE_ESM,false);
  assert.deepEqual(eager.d,lazy.d);
- assert.deepEqual(lazy.d.map(d=>d?.decision??'pass'),['pass','deny','ask','deny','ask','ask']);
+ assert.deepEqual(lazy.d.map(d=>d?.decision??'pass'),['pass','deny','pass','deny','pass','pass']);
 });
 
 // The calls that reach the modules loaded where used (#2807): a commit and the next-step note of an ASC worktree (made by
@@ -130,7 +130,7 @@ test('the project launcher reads the hook\'s modules from the compile cache with
  for(const command of ['ls -la','rm -rf /','git push --force origin main']){
   const on=run(path.join(dir,'on'),command),off=run(path.join(dir,'off'),command,{NODE_DISABLE_COMPILE_CACHE:'1'});
   assert.equal(on.status,0);assert.equal(on.stdout,off.stdout,command);
-  if(command!=='ls -la')assert.match(on.stdout,command.startsWith('rm')?/"permissionDecision":"deny"/:/"permissionDecision":"ask"/,command);
+  if(command.startsWith('rm'))assert.match(on.stdout,/"permissionDecision":"deny"/,command);
  }
  assert.equal(fs.existsSync(path.join(dir,'off',path.basename(cache))),false,'NODE_DISABLE_COMPILE_CACHE: none');
  if(typeof module.enableCompileCache==='function'){

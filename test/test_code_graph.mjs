@@ -231,15 +231,13 @@ test('stage 1: each extractor gets argv without a shell, the root as cwd and las
  assert.deepEqual(problems(readGraph(f.out(1))),[['stale-allow','http.rs:19'],['unchanged-column','column:users.disabled_at']]);
 });
 
-test('stage 1: an extractor the ASC guards would refuse or ask about is never started',async t=>{
+test('stage 1: an extractor the ASC guards would refuse is never started',async t=>{
  const marker=path.join(tempDir('asc-code-graph-gate-'),'started.json');t.after(()=>fs.rmSync(path.dirname(marker),{recursive:true,force:true}));
  const f=fixture(t,{plans:[{json:example(),record:marker}]});
  const seen=[];
- for(const decision of ['deny','ask']){
-  await assert.rejects(codeGraphCheck(f.repo,{outputDir:f.out(decision),decide:input=>{seen.push(input.tool_input.command);return {decision,reason:'test'};}}),/を起動しない/);
- }
+ await assert.rejects(codeGraphCheck(f.repo,{outputDir:f.out('deny'),decide:input=>{seen.push(input.tool_input.command);return {decision:'deny',reason:'test'};}}),/を起動しない/);
  assert.equal(fs.existsSync(marker),false);
- assert.equal(seen.length,2);assert(seen[0].endsWith(f.repo),'the guard judges the argv with the repository argument');
+ assert.equal(seen.length,1);assert(seen[0].endsWith(f.repo),'the guard judges the argv with the repository argument');
 });
 
 test('stage 1: output over the limit fails, and a child the extractor left does not hold the run open',async t=>{

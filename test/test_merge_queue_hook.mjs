@@ -177,7 +177,7 @@ test('read-only gh api calls and literal GraphQL queries are untouched',t=>{
 });
 
 test('a subcommand written with a variable is read from a literal api after it',()=>{
- // The external change guard asks for it (a gh word set at run time); the merge hook reads it as gh api repos/o/r.
+ // A gh word set at run time; the merge hook reads it as gh api repos/o/r.
  assert.deepEqual(queueCalls('gh $X api repos/o/r'),[]);
  assert.deepEqual(queueCalls(`gh $X api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:"${ID}",expectedHeadOid:"${H}"}){clientMutationId}}'`),[{id:ID,sha:H}]);
 });
@@ -188,7 +188,7 @@ test('gh pr merge is judged as before',t=>{
  assert.match(decide(root,`gh pr merge 12 --merge --match-head-commit ${H}`)?.reason??'',/合格したmerge-checkの記録が無い/);
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
  assert.equal(decide(root,`gh pr merge 12 --merge --match-head-commit ${H}`),null);
- assert.equal(decide(root,`gh pr merge 12 --admin --match-head-commit ${H}`)?.decision,'ask');
+ assert.equal(decide(root,`gh pr merge 12 --admin --match-head-commit ${H}`),null,'--admin is not judged (#2829)');
  assert.match(decide(root,`gh pr merge 13 --match-head-commit ${H}`)?.reason??'',/別のrepository・PR（o\/r#12）/);
  // A merge and an enqueue in one command: both are compared.
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H} && ${guided()}`),null);

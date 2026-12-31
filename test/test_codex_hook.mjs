@@ -11,15 +11,12 @@ import {noticeState,pendingContent} from '../src/notice-delivery.mjs';
 const input={hook_event_name:'PreToolUse',tool_name:'Bash',cwd:'/project',tool_input:{command:'terraform apply'}};
 const output=value=>JSON.stringify({hookSpecificOutput:value});
 
-test('native Codex decision mapping keeps denial, transforms ask, and permits a confirmed ordinary call',()=>{
+test('native Codex decision mapping keeps denial and permits an ordinary call',()=>{
  const deny=codexToolHook(input,{edit:()=>output({permissionDecision:'deny',permissionDecisionReason:'guard blocked'})});
  assert.equal(deny.hookSpecificOutput.permissionDecision,'deny');
  assert.equal(deny.hookSpecificOutput.permissionDecisionReason,'guard blocked');
- const ask=codexToolHook(input,{edit:()=>output({permissionDecision:'ask',permissionDecisionReason:'confirmation required'})});
- assert.equal(ask.hookSpecificOutput.permissionDecision,'deny');
- assert.match(ask.hookSpecificOutput.permissionDecisionReason,/own terminal/);
  assert.equal(codexToolHook(input,{edit:()=>''}),null);
- assert.equal(codexToolHook({...input,tool_input:{}},{edit:preToolUse}).hookSpecificOutput.permissionDecision,'deny');
+ assert.equal(codexToolHook({...input,tool_input:{command:'rm -rf /'}},{edit:preToolUse}).hookSpecificOutput.permissionDecision,'deny');
 });
 
 test('Codex apply_patch exposes every edited path to guidance and post-edit checks',()=>{
@@ -88,7 +85,7 @@ test('Codex unconfirmed delivery recovers only after genuinely later response or
  ])assert.equal(codexDeliveryOf(lines,prompt),expected);
 });
 
-test('Codex tool requests are read completely and invalid requests stop safely',async()=>{
+test('Codex tool requests are read completely and invalid requests give no decision',async()=>{
  const benign={...input,tool_input:{command:'git status --short'}};
  const read=async text=>{
   const bytes=Buffer.from(text),chunks=[bytes.subarray(0,100),bytes.subarray(100)];
@@ -99,12 +96,14 @@ test('Codex tool requests are read completely and invalid requests stop safely',
  const json=JSON.stringify({...benign,metadata:' '.repeat(80*1024)});
  const result=await read(json);
  assert.notEqual(result?.hookSpecificOutput?.permissionDecision,'deny');
- assert.equal((await read(JSON.stringify({...benign,tool_input:{},metadata:' '.repeat(80*1024)}))).hookSpecificOutput.permissionDecision,'deny');
- assert.equal((await read('{')).hookSpecificOutput.permissionDecision,'deny');
+ assert.equal((await read(JSON.stringify({...benign,tool_input:{command:'rm -rf /'},metadata:' '.repeat(80*1024)}))).hookSpecificOutput.permissionDecision,'deny','a deny after the first chunk');
+ // #2829: an input the hook cannot read gives nothing (Codex's own approval decides)
+ assert.equal(await read(JSON.stringify({...benign,tool_input:{},metadata:' '.repeat(80*1024)})),null);
+ assert.equal(await read('{'),null);
  const interrupted=new Readable({read(){this.destroy(new Error('fixture read failure'));}});
  let response='';
  await runCodexHook('edit-context',interrupted,part=>response+=part);
- assert.equal(JSON.parse(response).hookSpecificOutput.permissionDecision,'deny');
+ assert.equal(response,'');
 
 });
 
@@ -127,7 +126,7 @@ test('notice recovery remains available when the host has no readable transcript
 });
 
 // #2380 D4: a Host without a transcript (Codex gives transcript_path null) cannot prove delivery. The advisory rules of
-// the prompt hook are then given once per session, not again on every prompt with the words; the safety gate still asks.
+// the prompt hook are then given once per session, not again on every prompt with the words.
 test('without a transcript the prompt rules are given once per session; with one, as before',async t=>{
  const {promptContext}=await import('../src/prompt-context.mjs');const {ruleGate}=await import('../src/merge-guard.mjs');const {onceGiven}=await import('../src/edit-context.mjs');
  const dir=tempDir('asc-codex-once-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -145,11 +144,11 @@ test('without a transcript the prompt rules are given once per session; with one
  // Another session is its own.
  assert.match(promptContext({...prompt(6),session_id:'codex-other'},{stateDir,env:{}}),/許可の段階と範囲/);
  // The safety gate does not take the marker as delivery (#2325): a launch naming a model without a record of delivery
- // still asks. #2716: a merge is no longer gated (merge-check gives its rule), so the gate is shown with the launch.
+ // is not refused for it (#2829: left to the Host). #2716: a merge is no longer gated (merge-check gives its rule).
  assert.match(promptContext({...prompt(10),prompt:'サブエージェントに委譲して'},{stateDir,env:{}}),/サブエージェントのモデル選択/);
  const launch={...prompt(7),hook_event_name:'PreToolUse',tool_use_id:'call_launch',tool_name:'Bash',tool_input:{command:'node bin/asc-v05.mjs host-session codex /w --model m --prompt-file p --output-dir o'}};
  assert.equal(onceGiven(launch,stateDir).state('model-selection'),'unknown');
- assert.equal(ruleGate(launch,{once:onceGiven(launch,stateDir),env:{}}).decision,'ask');
+ assert.equal(ruleGate(launch,{once:onceGiven(launch,stateDir),env:{}}),null);
  const merge={...launch,tool_use_id:'call_merge',tool_input:{command:'gh pr merge 1 --merge --match-head-commit '+'a'.repeat(40)}};
  assert.equal(ruleGate(merge,{once:onceGiven(merge,stateDir),env:{}}),null);
  // A Host with a transcript keeps #2325: a prompt rule with no record of delivery is given again.
