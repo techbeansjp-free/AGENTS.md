@@ -1,4 +1,5 @@
 import {tempDir} from './helpers/temp-dir.mjs';
+import {questionRecordsInRange} from '../src/review-ledger.mjs';
 import {deliveredNotice} from './helpers/delivered-notice.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {test} from 'node:test';
@@ -18,7 +19,7 @@ import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {setTimeout,clearTimeout} from 'node:timers';
 // The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
 const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
-import {verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT} from '../src/review-evidence.mjs';
+import {questionCoverageProblem,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT} from '../src/review-evidence.mjs';
 
 // #2254: a run inside a parent Codex sandbox inherits CODEX_SANDBOX, which changes the diagnosed cause; tests set it themselves.
 delete process.env.CODEX_SANDBOX;
@@ -1719,10 +1720,56 @@ test('#2416: a first review answers a carried question; only resolved without Hi
   const run=await f.review(text,{diffBase:f.branch});
   assert.equal(run.result.status,'completed',`${text}: ${run.result.error}`);
   assert(run.sent.includes(`C1 (${id}) source ${source}`)&&run.sent.includes('Answer each of these earlier questions once under ## ASC findings'),run.sent);
-  assert(run.sent.includes(`source ${source}\n\`\`\`text\n## ASC questions\nQ1 check reach`)&&run.sent.includes('not one of the questions here'),'the earlier result is fenced data');
+  // #2834: host-session's remediation note is not carried, so the record holds the part of the result and its hash.
+  assert(new RegExp(`source ${source} \\(its questions and verdict; the whole result has SHA-256 [a-f0-9]{64}\\)\n\`\`\`text\n## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n\`\`\`\n`).test(run.sent)&&run.sent.includes('not one of the questions here'),'the earlier result is fenced data');
   const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]),{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
   assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[[id,want]],text);
  }
+});
+// #2834: a branch reviewed many times carried the whole result of every earlier review with a question, so its questions
+// went over the 262144 bytes a request carries and a new first review could not start. Each record now carries the part of
+// its result with the questions and the verdict, and the hash of the whole, which merge-check compares with the ledger.
+test('#2834: a new first review starts on a branch whose earlier question results exceed the request limit, and every question still goes to it',async t=>{
+ const f=recheckFixture(t),pad='x'.repeat(9000),count=31,sources=[];
+ for(let n=1;n<=count;n++){
+  const run=await f.review(`## ASC findings\n- L1 pad ${n}: ${pad}\n\n## ASC questions\nQ1 Does caller ${n} reach this?\n\nASC-REVIEW high=0 medium=0 low=1 question=1\n`,{diffBase:f.branch});
+  assert.equal(run.result.status,'completed',`${n}: ${run.result.error}`);sources.push(loadReviewStatus([run.outputDir])[0].statusSha256);
+ }
+ const answers=sources.slice(0,-1).map((_,i)=>`- C${i+1}: resolved`).join('\n');
+ const last=await f.review(`## ASC findings\n${answers}\n\nASC-REVIEW high=0 medium=0 low=0 question=0\n`,{diffBase:f.branch});
+ assert.equal(last.result.status,'completed',last.result.error);
+ const [entry]=loadReviewStatus([last.outputDir]),carried=entry.status.review.carriedQuestions;
+ assert.equal(carried.length,count);assert(Buffer.byteLength(JSON.stringify(carried))<262144/4);
+ assert.deepEqual(carried.map(q=>q.source).sort(),[...sources].sort());
+ for(const [i,q] of carried.entries()){
+  assert.match(q.resultSha256,/^[a-f0-9]{64}$/);assert(!q.result.includes(pad));
+  assert(last.sent.includes(`C${i+1} (r0-${q.source}-Q1) source ${q.source} (its questions and verdict; the whole result has SHA-256 ${q.resultSha256})`),`C${i+1}`);
+  assert(last.sent.includes(`Q1 Does caller ${sources.indexOf(q.source)+1} reach this?`),`question of C${i+1}`);
+ }
+ assert(!last.sent.includes(pad.slice(0,200)),'no whole earlier result goes to the Reviewer');
+ // Every question is a carried question of the chain; the one without an answer stays unconfirmed (merge-check stops on it).
+ const chain=verifyEvidenceChain([entry],{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
+ assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),carried.map((q,i)=>[`r0-${q.source}-Q1`,i<count-1?[true]:[]]));
+ // merge-check's coverage of the ledger: the new form matches, as the whole result (before #2834) still does; a part with
+ // another hash, a part without its hash, or a changed part matches nothing.
+ const records=questionRecordsInRange(f.target,entry.status.targetHead,entry.status.diff.mergeBase,[entry.status.branch]);
+ assert.equal(records.length,count);
+ const withCarried=list=>[{...entry,status:{...entry.status,review:{...entry.status.review,carriedQuestions:list}}}];
+ assert.equal(questionCoverageProblem(records,withCarried(carried),chain),null);
+ const whole=records.map(r=>({source:r.source,count:r.count??1,result:r.result,raisedAt:r.raisedAt??null}));
+ assert(Buffer.byteLength(JSON.stringify(whole))>262144,'the reproduction is over the limit before #2834');
+ assert.equal(questionCoverageProblem(records,withCarried(whole),chain),null);
+ for(const bad of [{resultSha256:'0'.repeat(64)},{resultSha256:undefined},{result:carried[0].result.replace('reach','avoid')}])
+  assert.match(questionCoverageProblem(records,withCarried([{...carried[0],...bad},...carried.slice(1)]),chain),/An earlier review question is absent/);
+});
+test('#2834: questions still over the request limit stop the launch with the size over it and the next operations',async t=>{
+ const f=recheckFixture(t),long='y'.repeat(30000);
+ for(let n=1;n<=9;n++){const run=await f.review(`## ASC questions\nQ1 Does ${n} ${long} reach?\n\nASC-REVIEW high=0 medium=0 low=0 question=1\n`,{diffBase:f.branch});assert.equal(run.result.status,'completed',run.result.error);}
+ await assert.rejects(f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch}),error=>{
+  assert.match(error.message,/^Earlier question evidence exceeds the review request limit: 9 question record\(s\) of earlier reviews of this branch are (\d+) bytes, (\d+) over the 262144 a request carries/);
+  const [,size,over]=/are (\d+) bytes, (\d+) over/.exec(error.message);assert.equal(Number(size)-262144,Number(over));
+  assert(error.message.includes('No Reviewer was launched')&&error.message.includes('host-session --previous-review')&&error.message.includes('split the change'),error.message);return true;
+ });
 });
 test('#2378: a "no questions" line in brackets or other words completes the review and carries no question',async t=>{
  const f=recheckFixture(t);

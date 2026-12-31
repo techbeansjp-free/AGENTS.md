@@ -1165,3 +1165,29 @@ test('fenceOf: a text of many short backtick runs gets its fence without a stack
  assert.equal(m.fenceOf('no ticks'),'```');assert.equal(m.fenceOf('a ```` b ` c'),'`````');
  assert.equal(m.fenceOf('`a'.repeat(130000)+'\n``````x'),'```````');
 });
+// #2834: a carried record keeps the part of its result with the questions only when every reader reads it as the whole.
+test('#2834: carriedQuestionText keeps the questions part only when it reads as the whole result',async()=>{
+ const {carriedQuestionText,carriedQuestionRecord,carriedQuestionMatches,REMEDIATION_NOTE_MARK,sha256}=await import('../src/review-evidence.mjs');
+ const pad='## ASC findings\n- L1 pad: '+'x'.repeat(500)+'\n\n';
+ const tail='## ASC questions\n- Q1 Does a caller reach this?\n  It is the second line of Q1.\n\nASC-REVIEW high=0 medium=0 low=1 question=1\n';
+ const table=[
+  ['the findings before the questions go', pad+tail, tail],
+  ['the remediation note goes', pad+tail.replace('\nASC-REVIEW',`\n${REMEDIATION_NOTE_MARK}carried r0-a-Q1 …\nASC-REVIEW`), tail],
+  ['a result that starts with the questions is the whole', tail, tail],
+  ['no verdict keeps the whole', pad+'## ASC questions\n- Q1 x\n', pad+'## ASC questions\n- Q1 x\n'],
+  ['an HTML comment open before the heading keeps the whole', '<!--\n'+pad+tail, '<!--\n'+pad+tail],
+  ['no question heading leaves the verdict on', pad+'ASC-REVIEW high=0 medium=0 low=1 question=0\n', 'ASC-REVIEW high=0 medium=0 low=1 question=0\n'],
+ ];
+ for(const [name,text,want] of table)assert.equal(carriedQuestionText(text),want,name);
+ const record={source:'a'.repeat(64),count:1,result:pad+tail,raisedAt:'2026-12-31T00:00:00.000Z',head:'b'.repeat(40)};
+ const carried=carriedQuestionRecord(record);
+ assert.deepEqual(carried,{source:record.source,count:1,result:tail,resultSha256:sha256(pad+tail),raisedAt:record.raisedAt});
+ assert.deepEqual(carriedQuestionRecord({...record,result:tail}),{source:record.source,count:1,result:tail,raisedAt:record.raisedAt});
+ // old-new: the whole result (before #2834) and the part with its hash match; anything else does not.
+ assert.equal(carriedQuestionMatches(carried,record),true);
+ assert.equal(carriedQuestionMatches({source:record.source,count:1,result:record.result,raisedAt:record.raisedAt},record),true);
+ for(const bad of [{resultSha256:sha256('other')},{resultSha256:undefined},{result:tail+'more'},{count:2},{raisedAt:null},{result:record.result}])
+  assert.equal(carriedQuestionMatches({...carried,...bad},record),false,JSON.stringify(Object.keys(bad)));
+ const none={source:record.source,count:1,raisedAt:null};
+ assert.equal(carriedQuestionMatches(carriedQuestionRecord(none),none),true);
+});

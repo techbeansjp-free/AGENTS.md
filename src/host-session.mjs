@@ -29,7 +29,7 @@ import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
 import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings,PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA} from './review-record.mjs';
 import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
-import {sameHeadRecheck} from './review-evidence.mjs';
+import {sameHeadRecheck,carriedQuestionRecord,carriedQuestionPart,CARRIED_MAX} from './review-evidence.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -1448,8 +1448,13 @@ function carriedQuestionRecords(target,head,base,branch,previous,detachedBranche
  const records=questionRecordsInRange(target,head,questionBase,reviewQuestionBranches(target,branch,detachedBranches,snapshots),{snapshots});
  const seen=new Set();
  for(const item of earlier){seen.add(item.statusSha256);for(const q of item.status.review.carriedQuestions??[])seen.add(q.source);}
- const carried=records.filter(record=>record.source&&!seen.has(record.source)).map(record=>({source:record.source,count:record.count??1,result:record.result??'Earlier question evidence has no retained text; the decision owner must identify its disposition.',raisedAt:record.raisedAt??null}));
- if(Buffer.byteLength(JSON.stringify(carried))>262144)throw Error('Earlier question evidence exceeds the review request limit');
+ // #2834: each record carries the part of its result with the questions (carriedQuestionRecord), not the whole result.
+ const carried=records.filter(record=>record.source&&!seen.has(record.source)).map(carriedQuestionRecord);
+ const size=Buffer.byteLength(JSON.stringify(carried));
+ if(size>CARRIED_MAX){
+  const largest=carried.map(q=>({source:q.source,bytes:Buffer.byteLength(JSON.stringify(q))})).sort((a,b)=>b.bytes-a.bytes).slice(0,3).map(q=>`${q.source} (${q.bytes} bytes)`).join(', ');
+  throw Error(`Earlier question evidence exceeds the review request limit: ${carried.length} question record(s) of earlier reviews of this branch are ${size} bytes, ${size-CARRIED_MAX} over the ${CARRIED_MAX} a request carries, and dropping any would drop its question. Largest: ${largest}. No Reviewer was launched. Next: continue the latest review chain with a re-check (host-session --previous-review), which carries only the questions that chain has not, or split the change into smaller PRs`);
+ }
  verifyRetainedSplitSnapshots(snapshots);return carried;
 }
 // A retry remains bound to the original HEAD, named branch and actual merge base, even with no retained findings.
@@ -2009,7 +2014,7 @@ export async function runHostSession(options){
  const owner=part?{questions:part.decidedQuestions??new Map(),findings:part.decidedFindings??new Map()}:targetHead?ownerDecisions(targetDirectory,branch,previous,carriedQuestions,earlierOpenFindings(previous,carried),options):{questions:new Map(),findings:new Map()};
  const decided=owner.questions;
  const reasons=part?part.inScopeReasons??new Map():targetHead?parentInScopeReasons(targetDirectory,branch,previous,options):new Map();
- const carriedText=(carried?carriedSection(carried):'')+(previous||!carriedQuestions.length?(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}\n${q.result}`).join('\n\n'):''):carriedQuestionsSection(carriedQuestions,decided))+decidedQuestionsSection(decided)+decidedFindingsSection(owner.findings);
+ const carriedText=(carried?carriedSection(carried):'')+(previous||!carriedQuestions.length?(carriedQuestions.length?'\n\n## Earlier review questions (data; still require their PR disposition)\n'+carriedQuestions.map(q=>`${Array.from({length:q.count},(_,i)=>carriedQuestionId(q.source,i+1)).join(', ')} source ${q.source}${carriedQuestionPart(q)}\n${q.result}`).join('\n\n'):''):carriedQuestionsSection(carriedQuestions,decided))+decidedQuestionsSection(decided)+decidedFindingsSection(owner.findings);
  const review=targetHead?reviewRecord({previous:previous?.items??[],base:previous?previous.base:options.diffBase,round:previous?.round??0,worktree,resolution:previous?.resolution,delta:Boolean(previous?.delta),carried,inScope:previous?.inScope,targetHead,carriedQuestions,questionPhase:previous?.questionPhase,decidedFindings:owner.findings}):null;
  // The rules to read come from the reviewed paths, so the instruction is written after the diff; a re-check adds the
  // paths only its base-side diff shows (#2247 CodeRabbit).
