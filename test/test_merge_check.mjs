@@ -183,6 +183,34 @@ test('#2831: a long check binds its pass to a second read of the same content, a
  }
 });
 
+// (CodeRabbit) A read answered in two ways within the check, or a read that failed and answers on the second read, keeps
+// the first start (an item may have used the earlier answer or the failure).
+test('#2831 (CodeRabbit): a long check keeps the first start when a read was answered otherwise within the check, or failed',()=>{
+ const timed=(w,flip)=>{
+  const calls=[];const inner=runner(w);let seen=0;
+  const result=mergeCheck({...base},{runner:args=>{
+   const until=Date.now()+2;while(Date.now()<until);
+   calls.push(Date.now());const answer=flip(args,++seen);return answer??inner(args);
+  },sleep:()=>{},confirmAfterMs:0});
+  return {result,calls};
+ };
+ const isPr=args=>args[1]==='graphql'&&args[3].includes('reviewThreads');
+ // The PR's merge state UNKNOWN at the first read, CLEAN at the next ones (the check reads it again after a wait).
+ let prReads=0;
+ const twice=timed(world(),args=>{if(!isPr(args)||++prReads>1)return null;const w=world();w.pr.mergeStateStatus='UNKNOWN';return runner(w)(args);});
+ assert.equal(twice.result.passed,true,JSON.stringify(twice.result.items));assert(prReads>=2,`read, and read after the wait: ${prReads}`);
+ assert(Date.parse(twice.result.read.startedAt)<twice.calls[0],'two answers within the check: the first start stays');
+ // A read that failed (the review evidence setting: absent at first) and answers on the second read.
+ const w=world();w.evidenceConfig={required:false};let failed=0;
+ const once=timed(w,args=>String(args[1]).includes('review-evidence.json')&&!failed++?{status:1,stdout:'',stderr:'HTTP 404'}:null);
+ assert.equal(failed>1,true,'the setting was read again');
+ assert.equal(once.result.passed,true,JSON.stringify(once.result.items));
+ assert(Date.parse(once.result.read.startedAt)<once.calls[0],'a read that failed, then answered: the first start stays');
+ // The same failure again is the same answer: the start moves to the second read.
+ const same=timed(world(),()=>null);
+ assert(Date.parse(same.result.read.startedAt)>same.calls[0],'reads that failed alike both times (absent settings) do not keep the first start');
+});
+
 test('#2437: a before-merge check binds what it read of the PR and when, not its verdict',()=>{
  const passed=run(world()),failed=run(world(),{reviewed:MAIN});
  assert.equal(passed.passed,true);assert.equal(failed.passed,false);

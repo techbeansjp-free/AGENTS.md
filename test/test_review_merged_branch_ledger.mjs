@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {mergedPrBranchOf} from '../src/merge-check.mjs';
 import {prReviewBranches,recordReview,rememberQuestionHead,patchLog,computeCommitIndex,readCommitIndex,commitPatchFacts,attrSourceIsolates,indexReaches,COMMIT_INDEX_DIR} from '../src/review-ledger.mjs';
@@ -664,7 +665,8 @@ test('#2831: an index entry that is broken, of another form or not matching its 
  const clears=()=>assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic']);
  // An entry that would clear the record (no changed paths), with its digest fixed or not, in other forms.
  const forged={...entry,commitIds:[]};delete forged.sha256;
- for(const [why,text] of [['truncated',good.slice(0,20)],['not JSON','\0\0'],['another schema',JSON.stringify({...entry,schema:'asc-review-commit-index/v1'})],['its digest does not match',JSON.stringify(forged)],['unsorted lists',JSON.stringify({...entry,commits:[f.wip,f.base]})]]){
+ const otherGit={...forged,git:'git version 0.0.0'};otherGit.sha256=createHash('sha256').update(JSON.stringify([otherGit.schema,otherGit.point,otherGit.base,otherGit.commits,otherGit.commitIds,otherGit.mergeIds,otherGit.patchBytes,otherGit.coarse,otherGit.git])).digest('hex');
+ for(const [why,text] of [['computed by another Git (review r0-Q1)',JSON.stringify(otherGit)],['truncated',good.slice(0,20)],['not JSON','\0\0'],['another schema',JSON.stringify({...entry,schema:'asc-review-commit-index/v1'})],['its digest does not match',JSON.stringify(forged)],['unsorted lists',JSON.stringify({...entry,commits:[f.wip,f.base]})]]){
   for(const name of fs.readdirSync(path.dirname(file)))fs.rmSync(path.join(path.dirname(file),name),{force:true});
   fs.writeFileSync(file,text);
   stops();
@@ -895,4 +897,14 @@ test('#2831 (review N3): a record or a PR near the patch bound is compared wheth
  assert.equal(indexReaches(entry(51),none,100),true,'the record near the bound, its merge without an id');
  assert.equal(indexReaches(entry(0),{...none,patchBytes:51},100),true,'this PR near the bound');
  assert.equal(indexReaches(entry(0),{...none,patchBytes:50},100),false);
+});
+
+test('#2831 (CodeRabbit): an index directory that cannot be written does not stop the check',t=>{
+ if(process.platform==='win32'||process.getuid?.()===0)return t.skip('needs POSIX permissions that bind the user');
+ const f=unpushed(t);
+ f.git('branch','-q','-D','wip-topic');
+ f.findings('wip-topic',f.wip,{scopeBase:f.base});
+ const dir=path.join(indexRoot(f),'v2',f.head);fs.mkdirSync(dir,{recursive:true});fs.chmodSync(dir,0o000);
+ try{assert.deepEqual(judgedAlike(f,f.head,f.tip,'an index directory without permissions'),{branches:['published-topic']});}
+ finally{fs.chmodSync(dir,0o700);}
 });

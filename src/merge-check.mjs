@@ -1325,10 +1325,12 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
  for(const s of scopes)if(!(s.kind==='repo'?REPO:OWNER).test(s.value))throw Error(`Invalid revocation scope ${s.value}`);
  const counter={calls:0},readGh=readOnlyGh(retrying(runner,sleep,counter),counter),items=[],mergedPrBranches=new Map();
- // #2831: the answer of every GitHub read of this check (the last one of each), so that a long check can read all of
- // them again before its pass is bound to that later read (confirmRead).
- const ghReads=new Map(),gh=args=>{const data=readGh(args);ghReads.set(JSON.stringify(args),JSON.stringify(data));return data;};
- const confirmRead=()=>[...ghReads].every(([args,answer])=>JSON.stringify(readGh(JSON.parse(args)))===answer);
+ // #2831: every answer of every GitHub read of this check (a failed read too, by its message), so that a long check can
+ // read all of them again before its pass is bound to that later read (confirmRead). (CodeRabbit) A read answered in two
+ // ways within the check (an item may have used the earlier one), or answered otherwise again, keeps the first time.
+ const ghReads=new Map(),answerOf=args=>{try{const data=readGh(args);return [JSON.stringify({ok:data}),null,data];}catch(error){return [JSON.stringify({error:String(error?.message??error)}),error];}};
+ const gh=args=>{const key=JSON.stringify(args),[answer,error,data]=answerOf(args);if(!ghReads.has(key))ghReads.set(key,new Set());ghReads.get(key).add(answer);if(error)throw error;return data;};
+ const confirmRead=()=>[...ghReads].every(([key,answers])=>answers.size===1&&answerOf(JSON.parse(key))[0]===[...answers][0]);
  // #2437: before the first read of this check, so a pass bound to it is ordered against a failure by when each read.
  // Date.now, the clock the merge evidence is written and judged by (src/merge-evidence.mjs).
  let readStartedAt=new Date(Date.now()).toISOString();

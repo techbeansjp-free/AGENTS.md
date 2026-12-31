@@ -1028,6 +1028,21 @@ export function attrSourceIsolates(){
  attrSourceAnswers.set(key,answer);
  return answer;
 }
+/** (review r0-Q1) The Git an entry's ids are computed with (`git version`), when its attribute source isolates; null
+ * otherwise or when unreadable. An entry is used only by the same Git, so both sides of a lookup are computed alike; with
+ * null, the index keeps no entry and clears no record. */
+const gitVersionAnswers=new Map();
+export function patchGitVersion(){
+ const key=`${process.env.PATH??''}\0${process.env.GIT_EXEC_PATH??''}`;
+ if(gitVersionAnswers.has(key))return gitVersionAnswers.get(key);
+ let version=null;
+ if(attrSourceIsolates()){
+  const answer=spawnSync('git',['version'],{encoding:'utf8',timeout:30000,env:isolatedGitEnv()});
+  version=answer.status===0&&!answer.error&&answer.stdout.trim()?answer.stdout.trim():null;
+ }
+ gitVersionAnswers.set(key,version);
+ return version;
+}
 /** The patch-id of each commit of a `commit <sha>`-led patch log (a commit with an empty patch has none). null: unreadable. */
 function patchIdsIn(cwd,log,sha){
  if(!log)return new Map();
@@ -1077,8 +1092,9 @@ function cleanMergeIn(cwd,merge,parents){
 }
 /* #2831: the commit index. An entry is what the SHAs of a reviewed commit (point) and of a commit of the merge target
  * (base) alone decide: the commits of point outside base; the patch-id of each that is not a merge; for each merge, the
- * patch-ids of its changes against its parents (a clean merge of base's history is base's, as prReviewBranches compares
- * it); and the size of their patches. They are computed by the same functions (commitPatchFacts, mergePatchFacts) the
+ * patch-ids of its changes against every parent (a clean merge of base's history included: whether a merge is clean
+ * depends on the repository's merge settings, which an entry does not keep; more ids only send more records to the
+ * comparison, which leaves out a clean merge as before); and the size of their patches. They are computed by the same functions (commitPatchFacts, mergePatchFacts) the
  * judgement compares with, so a change the judgement takes as a copy has the same id in the index, wherever and whenever
  * either is computed. The facts never change, so an entry is kept in the common directory
  * (asc-review-index/v2/<point>/<base>.json; v1 kept other keys and is not read), outside the review ledger, and read by
@@ -1089,11 +1105,12 @@ function cleanMergeIn(cwd,merge,parents){
 export const COMMIT_INDEX_DIR='asc-review-index',COMMIT_INDEX_SCHEMA='asc-review-commit-index/v2';
 const INDEX_NAME=/^([a-f0-9]{40}|[a-f0-9]{64})\.json$/,INDEX_FILE_BYTES=64*1024*1024,INDEX_CHUNK=256;
 const indexDir=(common,point)=>path.join(common,COMMIT_INDEX_DIR,'v2',point);
-const indexBody=entry=>JSON.stringify([entry.schema,entry.point,entry.base,entry.commits,entry.commitIds,entry.mergeIds,entry.patchBytes,entry.coarse]);
+const indexBody=entry=>JSON.stringify([entry.schema,entry.point,entry.base,entry.commits,entry.commitIds,entry.mergeIds,entry.patchBytes,entry.coarse,entry.git]);
 const sortedShas=list=>Array.isArray(list)&&list.every((value,index)=>validHead(value)&&(!index||list[index-1]<value));
-/** The usable entries of a point: an entry that cannot be read or trusted is left out. */
+/** The usable entries of a point: an entry that cannot be read or trusted, or that another Git computed, is left out. */
 export function readCommitIndex(common,point){
- if(!validHead(point))return [];
+ const git=patchGitVersion();
+ if(!validHead(point)||!git)return [];
  let names;try{names=fs.readdirSync(indexDir(common,point));}catch{return [];}
  const out=[];
  for(const name of names){
@@ -1102,7 +1119,7 @@ export function readCommitIndex(common,point){
    const file=path.join(indexDir(common,point),name),stat=fs.lstatSync(file);
    if(!stat.isFile()||stat.size>INDEX_FILE_BYTES)continue;
    const entry=JSON.parse(fs.readFileSync(file,'utf8'));
-   if(entry?.schema!==COMMIT_INDEX_SCHEMA||entry.point!==point||entry.base!==base||!sortedShas(entry.commits)||!sortedShas(entry.commitIds)||!sortedShas(entry.mergeIds)||!Number.isSafeInteger(entry.patchBytes)||entry.patchBytes<0||typeof entry.coarse!=='boolean'||entry.sha256!==sha256(indexBody(entry)))continue;
+   if(entry?.schema!==COMMIT_INDEX_SCHEMA||entry.point!==point||entry.base!==base||!sortedShas(entry.commits)||!sortedShas(entry.commitIds)||!sortedShas(entry.mergeIds)||!Number.isSafeInteger(entry.patchBytes)||entry.patchBytes<0||typeof entry.coarse!=='boolean'||entry.git!==git||entry.sha256!==sha256(indexBody(entry)))continue;
    out.push(entry);
   }catch{/* not usable: computed again */}
  }
@@ -1117,7 +1134,7 @@ function writeCommitIndex(common,entry){
   const file=path.join(dir,`${entry.base}.json`);tmp=`${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
   fs.writeFileSync(tmp,JSON.stringify({...entry,sha256:sha256(indexBody(entry))})+'\n',{flag:'wx',mode:0o600});
   fs.renameSync(tmp,file);tmp=null;
- }catch{/* best effort */}finally{if(tmp)fs.rmSync(tmp,{force:true});}
+ }catch{/* best effort */}finally{if(tmp)try{fs.rmSync(tmp,{force:true});}catch{/* best effort: a check does not stop on it */}}
 }
 /** Each `commit <sha>` part of a patch log. */
 const logParts=text=>text.split(/^(?=commit [0-9a-f]{40,64}$)/m).map(part=>[/^commit ([0-9a-f]{40,64})$/m.exec(part)?.[1],part]).filter(([sha])=>sha);
@@ -1125,8 +1142,8 @@ const logParts=text=>text.split(/^(?=commit [0-9a-f]{40,64}$)/m).map(part=>[/^co
  * A point is left out when its history cannot be read; a change whose patch cannot be read makes the entries that
  * contain it coarse, and so does a repository's info/attributes. */
 export function computeCommitIndex(cwd,points,base){
- const out=new Map(),wanted=[...new Set(points.filter(validHead))];
- if(!wanted.length||!validHead(base)||!attrSourceIsolates())return out;
+ const out=new Map(),wanted=[...new Set(points.filter(validHead))],git=patchGitVersion();
+ if(!wanted.length||!validHead(base)||!git)return out;
  const list=gitRun(cwd,[...ISOLATED_GIT_ARGS,'--no-replace-objects','rev-list','--parents','--stdin'],{env:isolatedGitEnv(),input:`${wanted.join('\n')}\n^${base}\n`,maxBuffer:PATCH_LOG_BYTES});
  if(list.status!==0||list.error)return out;
  // Every commit of the points outside base: a parent not listed is in base.
@@ -1141,9 +1158,7 @@ export function computeCommitIndex(cwd,points,base){
  for(const [merge,of] of parents){
   if(of.length<2)continue;
   mergeIds.set(merge,new Set());
-  let clean;
   for(const parent of of){
-   if(of.filter(sha=>sha!==parent).every(sha=>!parents.has(sha))){clean??=cleanMergeIn(cwd,merge,of);if(clean===null){coarse.add(merge);break;}if(clean)continue;}
    const fact=mergePatchFacts(cwd,merge,parent);
    if(!fact){coarse.add(merge);break;}
    if(fact.id)mergeIds.get(merge).add(fact.id);
@@ -1155,7 +1170,7 @@ export function computeCommitIndex(cwd,points,base){
   const commits=[],stack=parents.has(point)?[point]:[],seen=new Set(stack);
   while(stack.length){const sha=stack.pop();commits.push(sha);for(const parent of parents.get(sha))if(parents.has(parent)&&!seen.has(parent)){seen.add(parent);stack.push(parent);}}
   out.set(point,{schema:COMMIT_INDEX_SCHEMA,point,base,commits:sorted(commits),commitIds:sorted(commits.filter(sha=>ids.has(sha)).map(sha=>ids.get(sha))),mergeIds:sorted(commits.flatMap(sha=>[...(mergeIds.get(sha)??[])])),
-   patchBytes:commits.reduce((sum,sha)=>sum+(bytes.get(sha)??0),0),coarse:attributes||commits.some(sha=>coarse.has(sha))});
+   patchBytes:commits.reduce((sum,sha)=>sum+(bytes.get(sha)??0),0),coarse:attributes||commits.some(sha=>coarse.has(sha)),git});
  }
  return out;
 }
@@ -1217,7 +1232,7 @@ function commitIndexLookup(worktree,common,head,baseTip){
  };
  const prSide=()=>{
   if(pr!==undefined)return pr;
-  if(!attrSourceIsolates())return pr=null;
+  if(!patchGitVersion())return pr=null;
   const have=present([head,baseTip]);
   if(!have?.has(head)||!have.has(baseTip)||repositoryAttributes(worktree))return pr=null;
   load([head]);const entry=cache.get(head);
