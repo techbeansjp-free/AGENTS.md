@@ -145,7 +145,7 @@ async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
  // (Codex's approval decides), except the deny of a Bash call whose readable text holds a merge's words
  const unread=async readable=>{
   if(!pre)return 'error';
-  try{const out=(await import('./edit-context.mjs')).unreadHookOutput(readable);if(out){write(codexDeny(out));return;}}catch{/* no decision */}
+  try{const out=(await import('./edit-context.mjs')).unreadHookOutput(readable,env);if(out){write(codexDeny(out));return;}}catch{/* no decision */}
   return 'error';
  };
  try{
@@ -162,7 +162,7 @@ async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
    // decides it. A structured apply_patch is not a shell command.
    // #2829 (D1): except the deny of one whose command holds a merge's words
    if(pre&&input.tool_name==='Bash'&&Buffer.byteLength(text)>1024*1024){
-    const out=(await import('./edit-context.mjs')).unreadMergeOutput(typeof input.tool_input?.command==='string'?input.tool_input.command:text);
+    const out=(await import('./edit-context.mjs')).unreadMergeOutput(typeof input.tool_input?.command==='string'?input.tool_input.command:text,env);
     if(out)write(codexDeny(out));
     return;
    }

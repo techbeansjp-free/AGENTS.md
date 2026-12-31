@@ -964,7 +964,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 - 実行環境のsandbox：Hostのsandboxと、運用環境の通信の制限。
 - 操作される側の保護：GitHubのbranch保護・ruleset・merge queue、最小権限のtokenとIAM。
 
-ASCのhookは確認（`permissionDecision: "ask"`）を返さない。返すのは、ASCの作業の決まりを守らせる拒否（`deny`）だけである。拒否するのは、`merge-check`を経ないmerge、期待HEADの無い`gh pr merge`、`gh api`でのrefのforceの書換え・既定のbranchの書換え・repositoryの削除、commitの鎖に沿わない`git add`・`git commit`、memoryへのBashの書込み、モデル選択の規則を届ける前のモデル指定の起動、取り返しのつかない再帰削除、操作を選ぶ語が実行の時に決まる`gh`・`git`の命令である（下の各節）。安全判定に失敗した入力、上限（1 MiB）を超えた入力、読めない入力には何も返さず、Hostの判断に任せる。ただし、そのうちのBashの命令で、読めた部分の文字にmergeの語（`gh`の後の`pr`と`merge`、`gh`の後の`api`と`merge`・`enqueuePullRequest`、`mergePullRequest`）がある場合は拒否する（`merge.unread`。語があるかだけを見て、命令の形は読まない。1 MiBを超える入力は語を探すためだけに8 MiBまで読み、その後ろは読まない）。
+ASCのhookは確認（`permissionDecision: "ask"`）を返さない。返すのは、ASCの作業の決まりを守らせる拒否（`deny`）だけである。拒否するのは、`merge-check`を経ないmerge、期待HEADの無い`gh pr merge`、`gh api`でのrefのforceの書換え・既定のbranchの書換え・repositoryの削除、commitの鎖に沿わない`git add`・`git commit`、memoryへのBashの書込み、モデル選択の規則を届ける前のモデル指定の起動、取り返しのつかない再帰削除、操作を選ぶ語が実行の時に決まる`gh`・`git`の命令である（下の各節）。安全判定に失敗した入力、上限（1 MiB）を超えた入力、読めない入力には何も返さず、Hostの判断に任せる。ただし、そのうちのBashの命令で、読めた部分の文字にmergeの語（`gh`の後の`pr`と`merge`、`gh`の後の`api`と`merge`・`merges`、どこにあってもの`enqueuePullRequest`・`mergePullRequest`）がある場合は拒否する（`merge.unread`。語があるかだけを見て、命令の形は読まない。1 MiBを超える入力は語を探すためだけに8 MiBまで読み、その後ろは読まない）。この拒否もmergeの決まりの一部なので、Hostの設定で`ASC_MERGE_GUARD=0`（merge guard全体を外す切替え。下の「mergeの直前に期待HEADの拘束を確かめる」）を置くと行わず、何も返さない（`ASC_MERGE_EVIDENCE=0`では外れない）。
 
 Hostが確認を出さない設定（Claude Codeの`bypassPermissions`等）では、ASCはこれらの操作を止めない。止めたい操作は、[取り消せない操作を確認つきにする](#取り消せない操作を確認つきにする)のとおりHostの確認つき権限に書く。
 
@@ -1170,7 +1170,7 @@ Codexでは、`project-assets --apply`が`.codex/hooks.json`の`Stop`へ登録�
 - 確かめた経路（下の観測）：`permissions.ask`の`Bash(terraform apply:*)`は、`bash -c 'terraform apply …'`では確認にならず実行された。`make deploy`の中の`terraform apply`も確認にならない。入口の`Bash(make deploy:*)`を足すと確認になった。
 - ASCのcommitの鎖（確かめた経路）：`permissions.ask`の`Bash(git commit:*)`・`Bash(git add:*)`は、ASCの手順が書く`git -C <worktree> add`・`git -C <worktree> commit`に当たらない。Claude Code 2.1.353の`claude -p`で、`git commit`は確認になって実行されず、`git -C <dir> commit`と`git -c <設定> commit`は確認にならずに実行された。ASCのhookはaskの規則を当てない（当てるのは`git add`・`git commit`に当たるdenyの規則だけ）。この鎖も確認つきにするなら、`Bash(git -C:*)`をaskに書く（同じ版で確認になり、実行されなかった。`git -C`で始まる他の命令も確認になる）。
 - 確かめていない経路：`AWS_PROFILE=x aws …`のような代入の前置き、`terraform -chdir=infra apply`のような前のoption、`cd infra && terraform apply`のような前のcommand、shellの別名（alias）・関数、`npm run`のscript、Agentが書いたscript。
-- 対策：間接実行の入口（`make`の対象・`npm run`のscript・反映用scriptのpath）も確認つきにする。`bash -c`の形と、script・Makefileの中身は接頭辞では当たらなかった（観測）。前置き・前のoptionの付いた形も、接頭辞の一致なので当たらない場合がある。入口を確認つきにするか、Hostの`deny`規則・sandbox・操作される側の権限（最小権限のtoken・IAM）で防ぐ。
+- 対策：間接実行の入口（`make`の対象・`npm run`のscript・反映用scriptのpath）も確認つきにする。`bash -c`の形とMakefileの中身は接頭辞では当たらなかった（観測）。`npm run`のscriptやAgentが書いたscriptの中身は確かめていないが、同じく接頭辞の一致なので、当たらないものとして入口を確認つきにする。前置き・前のoptionの付いた形も、接頭辞の一致なので当たらない場合がある。入口を確認つきにするか、Hostの`deny`規則・sandbox・操作される側の権限（最小権限のtoken・IAM）で防ぐ。
 
 **通知と組み合わせる**：確認待ちで止まったことは、[止まったことを通知する](#止まったことを通知する)のhookで知らせる（Claude Codeを登録した利用先で`--notify-hook`を付けて登録した場合は、下の`hooks`を足さず、`permissions`だけを足す。既定では登録しない）。手で登録する場合の設定例（`.claude/settings.json`、個人だけなら`.claude/settings.local.json`。既存の項目がある場合は各配列へ足す）：
 

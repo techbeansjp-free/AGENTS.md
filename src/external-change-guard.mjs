@@ -2886,6 +2886,9 @@ const OPERATION_UNREAD=Object.freeze({gh:UNKNOWN_CODE('gh のcommand・subcomman
  git:UNKNOWN_CODE('git のsubcommand・その前のoptionの語が変数で決まり、どの操作かを読めない')});
 export const operationChosen=v=>operationWords(v)?.reason??null;
 const isChosen=u=>u===OPERATION_CHOSEN.gh||u===OPERATION_CHOSEN.git;
+/** How checkExternal's reading of a Bash command first stops (a probe for the tests of chosenOperationIn, #2829 re-check
+ * N1): null when it reads it all, else {cut: the reading was cut (CUT), chosen: it stopped at a chosen operation word}. */
+export function readingStop(command){const op=checkExternal(command,{cwd:null},0,{left:READ_LIMIT});return op?{cut:op===CUT,chosen:isChosen(op)}:null;}
 // CodeRabbit (PR #2679, architecture finding): checkExternal stops at the first reason it returns early (a cut: CUT, or
 // code nested in a command that ends its reading), which would hide a later word that chooses gh's or git's operation at
 // run time, which is refused (#2829: <cut>; git $(echo push) --force origin main). The commands

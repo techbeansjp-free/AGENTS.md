@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {lex,expansionsOf,dialectIn} from '../src/bash-writes.mjs';
-import {externalChangeDecision} from '../src/external-change-guard.mjs';
+import {externalChangeDecision,readingStop} from '../src/external-change-guard.mjs';
 import {howOf} from '../src/write-guidance.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
@@ -355,6 +355,15 @@ test('#2640 step 2: a chosen operation word refuses, also after another command;
   `${DIALECT_PREFIX}git $(echo push) --force origin main`,`${DIALECT_PREFIX}echo pr | xargs -I{} gh {} merge 1`,
   'git $sub; git $(echo push) --force origin main','gh "$X" view 1; git $(echo push) --force origin main'])
   assert.equal(decide(c)?.decision,'deny',c.slice(-60));
+ // re-check N1: each prefix stops checkExternal's reading before the chosen word (a cut, or a reason that is not the
+ // chosen one), so the refusal above comes from chosenOperationIn
+ for(const c of [`${CUT_PREFIX}git $(echo push) --force origin main`,`${CUT_PREFIX}echo push | xargs git`,`${CUT_PREFIX}sh -c "git \\$(echo push) -f"`,
+  `${DIALECT_PREFIX}git $(echo push) --force origin main`,`${DIALECT_PREFIX}echo pr | xargs -I{} gh {} merge 1`]){
+  const stop=readingStop(c);
+  assert.ok(stop&&!stop.chosen,`${c.slice(-60)}: ${JSON.stringify(stop)}`);
+ }
+ assert.equal(readingStop(`${CUT_PREFIX}git $(echo push) --force origin main`).cut,true);
+ assert.equal(readingStop('git $(echo push) --force origin main').chosen,true);
  // the prefixes alone give no decision (the refusal comes from the later command)
  for(const c of [`${CUT_PREFIX}gh pr view 1`,`${DIALECT_PREFIX}gh pr view 1`,'git $sub; gh pr view 1'])assert.equal(decide(c),null,c.slice(-60));
  for(const c of ['gh -R "$REPO" pr view 1','find . -exec xargs -I % gh pr view % \\;','find . -name x -exec xargs git add \\;','setsid gh pr view 1'])

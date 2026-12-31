@@ -56,7 +56,7 @@ const LAUNCH={launchStarts,launchDirs,launchPlace,launchCodes};
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
-import {shellOf,ghWriteDecision,mergeDecision,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
+import {shellOf,ghWriteDecision,mergeDecision,mergeGuardOff,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -1209,8 +1209,9 @@ const MERGE_WORDS=[follows(/\bgh\b/g,/\bpr\b/g,/\bmerge\b/g),follows(/\bgh\b/g,/
 /** Whether a text holds the words of a merge (#2829 D1; the words only, nothing lexed). */
 export const mergeWordsIn=text=>typeof text==='string'&&MERGE_WORDS.some(t=>t(text));
 const UNREAD_MERGE_REASON='ASCのhookの読取り：mergeの語を含むBashの命令を読み切れなかった（入力が上限を超えた・形を読めない・判定に失敗した）ので、merge-checkを経たmergeか確かめられない。';
-/** The deny of a Bash call the hook could not read or judge whose text holds a merge's words (#2829 D1), else null. */
-export function unreadMergeDecision(text){return mergeWordsIn(text)?guided('deny','merge.unread',UNREAD_MERGE_REASON):null;}
+/** The deny of a Bash call the hook could not read or judge whose text holds a merge's words (#2829 D1), else null.
+ * env (default process.env): ASC_MERGE_GUARD off turns it off, as the whole merge guard (#2829 recheck N1). */
+export function unreadMergeDecision(text,env=process.env){return !mergeGuardOff(env)&&mergeWordsIn(text)?guided('deny','merge.unread',UNREAD_MERGE_REASON):null;}
 // The readable text of a Bash call's input that the hook could not read as a whole: its command, else the input as JSON.
 // (An input whose fields throw when read gives null.)
 const bashText=input=>{
@@ -1225,10 +1226,10 @@ const bashText=input=>{
 // A JSON string escape (\n, \t, \", \\, \uXXXX) is read as a space, so a word after a new line or a tab is a word.
 const RAW_BASH=/"tool_name"\s*:\s*"Bash"/,JSON_ESCAPE=/\\(?:u[0-9a-fA-F]{4}|.)/g;
 /** The PreToolUse output of unreadMergeDecision for a Bash command (#2829 D1): a deny, or ''. */
-export function unreadMergeOutput(command){const d=unreadMergeDecision(command);return d?permissionOutput(d):'';}
+export function unreadMergeOutput(command,env=process.env){const d=unreadMergeDecision(command,env);return d?permissionOutput(d):'';}
 /** The PreToolUse output for a raw hook input that could not be read whole (#2829 D1): a deny, or ''. */
-export function unreadHookOutput(text){
- const d=typeof text==='string'&&RAW_BASH.test(text)?unreadMergeDecision(text.replace(JSON_ESCAPE,' ')):null;
+export function unreadHookOutput(text,env=process.env){
+ const d=typeof text==='string'&&RAW_BASH.test(text)?unreadMergeDecision(text.replace(JSON_ESCAPE,' '),env):null;
  return d?permissionOutput(d):'';
 }
 // #2829 (D1): the hook judges an input of at most INPUT_LIMIT bytes; a longer one is read up to SCAN_LIMIT (the Codex
@@ -1242,7 +1243,8 @@ export function toolDecision(input,options={}){
  // stop there leaves the user unable to implement at all.
  if(EDIT_TOOLS.has(input?.tool_name))return null;
  // #2829 (D1): a shape the hook cannot read gives no decision, except a Bash call holding a merge's words
- try{if(malformedInput(input))return unreadMergeDecision(bashText(input));}catch{return unreadMergeDecision(bashText(input));}
+ const env=options.env??process.env;
+ try{if(malformedInput(input))return unreadMergeDecision(bashText(input),env);}catch{return unreadMergeDecision(bashText(input),env);}
  const positional=[],scripts=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
  let refused=null,failed=false;
  // #2756: a command judged for the merge, delete and gh api guards only (options.guardsOnly): those guards, and the
@@ -1317,7 +1319,7 @@ export function toolDecision(input,options={}){
  // options.failClosed: a caller with no Host behind it (a command ASC starts itself, the exec-time shim) is refused when a
  // guard could not judge it, so a failing guard does not let a merge or a deletion run there unconfirmed
  // #2829 (D1): in the hook, a judgement that failed refuses a Bash call holding a merge's words only
- return refused??(!failed?null:options.failClosed===true?guided('deny','check.failed','ASCのguardの判定に失敗した。Hostの確認が無い所で起動する命令なので、実行しない。'):unreadMergeDecision(bashText(input)));
+ return refused??(!failed?null:options.failClosed===true?guided('deny','check.failed','ASCのguardの判定に失敗した。Hostの確認が無い所で起動する命令なので、実行しない。'):unreadMergeDecision(bashText(input),env));
 }
 /**
  * The guards' judgement of a command ASC starts itself, not through the Bash tool, so no PreToolUse hook saw it: a test
@@ -1582,7 +1584,8 @@ export function preToolUse(input,options={}){
  });
  // an input whose shape the hook cannot read gets nothing from it: no decision, no guidance (the Host decides), except
  // the deny of a Bash call holding a merge's words (#2829 D1)
- const unread=()=>{const d=unreadMergeDecision(bashText(input));return d?permissionOutput(d):'';};
+ const env=original.decision?.env??process.env;
+ const unread=()=>{const d=unreadMergeDecision(bashText(input),env);return d?permissionOutput(d):'';};
  try{if(malformedInput(input))return unread();}catch{return unread();}
  const d0=toolDecision(input,options.decision);
  const gate=gateOf(input,options);
@@ -1604,13 +1607,13 @@ export async function runEditContextHook(stream=process.stdin,options={},stdout=
   // an input the hook cannot read whole (over the limit, a time-out, a read error) or cannot parse gets nothing: the
   // Host decides the call as it would without ASC; #2829 (D1): except the deny of a Bash call holding a merge's words
   // (its command when it parses, else the text read)
-  let input;
+  let input;const env=options.decision?.env??process.env;
   if(!incomplete){try{input=JSON.parse(text);}catch{input=undefined;}}
-  if(input===undefined)output=unreadHookOutput(text);
-  else if(Buffer.byteLength(text)>INPUT_LIMIT)output=unreadMergeOutput(bashText(input));
+  if(input===undefined)output=unreadHookOutput(text,env);
+  else if(Buffer.byteLength(text)>INPUT_LIMIT)output=unreadMergeOutput(bashText(input),env);
   else{
    try{output=preToolUse(input,options);}
-   catch{const d=unreadMergeDecision(bashText(input));output=d?permissionOutput(d):'';}
+   catch{const d=unreadMergeDecision(bashText(input),env);output=d?permissionOutput(d):'';}
   }
  }catch{output='';}
  if(output)stdout.write(output+'\n');

@@ -72,6 +72,8 @@ const PROGRAM_HINT=clue=>({test:s=>/[*?[{$`~=]/.test(s)&&clue.test(s)}),MERGE_PR
 const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)||GLOB_HINT.test(s)||MERGE_PROGRAM.test(s)||/\bgh\b/.test(s)&&/[$`]|\b(?:xargs|find|fd|fdfind|parallel|sem|env_parallel|env)\b/.test(s)};
 const GH=/\bgh\b/,MERGE=/\bmerge\b/;
 const OFF=/^(?:0|off|false|no)$/i;
+/** Whether ASC_MERGE_GUARD turns the merge guard off in an environment (default process.env). */
+export const mergeGuardOff=(env=process.env)=>OFF.test((env??process.env).ASC_MERGE_GUARD??'');
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 // gh options that take the next word before or after the subcommands (written in src/gh-api-write.mjs).
 export {VALUE_OPTION};

@@ -21,11 +21,11 @@ test('guided gives only a deny: ask and any other decision throw',()=>{
  assert.equal(guided('deny','merge.head','x').decision,'deny');
 });
 
-function hook(t){
+function hook(t,extraEnv={}){
  const dir=tempDir('asc-hook-no-ask-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const home=path.join(dir,'home'),tmp=path.join(dir,'tmp'),cwd=path.join(dir,'work');
  for(const d of [home,tmp,cwd])fs.mkdirSync(d,{recursive:true});
- const env={...process.env,HOME:home,TMPDIR:tmp,TEMP:tmp,TMP:tmp,ASC_NOTIFY:'0'};
+ const env={...process.env,HOME:home,TMPDIR:tmp,TEMP:tmp,TMP:tmp,ASC_NOTIFY:'0',...extraEnv};
  const run=input=>{
   const r=spawnSync(process.execPath,[cli,'edit-context','--hook'],{input,encoding:'utf8',env,cwd});
   assert.equal(r.status,0,r.stderr);
@@ -114,4 +114,41 @@ test('D1: the Codex hook refuses an over-limit or unreadable Bash merge, and not
  assert.equal(await read(input('echo a\ngh pr merge 1 --merge; : '+'x'.repeat(9*1024*1024))),'deny','after a new line, over the read bound');
  assert.equal(await read(input('echo a\ngh pr merge 1 --merge; : '+'x'.repeat(1100*1024))),'deny','after a new line, over 1 MiB');
  assert.equal(await read(input('gh pr merge 1 --merge').slice(0,-2)),'deny','cut off');
+});
+
+// #2829 re-check N1: ASC_MERGE_GUARD off turns off merge.unread as the whole merge guard (v05/USAGE.md): an over-limit,
+// unreadable or unjudged Bash merge then gets no decision, through the Claude Code hook and the Codex hook; on, it denies.
+test('re-check N1: merge.unread follows ASC_MERGE_GUARD in the Claude Code hook and the Codex hook',async t=>{
+ const long='gh pr merge 12 --merge; : '+"'"+'x'.repeat(1100*1024)+"'";
+ for(const [value,want] of [['1',['deny']],[undefined,['deny']],['0',[]],['off',[]],['false',[]]]){
+  // unset: an empty value (one the test process may carry is replaced)
+  const {run,bash}=hook(t,{ASC_MERGE_GUARD:value??''});
+  assert.deepEqual(run(bash(long)),want,`over 1 MiB, ${value}`);
+  if(value==='0'){
+   assert.deepEqual(run(bash('gh pr merge 1 --merge',{agent_id:'bad id!'})),[],'a shape not read, off');
+   assert.deepEqual(run(bash('gh pr merge 1 --merge').slice(0,-2)),[],'invalid JSON, off');
+  }
+ }
+ const {runCodexHook}=await import('../src/codex-hook.mjs');
+ const {PassThrough}=await import('node:stream');
+ const read=async(text,env)=>{
+  let out='';const s=new PassThrough();const done=runCodexHook('edit-context',s,c=>{out+=c;},{spawn:()=>({status:0,stdout:''}),env});
+  s.end(text);await done;return out?JSON.parse(out).hookSpecificOutput.permissionDecision:null;
+ };
+ const input=command=>JSON.stringify({hook_event_name:'PreToolUse',session_id:'c',turn_id:'t',cwd:'/tmp',tool_name:'Bash',tool_input:{command}});
+ for(const [env,want] of [[{},'deny'],[{ASC_MERGE_GUARD:'1'},'deny'],[{ASC_MERGE_GUARD:'0'},null],[{ASC_MERGE_GUARD:'no'},null]]){
+  assert.equal(await read(input(long),env),want,`codex over 1 MiB ${JSON.stringify(env)}`);
+  assert.equal(await read(input('gh pr merge 1 --merge; : '+'x'.repeat(9*1024*1024)),env),want,`codex over the read bound ${JSON.stringify(env)}`);
+  assert.equal(await read(input('gh pr merge 1 --merge').slice(0,-2),env),want,`codex cut off ${JSON.stringify(env)}`);
+ }
+ // a judgement that throws: the env given to the decision (options.env)
+ const {toolDecision,DECISIONS,unreadMergeDecision}=await import('../src/edit-context.mjs');
+ const kept=DECISIONS.splice(0,DECISIONS.length,()=>{throw Error('boom');});
+ try{
+  const merge={session_id:'s',tool_name:'Bash',cwd:'/tmp',tool_input:{command:'gh pr merge 1 --merge'}};
+  assert.equal(toolDecision(merge,{env:{ASC_MERGE_GUARD:'0'}}),null);
+  assert.equal(toolDecision(merge,{env:{}})?.decision,'deny');
+ }finally{DECISIONS.splice(0,DECISIONS.length,...kept);}
+ assert.equal(unreadMergeDecision('gh pr merge 1',{ASC_MERGE_GUARD:'0'}),null);
+ assert.deepEqual(kindsOf(unreadMergeDecision('gh pr merge 1',{})),['merge.unread']);
 });
