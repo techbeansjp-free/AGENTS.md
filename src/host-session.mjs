@@ -1847,8 +1847,9 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
 /** #2784: the record of a declared test the re-check gate passed: the tree it ran on and its argv. */
 const GATE_TEST_FILE='recheck-test.json',GATE_TEST_SCHEMA='asc-recheck-test/v1';
 const cleanTree=root=>{try{return git(root,['status','--porcelain=v1','-z','--untracked-files=normal']).length===0?git(root,['rev-parse','HEAD^{tree}']).trim():null;}catch{return null;}};
-export function recordGateTest(root,argv,treeBefore){
- try{const tree=cleanTree(root),dir=reviewStateDir(root);if(!tree||tree!==treeBefore||!dir)return;fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(dir,GATE_TEST_FILE),JSON.stringify({schema:GATE_TEST_SCHEMA,tree,command:argv})+'\n',{mode:0o600});}catch{/* not recorded: the next gate runs the test */}
+// #2866: `by`, who ran it ('review-run': its verification at HEAD; none: the gate), named as the pass's source.
+export function recordGateTest(root,argv,treeBefore,by=null){
+ try{const tree=cleanTree(root),dir=reviewStateDir(root);if(!tree||tree!==treeBefore||!dir)return;fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(dir,GATE_TEST_FILE),JSON.stringify({schema:GATE_TEST_SCHEMA,tree,command:argv,...(by?{by}:{})})+'\n',{mode:0o600});}catch{/* not recorded: the next gate runs the test */}
 }
 /** #2784: {tree, source} when the clean worktree's HEAD tree passed `argv` (a declared testCommand) before: the gate's
  * own record, or review-run --pre-commit's record of the same declared argv (not a preCommitCommand pass). Else null.
@@ -1860,7 +1861,7 @@ export function passedGateTest(root,argv){
  const read=name=>{try{return JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{return null;}};
  const same=v=>JSON.stringify(v)===JSON.stringify(argv);
  const g=read(GATE_TEST_FILE);
- if(g?.schema===GATE_TEST_SCHEMA&&g.tree===tree&&same(g.command))return {tree,source:'前回の再確認の前のtest'};
+ if(g?.schema===GATE_TEST_SCHEMA&&g.tree===tree&&same(g.command))return {tree,source:g.by==='review-run'?'review-runのHEADでの検証':'前回の再確認の前のtest'};
  const p=read(PRE_COMMIT_FILE);
  if(p?.schema===PRE_COMMIT_SCHEMA&&p.status==='passed'&&p.tree===tree&&p.x&&p.plan&&p.plan.preCommit===undefined&&(Array.isArray(argv)?same(p.plan.declared):typeof argv==='string'&&p.plan.command===argv&&p.x.counts?.length>0))return {tree,source:'review-run --pre-commitのtest'};
  return null;

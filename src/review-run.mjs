@@ -2784,7 +2784,7 @@ export async function runReviewRun(args,deps={}){
  }
  // #2866: a pass at this clean HEAD tree is kept (passedGateTest), so local-check of the same command there takes it
  // and does not run the test again (the --pre-commit record is read the same way).
- if(verification?.ok&&!verification.unrun&&verification.head===r.head&&verification.command)recordGateTest(worktree,verification.command,git(worktree,['rev-parse','HEAD^{tree}']));
+ if(verification?.ok&&!verification.unrun&&verification.head===r.head&&verification.command)recordGateTest(worktree,verification.command,git(worktree,['rev-parse','HEAD^{tree}']),'review-run');
  // #2611 (4): the start after the limit needs the chain's test to have run and passed at this HEAD (not only "unrun").
  if(selfStart&&(!verification||verification.unrun)){
   stdout.push(`ASC review-run: 再確認の上限の後の新しい初回を自分で起動しない（HEAD ${r.head} でtestが実行されていない: ${oneLine(verification?.unrunWhy??verification?.shown??'検証の結果が無い',200)}）。Reviewerを起動していない。${limitReport(restart())}`);return done(2);

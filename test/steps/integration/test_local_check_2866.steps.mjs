@@ -34,6 +34,7 @@ Then(...nodeTest('#2866: local-check takes the pass of the declared testCommand 
  const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,0,r.stdout);assert.equal(f.testRuns(),3);
  const next=at(f),again=localCheck(f.repo,{head:next.head,base});t.after(()=>fs.rmSync(path.dirname(again.evidence),{recursive:true,force:true}));
  assert.equal(again.passed,true);assert.equal(f.testRuns(),3,'review-run\'s pass at this HEAD is taken');
+ assert.equal(again.reused.source,'review-runのHEADでの検証','named by who ran it (review 004 L2)');
  // An untracked file (the worktree is not the tree that passed) runs the test.
  fs.writeFileSync(path.join(f.repo,'scratch.txt'),'x');
  const dirty=localCheck(f.repo,{head:next.head,base});t.after(()=>fs.rmSync(path.dirname(dirty.evidence),{recursive:true,force:true}));
