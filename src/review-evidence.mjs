@@ -1376,7 +1376,7 @@ export function completeReviewRecord(record,resultText,diff=null){
  // A part of a split first review cannot know its place among the parts (partOrder), so it records the form (M3).
  const asked=record.verdict?.question??0,round=Number.isInteger(record.round)?record.round:0;
  if(asked>0)record.questions={count:asked,...(!diff?.split&&!round&&partialDiff(diff)?{idForm:`r0.<part>-Q1..Q${asked}`}:{ids:questionIdsForDiff(round,asked,diff,null,record.questionPhase)}),
-  open:`Each question needs its record in the PR body before the change is reported ready: "asc-question <id> 対象内" (and the re-check gets --in-scope-question <id>) or "asc-question <id> 未確認 探した場所: <places>" (review.md 質問の処置). merge-check fails on a missing record, on an 未確認 the decision owner has not decided, and on a 対象内 no re-check confirmed.`};
+  open:`Check once whether each question is reached: a reached one is fixed as a Medium and the re-check gets --in-scope-question <id>; an unreached one gets --unreached-question <id> and is reported with the places searched (review.md 質問の処置). merge-check needs no record of the questions.`};
  else delete record.questions;
  const mismatch=questionCountProblem(resultText,record.verdict);
  if(mismatch){record.questionCount=mismatch;process.stderr.write(`ASC WARNING: ${mismatch}.\n`);}

@@ -58,7 +58,7 @@ test('parseVerdict reads question=<n> when present and the old form unchanged',(
  for(const text of ['ASC-REVIEW high=0 medium=0 low=0 question=','ASC-REVIEW high=0 medium=0 low=0 question=1 more','ASC-REVIEW high=0 medium=0 question=1 low=0','ASC-REVIEW high=0 medium=0 low=0 questions=1','ASC-REVIEW high=0 medium=0 low=0  question=1'])assert.equal(parseVerdict(text),null,text);
  const record={};completeReviewRecord(record,'## ASC questions\nQ1 a\nQ2 b\nASC-REVIEW high=0 medium=1 low=0 question=2\n');assert.deepEqual(record.verdict,{high:0,medium:1,low:0,question:2});
  // The record names the open questions by id (the round keeps re-checks apart); without questions it has no such field.
- assert.deepEqual(record.questions.ids,['r0-Q1','r0-Q2']);assert.match(record.questions.open,/asc-question <id> 未確認 探した場所: /);
+ assert.deepEqual(record.questions.ids,['r0-Q1','r0-Q2']);assert.match(record.questions.open,/--unreached-question <id>/);assert.doesNotMatch(record.questions.open,/PR body/);
  const recheck={round:1};completeReviewRecord(recheck,'## ASC questions\nQ1 x\nASC-REVIEW high=0 medium=0 low=0 question=1\n');assert.deepEqual(recheck.questions.ids,['r1-Q1']);
  for(const line of ['ASC-REVIEW high=0 medium=1 low=0 question=0','ASC-REVIEW high=0 medium=1 low=0']){const none={questions:{}};completeReviewRecord(none,`x\n${line}\n`);assert.equal('questions' in none,false,line);}
 });

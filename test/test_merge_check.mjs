@@ -3349,6 +3349,21 @@ function directDecisionCase({medium=2,decide=['M1','M2'],rest='対象外 #9',quo
  const result=questions('Relates to #1\n',entries,w=>{withComments(...comments)(w);w.issues[9]={number:9,state:issueState,...(issueReason?{state_reason:issueReason}:{})};if(closer)w.closedEvents={9:closer};w.issues[7].number=7;w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};},{bind:false});
  return {...result,evidence:result.result.items.find(i=>i.name==='reviewEvidence'),sha};
 }
+// #2550 (review M2): with the questions item gone, reviewEvidence alone reads the decision comments; one it cannot read,
+// a broken newer one or a repeated id never leaves an earlier 対象外 in force.
+test('#2550: an unreadable, broken or repeated decision comment leaves the findings open in reviewEvidence',()=>{
+ const run=change=>{
+  const entries=reviewChain([{result:DIRECT_RESULT(2,[])}]),sha=entries[0].statusSha256;
+  const decided=comment(1,`> はい、#9で直す扱いで承認します\n\nasc-finding-decision f-${sha}-M1 対象外 #9\nasc-finding-decision f-${sha}-M2 対象外 #9`,'OWNER','2026-12-09T00:00:00Z');
+  const later={...decided,id:2,created_at:'2026-12-10T00:00:00Z',updated_at:'2026-12-10T00:00:00Z'};
+  const r=questions('Relates to #1\n',entries,w=>{w.issues[9]={number:9,state:'open'};w.issues[7].number=7;w.compare[`main...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MB}};change(w,decided,later);},{bind:false});
+  return {passed:r.result.passed,evidence:r.result.items.find(i=>i.name==='reviewEvidence')};
+ };
+ const ok=run((w,d)=>withComments(d)(w));assert.equal(ok.evidence.status,'pass',ok.evidence.detail);
+ for(const body of [null,[],{}]){const r=run((w,d,later)=>withComments(d,{...later,body})(w));assert.notEqual(r.evidence.status,'pass',JSON.stringify(body));assert.match(r.evidence.detail,/unreadable body or invalid or duplicated comment identity/);assert.equal(r.passed,false);}
+ const repeated=run((w,d,later)=>withComments(d,{...later,id:d.id,body:'x'})(w));assert.notEqual(repeated.evidence.status,'pass','repeated id');assert.match(repeated.evidence.detail,/duplicated comment identity/);
+ const unreadable=run((w,d)=>{withComments(d)(w);w.fail=args=>args[1].startsWith(`repos/${REPO}/issues/7/comments`);});assert.notEqual(unreadable.evidence.status,'pass','comments unreadable');assert.match(unreadable.evidence.detail,/the decisions bound to the findings cannot be read \(gh api repos\/o\/r\/issues\/7\/comments failed/);assert.equal(unreadable.passed,false);
+});
 test('#2646: two Mediums no question names, decided 対象外 with an Issue in one comment, pass; revoked or not held, they stop the merge',()=>{
  const settled=directDecisionCase();
  assert.equal(settled.evidence.status,'pass',settled.evidence.detail);assert.equal(settled.result.passed,true,JSON.stringify(settled.result.items.filter(i=>i.status!=='pass')));

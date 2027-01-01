@@ -18,7 +18,7 @@
 
 ## 取消しの定型行
 
-記録された「常に許可」を取り消したときは、Hostの永続指示の記録を削除するか取消しを書き加える。Hostの永続指示に残せない場合は、取消しの永続化が未完了であることと、直すべき記録の場所を利用者へ報告し、そのセッションではcompaction後も既定の段階として扱う。残せた場合も、マージ先branchに付与の記録が残る間は、その場所を利用者へ報告する。利用者の発言にない許可を追加・拡大しない。
+記録された「常に許可」を取り消したときは、Hostの永続指示の記録を削除するか取消しを書き加える。`merge-check`は取消しの行を検索しない（ownerの指示「不要な制限かけるなよ」と#2681の決定による。#2550）。他のHostの会話だけで取り消され、マージ先branchの記録がまだ残る間は、別のHostのセッションはその取消しを検知できない。この間に別のHostで「常に許可」を使うなら、利用者がそのHostでも取り消すか、記録を縮めるPRを先にmergeする。Hostの永続指示に残せない場合は、取消しの永続化が未完了であることと、直すべき記録の場所を利用者へ報告し、そのセッションではcompaction後も既定の段階として扱う。残せた場合も、マージ先branchに付与の記録が残る間は、その場所を利用者へ報告する。利用者の発言にない許可を追加・拡大しない。
 
 ## 許可されたmergeの直前
 
@@ -33,8 +33,6 @@ GitHubでは`merge-check <owner/repo> <PR> --head <確認する完全HEAD> --bas
 ## 必須checkが無い場合
 
 GitHubのrulesets・branch保護に必須checkが無ければ、必要なGitHubのcheckを各`--require-check <name>`で指定するか、ローカルの検証を照合する。ローカルでは`local-check <worktree> --head <PRの完全HEAD> --base <マージ先の完全SHA>`で、baseの`.agent-skill-chain/light-path.json`の`testCommand`をPRのHEADのclean checkoutで実行する。exit 0なら証拠とlogをそのまま保管し、merge直前の`merge-check`に`--local-check <evidence>`を足す。HEADかbaseが変われば取り直す。baseに`testCommand`の宣言も無ければ、`review-run`のレビューの鎖の検証を使う（鎖が合格した場合だけ）。鎖が検証の命令を記録していれば、`local-check`に`merge-check`と同じ`--review-status <status.json>...`を足してその命令を実行し、証拠を`--local-check`で渡す。testの無いprojectの`--no-test`の鎖なら`local-check`は要らず、`merge-check`がPRのHEADにtestが無いことを読み直す。`requiredChecks`が通らなければ、そのdetailが示す手順に従う。設定済みの必須checkは代替できない。GitHubのプランの制約でrulesetsのAPIが`Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)`を返すrepositoryも、rulesetsが無いものとして同じ手順になる。それ以外の読めない応答は`unreadable`のまま失敗する。
-
-## レビューの質問が残る場合
 
 ## 許可されたmergeの実行
 

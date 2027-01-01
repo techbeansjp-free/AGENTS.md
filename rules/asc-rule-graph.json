@@ -3176,7 +3176,7 @@
    "refs": [
     "code:src/question-decisions.mjs#questionDecisions"
    ],
-   "note": "checkQuestions builds byId from every question given (byId=new Map(questions.map(...))) and passes it to questionDecisions"
+   "note": "questionDecisions receives every question of the chain (reviewEvidence settles a finding bound to a decided question), not only the unconfirmed ones"
   }
  ],
  "feasible": [
