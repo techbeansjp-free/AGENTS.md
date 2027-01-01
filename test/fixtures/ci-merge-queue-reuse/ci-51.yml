@@ -13,11 +13,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   # merge queueでPRのCIの結果を使い回す（#2859）。列のcommit（GITHUB_SHA）の木が、PRのHEAD（列のmerge commitの2番目の親）の木と
-  # 同じで、列に入れたPR（head_refのpr-<N>、同じrepositoryからbaseの枝へのPR）のそのHEADでのこのworkflowのpull_requestのrunの最新が
-  # 成功していれば、列で試すものはPRのCIが試したものとちょうど同じなので、
-  # 2つのshard jobを流さず、必須checkのlinux・linux (engines floor)はその結果で成功にする。mainが進んで木が違えば、今までどおり全件を流す。
+  # 同じで、PRのCIがそのHEADで成功していれば、列で試すものはPRのCIが試したものとちょうど同じなので、2つのshard jobを流さず、
+  # 必須checkのlinux・linux (engines floor)はその結果で成功にする。mainが進んで木が違えば、今までどおり全件を流す。
+  # pull_requestのrunが使うworkflowの定義は、PRのbaseとのmergeから来る。runの記録はどのPRが起こしたかを示さない
+  # （pull_requestsは同じHEADの開いたPRの一覧）ので、列に入れたPR（head_refのpr-<N>）の枝から出たPRがどれもbaseの枝へのPRで、
+  # そのPRのbaseが変えられたことが無く、その枝・そのHEAD・同じrepositoryのrunの最新が成功のときだけ使い回す。
   # 読めない・形が違う・runが未完了や失敗など、どの場合もreuse=falseにして全件を流す（このjobは失敗しない）。
-  # checkoutはしない（scripts/release.mjsがci.ymlのcheckoutの数と、PRのHEADへの固定を照合する）。読むのはActions・Gitの読み取りのAPIだけ。
+  # checkoutはしない（scripts/release.mjsがci.ymlのcheckoutの数と、PRのHEADへの固定を照合する）。読むのは読み取りのAPIだけ。
   # PRのCIが全件を流すことが前提。PRのCIで試験を絞るなら、この使い回しは外す。
   reuse:
     name: merge queue reuse of the PR run
@@ -27,6 +29,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
+      issues: read
     outputs:
       reuse: ${{ steps.decide.outputs.reuse }}
     steps:
@@ -38,20 +42,28 @@ jobs:
           BASE_REF: ${{ github.event.merge_group.base_ref }}
         run: |
           decide() {
-            local commit tree head head_tree run number base
-            # 別のbaseへのPR・forkのPRのrunは、pull_requestのrunが使うworkflowの定義（baseとのmerge）が違い得るので使わない。
+            local repo=$GITHUB_REPOSITORY commit tree head head_tree number base branch others retargeted run
             [[ "$HEAD_REF" =~ ^(refs/heads/)?gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]{40}$ ]] || { echo "not a merge queue ref: $HEAD_REF"; return 1; }
             number=${BASH_REMATCH[2]}
             [[ "$BASE_REF" =~ ^(refs/heads/)?([A-Za-z0-9._/-]+)$ ]] || { echo "not a branch: $BASE_REF"; return 1; }
             base=${BASH_REMATCH[2]}
-            commit=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq 'select((.parents|length)==2)|.tree.sha+" "+.parents[1].sha') || return 1
+            commit=$(gh api "repos/$repo/git/commits/$GITHUB_SHA" --jq 'select((.parents|length)==2)|.tree.sha+" "+.parents[1].sha') || return 1
             read -r tree head <<<"$commit"
             [[ "$tree" =~ ^[0-9a-f]{40}$ && "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "the queue commit is not a merge of two parents"; return 1; }
-            head_tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha) || return 1
+            head_tree=$(gh api "repos/$repo/git/commits/$head" --jq .tree.sha) || return 1
             [ "$tree" = "$head_tree" ] || { echo "main moved: tree $tree differs from the PR HEAD $head tree $head_tree"; return 1; }
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=100" --jq "[.workflow_runs[]|select(.head_sha==\"$head\" and .event==\"pull_request\" and .path==\".github/workflows/ci.yml\" and .head_repository.full_name==\"$GITHUB_REPOSITORY\" and any(.pull_requests[]?; .number==$number and .base.ref==\"$base\"))]|max_by(.id)|select(.status==\"completed\" and .conclusion==\"success\")|.html_url") || return 1
-            [ -n "$run" ] || { echo "the newest pull_request run of ci.yml for PR #$number into $base on $head is not a completed success"; return 1; }
-            echo "the tree $tree is the PR HEAD $head tree, tested by $run"
+            # 列に入れたPRは、このHEADで、同じrepositoryの枝からbaseの枝へのPRである。
+            branch=$(gh api "repos/$repo/pulls/$number" --jq "select(.head.sha==\"$head\" and .head.repo.full_name==\"$repo\" and .base.ref==\"$base\")|.head.ref") || return 1
+            [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "PR #$number is not from a branch of $repo into $base at $head"; return 1; }
+            # その枝から出たPR（閉じたものを含む）は、どれもbaseの枝へのPRである。100件以上は数えきれないので使わない。
+            others=$(gh api "repos/$repo/pulls?state=all&head=${repo%%/*}:$branch&per_page=100" --jq "if length<100 and any(.[]; .number==$number) then [.[]|select(.base.ref!=\"$base\")]|length else -1 end") || return 1
+            [ "$others" = 0 ] || { echo "the branch $branch has PRs into other bases, or PR #$number is not listed: $others"; return 1; }
+            # baseを変えたPRは、前のbaseとのmergeの定義で流れたrunを持ち得る。
+            retargeted=$(gh api "repos/$repo/issues/$number/events?per_page=100" --paginate --jq '.[]|select(.event=="base_ref_changed")|.id') || return 1
+            [ -z "$retargeted" ] || { echo "PR #$number changed its base"; return 1; }
+            run=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=100" --jq "[.workflow_runs[]|select(.head_sha==\"$head\" and .event==\"pull_request\" and .path==\".github/workflows/ci.yml\" and .head_repository.full_name==\"$repo\" and .head_branch==\"$branch\")]|max_by(.id)|select(.status==\"completed\" and .conclusion==\"success\")|.html_url") || return 1
+            [ -n "$run" ] || { echo "the newest pull_request run of ci.yml on $branch at $head is not a completed success"; return 1; }
+            echo "the tree $tree is the PR #$number HEAD $head tree, tested by $run"
           }
           if decide; then reuse=true; else reuse=false; fi
           echo "reuse=$reuse"

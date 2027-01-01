@@ -47,53 +47,83 @@ test('the required check passes on success, and on skipped shards only when reus
 });
 
 const sha=n=>n.repeat(40).slice(0,40),queue=sha('a'),base=sha('b'),head=sha('c'),tree=sha('d'),other=sha('e');
-const repo='o/r';
-const pr=(number=7,ref='main')=>({number,base:{ref}});
-const prRun=(over={})=>({id:10,head_sha:head,event:'pull_request',path:'.github/workflows/ci.yml',head_repository:{full_name:repo},pull_requests:[pr()],status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/10',...over});
+const repo='o/r',branch='fix/7-x';
+// GitHub lists every open PR whose HEAD matches in pull_requests, not the PR that started the run, so the script ignores it.
+const prRun=(over={})=>({id:10,head_sha:head,head_branch:branch,event:'pull_request',path:'.github/workflows/ci.yml',head_repository:{full_name:repo},pull_requests:[],status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/10',...over});
+const pull=(over={})=>({number:7,head:{sha:head,ref:branch,repo:{full_name:repo}},base:{ref:'main'},...over});
 const queueRef=`refs/heads/gh-readonly-queue/main/pr-7-${base}`;
+const route={
+ queue:`repos/${repo}/git/commits/${queue}`,head:`repos/${repo}/git/commits/${head}`,pull:`repos/${repo}/pulls/7`,
+ branchPulls:`repos/${repo}/pulls?state=all&head=o:${branch}&per_page=100`,events:`repos/${repo}/issues/7/events?per_page=100`,
+ runs:`repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=100`,
+};
 function decide(t,routes,{headRef=queueRef,baseRef='refs/heads/main'}={}){
  const dir=tempDir('asc-ci-reuse-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const data=path.join(dir,'routes.json'),bin=path.join(dir,'bin'),out=path.join(dir,'out');
  fs.mkdirSync(bin);fs.writeFileSync(data,JSON.stringify(routes));fs.writeFileSync(out,'');
- // gh api <route> --jq <expr>: an unknown route fails as an API error does.
- fs.writeFileSync(path.join(bin,'gh'),`#!/usr/bin/env bash\n[ "$1" = api ] && [ "$3" = --jq ] || exit 2\njq -e --arg r "$2" 'has($r)' "$ROUTES" >/dev/null || { echo "HTTP 404" >&2; exit 1; }\njq -r --arg r "$2" ".[\\$r]|$4" "$ROUTES"\n`,{mode:0o755});
+ // gh api <route> [--paginate] --jq <expr>: an unknown route fails as an API error does; anything else is not expected.
+ fs.writeFileSync(path.join(bin,'gh'),`#!/usr/bin/env bash
+[ "$1" = api ] || exit 2
+route=$2;shift 2
+[ "$1" = --paginate ] && shift
+[ "$1" = --jq ] && [ $# = 2 ] || exit 2
+jq -e --arg r "$route" 'has($r)' "$ROUTES" >/dev/null || { echo "HTTP 404" >&2; exit 1; }
+jq -r --arg r "$route" ".[\\$r]|$2" "$ROUTES"
+`,{mode:0o755});
  const r=spawnSync('bash',['--noprofile','--norc','-eo','pipefail','-c',runOf(jobs.reuse)],{env:{PATH:`${bin}${path.delimiter}${process.env.PATH}`,ROUTES:data,GITHUB_SHA:queue,GITHUB_REPOSITORY:repo,GITHUB_OUTPUT:out,HEAD_REF:headRef,BASE_REF:baseRef},encoding:'utf8'});
  assert.equal(r.status,0,r.stderr);
  return {output:fs.readFileSync(out,'utf8'),log:r.stdout};
 }
-const routes=(over={})=>({
- [`repos/${repo}/git/commits/${queue}`]:{tree:{sha:tree},parents:[{sha:base},{sha:head}]},
- [`repos/${repo}/git/commits/${head}`]:{tree:{sha:tree},parents:[{sha:base}]},
- [`repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=100`]:{workflow_runs:[prRun({id:9,conclusion:'failure'}),prRun()]},
- ...over,
-});
+const routes=(over={})=>{
+ const r={
+  [route.queue]:{tree:{sha:tree},parents:[{sha:base},{sha:head}]},
+  [route.head]:{tree:{sha:tree},parents:[{sha:base}]},
+  [route.pull]:pull(),
+  // An earlier closed PR from the same branch into the same base does not change the workflow definition.
+  [route.branchPulls]:[pull(),pull({number:5,head:{sha:other,ref:branch,repo:{full_name:repo}}})],
+  [route.events]:[{id:1,event:'labeled'},{id:2,event:'head_ref_force_pushed'}],
+  [route.runs]:{workflow_runs:[prRun({id:9,conclusion:'failure'}),prRun()]},
+  ...over,
+ };
+ for(const k of Object.keys(r))if(r[k]===undefined)delete r[k];
+ return r;
+};
 
-test('the queue reuses the PR run only for the same tree with a successful newest PR run, and otherwise runs everything',{skip:!bash&&'needs bash and jq'},t=>{
- const runs=`repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=100`;
- assert.equal(decide(t,routes()).output,'reuse=true\n');
+test('the queue reuses the PR run only for the same tree with a successful newest run of that PR, and otherwise runs everything',{skip:!bash&&'needs bash and jq'},t=>{
+ const reused=decide(t,routes());
+ assert.equal(reused.output,'reuse=true\n');assert.match(reused.log,/tested by https:\/\/github\.com\/o\/r\/actions\/runs\/10/);
+ const runs=list=>routes({[route.runs]:{workflow_runs:list}});
  const full=[
-  ['main moved (the trees differ)',routes({[`repos/${repo}/git/commits/${head}`]:{tree:{sha:other}}})],
-  ['a squash (one parent)',routes({[`repos/${repo}/git/commits/${queue}`]:{tree:{sha:tree},parents:[{sha:base}]}})],
-  ['the queue commit cannot be read',Object.fromEntries(Object.entries(routes()).slice(1))],
-  ['the PR HEAD cannot be read',routes({[`repos/${repo}/git/commits/${head}`]:undefined})],
-  ['the runs cannot be read',routes({[runs]:undefined})],
-  ['no PR run',routes({[runs]:{workflow_runs:[]}})],
-  ['the newest PR run failed',routes({[runs]:{workflow_runs:[prRun(),prRun({id:11,conclusion:'failure'})]}})],
-  ['the newest PR run is still running',routes({[runs]:{workflow_runs:[prRun(),prRun({id:11,status:'in_progress',conclusion:null})]}})],
-  ['only a run of another sha',routes({[runs]:{workflow_runs:[prRun({head_sha:other})]}})],
-  ['only a run of another workflow file',routes({[runs]:{workflow_runs:[prRun({path:'.github/workflows/x.yml'})]}})],
-  ['only a merge_group run',routes({[runs]:{workflow_runs:[prRun({event:'merge_group'})]}})],
-  // The run of another PR on the same HEAD (into another base, or another number) or of a fork ran another workflow definition.
-  ['its own newest run failed, a newer run of a PR into another base passed',routes({[runs]:{workflow_runs:[prRun({conclusion:'failure'}),prRun({id:11,pull_requests:[pr(7,'release')]})]}})],
-  ['only a run of another PR number',routes({[runs]:{workflow_runs:[prRun({pull_requests:[pr(8)]})]}})],
-  ['only a run of a fork (no pull_requests, another repository)',routes({[runs]:{workflow_runs:[prRun({pull_requests:[],head_repository:{full_name:'x/r'}})]}})],
-  ['only a run of another repository that names the PR',routes({[runs]:{workflow_runs:[prRun({head_repository:{full_name:'x/r'}})]}})],
-  ['a run without pull_requests',routes({[runs]:{workflow_runs:[prRun({pull_requests:undefined})]}})],
+  ['main moved (the trees differ)',routes({[route.head]:{tree:{sha:other}}})],
+  ['a squash (one parent)',routes({[route.queue]:{tree:{sha:tree},parents:[{sha:base}]}})],
+  ['the queue commit cannot be read',routes({[route.queue]:undefined})],
+  ['the PR HEAD cannot be read',routes({[route.head]:undefined})],
+  ['the PR cannot be read',routes({[route.pull]:undefined})],
+  ['the PR HEAD moved',routes({[route.pull]:pull({head:{sha:other,ref:branch,repo:{full_name:repo}}})})],
+  ['the PR is from a fork',routes({[route.pull]:pull({head:{sha:head,ref:branch,repo:{full_name:'x/r'}}})})],
+  ['the PR head repository is gone',routes({[route.pull]:pull({head:{sha:head,ref:branch,repo:null}})})],
+  ['the PR is into another base',routes({[route.pull]:pull({base:{ref:'release'}})})],
+  ['a branch name jq could misread',routes({[route.pull]:pull({head:{sha:head,ref:'a"b',repo:{full_name:repo}}})})],
+  // Another PR from the same branch into another base ran the ci.yml of that base (open or closed; GitHub lists it in
+  // pull_requests of every run, so the runs cannot tell the PRs apart).
+  ['another PR from the branch into another base',routes({[route.branchPulls]:[pull(),pull({number:8,base:{ref:'release'}})]})],
+  ['the PRs of the branch cannot be read',routes({[route.branchPulls]:undefined})],
+  ['the PRs of the branch do not list the PR',routes({[route.branchPulls]:[pull({number:5})]})],
+  ['100 PRs from the branch (not all read)',routes({[route.branchPulls]:Array.from({length:100},(_,i)=>pull({number:i+1===100?7:i+1000}))})],
+  ['the PR changed its base',routes({[route.events]:[{id:3,event:'base_ref_changed'}]})],
+  ['the events cannot be read',routes({[route.events]:undefined})],
+  ['the runs cannot be read',routes({[route.runs]:undefined})],
+  ['no PR run',runs([])],
+  ['the newest PR run failed',runs([prRun(),prRun({id:11,conclusion:'failure'})])],
+  ['the newest PR run is still running',runs([prRun(),prRun({id:11,status:'in_progress',conclusion:null})])],
+  ['only a run of another sha',runs([prRun({head_sha:other})])],
+  ['only a run of another workflow file',runs([prRun({path:'.github/workflows/x.yml'})])],
+  ['only a merge_group run',runs([prRun({event:'merge_group'})])],
+  // Another branch at the same HEAD (its PR may be into another base), or a fork, ran another workflow definition.
+  ['its own newest run failed, a newer run of another branch at the same HEAD passed',runs([prRun({conclusion:'failure'}),prRun({id:11,head_branch:'other',pull_requests:[{number:7,base:{ref:'main'}}]})])],
+  ['only a run of a fork',runs([prRun({head_repository:{full_name:'x/r'}})])],
  ];
- for(const [why,r] of full){
-  for(const k of Object.keys(r))if(r[k]===undefined)delete r[k];
-  assert.equal(decide(t,r).output,'reuse=false\n',why);
- }
+ for(const [why,r] of full)assert.equal(decide(t,r).output,'reuse=false\n',why);
  // The queue ref names the PR; without it (or another base) nothing is reused. A base name jq could misread is not used.
  for(const [why,refs] of [['no head_ref',{headRef:''}],['a head_ref that is not the queue',{headRef:'refs/heads/feature'}],['another base',{baseRef:'refs/heads/release'}],['no base_ref',{baseRef:''}],['a base name with a quote',{baseRef:'refs/heads/ma"in'}]])
   assert.equal(decide(t,routes(),refs).output,'reuse=false\n',why);
