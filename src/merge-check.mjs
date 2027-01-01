@@ -1,13 +1,13 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {settles,questionOpenAt,chainFindingList,sameRepositoryName} from './question-decisions.mjs';
-import {riskGate,deployReasons,isWorkflowFile,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
+import {chainFindingList,sameRepositoryName} from './question-decisions.mjs';
+import {riskGate,deployReasons,isWorkflowFile,textFacts,countedFiles,CONFIG_FILE,parseLightConfig} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
 import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -16,7 +16,7 @@ import {REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
 import {distributionMatch as defaultDistributionMatch,releaseCacheDir,distributionLine,pathSetSha256} from './distribution-match.mjs';
-import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_LINE,markedLines,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
+import {defaultGhRunner,githubComGh,readOnlyGh,pages,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,questionDecisions,settledFindings} from './question-decisions.mjs';
 
 export {defaultGhRunner,githubComGh,readOnlyGh};
 
@@ -28,14 +28,8 @@ export {defaultGhRunner,githubComGh,readOnlyGh};
  * exception is the rulesets API answering GitHub's exact "not on this plan" 403 (#2273): such a base can have no
  * ruleset, so it is read as none (requiredChecks then still needs a check or local evidence) and the detail says so.
  */
-export const REVOKED='asc-merge-grant-revoked';
 const PASSING_MERGE_STATES=new Set(['CLEAN','UNSTABLE','HAS_HOOKS']);
 const SHA=/^[0-9a-f]{40}$/,REPO=/^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
-
-/** Lines that start (after blanks, quote, list, heading or emphasis marks) with the revocation phrase or a broken form of it, outside fenced code blocks. */
-export function revocationLines(text){
- return unfencedLines(text).filter(line=>/^[\s>*_#+\-\d.)[\]]*asc[-_ ]?merge[-_ ]?grant[-_ ]?revok/i.test(line)).map(line=>line.trim().slice(0,300));
-}
 
 /** Closing keywords GitHub reads in a PR body or commit message (close/fix/resolve and their forms). */
 export function closingReferences(text){
@@ -314,19 +308,19 @@ function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,ligh
 
 /**
  * "Not met" and "cannot determine" (kind on a failing item). Not met: a condition the PR does not meet, as read (a check that
- * failed, was cancelled or is still running, an unresolved thread, another HEAD, a finding left open, a revoked grant): it
+ * failed, was cancelled or is still running, an unresolved thread, another HEAD, a finding left open): it
  * stays a failure, and the item says what to fix. Cannot determine: ASC could not read or bind what decides it (a read that
  * failed or timed out, a required check ASC did not find or whose issuer it cannot bind to the app the rule names): the PR
  * is held, not failed for a fault of the PR, and the check is run again from the session (result.hold). Neither kind is
  * turned into a pass by anyone's word: only a check that reads the condition met passes.
  */
 export const UNMET='unmet',UNDETERMINED='undetermined';
-// ASC's own records (review evidence, findings, questions): a read of them that fails is a fault of the record, to fix as
+// ASC's own records (review evidence, findings): a read of them that fails is a fault of the record, to fix as
 // the detail says, unless the failure is one of GitHub's reads.
-const RECORD_ITEMS=new Set(['reviewEvidence','reviewedHead','openFindings','questions','lightPath','distribution']);
+const RECORD_ITEMS=new Set(['reviewEvidence','reviewedHead','openFindings','lightPath','distribution']);
 const GH_READ_ERROR=/(?:^|[\s(;:])(?:gh api \S+ failed|gh is unavailable|GraphQL errors|returned no JSON|read \d+ of \d+ items)/;
 export function kindOf(entry){
- if(['pass','info','not-applicable'].includes(entry?.status))return null;
+ if(['pass','info'].includes(entry?.status))return null;
  if(entry.kind===UNMET||entry.kind===UNDETERMINED)return entry.kind;
  if(entry.status==='unreadable')return RECORD_ITEMS.has(entry.name)&&!GH_READ_ERROR.test(String(entry.detail??''))?UNMET:UNDETERMINED;
  if(entry.name==='requiredChecks'&&Array.isArray(entry.checks)){
@@ -708,108 +702,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=${chain.counts.high} medium=${chain.counts.medium} low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${settlement.note?`\n${settlement.note}`:''}${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,...(settlement.findings?{settledFindings:settlement.findings}:{}),reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,settled:chain.settledQuestions,lastReview:chain.lastReview,paths:chain.paths};
-}
-
-/**
- * #2179 C3 items 3 and 4: the questions of the reviews (inputs whose reach the Reviewer could not show) against their
- * records. The parent writes one line per question in the PR body; the decision owner answers an unconfirmed one in a
- * PR comment. Both are read at a line start outside fenced code, like the revocation line.
- */
-export {QUESTION_LINE,QUESTION_DECISION_LINE,markedLines};
-const DISPOSITIONS=['対象内','未確認'];
-// Identify protected areas by the reviewed paths as an extra check on the project's opt-in.
-const STOP_AREA=/billing|payment|invoice|checkout|refund|pric(?:e|ing)|currenc|subscription|ledger|accounting|payout|wallet|(?:^|[^a-z])(?:tax(?:es)?|fees?|pay|charges?|amounts?|money|orders?|cart)(?:[^a-z]|$)|migrat|schema|\.sql$|prisma|(?:^|\/)db\/|database|金額|請求|決済|料金|課金|移行/i;
-const PROTECTED_REVIEW_PATH=/(?:^|[^a-z])(?:auth|authn|authz|authentication|authorization|security|permissions?|credentials?|secrets?|access[_/-]control|trust[_/-]boundary|data[_/-](?:loss|deletion)|delete[_/-]guard)(?:[^a-z]|$)|認可|認証|権限|機密|削除/i;
-export const stopArea=file=>{
- const words=String(file).replace(/([a-z0-9])([A-Z])/g,'$1_$2');
- return STOP_AREA.test(words)||PROTECTED_REVIEW_PATH.test(words)||PROTECTED.some(rule=>rule.pattern.test(file));
-};
-
-function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastReview,settledQuestions=[]){
- // #2428 (CodeRabbit on #2431): a settled carried id (no question under the current rule) owes nothing, but a decision the
- // decision owner already recorded for it stays in force: 対象内 needs a re-check after it, 保留 stays open and reported, and
- // a conflict stops. 対象外, or no decision, leaves it settled.
- const held=settledQuestions.length?questionDecisions(gh,repo,pr,prData,new Map(settledQuestions.map(q=>[q.id,q]))):null;
- const reopened=settledQuestions.filter(q=>held&&(held.conflicts.has(q.id)||['対象内','保留'].includes(held.decisions.get(q.id)?.decision)));
- const questions=[...given,...reopened],settled=new Set(settledQuestions.filter(q=>!reopened.includes(q)).map(q=>q.id));
- const expected=questions.map(q=>q.id),byId=new Map(questions.map(q=>[q.id,q])),problems=[],records=new Map();
- const form=`write one line per question in the PR body, outside code blocks: "${QUESTION_LINE} <id> 対象内" (a reach was found: fix it as a Medium and re-check) or "${QUESTION_LINE} <id> 未確認 探した場所: <where you looked>", and put any <…> in the body in backticks (review.md「質問の処置」)`;
- // #2401: a record line hidden as HTML etc. is still not counted; name it so the cause is visible.
- for(const {line,text,reason} of hiddenQuestionRecords(prData.body))problems.push(`line ${line} "${text.trim().slice(0,80)}" is not read as a record because ${reason}`);
- for(const rest of markedLines(prData.body,QUESTION_LINE)){
-  // #2471 (#2444): a note may follow 対象内 after a colon ("対象内: <note>"); 未確認 keeps its 探した場所.
-  const match=/^(\S+)\s+(?:(対象内)(?:\s*[:：].*)?|(\S+)(?:\s+探した場所\s*[:：]\s*(.*))?)$/.exec(rest),id=match?.[1],disposition=match?.[2]??match?.[3],searched=match?.[4];
-  if(!match){problems.push(`a line "${QUESTION_LINE} ${rest.slice(0,80)}" is not in the form "<id> 対象内" (a note after a colon: "<id> 対象内: <note>") or "<id> 未確認 探した場所: <places>"`);continue;}
-  // #2428: a record of a carried question that holds none under the current rule is allowed and not required.
-  if(settled.has(id))continue;
-  if(!byId.has(id)){problems.push(`${id} is not a question of these reviews`);continue;}
-  if(records.has(id)){problems.push(`${id} is recorded more than once`);continue;}
-  records.set(id,{id,disposition,searched:(searched??'').trim()});
-  if(!DISPOSITIONS.includes(disposition))problems.push(`${id}: the disposition is ${disposition.slice(0,40)}, not ${DISPOSITIONS.join(' or ')} (the parent does not decide 対象外; the decision owner does, in a PR comment)`);
-  else if(disposition==='未確認'&&!records.get(id).searched)problems.push(`${id}: 未確認 needs 探した場所: <where you looked>`);
- }
- const missing=expected.filter(id=>!records.has(id));
- if(missing.length)problems.push(`no record of ${missing.join(', ')}`);
- const extra={expected,records:[...records.values()],sources:Object.fromEntries(questions.map(q=>[q.id,q.source]))};
- const sources=markedLines(prData.body,QUESTION_SOURCE_LINE);
- for(const source of sources)if(!byId.has(source.split(/\s+/)[0])&&!settled.has(source.split(/\s+/)[0]))problems.push('A question source refers to a question outside the submitted evidence');
- if(!problems.length)for(const {id,source} of questions){
-  if(!sourceMatches(sources,id,source))problems.push(`${id} needs "${QUESTION_SOURCE_LINE} ${id} ${source}" to identify the review that raised it`);
- }
- // #2471: an example line (code) that looks like a record is named only here, where a record is missing or wrong.
- if(problems.length)for(const {line,text,reason} of exampleQuestionRecords(prData.body))problems.push(`line ${line} "${text.trim().slice(0,80)}" is not read as a record because ${reason}; write the record as plain text`);
- if(problems.length)return item('questions','fail',`the reviews report question=${expected.length} (${expected.join(', ')}) and the PR body does not record them: ${problems.join('; ')}. Check once whether each input is reached (the requirement, the Issue, callers the Reviewer did not see), then ${form}`,extra);
- const unconfirmed=expected.filter(id=>records.get(id).disposition==='未確認');
- const {decisions,conflicts,ignored}=expected.length?questionDecisions(gh,repo,pr,prData,byId):{decisions:new Map(),conflicts:new Set(),ignored:[]};
- if(conflicts.size)return item('questions','fail',`Conflicting decisions at the same update time (${[...conflicts].join(', ')}); the decision owner must record a newer unambiguous decision`,{...extra,conflicts:[...conflicts]});
- const decided=[...decisions.values()].map(d=>({id:d.id,decision:d.decision,by:d.by,at:d.at,where:d.where})),of=id=>decisions.get(id);
- // #2179 independent review M1: 対象内 is a Medium, so it is fixed only when a re-check that was asked about it
- // (host-session --in-scope-question, review.inScopeQuestions) ended without High or Medium; for the decision owner's
- // 対象内, one that ended after the decision. A later review that was not asked about it confirms nothing.
- const confirmed=(id,after)=>{const a=byId.get(id).askedBy.at(-1);return Boolean(a?.clean&&(after===undefined||Date.parse(a.endedAt)>after));};
- // The decision owner's 対象外 or 保留 settles a question the parent recorded 対象内 as well, by the rule reviewEvidence
- // binds the unresolved answer of the same question with (settles): made after the last re-check that left it open.
- const ownerSettled=id=>records.get(id).disposition==='対象内'&&settles(of(id),questionOpenAt(byId.get(id)));
- const unfixed=expected.filter(id=>{
-  const decision=of(id);
-  if(ownerSettled(id))return false;
-  if(records.get(id).disposition==='対象内')return !confirmed(id,decision?.decision==='対象内'?decision.time:undefined);
-  return decision?.decision==='対象内'&&!confirmed(id,decision.time);
- });
- const settledInScope=expected.filter(ownerSettled);
- const undecided=unconfirmed.filter(id=>!of(id)),deferred=[...unconfirmed,...settledInScope].filter(id=>of(id)?.decision==='保留');
- Object.assign(extra,{decisions:decided,undecided,deferred,...(ignored.length?{ignored}:{})});
- const head=undecided.length?`${undecided.length} unconfirmed question(s) without a decision (${undecided.join(', ')}); `:'';
- if(unfixed.length){
-  const dirs=lastReview?.dirs??[],ids=unfixed.map(id=>`--in-scope-question ${id}`).join(' ');
-  const next=lastReview&&lastReview.round<MAX_RECHECKS?`fix it with its test, commit, and run the re-check that confirms it: host-session ... ${dirs.map(dir=>`--previous-review ${shellArg(dir)}`).join(' ')} ${ids} (with nothing left to commit, an explicit reached-question re-check may confirm the same HEAD within the remaining rounds, also after clean merges of the base)`:`${MAX_RECHECKS} re-checks are done: report to the decision owner and start again with a new first review`;
-  return item('questions','fail',`${head}${unfixed.join(', ')} is 対象内, a Medium, and no re-check that was asked about it (--in-scope-question) ended without High or Medium${unfixed.some(id=>records.get(id).disposition!=='対象内')?' after the decision':''}; ${next} (review.md「質問の処置」)`,extra);
- }
- const summary=`${expected.length} question(s) recorded: ${expected.length-unconfirmed.length-settledInScope.length} 対象内 and re-checked, ${settledInScope.length?`${settledInScope.length} 対象内 settled by the decision owner (${settledInScope.map(id=>`${id} ${of(id).decision}`).join(', ')}), `:''}${unconfirmed.length} 未確認 (decided ${unconfirmed.length-undecided.length}${deferred.length?`, of which ${deferred.length} 保留: the decision is still open, keep it in the PR and at the head of every report`:''})`;
- if(!undecided.length)return item('questions','pass',summary,extra);
- const ask=`the decision owner records, for each, one line in a PR comment: "${QUESTION_DECISION_LINE} <id> 対象内" (fix it as a Medium), "${QUESTION_DECISION_LINE} <id> 対象外" or "${QUESTION_DECISION_LINE} <id> 保留" (merge, the decision stays open). Include "${QUESTION_SOURCE_LINE} <id> <status SHA-256>" in the same comment using the hash in questions.sources. An Agent writes that line only for a decision the owner stated in this conversation. A merge grant, also a standing one, is not consent to merging with unconfirmed questions; report the count at the head of every report until it is decided (review.md「質問の処置」)`;
- let found;
- if(!SHA.test(baseSha??''))return item('questions','unreadable',`${head}the checked base commit is unknown; ${ask}`,extra);
- try{found=contents(gh,`repos/${repo}/contents/${REVIEW_EVIDENCE_CONFIG}?ref=${encodeURIComponent(baseSha)}`);}
- catch(error){return item('questions','unreadable',`${head}${REVIEW_EVIDENCE_CONFIG} on ${base} cannot be read (${error.message}), so whether this project merges with unconfirmed questions is unknown; retry, or ${ask}`,extra);}
- let config=null;
- if(found){try{config=JSON.parse(decode(found));}catch{config=undefined;}
-  if(!config||typeof config!=='object'||Array.isArray(config)||(config.allowUnconfirmedQuestions!==undefined&&typeof config.allowUnconfirmedQuestions!=='boolean'))return item('questions','fail',`${head}${REVIEW_EVIDENCE_CONFIG} on ${base} is not an object with "allowUnconfirmedQuestions": true|false; ${ask}`,extra);}
- if(config?.allowUnconfirmedQuestions!==true)return item('questions','fail',`${head}${ask}. A project that accepts merging them sets "allowUnconfirmedQuestions": true in ${REVIEW_EVIDENCE_CONFIG} on ${base} (protected paths still require a decision)`,extra);
- // A base-side conflict resolution can change a file outside the re-check's covered paths. Bind the actual
- // submission paths to the verified base and HEAD, including both names of a rename. An incomplete list cannot qualify.
- const comparison=gh(['api',`repos/${repo}/compare/${encodeURIComponent(baseSha)}...${headSha}?per_page=100`]);
- const validPath=p=>typeof p==='string'&&p.trim()&&!p.includes('\0');
- const files=comparison.files,mergeBase=comparison.merge_base_commit?.sha,actual=Array.isArray(files)&&files.length<100&&typeof mergeBase==='string'&&SHA.test(mergeBase)&&['ahead','identical','behind','diverged'].includes(comparison.status)&&files.every(file=>validPath(file?.filename)&&typeof file.status==='string'&&Object.hasOwn(GH_STATUS,file.status)&&(file.status!=='renamed'||validPath(file.previous_filename))&&(file.previous_filename===undefined||validPath(file.previous_filename)))?files.flatMap(file=>[file.filename,...(file.previous_filename?[file.previous_filename]:[])]):null;
- const listed=actual!==null&&paths.every(list=>Array.isArray(list)&&list.length&&list.every(validPath)),area=listed?[...new Set([...paths.flat(),...actual])].filter(stopArea):[];
- if(!listed||area.length)return item('questions','fail',`${head}${base} allows merging with unconfirmed questions (${REVIEW_EVIDENCE_CONFIG}), but not here: ${listed?`the change touches protected paths (${area.slice(0,5).join(', ')}${area.length>5?', ...':''})`:actual===null?'the submitted path list is unavailable or incomplete, so the area is unknown':'a review has no list of the paths it covered, so the area is unknown'}; ${ask}`,{...extra,allowed:true,stopArea:area});
- // #2540: this pass rests on the base read at baseSha; the tip is read again after those reads, and a tip that moved
- // during the check asks for a re-run (only then: a PR whose baseRefOid is behind the tip is judged at the tip).
- const after=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}`]).commit?.sha;
- if(after!==baseSha)return item('questions','fail',`${head}the tip of ${base} moved during the check (${baseSha} to ${SHA.test(after??'')?after:'unreadable'}); run merge-check again`,extra);
- return item('questions','pass',`${head}${base} allows merging with them (${REVIEW_EVIDENCE_CONFIG}) and every covered path is outside the protected path patterns. Keep the count at the head of every report until the decision owner decides; ${summary}`,{...extra,allowed:true});
-
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=${chain.counts.high} medium=${chain.counts.medium} low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${settlement.note?`\n${settlement.note}`:''}${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,...(settlement.findings?{settledFindings:settlement.findings}:{}),reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions};
 }
 
 /**
@@ -965,76 +858,6 @@ function checkLight(gh,repo,head,base){
  return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) (${gate.stats.nonTestFiles} non-test) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
 }
 
-function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
-
-/** Read an Issue or PR body and every comment (issue comments; for a PR also review comments and review bodies). */
-function readThread(gh,repo,number){
- const issue=gh(['api',`repos/${repo}/issues/${number}`]);
- const entries=[{where:`#${number} body`,text:issue.body,at:[issue.created_at,issue.updated_at]}];
- for(const c of pages(gh,`repos/${repo}/issues/${number}/comments`,d=>d,issue.comments))entries.push({where:`#${number} comment ${c.id}`,text:c.body,at:[c.created_at,c.updated_at]});
- if(issue.pull_request){
-  const pull=gh(['api',`repos/${repo}/pulls/${number}`]);
-  for(const c of pages(gh,`repos/${repo}/pulls/${number}/comments`,d=>d,pull.review_comments))entries.push({where:`#${number} review comment ${c.id}`,text:c.body,at:[c.created_at,c.updated_at]});
-  // REST reviews carry no edit time; GraphQL gives updatedAt and lastEditedAt so an edit after the grant is seen.
-  const [owner,name]=repo.split('/');
-  const reviews=connection(gh,after=>`{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){reviews(first:100${after?`,after:${ghq(after)}`:''}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,body,createdAt,submittedAt,updatedAt,lastEditedAt}}}}}`,d=>d?.data?.repository?.pullRequest?.reviews);
-  for(const r of reviews)entries.push({where:`#${number} review ${r.id}`,text:r.body,at:[r.createdAt,r.submittedAt,r.updatedAt,r.lastEditedAt]});
- }
- return entries;
-}
-
-/**
- * Read every page of an issue search. Results over one page are read twice and must match: the set can change
- * between pages, which a count check alone does not see.
- */
-function readSearch(gh,route,label){
- const readAll=()=>{
-  const first=gh(['api',`${route}&per_page=100&page=1`]);
-  if(first.incomplete_results!==false)throw Error(`search for ${label} returned incomplete results`);
-  if(!Number.isInteger(first.total_count)||first.total_count>=1000)throw Error(`search for ${label} reached the 1000-result limit or has no count`);
-  const items=[...first.items];
-  for(let page=2;items.length<first.total_count&&page<=10;page++){
-   const next=gh(['api',`${route}&per_page=100&page=${page}`]);
-   if(next.incomplete_results!==false||next.total_count!==first.total_count)throw Error(`search for ${label} changed or was incomplete on page ${page}`);
-   items.push(...next.items);
-  }
-  const ids=items.map(i=>i.url??`${i.repository_url}#${i.number}`);
-  if(new Set(ids).size!==items.length)throw Error(`search for ${label} returned duplicates across pages`);
-  if(items.length!==first.total_count)throw Error(`search for ${label} read ${items.length} of ${first.total_count}`);
-  return {items,ids:ids.join('\n'),pages:Math.ceil(first.total_count/100)};
- };
- const once=readAll();
- if(once.pages>1&&readAll().ids!==once.ids)throw Error(`search for ${label} changed while it was read`);
- return once.items;
-}
-
-function checkRevocation(gh,repo,pr,grantAt,scopes){
- const since=previousDay(grantAt),grant=Date.parse(grantAt),targets=new Map([[`${repo}#${pr}`,{repo,number:pr}]]);
- for(const scope of scopes){
-  const q=`"${REVOKED}" ${scope.kind==='repo'?`repo:${scope.value}`:`user:${scope.value}`} updated:>=${since}`;
-  // Sorted by creation time so pages keep their order; readSearch also detects a set that changes while read.
-  const route=`search/issues?q=${encodeURIComponent(q)}&sort=created&order=asc`;
-  const items=readSearch(gh,route,`${scope.kind} ${scope.value}`);
-  for(const found of items){
-   const r=/repos\/([^/]+\/[^/]+)$/.exec(found.repository_url??'')?.[1];
-   if(!r||!REPO.test(r))throw Error(`search result #${found.number} has no repository`);
-   targets.set(`${r}#${found.number}`,{repo:r,number:found.number});
-  }
- }
- const hits=[];
- for(const {repo:r,number} of targets.values()){
-  for(const entry of readThread(gh,r,number)){
-   const lines=revocationLines(entry.text);if(!lines.length)continue;
-   // Unknown or equal times count as after the grant: when the order is unknown the revocation wins (skills/asc/references/merge-grant.md).
-   const times=entry.at.filter(Boolean).map(Date.parse).filter(Number.isFinite),at=times.length?Math.max(...times):Number.NaN;
-   if(!(at<grant))hits.push({where:`${r} ${entry.where}`,at:Number.isFinite(at)?new Date(at).toISOString():null,lines});
-  }
- }
- const read=[...targets.keys()];
- if(hits.length)return item('revocation','fail',`${hits.length} line-start ${REVOKED} line(s) newer than the grant ${grantAt}; the recorded grant cannot be used unless a later re-grant is recorded (skills/asc/references/merge-grant.md)`,{hits,read});
- return item('revocation','pass',`no line-start ${REVOKED} after ${grantAt} in ${read.length} Issue/PR (search scope: ${scopes.map(s=>`${s.kind}:${s.value}`).join(', ')}; updated since ${since})`,{read});
-}
-
 /** The pull request commits route lists at most this many commits. */
 const PR_COMMITS_LIMIT=250;
 /**
@@ -1159,8 +982,8 @@ function issuesAfterMerge(gh,repo,number,pr){
 }
 
 /**
- * options: {repo, pr, head, base, reviewed | reviewStatus (loaded entries, review-evidence.mjs loadReviewStatus) | light, requireChecks, grantAt, scopes, afterMerge}
- * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
+ * options: {repo, pr, head, base, reviewed | reviewStatus (loaded entries, review-evidence.mjs loadReviewStatus) | light, requireChecks, afterMerge}
+ * Returns {passed, items}; an item with status other than pass/info fails the check.
  */
 /** #2437: what a before-merge check read of the PR and its evidence (not its verdicts), from the reads it already made:
  * the merge evidence binds a pass to it, and a failure with the same content removes the pass (src/merge-evidence.mjs).
@@ -1378,7 +1201,7 @@ function verdictOf(items,passed){
 /** #2831: a check that ran this long before its verdict makes its GitHub reads again before its pass is bound (confirmRead). */
 export const CONFIRM_AFTER_MS=5*60*1000;
 export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null,testEvidence=defaultTestEvidence,confirmAfterMs=CONFIRM_AFTER_MS,matchDistribution=defaultDistributionMatch}={}){
- const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,distribution=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
+ const {repo,pr,head,base,requireChecks=[],localCheck=null,afterMerge=false,light=false,distribution=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
  const snapshots=options.reviewSnapshots??new Map();
  let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
@@ -1390,14 +1213,10 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  if(light&&(reviewed||reviewStatus))throw Error('--light, --reviewed and --review-status are mutually exclusive');
  if(distribution&&(light||reviewed||reviewStatus||afterMerge))throw Error('--distribution, --light, --reviewed, --review-status and --after-merge are mutually exclusive');
  if(reviewed&&reviewStatus)throw Error('--reviewed and --review-status are mutually exclusive: --review-status derives the reviewed HEAD from the evidence');
- if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||localCheck!==null||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
+ if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||localCheck!==null))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
  if(localCheck!==null&&(typeof localCheck!=='string'||!localCheck.trim()||requireChecks.length))throw Error('use --local-check <evidence> or --require-check <name>, not both');
  if(reviewStatus&&(!Array.isArray(reviewStatus)||!reviewStatus.length))throw Error('--review-status needs at least one status.json');
  if(!afterMerge&&!light&&!distribution&&!reviewStatus&&!SHA.test(reviewed??''))throw Error('--review-status <status.json>... (or --reviewed <full SHA>, --light, or --distribution for an update that only matches the official release) is required: the evidence of the independent review and its re-checks');
- if(grantAt!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(grantAt)||!Number.isFinite(Date.parse(grantAt))))throw Error('--grant-at must be an ISO 8601 date-time with an offset');
- if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
- if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
- for(const s of scopes)if(!(s.kind==='repo'?REPO:OWNER).test(s.value))throw Error(`Invalid revocation scope ${s.value}`);
  const counter={calls:0},readGh=readOnlyGh(retrying(runner,sleep,counter),counter),items=[],mergedPrBranches=new Map();
  // #2831: every answer of every GitHub read of this check (a failed read too, by its message), so that a long check can
  // read all of them again before its pass is bound to that later read (confirmRead). (CodeRabbit) A read answered in two
@@ -1464,22 +1283,17 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
    return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip,mergedPrBranchOf(gh,repo,headRepo??repo,mergedPrBranches));
   })));
-  let questionCheck=null;
-  let settled=[];
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else if(distribution)items.push(attempt('distribution',()=>checkDistribution(gh,repo,head,base,localWorktree,matchDistribution)));
   else{
-   let evidence=null,questions=[],paths=[],chainEnd=null;
+   let evidence=null,questions=[];
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings)));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[]}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings)));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     // #2843: a first review that left the paths matching the official release out is taken only when they still match.
     if(evidence?.status==='pass'){const problem=distributionEvidenceProblem(reviewStatus,matchDistribution);if(problem){evidence=item('reviewEvidence','fail',problem);reviewed=null;}}
     items.push(withTipNote(evidence));
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
-    // --reviewed carries no status.json, so the questions cannot be matched: a PR body that records some must not pass
-    // this way round the check (a PR without such a line is as before; the body is already read).
-    if(markedLines(prData.body,QUESTION_LINE).length)items.push(item('questions','fail',`the PR body records review questions (${QUESTION_LINE} lines), and --reviewed has no review record to match them with: pass every host-session review in order with --review-status <output-dir>/status.json instead (review.md「質問の処置」)`));
    }
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
    // A closed re-check can be followed by a reached question while a remediation round remains.
@@ -1493,21 +1307,11 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
    // The evidence could not be read (a read of GitHub that failed): the reviewed HEAD is not known, which is not a fault of the PR.
    else items.push(evidence&&kindOf(evidence)===UNDETERMINED?item('reviewedHead','fail',`no reviewed HEAD: the review evidence could not be read (${evidence.detail}); run the same merge-check again`,{kind:UNDETERMINED}):item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
-   // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
-   // #2428: settled carried ids are read too, for a decision the decision owner already recorded for them.
-   if(questions.length||settled.length)questionCheck=baseSha=>checkQuestions(gh,repo,pr,base,baseSha,head,prData,questions,paths,chainEnd,settled);
   }
-  const unsettled=marker=>markedLines(prData.body,marker).filter(line=>!settled.some(q=>q.id===line.split(/\s+/)[0]));
-  if(!questionCheck&&(unsettled(QUESTION_LINE).length||unsettled(QUESTION_SOURCE_LINE).length)&&!items.some(entry=>entry.name==='questions'))items.push(item('questions','fail','The PR body records review questions; submit the review evidence and dispositions before merging'));
   if(rulesError)items.push(item('requiredChecks','unreadable',rulesError.message),item('upToDate','unreadable',rulesError.message));
   // #2488 M1: BLOCKED on a queue base is decided with the base rules read (unreadable rules leave it a failure).
   const blockedAt=queue===true&&ms==='BLOCKED'?items.findIndex(i=>i.name==='mergeState'):-1;
   if(blockedAt>=0)items[blockedAt]=queueBlocked(prData,rules,()=>commitsAttributed(gh,repo,pr));
-  // #2540: the questions are judged against the base tip this run read (rules.baseSha), not the PR's baseRefOid: that is
-  // the base at the PR's last update and stays behind while the base moves (a merge queue base takes no merge of it). Both
-  // reads of checkQuestions are pinned to that SHA, so a base moving during the run cannot mix two bases; an unread tip
-  // leaves the item unreadable.
-  if(questionCheck)items.push(attempt('questions',()=>questionCheck(rules?.baseSha)));
   if(rules){
    const noted=r=>rules.planLimited?{...r,detail:`${r.detail}; ${PLAN_NOTE}`,planLimited:true}:r;
    // The review chain counts for requiredChecks (a base with no required check and no testCommand) only when it passed.
@@ -1528,7 +1332,6 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   }
   const unresolved=prData.threads.filter(t=>t.isResolved!==true);
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
-  items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (skills/asc/references/merge-grant.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
   items.push(attempt('closing',()=>closingInfo(gh,repo,pr,prData)));
  }
  // The final boundary: the parts above leave the Git inventories they keep (deferBoundary) to it, so each is read
@@ -1537,7 +1340,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   const name=reviewStatus?'reviewEvidence':'openFindings',index=items.findIndex(entry=>entry.name===name),failure=item(name,'fail',error.message);
   if(index>=0)items[index]=failure;else items.push(failure);
  }
- const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));
+ const passed=items.every(i=>['pass','info'].includes(i.status));
  // #2831: a pass is not kept when its read began more than the expiry before it passed (src/merge-evidence.mjs; the
  // expiry of a kept pass counts from when it is written). A check whose judgement took longer than CONFIRM_AFTER_MS
  // makes every GitHub read of the check again and compares the review records it kept once more; when every answer is
@@ -1549,7 +1352,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  }
  const observedAt=new Date(Date.now()).toISOString();
  // #2488: a script that merged through a merge queue tells waiting (pending: read again, bounded) from a failure (stop).
- const pending=!passed&&items.some(i=>i.status==='pending')&&items.every(i=>['pass','info','not-applicable','pending'].includes(i.status));
+ const pending=!passed&&items.some(i=>i.status==='pending')&&items.every(i=>['pass','info','pending'].includes(i.status));
  return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,...(judgedTip?{baseTip:judgedTip}:{}),read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(afterMerge?{}:verdictOf(items,passed)),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }

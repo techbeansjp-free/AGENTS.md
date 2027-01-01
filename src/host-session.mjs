@@ -1178,7 +1178,7 @@ export function remediationNote(state,cli=ascCli()){
  const ids=asked?questionIdsForDiff(review.round,asked,state.diff,split?'<再確認に渡す順>':null,review.questionPhase):[];
  const questionLabel=state.split?.questionIds?.join('、')??`${ids[0]}${asked>1?`〜Q${asked}`:''}`;
  const question=asked?`質問${asked}件（${questionLabel}）${questionDispositionGuidance}`:'';
- const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('')+(inherited.length&&review.kind==='initial'&&!mergeCheck?'この初回のレビューが引き継いだ質問に「resolved」と答え、High・Mediumが0なら、その質問は対象内でも再確認なしに確認済みと数える（#2416。merge-checkが答えを照合する）。':'');
+ const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置を決める。`).join('')+(inherited.length&&review.kind==='initial'&&!mergeCheck?'この初回のレビューが引き継いだ質問に「resolved」と答え、High・Mediumが0なら、その質問は対象内でも再確認なしに確認済みと数える（#2416。merge-checkが答えを照合する）。':'');
  // Keep the question records required by merge-check, but the design decision takes precedence over launching another review.
  if(design?.kind==='escalate')return `${REMEDIATION_NOTE_MARK}${designEscalationLine(design)}${hasQuestions?` ${inheritedNote}${question}承認された設計が決まるまでは、質問の到達の確認と記録を進め、是正と再確認の起動は待つ。`:''}`;
  if(!found&&!lowOnly&&!hasQuestions&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;

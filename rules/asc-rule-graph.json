@@ -256,33 +256,6 @@
    "refs": [
     "code:src/question-decisions.mjs#DECISIONS"
    ]
-  },
-  {
-   "id": "recheckedAfter",
-   "type": "bool",
-   "role": "input",
-   "about": "a re-check asked about the question (--in-scope-question) ended without High or Medium, after the owner's 対象内 if there is one",
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ]
-  },
-  {
-   "id": "allowUnconfirmed",
-   "type": "bool",
-   "role": "input",
-   "about": "the base sets allowUnconfirmedQuestions: true",
-   "refs": [
-    "code:src/merge-check.mjs#REVIEW_EVIDENCE_CONFIG"
-   ]
-  },
-  {
-   "id": "protectedPath",
-   "type": "bool",
-   "role": "input",
-   "about": "the change touches a protected path (stopArea) or its path list is unknown",
-   "refs": [
-    "code:src/merge-check.mjs#stopArea"
-   ]
   }
  ],
  "nodes": [
@@ -560,19 +533,6 @@
    ]
   },
   {
-   "id": "mc.outcome.not-applicable",
-   "type": "outcome-class",
-   "domain": "merge",
-   "attrs": {
-    "status": "not-applicable",
-    "presenceVar": null
-   },
-   "label": "item status not-applicable",
-   "refs": [
-    "code:src/merge-check.mjs#mergeCheck"
-   ]
-  },
-  {
    "id": "mc.outcome.pending",
    "type": "outcome-class",
    "domain": "merge",
@@ -833,19 +793,6 @@
    ]
   },
   {
-   "id": "mc.check.questions",
-   "type": "check",
-   "domain": "merge",
-   "attrs": {
-    "item": "questions"
-   },
-   "label": "merge-check item questions",
-   "refs": [
-    "code:src/merge-check.mjs#mergeCheck",
-    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
-   ]
-  },
-  {
    "id": "mc.check.requiredChecks",
    "type": "check",
    "domain": "merge",
@@ -879,19 +826,6 @@
     "item": "reviewedHead"
    },
    "label": "merge-check item reviewedHead",
-   "refs": [
-    "code:src/merge-check.mjs#mergeCheck",
-    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
-   ]
-  },
-  {
-   "id": "mc.check.revocation",
-   "type": "check",
-   "domain": "merge",
-   "attrs": {
-    "item": "revocation"
-   },
-   "label": "merge-check item revocation",
    "refs": [
     "code:src/merge-check.mjs#mergeCheck",
     "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
@@ -947,78 +881,28 @@
    ],
    "refs": [
     "doc:skills/asc/references/review.md#質問の処置",
-    "code:src/merge-check.mjs#checkQuestions"
+    "code:src/review-run.mjs#questionChoiceLines"
    ]
   },
   {
    "id": "q.in-scope",
-   "type": "decision",
+   "type": "outcome",
    "domain": "question",
-   "label": "recorded 対象内 by the parent (fix it as a Medium)",
-   "vars": [
-    "recheckedAfter"
-   ],
+   "label": "reached: fixed as a Medium; the re-check given --in-scope-question confirms it",
    "refs": [
-    "code:src/merge-check.mjs#DISPOSITIONS",
     "doc:skills/asc/references/review.md#質問の処置"
-   ]
+   ],
+   "terminal": true
   },
   {
    "id": "q.unconfirmed",
-   "type": "decision",
+   "type": "outcome",
    "domain": "question",
-   "label": "recorded 未確認 by the parent (the decision owner decides)",
-   "vars": [
-    "ownerDecision",
-    "recheckedAfter",
-    "allowUnconfirmed",
-    "protectedPath"
-   ],
+   "label": "not reached: not fixed, reported with the provisional decision; merge-check does not stop on it",
    "refs": [
-    "code:src/merge-check.mjs#DISPOSITIONS",
-    "code:src/question-decisions.mjs#questionDecisions",
     "doc:skills/asc/references/review.md#質問の処置"
-   ]
-  },
-  {
-   "id": "q.settled",
-   "type": "outcome",
-   "domain": "question",
-   "terminal": true,
-   "label": "questions item passes",
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ]
-  },
-  {
-   "id": "q.deferred",
-   "type": "outcome",
-   "domain": "question",
-   "terminal": true,
-   "label": "passes, the decision stays open and is reported (保留)",
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ]
-  },
-  {
-   "id": "q.passed-unconfirmed",
-   "type": "outcome",
-   "domain": "question",
-   "terminal": true,
-   "label": "passes with an undecided question (allowUnconfirmedQuestions)",
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ]
-  },
-  {
-   "id": "q.blocked",
-   "type": "outcome",
-   "domain": "question",
-   "terminal": true,
-   "label": "questions item fails",
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ]
+   ],
+   "terminal": true
   },
   {
    "id": "q.disposition-record",
@@ -1026,34 +910,6 @@
    "domain": "question",
    "label": "the record of one question's disposition",
    "refs": [
-    "doc:skills/asc/references/review.md#質問の処置"
-   ]
-  },
-  {
-   "id": "rf.body-question",
-   "type": "record-form",
-   "domain": "question",
-   "attrs": {
-    "line": "asc-question",
-    "place": "pr-body"
-   },
-   "label": "asc-question (pr-body)",
-   "refs": [
-    "code:src/question-decisions.mjs#QUESTION_LINE",
-    "doc:skills/asc/references/review.md#質問の処置"
-   ]
-  },
-  {
-   "id": "rf.body-source",
-   "type": "record-form",
-   "domain": "question",
-   "attrs": {
-    "line": "asc-question-source",
-    "place": "pr-body"
-   },
-   "label": "asc-question-source (pr-body)",
-   "refs": [
-    "code:src/question-decisions.mjs#markedLines",
     "doc:skills/asc/references/review.md#質問の処置"
    ]
   },
@@ -2146,17 +2002,6 @@
    "bound": null
   },
   {
-   "id": "mc.aggregates.not-applicable",
-   "from": "mc.outcome.not-applicable",
-   "to": "mc.aggregate",
-   "type": "flow",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null
-  },
-  {
    "id": "mc.aggregates.pending",
    "from": "mc.outcome.pending",
    "to": "mc.aggregate",
@@ -2897,56 +2742,6 @@
    "source": "literal"
   },
   {
-   "id": "mc.runs.questions",
-   "from": "mc.run",
-   "to": "mc.check.questions",
-   "type": "flow",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null
-  },
-  {
-   "id": "mc.emits.questions.fail.not-satisfied",
-   "from": "mc.check.questions",
-   "to": "mc.outcome.fail",
-   "type": "emits",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null,
-   "meaning": "not-satisfied",
-   "source": "literal"
-  },
-  {
-   "id": "mc.emits.questions.pass.satisfied",
-   "from": "mc.check.questions",
-   "to": "mc.outcome.pass",
-   "type": "emits",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null,
-   "meaning": "satisfied",
-   "source": "literal"
-  },
-  {
-   "id": "mc.emits.questions.unreadable.read-failed",
-   "from": "mc.check.questions",
-   "to": "mc.outcome.unreadable",
-   "type": "emits",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null,
-   "meaning": "read-failed",
-   "source": "literal"
-  },
-  {
    "id": "mc.runs.requiredChecks",
    "from": "mc.run",
    "to": "mc.check.requiredChecks",
@@ -3136,69 +2931,6 @@
    "source": "literal"
   },
   {
-   "id": "mc.runs.revocation",
-   "from": "mc.run",
-   "to": "mc.check.revocation",
-   "type": "flow",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null
-  },
-  {
-   "id": "mc.emits.revocation.fail.not-satisfied",
-   "from": "mc.check.revocation",
-   "to": "mc.outcome.fail",
-   "type": "emits",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null,
-   "meaning": "not-satisfied",
-   "source": "literal"
-  },
-  {
-   "id": "mc.emits.revocation.not-applicable.not-requested",
-   "from": "mc.check.revocation",
-   "to": "mc.outcome.not-applicable",
-   "type": "emits",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null,
-   "meaning": "not-requested",
-   "source": "literal"
-  },
-  {
-   "id": "mc.emits.revocation.pass.satisfied",
-   "from": "mc.check.revocation",
-   "to": "mc.outcome.pass",
-   "type": "emits",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null,
-   "meaning": "satisfied",
-   "source": "literal"
-  },
-  {
-   "id": "mc.emits.revocation.unreadable.read-failed",
-   "from": "mc.check.revocation",
-   "to": "mc.outcome.unreadable",
-   "type": "emits",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null,
-   "meaning": "read-failed",
-   "source": "literal"
-  },
-  {
    "id": "mc.runs.state",
    "from": "mc.run",
    "to": "mc.check.state",
@@ -3352,12 +3084,12 @@
    "set": {},
    "bound": null,
    "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
+    "code:src/review-run.mjs#questionChoiceLines"
    ],
    "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
     "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: the PR body must record every question id of the reviews as 対象内 or 未確認 with the places searched",
+    "code:src/review-run.mjs#questionChoiceLines",
+    "test:test/test_merge_check.mjs##2550: a PR body without question lines passes when the reviews leave no High or Medium open",
     "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
    ]
   },
@@ -3378,307 +3110,14 @@
    "set": {},
    "bound": null,
    "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
+    "code:src/review-run.mjs#questionChoiceLines"
    ],
    "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
     "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: the PR body must record every question id of the reviews as 対象内 or 未確認 with the places searched",
+    "code:src/review-run.mjs#questionChoiceLines",
+    "test:test/test_merge_check.mjs##2550: a PR body without question lines passes when the reviews leave no High or Medium open",
     "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
    ]
-  },
-  {
-   "id": "q.in-scope.rechecked",
-   "from": "q.in-scope",
-   "to": "q.settled",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "recheckedAfter",
-     "eq",
-     true
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ],
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
-    "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
-    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
-   ]
-  },
-  {
-   "id": "q.in-scope.not-rechecked",
-   "from": "q.in-scope",
-   "to": "q.blocked",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "recheckedAfter",
-     "eq",
-     false
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ],
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
-    "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
-    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
-   ]
-  },
-  {
-   "id": "q.owner.in-scope.rechecked",
-   "from": "q.unconfirmed",
-   "to": "q.settled",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "ownerDecision",
-     "eq",
-     "対象内"
-    ],
-    [
-     "recheckedAfter",
-     "eq",
-     true
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ],
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
-    "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
-    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
-   ]
-  },
-  {
-   "id": "q.owner.in-scope.not-rechecked",
-   "from": "q.unconfirmed",
-   "to": "q.blocked",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "ownerDecision",
-     "eq",
-     "対象内"
-    ],
-    [
-     "recheckedAfter",
-     "eq",
-     false
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ],
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
-    "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
-    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
-   ]
-  },
-  {
-   "id": "q.owner.out-of-scope",
-   "from": "q.unconfirmed",
-   "to": "q.settled",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "ownerDecision",
-     "eq",
-     "対象外"
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ],
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
-    "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
-    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets",
-    "test:test/test_question_decisions.mjs##2493: only a valid 対象外 or 保留 settles a question; the newest decision wins"
-   ]
-  },
-  {
-   "id": "q.owner.deferred",
-   "from": "q.unconfirmed",
-   "to": "q.deferred",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "ownerDecision",
-     "eq",
-     "保留"
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ],
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
-    "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: 対象内 needs a later review, and an unconfirmed one stops the merge until the decision owner records a decision",
-    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets",
-    "test:test/test_question_decisions.mjs##2493: only a valid 対象外 or 保留 settles a question; the newest decision wins"
-   ]
-  },
-  {
-   "id": "q.undecided.not-allowed",
-   "from": "q.unconfirmed",
-   "to": "q.blocked",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "ownerDecision",
-     "eq",
-     "none"
-    ],
-    [
-     "allowUnconfirmed",
-     "eq",
-     false
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ],
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
-    "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: a project may choose to merge with unconfirmed ones on the base, with a decision still required for protected paths",
-    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
-   ]
-  },
-  {
-   "id": "q.undecided.protected",
-   "from": "q.unconfirmed",
-   "to": "q.blocked",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "ownerDecision",
-     "eq",
-     "none"
-    ],
-    [
-     "allowUnconfirmed",
-     "eq",
-     true
-    ],
-    [
-     "protectedPath",
-     "eq",
-     true
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ],
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
-    "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: a project may choose to merge with unconfirmed ones on the base, with a decision still required for protected paths",
-    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
-   ]
-  },
-  {
-   "id": "q.undecided.allowed",
-   "from": "q.unconfirmed",
-   "to": "q.passed-unconfirmed",
-   "type": "row",
-   "priority": 0,
-   "table": null,
-   "when": [
-    [
-     "ownerDecision",
-     "eq",
-     "none"
-    ],
-    [
-     "allowUnconfirmed",
-     "eq",
-     true
-    ],
-    [
-     "protectedPath",
-     "eq",
-     false
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/merge-check.mjs#checkQuestions"
-   ],
-   "refs": [
-    "code:src/merge-check.mjs#checkQuestions",
-    "doc:skills/asc/references/review.md#質問の処置",
-    "test:test/test_merge_check.mjs#questions: a project may choose to merge with unconfirmed ones on the base, with a decision still required for protected paths",
-    "test:test/test_rule_graph.mjs#the question dispositions equal the code sets"
-   ]
-  },
-  {
-   "id": "carries.rf.body-question",
-   "from": "rf.body-question",
-   "to": "q.disposition-record",
-   "type": "carries",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null
-  },
-  {
-   "id": "carries.rf.body-source",
-   "from": "rf.body-source",
-   "to": "q.disposition-record",
-   "type": "carries",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null
   },
   {
    "id": "carries.rf.comment-decision",
@@ -3735,7 +3174,7 @@
    "set": {},
    "bound": null,
    "refs": [
-    "code:src/merge-check.mjs#checkQuestions"
+    "code:src/question-decisions.mjs#questionDecisions"
    ],
    "note": "checkQuestions builds byId from every question given (byId=new Map(questions.map(...))) and passes it to questionDecisions"
   }
@@ -3895,9 +3334,9 @@
    "term": "未確認",
    "target": "q.unconfirmed",
    "doc": "doc:skills/asc/references/review.md#質問の処置",
-   "literal": "await-owner",
-   "effect": "await-owner",
-   "effectPhrase": "未確認の質問が残るPRは、判断者がPRのcommentに",
+   "literal": "not-reached",
+   "effect": "not-reached",
+   "effectPhrase": "探した場所を報告に書く",
    "aliases": [
     "unconfirmed question"
    ],

@@ -269,13 +269,10 @@ test('each merge action of the examples is refused by a merge hook, or passes th
 
 test('the question dispositions equal the code sets',()=>{
  assert.deepEqual(variable('ownerDecision').values.filter(v=>v!=='none'),[...DECISIONS]);
- const parent=JSON.parse(/const DISPOSITIONS=(\[[^\]]*\]);/.exec(read('src/merge-check.mjs'))[1].replace(/'/g,'"'));
- // The parent's records: the words of the nodes a row of q.raised leads to.
- const recorded=graph.vocabulary.filter(v=>graph.edges.some(e=>e.from==='q.raised'&&e.to===v.target)).map(v=>v.term);
- assert.deepEqual(recorded.sort(),[...parent].sort());
- for(const term of parent)assert.ok(graph.edges.some(e=>e.from==='q.raised'&&node(e.to).id===graph.vocabulary.find(v=>v.term===term).target),term);
- // C4: the guard receives every question of the reviews, not only the unconfirmed ones.
- assert.match(read('src/merge-check.mjs'),/byId=new Map\(questions\.map\(q=>\[q\.id,q\]\)\)[\s\S]*questionDecisions\(gh,repo,pr,prData,byId\)/);
+ // #2550: merge-check reads no record of a question: no merge-check item or ref describes one.
+ assert.ok(!graph.nodes.some(n=>n.attrs?.item==='questions'));
+ assert.ok(!JSON.stringify(graph).includes('merge-check.mjs#checkQuestions'));
+ assert.doesNotMatch(read('src/merge-check.mjs'),/checkQuestions|DISPOSITIONS|allowUnconfirmedQuestions/);
 });
 
 test('the graph and its checker stay out of the distributed package',()=>{

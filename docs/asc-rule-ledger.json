@@ -224,8 +224,7 @@
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["mergeが本番反映やreleaseを自動で起動する構成"]},
             {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "どの段階のmerge許可も、release", "holds": ["mergeが本番反映やreleaseを自動で起動する構成"]}
           ]},
-        {"id": "grant-persistence", "summary": "許可と取消しの照合、常に許可の記録と--grant-atでの取消しの照合", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。"}],
-          "machine": [{"file": "src/merge-check.mjs", "export": "revocationLines", "does": "--grant-at以後の取消しの定型行を照合する"}],
+        {"id": "grant-persistence", "summary": "許可と取消しの照合、常に許可の記録", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。"}],
           "injection": [
             {"hook": "merge-guard", "section": "skills/asc/references/merge-grant.md#許可されたmergeの直前", "holds": ["段階・範囲を照合する", "取消しも照合する"]},
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "同じ会話の中では、merge前に毎回", "holds": ["別の指示を待たずに次のセッションが読むHostの永続指示"]},
@@ -234,8 +233,7 @@
             {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "同じ会話の中では、merge前に毎回", "holds": ["同じ会話の中では、merge前に毎回、利用者による許可と取消しの発言を照合する。"]}
           ],
           "reference": ["skills/asc/references/merge-grant.md#許可の照合", "skills/asc/references/merge-grant.md#常に許可の記録", "skills/asc/references/merge-grant.md#記録した常に許可でmergeする前"]},
-        {"id": "grant-revocation", "summary": "取消しの記録と、他のセッションが検知できる定型行の書き残し", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "利用者が取り消した時点で既定の段階に戻り"}],
-          "machine": [{"file": "src/merge-check.mjs", "export": "REVOKED", "does": "取消しの定型行の形"}],
+        {"id": "grant-revocation", "summary": "取消しの記録", "delivery": [{"cli": "merge-check", "kind": "merge", "lead": "同じ会話の中では、merge前に毎回", "holds": "利用者が取り消した時点で既定の段階に戻り"}],
           "injection": [
             {"hook": "prompt-context", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "同じ会話の中では、merge前に毎回", "holds": ["利用者が取り消した時点で既定の段階に戻り"]},
             {"hook": "gh-pr", "section": "skills/asc/references/merge-grant.md#許可の段階と範囲", "lead": "同じ会話の中では、merge前に毎回", "holds": ["利用者が取り消した時点で既定の段階に戻り"]}
