@@ -81,8 +81,10 @@ function runner(w,log=[]){
   if((m=/^repos\/o\/r\/commits\/(\w+)\/statuses$/.exec(route)))return ok(slice(w.statusList?.[m[1]]??w.statusList??[]));
   if((m=/^apps\/([\w-]+)$/.exec(route)))return w.apps?.[m[1]]===undefined?{status:1,stdout:'',stderr:'Not Found (HTTP 404)'}:ok({id:w.apps[m[1]],slug:m[1]});
   if((m=/^repos\/o\/r\/commits\/(\w+)$/.exec(route)))return ok(w.commitInfo[m[1]]??{});
-  if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:c);}
-  if(route===`repos/${REPO}/pulls/7/commits`)return ok(slice(w.commits));
+  // A function answers a compare page by page (the commits of a PR with 250 or more of them).
+  if((m=/^repos\/o\/r\/compare\/(.+)$/.exec(route))){const c=w.compare[decodeURIComponent(m[1])]??'diverged';return ok(typeof c==='string'?{status:c,files:[]}:typeof c==='function'?c(page):c);}
+  // GitHub lists at most 250 commits of a PR here.
+  if(route===`repos/${REPO}/pulls/7/commits`)return ok(slice(w.commits.slice(0,250)));
   // #2419: closed PRs of a head branch (query head=<owner>:<branch>), answered only when the world defines them.
   if(route===`repos/${REPO}/pulls`&&w.pulls)return ok(w.pulls[decodeURIComponent(/(?:^|&)head=([^&]*)/.exec(query)?.[1]??'')]??[]);
   // Git trees of the light world: sha `T<H|B>x<hex dir>` lists the files of that rev (head, or the base minus added files) one level down.
@@ -4162,4 +4164,48 @@ test('questions: a provisional decision on an 未確認 line does not settle the
  const open=questions(body,entries,()=>{},{bind:false});assert.equal(open.result.passed,false);assert.match(open.found.detail,/without a decision/);
  const decided=questions(body,entries,withComments(comment(1,'asc-question-decision r0-Q1 対象外\n'+sources[0])),{bind:false});
  assert.equal(decided.result.passed,true,decided.found.detail);
+});
+
+// A PR of 250 or more commits: the pull request commits route stops at 250, so the commits are read from the compare route
+// between full SHAs, and the distinct SHAs read must match both compare's total_commits and the PR's commit count.
+test('a PR of 250 or more commits is read in full from compare and its closing keywords are listed',()=>{
+ const P1='f'.repeat(40),sha=i=>i.toString(16).padStart(40,'0');
+ const list=(n,keywordAt)=>Array.from({length:n},(_,i)=>({sha:i===n-1?HEAD:sha(i),commit:{message:i===keywordAt?'fix: z\n\nCloses #9':'feat: x'}}));
+ const answer=(rows,total=rows.length)=>p=>({status:'ahead',total_commits:typeof total==='function'?total(p):total,commits:rows.slice((p-1)*100,p*100),files:[]});
+ const many=(n,keywordAt=-1,count=n)=>{const w=world();w.commits=list(n,keywordAt);w.pr.commits={totalCount:count};w.compare[`${MAIN}...${HEAD}`]=answer(w.commits);return w;};
+ const compareReads=log=>log.filter(a=>a[1]?.startsWith(`repos/${REPO}/compare/${MAIN}...${HEAD}`)).map(a=>a[1].split('?')[1]);
+ for(const [n,at] of [[249,200],[250,249],[251,250],[281,270]]){
+  const log=[],result=run(many(n,at),{},log),closing=result.items.find(i=>i.name==='closing');
+assert.equal(result.passed,true,`${n} commits`);assert.equal(closing.status,'info');
+  assert.deepEqual(closing.commits,[{sha:at===n-1?HEAD:sha(at),ref:'Closes #9'}],`${n} commits`);
+  assert.deepEqual(compareReads(log),n<250?[]:Array.from({length:Math.ceil(n/100)},(_,i)=>`per_page=100&page=${i+1}`),`${n} commits`);
+ }
+ // Below 250 the result is the same as before (the count of the PR is not needed there).
+ const small=many(3,1);delete small.pr.commits;assert.equal(run(small).passed,true);
+ const closingOf=w=>{const result=run(w);return {passed:result.passed,closing:result.items.find(i=>i.name==='closing')};};
+ const refused=(w,why)=>{const r=closingOf(w);assert.equal(r.passed,false);assert.equal(r.closing.status,'unreadable');assert.match(r.closing.detail,why);};
+ // 250 listed and no PR count: not read in full.
+ const noCount=many(281);delete noCount.pr.commits;refused(noCount,/commit count could not be read/);
+ // A page that fails in the middle.
+ const broken=many(281);broken.fail=args=>args[1].startsWith(`repos/${REPO}/compare/${MAIN}...${HEAD}`)&&args[1].endsWith('page=2');refused(broken,/HTTP 502/);
+ // The PR counts another number than compare.
+ refused(many(281,-1,282),/read 281 distinct commits; compare .* counts 281 and the PR 282/);
+ // A page repeated (the list moved while it was read): the distinct count is short.
+ const repeated=many(281);repeated.compare[`${MAIN}...${HEAD}`]=p=>answer(repeated.commits)(p===2?1:p);refused(repeated,/read \d+ of 281 items|distinct commits/);
+ // The head moved while it was read: compare's total changes between pages, or the commits read do not include the head.
+ const moved=many(281);moved.compare[`${MAIN}...${HEAD}`]=answer(moved.commits,p=>p===1?281:282);refused(moved,/total_commits changed/);
+ const other=many(281);other.commits[280]={sha:sha(999),commit:{message:'x'}};other.compare[`${MAIN}...${HEAD}`]=answer(other.commits);refused(other,/do not include the PR head/);
+ // No full base SHA to compare from.
+ const noBase=many(281);noBase.pr.baseRefOid='main';refused(noBase,/not a full SHA/);
+ // After merge: the merge commit's first parent (not the base tip or baseRefOid) is compared with the PR head.
+ const merged=(parents)=>{const w=many(281,270);Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
+  w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}},parents};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};w.compare[`${P1}...${HEAD}`]=w.compare[`${MAIN}...${HEAD}`];delete w.compare[`${MAIN}...${HEAD}`];w.issues[9]={state:'closed',state_reason:'completed'};w.pr.body='';return w;};
+ const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)}).items.find(i=>i.name==='issues');
+ for(const parents of [[{sha:P1},{sha:HEAD}],[{sha:P1}]]){
+  const issues=after(merged(parents));
+  assert.deepEqual(issues.closing.map(e=>[e.issue,e.via,e.state]),[['o/r#9',['commit'],'closed']]);assert.equal(issues.unreadable,undefined);
+ }
+ // After merge a count that does not match stays unreadable, never absent.
+ const short=merged([{sha:P1},{sha:HEAD}]);short.pr.commits={totalCount:300};
+ const issues=after(short);assert.deepEqual(issues.closing,[]);assert(issues.unreadable.some(u=>u.startsWith('commit messages: read 281 distinct commits')));
 });
