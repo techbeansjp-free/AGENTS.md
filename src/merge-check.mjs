@@ -665,7 +665,10 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // The counts are those the recorded status.json gives (its verdict line), never an Agent's statement.
  const quick=chain.groups.length===1&&chain.groups[0].kind==='initial'&&chain.counts.high===0&&Number.isInteger(chain.counts.medium);
  let settlement=findingSettlement(chain,entries,settle);
- if(settlement.problem&&quick&&chain.counts.medium>0&&smallTier?.().tier==='small-code'&&!smallTier().deploy)settlement={note:`${chain.counts.medium} Medium finding(s) of the one first review without High need no re-check: ${smallTier().detail}`};
+ // Only the Medium of the first review, each identified, none given to a Reviewer as settled (else the problem stands).
+ const listed=quick&&chain.counts.medium>0?chainFindingList(chain.last.items,entries):null;
+ const plain=Boolean(listed)&&!listed.unread.length&&!listed.malformed.length&&!listed.findings.some(f=>f.given);
+ if(settlement.problem&&plain&&smallTier?.().tier==='small-code'&&!smallTier().deploy)settlement={quickMedium:true,note:`${chain.counts.medium} Medium finding(s) of the one first review without High need no re-check: ${smallTier().detail}`};
  if(settlement.problem)return {evidence:item('reviewEvidence','fail',settlement.problem+(quick&&chain.counts.medium>0&&smallTier?smallTier().tier==='small-code'?`; ${smallTier().detail}, but the merge starts a deploy (${smallTier().deploy}), so a Medium needs its re-check`:`; not the small-code tier at the PR HEAD (${smallTier().detail})`:'')),reviewed:null};
  // #2510: with the open findings settled, a review that answered a question resolved confirms it as a review without High
  // or Medium does (the questions are read from this chain).
@@ -730,7 +733,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=${chain.counts.high} medium=${chain.counts.medium} low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${settlement.note?`\n${settlement.note}`:''}${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,...(settlement.findings?{settledFindings:settlement.findings}:{}),reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,settled:chain.settledQuestions,lastReview:chain.lastReview,paths:chain.paths,quick,quickMedium:chain.counts.medium};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=${chain.counts.high} medium=${chain.counts.medium} low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${settlement.note?`\n${settlement.note}`:''}${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,...(settlement.findings?{settledFindings:settlement.findings}:{}),reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,settled:chain.settledQuestions,lastReview:chain.lastReview,paths:chain.paths,quick,quickMedium:chain.counts.medium,mediumOpen:Boolean(settlement.quickMedium)};
 }
 
 /**
@@ -1480,11 +1483,11 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   let settled=[];
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else{
-   let evidence=null,questions=[],paths=[],chainEnd=null,quick=false,quickMedium=null,tierRead=null;
+   let evidence=null,questions=[],paths=[],chainEnd=null,quick=false,quickMedium=null,mediumOpen=false,tierRead=null;
    // The tier at the PR HEAD, read once and only where a small-code PR would otherwise stop (no reads for any other PR).
    const smallTier=()=>tierRead??=checkTier(gh,repo,head,base);
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null,quick=false,quickMedium=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings),smallTier));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null,quick=false,quickMedium=null,mediumOpen=false}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings),smallTier));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     items.push(withTipNote(evidence));
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
@@ -1501,7 +1504,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
     :questionRecheck?nextQuestion:`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':lastReview.kind===DELTA_KIND?'a re-check of later commits':'a re-check'} without High or Medium, so the commits after it get a re-check of their diff alone, not a new first review: host-session ... --previous-review <the last review output-dir>, then merge-check with every status.json again (record a Low in the PR instead of fixing it)`;
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
    const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
-   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);if(r.status==='fail'&&quick&&!r.unclean&&/ is not a merge; /.test(r.detail)){let q;try{q=quickReviewed(gh,repo,prData.headRefOid,reviewed,smallTier,quickMedium,base);}catch(error){q={pass:false,detail:`the small-code tier could not be read (${error.message.slice(0,200)})`};}if(q.pass)return item('reviewedHead','pass',q.detail,{chain:r.chain,smallCode:true});r.detail+=`; ${q.detail}`;}return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
+   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);if(r.status==='pass'&&mediumOpen)return item('reviewedHead','fail',`the first review's Medium finding(s) are open and no commit after the reviewed HEAD ${reviewed} fixes them (${r.detail}): fix them and commit (the small-code tier takes the fix without a re-check)`);if(r.status==='fail'&&quick&&!r.unclean&&/ is not a merge; /.test(r.detail)){let q;try{q=quickReviewed(gh,repo,prData.headRefOid,reviewed,smallTier,quickMedium,base);}catch(error){q={pass:false,detail:`the small-code tier could not be read (${error.message.slice(0,200)})`};}if(q.pass)return item('reviewedHead','pass',q.detail,{chain:r.chain,smallCode:true});r.detail+=`; ${q.detail}`;}return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
    // The evidence could not be read (a read of GitHub that failed): the reviewed HEAD is not known, which is not a fault of the PR.
    else items.push(evidence&&kindOf(evidence)===UNDETERMINED?item('reviewedHead','fail',`no reviewed HEAD: the review evidence could not be read (${evidence.detail}); run the same merge-check again`,{kind:UNDETERMINED}):item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.

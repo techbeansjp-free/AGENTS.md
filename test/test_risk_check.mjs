@@ -778,8 +778,8 @@ test('riskCheck: a light change has tier docs; enabled:false at the base makes a
  withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'light');assert.equal(o.tier,'docs');});
  withRepo(enable({enabled:false}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.tier,'normal');assert.match(o.tierReasons.join(';'),/disabled/);assert.doesNotMatch(verdictLine(o),/段: small-code/);});
 });
-test('riskCheck: a release on merge keeps the docs tier normal and names the deploy on a small-code change',()=>{
+test('riskCheck: a release on merge makes the path normal, and a document or a small code change is small-code with deployOnMerge (as merge-check reads it)',()=>{
  const release=r=>r.put('.github/workflows/release.yml','on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n');
- withRepo(release,r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.match(o.reasons.join(';'),/release\.yml/);assert.equal(o.tier,'normal');});
+ withRepo(release,r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.match(o.reasons.join(';'),/release\.yml/);assert.equal(o.tier,'small-code');assert.equal(o.deployOnMerge,true);});
  withRepo(release,r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.match(o.reasons.join(';'),/release\.yml/);assert.equal(o.tier,'small-code',o.tierReasons.join(';'));assert.equal(o.deployOnMerge,true);assert.match(verdictLine(o),/段: small-code（mergeで公開・反映される構成：初回の独立レビューでHighもMediumも無ければ/);});
 });

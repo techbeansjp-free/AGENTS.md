@@ -474,6 +474,9 @@ export function riskCheck(worktree,base){
   if(!dirty)Object.assign(out,{tier:gate.tier,tierReasons:gate.tierReasons});else out.tierReasons=dirtyReasons;
   Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
   const deploy=localDeployWorkflows(worktree,base);out.reasons.push(...deploy);
+  // A plain-document change the light path does not take here (a deploy on merge, a review record) still meets every
+  // small-code condition: it is small-code, as merge-check's tier reads it.
+  if(out.tier==='docs'&&(deploy.length||gate.deployOnMerge||out.reasons.length>gate.reasons.length))out.tier='small-code';
   if(out.tier==='small-code')out.deployOnMerge=gate.deployOnMerge||deploy.length>0;
   // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
   // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
