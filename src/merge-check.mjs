@@ -63,7 +63,7 @@ function connection(gh,build,select){
 
 function prQuery(owner,name,number,threadsAfter){
  const after=threadsAfter?`,after:${ghq(threadsAfter)}`:'';
- return `{repository(owner:${ghq(owner)},name:${ghq(name)}){autoMergeAllowed,pullRequest(number:${number}){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position,enqueuedAt,headCommit{oid}},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
+ return `{repository(owner:${ghq(owner)},name:${ghq(name)}){autoMergeAllowed,pullRequest(number:${number}){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position,enqueuedAt,headCommit{oid}},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},commits{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
 }
 
 function readPr(gh,repo,number){
@@ -990,9 +990,38 @@ function checkRevocation(gh,repo,pr,grantAt,scopes){
  return item('revocation','pass',`no line-start ${REVOKED} after ${grantAt} in ${read.length} Issue/PR (search scope: ${scopes.map(s=>`${s.kind}:${s.value}`).join(', ')}; updated since ${since})`,{read});
 }
 
+/** The pull request commits route lists at most this many commits. */
+const PR_COMMITS_LIMIT=250;
+/**
+ * Every commit of the PR. Below 250 the pull request's commits route (unchanged). From 250 on, that route cuts the list,
+ * so the compare route is read page by page between full SHAs: before merge the PR's baseRefOid and headRefOid, after merge
+ * the merge commit's first parent and headRefOid. The distinct SHAs read must equal both the compare total_commits and
+ * the PR's commit count, and include the head; anything else (a failed page, a count that moved) throws.
+ */
+function prCommits(gh,repo,number,pr,afterMerge=false){
+ // GraphQL commits.totalCount is the PR's true count above 250 (it equals REST pulls/{n} commits; checked on public PRs of 314 and 388 commits).
+ const count=pr.commits?.totalCount;
+ if(!(Number.isInteger(count)&&count>=PR_COMMITS_LIMIT)){
+  const commits=pages(gh,`repos/${repo}/pulls/${number}/commits`,d=>d);
+  if(commits.length<PR_COMMITS_LIMIT)return commits;
+ }
+ if(!Number.isInteger(count))throw Error(`the PR lists ${PR_COMMITS_LIMIT} or more commits and its commit count could not be read`);
+ const head=pr.headRefOid;
+ let base=pr.baseRefOid;
+ if(afterMerge){const oid=pr.mergeCommit?.oid;base=SHA.test(oid??'')?gh(['api',`repos/${repo}/commits/${oid}`])?.parents?.[0]?.sha:null;}
+ if(!SHA.test(base??'')||!SHA.test(head??''))throw Error(`the ${afterMerge?'merge commit\'s first parent':'PR base'} or head is not a full SHA, so the commits cannot be compared`);
+ let total=null;
+ const rows=pages(gh,`repos/${repo}/compare/${base}...${head}`,d=>{if(!Array.isArray(d?.commits))return null;if(total!==null&&d.total_commits!==total)throw Error('compare total_commits changed while it was read');total=d.total_commits;return d.commits;},d=>d?.total_commits);
+ // Every row must carry a full SHA and a message string (an empty message is read): a row without them is unreadable, not "no reference".
+ for(const c of rows){if(!SHA.test(c?.sha??""))throw Error(`a compare row has no full SHA (${String(c?.sha).slice(0,40)})`);if(typeof c?.commit?.message!=="string")throw Error(`commit ${c.sha} has no readable message`);}
+ const shas=new Set(rows.map(c=>c?.sha));
+ if(shas.size!==total||shas.size!==count)throw Error(`read ${shas.size} distinct commits; compare ${base}...${head} counts ${total} and the PR ${count}`);
+ if(!shas.has(head))throw Error(`the commits read do not include the PR head ${head}`);
+ return rows;
+}
+
 function closingInfo(gh,repo,number,pr){
- const commits=pages(gh,`repos/${repo}/pulls/${number}/commits`,d=>d);
- if(commits.length>=250)throw Error('the PR has 250 or more commits, which the API cannot list in full');
+ const commits=prCommits(gh,repo,number,pr);
  const body=closingReferences(pr.body);
  const messages=commits.flatMap(c=>closingReferences(c.commit?.message).map(ref=>({sha:c.sha,ref})));
  const refs=pr.closingIssuesReferences;
@@ -1053,8 +1082,7 @@ function issuesAfterMerge(gh,repo,number,pr){
  const add=(ref,via)=>{if(!ref||key(ref)===self)return;const e=closing.get(key(ref))??{issue:ref,via:[]};if(!e.via.includes(via))e.via.push(via);closing.set(key(ref),e);};
  for(const t of closingReferences(pr.body))add(issueRef(t,repo),'body');
  try{
-  const commits=pages(gh,`repos/${repo}/pulls/${number}/commits`,d=>d);
-  if(commits.length>=250)throw Error('the PR has 250 or more commits, which the API cannot list in full');
+  const commits=prCommits(gh,repo,number,pr,true);
   for(const c of commits)for(const t of closingReferences(c.commit?.message))add(issueRef(t,repo),'commit');
  }catch(error){unreadable.push(`commit messages: ${error.message}`);}
  // A keyword typed only into the merge (squash) commit message closes the Issue but is not a link (CodeRabbit on #2175).
