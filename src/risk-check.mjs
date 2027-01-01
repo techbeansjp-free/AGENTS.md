@@ -18,7 +18,27 @@ export {deployWorkflows,deployReasons,isWorkflowFile};
  * fail-closed gate says `light`; the Agent can only escalate to `normal`. Read-only. The config is read from the BASE commit, so a change cannot change its own gate.
  * The output is not a review and not a merge permission.
  */
-const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i')}));
+/** The words of a path, lowercased: each path segment split at separators (`.`, `-`, `_` and any other non-letter,
+ * non-digit), at camelCase (`ApiClient` -> api, client; `APIClient` -> api, client) and at letter-digit boundaries.
+ * Split before lowercasing, so the case boundaries are still there. */
+export const pathWords=p=>String(p).split('/').map(seg=>seg.replace(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])/g,' ').split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(w=>w.toLowerCase()));
+/** A short, common word matched as a word of the path, not as a piece of one (block and clock are not lock; rapid,
+ * capital and therapist are not api). The word matches a path word that starts with it (tokens, roles, lockfile,
+ * apiKey, SessionManager) or ends with it, plural included (refreshtoken, jwtauth, multitenant, restapi, oauth), so a
+ * compound written in one lowercase word stays protected. Only the words that common English words end with (clock,
+ * block; remember; migrant, vagrant) match at the start alone. */
+const wordMatcher=(word,startOnly)=>{
+ const re=new RegExp(startOnly?`^(?:${word})`:`^(?:${word})|(?:${word})s?$`);
+ return p=>pathWords(p).some(ws=>ws.some(w=>re.test(w)));
+};
+// The short common words of PROTECTED below. Their `words` matcher is used only by riskGate's own protected-path check
+// (which documents may take the light path); every other caller (merge-check's stop area and the change-kind guidance)
+// keeps `pattern`, the whole-path regular expression, so their fail-closed breadth does not change. The distinctive
+// stems (migrat, crypt, authori[sz], polic(y|ies), ...) and the path-anchored patterns have no `words` and stay whole-path
+// in riskGate too: a stem names the area wherever it appears (automigrate, encrypt, unauthorized).
+const WORDS=new Set(['auth','login','session','acl','rbac','role','secret','token','pii','personal','access','guard','grant','owner','tenant','member','admin','sharing','model','api','route','contract','lock']);
+const START_ONLY=new Set(['lock','member','grant']);
+const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i'),...(WORDS.has(p)?{words:wordMatcher(p,START_ONLY.has(p))}:{})}));
 export const PROTECTED=[
  ...rx('auth/permission/secret/billing/personal data','auth','login','session','permission','acl','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','access','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','member','visib','entitle','admin','sharing'),
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
@@ -117,7 +137,7 @@ export function riskGate(files,config){
    reasons.push(`${f.path}: changes the test area (tests are what the light path rests on)`);
   }
   else if(!lightKind(f.path))reasons.push(`${f.path}: not a plain document (code, a runner's configuration, test data or a dotfile can change what the tests check)`);
-  const hit=PROTECTED.find(p=>p.pattern.test(f.path));
+  const hit=PROTECTED.find(p=>p.words?p.words(f.path):p.pattern.test(f.path));
   if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;reasons.push(`${f.path}: protected path (config.protectedPaths)`);}
  }
