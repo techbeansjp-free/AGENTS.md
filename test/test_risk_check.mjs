@@ -128,6 +128,22 @@ test('protected paths name the file and category',()=>{
  assert(PROTECTED.every(p=>p.category&&p.pattern instanceof RegExp));
 });
 
+test('protected words match words of the path, not pieces of a word',()=>{
+ const isProtected=p=>has(riskGate([file(p)],CFG),/protected path/);
+ // A short word inside another word is not that word: block and clock are not lock, rapid and capital are not api.
+ for(const p of ['src/components/Block.tsx','src/utils/clock.ts','docs/rapid-start.md','src/capital.ts','lib/therapist.js','src/oracle.ts','src/remember.ts','lib/lieutenant.py','src/migrant.ts','src/reroute.ts'])
+  assert(!isProtected(p),p);
+ // A word of the path (split at / . - _, camelCase and digits), its plural or a longer word starting with it is protected.
+ for(const p of ['src/auth/login.ts','src/apiClient.ts','src/ApiClient.ts','src/APIClient.ts','src/api/users.ts','src/v2api/x.ts','src/oauth.ts','src/OAuthProvider.ts','src/authentication.ts','src/JWTToken.ts','src/tokens.ts','src/roles.ts','src/routes.ts','src/router.ts','src/models/user.ts','src/ACLCheck.ts','src/safeguard.ts','src/superadmin.ts','yarn.lock','package-lock.json','pnpm-lock.yaml','Cargo.lock','Gemfile.lock','poetry.lock','composer.lock','bun.lockb','gradle.lockfile','db/schema.sql'])
+  assert(isProtected(p),p);
+ // Distinctive stems still match anywhere in a word: automigrate, encrypt, unauthorized.
+ for(const p of ['src/automigrate.ts','src/encrypt.ts','src/bcrypt.ts','src/unauthorized.ts'])assert(isProtected(p),p);
+ // A session is protected as any word of the path (first, middle or last): it may be a login session.
+ for(const p of ['src/session.ts','src/user-session.ts','src/UserSession.ts','src/sessions/store.ts','src/SessionManager.ts','src/session-store.ts','src/session-request.mjs'])assert(isProtected(p),p);
+ // merge-check reads the same rules through pattern.test.
+ assert(PROTECTED.some(r=>r.pattern.test('src/auth/login.ts'))&&!PROTECTED.some(r=>r.pattern.test('src/utils/clock.ts')));
+});
+
 test('deployWorkflows needs a push trigger and a deploy word',()=>{
  assert.deepEqual(deployWorkflows([{name:'a',text:'on: push\njobs: npm publish'},{name:'b',text:'on: [push, pull_request]\nrun: terraform apply'},{name:'c',text:'on:\n  pull_request:\nrun: deploy'},{name:'d',text:'on:\n  push:\nrun: npm test'}]),['a','b']);
 });

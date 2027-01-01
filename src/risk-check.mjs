@@ -18,7 +18,24 @@ export {deployWorkflows,deployReasons,isWorkflowFile};
  * fail-closed gate says `light`; the Agent can only escalate to `normal`. Read-only. The config is read from the BASE commit, so a change cannot change its own gate.
  * The output is not a review and not a merge permission.
  */
-const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i')}));
+/** The words of a path, lowercased: each path segment split at separators (`.`, `-`, `_` and any other non-letter,
+ * non-digit), at camelCase (`ApiClient` -> api, client; `APIClient` -> api, client) and at letter-digit boundaries.
+ * Split before lowercasing, so the case boundaries are still there. */
+export const pathWords=p=>String(p).split('/').map(seg=>seg.replace(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])/g,' ').split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(w=>w.toLowerCase()));
+/** A short, common word matched as a word of the path, not as a piece of one (block and clock are not lock; rapid,
+ * capital and therapist are not api). The word matches a path word that starts with it (tokens, roles, lockfile,
+ * apiKey, SessionManager). The RegExp source stays readable for the category report; `test` is what the gate and
+ * merge-check call. */
+class WordPattern extends RegExp{
+ constructor(word){super(`(?:^|[^a-z])${word}`,'i');this.word=new RegExp(`^(?:${word})`);}
+ test(p){return pathWords(p).some(ws=>ws.some(w=>this.word.test(w)));}
+}
+// The short common words of PROTECTED below, each with the word pattern it matches by.
+// Every other entry, the distinctive stems (migrat, crypt, authori[sz], polic(y|ies), ...) and the path-anchored patterns,
+// stays a plain regular expression over the whole path: a stem names the area wherever it appears (automigrate,
+// encrypt, unauthorized).
+const WORDS={auth:'o?auth',login:'login',session:'session',acl:'acl',rbac:'rbac',role:'role',secret:'secret',token:'token',pii:'pii',personal:'personal',access:'access',guard:'(?:safe)?guard',grant:'grant',owner:'owner',tenant:'tenant',member:'member',admin:'(?:super)?admin',sharing:'sharing',model:'model',api:'api',route:'route',contract:'contract',lock:'lock'};
+const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:Object.hasOwn(WORDS,p)?new WordPattern(WORDS[p]):new RegExp(p,'i')}));
 export const PROTECTED=[
  ...rx('auth/permission/secret/billing/personal data','auth','login','session','permission','acl','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','access','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','member','visib','entitle','admin','sharing'),
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
