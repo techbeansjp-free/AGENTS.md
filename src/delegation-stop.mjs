@@ -29,7 +29,7 @@ import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegati
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff,switchedOn} from './external-change-guard.mjs';
 import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
-import {openChain,reviewQuestionsAtHead,REVIEW_RUN_DEFAULT_BASE} from './review-run.mjs';
+import {openChain,reviewQuestionsAtHead,smallCodeTaken,REVIEW_RUN_DEFAULT_BASE} from './review-run.mjs';
 import {ORIGIN_FILE,ORIGIN_SCHEMA,reviewBase} from './session-request.mjs';
 import {gitPathOutput,gitPathFile} from './source-limits.mjs';
 import {createHash} from 'node:crypto';
@@ -164,6 +164,11 @@ export function reviewEvidence(stateDir){
  }
  return out;
 }
+/** The newest run under the state directory that has a review record (usable or not), or null. */
+export function newestRecordedRun(stateDir){
+ let runs;try{runs=fs.readdirSync(stateDir).filter(x=>REVIEW_RUN_NAME.test(x)).sort((a,b)=>Number(a)-Number(b));}catch{return null;}
+ return runs.filter(run=>['status.json','split.json'].some(f=>fs.existsSync(path.join(stateDir,run,'review',f)))).at(-1)??null;
+}
 /** Whether `head` is reviewed by that evidence (each run's review is whole: reviewEvidence). */
 export function reviewedHead(evidence,head){
  return evidence.some(e=>e.status?.targetHead===head);
@@ -184,6 +189,12 @@ function unreviewedHead({worktree,stateDir,origin},git){
  if(n.error||n.status!==0||!(Number(n.stdout.trim())>0))return null;
  const evidence=reviewEvidence(stateDir);
  if(reviewedHead(evidence,head))return null;
+ // #2778 (review 004 M1): a fix of the small-code tier after the newest run's one first review is taken by merge-check
+ // without a re-check (smallCodeTaken, as review-run reads it): the stop does not ask for one. (CodeRabbit on 682f6ccc2)
+ // Only when the newest usable run is the newest recorded one: a newer record that cannot be read (skipped by
+ // reviewEvidence) is not replaced by an older first review, and the stop asks for review-run, which reports it.
+ const newest=evidence.at(-1)?.run;
+ if(newest&&newest===newestRecordedRun(stateDir)&&smallCodeTaken(worktree,{entries:evidence.filter(e=>e.run===newest),head,base}))return null;
  const light=json(path.join(stateDir,REVIEW_STOP_FILES.light));
  if(light?.head===head&&SHA.test(light.mergeBase??'')){
   // The light verdict covers the work only when it was judged from where the work began (or before), and it does not
