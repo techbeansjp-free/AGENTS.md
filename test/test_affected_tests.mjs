@@ -289,6 +289,56 @@ test('a step definition the change reaches, or a changed step or feature, runs o
  assert.equal(s.bdd.every,'変わった試験');
 });
 
+test('--run passes the chosen features to the BDD suite (the others do not run), and every feature when all are chosen',t=>{
+ const seen=path.join(tempDir('asc-affected-bdd-'),'features.txt');t.after(()=>fs.rmSync(path.dirname(seen),{recursive:true,force:true}));
+ // The suite of the fixture writes what it was given to run.
+ const suite=`import test from 'node:test';import fs from 'node:fs';\ntest('bdd',()=>{fs.writeFileSync(${JSON.stringify(seen)},process.env.ASC_BDD_FEATURES??'every');});\n`;
+ const {root,base}=repo(t,{...BDD_FILES,[BDD_SUITE]:suite});
+ write(root,'src/a.mjs',BDD_FILES['src/a.mjs'].replace('a+b','b+a'));
+ const env={...process.env,ASC_FN_TEST_BASE:base,ASC_TEST_SLOTS:'0'};delete env.NODE_TEST_CONTEXT;
+ const run=()=>spawnSync(process.execPath,[SCRIPT,'--root',root,'--run','--jobs','1'],{encoding:'utf8',env});
+ const one=run();
+ assert.equal(one.status,0,one.stdout+one.stderr);
+ assert.match(one.stdout,/BDD の feature 1 \/ 3 件/);
+ assert.deepEqual(JSON.parse(fs.readFileSync(seen,'utf8')),['test/features/unit/f_add.feature']);
+ // A changed suite file chooses every feature: no list is passed.
+ write(root,BDD_SUITE,suite+'\n');
+ const all=run();
+ assert.equal(all.status,0,all.stdout+all.stderr);
+ assert.equal(fs.readFileSync(seen,'utf8'),'every');
+ // Nothing chosen (no always entry, no change, the spawn test measured): --run runs every file, and the suite every feature (no empty list).
+ const empty=repo(t,{...BDD_FILES,[BDD_SUITE]:suite,[CONFIG_FILE]:JSON.stringify({...JSON.parse(BDD_FILES[CONFIG_FILE]),always:[]})});
+ fs.rmSync(seen);
+ const nothing=spawnSync(process.execPath,[SCRIPT,'--root',empty.root,'--run','--jobs','1','--measurement',record(empty.root,empty.base,READS)],{encoding:'utf8',env:{...env,ASC_FN_TEST_BASE:empty.base}});
+ assert.equal(nothing.status,0,nothing.stdout+nothing.stderr);
+ assert.match(nothing.stdout,/--run は全部の試験/);
+ assert.equal(fs.readFileSync(seen,'utf8'),'every');
+});
+
+test('--fetch takes the record of the base with gh, uses it and says which one; with no record it selects as before',{skip:process.platform==='win32'?'a stand-in gh written as a POSIX script':false},t=>{
+ const {root,base}=repo(t);
+ const m=record(root,base,READS);
+ const bin=tempDir('asc-affected-gh-');t.after(()=>fs.rmSync(bin,{recursive:true,force:true}));
+ write(bin,'gh',`#!/usr/bin/env node
+const fs=require('node:fs'),path=require('node:path');const a=process.argv.slice(2);
+if(a[0]==='api'){process.stdout.write(JSON.stringify({artifacts:[{name:'affected-tests-reads-main-1',expired:false,workflow_run:{id:9,head_sha:${JSON.stringify(base)}}}]}));process.exit(0);}
+if(a[0]==='run'&&a[1]==='download'){const d=path.join(a[a.indexOf('--dir')+1],'affected-tests-reads-main-1');fs.mkdirSync(d,{recursive:true});fs.copyFileSync(${JSON.stringify(m)},path.join(d,'r.json'));process.exit(0);}
+process.exit(1);
+`);
+ fs.chmodSync(path.join(bin,'gh'),0o755);
+ write(root,'src/b.mjs',FILES['src/b.mjs'].replace('x>LIMIT','LIMIT<x'));
+ const env={...process.env,ASC_FN_TEST_BASE:base,PATH:`${bin}${path.delimiter}${process.env.PATH}`};
+ const got=JSON.parse(spawnSync(process.execPath,[SCRIPT,'--root',root,'--fetch','--json'],{encoding:'utf8',env}).stdout);
+ assert.deepEqual(got.selected.map(s=>s.file),['test/test_e2e_pack.mjs','test/test_limit.mjs','test/test_over.mjs'],'measured: the spawn test is not chosen');
+ assert(got.notes.includes(`実測: base の 0 代前の ${base} の記録を使う`),got.notes.join('\n'));
+ // No gh: no record, the incomplete spawn test is chosen as before.
+ fs.rmSync(path.join(bin,'gh'));
+ fs.rmSync(path.join(root,'.git','asc-affected-tests'),{recursive:true,force:true});
+ const none=JSON.parse(spawnSync(process.execPath,[SCRIPT,'--root',root,'--fetch','--json'],{encoding:'utf8',env:{...env,PATH:`${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin${path.delimiter}/bin`}}).stdout);
+ assert(none.selected.some(s=>s.file==='test/test_spawn.mjs'));
+ assert(none.notes.some(n=>n.startsWith('実測: gh で記録を探せない')),none.notes.join('\n'));
+});
+
 test('a direct entry the workflow does not name, or that names no file, falls back',t=>{
  const {root,env}=repo(t,{...BDD_FILES,'.github/workflows/native.yml':'jobs: {}\n'});
  write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));

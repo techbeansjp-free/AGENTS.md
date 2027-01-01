@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import module from 'node:module';
-import {ANCESTOR_LIMIT,READS_SCHEMA,collect,fetchRecord,idIn,mergeRecords,readChanged,recordEnv,treeAt,usable} from '../scripts/test-reads.mjs';
+import {fileURLToPath} from 'node:url';
+import {ANCESTOR_LIMIT,READS_SCHEMA,cacheDir,collect,fetchRecord,idIn,mergeRecords,readChanged,recordEnv,treeAt,usable} from '../scripts/test-reads.mjs';
 import {BDD_SUITE,bddKey} from '../scripts/test-reads-hook.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
@@ -110,7 +111,13 @@ test('a measurement holds only while every read has the same id at the base; a c
  // Changed against the base: a read file, a file under a read tree, a file directly in a listed directory.
  assert.deepEqual(readChanged({'read:src/a.mjs':'1'},['src/a.mjs','src/b.mjs'],tree),['src/a.mjs']);
  assert.deepEqual(readChanged({'read:src':'t'},['src/d/x.mjs'],tree),['src/d/x.mjs']);
- assert.deepEqual(readChanged({'list:src':'l'},['src/z.mjs','src/d/x.mjs'],tree),['src/z.mjs']);
+ assert.deepEqual(readChanged({'list:src':'l'},['src/z.mjs','src/d/x.mjs'],tree,root),['src/z.mjs']);
+ // A listed directory also changes with a new subdirectory, with a subdirectory now gone, and counts any name under it
+ // when the work tree is not given.
+ assert.deepEqual(readChanged({'list:src':'l'},['src/newlayer/x.steps.mjs'],tree,root),['src/newlayer/x.steps.mjs']);
+ fs.rmSync(path.join(root,'src/d'),{recursive:true});
+ assert.deepEqual(readChanged({'list:src':'l'},['src/d/x.mjs'],tree,root),['src/d/x.mjs']);
+ assert.deepEqual(readChanged({'list:src':'l'},['src/e/x.mjs'],{entries:new Map([['src/e',{type:'tree',id:'e'}]])}),['src/e/x.mjs']);
  assert.deepEqual(readChanged({'stat:src/none.mjs':null},['src/none.mjs'],tree),['src/none.mjs']);
  assert.deepEqual(mergeRecords([{...record,shard:'1/2',tests:{a:record.tests.a}},{...record,shard:'2/2',tests:{part:record.tests.part}}]).tests,{a:record.tests.a,part:record.tests.part});
  assert.throws(()=>mergeRecords([record,{...record,commit:'f'.repeat(40)}]),/commit が揃わない/);
@@ -162,4 +169,32 @@ process.exit(1);
  const without=fetchRecord(other.root,other.head,{env:{...process.env,PATH:bin}});
  assert.equal(without.file,null);
  assert.match(without.notes.join(),/gh で記録を探せない/);
+ // The cache is in the Git directory; outside Git there is none (never a shared temp directory).
+ assert.equal(cacheDir(root),path.join(fs.realpathSync(path.join(root,'.git')),'asc-affected-tests'));
+ const plain=tempDir('asc-test-reads-plain-');t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
+ assert.equal(cacheDir(plain),null);
+});
+
+test('test-shard --record-reads writes the record of its shard when the tests pass, and none when one fails',{skip:NO_HOOKS},t=>{
+ const here=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+ const copy=Object.fromEntries(['scripts/test-shard.mjs','scripts/test-reads.mjs','scripts/test-reads-hook.mjs'].map(f=>[f,fs.readFileSync(path.join(here,f),'utf8')]));
+ const {root}=repo(t,{...copy,
+  'package.json':JSON.stringify({type:'module',scripts:{test:'node --test test/test_*.mjs'}}),
+  'src/a.mjs':'export const a=1;\n',
+  'test/test_a.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {a} from '../src/a.mjs';\ntest('a',()=>{assert.equal(a,1);});\n",
+ });
+ const out=path.join(tempDir('asc-test-reads-out-'),'r.json');t.after(()=>fs.rmSync(path.dirname(out),{recursive:true,force:true}));
+ const env={...process.env};delete env.NODE_TEST_CONTEXT;delete env.NODE_OPTIONS;
+ const run=()=>spawnSync(process.execPath,['scripts/test-shard.mjs','1/1','--record-reads',out],{cwd:root,encoding:'utf8',env});
+ const ok=run();
+ assert.equal(ok.status,0,ok.stdout+ok.stderr);
+ const record=JSON.parse(fs.readFileSync(out,'utf8'));
+ assert.deepEqual([record.schema,record.shard],[READS_SCHEMA,'1/1']);
+ assert.deepEqual(Object.keys(record.tests),['test/test_a.mjs']);
+ assert(record.tests['test/test_a.mjs'].reads['read:src/a.mjs'],JSON.stringify(record.tests));
+ fs.rmSync(out);
+ write(root,'src/a.mjs','export const a=2;\n');
+ const failed=run();
+ assert.equal(failed.status,1,failed.stdout+failed.stderr);
+ assert.equal(fs.existsSync(out),false,'a failed shard leaves no record');
 });

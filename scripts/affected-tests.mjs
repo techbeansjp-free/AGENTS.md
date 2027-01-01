@@ -311,7 +311,7 @@ export function select(root,{measurement=null,measurementNotes=[],env=process.en
   for(const [file,reads] of valid){
    // The BDD suite's own reads choose its features (chooseFeatures), not the suite as a whole.
    if(!allSet.has(file)||(bdd&&file===BDD_SUITE))continue;
-   const hits=readChanged(reads,change.files,baseTree);
+   const hits=readChanged(reads,change.files,baseTree,root);
    if(hits.length)add(file,`実測で読んだ file が変わった（${hits.slice(0,3).join('、')}${hits.length>3?` ほか ${hits.length-3}`:''}）`);
   }
   // Static: every test and helper that reaches a changed unit, read backwards (a measured test too).
@@ -347,7 +347,7 @@ export function select(root,{measurement=null,measurementNotes=[],env=process.en
   const stepFiles=new Set(bdd?files.filter(f=>STEP.test(f)||COMMON_STEP.test(f)):[]);
   const incomplete=incompleteTests(graph,new Set([...allSet,...stepFiles]));
   for(const file of incomplete)if(allSet.has(file)&&!measured(file))add(file,measurement?'spawn・動的 import（実測が無いか、読んだ file が測った時と違う）':'spawn・動的 import（実測が無い）');
-  if(bdd)chooseFeatures({result,why,add,features,valid,baseTree,change,allSet,changedFeatures,changedSteps,stepHits,incomplete,stepFiles});
+  if(bdd)chooseFeatures({root,result,why,add,features,valid,baseTree,change,allSet,changedFeatures,changedSteps,stepHits,incomplete,stepFiles});
   result.selected=[...why].map(([file,reasons])=>({file,why:[...reasons].sort(compare)})).sort((a,b)=>compare(a.file,b.file));
   result.targets=[...targets].sort(compare);
  }catch(error){
@@ -386,13 +386,13 @@ export function environmentBranches(root,graph,testFiles,{platformDiffers}){
  * reason but the data of its check runs every feature; otherwise each feature on its own: by its measured reads when
  * they hold at the base, else by its feature file and its step files (changed, reached by a change, incomplete).
  */
-function chooseFeatures({result,why,add,features,valid,baseTree,change,allSet,changedFeatures,changedSteps,stepHits,incomplete,stepFiles}){
+function chooseFeatures({root,result,why,add,features,valid,baseTree,change,allSet,changedFeatures,changedSteps,stepHits,incomplete,stepFiles}){
  const commons=[...stepFiles].filter(f=>COMMON_STEP.test(f));
  let every=why.has(BDD_SUITE)?[...why.get(BDD_SUITE)].join('、'):null;
  let checkOnly=false;
  const own=valid.get(BDD_SUITE);
  if(own){
-  const hits=readChanged(own,change.files,baseTree);
+  const hits=readChanged(own,change.files,baseTree,root);
   const other=hits.filter(f=>!suiteData(f,allSet));
   if(other.length)every=`suite の実測で読んだ file が変わった（${other.slice(0,3).join('、')}）`;
   else if(hits.length)checkOnly=true;
@@ -401,7 +401,7 @@ function chooseFeatures({result,why,add,features,valid,baseTree,change,allSet,ch
  const choose=(feature,reason)=>{if(!chosen.has(feature))chosen.set(feature,new Set());chosen.get(feature).add(reason);};
  if(!every)for(const feature of features){
   const reads=valid.get(bddKey(feature));
-  if(reads){const hits=readChanged(reads,change.files,baseTree);if(hits.length)choose(feature,`実測で読んだ file が変わった（${hits.slice(0,3).join('、')}）`);}
+  if(reads){const hits=readChanged(reads,change.files,baseTree,root);if(hits.length)choose(feature,`実測で読んだ file が変わった（${hits.slice(0,3).join('、')}）`);}
   if(changedFeatures.has(feature))choose(feature,'変わった feature');
   for(const step of [stepOf(feature),...commons]){
    if(changedSteps.has(step))choose(feature,`変わった step（${step}）`);
@@ -529,6 +529,8 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
  if(o.run&&result.all.length&&!result.selected.length){
   result.notes.push(`選んだ試験が無いので、--run は全部の試験（${result.all.length} 件）を流す`);
   result.selected=result.all.map(file=>({file,why:['選んだ試験が無い（--run は全部を流す）']}));
+  // Every file, the BDD suite with every feature.
+  result.bdd=null;
  }
  if(o.json)stdout.write(JSON.stringify({...result,count:countLine(result)},null,1)+'\n');
  else stdout.write(report(result));

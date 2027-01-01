@@ -160,23 +160,30 @@ export function usable(record,tree){
  return {valid,stale};
 }
 /** The changed files (against the base) a test's reads include: the ones that may change what it does. */
-export function readChanged(reads,changed,baseTree){
+export function readChanged(reads,changed,baseTree,root=null){
  const hits=[];
  for(const file of changed){
   for(const [entry,id] of Object.entries(reads)){
    const at=entry.indexOf(':'),kind=entry.slice(0,at),rel=entry.slice(at+1);
    const under=rel===''||file.startsWith(`${rel}/`);
-   const direct=under&&!file.slice(rel===''?0:rel.length+1).includes('/');
-   if(file===rel||(kind==='read'&&under)||(kind==='list'&&direct)||(kind==='stat'&&under&&id===null&&!baseTree.entries.has(rel))){hits.push(file);break;}
+   const rest=under?file.slice(rel===''?0:rel.length+1):'',first=rest.split('/')[0];
+   // A listed directory's names change with a file directly in it, with one under a name it did not have (a new
+   // subdirectory), and with one under a name that is gone now (the last file of a subdirectory removed). Without the
+   // work tree (root) a name under the directory always counts.
+   const sub=rel===''?first:`${rel}/${first}`;
+   const listed=under&&(!rest.includes('/')||!baseTree.entries.has(sub)||!root||!fs.existsSync(path.join(root,sub)));
+   if(file===rel||(kind==='read'&&under)||(kind==='list'&&listed)||(kind==='stat'&&under&&id===null&&!baseTree.entries.has(rel))){hits.push(file);break;}
   }
  }
  return hits;
 }
 
 /** The cache of fetched records, in the Git directory shared by the worktrees (never tracked, never committed). */
-function cacheDir(root){
+// Without the Git directory there is no cache and no record: a shared place (the temp directory) could hold a record
+// someone else wrote.
+export function cacheDir(root){
  const p=git(root,['rev-parse','--path-format=absolute','--git-common-dir']);
- return p.status===0?path.join(p.stdout.trim(),'asc-affected-tests'):path.join(os.tmpdir(),'asc-affected-tests');
+ return p.status===0&&p.stdout.trim()?path.join(p.stdout.trim(),'asc-affected-tests'):null;
 }
 /**
  * The record of the nearest first-parent ancestor of `base` (itself included, at most ANCESTOR_LIMIT back) that CI
@@ -189,6 +196,7 @@ export function fetchRecord(root,base,{env=process.env,timeoutMs=60000}={}){
  if(list.status!==0)return {file:null,notes:[`base の祖先を読めない（${(list.stderr||'').trim()}）`]};
  const ancestors=list.stdout.split('\n').filter(Boolean);
  const cache=cacheDir(root);
+ if(!cache)return {file:null,notes:['Git の共通 directory が分からないので、記録を置く所が無い（記録なしで選ぶ）']};
  const cached=ancestors.findIndex(sha=>fs.existsSync(path.join(cache,`${sha}.json`)));
  if(cached===0)return {file:path.join(cache,`${ancestors[0]}.json`),commit:ancestors[0],distance:0,notes};
  const gh=(args)=>spawnSync('gh',args,{cwd:root,env,encoding:'utf8',timeout:timeoutMs,maxBuffer:64*1024*1024});
