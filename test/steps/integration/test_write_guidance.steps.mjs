@@ -29,7 +29,7 @@ import {tempDir} from '../../helpers/temp-dir.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(__origUrl)),'..');
 const SHA='a'.repeat(40);
 const bash=(command,cwd)=>({tool_name:'Bash',cwd,tool_input:{command}});
-const ENV={};
+const ENV={ASC_MERGE_GUARD:'1'};
 const q=s=>`'${s.replaceAll("'","'\\''")}'`;
 // code four levels of sh -c deep: past the depth the guards read (3)
 const nest=c=>[1,2,3,4].reduce(x=>`sh -c ${q(x)}`,c);
@@ -48,14 +48,14 @@ function examples(dir,ctx){
   'delete.rewrite':()=>t('rm -rf "$X"'),
   'delete.root':()=>t('rm -rf /'),
   'merge.head':()=>t('gh pr merge 1 --merge'),
-  'merge.deep':()=>mergeDecision(bash(nest('gh pr merge 12 --merge'),dir),{env:{}}),
-  'merge.chosen':()=>mergeDecision(bash('echo pr | xargs -I{} gh {} merge 12',dir),{env:{}}),
-  'merge.dialect':()=>mergeDecision(bash(`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,dir),{env:{}}),
+  'merge.deep':()=>mergeDecision(bash(nest('gh pr merge 12 --merge'),dir),{env:{ASC_MERGE_GUARD:'1'}}),
+  'merge.chosen':()=>mergeDecision(bash('echo pr | xargs -I{} gh {} merge 12',dir),{env:{ASC_MERGE_GUARD:'1'}}),
+  'merge.dialect':()=>mergeDecision(bash(`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,dir),{env:{ASC_MERGE_GUARD:'1'}}),
   'shell.dialect':()=>t(`echo "\${X:-'}"; ls; echo "'}"`),
   'merge.queue.unreadable':()=>t('gh api graphql --input q.json'),
   'merge.queue.unbound':()=>t("gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:\"P\"}){clientMutationId}}'"),
-  'merge.queue.deep':()=>mergeDecision(bash(nest('gh api graphql -f query=x'),dir),{env:{}}),
-  'merge.queue.chosen':()=>mergeDecision(bash('$G api graphql --input q.json',dir),{env:{}}),
+  'merge.queue.deep':()=>mergeDecision(bash(nest('gh api graphql -f query=x'),dir),{env:{ASC_MERGE_GUARD:'1'}}),
+  'merge.queue.chosen':()=>mergeDecision(bash('$G api graphql --input q.json',dir),{env:{ASC_MERGE_GUARD:'1'}}),
   'merge.evidence':()=>t(`gh pr merge 1 --merge --match-head-commit ${SHA}`),
   'ghapi.merge':()=>t('gh api -X PUT repos/o/r/pulls/1/merge'),
   // #2829: a merge in a Bash input the hook cannot read (D1), and a judgement that fails where no Host decides (D4)

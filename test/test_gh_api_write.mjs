@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * #2663: the gh calls that write the refs or the repository of GitHub, or merge, through the API (`gh api`) or
  * `gh repo sync --force` are refused by the hook (toolDecision) with the table of src/gh-api-write.mjs, the module the
@@ -31,7 +33,7 @@ function repo(t){
  git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
  return root;
 }
-const decide=(cwd,command,{env={}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now:T0+1000});
+const decide=(cwd,command,{env={ASC_MERGE_GUARD:'1'}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now:T0+1000});
 const q=s=>`'${s}'`;
 const gql=doc=>`gh api graphql -f query=${q(doc)}`;
 // The form ASC's merge procedure writes (merge-check's mergeQueue next).
@@ -271,7 +273,7 @@ test('criterion 4: the hook and the shim judge each gh call by ghWriteShape of s
   const shape=ghWriteShape(argv);
   // The hook's reading of the Bash text gives the same row as the module on the argv.
   assert.deepEqual(writeCalls(command).map(w=>w.row),shape?[shape.row]:[],command);
-  assert.equal(ghWriteDecision({tool_name:'Bash',tool_input:{command}},{env:{}})?.decision??null,shape?'deny':null,command);
+  assert.equal(ghWriteDecision({tool_name:'Bash',tool_input:{command}},{env:{ASC_MERGE_GUARD:'1'}})?.decision??null,shape?'deny':null,command);
   const hook=decide(root,command);
   assert.equal(hook?.decision??null,shape?'deny':null,command);
   // The shim reads the argv by the same function: its row is the hook's kind (the merge row is row 1, which the shim

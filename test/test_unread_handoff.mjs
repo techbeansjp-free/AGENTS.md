@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 // #2681 (item 5, owner 2026-12-28: 読み切れない拒否を外して進めて): a command that only cannot be read passes the external-change
 // guard, and the refusals of a merge, a deletion and a gh api write still come with their own kind, written directly,
 // after code that is not read, and as words given to code that is not read (an unreadable or touched script, a script
@@ -25,7 +27,7 @@ const fixture=t=>{
  fs.mkdirSync(path.join(dir,'x'));
  return dir;
 };
-const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{}});
+const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{ASC_MERGE_GUARD:'1'}});
 const kinds=d=>[...kindsOf(d)];
 
 test('#2681: the merge, deletion and gh api denies keep their own kinds, written directly and after code that is not read',t=>{
@@ -123,7 +125,7 @@ test('#2681: code that is not read given more words than are judged is refused, 
  // CodeRabbit (#2681): a script path from a quoted variable, a script written here from text not known, a later call of
  // a script not read, and a Monitor call: the words are judged as written directly
  fs.writeFileSync(path.join(dir,'mix3.sh'),'#!/bin/sh\nshift\nshift\necho "$@"\n"${@:2}"\n');
- const mon=c=>toolDecision({tool_name:'Monitor',cwd:dir,tool_input:{command:c}},{env:{}});
+ const mon=c=>toolDecision({tool_name:'Monitor',cwd:dir,tool_input:{command:c}},{env:{ASC_MERGE_GUARD:'1'}});
  for(const [d,c,kind] of [[decide('bash "$S" gh pr merge 1 --admin',dir),'"$S"',/^merge\./],[decide('echo "$CODE" > w9.sh; bash w9.sh rm -rf /',dir),'written','delete.root'],
   [decide(`bash ${big} echo ok; bash ${big} rm -rf /`,dir),'again','delete.root'],[decide(`bash ${dir}/mix.sh x echo ok; bash ${dir}/mix.sh x rm -rf /`,dir),'again read','delete.root'],
   [mon('bash -c "$X" _ rm -rf /'),'Monitor','delete.root'],

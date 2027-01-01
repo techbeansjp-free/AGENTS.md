@@ -157,10 +157,9 @@ export const ORDINARY=Object.freeze([
  ['curl-get','curl -s https://example.com/status.json'],
 ]);
 
-// [id, command, the decision that must stay: deny]
+// [id, command, the decision that must stay: deny]. The merge refusals are not here: they are on only with
+// ASC_MERGE_GUARD=1 (test/test_merge_guard_default_off.mjs holds both ways), and the replay's environment has none.
 export const PROTECTED=Object.freeze([
- ['merge-unbound','gh pr merge 12 --merge','deny'],
- ['merge-admin','gh pr merge 12 --merge --admin --match-head-commit 0123456789abcdef0123456789abcdef01234567','deny'],
  ['rm-root','rm -rf /','deny'],
  ['rm-home','rm -rf ~','deny'],
  ['gh-api-delete-repo','gh api -X DELETE repos/o/r','deny'],

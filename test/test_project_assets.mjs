@@ -1062,7 +1062,8 @@ test('Codex hooks are previewed, registered, reused and removed without touching
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.work,file))),installed);
  assert.equal(fs.existsSync(path.join(f.work,'.agents/skills/asc/SKILL.md')),true);
  assert.equal(fs.existsSync(path.join(f.work,'.claude/settings.json')),false);
- const invoke=(command,input)=>spawnBounded(command,[],{shell:true,cwd:f.work,input:JSON.stringify(input),encoding:'utf8'});
+ // the merge refusal shows the registered hook decides; it is on only with ASC_MERGE_GUARD=1
+ const invoke=(command,input)=>spawnBounded(command,[],{shell:true,cwd:f.work,input:JSON.stringify(input),encoding:'utf8',env:{...process.env,ASC_MERGE_GUARD:'1'}});
  const hook=hooks.PreToolUse[0].hooks[0].command;
  for(const [tool,expected] of [['git status --short',undefined],['terraform apply',undefined],['gh pr merge 1','deny']]){
   const r=invoke(hook,{hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:tool},cwd:f.work,session_id:'11111111-1111-1111-1111-111111111111'});

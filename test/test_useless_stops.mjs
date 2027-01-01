@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /** #2716: the stops that guard nothing are gone; the stops that guard a merge or an irreversible delete
  * stay. Removed: the refusal of the first `gh pr merge` that only gave the merge rule (merge-check gives it, and a merge
  * cannot run without a passed merge-check), the off-by-default refusals of an unnamed separate session and of a reviewer
@@ -27,13 +29,13 @@ const H='0123456789abcdef0123456789abcdef01234567';
 const EVIDENCE=passedEvidence([[12,H]]);
 const blocks=id=>RULES[id].blocks().map(b=>guidanceOf(b).text);
 const bash=(command,sid='s1',extra={})=>({session_id:sid,tool_use_id:`t-${sid}`,cwd:'/w',tool_name:'Bash',tool_input:{command},...extra});
-const state=t=>{const d=tempDir('asc-useless-stops-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {stateDir:path.join(d,'state'),decision:{env:{},evidenceDir:EVIDENCE}};};
+const state=t=>{const d=tempDir('asc-useless-stops-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {stateDir:path.join(d,'state'),decision:{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}};};
 const hook=s=>s?JSON.parse(s).hookSpecificOutput:{};
 
 test('a first bound gh pr merge with a passed merge-check runs: no refusal only to give the merge rule',t=>{
  const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
  assert.deepEqual(gatedRules(bash(merge)),[]);
- assert.equal(ruleGate(bash(merge),{once:Object.assign(()=>true,{given:()=>false}),env:{}}),null);
+ assert.equal(ruleGate(bash(merge),{once:Object.assign(()=>true,{given:()=>false}),env:{ASC_MERGE_GUARD:'1'}}),null);
  const first=hook(preToolUse(bash(merge,'m1'),state(t)));
  assert.equal(first.permissionDecision,undefined,first.permissionDecisionReason);
  // the merge sections still come with the call
@@ -118,7 +120,7 @@ test('the Codex wrapper gives delegation-stop the input with asc_host, so the Co
  let given=null;
  const spawn=(args,o)=>{given=JSON.parse(o.input);return {status:0,stdout:''};};
  const stream=new PassThrough();
- const done=runCodexHook('delegation-stop',stream,()=>{},{spawn,env:{}});
+ const done=runCodexHook('delegation-stop',stream,()=>{},{spawn,env:{ASC_MERGE_GUARD:'1'}});
  stream.end(JSON.stringify({hook_event_name:'Stop',session_id:'s',turn_id:'t',cwd:'/w',stop_hook_active:false,last_assistant_message:'起票するかどうかは決めていない'}));
  await done;
  assert.equal(given?.asc_host,'codex');
@@ -132,11 +134,11 @@ test('a Codex Stop input at the wrapper limit still reaches delegation-stop with
  base.last_assistant_message='x'.repeat(1024*1024-Buffer.byteLength(JSON.stringify(base)))+base.last_assistant_message;
  const text=JSON.stringify(base);assert.equal(Buffer.byteLength(text),1024*1024,'exactly the wrapper limit');
  let forwarded=null;
- const done=runCodexHook('delegation-stop',(()=>{const s=new PassThrough();s.end(text);return s;})(),()=>{},{spawn:(args,o)=>{forwarded=o.input;return {status:0,stdout:''};},env:{}});
+ const done=runCodexHook('delegation-stop',(()=>{const s=new PassThrough();s.end(text);return s;})(),()=>{},{spawn:(args,o)=>{forwarded=o.input;return {status:0,stdout:''};},env:{ASC_MERGE_GUARD:'1'}});
  await done;
  assert.ok(forwarded&&Buffer.byteLength(forwarded)>1024*1024,'the wrapper adds asc_host past 1 MiB');
  let out='';const stream=new PassThrough();
- const read=runDelegationStopHook(stream,{write:s=>{out+=s;},env:{},stateDir:d,reviewStop:()=>({reason:'ASC: 未レビューのcommitがある',marks:['review-6269670000000000']}),filingStop:()=>null});
+ const read=runDelegationStopHook(stream,{write:s=>{out+=s;},env:{ASC_MERGE_GUARD:'1'},stateDir:d,reviewStop:()=>({reason:'ASC: 未レビューのcommitがある',marks:['review-6269670000000000']}),filingStop:()=>null});
  stream.end(forwarded);await read;
  assert.equal(JSON.parse(out).decision,'block','the Codex default reaches the forwarded input');
 });
@@ -153,16 +155,16 @@ test('another session reuses a merge-check pass: the first merge of session B ru
   assert.equal(out.permissionDecision,undefined,`${sid}: ${out.permissionDecisionReason}`);
   assert.match(out.additionalContext??'',/許可されたmergeの実行/,sid);
  }
- assert.equal(mergeEvidenceDecision(bash(merge,'session-b'),{env:{},evidenceDir:EVIDENCE}),null);
+ assert.equal(mergeEvidenceDecision(bash(merge,'session-b'),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}),null);
 });
 
 test('an expired pass, or a pass of another HEAD, is still refused for every session',()=>{
  const other='f'.repeat(40);
- const late=mergeEvidenceDecision(bash(`gh pr merge 12 --merge --match-head-commit ${H}`,'session-b'),{env:{},evidenceDir:EVIDENCE,now:Date.now()+EVIDENCE_TTL_MS+60000});
+ const late=mergeEvidenceDecision(bash(`gh pr merge 12 --merge --match-head-commit ${H}`,'session-b'),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE,now:Date.now()+EVIDENCE_TTL_MS+60000});
  assert.equal(late?.decision,'deny');assert.match(late.reason,/期限/);
- const moved=mergeEvidenceDecision(bash(`gh pr merge 12 --merge --match-head-commit ${other}`,'session-b'),{env:{},evidenceDir:EVIDENCE});
+ const moved=mergeEvidenceDecision(bash(`gh pr merge 12 --merge --match-head-commit ${other}`,'session-b'),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE});
  assert.equal(moved?.decision,'deny');
- assert.equal(toolDecision(bash(`gh pr merge 12 --merge --match-head-commit ${other}`,'session-b'),{env:{},evidenceDir:EVIDENCE})?.decision,'deny');
+ assert.equal(toolDecision(bash(`gh pr merge 12 --merge --match-head-commit ${other}`,'session-b'),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE})?.decision,'deny');
 });
 
 test('the grant and revocation requirements are unchanged: merge-check reads them, and its rule says each session checks its own grant',()=>{

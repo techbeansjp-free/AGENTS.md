@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * #2186: the fixed sets of the distributed hooks' stopping paths (edit-context's toolDecision, secret-guard,
  * delegation-stop).
@@ -29,7 +31,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const REPO='/r/repo',HOME='/h/u',TEMP='/tmp/user-temp';
-const decision={home:HOME,projectDir:null,tempDirs:[TEMP],roots:[REPO],env:{TMPDIR:`${TEMP}/`,HOME}};
+const decision={home:HOME,projectDir:null,tempDirs:[TEMP],roots:[REPO],env:{TMPDIR:`${TEMP}/`,HOME,ASC_MERGE_GUARD:'1'}};
 function hookOptions(t){const dir=tempDir('asc-hook-sets-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {dir,stateDir:path.join(dir,'state'),decision};}
 const bash=command=>({session_id:'s',cwd:REPO,tool_name:'Bash',tool_input:{command}});
 const permission=out=>out?JSON.parse(out).hookSpecificOutput?.permissionDecision??null:null;

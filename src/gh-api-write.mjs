@@ -398,7 +398,7 @@ function graphqlShape(docs,fields,names){
   return defaults.size>1?{unread:true}:defaults.size?{value:[...defaults][0]}:{absent:true};
  };
  let found=null;
- // merge is last: ASC_MERGE_GUARD=0 leaves out the merge row only, so a document that also forces a ref (or holds any
+ // merge is last: without ASC_MERGE_GUARD=1 the hook leaves out the merge row only, so a document that also forces a ref (or holds any
  // other row) must keep that row.
  const worse=r=>{const order=['repoDelete','force','default','refs','unread','merge'];if(found===null||order.indexOf(r)<order.indexOf(found))found=r;};
  for(const doc of docs){

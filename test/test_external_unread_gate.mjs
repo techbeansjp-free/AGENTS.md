@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * #2730: the reading of a Bash command that the external-change guard cannot read whole. #2829: nothing asks; what stays
  * is what feeds the other guards: a variable that the text surely sets to fixed text is read as that text
@@ -14,7 +16,7 @@ import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const CWD='/r/repo';
-const ENV={HOME:'/home/user'};
+const ENV={HOME:'/home/user',ASC_MERGE_GUARD:'1'};
 const tool=c=>toolDecision({session_id:'t2730',tool_name:'Bash',cwd:CWD,tool_input:{command:c}},{env:ENV,platform:'linux'})?.decision??'pass';
 
 test('#2730 irreversible deletions still deny through toolDecision',()=>{

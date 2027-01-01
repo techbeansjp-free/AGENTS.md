@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * #2551 (#2550 phase 1): the rule graph (rules/asc-rule-graph.json) and its checker (scripts/rule-graph-check.mjs).
  * - The checker runs on the graph with the baseline: no new violation and no stale baseline entry, and every known
@@ -254,7 +256,7 @@ test('each merge action of the examples is refused by a merge hook, or passes th
  const dir=tempDir('asc-rule-graph-merge-');
  try{
   for(const x of graph.examples.filter(e=>e.node==='pr.ready')){
-   const input={tool_name:'Bash',cwd:dir,tool_input:{command:x.command}},options={env:{},evidenceDir:dir};
+   const input={tool_name:'Bash',cwd:dir,tool_input:{command:x.command}},options={env:{ASC_MERGE_GUARD:'1'},evidenceDir:dir};
    // #2663: the gh api merge route is refused by ghWriteDecision (src/gh-api-write.mjs), which runs after these two.
    const decisions=[mergeDecision(input,options),mergeEvidenceDecision(input,options),ghWriteDecision(input,options)];
    if(x.expect==='unchecked'){

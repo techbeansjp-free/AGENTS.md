@@ -56,7 +56,7 @@ const LAUNCH={launchStarts,launchDirs,launchPlace,launchCodes};
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
-import {shellOf,ghWriteDecision,mergeDecision,mergeGuardOff,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
+import {shellOf,ghWriteDecision,mergeDecision,mergeGuardOn,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -1210,8 +1210,8 @@ const MERGE_WORDS=[follows(/\bgh\b/g,/\bpr\b/g,/\bmerge\b/g),follows(/\bgh\b/g,/
 export const mergeWordsIn=text=>typeof text==='string'&&MERGE_WORDS.some(t=>t(text));
 const UNREAD_MERGE_REASON='ASCのhookの読取り：mergeの語を含むBashの命令を読み切れなかった（入力が上限を超えた・形を読めない・判定に失敗した）ので、merge-checkを経たmergeか確かめられない。';
 /** The deny of a Bash call the hook could not read or judge whose text holds a merge's words (#2829 D1), else null.
- * env (default process.env): ASC_MERGE_GUARD off turns it off, as the whole merge guard (#2829 recheck N1). */
-export function unreadMergeDecision(text,env=process.env){return !mergeGuardOff(env)&&mergeWordsIn(text)?guided('deny','merge.unread',UNREAD_MERGE_REASON):null;}
+ * env (default process.env): on only with ASC_MERGE_GUARD=1, as the rest of the merge refusals (mergeGuardOn). */
+export function unreadMergeDecision(text,env=process.env){return mergeGuardOn(env)&&mergeWordsIn(text)?guided('deny','merge.unread',UNREAD_MERGE_REASON):null;}
 // The readable text of a Bash call's input that the hook could not read as a whole: its command, else the input as JSON.
 // (An input whose fields throw when read gives null.)
 const bashText=input=>{
