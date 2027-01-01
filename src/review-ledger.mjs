@@ -807,7 +807,8 @@ function entryProblem(entry,branch,name){
  return null;
 }
 
-/** The rename records and the local branch names, read once per judgement (#2462). Git writes a rename into the reflog
+/** The rename records and the local branch names, asked of Git once per judgement (#2462), and again only where the
+ * mark of their files changed (#2727). Git writes a rename into the reflog
  * of the new local branch and, while it is checked out, of that worktree's HEAD (the only place when the branch has no
  * reflog of its own: core.logAllRefUpdates=false). Those reflogs are read: the remote-tracking refs and tags, which
  * never hold a rename, are not, so their count does not change the read. */
@@ -821,15 +822,78 @@ const renameGroup=line=>{
  const group=[match[1].slice(HEADS_PREFIX.length),match[2].slice(HEADS_PREFIX.length)],selector=line.slice(0,tab);
  group.record=`${selector}: ${subject}`;return group;
 };
+/* #2727: the answer of readBranchAliases depends only on files of the common directory (the files backend of refs):
+   the reflogs (logs/ and worktrees/<id>/logs/), the local branches (refs/heads/ and packed-refs), which worktrees have a
+   HEAD, and the configuration. One process keeps the answer with a mark of those files (each path with its identity,
+   change times and size) and gives it again while the mark is the same, so a boundary that reads the aliases again
+   (verifyRetainedSplitSnapshots) still sees any change: a changed, added or removed file gives another mark and Git is
+   asked again. Nothing is kept where the mark cannot be made: a reftable repository, an unreadable file, or more than
+   ALIAS_MARK_ENTRIES entries. The same files tell whether any reflog holds a rename record at all; where none does, the
+   reflog is not read with Git (which walks every entry of every branch, so its time grew with the work's history), as
+   Git could print no record from them. Where one does, Git reads it as before. */
+export const ALIAS_MARK_ENTRIES=20000;
+const RENAME_TEXT=Buffer.from('\tBranch: renamed ');
+const aliasAnswers=new Map();
+const statMark=stat=>`${stat.dev}:${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
+/** {mark, reflogs} of the files readBranchAliases depends on in `common`, or null when they cannot all be read. */
+export function branchAliasFiles(common){
+ try{
+  if(fs.existsSync(path.join(common,'reftable')))return null;
+  const marks=[],reflogs=[];
+  const mark=(label,file)=>{try{marks.push(`${label}\0${statMark(fs.statSync(file,{bigint:true}))}`);}catch(error){if(error.code!=='ENOENT'&&error.code!=='ENOTDIR')throw error;marks.push(`${label}\0-`);}};
+  const walk=(dir,reflog)=>{
+   let entries;try{entries=fs.readdirSync(dir,{withFileTypes:true});}catch(error){if(error.code==='ENOENT'){marks.push(`${dir}/\0-`);return;}throw error;}
+   marks.push(`${dir}/\0${statMark(fs.statSync(dir,{bigint:true}))}`);
+   for(const entry of entries.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){
+    if(marks.length>ALIAS_MARK_ENTRIES)throw Error('too many entries');
+    const file=path.join(dir,entry.name);
+    if(entry.isDirectory()){walk(file,reflog);continue;}
+    if(!entry.isFile())throw Error('not a regular file');
+    marks.push(`${file}\0${statMark(fs.statSync(file,{bigint:true}))}`);
+    if(reflog)reflogs.push(file);
+   }
+  };
+  for(const file of ['config','packed-refs','HEAD'])mark(file,path.join(common,file));
+  walk(path.join(common,'logs'),true);walk(path.join(common,'refs','heads'),false);
+  let ids=[];try{ids=fs.readdirSync(path.join(common,'worktrees')).sort();}catch(error){if(error.code!=='ENOENT')throw error;}
+  mark('worktrees/',path.join(common,'worktrees'));
+  for(const id of ids){
+   const dir=path.join(common,'worktrees',id);
+   for(const file of ['HEAD','config.worktree'])mark(`${dir}/${file}`,path.join(dir,file));
+   walk(path.join(dir,'logs'),true);
+  }
+  return {mark:marks.join('\n'),reflogs};
+ }catch{return null;}
+}
+/** Whether a reflog of `files` (branchAliasFiles) may hold a rename record; true when one cannot be read. */
+function anyRenameRecord(files){
+ for(const file of files.reflogs){try{if(fs.readFileSync(file).includes(RENAME_TEXT))return true;}catch{return true;}}
+ return false;
+}
+const copyAliases=({groups,liveNames})=>({groups:groups.map(group=>Object.assign([...group],{record:group.record})),liveNames:new Set(liveNames)});
 function readBranchAliases(worktree,common=commonDirOf(worktree)){
+ const files=branchAliasFiles(common),known=files&&aliasAnswers.get(common);
+ if(known&&known.mark===files.mark)return copyAliases(known.answer);
+ const answer=readBranchAliasesNow(worktree,common,files);
+ const after=files&&branchAliasFiles(common);
+ if(after&&after.mark===files.mark)aliasAnswers.set(common,{mark:files.mark,answer:copyAliases(answer)});
+ return answer;
+}
+function readBranchAliasesNow(worktree,common,files){
  let ids;try{ids=fs.readdirSync(path.join(common,'worktrees')).filter(id=>fs.existsSync(path.join(common,'worktrees',id,'HEAD'))).sort();}catch(error){if(error.code!=='ENOENT')throw stop('ASC_CHAIN_UNREADABLE','The worktrees whose HEAD records renames cannot be listed');ids=[];}
- // Match the exact ref names, preserving significant whitespace.
- const read=refs=>gitRun(worktree,['reflog','show','--format=%gD%x09%gs','--grep-reflog=^Branch: renamed ',...refs,'--'],{maxBuffer:PATCH_LOG_BYTES});
- let log=read(['--branches','main-worktree/HEAD',...ids.map(id=>`worktrees/${id}/HEAD`)]);
- // A HEAD Git cannot name (unborn, or a worktree removed meanwhile): every reflog, as before #2462.
- if(log.status!==0||log.error)log=read(['--all']);
- if(log.status!==0||log.error)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
- const groups=log.stdout.split('\n').map(renameGroup).filter(Boolean);
+ // Match the exact ref names, preserving significant whitespace. #2727 (CodeRabbit): the pattern is read as a basic
+ // regular expression whatever grep.patternType or grep.extendedRegexp say (a worktree's config.worktree, an include),
+ // so the answer depends on the files of the mark alone and is the same from every worktree of the common directory;
+ // before, a fixed-string pattern type read no rename at all.
+ const read=refs=>gitRun(worktree,['reflog','show','--basic-regexp','--no-show-signature','--format=%gD%x09%gs','--grep-reflog=^Branch: renamed ',...refs,'--'],{maxBuffer:PATCH_LOG_BYTES});
+ let groups=[];
+ if(!files||anyRenameRecord(files)){
+  let log=read(['--branches','main-worktree/HEAD',...ids.map(id=>`worktrees/${id}/HEAD`)]);
+  // A HEAD Git cannot name (unborn, or a worktree removed meanwhile): every reflog, as before #2462.
+  if(log.status!==0||log.error)log=read(['--all']);
+  if(log.status!==0||log.error)throw stop('ASC_CHAIN_UNREADABLE','Git could not read the branch rename records');
+  groups=log.stdout.split('\n').map(renameGroup).filter(Boolean);
+ }
  const live=gitRun(worktree,['for-each-ref','--format=%(refname:strip=2)','refs/heads']);
  if(live.status!==0)throw stop('ASC_CHAIN_UNREADABLE','The local branch aliases cannot be checked');
  return {groups,liveNames:new Set(live.stdout.split('\n'))};
@@ -840,7 +904,8 @@ export function shareJudgementReads(snapshots,own){
  for(const cache of [branchAliasReads,mappingReads]){let reads=cache.get(snapshots);if(!reads)cache.set(snapshots,reads=new Map());cache.set(own,reads);}
 }
 /** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
- * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
+ * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary asks Git again where the mark of the files
+ * the aliases depend on changed since the judgement's read (#2727); with the same mark, Git would print the same. */
 function branchAliases(worktree,snapshots,pass){
  let reads=pass;
  if(!reads){

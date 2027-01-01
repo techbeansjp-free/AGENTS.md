@@ -196,10 +196,13 @@ function lineBlocks(worktree,mb,ref,only,paths){
 /** #2429: the text of each blob `<commit>:<path>` of `specs` (what `git show` of it prints), from one `git cat-file --batch`.
  * A name a line cannot carry, an object that is missing or not a blob, or a failed read is left out: the caller shows it
  * alone, so a failure stops as it did. */
-function blobTexts(worktree,specs){
+// #2727: `isolated: false` reads as the plain `git(cwd, ['show', spec])` does (the same environment, no options): `git show`
+// of a blob prints its bytes without a textconv, as cat-file does, so the base's workflows come from one child too.
+function blobTexts(worktree,specs,{isolated=true}={}){
  const out=new Map(),asked=specs.filter(spec=>!/[\r\n]/.test(spec));
  if(!asked.length)return out;
- const p=withStdinFile(asked.join('\n')+'\n',stdin=>spawnSync('git',[...ISOLATED_GIT_ARGS,'cat-file','--batch'],{cwd:worktree,env:isolatedGitEnv(),stdio:[stdin,'pipe','pipe'],maxBuffer:256*1024*1024}));
+ const env=isolated?isolatedGitEnv():Object.fromEntries(Object.entries(process.env).filter(([key])=>!GIT_ROUTING.test(key)));
+ const p=withStdinFile(asked.join('\n')+'\n',stdin=>spawnSync('git',[...(isolated?ISOLATED_GIT_ARGS:[]),'cat-file','--batch'],{cwd:worktree,env,stdio:[stdin,'pipe','pipe'],maxBuffer:256*1024*1024}));
  if(p.error||p.status!==0)return out;
  const bytes=p.stdout;let at=0;
  for(const spec of asked){
@@ -348,7 +351,9 @@ function localDeployWorkflows(wt,base,ref='HEAD'){
  // The workflows GitHub runs: .yml and .yaml files (blobs, not links or directories) directly in the directory, as
  // merge-check reads them from the contents API (type file).
  const names=l.out.split('\0').filter(Boolean).map(rec=>/^(\d+) (\w+) [0-9a-f]+\t(.*)$/s.exec(rec)).filter(m=>m&&m[2]==='blob'&&m[1]!=='120000'&&isWorkflowFile(m[3])).map(m=>m[3]);
- for(const name of names){const t=git(cwd,['show',`${base}:${name}`]);if(t.ok)entries.push({name,text:t.out});else bad.push(`${name}: unreadable at the base (treated as deploy on merge)`);}
+ // #2727: all of them from one cat-file (a file it does not give is read alone, as before, so an unreadable one still counts).
+ const texts=blobTexts(cwd,names.map(name=>`${base}:${name}`),{isolated:false});
+ for(const name of names){const spec=`${base}:${name}`,t=texts.has(spec)?{ok:true,out:texts.get(spec)}:git(cwd,['show',spec]);if(t.ok)entries.push({name,text:t.out});else bad.push(`${name}: unreadable at the base (treated as deploy on merge)`);}
  return [...bad,...deployReasons(entries,{branches:mergeTargetBranches(cwd,base),paths:mergePushPaths(cwd,base,ref)})];
 }
 

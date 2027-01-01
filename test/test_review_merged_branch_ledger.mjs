@@ -471,15 +471,22 @@ test('#2475: a boundary starts the same Git commands, whatever the number of oth
  const one=count(1),many=count(40);
  assert.deepEqual(many,one);
  // Measured before #2475 on this fixture: 8 Git children per boundary (remote, its URLs and config, for-each-ref, and the
- // alias reads); the recheck adds none. Each read is made once.
- assert.equal(one.length,8,one.join('\n'));
+ // alias reads); the recheck adds none. Each read is made once. #2727: the alias reads (reflog show, for-each-ref of the
+ // local branches) are not made again while their files keep the same mark, so 6 are left.
+ assert.equal(one.length,6,one.join('\n'));
+ assert(!one.some(line=>/^-C <repo> (reflog show|for-each-ref --format=%\(refname:strip=2\) refs\/heads$)/.test(line)),one.join('\n'));
  assert.equal(new Set(one).size,one.length,one.join('\n'));
  // (review Q1) Only a branch whose basis changed is judged again, with the Git commands of its judgement: their number
  // grows with the changed branches, not with the unchanged ones.
  const changed=f=>{f.findings('later-topic',f.merged);f.git('branch','-q','later-topic',f.merged);};
  const oneChanged=count(1,changed),manyChanged=count(40,changed);
  assert.deepEqual(manyChanged,oneChanged);
- assert.deepEqual(oneChanged.slice(0,one.length),one,'the reads of the boundary come first, as without a change');
+ // #2727: the new branch changes the mark of the alias files, so the boundary asks Git for the local branch names again
+ // (no reflog holds a rename, so the reflog is not read); the other reads come first, as without a change.
+ const aliasRead=line=>/^-C <repo> (reflog show|for-each-ref --format=%\(refname:strip=2\) refs\/heads$)/.test(line);
+ assert(oneChanged.some(aliasRead),oneChanged.join('\n'));
+ assert(!oneChanged.some(line=>/^-C <repo> reflog show/.test(line)),oneChanged.join('\n'));
+ assert.deepEqual(oneChanged.filter(line=>!aliasRead(line)).slice(0,one.length),one,'the reads of the boundary come first, as without a change');
 });
 
 test('#2475 (CodeRabbit): the judgement uses the tip of the read its basis keeps, and a boundary reads the history shape again',t=>{

@@ -516,6 +516,22 @@ test('light: risk-check says light, nothing is launched',async t=>{
  assert.deepEqual([light.head,light.base],[git(f.repo,'rev-parse','HEAD'),'main']);
 });
 
+// #2727 (with #2421's count of Git children): the light path's judgements read the branch aliases again at each of
+// their boundaries; while no file they depend on changes, Git answers once for the whole call, and without a rename
+// record in any reflog the reflog is not read with Git at all (it was 8 reflog and 8 for-each-ref children a call).
+test('light (#2727): the branch aliases are asked of Git once for the whole call, the reflog not at all without a rename',{skip:process.platform==='win32'},async t=>{
+ const f=setup(t,{file:'docs/guide.md',text:'# guide\n'});
+ const real=spawnSync('which',['git'],{encoding:'utf8',env:process.env}).stdout.trim(),root=tempDir('asc-2727-count-'),log=path.join(root,'git.log');
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(root,'bin'));fs.writeFileSync(path.join(root,'bin','git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
+ const before=process.env.PATH;process.env.PATH=`${path.join(root,'bin')}${path.delimiter}${before}`;
+ let result;try{result=await f.run([]);}finally{process.env.PATH=before;}
+ assert.equal(result.exitCode,0,result.stdout);assert.match(result.stdout,/^ASC risk-check: path=light /);
+ const calls=fs.readFileSync(log,'utf8').split('\n');
+ assert.equal(calls.filter(c=>/ reflog show /.test(` ${c} `)).length,0,calls.join('\n'));
+ assert.equal(calls.filter(c=>/ for-each-ref --format=%\(refname:strip=2\) refs\/heads( |$)/.test(` ${c}`)).length,1,calls.join('\n'));
+});
+
 test('authorization (#2661): the rules are printed and go to the Reviewer in one call; the re-check of the chain says it in one line',async t=>{
  const f=setup(t,{file:'lib/edit.mjs',text:'export const canEdit=(user,doc)=>doc.ownerId===user.id;\n'});
  fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL.replaceAll('lib/calc.mjs','lib/edit.mjs'));
