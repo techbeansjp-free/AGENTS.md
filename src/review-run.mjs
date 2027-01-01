@@ -1437,6 +1437,19 @@ export {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA};
  * whole test at HEAD. A light-path.json that cannot be read keeps the whole test (fail closed); a declaration that is
  * not such an argv stops. Returns {argv}, {} or {stop}.
  */
+/**
+ * The base's light-path.json may declare defaultTestCommand (a shell command, as a --test-command is): the --test-command of
+ * a first review and its --pre-commit that give neither --test-command nor --no-test. Not a declaration of the project's
+ * test (testCommand): merge-check, local-check and the re-check gate do not read it, and a re-check runs its chain's
+ * recorded command as before. Ignored where testCommand is declared (that runs instead). Read at the base only, so the
+ * change cannot choose its own test. `config` is localConfig at the base. Returns {command}, {stop} or {} (none declared).
+ */
+export function defaultTestCommand(config){
+ const v=config&&!config.invalid?config.defaultTestCommand:undefined;
+ if(v===undefined||hasTestCommand(config))return {};
+ if(typeof v!=='string'||!v.trim())return {stop:'ASC review-run: baseの.agent-skill-chain/light-path.jsonのdefaultTestCommandが、空でない文字列（--test-commandに渡す命令）でない。testしていない。commitしていない。Reviewerを起動していない。baseの宣言を直すか、--test-command \'<testの命令>\'を付ける。'};
+ return {command:v};
+}
 export function preCommitCommandPlan(worktree,base){
  const c=localConfig(worktree,base);
  if(!c||c.invalid||c.preCommitCommand===undefined)return {};
@@ -2246,6 +2259,13 @@ export async function runReviewRun(args,deps={}){
  // A --restart is a full first review (a record may have held an open finding nobody can read now; split review part-03
  // M1: also one moved out of the state directory after it could not be read, which leaves no record here): the call
  // after the commit cannot take light, so neither does the test plan before it.
+ // The base's defaultTestCommand is the --test-command of a first review (and of its --pre-commit) that names none: the
+ // same as giving it, so the record, the reuse after the commit and the request are those of a --test-command.
+ if(!recheck&&o.testCommand===undefined&&o.noTest===undefined&&!initialRetry?.bindings.some(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test)){
+  const d=defaultTestCommand(localConfig(worktree,base));
+  if(d.stop){stdout.push(d.stop);return stopped();}
+  if(d.command){o.testCommand=d.command;stdout.push(`ASC review-run: --test-commandが無いので、baseの.agent-skill-chain/light-path.jsonのdefaultTestCommand（${oneLine(d.command,200)}）を--test-commandとして使う。`);}
+ }
  const forcedFull=Boolean(o.restart)||retryHashes.length>0;
  if(o.preCommit){
   // A new first review that takes over a failed re-check verifies with that chain's command (unless a declaration runs).
