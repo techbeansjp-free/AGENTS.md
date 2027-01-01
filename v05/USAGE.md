@@ -566,6 +566,41 @@ hookの無いHost（Codex等）では、Agentが仕様書を書き換えた後�
 
 v0.4 runtimeへの復帰、実行中の更新、任意の設定変換は保証しない。
 
+### 配布物の更新を独立レビューから外す
+
+配布資産を新しい版へ更新したPRでは、公式の配布物と完全に一致する部分を機械で照合し、独立レビューから外す。残りの差分は今までどおり判定し、レビューする。版を大きく飛ばした更新でも、差分の大きさで止まらない。
+
+照合の手順は次のとおり。`risk-check`・`review-run`（Reviewerを起動する`host-session`を含む）・`merge-check`は、同じ照合を使う。
+
+1. 照合するのは、変更が`.agent-skill-chain/runtime.json`の版を上げるときだけ。
+2. 公式のGitHub Releaseから、その版のtarballとSHA256SUMSを取得する。SHA256SUMSにtarballの名前が1回だけ載り、sha256が一致することを確かめる。
+3. merge baseのfileの上で、その版の`project-assets --apply`を再生する。
+4. HEADのtreeと、pathごとに中身（blob）とmodeを比べる。追加・削除も比べる。
+
+PRの中の`distribution.json`と`runtime.json`は、取得する版を選ぶことにだけ使う。自己申告として信用しない。照合済みのtarballは、Gitの共通の管理directoryの`asc-distribution/`に置き、使うたびにchecksumを確かめ直す。
+
+- **すべてのpathが一致する（配布物だけの更新）**：`review-run`はReviewerを起動しない。PRを作り、このrepositoryのcheckoutで`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --distribution`を実行する。`merge-check`は照合をやり直す。必須の検査（GitHubの必須check、または`--local-check`）の合格は今までどおり要る。合格の記録はmergeのhookが照合する。
+- **利用先の変更が混ざる**：一致しないpathだけをReviewerに渡す。一致したpathは、レビューの差分の中で名前だけを示す。そのレビューの`--review-status`で`merge-check`を実行する。`merge-check`は照合をやり直し、外したpathの集合が同じときだけ合格にする。
+  - `.claude/settings.json`や`CLAUDE.md`のような共有のfileは、`project-assets`が書く内容と完全に一致するときだけ外す。利用者が足した変更があれば、file全体がレビューに残る。
+  - `light-path.json`など利用先の設定、利用先のコード・試験・文書は、常にレビューに残る。
+- **外さない場合**：次のときは何も外さず、変更の全体をレビューする（fail closed）。
+  - Releaseを取得できない、checksumが合わない、版を特定できない。
+  - 古い版へ下げる、版が変わらない。
+  - 照合に使うCLIが目的の版でない。
+  - 配布物の変更の一部がHEADに無い。
+  - merge baseの配布先に、通常のfile以外（symlink等）がある。
+  - 理由は`ASC distribution: not excluded from review (...)`の行に出る。
+
+1byteでも違うfile、mode（実行権）が違うfile、配布物に無いfileは、外さずにレビューに回す。
+
+照合は、目的の版のCLIで実行する。更新したworktreeの`.agent-skill-chain/bin/asc.mjs`か、導入に使った一時prefixのCLIを使う。その版の`project-assets`が書く内容と比べるので、別の版のCLIは照合しない。更新前の版のCLIは`--distribution`を持たない。mergeのhookは、main checkoutの更新前の版のまま動く。v0.5.557のhookが、目的の版の`merge-check`が書いた合格の記録を受け取ることは確かめた。合格の記録の形式が今と違う、より古い版のhookは、その記録を使わずにmergeを拒否する。そのときは拒否を回避しない（hookを外す・`ASC_MERGE_GUARD`等で止めることを自分で選ばない）。拒否の文と合格した`merge-check`の結果を判断者に報告し、判断を待つ。
+
+使えないときは、出力の理由を直して同じ命令を実行する。ネットワークが無ければ、GitHub Releaseを読める環境で実行する。それでも照合できず、差分がレビューの上限を超えるときは、レビューを省く手順を自分で作らない。判断者に状況を報告する。
+
+- ASCには、レビューを省いてmergeする手順は無い。Agentは、commentやlabel等で許可を記録してmergeに進めない（Agentは判断者の認証で動くので、その記録を自分で書けてしまう）。
+- 例外のときは、ownerがGitHubのWebの画面から自分でmergeする。これは、人が判断したことをはっきりさせる手順である。同じtokenを使うAgentのmergeを防ぐ強制力は無い（そのAgentはAPIでmergeできる）。Agentがレビューを通さずにmergeしない守りは、`merge-check`と、有効にした場合のmergeのhookである。
+- Agentと判断者を強く分けたい導入先には、権限の分離を勧める。Agentを専用のGitHub App（別の身元）で動かし、例外のmergeの権限をowner本人だけに与える。
+
 ### 軽い道（既定で有効）
 
 小さく低リスクな変更で独立レビューを省く。既定で有効で、対象はtestの領域の外にある文書だけの変更（`.md`・`.txt`・`.rst`・`.adoc`。dotfileを除く）である。コードを含む変更は、設定によらず常に通常の道（独立レビューあり）になる。設定のfileでは、軽い道を止める・保護pathを足すほか、`review-run`等が使うtestの命令（`testCommand`）を宣言する。PRのmerge先branchに次の1行のfileをcommitする（`testCommand`の`npm test`はプロジェクトのtestの命令に置き換え、argvの配列で書く。shellは通らない）。設定はmerge先branchのcommitから読むため、作業branchで足しても効かず、手元のmerge先branchが古いと古い設定で判定するため、最新にしてから`--base`に指定する（出力の`config`に読んだ設定の状態が出る。mergeの時点では`merge-check --light`がPRのbaseで判定し直す）。fileが既にあれば上書きせず、`enabled`と`testCommand`だけを書き換える（`protectedPaths`・`deployOnMerge`等の他のkeyを消さない）。無いときだけ次の命令で作る：

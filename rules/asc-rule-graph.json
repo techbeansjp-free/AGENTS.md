@@ -703,6 +703,19 @@
    ]
   },
   {
+   "id": "mc.check.distribution",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "distribution"
+   },
+   "label": "merge-check item distribution",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
    "id": "mc.check.mergeCommitChecks",
    "type": "check",
    "domain": "merge",
@@ -2399,6 +2412,56 @@
   {
    "id": "mc.emits.lightPath.unreadable.read-failed",
    "from": "mc.check.lightPath",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.distribution",
+   "from": "mc.run",
+   "to": "mc.check.distribution",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.distribution.fail.not-satisfied",
+   "from": "mc.check.distribution",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.distribution.pass.satisfied",
+   "from": "mc.check.distribution",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.distribution.unreadable.read-failed",
+   "from": "mc.check.distribution",
    "to": "mc.outcome.unreadable",
    "type": "emits",
    "priority": 0,

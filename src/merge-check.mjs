@@ -15,6 +15,7 @@ import {shellArg} from './guidance-section.mjs';
 import {REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
+import {distributionMatch as defaultDistributionMatch,releaseCacheDir,distributionLine,pathSetSha256} from './distribution-match.mjs';
 import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_LINE,markedLines,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,sourceMatches,questionDecisions,settledFindings} from './question-decisions.mjs';
 
 export {defaultGhRunner,githubComGh,readOnlyGh};
@@ -130,7 +131,7 @@ function runIdOf(url){return /\/actions\/runs\/(\d+)/.exec(String(url??''))?.[1]
  * and kept without a test (--no-test), no test at the PR HEAD, read again here. Each pass names its route (source).
  * The failure says the ways that this state has, and only those.
  */
-function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem=null){
+function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem=null,distributed=null){
  const known=rules.settingsKnown&&SHA.test(rules.baseSha??'');
  const config=known?lightConfig(gh,repo,`?ref=${rules.baseSha}`):null;
  const declared=Boolean(config&&(config.invalid||Object.hasOwn(config,'testCommand')));
@@ -152,6 +153,17 @@ function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightIt
    if(!known)throw Error('cannot confirm the base SHA and absence of required GitHub checks');
    if(prData.headRefOid!==head||prData.baseRefName!==base)return item('requiredChecks','fail','the light judgement is checked at the current PR HEAD and base only');
    return item('requiredChecks','pass',`no required check on ${base} and no testCommand on ${rules.baseSha}: --light judged ${head} a docs-only change, which runs no code`,{source:'light-docs-only'});
+  }
+  // #2843: a distribution-only update has no review chain. Its test is read as a chain without a test is: no test files or
+  // test settings at the HEAD (the distributed files do not count), else a testCommand on the base or a GitHub check.
+  if(distributed){
+   if(distributed.item?.status!=='pass')return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}; the distribution match did not pass, so nothing verified this change${github()}`);
+   if(!known)throw Error('cannot confirm the base SHA and absence of required GitHub checks');
+   if(prData.headRefOid!==head||prData.baseRefName!==base)return item('requiredChecks','fail','the distribution-only update is checked at the current PR HEAD and base only');
+   if(!distributed.local)return item('requiredChecks','fail',`no local clone with ${head} was found to read that ${head} has no test`);
+   const evidence=distributed.testEvidence(distributed.local,head,{base:rules.baseSha});
+   if(evidence)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}, and ${head} has tests (${evidence}): declare testCommand in ${CONFIG_FILE} on ${base} and run ${at} (pass --local-check <evidence>)${github()}`);
+   return item('requiredChecks','pass',`no required check on ${base} and no testCommand on ${rules.baseSha}: the distribution-only update ${head} has no test files or test settings outside the distributed files`,{source:'distribution-no-test'});
   }
   if(!chain)return item('requiredChecks','missing',`${none} and ${base} declares no testCommand in ${CONFIG_FILE}; pass the review chain with --review-status <status.json>... (review-run's): its recorded test is then run by ${at} --review-status <the same status.json...> (pass --local-check <evidence>), or a chain without a test (--no-test) is checked here${github()}`);
   if(!chain.passed)return item('requiredChecks','fail',`${none} and ${base} declares no testCommand; the review chain did not pass (reviewEvidence, reviewedHead), so its verification does not count${chain.undetermined?' (its evidence could not be read: run the same merge-check again)':''}`,chain.undetermined?{kind:UNDETERMINED}:{});
@@ -253,9 +265,9 @@ function producersOf(gh,repo,head){
  };
 }
 
-function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,lightItem=null){
+function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,lightItem=null,distributed=null){
  const required=rules.contexts;
- if(!required.length)return checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem);
+ if(!required.length)return checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem,distributed);
  const runs=pages(gh,`repos/${repo}/commits/${head}/check-runs`,d=>d.check_runs,d=>d.total_count);
  const statusOf=commitStatuses(gh,repo,head),producers=producersOf(gh,repo,head);
  const results=required.map(req=>{
@@ -311,7 +323,7 @@ function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,ligh
 export const UNMET='unmet',UNDETERMINED='undetermined';
 // ASC's own records (review evidence, findings, questions): a read of them that fails is a fault of the record, to fix as
 // the detail says, unless the failure is one of GitHub's reads.
-const RECORD_ITEMS=new Set(['reviewEvidence','reviewedHead','openFindings','questions','lightPath']);
+const RECORD_ITEMS=new Set(['reviewEvidence','reviewedHead','openFindings','questions','lightPath','distribution']);
 const GH_READ_ERROR=/(?:^|[\s(;:])(?:gh api \S+ failed|gh is unavailable|GraphQL errors|returned no JSON|read \d+ of \d+ items)/;
 export function kindOf(entry){
  if(['pass','info','not-applicable'].includes(entry?.status))return null;
@@ -873,6 +885,39 @@ function mergePushPaths(gh,repo,base,cmp){
  }
  return paths;
 }
+/**
+ * #2843: --distribution, a PR that only updates the distributed ASC assets. Passes when every changed path is what
+ * project-assets of the checked official release writes on the PR's merge base (src/distribution-match.mjs), read in the
+ * local clone merge-check runs in; the merge base is GitHub's. The required checks are read as on the normal path.
+ */
+function checkDistribution(gh,repo,head,base,local,match){
+ if(!local)return item('distribution','fail','--distribution compares the change in a local clone: run merge-check in a checkout of the repository that has the PR HEAD');
+ const mb=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}?per_page=1`]).merge_base_commit?.sha;
+ if(!SHA.test(mb??''))throw Error(`compare ${base}...${head} gives no merge base`);
+ for(const sha of [head,mb])if(!hasCommit(local,sha))return item('distribution','fail',`${sha} is not in the local Git of ${local}: fetch the PR branch and ${base} (git fetch <remote> ${base} <PR branch>), then run merge-check again`);
+ const m=match({cwd:local,mergeBase:mb,head,cacheDir:releaseCacheDir(local)});
+ const extra={match:m.kind,from:m.from,to:m.to,release:m.release,mergeBase:mb,excluded:m.excluded.length,excludedSha256:m.excludedSha256,residual:m.residual};
+ if(m.kind==='distribution-only')return item('distribution','pass',`${distributionLine(m)}; no independent review is needed for it, and the required checks must still pass on the PR HEAD`,extra);
+ return item('distribution','fail',`${distributionLine(m)}; not a distribution-only update, so review it on the normal path (review-run, then merge-check --review-status <status.json>...)${m.kind==='mixed'?': review-run gives the Reviewer only the paths that do not match':''}`,extra);
+}
+/**
+ * #2843: a first review that left paths matching the official release out of its diff (host-session records them in
+ * diff.distribution). merge-check does not take the record's word: it replays the judgement in the review's worktree and
+ * requires the same excluded path set. The problem, or null.
+ */
+export function distributionEvidenceProblem(entries,match=defaultDistributionMatch){
+ for(const {file,status} of entries??[]){
+  const d=status?.diff?.distribution;if(d===undefined)continue;
+  if(status.review?.kind!=='initial')return `${file}: only a first review can leave paths to the distribution match`;
+  const dir=status.targetDirectory;
+  if(typeof dir!=='string'||!fs.existsSync(dir))return `${file}: the review's worktree ${dir} is not here, so the paths it left to the distribution match cannot be checked`;
+  // The paths the diff left out (excludedPathList) are the ones the hash names.
+  if(!d||!Number.isSafeInteger(d.excluded)||!/^[0-9a-f]{64}$/.test(d.excludedSha256??'')||!Array.isArray(d.excludedPathList)||d.excludedPathList.length!==d.excluded||d.excludedPathList.some(p=>typeof p!=='string')||pathSetSha256(d.excludedPathList)!==d.excludedSha256)return `${file}: invalid distribution record`;
+  const m=match({cwd:dir,mergeBase:status.diff.mergeBase,head:status.targetHead,cacheDir:releaseCacheDir(dir)});
+  if(m.kind!=='mixed'||m.excluded.length!==d.excluded||m.excludedSha256!==d.excludedSha256)return `${file}: the paths this review left out as matching the official release are not the ones the release matches now (${distributionLine(m)}); run a full review without the distribution match`;
+ }
+ return null;
+}
 /** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
 function checkLight(gh,repo,head,base){
  const ref=`?ref=${encodeURIComponent(base)}`;
@@ -1332,8 +1377,8 @@ function verdictOf(items,passed){
 
 /** #2831: a check that ran this long before its verdict makes its GitHub reads again before its pass is bound (confirmRead). */
 export const CONFIRM_AFTER_MS=5*60*1000;
-export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null,testEvidence=defaultTestEvidence,confirmAfterMs=CONFIRM_AFTER_MS}={}){
- const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
+export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null,testEvidence=defaultTestEvidence,confirmAfterMs=CONFIRM_AFTER_MS,matchDistribution=defaultDistributionMatch}={}){
+ const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,distribution=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
  const snapshots=options.reviewSnapshots??new Map();
  let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
@@ -1343,11 +1388,12 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  if(baseReviewSuffix!==null&&(!Array.isArray(baseReviewSuffix)||!baseReviewSuffix.length||baseReviewSuffix.length>1024||!Array.isArray(baseReviews)||!baseReviews.length||baseReviews.length>=20))throw Error('--review-base-suffix requires a nonempty reviewed base prefix and full status paths');
  if(!Array.isArray(baseReviews)||baseReviews.some(item=>!item||typeof item!=='object')||baseReviews.length>20||baseReviews.length&&(!reviewStatus||afterMerge||light))throw Error('--review-base requires the full --review-status chain');
  if(light&&(reviewed||reviewStatus))throw Error('--light, --reviewed and --review-status are mutually exclusive');
+ if(distribution&&(light||reviewed||reviewStatus||afterMerge))throw Error('--distribution, --light, --reviewed, --review-status and --after-merge are mutually exclusive');
  if(reviewed&&reviewStatus)throw Error('--reviewed and --review-status are mutually exclusive: --review-status derives the reviewed HEAD from the evidence');
  if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||localCheck!==null||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
  if(localCheck!==null&&(typeof localCheck!=='string'||!localCheck.trim()||requireChecks.length))throw Error('use --local-check <evidence> or --require-check <name>, not both');
  if(reviewStatus&&(!Array.isArray(reviewStatus)||!reviewStatus.length))throw Error('--review-status needs at least one status.json');
- if(!afterMerge&&!light&&!reviewStatus&&!SHA.test(reviewed??''))throw Error('--review-status <status.json>... (or --reviewed <full SHA>, or --light) is required: the evidence of the independent review and its re-checks');
+ if(!afterMerge&&!light&&!distribution&&!reviewStatus&&!SHA.test(reviewed??''))throw Error('--review-status <status.json>... (or --reviewed <full SHA>, --light, or --distribution for an update that only matches the official release) is required: the evidence of the independent review and its re-checks');
  if(grantAt!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(grantAt)||!Number.isFinite(Date.parse(grantAt))))throw Error('--grant-at must be an ISO 8601 date-time with an offset');
  if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
@@ -1421,10 +1467,13 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   let questionCheck=null;
   let settled=[];
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
+  else if(distribution)items.push(attempt('distribution',()=>checkDistribution(gh,repo,head,base,localWorktree,matchDistribution)));
   else{
    let evidence=null,questions=[],paths=[],chainEnd=null;
    if(reviewStatus){
     try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings)));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    // #2843: a first review that left the paths matching the official release out is taken only when they still match.
+    if(evidence?.status==='pass'){const problem=distributionEvidenceProblem(reviewStatus,matchDistribution);if(problem){evidence=item('reviewEvidence','fail',problem);reviewed=null;}}
     items.push(withTipNote(evidence));
    }else{
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
@@ -1465,7 +1514,8 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    const passedItem=name=>items.find(entry=>entry.name===name)?.status==='pass';
    const chain=reviewStatus?{entries:reviewStatus,passed:passedItem('reviewEvidence')&&passedItem('reviewedHead'),undetermined:['reviewEvidence','reviewedHead'].some(name=>{const entry=items.find(e=>e.name===name);return entry&&kindOf(entry)===UNDETERMINED;}),local:reviewLocal(reviewStatus)??localWorktree,testEvidence}:null;
    const lightItem=light?items.find(entry=>entry.name==='lightPath')??null:null;
-   items.push(noted(requiredChecksItem(gh,repo,pr,head,rules,prData,queue,()=>checkRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem))));
+   const distributed=distribution?{item:items.find(entry=>entry.name==='distribution')??null,local:localWorktree,testEvidence}:null;
+   items.push(noted(requiredChecksItem(gh,repo,pr,head,rules,prData,queue,()=>checkRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem,distributed))));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).
    items.push(attempt('upToDate',()=>{const c=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);const ok=['ahead','identical'].includes(c.status);
     if(ok)return item('upToDate','pass',`${head} contains ${base}`);

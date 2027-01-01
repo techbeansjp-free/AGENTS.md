@@ -74,6 +74,7 @@
     "src/controller.mjs",
     "src/delegation-check.mjs",
     "src/design-warnings.mjs",
+    "src/distribution-match.mjs",
     "src/goal-plan.mjs",
     "src/guidance-section.mjs",
     "src/host-execution.mjs",
@@ -387,6 +388,7 @@
    "means": "利用者の project への導入・作業場所・仕様の検査",
    "files": [
     "src/project-assets.mjs",
+    "src/distribution-match.mjs",
     "src/project-context.mjs",
     "src/project-location.mjs",
     "src/migration.mjs",
