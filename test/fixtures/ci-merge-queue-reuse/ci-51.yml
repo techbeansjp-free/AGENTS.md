@@ -15,6 +15,8 @@ jobs:
   # merge queueでPRのCIの結果を使い回す（#2859）。列のcommit（GITHUB_SHA）の木が、PRのHEAD（列のmerge commitの2番目の親）の木と
   # 同じで、PRのCIがそのHEADで成功していれば、列で試すものはPRのCIが試したものとちょうど同じなので、2つのshard jobを流さず、
   # 必須checkのlinux・linux (engines floor)はその結果で成功にする。mainが進んで木が違えば、今までどおり全件を流す。
+  # PRのHEADが列のbase（1番目の親）を含むことも求める。mainは前へしか進まないので、PRのrunがmergeした当時のbaseもHEADに含まれ、
+  # そのrunの定義はHEADのci.yml（＝列のci.yml）になる。含まなければ、当時のbaseのci.ymlが今と違い得る（変更の後の取消し等）。
   # pull_requestのrunが使うworkflowの定義は、PRのbaseとのmergeから来る。runの記録はどのPRが起こしたかを示さない
   # （pull_requestsは同じHEADの開いたPRの一覧）ので、列に入れたPR（head_refのpr-<N>）の枝から出たPRが閉じたものを含めてPR <N>だけで、
   # PR <N>のbaseが変えられたことが無く、その枝・そのHEAD・同じrepositoryのrunの最新が成功のときだけ使い回す。
@@ -43,16 +45,18 @@ jobs:
           BASE_REF: ${{ github.event.merge_group.base_ref }}
         run: |
           decide() {
-            local repo=$GITHUB_REPOSITORY commit tree head head_tree number base branch others retargeted run
+            local repo=$GITHUB_REPOSITORY commit tree first head head_tree status number base branch others retargeted run
             [[ "$HEAD_REF" =~ ^(refs/heads/)?gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]{40}$ ]] || { echo "not a merge queue ref: $HEAD_REF"; return 1; }
             number=${BASH_REMATCH[2]}
             [[ "$BASE_REF" =~ ^(refs/heads/)?([A-Za-z0-9._/-]+)$ ]] || { echo "not a branch: $BASE_REF"; return 1; }
             base=${BASH_REMATCH[2]}
-            commit=$(gh api "repos/$repo/git/commits/$GITHUB_SHA" --jq 'select((.parents|length)==2)|.tree.sha+" "+.parents[1].sha') || return 1
-            read -r tree head <<<"$commit"
-            [[ "$tree" =~ ^[0-9a-f]{40}$ && "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "the queue commit is not a merge of two parents"; return 1; }
+            commit=$(gh api "repos/$repo/git/commits/$GITHUB_SHA" --jq 'select((.parents|length)==2)|.tree.sha+" "+.parents[0].sha+" "+.parents[1].sha') || return 1
+            read -r tree first head <<<"$commit"
+            [[ "$tree" =~ ^[0-9a-f]{40}$ && "$first" =~ ^[0-9a-f]{40}$ && "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "the queue commit is not a merge of two parents"; return 1; }
             head_tree=$(gh api "repos/$repo/git/commits/$head" --jq .tree.sha) || return 1
             [ "$tree" = "$head_tree" ] || { echo "main moved: tree $tree differs from the PR HEAD $head tree $head_tree"; return 1; }
+            status=$(gh api "repos/$repo/compare/$first...$head" --jq .status) || return 1
+            [ "$status" = ahead ] || [ "$status" = identical ] || { echo "the PR HEAD $head does not contain the queue base $first: $status"; return 1; }
             # 列に入れたPRは、このHEADで、同じrepositoryの枝からbaseの枝へのPRである。
             branch=$(gh api "repos/$repo/pulls/$number" --jq "select(.head.sha==\"$head\" and .head.repo.full_name==\"$repo\" and .base.ref==\"$base\")|.head.ref") || return 1
             [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "PR #$number is not from a branch of $repo into $base at $head"; return 1; }

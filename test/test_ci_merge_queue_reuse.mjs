@@ -53,7 +53,7 @@ const prRun=(over={})=>({id:10,head_sha:head,head_branch:branch,event:'pull_requ
 const pull=(over={})=>({number:7,head:{sha:head,ref:branch,repo:{full_name:repo}},base:{ref:'main'},...over});
 const queueRef=`refs/heads/gh-readonly-queue/main/pr-7-${base}`;
 const route={
- queue:`repos/${repo}/git/commits/${queue}`,head:`repos/${repo}/git/commits/${head}`,pull:`repos/${repo}/pulls/7`,
+ queue:`repos/${repo}/git/commits/${queue}`,head:`repos/${repo}/git/commits/${head}`,compare:`repos/${repo}/compare/${base}...${head}`,pull:`repos/${repo}/pulls/7`,
  branchPulls:`repos/${repo}/pulls?state=all&head=o:${branch}&per_page=100`,events:`repos/${repo}/issues/7/events?per_page=100`,
  runs:`repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=100`,
 };
@@ -78,6 +78,7 @@ const routes=(over={})=>{
  const r={
   [route.queue]:{tree:{sha:tree},parents:[{sha:base},{sha:head}]},
   [route.head]:{tree:{sha:tree},parents:[{sha:base}]},
+  [route.compare]:{status:'ahead'},
   [route.pull]:pull(),
   [route.branchPulls]:[pull()],
   [route.events]:[{id:1,event:'labeled'},{id:2,event:'head_ref_force_pushed'}],
@@ -97,6 +98,10 @@ test('the queue reuses the PR run only for the same tree with a successful newes
   ['a squash (one parent)',routes({[route.queue]:{tree:{sha:tree},parents:[{sha:base}]}})],
   ['the queue commit cannot be read',routes({[route.queue]:undefined})],
   ['the PR HEAD cannot be read',routes({[route.head]:undefined})],
+  // The same tree without the base in the PR HEAD: the PR run merged an older base whose ci.yml may differ (changed, then reverted).
+  ['the PR HEAD does not contain the queue base (diverged)',routes({[route.compare]:{status:'diverged'}})],
+  ['the PR HEAD is behind the queue base',routes({[route.compare]:{status:'behind'}})],
+  ['the comparison cannot be read',routes({[route.compare]:undefined})],
   ['the PR cannot be read',routes({[route.pull]:undefined})],
   ['the PR HEAD moved',routes({[route.pull]:pull({head:{sha:other,ref:branch,repo:{full_name:repo}}})})],
   ['the PR is from a fork',routes({[route.pull]:pull({head:{sha:head,ref:branch,repo:{full_name:'x/r'}}})})],
@@ -131,4 +136,5 @@ test('the queue reuses the PR run only for the same tree with a successful newes
  for(const [why,refs] of [['no head_ref',{headRef:''}],['a head_ref that is not the queue',{headRef:'refs/heads/feature'}],['another base',{baseRef:'refs/heads/release'}],['no base_ref',{baseRef:''}],['a base name with a quote',{baseRef:'refs/heads/ma"in'}]])
   assert.equal(decide(t,routes(),refs).output,'reuse=false\n',why);
  assert.equal(decide(t,routes(),{headRef:`gh-readonly-queue/main/pr-7-${base}`,baseRef:'main'}).output,'reuse=true\n','the ref names without refs/heads/');
+ assert.equal(decide(t,routes({[route.compare]:{status:'identical'}})).output,'reuse=true\n','the PR HEAD is the queue base');
 });
