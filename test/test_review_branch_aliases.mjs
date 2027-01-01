@@ -83,8 +83,55 @@ test('#2462 the alias reads do not grow with remote-tracking refs and tags, and 
  read();
  const many=once();
  assert.deepEqual(many.calls,few.calls);
- // Each boundary reads Git again, once for all the names it compares.
- for(let i=0;i<2;i++){verifyRetainedSplitSnapshots(many.snapshots);assert.deepEqual(read(),few.calls);}
+ // #2727: a boundary asks Git again only when a file the aliases depend on changed (the answer is kept with their mark).
+ for(let i=0;i<2;i++){verifyRetainedSplitSnapshots(many.snapshots);assert.deepEqual(read(),[]);}
+ f.git('commit','--allow-empty','-qm','later');
+ verifyRetainedSplitSnapshots(many.snapshots);assert.deepEqual(read(),few.calls);
+});
+
+// #2727: the answer is kept with a mark of the files it depends on (the reflogs, refs/heads and packed-refs, the
+// worktrees with a HEAD, the configuration); each kind of change to them makes the next read ask Git again and gives
+// Git's answer, and nothing changed asks Git nothing.
+test('#2727 each kind of change the aliases depend on is read again from Git; no change reads nothing',t=>{
+ if(process.platform==='win32')return t.skip('the Git counter is a POSIX shell script');
+ const f=fixture(t);
+ f.git('branch','a');f.git('branch','-m','a','c');
+ const read=countGit(t,f.root),aliases=seed=>sorted(relatedReviewBranches(f.repo,[seed],new Map()));
+ assert.deepEqual(aliases('c'),['a','c']);assert(read().length>0);
+ assert.deepEqual(aliases('c'),['a','c']);assert.deepEqual(read(),[],'nothing changed');
+ const changes=[
+  ['a commit on a branch',()=>f.git('commit','--allow-empty','-qm','x'),'c',['a','c']],
+  ['a new branch',()=>f.git('branch','z'),'c',['a','c']],
+  ['the earlier name made again',()=>f.git('branch','a'),null,/previously renamed branch name has been reused/],
+  ['a deleted branch',()=>f.git('branch','-D','a'),'c',['a','c']],
+  ['packed refs',()=>f.git('pack-refs','--all'),'c',['a','c']],
+  ['a rename',()=>f.git('branch','-m','c','d'),'d',['a','c','d']],
+  ['a linked worktree',()=>f.git('worktree','add','-q','-b','w',path.join(f.root,'linked')),'d',['a','c','d']],
+  ['a rename in the linked worktree',()=>{const r=spawnSync('git',['-C',path.join(f.root,'linked'),'branch','-m','w','w2'],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);},'w2',['w','w2']],
+  ['the configuration',()=>f.git('config','asc.test','1'),'d',['a','c','d']],
+ ];
+ for(const [name,change,seed,expected] of changes){
+  change();read();
+  if(seed===null)assert.throws(()=>relatedReviewBranches(f.repo,['c'],new Map()),expected,name);
+  else assert.deepEqual(aliases(seed),expected,name);
+  assert(read().some(line=>/for-each-ref/.test(line)),`${name}: asked Git again`);
+  if(seed!==null){assert.deepEqual(aliases(seed),expected,name);assert.deepEqual(read(),[],`${name}: nothing changed after it`);}
+ }
+});
+
+test('#2727 where no reflog holds a rename record, the reflog is not read with Git, and the answer is the same',t=>{
+ if(process.platform==='win32')return t.skip('the Git counter is a POSIX shell script');
+ const f=fixture(t);
+ f.git('branch','x');f.git('branch','y');f.git('switch','-qc','z');f.git('commit','--allow-empty','-qm','z');f.git('switch','-q','main');
+ const read=countGit(t,f.root);
+ assert.deepEqual(relatedReviewBranches(f.repo,['x'],new Map()),['x']);
+ const calls=read();
+ assert(calls.some(line=>/for-each-ref/.test(line)),calls.join('\n'));
+ assert(!calls.some(line=>/reflog show/.test(line)),calls.join('\n'));
+ // The first rename record makes Git read the reflog again, and its alias is found.
+ f.git('branch','-m','x','x2');read();
+ assert.deepEqual(sorted(relatedReviewBranches(f.repo,['x2'],new Map())),['x','x2']);
+ assert(read().some(line=>/reflog show/.test(line)));
 });
 
 test('#2462 a judgement that reused its alias read still sees a reuse made before its boundary',t=>{

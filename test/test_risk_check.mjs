@@ -1,7 +1,7 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {verdictLine,riskGate,riskCheck,docsOnlyLight,mergeTargetBranches,mergePushPaths,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
+import {verdictLine,riskGate,riskCheck,docsOnlyLight,mergeTargetBranches,mergePushPaths,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,deployReasons,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
@@ -219,6 +219,26 @@ test('riskCheck: invalid config, uncommitted changes and rename are normal; a te
 test('riskCheck: a deploy workflow at the base is normal',()=>withRepo(r=>{enable()(r);r.put('.github/workflows/d.yml','on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n');},r=>{r.put('src/a.mjs','a\n');r.commit('c');},r=>{
  assert(has(riskCheck(r.dir,'main'),/d\.yml.*deploy on merge/));
 }));
+
+// #2727: the base's workflows are read with one `git cat-file --batch` (not one `git show` a workflow), as the same bytes:
+// the reasons are those of each workflow read alone (deployReasons over `git show <base>:<file>`).
+test('#2727 riskCheck reads the workflows of the base from one Git child, with the reasons of each read alone',t=>{
+ if(process.platform==='win32')return t.skip('the Git counter is a POSIX shell script');
+ const flows={'deploy.yml':'on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n','ci.yml':'on: pull_request\njobs:\n  t:\n    steps:\n      - run: npm test\n',
+  'release é.yaml':'on: push\njobs:\n  r:\n    steps:\n      - run: ./deploy.sh\n','idle.yml':'on:\n  schedule:\n    - cron: "0 0 * * *"\njobs:\n  x:\n    steps:\n      - run: echo\n'};
+ withRepo(r=>{enable()(r);for(const [n,text] of Object.entries(flows))r.put(`.github/workflows/${n}`,text);},r=>{r.put('docs/a.md','a\n');r.commit('c');},r=>{
+  const real=spawnSync('which',['git'],{encoding:'utf8'}).stdout.trim(),bin=path.join(r.dir,'..',`${path.basename(r.dir)}-bin`),log=`${bin}.log`;
+  fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'git'),`#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`,{mode:0o755});
+  const before=process.env.PATH;process.env.PATH=`${bin}${path.delimiter}${before}`;
+  let out;try{out=riskCheck(r.dir,'main');}finally{process.env.PATH=before;}
+  const calls=fs.readFileSync(log,'utf8').split('\n');fs.rmSync(bin,{recursive:true,force:true});fs.rmSync(log,{force:true});
+  assert.equal(calls.filter(c=>/(^| )show main:\.github\/workflows\//.test(c)).length,0,calls.join('\n'));
+  const entries=Object.keys(flows).sort().map(name=>{const file=`.github/workflows/${name}`,t=spawnSync('git',['show',`main:${file}`],{cwd:r.dir});assert.equal(t.status,0);return {name:file,text:t.stdout.toString('utf8')};});
+  const alone=deployReasons(entries,{branches:mergeTargetBranches(r.dir,'main'),paths:mergePushPaths(r.dir,'main')});
+  assert.equal(alone.length,2,alone.join('\n'));
+  assert.deepEqual(out.reasons,alone);
+ });
+});
 
 // A workflow is read by its `on:` against the merge target and the changed paths: one that the merge does not start is
 // no reason, one that it can start and that deploys stays normal (the same table as merge-check --light).
