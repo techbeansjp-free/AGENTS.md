@@ -1012,7 +1012,12 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    base=b;continue;
   }
   const seen={},cw=commandWords(cmd.words,true,seen);
-  if(seen.unread&&launchDeletes(seen)){const r=writtenRoot(cmd.words,cmd.redirs,ctx);if(r)return r;continue;}
+  if(seen.unread&&launchDeletes(seen)){
+   // the substitutions run in this shell (base) and are read as such; the launcher's words are read for a root written in
+   // them (any quoted word may be code there)
+   if(depth<INNER_DEPTH)for(const code of substitutionCode(cmd)){const r=checkDelete(code,{...ctx,cwd:base},depth+1,new Map(vars));if(r)return r;}
+   const r=writtenRoot(cmd.words,cmd.redirs,ctx,depth,{all:true});if(r)return r;continue;
+  }
   // the other readings of a wrapper whose option is not known (sudo --x y rm -rf ~): refused where one of them is
   for(const alt of seen.alts??[]){
    if(!alt.length||depth>=INNER_DEPTH)continue;
@@ -1036,7 +1041,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,...extra},depth+1,new Map(vars));
    if(r)return r;
   }
-  else for(const [code] of inner){const r=writtenRootIn(code,ctx);if(r)return r;}
+  else for(const [code,cwd] of inner){const r=writtenRootIn(code,ctx,0,{at:cwd});if(r)return r;}
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
   const n=name(cw[0]);
@@ -1080,10 +1085,10 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
   }
   // a command that find -exec or xargs runs (fed), or one whose targets come from its input (hidden): only a root written
   // in its words is read
-  if(ctx.fed){const r=writtenRoot(cw,[],ctx);if(r)return r;continue;}
+  if(ctx.fed){const r=writtenRoot(cw,[],ctx,depth,{at});if(r)return r;continue;}
   const del=deletion(cw,ctx.data);
   if(!del)continue;
-  if(del.hidden){const r=writtenRoot(cw,cmd.redirs,ctx);if(r)return r;continue;}
+  if(del.hidden){const r=writtenRoot(cw,cmd.redirs,ctx,depth,{at});if(r)return r;continue;}
   if(del.root)return deny(del.root);
   // -H follows only the starting point. -L and -follow can leave it via any descendant.
   for(const t of [...del.targets,...(del.extra??[])]){
@@ -1130,13 +1135,18 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
 // system or temporary root, the root of a repository or its .git is refused (delete.root).
 // #2681 review (H1, M1): a form that is not read whole (a launcher's words not read, the command find -exec, xargs or
 // parallel run, code past the nesting bound) still holds a recursive deletion whose target is written in the text as a
-// root: every rm, find or deletion tool among its words, in a quoted word that is code, in a substitution or a
-// here-document, is judged by its written targets only (a value from a variable not known, a relative path, a brace or
-// ~user stays not read and passes). So `pkexec rm -rf /`, `mise exec -c 'rm -rf ~'`, `ls | xargs rm -rf /`, `find . -exec
+// root: every rm, find or deletion tool among its words is judged by its written targets (absolute, or relative to a
+// directory the text fixes: `cd / && rm -rf *`); a value from a variable not known, a relative path in a place not known,
+// a range brace stays not read and passes. The code it runs is read the same way: its substitutions, the code of a shell
+// or eval among its words (sh -c, eval), the words parallel joins as code, and, for a launcher not read whole
+// (opts.all), every quoted word (which option takes code is not known there: mise exec -qc 'rm -rf /'). A quoted word
+// that a program only reads (xargs grep 'rm -rf ~') is data. So `pkexec rm -rf /`, `ls | xargs rm -rf /`, `find . -exec
 // find / -delete \;` and `eval eval eval eval rm -rf ~` are refused, as a root written directly is.
 const WRITTEN_DEPTH=8;
-function writtenRoot(words,redirs,ctx,depth=0){
+function writtenRoot(words,redirs,ctx,depth=0,opts={}){
  if(depth>WRITTEN_DEPTH)return null;
+ const at=typeof opts.at==='string'?opts.at:null;
+ const codes=[];
  for(let i=0;i<words.length;i++){
   const w=words[i],n=name(w);
   if(n==='rm'||n==='find'||n==='shx'||isTool(w)){
@@ -1147,22 +1157,33 @@ function writtenRoot(words,redirs,ctx,depth=0){
     if(r.otherHome)return deny(`対象 ${t.v} は、他の利用者のhomeそのものを指す`);
     if(r.unknown)continue;
     for(const v of r.values){
-     if(!P.isAbsolute(v))continue;
-     const abs=strip(P.normalize(v)),check=judgePath(abs,ctx,{patterns:r.brace?undefined:pathPatterns(t)});
+     if(!P.isAbsolute(v)&&at===null)continue;
+     const abs=strip(P.normalize(absolute(v,at))),check=judgePath(abs,ctx,{patterns:r.brace||!P.isAbsolute(v)?undefined:pathPatterns(t)});
      if(check)return deny(`対象 ${t.v} は、${check.why}`);
     }
    }
   }
-  // a quoted word that is code, also as the value of an option (--command='rm -rf ~')
-  const text=/\s/.test(w.v)?[w.v,...(/^-[^=\s]*=/.test(w.v)?[w.v.slice(w.v.indexOf('=')+1)]:[])]:[];
-  for(const code of [...w.subs??[],...text]){const r=writtenRootIn(code,ctx,depth+1);if(r)return r;}
+  codes.push(...w.subs??[]);
+  if(opts.all&&/\s/.test(w.v))codes.push(w.v,...(/^-[^=\s]*=/.test(w.v)?[w.v.slice(w.v.indexOf('=')+1)]:[]));
+  else if(SHELL.test(n))codes.push(...shellCode(words.slice(i).map(x=>x.v)));
+  else if(n==='eval')codes.push(words.slice(i+1).map(x=>x.v).join(' '));
+  else if(PARALLELS.has(n))codes.push(...words.slice(i+1).filter(x=>/\s/.test(x.v)).map(x=>x.v),words.slice(i+1).filter(x=>!PARALLEL_ITEMS.has(x.v)).map(x=>x.v).join(' '));
  }
- for(const r of redirs??[]){for(const code of [...r.target?.subs??[],...r.heredoc!==undefined?[r.heredoc]:[]]){const d=writtenRootIn(code,ctx,depth+1);if(d)return d;}}
+ const shell=words.some(w=>SHELL.test(name(w)));
+ for(const r of redirs??[])codes.push(...r.target?.subs??[],...shell&&r.heredoc!==undefined?[r.heredoc]:[]);
+ for(const code of codes){const r=writtenRootIn(code,ctx,depth+1,{...opts,at:null});if(r)return r;}
  return null;
 }
-function writtenRootIn(code,ctx,depth=0){
+// the commands of code read for a root written in them; a literal absolute cd fixes the directory of the later ones
+function writtenRootIn(code,ctx,depth=0,opts={}){
  if(typeof code!=='string'||depth>WRITTEN_DEPTH||!mayHold(HINT,code))return null;
- for(const cmd of commands(lex(code))){if(cmd.scope)continue;const r=writtenRoot(cmd.words,cmd.redirs,ctx,depth);if(r)return r;}
+ let at=typeof opts.at==='string'?opts.at:null;
+ for(const cmd of commands(lex(code))){
+  if(cmd.scope)continue;
+  const w=cmd.words;
+  if(w.length&&(name(w[0])==='cd'||name(w[0])==='pushd')){const d=w[1];at=d&&!d.expand&&P.isAbsolute(d.v)&&w.length===2?strip(P.normalize(d.v)):d&&!d.expand&&at!==null&&w.length===2&&!d.v.startsWith('-')?strip(P.normalize(absolute(d.v,at))):null;continue;}
+  const r=writtenRoot(w,cmd.redirs,ctx,depth,{...opts,at});if(r)return r;
+ }
  return null;
 }
 function deny(why){return guided('deny','delete.root',`ASCの削除の拒否：${why}。${howOf('delete.root')}`);}
@@ -1172,7 +1193,8 @@ function deny(why){return guided('deny','delete.root',`ASCの削除の拒否：$
  * code words and substitutions). */
 export function writtenRootDecision(input,text,options={}){
  if(typeof text!=='string'||!mayHold(HINT,text))return null;
- return writtenRootIn(text,contextOf(input,options));
+ // the words are given to code that is not read, so each quoted word may be code (as for a launcher not read whole)
+ return writtenRootIn(text,contextOf(input,options),0,{all:true});
 }
 /** The hook decision on a tool call: null for anything but a recursive deletion in a Bash command. */
 export function deleteDecision(input,options={}){

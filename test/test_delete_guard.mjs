@@ -598,11 +598,13 @@ test('#2186 (CodeRabbit): -delete as the value of a find test is a pattern, not 
 });
 test('#2186, #2681: a find run by find -exec or xargs is refused for a root written in it; $"…" is read as "…" at every depth and a root read is refused',()=>{
  const ROOT_READ=new Set(['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
-  "ls | xargs sh -c 'find . -exec find / -delete \\;'",'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))']);
+  "ls | xargs sh -c 'find . -exec find / -delete \\;'",'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))',
+  // find without a starting point starts at . (here the repository root); xargs may give it none
+  'echo / | xargs find -delete','echo / | xargs -n 1 find -delete']);
  for(const c of ['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
   "ls | xargs sh -c 'find . -exec find / -delete \\;'",'echo / | xargs find -delete','echo / | xargs -n 1 find -delete',
   'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))',`find . -exec sh -c 'r$"m" -rf "$1"' _ {} \\;`]){
-  // #2681: a root read in the text is refused; a target that find or the input gives (echo / | xargs find -delete) is not read.
+  // #2681: a root read in the text is refused; a target that find or the input gives ({} of find -exec) is not read.
   const r=decide(c);assert.equal(r?.decision??'pass',ROOT_READ.has(c)?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
  }
  for(const c of ['find . -exec find {} -name x -print \\;','find /tmp -name -delete -print','echo $"m"','ls | xargs find -name x -print'])assert.equal(decide(c),null,c);

@@ -740,9 +740,12 @@ export function commitFormRuleDecision(input,options={}){
   if(k===null||ws[k]?.v!=='git')continue;
   const g=gitCall(ws.slice(k));
   // the words the rule is matched on up to the subcommand are read as written; the message and paths after it may expand
-  if(ws.slice(0,ws.length-g.rest.length).some(w=>w.expand)||g.dirs.some(w=>!w?.v))continue;
-  // each -C is taken relative to the one before it, as Git does (git -C a -C b: a/b)
-  const dir=g.dirs.length?path.resolve(cwd,...g.dirs.map(w=>w.v)):null,shown=g.dirs.map(w=>`-C ${w.v}`).join(' ');
+  // (a -C whose value is not written: review of #2681, part 1 M2)
+  const dirWords=new Set(g.dirs);
+  if(ws.slice(0,ws.length-g.rest.length).some(w=>w.expand&&!dirWords.has(w))||g.dirs.some(w=>!w))continue;
+  // each -C is taken relative to the one before it, as Git does (git -C a -C b: a/b); where a -C value is not written,
+  // the rules are read from the shell's directory (the user's, the managed and that directory's settings)
+  const dir=!g.dirs.length?null:g.dirs.some(w=>w.expand||!w.v)?cwd:path.resolve(cwd,...g.dirs.map(w=>w.v)),shown=g.dirs.map(w=>`-C ${w.v}`).join(' ');
   if(k>0){
    // a launcher's commit, with or without -C, in the directory it names or the shell's
    if(g.sub!=='commit')continue;
@@ -880,11 +883,9 @@ export function toolDecision(input,options={}){
   // words past the bounds or the depth are not judged one by one (#2681: code that only cannot be read is not refused);
   // a root deletion or (with the merge guard) a merge written among them is still refused (review of #2681, part 3 M1)
   if(x.over||depth+1>=POSITIONAL_DEPTH){
-   const text=String(input.tool_input?.command??'');
-   for(const t of new Set([x.command,text])){
-    let d=null;try{d=writtenRootDecision(input,t,options)??unreadMergeDecision(t,env);}catch{failed=true;}
-    if(d?.decision==='deny')return d;
-   }
+   // (the merge words are looked for in the whole command, as for a call the hook could not read: merge guard only)
+   let d=null;try{d=writtenRootDecision(input,x.command,options)??unreadMergeDecision(String(input.tool_input?.command??''),env);}catch{failed=true;}
+   if(d?.decision==='deny')return d;
    continue;
   }
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the

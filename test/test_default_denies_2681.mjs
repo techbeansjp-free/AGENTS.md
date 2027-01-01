@@ -112,8 +112,9 @@ test('#2681: a Host deny rule for git commit is applied to git -C <dir> commit a
  for(const c of [`git -C ${d} commit -m "$(cat <<'EOF'\nmsg\nEOF\n)"`,`if true; then git -C ${d} commit -m x; fi`,'setsid git commit -m "$M"',
   `while false; do git -C ${d} add "$F"; done`,`git -C / -C ${d.slice(1)} commit -m x`])
   assert.deepEqual(kindsOf(commitFormRuleDecision(call(c),{commitRules:{files:[file]}})),['commit.rule'],c);
- // a -C or subcommand whose value is not written is not judged
- for(const c of ['git -C "$W" commit -m x','git -C /x "$SUB" -m x'])assert.equal(commitFormRuleDecision(call(c),{commitRules:{files:[file]}}),null,c);
+ // a -C whose value is not written is judged with the rules read from the shell's directory; a subcommand not written is not
+ assert.deepEqual(kindsOf(commitFormRuleDecision(call('git -C "$WT" commit -m x'),{commitRules:{files:[file]}})),['commit.rule']);
+ assert.equal(commitFormRuleDecision(call('git -C /x "$SUB" -m x'),{commitRules:{files:[file]}}),null);
  fs.writeFileSync(file,JSON.stringify({permissions:{deny:['Bash(rm:*)']}}));
  assert.equal(commitFormRuleDecision(call(`git -C ${d} commit -m x`),{commitRules:{files:[file]}}),null);
 });
@@ -159,4 +160,16 @@ test('#2326 (carried): bashRuleMatches reads Bash rules with * and the legacy :*
  assert.equal(bashRuleMatches('Bash(git *)',['git add -A']),true);
  assert.equal(bashRuleMatches('Bash(git push:*)',['git commit']),false);
  assert.equal(bashRuleMatches('Edit(*)',['git commit']),false);
+});
+
+// review of #2681 (003 H1, N1): in a form not read whole, the code that runs (a substitution, a shell's or eval's code,
+// parallel's joined words, any quoted word of a launcher not read) is read for a root written there, also after a cd the
+// text fixes; a quoted word that a program only reads is data.
+test('#2681: a root written in the code of a form not read whole is refused; a quoted word a program only reads is not',()=>{
+ for(const c of ['uv run --directory <(cd /tmp && rm -rf .) true',"mise exec -qc 'cd / && rm -rf *'","find . -exec sh -c 'cd / && rm -rf *' \\;",
+  "ls | xargs sh -c 'rm -rf ~'","parallel ::: 'rm -rf ~'",'eval eval eval eval rm -rf ~'])
+  assert.deepEqual(kinds(c),['delete.root'],c);
+ for(const c of ["git ls-files | xargs grep -n 'rm -rf ~'","find . -name '*.md' -exec grep -l 'rm -rf /' {} \\;",'ls | xargs rm -rf build',
+  'git commit -m "drop rm -rf / guard"','echo "rm -rf /"'])
+  assert.equal(decide(c),null,c);
 });

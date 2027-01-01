@@ -37,7 +37,9 @@ test('#2762: a deletion of home or root through busybox, toybox, chronic, gtimeo
 test('#2762, #2681: a form of parallel not read whole passes unless a root is written in it; chronic options are read',()=>{
  // #2681 review: the words of a form not read whole are read for a root written as a deletion's target
  const WRITTEN=new Set(['parallel sudo rm -rf ::: /','parallel timeout 5 rm -rf ::: ~',"parallel ::: 'rm -rf ~'",'parallel --retries 3 rm -rf ::: ~',
-  "parallel rm -rf 'x; rm -rf ~' ::: a",'parallel --halt now,fail=1 rm -rf ::: ~']);
+  "parallel rm -rf 'x; rm -rf ~' ::: a",'parallel --halt now,fail=1 rm -rf ::: ~',
+  // parallel joins its words and items as shell code: rm -rf {} with the item ~
+  "parallel bash -c 'rm -rf {}' ::: ~"]);
  for(const command of [
   'parallel rm -rf :::: ./items.txt','parallel rm -rf ::::+ ./items.txt','parallel -a ./items.txt rm -rf',
   'parallel sudo rm -rf ::: /','parallel timeout 5 rm -rf ::: ~',"parallel bash -c 'rm -rf {}' ::: ~","parallel ::: 'rm -rf ~'",
