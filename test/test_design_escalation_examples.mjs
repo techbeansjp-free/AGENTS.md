@@ -38,7 +38,9 @@ for (const example of examples) {
     ].join('\n'));
     const initial = await fixture.run(['--request-file', fixture.requestFile]);
     assert.equal(initial.exitCode, 0, initial.stdout);
-    assert.match(initial.stdout.split('\n').at(-1), /未解決: M1.*次の1つ: node .*review-run/);
+    // No light-path.json and a small code change: the small-code tier's line (fix and commit; the re-check below is the
+    // Agent's choice) or the normal one; both name the review-run chain.
+    assert.match(initial.stdout.split('\n').at(-1), /未解決: M1.*次の1つ: (?:是正してcommitし、再確認せずに初回のstatus\.jsonでmerge-checkへ進む（段はsmall-code）: )?node .*review-run/);
     const firstRun = reviewRuns(reviewStateDir(fixture.repo)).at(-1);
     const [prior] = loadReviewStatus([firstRun.outputDir]);
     assert.equal(previousReviews([firstRun.outputDir]).round, 1);

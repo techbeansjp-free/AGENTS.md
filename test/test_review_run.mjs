@@ -55,8 +55,10 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.match(lines[0],/^- M1 Medium lib\/calc\.mjs:1: add\('1',2\) -> 3 同じ種類: lib\/calc\.mjs:1（add\(1,'2'\) -> 3）$/);
  assert.match(lines[1],/^- L1 Low lib\/calc\.mjs:1: name add -> sum$/);
  const next=result.stdout.split('\n').find(l=>l.startsWith('次: '));
- assert.match(next,/High・Mediumと同じ種類の箇所も確認して直し、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
- assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '<commit messageのfile（worktreeの外）>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git -C commit)');
+ // No light-path.json and a small code change: the distributed default gives the small-code tier, so the Medium is fixed
+ // and committed without a re-check (the normal wording is checked with nextStep below).
+ assert.match(next,/^次: 段はsmall-code。High は無い。Mediumと同じ種類の箇所も確認して直し/);assert.match(next,/再確認（commitの後のreview-run）はしない/);
+ assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: 是正してcommitし、再確認せずに初回のstatus.jsonでmerge-checkへ進む（段はsmall-code）: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '<commit messageのfile（worktreeの外）>'`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git -C commit)');
  assert.match(result.stdout,/指摘が成立しないと判断したものは.*--uncertain '<id>: 成立しない。根拠: <test名と結果>'/,'the way to dispute a finding');
  assert(!result.stdout.includes('--previous-review'),'the parent never writes --previous-review');
  assert.match(result.stdout,/^ASC host-session: completed .*status=(?:"(?:[^"\\]|\\.)*?|\S+)\/001\/review\/status\.json"?$/m,'the summary line with status= (bench reads it)');
@@ -879,4 +881,23 @@ test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  assert.equal(mentionsIssue('#42 の件で',42,own),true);
  assert.equal(mentionsIssue('Own/Proj#42 の件で',42,own),true);
  assert.equal(mentionsIssue('own/proj#42 の件で',42,null),false,'a repository that cannot be compared is not this one');
+});
+
+// The small-code tier: after one first review without High, the next step asks for no re-check where merge-check takes
+// the commits (no deploy on merge: Medium and Low fixes; a deploy on merge: Low fixes of test files only).
+test('nextStep: the small-code tier asks for no re-check where merge-check takes the commits',()=>{
+ const st=(verdict,kind='initial',round=0)=>({review:{kind,round,verdict:{high:0,medium:0,low:0,question:0,...verdict}}});
+ const small=()=>({deploy:false}),deploy=()=>({deploy:true});
+ const medium=reviewRunModule.nextStep(st({medium:1}),[],null,0,small);
+ assert.match(medium,/段はsmall-code/);assert.match(medium,/再確認（commitの後のreview-run）はしない/);assert.match(medium,/この初回のstatus\.jsonだけを --review-status/);
+ // With a deploy on merge, a High, a question, or after a re-check, the guidance is that of before.
+ const before=s=>reviewRunModule.nextStep(s);
+ assert.match(before(st({medium:1})),/High・Mediumと同じ種類の箇所も確認して直し、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
+ assert.equal(reviewRunModule.nextStep(st({medium:1}),[],null,0,deploy),before(st({medium:1})));
+ assert.equal(reviewRunModule.nextStep(st({high:1}),[],null,0,small),before(st({high:1})));
+ assert.equal(reviewRunModule.nextStep(st({medium:1,question:1}),[],null,0,small),before(st({medium:1,question:1})));
+ assert.equal(reviewRunModule.nextStep(st({medium:1},'remediation',1),[],null,0,small),before(st({medium:1},'remediation',1)));
+ assert.equal(reviewRunModule.nextStep(st({medium:1}),[],null,0,()=>null),before(st({medium:1})));
+ const low=reviewRunModule.nextStep(st({low:1}),[],null,0,small);assert.match(low,/直した場合も再確認は要らない/);
+ const lowDeploy=reviewRunModule.nextStep(st({low:1}),[],null,0,deploy);assert.match(lowDeploy,/試験のfileだけを直した場合は再確認は要らない/);assert.match(lowDeploy,/再確認は必須/);
 });

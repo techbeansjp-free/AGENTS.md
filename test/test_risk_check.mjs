@@ -721,3 +721,65 @@ test('#2429: localFiles reads all lines and texts in 2 Git children and gives wh
   }finally{fs.rmSync(bin,{recursive:true,force:true});}
  });
 });
+
+// The small-code tier: a small code change keeps one first review and CI and needs no re-check without a High. The path
+// (light or normal) and the exit code are as before; the tier is beside them.
+test('riskGate tier: docs, small-code and normal, by the table of conditions',()=>{
+ const tier=(files,cfg=null)=>riskGate(files,cfg).tier;
+ const five=['a','b','c','d','e'].map(n=>file(`src/${n}.mjs`)),t=file('test/a.test.mjs',{status:'added',additions:40,deletions:0,addedLines:['test("x",()=>{})']});
+ for(const [name,files,cfg,want] of [
+  ['a plain document is light, so docs',[file('docs/util.md')],null,'docs'],
+  ['a document named merge stays docs (the small-code protection does not touch the light path)',[file('docs/merge-notes.md')],null,'docs'],
+  ['code without config (the distributed default)',[file('src/util.mjs')],null,'small-code'],
+  ['code with a config that enables it',[file('src/util.mjs')],CFG,'small-code'],
+  ['5 files and an added test',[...five,t],null,'small-code'],
+  ['6 non-test files',[...five,file('src/f.mjs')],null,'normal'],
+  ['smallCodeMaxFiles raises the file limit',[...five,file('src/f.mjs')],{smallCodeMaxFiles:6},'small-code'],
+  ['101 non-test lines',[file('src/a.mjs',{additions:100,deletions:1})],null,'normal'],
+  ['100 non-test lines',[file('src/a.mjs',{additions:99,deletions:1})],null,'small-code'],
+  ['smallCodeMaxLines lowers the line limit',[file('src/a.mjs',{additions:20,deletions:1})],{smallCodeMaxLines:20},'normal'],
+  ['a protected path (auth)',[file('src/auth.mjs')],null,'normal'],
+  ['an Agent instruction file',[file('skills/x/SKILL.md'),file('src/a.mjs')],null,'normal'],
+  ['a hook',[file('src/hooks/pre.mjs')],null,'normal'],
+  ['merging',[file('src/merge-check.mjs')],null,'normal'],
+  ['deletion',[file('src/delete-util.mjs')],null,'normal'],
+  ['rm',[file('src/rm-tree.mjs')],null,'normal'],
+  ['a config protectedPaths',[file('src/a.mjs')],{protectedPaths:['^src/a']},'normal'],
+  ['a removed file',[file('src/a.mjs',{status:'removed'})],null,'normal'],
+  ['a renamed file',[file('src/a.mjs',{status:'renamed'})],null,'normal'],
+  ['a binary file',[file('src/a.bin',{binary:true})],null,'normal'],
+  ['a mode change',[file('src/a.mjs',{modeChange:true})],null,'normal'],
+  ['a symlink',[file('src/a.mjs',{symlink:true})],null,'normal'],
+  ['a test skip',[file('src/a.mjs'),file('test/a.test.mjs',{addedLines:['test.skip("x",()=>{})']})],null,'normal'],
+  ['a removed test',[file('src/a.mjs'),file('test/a.test.mjs',{additions:1,deletions:1,removedLines:['test("x",()=>{})'],addedLines:['']})],null,'normal'],
+  ['more test lines removed than added',[file('test/a.test.mjs',{additions:1,deletions:3})],null,'normal'],
+  ['enabled:false',[file('src/a.mjs')],{enabled:false},'normal'],
+  ['an invalid config',[file('src/a.mjs')],{invalid:true},'normal'],
+  ['smallCode:false',[file('src/a.mjs')],{smallCode:false},'normal'],
+  ['an invalid smallCode',[file('src/a.mjs')],{smallCode:'yes'},'normal'],
+  ['deployOnMerge keeps small-code (merge-check takes less after the review)',[file('src/a.mjs')],{deployOnMerge:true},'small-code'],
+  ['reviewRequired is the opt-out: always normal',[file('src/a.mjs')],{reviewRequired:true},'normal'],
+  ['no change',[],null,'normal'],
+ ])assert.equal(tier(files,cfg),want,name);
+ // The path and its reasons are those of before: small-code is a normal path (the review is kept).
+ const r=riskGate([file('src/util.mjs')],null);assert.equal(r.path,'normal');assert(has(r,/not a plain document/));assert.deepEqual(r.tierReasons,[]);
+ assert.match(riskGate([...five,file('src/f.mjs')],null).tierReasons.join(';'),/6 non-test files changed \(small-code max 5\)/);
+});
+test('riskCheck: the distributed default (no light-path.json) gives small-code to a small code change, and the verdict line says so',()=>withRepo(null,r=>{r.put('src/util.mjs','a\n');r.put('test/util.test.mjs','test("a",()=>{})\n');r.commit('c');},r=>{
+ const o=riskCheck(r.dir,'main');
+ assert.equal(o.config,'absent (on by default)');assert.equal(o.path,'normal');assert.equal(o.tier,'small-code',o.tierReasons.join(';'));
+ assert.match(verdictLine(o),/^ASC risk-check: path=normal — .*段: small-code/);
+ const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
+ assert.equal(p.status,2,p.stderr);assert.equal(JSON.parse(p.stdout.slice(p.stdout.indexOf('\n'))).tier,'small-code');
+ r.put('src/dirty.mjs','b\n');
+ const dirty=riskCheck(r.dir,'main');assert.equal(dirty.tier,'normal');assert.match(dirty.tierReasons[0],/uncommitted/);
+}));
+test('riskCheck: a light change has tier docs; enabled:false at the base makes a small code change normal',()=>{
+ withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'light');assert.equal(o.tier,'docs');});
+ withRepo(enable({enabled:false}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.tier,'normal');assert.match(o.tierReasons.join(';'),/disabled/);assert.doesNotMatch(verdictLine(o),/段: small-code/);});
+});
+test('riskCheck: a release on merge keeps the docs tier normal and names the deploy on a small-code change',()=>{
+ const release=r=>r.put('.github/workflows/release.yml','on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n');
+ withRepo(release,r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.match(o.reasons.join(';'),/release\.yml/);assert.equal(o.tier,'normal');});
+ withRepo(release,r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.match(o.reasons.join(';'),/release\.yml/);assert.equal(o.tier,'small-code',o.tierReasons.join(';'));assert.equal(o.deployOnMerge,true);assert.match(verdictLine(o),/段: small-code（mergeで公開・反映される構成：初回の独立レビューでHighもMediumも無ければ/);});
+});
