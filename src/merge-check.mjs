@@ -446,7 +446,7 @@ export function checkReviewed(gh,repo,head,reviewed,base,local=null){
  * of the base (CodeRabbit on da9bdff20: also without a deploy on merge, as checkReviewed asks; a fix after a merge does not
  * hide it). When the merge starts a deploy, the review must also have no Medium (its recorded count), and the other
  * commits may only change test files. */
-function quickReviewed(gh,repo,head,reviewed,smallTier,medium,base){
+export function quickReviewed(gh,repo,head,reviewed,smallTier,medium,base,local=null){
  const c=gh(['api',`repos/${repo}/compare/${reviewed}...${head}`]);
  if(c.status!=='ahead'||c.merge_base_commit?.sha!==reviewed)return {pass:false,detail:`${head} does not descend from the reviewed HEAD ${reviewed} (compare ${c.status})`};
  const t=smallTier();
@@ -458,8 +458,14 @@ function quickReviewed(gh,repo,head,reviewed,smallTier,medium,base){
   const parents=(gh(['api',`repos/${repo}/commits/${sha}`]).parents??[]).map(p=>p.sha);
   if(parents.length===2){
    const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
-   const unclean=['identical','ahead'].includes(onBase.status)?cleanMerge(gh,repo,sha,parents[0],parents[1]):`its merged parent ${parents[1]} is not on ${base}`;
-   if(unclean)return {pass:false,detail:`${deploy}${sha} after the review is not a clean merge of ${base}: ${unclean}; it needs its re-check`};
+   if(!['identical','ahead'].includes(onBase.status))return {pass:false,detail:`${deploy}${sha} after the review is not a clean merge of ${base}: its merged parent ${parents[1]} is not on ${base}; it needs its re-check`};
+   // (CodeRabbit on 682f6ccc2) As checkReviewed: a merge GitHub's path lists do not accept (or cannot list) is accepted
+   // when Git reproduces it in the local clone (reproducedMerge).
+   let unclean,listError=null;
+   try{unclean=cleanMerge(gh,repo,sha,parents[0],parents[1]);}catch(error){if(!local)throw error;listError=error;unclean=error.message;}
+   const git=unclean&&local?reproducedMerge(local,{merge:sha,pr:parents[0],base:parents[1]}):null;
+   if(listError&&!git?.clean)throw listError;
+   if(unclean&&!git?.clean)return {pass:false,detail:`${deploy}${sha} after the review is not a clean merge of ${base}: ${unclean}; it needs its re-check`};
   }else if(parents.length===1){
    if(t.deploy){
     // (CodeRabbit on da9bdff20) compare lists at most 300 files and does not say it cut the list: 300 is unreadable.
@@ -1509,7 +1515,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
     :questionRecheck?nextQuestion:`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':lastReview.kind===DELTA_KIND?'a re-check of later commits':'a re-check'} without High or Medium, so the commits after it get a re-check of their diff alone, not a new first review: host-session ... --previous-review <the last review output-dir>, then merge-check with every status.json again (record a Low in the PR instead of fixing it)`;
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
    const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
-   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);if(r.status==='pass'&&mediumOpen)return item('reviewedHead','fail',`the first review's Medium finding(s) are open and no commit after the reviewed HEAD ${reviewed} fixes them (${r.detail}): fix them and commit (the small-code tier takes the fix without a re-check)`);if(r.status==='fail'&&quick&&!r.unclean&&/ is not a merge; /.test(r.detail)){let q;try{q=quickReviewed(gh,repo,prData.headRefOid,reviewed,smallTier,quickMedium,base);}catch(error){q={pass:false,detail:`the small-code tier could not be read (${error.message.slice(0,200)})`};}if(q.pass)return item('reviewedHead','pass',q.detail,{chain:r.chain,smallCode:true});r.detail+=`; ${q.detail}`;}return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
+   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);if(r.status==='pass'&&mediumOpen)return item('reviewedHead','fail',`the first review's Medium finding(s) are open and no commit after the reviewed HEAD ${reviewed} fixes them (${r.detail}): fix them and commit (the small-code tier takes the fix without a re-check)`);if(r.status==='fail'&&quick&&!r.unclean&&/ is not a merge; /.test(r.detail)){let q;try{q=quickReviewed(gh,repo,prData.headRefOid,reviewed,smallTier,quickMedium,base,reviewLocal(reviewStatus)??localWorktree);}catch(error){q={pass:false,detail:`the small-code tier could not be read (${error.message.slice(0,200)})`};}if(q.pass)return item('reviewedHead','pass',q.detail,{chain:r.chain,smallCode:true});r.detail+=`; ${q.detail}`;}return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
    // The evidence could not be read (a read of GitHub that failed): the reviewed HEAD is not known, which is not a fault of the PR.
    else items.push(evidence&&kindOf(evidence)===UNDETERMINED?item('reviewedHead','fail',`no reviewed HEAD: the review evidence could not be read (${evidence.detail}); run the same merge-check again`,{kind:UNDETERMINED}):item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.

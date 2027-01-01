@@ -65,5 +65,6 @@ Feature: test_delegation_stop
   Scenario: SCN-E2E-DELEGATION-STOP-020 #2380: the reasons do not tell the Agent to end: it goes on with remaining work, and they say the block is once per session and condition
     Then #2380: the reasons do not tell the Agent to end: it goes on with remaining work, and they say the block is once per session and condition
 
+  @REQ-SMALLCODE-001
   Scenario: SCN-E2E-DELEGATION-STOP-021 #2778: the Stop hook takes the small-code fix and a clean base merge after it, and blocks an edited merge
     Then #2778: the Stop hook takes the small-code fix and a clean base merge after it, and blocks an edited merge

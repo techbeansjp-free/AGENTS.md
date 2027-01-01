@@ -578,6 +578,11 @@ Then(...nodeTest('#2778: the Stop hook takes the small-code fix and a clean base
  assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the reviewed HEAD');
  const fixed=write(f.wt,CODE,'export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');
  assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the committed small-code fix');
+ // (CodeRabbit on 682f6ccc2) A newer review record that cannot be read is not replaced by the older first review: it blocks.
+ const broken=path.join(f.state,'002','review');fs.mkdirSync(broken,{recursive:true});fs.writeFileSync(path.join(broken,'status.json'),'{');
+ assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','a newer unreadable review record');
+ fs.rmSync(path.join(f.state,'002'),{recursive:true,force:true});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the record removed: taken again');
  // A clean merge of the base after the fix.
  write(f.repo,'lib/other.mjs','export const other=1;\n','base moves');
  f.g(f.wt,'merge','-q','--no-edit','main');
