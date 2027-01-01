@@ -13,6 +13,7 @@ import {importCycles} from '../../../src/design-warnings.mjs';
 import {sessionOptions} from '../../../src/host-session.mjs';
 import {runReviewRun,chainBinding,approvedRestart,restartRequestText} from '../../../src/review-run.mjs';
 import {tempDir} from '../../helpers/temp-dir.mjs';
+import {loadReviewStatus,DESIGN_ESCALATION_HEADING} from '../../../src/review-evidence.mjs';
 import {git,setup,INITIAL,CLEAN,stateOf,splitChain,shellWords,recorded,START,ADDED,hostReview} from '../../helpers/review-run-fixtures.mjs';
 
 const OPEN='## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")\nASC-REVIEW high=0 medium=1 low=0\n';
@@ -20,20 +21,24 @@ const OPEN='## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:
 const plain=f=>runReviewRun([f.repo,'--base','main'],f.deps);
 const statusOf=(f,n)=>JSON.parse(fs.readFileSync(path.join(stateOf(f),n,'review','status.json'),'utf8'));
 
-/** The first review and two re-checks leave a Medium; the --restart then refused prints the allowed new first review. */
+const ESCALATE=prior=>['## ASC findings',`- M1 [source ${prior}]: resolved`,'- M2 Another category raises the same question: unresolved (lib/calc.mjs:1, requirement)',
+ DESIGN_ESCALATION_HEADING,JSON.stringify({source:prior,resolved:'M1',newFinding:'M2',reason:'Another category raises the same question.',alternatives:['Move the judgement to its owner.']}),'ASC-REVIEW high=0 medium=1 low=0'].join('\n');
+/** The first review, a re-check leaving a Medium and a re-check escalating to a design decision; after the fix commit
+ * the stop prints the allowed new first review (#2865: the design escalation is the way there; no re-check limit). */
 async function capped(t,{captured}={}){
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  if(captured)Object.assign(f.deps,captured);
  assert.equal((await f.run(captured?[]:['--request-file',f.requestFile])).exitCode,0);
  f.review(OPEN);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix 1');assert.equal((await plain(f)).exitCode,0);
+ const [prior]=loadReviewStatus([path.join(stateOf(f),'002','review')]);
+ f.review(ESCALATE(prior.statusSha256));
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix 2');assert.equal((await plain(f)).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||NaN;\n','fix 3');
- // #2611 (4): the call without --restart (a --restart after the fix commit starts the new first review itself when its
- // conditions hold; test_review_run_self_restart.mjs): the stop names the decision owner's host-session path.
+ // #2611 (4): the call without --restart: the stop names the decision owner's host-session path.
  const stop=await runReviewRun([f.repo,'--base','main'],f.deps);
- assert.notEqual(stop.exitCode,0,stop.stdout);
- assert.match(stop.stdout,/2回の再確認を終えてもHigh・Mediumが残っている/);
+ assert.equal(stop.exitCode,2,stop.stdout);
+ assert.match(stop.stdout,/設計の見直し/);
  return {f,line:stop.stdout.split('\n').find(l=>l.includes(' host-session claude '))};
 }
 /** The printed command run as a shell would (its request file filled in), with output-dir replaced when given. */
@@ -71,7 +76,7 @@ Then(...nodeTest('#2442: the allowed new first review the guidance names is the 
  // The same HEAD: review-run reads the new first review as the chain (no launch), not the capped chain.
  const launched=f.launches().length,replay=await plain(f);
  assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,launched);
- assert.doesNotMatch(replay.stdout,/2回の再確認を終えても/);
+ assert.doesNotMatch(replay.stdout,/設計の見直し/);
  assert.match(replay.stdout,/\/004\/review\/status\.json/);
  // A hand-resolved base merge: a check of its resolution, by review-run, after the new first review.
  git(f.repo,'checkout','-q','main');fs.mkdirSync(path.join(f.repo,'lib'),{recursive:true});fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>a-b;\n');
@@ -102,7 +107,7 @@ Then(...nodeTest('#2442: a new first review written outside the record, or for a
  // CodeRabbit on 23d58a2f2: a --base the stop refused (a commit of this work) is not the base of the new first review.
  const rebased=await runReviewRun([f.repo,'--base','HEAD~1'],f.deps);
  assert.equal(rebased.exitCode,2,rebased.stdout);
- assert.match(rebased.stdout,/--diff-base main --output-dir/,'the whole work from the chain\'s base');
+ assert.doesNotMatch(rebased.stdout,/--diff-base HEAD~1/,`the refused --base names no new first review: ${rebased.stdout}`);
  // Outside the record (the place the earlier guidance left to the parent): review-run does not search for it.
  const outside=path.join(path.dirname(stateOf(f)),'asc-review-hs','initial2');
  await guided(f,line,{outputDir:outside});
@@ -118,7 +123,7 @@ Then(...nodeTest('#2442: a new first review written outside the record, or for a
  git(f.repo,'checkout','-q','feature');
  const other=await plain(f);
  assert.notEqual(other.exitCode,0,other.stdout);
- assert.match(other.stdout,/2回の再確認を終えてもHigh・Mediumが残っている/);
+ assert.match(other.stdout,/設計の見直し/);
  assert.match(other.stdout,/--output-dir '?[^ ]*\/005\/review'? /,'the next run after the other branch\'s');
 },{mayskip:false}));
 

@@ -1,16 +1,16 @@
 // A reached question whose answer two re-checks left unresolved, decided 対象外 by the decision owner, then a new first
-// review of the whole PR (the limit's restart) that carries that answer: host-session, review-run and merge-check read
+// review of the whole PR (the one the decision owner allowed; #2865 removed the limit's restart) that carries that answer: host-session, review-run and merge-check read
 // the same chain through their own entry points and settle the same finding (question-decisions.mjs chainFindingList is
 // the one list of the chain's findings all three bind decisions to). Before it, review-run built its own list without the
 // carried question's source and called the decision no longer in force while merge-check passed.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {sessionOptions} from '../src/host-session.mjs';
 import {runReviewRun,reviewRuns} from '../src/review-run.mjs';
 import {mergeCheck} from '../src/merge-check.mjs';
 import {loadReviewStatus,findingFullId,carriedQuestionId} from '../src/review-evidence.mjs';
-import {git,setup,CLEAN,stateOf,shellWords,splitChain} from './helpers/review-run-fixtures.mjs';
+import path from 'node:path';
+import {git,setup,CLEAN,stateOf,hostReview} from './helpers/review-run-fixtures.mjs';
 
 const ASKED='## ASC questions\nQ1 whether the input reaches add\n\n## ASC findings\nNone.\nASC-REVIEW high=0 medium=0 low=0 question=1\n';
 const UNRESOLVED='## ASC findings\n- r0-Q1: unresolved (lib/calc.mjs:1, a string still reaches add)\nASC-REVIEW high=0 medium=1 low=0 question=0\n';
@@ -38,11 +38,9 @@ const github=(f,comments)=>{
  };
  return {gh,runner};
 };
-const restartLine=out=>out.split('\n').find(l=>l.includes(' host-session claude '));
-const launchArgs=line=>shellWords(splitChain(line.slice(line.lastIndexOf(': node ')+2))[0]).slice(3);
 const reviewStatusFiles=out=>{const line=out.split('\n').find(l=>l.includes('merge-checkには --review-status '));assert(line,out);return line.slice(line.indexOf('--review-status ')+16).trim().split(/\s+/);};
 
-// The first review asks Q1; two re-checks are told it is reached and answer it unresolved; the limit stops the chain.
+// The first review asks Q1; two re-checks are told it is reached and answer it unresolved; the chain goes to a new first review.
 async function capped(t){
  const f=setup(t);assert.equal(git(f.repo,'branch','--show-current'),'feature');git(f.repo,'config','remote.origin.url','https://github.com/o/r.git');
  let comments=[];const {gh,runner}=github(f,()=>comments);
@@ -64,15 +62,14 @@ async function capped(t){
 }
 
 for(const spelling of ['original','carried']){
- test(`after the limit's restart, host-session, review-run and merge-check settle the carried answer by one decision (${spelling} id)`,async t=>{
+ test(`after the allowed new first review, host-session, review-run and merge-check settle the carried answer by one decision (${spelling} id)`,async t=>{
   const {f,run,runner,setComments,source,answer}=await capped(t),carried=carriedQuestionId(source,1);
   const named=spelling==='original'?'r0-Q1':carried;
   setComments([comment(1,`asc-question-decision ${named} 対象外\nasc-question-source ${named} ${source}\n\n> 対象外でよい`)]);
-  const stop=await run();assert.notEqual(stop.exitCode,0,stop.stdout);
-  const line=restartLine(stop.stdout);assert(line,stop.stdout);
-  // host-session: the new first review is given the carried answer as settled, bound to the carried question.
+  // host-session: the new first review the decision owner allowed (the command review-run names, into the record's next
+  // run) is given the carried answer as settled, bound to the carried question.
   f.review(CLEAN);
-  const state=await f.deps.runHostSession(sessionOptions(launchArgs(line)));
+  const state=await hostReview(f,f.repo,path.join(stateOf(f),'004','review'),'repo 新しい初回 独立レビュー');
   assert.equal(state.status,'completed',state.error);assert.equal(state.review.kind,'initial');
   assert.deepEqual(state.review.decidedFindings.map(x=>[x.id,x.question,x.decision]),[[answer,carried,'対象外']],'host-session');
   assert(f.launches().at(-1).input.includes(`(${answer}): bound to ${carried}, decided 対象外`),'the Reviewer is told so');

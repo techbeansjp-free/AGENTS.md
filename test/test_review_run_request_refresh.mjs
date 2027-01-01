@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as reviewRun from '../src/review-run.mjs';
 import {loadReviewStatus,DESIGN_ESCALATION_HEADING} from '../src/review-evidence.mjs';
-import {git,setup,INITIAL,RESOLVED_ALL,stateOf} from './helpers/review-run-fixtures.mjs';
+import {git,setup,INITIAL,RESOLVED_ALL,stateOf,hostReview} from './helpers/review-run-fixtures.mjs';
 
 const {reviewRuns,referenceSection,withoutReference,previousReference,refreshedIssue,restartRequestText,REFERENCE_HEADING,EARLIER_VERSION}=reviewRun;
 const REPO='example-owner/example-repo',BRANCH='feature';
@@ -120,10 +120,19 @@ test('#2753: given comments that are no decisions, when the re-check is made, th
  assert.match(text,/### 判断者の設計の決定として記録されたcomment[^\n]*\n（無い）/);
 });
 
-const ESCALATE=prior=>['## ASC findings',`- M1 [source ${prior}]: resolved`,'- M2 Another category raises the same question: unresolved (lib/calc.mjs:1, requirement)',
- DESIGN_ESCALATION_HEADING,JSON.stringify({source:prior,resolved:'M1',newFinding:'M2',reason:'Another category raises the same question.',alternatives:['Move the judgement to its owner.']}),'ASC-REVIEW high=0 medium=1 low=0'].join('\n');
+const ESCALATE=(prior,added='M2')=>['## ASC findings',`- M1 [source ${prior}]: resolved`,`- ${added} Another category raises the same question: unresolved (lib/calc.mjs:1, requirement)`,
+ DESIGN_ESCALATION_HEADING,JSON.stringify({source:prior,resolved:'M1',newFinding:added,reason:'Another category raises the same question.',alternatives:['Move the judgement to its owner.']}),'ASC-REVIEW high=0 medium=1 low=0'].join('\n');
 // (#2865 removed the re-check limit, whose stop was the way here before; a design escalation is the stop that names a
 // new first review now.)
+/** The re-check of fix n escalates to a design decision (M1 resolved, `added` new). */
+const escalate=async(s,n,added)=>{const [prior]=loadReviewStatus([reviewRuns(stateOf(s.f)).at(-1).outputDir]);s.f.review(ESCALATE(prior.statusSha256,added));return recheck(s,n);};
+/** The new first review the decision owner allowed: the host-session command review-run names, into the record's next
+ * run (it carries what the chain left open). */
+const allowed=async s=>{
+ const dir=stateOf(s.f),next=String(Math.max(0,...fs.readdirSync(dir).filter(x=>/^\d{3}$/.test(x)).map(Number))+1).padStart(3,'0');
+ const state=await hostReview(s.f,s.f.repo,path.join(dir,next,'review'),'#42 新しい初回 独立レビュー',[],{gh:s.deps.gh});
+ assert.equal(state.status,'completed',state.error);return state;
+};
 test('#2753: given a re-check that escalates to a design decision, when --restart names the way to a new first review, then that request is read again too',async t=>{
  const s=await started(t);
  s.f.review(OPEN);await recheck(s,1);
@@ -198,10 +207,8 @@ test('#2775 (option 1): given a chain begun by --restart that carried open findi
  const s=await started(t),earlierStart=s.startedAt;
  s.f.review(OPEN);await recheck(s,1);await recheck(s,2);
  s.f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix 3');
- const restarted=await s.f.run(['--request-file',s.f.requestFile,'--issue','42','--restart'],s.deps);
- assert.equal(restarted.exitCode,0,restarted.stdout);
- const first=reviewRuns(stateOf(s.f)).at(-1),status=JSON.parse(fs.readFileSync(path.join(first.outputDir,'status.json'),'utf8'));
- assert.equal(status.review.kind,'initial',restarted.stdout);
+ const status=await allowed(s);
+ assert.equal(status.review.kind,'initial');
  assert.ok(status.review.carried?.statusSha256?.length>0,'the new first review carried the open Medium');
  const chainStart=Date.parse(status.startedAt);
  assert.ok(chainStart>earlierStart+1);
@@ -221,17 +228,16 @@ test('#2775 (review 001 Q2): given three chains, each new first review carrying 
  s.f.review(OPEN.replace('ASC-REVIEW high=0 medium=1','- M2: add drops negative zero (lib/calc.mjs:1, add(-0,0) -> 0)\nASC-REVIEW high=0 medium=2'));await recheck(s,1);await recheck(s,2);
  const restartOnce=async n=>{
   s.f.commit('lib/calc.mjs',`export const add=(a,b)=>Number(a)+Number(b)||${n};\n`,`fix ${n}`);
-  const r=await s.f.run(['--request-file',s.f.requestFile,'--issue','42','--restart'],s.deps);assert.equal(r.exitCode,0,r.stdout);
-  const run=reviewRuns(stateOf(s.f)).at(-1),status=JSON.parse(fs.readFileSync(path.join(run.outputDir,'status.json'),'utf8'));
+  const status=await allowed(s);
   assert.equal(status.review.kind,'initial');assert.ok(status.review.carried?.statusSha256?.length>0,'carried');
  };
- await restartOnce(3);s.f.review(OPEN);await recheck(s,4);await recheck(s,5);
+ await restartOnce(3);s.f.review(OPEN);await recheck(s,4);await escalate(s,5,'M3');
  // The new first review's request (restart-<NNN>.md) made from the second chain, which itself carried the first.
  s.f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||6;\n','fix 6');
- const refused=await s.f.run(['--restart'],s.deps);
+ const refused=await s.f.run(['--restart'],s.deps);assert.equal(refused.exitCode,2,refused.stdout);
  const prompt=/--prompt-file '?([^' ]+restart-\d+\.md)'?/.exec(refused.stdout)?.[1];assert(prompt,refused.stdout);
  assert.match(fs.readFileSync(prompt,'utf8'),/- comment 41（[\s\S]*最初の鎖の間の決定。/,'restart request');
- await restartOnce(7);await recheck(s,8);
+ s.f.review(OPEN);await restartOnce(7);await recheck(s,8);
  assert.match(s.request(),/- comment 41（[\s\S]*最初の鎖の間の決定。/,'the third chain\'s re-check');
 });
 
@@ -296,7 +302,7 @@ test('#2753 (review 003 M1, Q1): given a first review whose request has no Issue
   assert.ok(text.startsWith(original),`${c.name}: the original is unchanged`);
   assert.doesNotMatch(text,/受入条件 v2/,c.name);
   assert.ok(fs.existsSync(path.join(reviewRuns(stateOf(s.f)).at(-1).dir,reviewRun.REQUEST_PARTS_FILE)),`${c.name}: made from the kept parts`);
-  await recheck(s,2);assert.equal(s.world.issueReads,before,`${c.name}: the second re-check does not read it either`);
+  await escalate(s,2);assert.equal(s.world.issueReads,before,`${c.name}: the second re-check does not read it either`);
   const refused=await s.f.run(['--restart'],s.deps);
   const prompt=/--prompt-file '?([^' ]+restart-\d+\.md)'?/.exec(refused.stdout)?.[1];
   assert(prompt,`${c.name}: ${refused.stdout}`);

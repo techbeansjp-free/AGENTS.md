@@ -2767,11 +2767,12 @@ test('route 1 stdout points to the re-check line of result.txt instead of repeat
  assert(line?.startsWith('ASCの是正')&&line.length>200,line);
  assert.deepEqual(out,[REMEDIATION_POINTER,hostSessionSummary(first.result)]);
  assert.equal(fs.readFileSync(path.join(first.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2),line);
- // The limit: the second re-check with Medium left says to report to the owner, in result.txt; stdout points to it.
+ // No limit (#2865): the third re-check with Medium left names the next re-check, in result.txt; stdout points to it.
  f.commit('b.txt','B\n');const second=await f.review('M1 still\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[first.outputDir]});
  f.commit('c.txt','C\n');const third=await f.review('M1 still\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[second.outputDir]});
  assert.equal(third.result.status,'completed',third.result.error);
- assert.match(addedRemediationNote(third.result),/判断者へ報告/);
+ assert.match(addedRemediationNote(third.result),/再確認をする: .*host-session claude .*--previous-review /);
+ assert.doesNotMatch(addedRemediationNote(third.result),/判断者へ報告/);
  assert.deepEqual(hostSessionOutput(third.result).split('\n'),[REMEDIATION_POINTER,hostSessionSummary(third.result)]);
  assert.doesNotMatch(REMEDIATION_POINTER,/上限/);
  // A failure keeps its cause, action and the not-done note; route 2's --complete keeps the whole line (stdout only).
