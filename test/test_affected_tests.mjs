@@ -456,7 +456,7 @@ test('--run waits for a slot another run holds, stops past the bound with the re
  const ok=run();
  assert.equal(ok.status,0,ok.stdout+ok.stderr);
  assert.match(ok.stdout,/試験の枠の待ち0分0秒（同時に流す数1、試験の開始時に1本）。同じ機械の試験の数を抑えるため/);
- assert.match(ok.stdout,/ℹ tests \d+/);
+ assert.match(ok.stdout,/ℹ tests \d+|# tests \d+/,'the tests ran (node:test prints either form by version)');
  assert.deepEqual(fs.readdirSync(slots).filter(n=>n.startsWith('slot-')),[],'the slot is freed after the run');
 });
 
