@@ -167,7 +167,7 @@ test('an expired pass, or a pass of another HEAD, is still refused for every ses
  assert.equal(toolDecision(bash(`gh pr merge 12 --merge --match-head-commit ${other}`,'session-b'),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE})?.decision,'deny');
 });
 
-test('the grant requirements are unchanged: its rule says each session checks its own grant; merge-check searches no revocation line (#2550)',()=>{
+test('#2550: merge-check no longer searches for revocation lines; the rule still says each session checks its own grant',()=>{
  const help=spawnSync(process.execPath,[path.join(root,'bin/asc-v05.mjs'),'merge-check','--help'],{encoding:'utf8'});
  assert.equal(help.status,0);
  assert.doesNotMatch(help.stdout,/--grant-at|--revocation-repo|asc-merge-grant-revoked/);

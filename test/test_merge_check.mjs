@@ -995,7 +995,7 @@ test('valid branch names, GraphQL string values and flag values are handled',()=
  assert.equal(status(run(w,{base:'release/v1+hotfix'}),'base'),'pass');
  const log=[];readOnlyGh(runner(world(),log))(['api','graphql','-f','query={repository(owner:"mutation",name:"r"){pullRequest(number:7){number}}}']);assert.equal(log.length,1);
  assert.throws(()=>readOnlyGh(runner(world()))(['api','graphql','-f','query={a} mutation{b}']));
- const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--require-check','--grant-at'],{encoding:'utf8',cwd:os.tmpdir()});
+ const exec=spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',HEAD,'--base','main','--reviewed',HEAD,'--require-check','--local-check'],{encoding:'utf8',cwd:os.tmpdir()});
  assert.equal(exec.status,1);
 });
 
