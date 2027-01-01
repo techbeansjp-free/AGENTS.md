@@ -139,7 +139,7 @@ test('protected words match words of the path, not pieces of a word',()=>{
   assert(isProtected(p),p);
  // Distinctive stems still match anywhere in a word: automigrate, encrypt, unauthorized.
  for(const p of ['src/automigrate.ts','src/encrypt.ts','src/bcrypt.ts','src/unauthorized.ts'])assert(isProtected(p),p);
- // A session is protected as any word of the path (first, middle or last): it may be a login session.
+ // A session is protected wherever it is a word of the path (first, middle or last): it may be a login session.
  for(const p of ['src/session.ts','src/user-session.ts','src/UserSession.ts','src/sessions/store.ts','src/SessionManager.ts','src/session-store.ts','src/session-request.mjs'])assert(isProtected(p),p);
  // Only the light-path check matches by word: pattern stays the whole-path regular expression the other callers (merge-check's
  // stop area) read, so a word inside a compound (teammembers, usergrants, jwtauthmiddleware, clock) still matches there.
