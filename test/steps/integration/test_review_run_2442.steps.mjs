@@ -105,9 +105,9 @@ Then(...nodeTest('#2442: the allowed new first review the guidance names is the 
 Then(...nodeTest('#2442: a new first review written outside the record, or for another branch, is not taken as the chain',undefined,async t=>{
  const {f,line}=await capped(t);
  // CodeRabbit on 23d58a2f2: a --base the stop refused (a commit of this work) is not the base of the new first review.
- const rebased=await runReviewRun([f.repo,'--base','HEAD~1'],f.deps);
+ const rebased=await runReviewRun([f.repo,'--base','HEAD~1','--restart'],f.deps);
  assert.equal(rebased.exitCode,2,rebased.stdout);
- assert.doesNotMatch(rebased.stdout,/--diff-base HEAD~1/,`the refused --base names no new first review: ${rebased.stdout}`);
+ assert.match(rebased.stdout,/--diff-base main --output-dir/,`the whole work from the chain's base: ${rebased.stdout}`);
  // Outside the record (the place the earlier guidance left to the parent): review-run does not search for it.
  const outside=path.join(path.dirname(stateOf(f)),'asc-review-hs','initial2');
  await guided(f,line,{outputDir:outside});

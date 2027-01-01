@@ -203,7 +203,7 @@ test('#2753 (review L1): given the PR cannot be read and the request before held
  assert.match(section,/（PRの本文の前の版も無い）/);assert.match(section,/（判断者の設計の決定の前の版も無い）/);
 });
 
-test('#2775 (option 1): given a chain begun by --restart that carried open findings, when its re-check is made, then decisions count from the first review of the chain it carried (a decision of the earlier chain stays in)',async t=>{
+test('#2775 (option 1): given a chain begun by the allowed new first review (host-session) that carried open findings, when its re-check is made, then decisions count from the first review of the chain it carried (a decision of the earlier chain stays in)',async t=>{
  const s=await started(t),earlierStart=s.startedAt;
  s.f.review(OPEN);await recheck(s,1);await recheck(s,2);
  s.f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix 3');
@@ -224,7 +224,7 @@ test('#2775 (option 1): given a chain begun by --restart that carried open findi
 test('#2775 (review 001 Q2): given three chains, each new first review carrying the one before, when the third chain\'s requests are made, then a decision made during the first chain is in them (the line is followed to its first chain)',async t=>{
  const s=await started(t),aStart=s.startedAt;
  s.world.comments.push(comment(41,`${MARK}\n> 最初の鎖の間の決定。`,iso(aStart+1)));
- // Two Mediums open after the first chain, one after the second: the second new first review shows progress.
+ // Two Mediums open after the first chain, one after the second.
  s.f.review(OPEN.replace('ASC-REVIEW high=0 medium=1','- M2: add drops negative zero (lib/calc.mjs:1, add(-0,0) -> 0)\nASC-REVIEW high=0 medium=2'));await recheck(s,1);await recheck(s,2);
  const restartOnce=async n=>{
   s.f.commit('lib/calc.mjs',`export const add=(a,b)=>Number(a)+Number(b)||${n};\n`,`fix ${n}`);

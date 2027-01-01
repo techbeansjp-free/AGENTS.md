@@ -66,8 +66,8 @@ for(const spelling of ['original','carried']){
   const {f,run,runner,setComments,source,answer}=await capped(t),carried=carriedQuestionId(source,1);
   const named=spelling==='original'?'r0-Q1':carried;
   setComments([comment(1,`asc-question-decision ${named} 対象外\nasc-question-source ${named} ${source}\n\n> 対象外でよい`)]);
-  // host-session: the new first review the decision owner allowed (the command review-run names, into the record's next
-  // run) is given the carried answer as settled, bound to the carried question.
+  // host-session: the new first review the decision owner allowed (host-session with the chain's request, into the
+  // record's next run, as approvedRestart names it) is given the carried answer as settled, bound to the carried question.
   f.review(CLEAN);
   const state=await hostReview(f,f.repo,path.join(stateOf(f),'004','review'),'repo 新しい初回 独立レビュー');
   assert.equal(state.status,'completed',state.error);assert.equal(state.review.kind,'initial');
