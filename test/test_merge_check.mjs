@@ -4190,6 +4190,9 @@ assert.equal(result.passed,true,`${n} commits`);assert.equal(closing.status,'inf
  const broken=many(281);broken.fail=args=>args[1].startsWith(`repos/${REPO}/compare/${MAIN}...${HEAD}`)&&args[1].endsWith('page=2');refused(broken,/HTTP 502/);
  // The PR counts another number than compare.
  refused(many(281,-1,282),/read 281 distinct commits; compare .* counts 281 and the PR 282/);
+ // A PR from a fork: compare between full SHAs reads it the same way.
+ const fork=many(281,270);fork.pr.headRepository={nameWithOwner:'f/r'};const forked=closingOf(fork).closing;
+ assert.equal(forked.status,'info');assert.deepEqual(forked.commits.map(c=>c.ref),['Closes #9']);
  // A page repeated (the list moved while it was read): the distinct count is short.
  const repeated=many(281);repeated.compare[`${MAIN}...${HEAD}`]=p=>answer(repeated.commits)(p===2?1:p);refused(repeated,/read \d+ of 281 items|distinct commits/);
  // The head moved while it was read: compare's total changes between pages, or the commits read do not include the head.
@@ -4201,10 +4204,23 @@ assert.equal(result.passed,true,`${n} commits`);assert.equal(closing.status,'inf
  const merged=(parents)=>{const w=many(281,270);Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
   w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}},parents};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};w.compare[`${P1}...${HEAD}`]=w.compare[`${MAIN}...${HEAD}`];delete w.compare[`${MAIN}...${HEAD}`];w.issues[9]={state:'closed',state_reason:'completed'};w.pr.body='';return w;};
  const after=w=>mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',afterMerge:true},{runner:runner(w)}).items.find(i=>i.name==='issues');
+ // Merge (two parents) and squash (one parent: the base tip before the merge).
  for(const parents of [[{sha:P1},{sha:HEAD}],[{sha:P1}]]){
   const issues=after(merged(parents));
   assert.deepEqual(issues.closing.map(e=>[e.issue,e.via,e.state]),[['o/r#9',['commit'],'closed']]);assert.equal(issues.unreadable,undefined);
  }
+ // Rebase: the merge commit is the last rewritten commit and its first parent the one before it; that parent's merge base
+ // with the PR head is still the PR's fork point, so compare from it lists the PR's own commits.
+ const R1='9'.repeat(40),rebased=merged([{sha:R1}]);rebased.compare[`${R1}...${HEAD}`]=rebased.compare[`${P1}...${HEAD}`];delete rebased.compare[`${P1}...${HEAD}`];
+ assert.deepEqual(after(rebased).closing.map(e=>[e.issue,e.via,e.state]),[['o/r#9',['commit'],'closed']]);
+ // A pass of a 281-commit PR is written and the merge hook lets its gh pr merge through (only after the pass).
+ const repo=tempDir('asc-mc-2854-');try{
+  const git=(...args)=>{const p=spawnSync('git',args,{cwd:repo,encoding:'utf8'});assert.equal(p.status,0,p.stderr);};
+  git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
+  const decide=c=>toolDecision({session_id:'s',cwd:repo,tool_name:'Bash',tool_input:{command:c}},{env:{}}),command=`gh pr merge 7 --repo ${REPO} --merge --match-head-commit ${HEAD}`;
+  assert.equal(decide(command)?.decision,'deny');
+  const result=run(many(281,270));assert.equal(result.passed,true);assert.equal(writeEvidence(result,{cwd:repo}).written,true,JSON.stringify(writeEvidence(result,{cwd:repo})));assert.equal(decide(command),null);
+ }finally{fs.rmSync(repo,{recursive:true,force:true});}
  // After merge a count that does not match stays unreadable, never absent.
  const short=merged([{sha:P1},{sha:HEAD}]);short.pr.commits={totalCount:300};
  const issues=after(short);assert.deepEqual(issues.closing,[]);assert(issues.unreadable.some(u=>u.startsWith('commit messages: read 281 distinct commits')));

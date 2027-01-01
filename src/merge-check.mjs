@@ -999,6 +999,7 @@ const PR_COMMITS_LIMIT=250;
  * the PR's commit count, and include the head; anything else (a failed page, a count that moved) throws.
  */
 function prCommits(gh,repo,number,pr,afterMerge=false){
+ // GraphQL commits.totalCount is the PR's true count above 250 (it equals REST pulls/{n} commits; checked on public PRs of 314 and 388 commits).
  const count=pr.commits?.totalCount;
  if(!(Number.isInteger(count)&&count>=PR_COMMITS_LIMIT)){
   const commits=pages(gh,`repos/${repo}/pulls/${number}/commits`,d=>d);
