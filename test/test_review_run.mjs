@@ -949,6 +949,20 @@ test('small-code: with a deploy on merge and no Medium, the Stop hook takes test
  assert.equal(git(undone.repo,'diff','--name-only','HEAD~3','HEAD'),'test/calc.test.mjs','the total diff is test files only');
  assert.equal(taken(undone),null,'a code change undone later keeps the re-check');
 });
+// (CodeRabbit on deb917559) Base merges only after the review: merge-check reads them as checkReviewed does (at most
+// MAX_BASE_MERGES merges), and a Medium with no fix commit is not taken there; the Stop hook takes no more.
+test('small-code: base merges only after the review are taken as merge-check takes them (no open Medium, at most 20 merges)',async t=>{
+ const {reviewEvidence}=await import('../src/delegation-stop.mjs');
+ const taken=f=>{const ev=reviewEvidence(reviewStateDir(f.repo)),newest=ev.at(-1)?.run;return reviewRunModule.smallCodeTaken(f.repo,{entries:ev.filter(e=>e.run===newest),head:git(f.repo,'rev-parse','HEAD'),base:'main'});};
+ let seq=0;const mergeBase=(f,n)=>{for(let k=0;k<n;k++){const i=seq++;git(f.repo,'checkout','-q','main');f.commit(`base/b${i}.txt`,`${i}\n`,`base ${i}`);git(f.repo,'checkout','-q','feature');git(f.repo,'merge','-q','--no-edit','main');}};
+ const fresh=async review=>{const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(review);assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);return g;};
+ const medium=await fresh(INITIAL);mergeBase(medium,1);
+ assert.equal(taken(medium),null,'a Medium left open with base merges only keeps the re-check');
+ const clean=await fresh(CLEAN);mergeBase(clean,1);
+ assert(taken(clean)?.reviewed,'no Medium and one clean base merge: taken');
+ mergeBase(clean,20);
+ assert.equal(taken(clean),null,'21 base merges: past the merges merge-check walks');
+});
 test('nextStep: the small-code tier asks for no re-check where merge-check takes the commits',()=>{
  const st=(verdict,kind='initial',round=0)=>({review:{kind,round,verdict:{high:0,medium:0,low:0,question:0,...verdict}}});
  const small=()=>({deploy:false}),deploy=()=>({deploy:true});

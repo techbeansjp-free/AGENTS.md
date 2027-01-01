@@ -1841,16 +1841,20 @@ export function smallCodeTaken(worktree,{entries,head,base,risk=()=>defaultRiskC
   // (review 005 M1) The first-parent line from `head` to the reviewed HEAD: each merge on it is a clean merge of the base
   // (its second parent on `base`; Git reproduces it as its own automatic merge, reproducedMerge, the check merge-check
   // makes in the local clone); each other commit has one parent. Unreadable, conflicting or edited: not taken.
-  const commits=[];
+  const commits=[];let merges=0;
   for(let sha=head,depth=0;sha!==reviewed;depth++){
    if(depth>=MAX_BASE_MERGES*2)return null;
    const parents=(git(worktree,['rev-list','--parents','-n','1',sha,'--'])??'').split(' ').slice(1);
    if(parents.length===2){
     if(!isAncestor(worktree,parents[1],base)||reproducedMerge(worktree,{merge:sha,pr:parents[0],base:parents[1]}).clean!==true)return null;
+    merges++;
    }else if(parents.length===1)commits.push([parents[0],sha]);
    else return null;
    sha=parents[0];
   }
+  // (CodeRabbit on deb917559) Merges only: merge-check reads them as checkReviewed does (at most MAX_BASE_MERGES merges),
+  // and a Medium left open with no fix commit after the review is not taken there.
+  if(!commits.length&&(merges>MAX_BASE_MERGES||chain.counts.medium!==0))return null;
   const r=risk();
   if(r?.tier!=='small-code'||r.head!==head)return null;
   const deploy=Boolean(r.deployOnMerge);
