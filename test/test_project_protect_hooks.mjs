@@ -15,6 +15,7 @@ import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {spawnBounded} from './helpers/load-bounds.mjs';
 import {Readable} from 'node:stream';
+import {setTimeout as pause} from 'node:timers/promises';
 import {projectAssets,uninstallProjectAssets,secretHookEntry,notifyHookEntry,delegationStopHookEntry,legacyDelegationStopHookEntry,SECRET_HOOK_COMMAND,EDIT_HOOK_PATH,CODEX_HOOK_PATH,CODEX_HOOK_COMMAND,codexSecretHookEntry,codexPromptHookEntry,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 import {detectSecrets,runSecretGuardHook,secretGuardOff} from '../src/secret-guard.mjs';
 import {notifyOff,runNotifyHook} from '../src/notify.mjs';
@@ -283,7 +284,6 @@ test('the Codex secret guard runner waits for a pipe that stays open and passes 
  put(path.join(dir,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs'),"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write('RAN '+process.argv[2]+' '+JSON.parse(s).prompt.length));\n");
  put(path.join(dir,'.agent-skill-chain/managed-runtime/src/runtime-files.json'),JSON.stringify(['src/codex-hook.mjs']));
  const payload=JSON.stringify({session_id:'s',turn_id:'t',transcript_path:null,cwd:dir,hook_event_name:'UserPromptSubmit',model:'m',prompt:`token ${gh} here`});
- const pause=ms=>new Promise(r=>setTimeout(r,ms));
  const child=spawn('/bin/sh',['-c',codexSecretHookEntry().hooks[0].command],{cwd:dir,env:{PATH:process.env.PATH},stdio:['pipe','pipe','pipe']});
  let out='';child.stdout.on('data',d=>out+=d);
  const closed=new Promise(r=>child.on('close',r));
