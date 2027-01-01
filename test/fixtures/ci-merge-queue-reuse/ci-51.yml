@@ -1,0 +1,197 @@
+name: v0.5 Linux品質検証
+on:
+  pull_request:
+  # merge queueでも必須checkを報告する（#2488）。checkoutのrefは空になり、merge groupのcommit（GITHUB_SHA）を取る。
+  merge_group:
+    types: [checks_requested]
+permissions:
+  contents: read
+# 同じPRへの新しいpushで、古いcommitの実行を止める（#1714）。
+# 手動の再実行（run_attempt > 1）と PR 番号のない event は固有の group に入れ、最新 commit の実行を取り消さない。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+jobs:
+  # merge queueでPRのCIの結果を使い回す（#2859）。列のcommit（GITHUB_SHA）の木が、PRのHEAD（列のmerge commitの2番目の親）の木と
+  # 同じで、そのHEADでこのworkflowのpull_requestのrunの最新が成功していれば、列で試すものはPRのCIが試したものとちょうど同じなので、
+  # 2つのshard jobを流さず、必須checkのlinux・linux (engines floor)はその結果で成功にする。mainが進んで木が違えば、今までどおり全件を流す。
+  # 読めない・形が違う・runが未完了や失敗など、どの場合もreuse=falseにして全件を流す（このjobは失敗しない）。
+  # checkoutはしない（scripts/release.mjsがci.ymlのcheckoutの数と、PRのHEADへの固定を照合する）。読むのはActions・Gitの読み取りのAPIだけ。
+  # PRのCIが全件を流すことが前提。PRのCIで試験を絞るなら、この使い回しは外す。
+  reuse:
+    name: merge queue reuse of the PR run
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.decide.outputs.reuse }}
+    steps:
+      - name: Decide whether the PR run already tested this tree
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          decide() {
+            local commit tree head head_tree run
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq 'select((.parents|length)==2)|.tree.sha+" "+.parents[1].sha') || return 1
+            read -r tree head <<<"$commit"
+            [[ "$tree" =~ ^[0-9a-f]{40}$ && "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "the queue commit is not a merge of two parents"; return 1; }
+            head_tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha) || return 1
+            [ "$tree" = "$head_tree" ] || { echo "main moved: tree $tree differs from the PR HEAD $head tree $head_tree"; return 1; }
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=100" --jq "[.workflow_runs[]|select(.head_sha==\"$head\" and .event==\"pull_request\" and .path==\".github/workflows/ci.yml\")]|max_by(.id)|select(.status==\"completed\" and .conclusion==\"success\")|.html_url") || return 1
+            [ -n "$run" ] || { echo "the newest pull_request run of ci.yml on $head is not a completed success"; return 1; }
+            echo "the tree $tree is the PR HEAD $head tree, tested by $run"
+          }
+          if decide; then reuse=true; else reuse=false; fi
+          echo "reuse=$reuse"
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+  # npm testの全件を、Node.js 24とpackage.json engines.nodeの下限のそれぞれで3つのshardに分けて並列に流す（#2568）。
+  # 分け方はscripts/test-shard.mjs：npm testと同じtest fileの一覧を、記録した所要（test-shard-weights.json）で均して分け、
+  # どのfileもちょうど1つのshardで流す。記録の無いfile（後から足したfile）も中央値の重みでどれかのshardに入る。
+  # shardの数を変えるときは、2つのshard jobのmatrixと、test-shard.mjsへ渡す /3 を一緒に変える（test/steps/integration/test_test_shard.steps.mjsが照合する）。
+  # 下限の版（#2029）：majorの最新版では、下限の版にない挙動（ESM構文の自動判定等）に頼るテストや製品コードを検出できない。
+  # 下限を変えるときはfloor-shardsのnode-versionも変える。
+  linux-shards:
+    name: linux shard ${{ matrix.shard }}/3
+    needs: reuse
+    # reuseがskipped（pull_request）・失敗・取消しでも全件を流す。trueのときだけ流さない。
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    # 1つのshardの試験は約5分（最長のtest_bdd_suiteが約5分）。遅いrunnerでは1.5〜2倍かかる（#2567）ので、
+    # 準備を含めて約12分になっても上限の2/3に収まるよう、上限は20分にする（下限の脚も同じ）。
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Prepare Linux isolation
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends apparmor-profiles bubblewrap
+          sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          /usr/bin/bwrap --unshare-all --die-with-parent --new-session --ro-bind / / -- /bin/true
+      - name: Prepare per-invocation lifecycle and resource verification
+        run: |
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          systemctl --user show --property=Version
+      - name: Install pinned development dependencies
+        run: npm ci --ignore-scripts
+      # lintとnpm pack --dry-runは1回だけ流す。最長のfileが入る1番目を避け、3番目のshardで流す。
+      - name: Lint
+        if: matrix.shard == 3
+        run: npm run lint
+      - name: Test harness including Linux isolation
+        env:
+          ASC_TEST_CGROUP: "1"
+        run: node scripts/test-shard.mjs ${{ matrix.shard }}/3
+      - name: Inspect standard unpublished distribution
+        if: matrix.shard == 3
+        run: npm pack --dry-run --json
+  floor-shards:
+    name: linux (engines floor) shard ${{ matrix.shard }}/3
+    needs: reuse
+    # reuseがskipped（pull_request）・失敗・取消しでも全件を流す。trueのときだけ流さない。
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.13.0"
+      - name: Prepare Linux isolation
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends apparmor-profiles bubblewrap
+          sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          /usr/bin/bwrap --unshare-all --die-with-parent --new-session --ro-bind / / -- /bin/true
+      - name: Prepare per-invocation lifecycle and resource verification
+        run: |
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          systemctl --user show --property=Version
+      - name: Install pinned development dependencies
+        run: npm ci --ignore-scripts
+      - name: Confirm engines.node names this Node.js as its lower bound
+        run: node -e "const e=require('./package.json').engines.node;if(e!=='>='+process.versions.node){console.error('engines.node '+e+' is not >='+process.versions.node);process.exit(1)}"
+      - name: Test harness on the engines lower bound
+        env:
+          ASC_TEST_CGROUP: "1"
+        run: node scripts/test-shard.mjs ${{ matrix.shard }}/3
+  linux:
+    # 必須checkの「linux」「linux (engines floor)」は、それぞれの版の全shardが成功したときだけ成功する（#2568）。
+    # check名は分ける前と同じなので、必須checkとmerge queueの設定、release.mjsが待つcheckの名前は変えない。
+    # always()：shardが落ちた・取り消された・runnerが割り当てられなかったときもこのjobを走らせて失敗にする
+    # （needsだけだとこのjobはskippedになり、skippedの必須checkは成功と同じに扱われる）。
+    # shardがrunnerを得られなかったとき、rerun-not-acquired.ymlはそのshardとこのjobを再実行する
+    # （このjobの失敗は「<check名> shard」のjobの失敗から来たものとして数えない）。
+    name: ${{ matrix.check }}
+    # reuseがPRのrunの結果を使い回すと決めたとき（#2859）だけ、skippedのshardを成功として扱う。
+    needs: [reuse, linux-shards, floor-shards]
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: linux
+            floor: false
+          - check: linux (engines floor)
+            floor: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard to pass
+        env:
+          CHECK: ${{ matrix.check }}
+          RESULT: ${{ matrix.floor && needs.floor-shards.result || needs.linux-shards.result }}
+          REUSE: ${{ needs.reuse.result == 'success' && needs.reuse.outputs.reuse == 'true' }}
+        run: |
+          echo "shards of $CHECK: $RESULT (reuse of the PR run: $REUSE)"
+          if [ "$REUSE" = true ] && [ "$RESULT" = skipped ]; then exit 0; fi
+          test "$RESULT" = success
+  host-protocol:
+    name: Host protocol (${{ matrix.os }})
+    # macOSの同じ検査は native-verification.yml の macos job で流す（macOS runnerを1台にまとめる。#2450）。
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Record actual platform
+        run: node -e "console.log(JSON.stringify({platform:process.platform,arch:process.arch,release:require('node:os').release()}))"
+      - name: Host transport, native diagnostic result validation and real Git
+        run: node --test test/test_host_execution.mjs test/test_native_probe.mjs test/test_host_process.mjs test/test_stdin_file.mjs
+      - name: Exact verification Git reconstruction
+        run: node --test --test-name-pattern="verification Git reconstructs" test/test_controller.mjs
+      - name: Changed files read in one diff and one cat-file, as each read alone
+        run: node --test --test-name-pattern="#2429" test/test_risk_check.mjs

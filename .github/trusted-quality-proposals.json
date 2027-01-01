@@ -1355,6 +1355,29 @@
           "afterSha256": "1a6562590ef19d1045d06c4055742d38288e9e6dcd71ccde5cee80f1d5a774eb"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-MERGE-QUEUE-REUSE-001",
+      "status": "staged",
+      "fromVersion": 50,
+      "toVersion": 51,
+      "owner": "repository maintainer (owner request on 2027-01-02：「1回目で解決するんなら確かに2回目のCIはただリリースだけさせればいいね」、「CI含め時間かかりすぎ」。Issue #2859（小さな修正が遅い根本）に関わる)",
+      "rationale": "Issue #2859: merge queueのmerge_groupのrunは、PRのpull_requestのrunと同じ全件（linux・linux (engines floor)の各3 shard）をもう一度流す。直近25件のmerge_groupのrun（2027-01-02）のうち7件は、列のcommitの木がPRのHEADの木と同じで、PRのCIが試したものをちょうど同じに試し直していた。ci.ymlにjob reuse（merge_groupだけ、checkoutしない、権限はcontents: readとactions: read）を足し、列のcommit（GITHUB_SHA）が2つの親のmergeで、その木が2番目の親（PRのHEAD）の木と同じで、そのHEADのci.ymlのpull_requestのrunの最新（idが最大）がcompleted・successのときだけreuse=trueを出す。そのときだけ2つのshard jobをskipし、必須checkのlinux・linux (engines floor)はreuseがsuccessでtrueを出し、shardがskippedのときに成功する。それ以外（mainが進んで木が違う、squash等で親が1つ、APIを読めない、runが無い・未完了・失敗、reuse jobの失敗・取消し・pull_requestでのskip）は今までどおり全shardを流し、全shardのsuccessを要求する。reuse jobは失敗しない（判定できなければreuse=false）。必須checkの名前、host-protocol、checkoutの数と参照（scripts/release.mjsが照合する3つ、PRのHEADに固定）、runner、Node版、隔離準備、試験の件数・内容、concurrency、pull_requestのrunは変えない。同じ木を同じworkflowで試した結果の再利用で、mainが進んだ場合の検出（列で落ちた3件はすべて木が違う場合）は残すので、品質検査の緩和ではない。PRのCIで試験を絞る変更（#2781の案C等）を入れるときは、この再利用を外す。bytesはtest/fixtures/ci-merge-queue-reuse/ci-51.ymlで、test/test_ci_merge_queue_reuse.mjsが判定の全分岐を偽のghで確かめる。このPRは登録だけで、適用は別のPRで行う。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、job reuseとshardのneeds・if、linuxのREUSEを除く形へ戻す新規proposalを次versionとして先行登録し、同じ二段階手順で前進させる。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": ".github/workflows/ci.yml",
+          "beforeSha256": "4ee389568e5d1e4bfd899484cbe5ad0707ebda44b2a8de4c34f810f5f06648ec",
+          "afterSha256": "347d12b2a0965d55318caf858f0ed10abc309d5c05c552966f4505940834df0f"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "1a6562590ef19d1045d06c4055742d38288e9e6dcd71ccde5cee80f1d5a774eb",
+          "afterSha256": "031b4af5197ec30a926f48cf40e11a7dbc470048a21e4003b7a3c07c5dab1baa"
+        }
+      ]
     }
   ]
 }
