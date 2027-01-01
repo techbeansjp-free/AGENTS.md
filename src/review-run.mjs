@@ -2416,14 +2416,26 @@ export async function runReviewRun(args,deps={}){
  // (origin.sessionId), also when another session runs this call (a resumed or handed-over work): the request needs no
  // file there, and a file is checked against the real start. What the current session's user said is then given as
  // prompts that may belong to this work (never dropped).
- const recordOf=id=>deps.sessionOf?deps.sessionOf(id):deps.session||deps.sessionTexts?null:sessionEntries({sessionId:id});
+ const recordOf=(id,window)=>deps.sessionOf?deps.sessionOf(id):deps.session||deps.sessionTexts?null:sessionEntries({sessionId:id,window});
+ // #2842: the records are read from their end only as far as sessionRequest needs (the origin session's from the previous
+ // worktree and its last prompt by the start, the current one's after the start when another session resumed the work).
+ // Where the start is not identified, the callers read every prompt of the records (the file checked against any of them,
+ // the prompts the re-check cannot place): they are read again whole.
  const identify=()=>{
-  const origin=originOf(),cur=current(),other=origin?.sessionId&&origin.sessionId!==cur.sessionId?recordOf(origin.sessionId):null,made=other??cur;
-  const until=(deps.until??originNext)(worktree,origin);
+  const origin=originOf(),until=(deps.until??originNext)(worktree,origin),boundary=(deps.boundary??originBoundary)(worktree,origin);
+  const timed=Boolean(origin?.sessionId&&Number.isFinite(origin.createdAt));
   // #2791: the worktree a subagent made (its call is in the subagent's record): the parent's prompt is not its start.
   const maker=worktreeMaker({worktree,origin,...deps.configDirectory?{configDirectory:deps.configDirectory}:{}});
-  const request=sessionRequest({origin,session:made,boundary:(deps.boundary??originBoundary)(worktree,origin),until,resumed:other&&cur.entries?cur.entries:[],maker});
-  return {request,checked:made.entries?made:cur,cur,origin,until,maker};
+  const read=whole=>{
+   const own=!whole&&timed?{after:boundary,upTo:origin.createdAt}:null;
+   const id=process.env.CLAUDE_CODE_SESSION_ID;
+   const cur=deps.session||deps.sessionTexts||!own?current():sessionEntries({window:id===origin.sessionId?own:{after:origin.createdAt}});
+   const other=origin?.sessionId&&origin.sessionId!==cur.sessionId?recordOf(origin.sessionId,own):null,made=other??cur;
+   const request=sessionRequest({origin,session:made,boundary,until,resumed:other&&cur.entries?cur.entries:[],maker});
+   return {request,checked:made.entries?made:cur,cur,origin,until,maker,partial:Boolean(made.partial||cur.partial)};
+  };
+  const found=read(false);
+  return found.request.ok||!found.partial?found:read(true);
  };
  let promptFile,original,originalLabel,issue,issueNumber=o.issue,issueUnread=null,identified,additions=[],added=[],seenAt=0,since=Infinity,leftAt=-Infinity;const recovery=[];
  if(recheck){

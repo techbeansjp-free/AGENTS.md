@@ -78,19 +78,66 @@ const queuedTexts=record=>{
  return textsOf(a.prompt).map(unpasted).filter(t=>t.trim()&&!HARNESS_TAG.test(t)&&!WHOLE_ELEMENT.test(t));
 };
 const entriesOf=(record,next)=>[...humanTexts(record),...queuedTexts(record),...commandArgs(record,next)].map(text=>({text,at:Date.parse(record.timestamp??''),uuid:typeof record.uuid==='string'?record.uuid:null}));
+/**
+ * The lines of a file of `size` bytes, read from its end in chunks (split on the byte 0x0A, so a character is never cut at a
+ * chunk's edge). visit(line) is called newest first and stops the reading when it returns true; without a stop every line
+ * is read, as a whole read would give them. {lines (file order, including the one that stopped it), whole}.
+ */
+const CHUNK=1<<20;
+export function linesFromEnd(file,size,visit=()=>false,chunk=CHUNK){
+ const fd=fs.openSync(file,'r'),lines=[];
+ try{
+  let pos=size,tail=[];
+  const emit=parts=>{const line=(parts.length===1?parts[0]:Buffer.concat(parts)).toString('utf8');lines.push(line);return visit(line);};
+  while(pos>0){
+   const len=Math.min(chunk,pos);pos-=len;
+   const buf=Buffer.allocUnsafe(len);let got=0;while(got<len){const n=fs.readSync(fd,buf,got,len-got,pos+got);if(n<=0)throw Error('short read');got+=n;}
+   let end=len;
+   for(let i=buf.lastIndexOf(0x0a,end-1);i>=0;i=end>0?buf.lastIndexOf(0x0a,end-1):-1){
+    if(emit([buf.subarray(i+1,end),...tail]))return {lines:lines.reverse(),whole:false};
+    tail=[];end=i;
+   }
+   tail.unshift(buf.subarray(0,end));
+  }
+  emit(tail);
+  return {lines:lines.reverse(),whole:true};
+ }finally{fs.closeSync(fd);}
+}
+/**
+ * #2842: where reading the record from its end may stop for sessionRequest ({after: boundary, upTo: origin.createdAt}):
+ * it needs every prompt after `after` and the last prompt at or before `upTo` (which may be older than `after`). The
+ * record is appended to in time order; a queued prompt's attachment and its typed row, and a command row's companion, lie
+ * close together: reading goes on SLACK past the later of the two points, so such a pair is never cut. Without a point
+ * (after 0, no prompt by upTo) the whole file is read, as before.
+ */
+const SLACK=10*60*1000;
+const stopAt=({after=0,upTo=null}={})=>{
+ let last=Number.isFinite(upTo)?null:Infinity;const sources=new Set();
+ return r=>{
+  const at=Date.parse(r?.timestamp??'');
+  for(const x of queuedTexts(r).length?[r.attachment.source_uuid]:[])if(idOf(x))sources.add(x);
+  // Only a row that gives a prompt by itself marks it (a typed row a newer attachment names is dropped, so it does not).
+  if(last===null&&Number.isFinite(at)&&at<=upTo&&(queuedTexts(r).length||(humanTexts(r).length&&!(idOf(r.uuid)&&sources.has(r.uuid)))))last=at;
+  return last!==null&&Number.isFinite(at)&&at<Math.min(after,last)-SLACK;
+ };
+};
 /** The user's prompts of this session in order: {sessionId, entries:[{text, at (ms, NaN when the record has no time), uuid}]},
- * or {sessionId, entries:null, reason} when there is no record to read. */
-export function sessionEntries({sessionId=process.env.CLAUDE_CODE_SESSION_ID,configDirectory=claudeConfigDirectory()}={}){
+ * or {sessionId, entries:null, reason} when there is no record to read. #2842: with `window` ({after, upTo}: stopAt) the
+ * record is read from its end only as far as sessionRequest needs; such a result has partial:true when it stopped before
+ * the start, and a caller that needs every prompt reads without a window. */
+export function sessionEntries({sessionId=process.env.CLAUDE_CODE_SESSION_ID,configDirectory=claudeConfigDirectory(),window=null}={}){
  const none=reason=>({sessionId:sessionId??null,entries:null,reason});
  if(!sessionId)return none('CLAUDE_CODE_SESSION_ID が無い');
  if(!SESSION_ID.test(sessionId))return none('session idの形が想定外');
  const projects=path.join(configDirectory,'projects');
  let dirs;try{dirs=fs.readdirSync(projects,{withFileTypes:true}).filter(d=>d.isDirectory());}catch{return none('Claude Codeの記録のdirectoryを読めない');}
- const entries=[];let found=false;
+ const entries=[];let found=false,partial=false;
  for(const dir of dirs){
   const file=path.join(projects,dir.name,`${sessionId}.jsonl`);
   try{const st=fs.statSync(file);if(!st.isFile()||st.size>MAX_TRANSCRIPT)continue;
-   found=true;const records=[];for(const line of fs.readFileSync(file,'utf8').split('\n')){if(!line)continue;try{records.push(JSON.parse(line));}catch{continue;}}
+   found=true;const records=[],stop=window?stopAt(window):()=>false;
+   const read=linesFromEnd(file,st.size,line=>{if(!line)return false;let r;try{r=JSON.parse(line);}catch{return false;}records.push(r);return stop(r);});
+   records.reverse();if(!read.whole)partial=true;
    // #2379: a command row's companion is the next user row; any number of attachment or system rows (hook output and
    // the like) may lie between, and an assistant row ends the search (r0-Q1).
    const companion=i=>{for(let j=i+1;j<records.length;j++){const x=records[j];if(x?.type==='user')return x;if(x?.type==='assistant')return undefined;}return undefined;};
@@ -101,7 +148,7 @@ export function sessionEntries({sessionId=process.env.CLAUDE_CODE_SESSION_ID,con
   }catch{continue;}
  }
  if(!found)return none('このsessionの記録fileが無い');
- return entries.length?{sessionId,entries}:none('記録に利用者の発話が無い');
+ return entries.length?{sessionId,entries,...partial?{partial}:{}}:none('記録に利用者の発話が無い');
 }
 // #2179 (astra A-M1): texts are compared with each run of whitespace as one space, never removed (「a b」 is not 「ab」).
 // A line break between two non-ASCII characters is a wrapped line of Japanese text (no space belongs there) and is dropped.
@@ -171,7 +218,38 @@ export function reviewBase(recorded,defaultBase,git){
  */
 /** #2791: the line that names the parent's text a subagent was given as a request file (its worktree, no Issue). */
 export const DELEGATION_HINT='このworktreeは親が作業を委ねたsubagentが作った。元要求のIssueが無ければ、親から受けた委任の本文を一字も変えずに書いたworktreeの外のfileを--request-fileで渡してもよい（利用者の発話ではない本文として、見出しで分けて依頼に入る）。';
-const CALL_WINDOW=10*60*1000;
+const CALL_WINDOW=10*60*1000,CREATE=Buffer.from('worktree-create'),RESULT=Buffer.from('tool_result');
+/**
+ * #2842: the lines of a record worktreeMaker reads, in file order, without decoding and parsing the rest: every line that
+ * names worktree-create, and each line naming tool_result that holds the id of a call those lines start (as JSON writes
+ * it: "tool_use_id":"<id>"). A line naming tool_result with no id in that form is taken too (written another way). The
+ * lines left out are ones the scan of every line passed over or could take nothing from (no result of such a call), so
+ * the calls and results found are the same. One pass over the bytes for each of the two words.
+ */
+const KEY=Buffer.from('"tool_use_id":"');
+function makerLines(buf){
+ const lineAt=i=>{const s=buf.lastIndexOf(0x0a,i)+1,e=buf.indexOf(0x0a,i);return [s,e<0?buf.length:e];};
+ const starts=new Map(),ids=new Set();
+ for(let i=buf.indexOf(CREATE);i>=0;){
+  const [s,e]=lineAt(i);starts.set(s,e);i=buf.indexOf(CREATE,e);
+  try{const r=JSON.parse(buf.toString('utf8',s,e));for(const c of Array.isArray(r?.message?.content)?r.message.content:[])if(c?.type==='tool_use'&&typeof c.id==='string')ids.add(c.id);}catch{/* no call */}
+ }
+ for(let i=buf.indexOf(RESULT);i>=0;){
+  const [s,e]=lineAt(i);i=buf.indexOf(RESULT,e);
+  if(starts.has(s))continue;
+  let take=true;
+  for(let k=buf.indexOf(KEY,s);k>=0&&k<e;k=buf.indexOf(KEY,k+1)){
+   take=false;const from=k+KEY.length,to=buf.indexOf(0x22,from);
+   if(to>=0&&to<e&&ids.has(buf.toString('utf8',from,to))){take=true;break;}
+   // An id JSON escapes (a backslash before its closing quote): parsed to be sure.
+   if(to>from&&buf[to-1]===0x5c){take=true;break;}
+  }
+  if(take)starts.set(s,e);
+ }
+ return [...starts.keys()].sort((a,b)=>a-b).map(s=>buf.toString('utf8',s,starts.get(s)));
+}
+/** The first line of a record that holds more than blanks ('' when none). */
+function firstLine(buf){for(let s=0;s<buf.length;){const e=buf.indexOf(0x0a,s),end=e<0?buf.length:e,line=buf.toString('utf8',s,end);if(line.trim())return line;s=end+1;}return '';}
 export function worktreeMaker({worktree,origin,configDirectory=claudeConfigDirectory()}){
  if(!worktree||!origin?.sessionId||!SESSION_ID.test(origin.sessionId)||!Number.isFinite(origin.createdAt))return null;
  const names=new Set([String(worktree),path.resolve(worktree)]);try{names.add(fs.realpathSync(worktree));}catch{/* the path as given */}
@@ -185,11 +263,11 @@ export function worktreeMaker({worktree,origin,configDirectory=claudeConfigDirec
   const files=[[path.join(base,`${origin.sessionId}.jsonl`),'self']];
   try{for(const f of fs.readdirSync(sub))if(/^agent-[A-Za-z0-9_-]+\.jsonl$/.test(f))files.push([path.join(sub,f),'subagent']);}catch{/* no subagents */}
   for(const [file,kind] of files){
-   let text;try{const st=fs.statSync(file);if(!st.isFile()||st.size>MAX_TRANSCRIPT||st.mtimeMs<origin.createdAt-CALL_WINDOW)continue;text=fs.readFileSync(file,'utf8');}catch{continue;}
-   if(!text.includes('worktree-create'))continue;
-   const calls=new Map();let task=null,first=true;
-   for(const line of text.split('\n')){
-    if(first&&kind==='subagent'&&line.trim()){first=false;try{const r=JSON.parse(line);if(r?.type==='user'&&r.isSidechain){const t=textsOf(r.message?.content).join('\n\n');if(t.trim())task=t;}}catch{/* no task */}}
+   let buf;try{const st=fs.statSync(file);if(!st.isFile()||st.size>MAX_TRANSCRIPT||st.mtimeMs<origin.createdAt-CALL_WINDOW)continue;buf=fs.readFileSync(file);}catch{continue;}
+   if(buf.indexOf(CREATE)<0)continue;
+   const calls=new Map();let task=null;
+   if(kind==='subagent'){try{const r=JSON.parse(firstLine(buf));if(r?.type==='user'&&r.isSidechain){const t=textsOf(r.message?.content).join('\n\n');if(t.trim())task=t;}}catch{/* no task */}}
+   for(const line of makerLines(buf)){
     if(!line.includes('worktree-create')&&!line.includes('tool_result'))continue;
     let r;try{r=JSON.parse(line);}catch{continue;}
     const content=Array.isArray(r?.message?.content)?r.message.content:[];
@@ -345,7 +423,9 @@ export function requestCapture(worktree,{session=sessionEntries,configDirectory}
   const stateDir=reviewStateDir(worktree),origin=stateDir?readOrigin(stateDir):null;
   if(!origin?.sessionId)return {ok:false,reason:null};
   const maker=worktreeMaker({worktree,origin,...configDirectory?{configDirectory}:{}});
-  const r=sessionRequest({origin,session:session({sessionId:origin.sessionId}),boundary:originBoundary(worktree,origin),maker});
+  // #2842: only the end of the record, up to the last prompt by the start (and SLACK before it). Whether the start is taken
+  // and why not depend on that prompt alone; the older ones fill only the text of the request, which is not asked here.
+  const r=sessionRequest({origin,session:session({sessionId:origin.sessionId,window:{after:Infinity,upTo:origin.createdAt}}),boundary:originBoundary(worktree,origin),maker});
   // #2791 (review 001 H1): a subagent's worktree: the next line names the text its parent gave it as a request file too.
   return r.ok?{ok:true,reason:null}:{ok:false,reason:r.kind==='unidentified'?r.reason:null,delegated:maker?.by==='subagent'};
  }catch{return {ok:false,reason:null};}
