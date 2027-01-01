@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {sessionEntries,sessionRequest,worktreeMaker,linesFromEnd,requestCapture} from '../src/session-request.mjs';
 import {recordOrigin} from '../src/review-run.mjs';
-import {git,setup} from './helpers/review-run-fixtures.mjs';
+import {git,setup,INITIAL} from './helpers/review-run-fixtures.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const SID='2842abcd-tail-read',T0=Date.parse('2026-12-31T00:00:00Z'),MIN=60*1000;
@@ -47,11 +47,22 @@ test('#2842: given a file with multi-byte text and lines longer than a chunk, wh
  const file=path.join(config,'f.jsonl');
  for(const text of ['','a','\n','a\n','\n\nb','あ\nいう\n\nえお',`${'長'.repeat(5000)}\n短い\n${'字'.repeat(70)}`,'x'.repeat(10)+'\r\n'+'y']){
   fs.writeFileSync(file,text);const size=fs.statSync(file).size;
-  for(const chunk of [1,2,3,7,64,1<<20])assert.deepEqual(linesFromEnd(file,size,()=>false,chunk),{lines:text.split('\n'),whole:true},`${JSON.stringify(text.slice(0,20))} chunk ${chunk}`);
+  for(const chunk of [1,2,3,7,64,1<<20]){
+   const {lines,whole}=linesFromEnd(file,size,()=>false,chunk);
+   assert.deepEqual({lines,whole},{lines:text.split('\n'),whole:true},`${JSON.stringify(text.slice(0,20))} chunk ${chunk}`);
+   // Stopped at any line, then read on: the two parts are the whole file's lines, none read twice.
+   for(const at of text.split('\n').keys()){
+    let k=0;const part=linesFromEnd(file,size,()=>k++===at,chunk),rest=part.more();
+    assert.deepEqual([...rest.lines,...part.lines],text.split('\n'),`${JSON.stringify(text.slice(0,20))} chunk ${chunk} stop ${at}`);
+   }
+  }
  }
- // A stop: the lines from the one that stopped it to the end, in file order.
- fs.writeFileSync(file,'一\n二\n三\n四\n');
- assert.deepEqual(linesFromEnd(file,fs.statSync(file).size,line=>line==='三',2),{lines:['三','四',''],whole:false});
+ // A stop: the lines from the one that stopped it to the end, in file order; the bytes read so far are given.
+ fs.writeFileSync(file,'一\n二\n三\n四\n');const seen=[];
+ const stopped=linesFromEnd(file,fs.statSync(file).size,(line,read)=>{seen.push(read);return line==='三';},2);
+ assert.deepEqual({lines:stopped.lines,whole:stopped.whole},{lines:['三','四',''],whole:false});
+ assert.ok(seen.every((n,i)=>n>0&&n<=16&&(i===0||n>=seen[i-1])),JSON.stringify(seen));
+ assert.deepEqual(stopped.more().lines,['一','二']);
 });
 
 test('#2842: given long sessions and the starts of their works, when the record is read from its end, then sessionRequest gives what the whole record gives, and the reading stops before the start of the file',t=>{
@@ -85,6 +96,9 @@ test('#2842: given long sessions and the starts of their works, when the record 
   assert.deepEqual(after.entries?.filter(e=>Number.isFinite(e.at)&&e.at>c.created)??[],whole.entries.filter(e=>Number.isFinite(e.at)&&e.at>c.created),JSON.stringify(c));
  }
  assert.ok(stopped>=cases.length/2,`the reading stopped early in ${stopped} of ${cases.length} cases`);
+ // The rest read on (more): the result of the whole record.
+ const part=sessionEntries({sessionId:SID,configDirectory:config,window:{after:timeOf(rows,'a-toolu_101_2'),upTo:timeOf(rows,'a-toolu_113_2')}});
+ assert.equal(part.partial,true);const {sessionId,entries}=part.more();assert.deepEqual({sessionId,entries},whole);
  // A boundary of 0 (the session's first worktree) reads the whole record: the count of older prompts is in the request.
  assert.equal(sessionEntries({sessionId:SID,configDirectory:config,window:{after:0,upTo:timeOf(rows,'h100')}}).partial,undefined);
 });
@@ -101,7 +115,9 @@ test('#2842: given a queued prompt whose typed row is named by an attachment wri
  }
 });
 
-// The whole read worktreeMaker did before #2842 (the reference the byte scan must agree with).
+// The whole read worktreeMaker did before #2842 (the reference the reading from the end must agree with), with the one rule
+// #2842 adds: a call started more than CALL_WINDOW (10 minutes) before the origin is not counted.
+const WINDOW=10*MIN;
 function wholeMaker({worktree,origin,configDirectory}){
  const textsOf=c=>typeof c==='string'?[c]:Array.isArray(c)?c.filter(x=>x?.type==='text'&&typeof x.text==='string').map(x=>x.text):[];
  const names=new Set([String(worktree),path.resolve(worktree)]);
@@ -121,7 +137,7 @@ function wholeMaker({worktree,origin,configDirectory}){
     if(!line.includes('worktree-create')&&!line.includes('tool_result'))continue;
     let r;try{r=JSON.parse(line);}catch{continue;}
     for(const c of Array.isArray(r?.message?.content)?r.message.content:[]){
-     if(r.type==='assistant'&&c?.type==='tool_use'&&c.name==='Bash'&&typeof c.id==='string'&&/\bworktree-create\b/.test(String(c.input?.command??''))&&Date.parse(r.timestamp??'')<=origin.createdAt)calls.set(c.id,null);
+     if(r.type==='assistant'&&c?.type==='tool_use'&&c.name==='Bash'&&typeof c.id==='string'&&/\bworktree-create\b/.test(String(c.input?.command??''))&&Date.parse(r.timestamp??'')<=origin.createdAt&&!(Date.parse(r.timestamp??'')<origin.createdAt-WINDOW))calls.set(c.id,null);
      else if(r.type==='user'&&c?.type==='tool_result'&&calls.has(c.tool_use_id))calls.set(c.tool_use_id,resultText(c.content));
     }
    }
@@ -141,7 +157,9 @@ test('#2842: given the calls of worktree-create in the session and its subagents
  const sub=(rows,task='親の委任の本文です。')=>[{type:'user',isSidechain:true,uuid:'s0',timestamp:iso(T0),message:{role:'user',content:task}},...rows.map(r=>({...r,isSidechain:true}))];
  const cases={
   'pending in the session only':{self:[...noise(50),bash('toolu_c1',now-1000,create(1))]},
-  'pending in a subagent, an old unanswered call in the session':{self:[bash('toolu_old',T0,create(0)),...noise(50)],agents:{a1:sub([bash('toolu_c2',now-1000,create(2))])}},
+  'pending in a subagent, an old unanswered call in the session':{self:[bash('toolu_old',T0,create(0)),...noise(50)],agents:{a1:sub([bash('toolu_c2',now-1000,create(2))])},want:{by:'subagent',task:'親の委任の本文です。'}},
+  'pending in a subagent, an unanswered call in the session within the window':{self:[...noise(50),bash('toolu_recent',now-5*MIN,create(0))],agents:{a1:sub([bash('toolu_c2',now-1000,create(2))])},want:null},
+  'a long record older than the window, the call at its end':{self:[...noise(400),bash('toolu_c9',now-1000,create(9))],want:{by:'self',task:null}},
   'result names the path in a subagent':{self:noise(20),agents:{a1:sub([bash('toolu_c3',now-2000,create(3)),result('toolu_c3',now-1000,JSON.stringify({repo:wt}))])}},
   'result names another path':{self:[bash('toolu_c4',now-2000,create(4)),result('toolu_c4',now-1000,JSON.stringify({repo:'/repo/.worktrees/other'}))]},
   'result before its call, and a quoted id':{self:[result('toolu_c5',now-3000,JSON.stringify({repo:wt})),bash('toolu_c5',now-2000,create(5)),bash('toolu_q',now-1500,'echo "toolu_c5"'),result('toolu_q',now-1400,'"toolu_c5" tool_result')]},
@@ -154,7 +172,9 @@ test('#2842: given the calls of worktree-create in the session and its subagents
   const config=write(t,c.self);
   for(const [id,rows] of Object.entries(c.agents??{})){const dir=path.join(config,'projects','-repo',SID,'subagents');fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,`agent-${id}.jsonl`),'\n'+rows.map(r=>JSON.stringify(r)).join('\n')+'\n');}
   const origin={sessionId:SID,createdAt:now};
-  assert.deepEqual(worktreeMaker({worktree:wt,origin,configDirectory:config}),wholeMaker({worktree:wt,origin,configDirectory:config}),name);
+  const got=worktreeMaker({worktree:wt,origin,configDirectory:config});
+  assert.deepEqual(got,wholeMaker({worktree:wt,origin,configDirectory:config}),name);
+  if('want' in c)assert.deepEqual(got,c.want,name);
  }
 });
 
@@ -177,4 +197,69 @@ test('#2842: given worktree-create asking whether the request is captured, when 
   const got=requestCapture(w,{session:o=>sessionEntries({...o,configDirectory:config}),configDirectory:config});
   assert.deepEqual(got,requestCapture(w,{session:o=>sessionEntries({sessionId:o.sessionId,configDirectory:config}),configDirectory:config}),`block ${b}`);
  }
+});
+
+test('#2842: given a previous worktree far back (or none) and a long record, when the reading passes TAIL_LIMIT after the last prompt by the start, then it stops, the start and the later prompts are those of the whole record, and the request says the older prompts were not read',t=>{
+ const rows=build(60,{size:600}),config=write(t,rows),whole=sessionEntries({sessionId:SID,configDirectory:config});
+ const created=timeOf(rows,'a-toolu_52_2')+30*1000,origin={schema:'asc-review-origin/v1',sessionId:SID,createdAt:created,base:'main',issue:2842+52%3};
+ for(const boundary of [0,timeOf(rows,'a-toolu_5_2')]){
+  const part=sessionEntries({sessionId:SID,configDirectory:config,window:{after:boundary,upTo:created},limit:256*1024});
+  assert.equal(part.truncated,true);assert.equal(part.partial,true);
+  const got=sessionRequest({origin,session:part,boundary}),want=sessionRequest({origin,session:whole,boundary});
+  assert.equal(got.ok,true);assert.equal(got.start,want.start);assert.deepEqual(got.additions,want.additions);assert.deepEqual(got.nextStart,want.nextStart);
+  assert.match(got.text,/記録の末尾32 MBより前の発話は読んでいない/);assert.doesNotMatch(want.text,/読んでいない/);
+  // The newest of the earlier prompts are the whole record's (only the older ones are not read).
+  assert.deepEqual(got.earlier,want.earlier.slice(want.earlier.length-got.earlier.length));
+  // Read on (more), the result is the whole record's.
+  assert.deepEqual(sessionRequest({origin,session:part.more(),boundary}),want);
+ }
+});
+
+test('#2842 (r0-Q1): given a queued prompt whose attachment is written before its typed row (the order Claude Code writes them), when the stop point falls just before the pair, then the typed row is dropped and the queued prompt kept, as in the whole record',t=>{
+ const text='作業中に送った追記の本文で、二十字を超える長さがある。';
+ const gap=[0,100,60*1000,9*MIN];
+ for(const d of gap){
+  const q=T0+60*MIN;
+  const rows=[human('h0',T0,'最初の依頼を進めてください。'),...Array.from({length:40},(_,i)=>result(`x${i}`,T0+(i+1)*MIN,filler(10,i))),
+   queued('q1',q,text,'t1'),human('t1',q+d,text),result('y',q+d+MIN,'ok')];
+  const config=write(t,rows),whole=sessionEntries({sessionId:SID,configDirectory:config});
+  for(const boundary of [q-MIN,q+1,q+d]){
+   const origin={schema:'asc-review-origin/v1',sessionId:SID,createdAt:q+d+2*MIN,base:'main',issue:null};
+   const part=sessionEntries({sessionId:SID,configDirectory:config,window:{after:boundary,upTo:origin.createdAt}});
+   assert.deepEqual(sessionRequest({origin,session:part,boundary}),sessionRequest({origin,session:whole,boundary}),`gap ${d} boundary ${boundary-q}`);
+  }
+ }
+});
+
+test('#2842 (review M2): given review-run reading the records itself (no session given to it), when the start is identified, not identified, or another session resumed the work, then the request it gives the Reviewer, and its stop, are those of the whole records',async t=>{
+ const rows=build(40),SID2='2842abcd-resumed-b';
+ const created=timeOf(rows,'a-toolu_32_2')+30*1000,boundary=timeOf(rows,'a-toolu_28_2')+30*1000;
+ const later=[human('z1',created+5*MIN,'再開した session での、この作業への追記の本文です。'),result('z2',created+6*MIN,'ok')];
+ const saved={dir:process.env.CLAUDE_CONFIG_DIR,sid:process.env.CLAUDE_CODE_SESSION_ID};
+ t.after(()=>{for(const [k,v] of [['CLAUDE_CONFIG_DIR',saved.dir],['CLAUDE_CODE_SESSION_ID',saved.sid]])if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ const runs=async({issue,sid=SID,args=[]})=>{
+  const out=[];
+  for(const mode of ['own','whole']){
+   const f=setup(t);f.review(INITIAL);
+   const config=write(t,rows);const dir=path.join(config,'projects','-repo');fs.writeFileSync(path.join(dir,`${SID2}.jsonl`),later.map(r=>JSON.stringify(r)).join('\n')+'\n');
+   process.env.CLAUDE_CONFIG_DIR=config;process.env.CLAUDE_CODE_SESSION_ID=sid;
+   const read=id=>sessionEntries({sessionId:id,configDirectory:config});
+   const extra={sessionTexts:undefined,origin:()=>({schema:'asc-review-origin/v1',sessionId:SID,createdAt:created,base:'main',issue}),boundary:()=>boundary,configDirectory:config,...mode==='whole'?{session:()=>read(sid),sessionOf:read}:{}};
+   const file=path.join(f.root,'req.txt');fs.writeFileSync(file,'#2843 の作業 10 を進めてください。長い依頼の本文です。');
+   const r=await f.run(args.map(a=>a==='<file>'?file:a),extra);
+   const norm=text=>String(text).split(f.root).join('<root>').split(config).join('<config>').replace(/log: \S+test\.log/g,'log: <log>').replace(/試験\d+分\d+秒/g,'試験<time>');
+   out.push({exitCode:r.exitCode,stdout:norm(r.stdout).split('\n').filter(l=>!/試験\d|秒）|ms\)/.test(l)).join('\n'),input:f.launches().map(l=>norm(l.input))});
+  }
+  assert.deepEqual(out[0],out[1]);
+  return out[0];
+ };
+ // Identified: the prompt names this worktree's Issue (the reading stops at the previous worktree).
+ const own=await runs({issue:2842+32%3});
+ assert.equal(own.input.length,1,own.stdout);assert.match(own.input[0],/作業 32 を進めてください/);
+ // Not identified (the prompt names another Issue), with a file holding an older prompt of the session: read on to the start.
+ const file=await runs({issue:2799,args:['--request-file','<file>']});
+ assert.match(file.stdout,/作業開始の発話を特定できない/);
+ // Another session resumed the work: its prompts after the start are given (read from its end to the start).
+ const resumed=await runs({issue:2842+32%3,sid:SID2});
+ assert.equal(resumed.input.length,1,resumed.stdout);assert.match(resumed.input[0],/再開した session での、この作業への追記/);
 });
