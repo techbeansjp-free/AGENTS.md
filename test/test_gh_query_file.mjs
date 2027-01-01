@@ -1,5 +1,5 @@
-// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other gh rows only with ASC_GH_WRITE_GUARD=1 (both off by default).
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 /**
  * #2671: `gh api graphql -F query=@<file>` is judged by the text of the file (src/gh-query-file.mjs), not refused as a
  * query that cannot be read, when the hook can read the file as gh will: a regular file, not named elsewhere in the same
@@ -54,7 +54,7 @@ function repo(t){
  return root;
 }
 const input=(cwd,command)=>({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}});
-const decide=(cwd,command,{env={ASC_MERGE_GUARD:'1'}}={})=>toolDecision(input(cwd,command),{env,now:T0+1000});
+const decide=(cwd,command,{env={ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}={})=>toolDecision(input(cwd,command),{env,now:T0+1000});
 const file=(root,name)=>path.join(root,'q',`${name}.graphql`);
 const REPORT2=f=>`gh project item-add 1 --owner o --url https://github.com/o/r/issues/1 --format json --jq .id | xargs -I{} gh api graphql -F query=@${f} -f item={}`;
 
@@ -83,8 +83,8 @@ test('a query file without enqueuePullRequest or a mutation of the table is read
  ]){
   assert.deepEqual(queueCalls(command,0,{cwd:root}),[],command);
   assert.deepEqual(writeCalls(command,0,{cwd:root}),[],command);
-  assert.equal(mergeDecision(input(root,command),{env:{ASC_MERGE_GUARD:'1'}}),null,command);
-  assert.equal(ghWriteDecision(input(root,command),{env:{ASC_MERGE_GUARD:'1'}}),null,command);
+  assert.equal(mergeDecision(input(root,command),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),null,command);
+  assert.equal(ghWriteDecision(input(root,command),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),null,command);
   assert.notEqual(decide(root,command)?.decision,'deny',command);
  }
 });

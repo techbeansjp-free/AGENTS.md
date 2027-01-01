@@ -7,14 +7,8 @@
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import {deleteDecision} from '../src/delete-guard.mjs';
-import {launcherNamed,launchedCommand} from '../src/external-change-guard.mjs';
-import {commitRecordDecision} from '../src/edit-context.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {setup} from './helpers/review-run-fixtures.mjs';
-import {recordOrigin} from '../src/review-run.mjs';
 
 process.env.CLAUDE_CONFIG_DIR??=tempDir('asc-delete-launcher-config-');
 
@@ -215,25 +209,6 @@ test('criterion 4: ordinary deletions in the working areas behind a launcher sti
 
 test('an irreversible deletion stays refused (also behind a launcher)',()=>{
  for(const c of ['rm -rf /','mise exec -- rm -rf /','uv run rm -rf ~','setsid rm -rf /','pnpm exec rm -rf ~','npx rm -rf ~','chroot /x rm -rf /r/repo/build'])assert.equal(decide(c),'deny',c);
-});
-
-// The package runners (npm, npx, bunx, pnpx) are in LAUNCHERS for the delete guard only (runner:true). The commit guard,
-// whose launchers are out of this change's scope, still reads them as on main: not as launchers of the table (launcher(n)
-// without runners), only with its own grammar of the package runners.
-test('the package runners added to LAUNCHERS for the delete guard do not change the commit guard',async t=>{
- for(const n of ['npm','npx','bunx','pnpx'])assert.equal(launcherNamed(n),false,n);
- for(const c of ['npm exec -- git commit','npx git commit','bunx git commit','pnpx git commit'])assert.equal(launchedCommand(c.split(' ')),null,c);
- for(const n of ['mise','uv','setsid','pnpm','chroot'])assert.equal(launcherNamed(n),true,n);
- const f=setup(t,{testCommand:true});
- recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
- fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
- assert.equal((await f.run(['--pre-commit'])).exitCode,0);
- const inside=path.join(f.repo,'lib'),call=command=>({session_id:'s',cwd:inside,tool_name:'Bash',tool_input:{command}});
- // what main's commit guard decides for them, with its own grammar of the package runners (runnerCode): npm exec -- git
- // commit is read as the git commit (passes after a pass), npx, bunx and pnpx as a commit whose place is not read
- const d=c=>commitRecordDecision(call(c));
- assert.equal(d('npm exec -- git commit -am x'),null);
- for(const c of ['npx git commit -am x','bunx git commit -am x','pnpx git commit -am x']){assert.equal(d(c)?.decision,'deny',c);assert.match(d(c).reason,/どのworktreeでcommitするかを読めない/,c);}
 });
 
 // CodeRabbit: each find -exec action is read to its terminator, with its own record of launchers.

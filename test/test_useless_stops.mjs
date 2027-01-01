@@ -12,7 +12,6 @@ import path from 'node:path';
 import {PassThrough} from 'node:stream';
 import {fileURLToPath} from 'node:url';
 import {preToolUse,toolDecision,runEditContextHook,DECISIONS} from '../src/edit-context.mjs';
-import {ruleGate,gatedRules} from '../src/merge-guard.mjs';
 import {actionRules} from '../src/action-rules.mjs';
 import {RULES} from '../src/rule-delivery.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
@@ -34,8 +33,6 @@ const hook=s=>s?JSON.parse(s).hookSpecificOutput:{};
 
 test('a first bound gh pr merge with a passed merge-check runs: no refusal only to give the merge rule',t=>{
  const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- assert.deepEqual(gatedRules(bash(merge)),[]);
- assert.equal(ruleGate(bash(merge),{once:Object.assign(()=>true,{given:()=>false}),env:{ASC_MERGE_GUARD:'1'}}),null);
  const first=hook(preToolUse(bash(merge,'m1'),state(t)));
  assert.equal(first.permissionDecision,undefined,first.permissionDecisionReason);
  // the merge sections still come with the call
@@ -58,16 +55,15 @@ test('the merge HEAD binding, the merge-check evidence and delete refusals remai
  assert.equal(toolDecision(bash('rm -rf ~'))?.decision,'deny','home delete');
 });
 
-test('the model-selection gate stays: a first model-naming launch is refused once',t=>{
+test('#2681: the model-selection gate is gone: a first model-naming launch is not refused',t=>{
  const agent={session_id:'a1',tool_use_id:'ta1',cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'}};
- assert.deepEqual(gatedRules(agent),['model-selection']);
- assert.equal(hook(preToolUse(agent,state(t))).permissionDecision,'deny');
+ assert.equal(hook(preToolUse(agent,state(t))).permissionDecision,undefined);
 });
 
 test('ASC_SESSION_NAMING_DENY and ASC_REVIEW_WAIT no longer stop anything; the decisions are gone',()=>{
  assert.equal(external.sessionNamingDecision,undefined);
  assert.equal(edit.reviewWaitDecision,undefined);
- assert.equal(DECISIONS.length,8);
+ assert.equal(DECISIONS.length,6);
  const env={ASC_SESSION_NAMING_DENY:'1',ASC_REVIEW_WAIT:'1'};
  assert.equal(toolDecision(bash('claude -p "review this"'),{env}),null);
  assert.equal(toolDecision(bash('codex exec "review this"'),{env}),null);

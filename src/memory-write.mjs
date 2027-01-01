@@ -116,11 +116,15 @@ function removesMemory(command,inside,cwd,home){
  return false;
 }
 
+/** #2681: whether ASC_MEMORY_GUARD turns the refusal on (1, on, true, yes); off by default (the coordinator's decision,
+ * comment 8290078809: the Host's own confirmation of the write stays, and the memory line of the ways to write tells it). */
+export const memoryGuardOn=(env=process.env)=>/^(?:1|on|true|yes)$/i.test(String((env??process.env).ASC_MEMORY_GUARD??'').trim());
 /** The PreToolUse decision on a Bash command that writes into this session's Claude Code memory: a deny with the
- * guidance, or null. Any failure gives null (an ask would bring back the approval this removes). */
-export function memoryWriteDecision(input,{home=os.homedir()}={}){
+ * guidance, or null (always null unless ASC_MEMORY_GUARD is on). Any failure gives null (an ask would bring back the
+ * approval this removes). */
+export function memoryWriteDecision(input,{home=os.homedir(),env=process.env}={}){
  try{
-  if(input?.tool_name!=='Bash'||input?.asc_host==='codex')return null;
+  if(!memoryGuardOn(env)||input?.tool_name!=='Bash'||input?.asc_host==='codex')return null;
   const command=input.tool_input?.command;
   if(typeof command!=='string'||!/memory/i.test(command))return null;
   const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;

@@ -3,7 +3,6 @@
   "nodeTestRemaining": [
     "test/test_baseline_pin.mjs",
     "test/test_candidate.mjs",
-    "test/test_commit_chain_guard.mjs",
     "test/test_edit_context.mjs",
     "test/test_git_commit_guard.mjs",
     "test/test_git_failure.mjs",

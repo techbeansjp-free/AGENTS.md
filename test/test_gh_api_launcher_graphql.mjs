@@ -1,5 +1,5 @@
-// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other gh rows only with ASC_GH_WRITE_GUARD=1 (both off by default).
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 /**
  * The gh calls the merge guard reads (gh pr merge: mergeCalls; gh api writes: writeCalls; the merge queue: queueCalls)
  * share one reading of the command a launcher runs (mise exec --, setsid, stdbuf, flock and the rest of the launchers
@@ -35,7 +35,7 @@ function repo(t){
  git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
  return root;
 }
-const decide=(cwd,command,env={ASC_MERGE_GUARD:'1'})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now:T0+1000});
+const decide=(cwd,command,env={ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now:T0+1000});
 const gql=doc=>`gh api graphql -f query='${doc}'`;
 const ENQUEUE=`gh api graphql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){clientMutationId}}' -f id=${ID} -f h=${H}`;
 

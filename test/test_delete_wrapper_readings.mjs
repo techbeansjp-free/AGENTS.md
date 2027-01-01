@@ -17,10 +17,10 @@ const REPO='/r/repo',HOME='/Users/u';
 const options={home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{}};
 const decide=(command,cwd=REPO)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},options)?.decision??'pass';
 
-// Deletions with each decision when written alone (deny: a root, a variable not assigned; pass: every other path, or not
-// recursive). The last three of pass asked on main (outside the working areas); #2829 lets them pass behind every wrapper.
-const ALONE={deny:['rm -rf /','rm -rf ~','rm -rf "$DIR"','rm -rf .git','find / -delete'],
- pass:['rm -rf ./build','rm -rf /tmp/asc-x','rm -f "$DIR/x"','rm -rf /opt/homebrew/var/x','rm -rf ~/other/build','rm -rf /etc/ssl']};
+// Deletions with each decision when written alone (deny: a root; pass: every other path, a variable not assigned
+// (#2681: a target not read passes), or not recursive). The last three of pass asked on main (outside the working areas); #2829 lets them pass behind every wrapper.
+const ALONE={deny:['rm -rf /','rm -rf ~','rm -rf .git','find / -delete'],
+ pass:['rm -rf "$DIR"','rm -rf ./build','rm -rf /tmp/asc-x','rm -f "$DIR/x"','rm -rf /opt/homebrew/var/x','rm -rf ~/other/build','rm -rf /etc/ssl']};
 // Wrappers whose options are read by getopt (WRAPPER_OPTIONS of src/external-change-guard.mjs): long options with the
 // value in the next word or after =, short ones glued or apart, and the program named by its path.
 const WRAPPED=['sudo --user root','sudo --user=root','sudo -u root','sudo -uroot','sudo -n -u root','sudo --non-interactive --user root',
@@ -57,10 +57,10 @@ test('the place that a wrapper option moves the command to (env -C, sudo -D) res
  assert.equal(decide(`env -C ${REPO} rm -rf build`),decide(`rm -rf ${REPO}/build`));
  assert.equal(decide(`env -C ${REPO} rm -rf build`),'pass');
  // a place not read: a relative target is judged in the shell's directory, as before (no new confirmation); one that
- // names the place itself, above it or every entry of it is refused (it may be a root, the home or the working area)
+ // names the place itself, above it or every entry of it is not read either, so it passes (#2681)
  for(const w of ['env -C "$D"','sudo -D "$D"','sudo -i','sudo --login','sudo -R /c']){
   assert.equal(decide(`${w} rm -rf build`),decide('rm -rf build'),w);
-  for(const t of ['.','..','../x','*','./'])assert.equal(decide(`${w} rm -rf ${t}`),'deny',`${w} ${t}`);
+  for(const t of ['.','..','../x','*'])assert.equal(decide(`${w} rm -rf ${t}`),'pass',`${w} ${t}`);
   assert.equal(decide(`${w} rm -rf ~`),'deny',w);
  }
  assert.equal(decide('env -C "$D" rm -rf /tmp/asc-x'),'pass');
@@ -74,20 +74,20 @@ test('a deletion that a launcher starts or a program runs as a string is judged 
   for(const r of RUNS)assert.equal(decide(r(c)),want,r(c));
  }
  // su and runuser run the code as another user (su - and -l in that user's home): the place is not read, so a relative
- // target is judged in the shell's directory and one that names the place itself is refused
+ // target is judged in the shell's directory and one that names the place itself is not read, so it passes (#2681)
  for(const r of ['su -c','su root -c','su - root -c','su -l root -c','su --command','runuser -l root -c']){
   assert.equal(decide(`${r} 'rm -rf ~'`),'deny',r);
   assert.equal(decide(`${r} 'rm -rf /'`),'deny',r);
   assert.equal(decide(`${r} 'rm -rf /etc/ssl'`),'pass',r);
   assert.equal(decide(`${r} 'rm -rf build'`),'pass',r);
-  assert.equal(decide(`${r} 'rm -rf .'`),'deny',r);
+  assert.equal(decide(`${r} 'rm -rf .'`),'pass',r);
  }
  assert.equal(decide("su --command='rm -rf /'"),'deny');
  // su and runuser without -c: runuser -u runs the command after its user, the words after su's -- go to the user's
  // shell; judged as that code run as that user (review 002 N2)
  for(const c of ['runuser -u root -- rm -rf /','runuser -u root rm -rf ~','runuser --user=root -- rm -rf /',"su - root -- -c 'rm -rf /'",
   "su root -- -c 'rm -rf ~'","runuser -l root -- -c 'rm -rf /'","runuser -u root -- sh -c 'rm -rf /'","runuser -u root -- bash -c 'rm -rf ~'",
-  "runuser -u root -- env sh -c 'rm -rf /'","runuser -u root sh -c 'rm -rf /'",'runuser -u root -- rm -rf $HOME','runuser -u root rm -rf /*',
+  "runuser -u root -- env sh -c 'rm -rf /'","runuser -u root sh -c 'rm -rf /'",'runuser -u root rm -rf /*',
   "watch -x sh -c 'rm -rf /'","watch --exec bash -c 'rm -rf ~'","watch -n 2 -x rm -rf ~"])assert.equal(decide(c),'deny',c);
  // a variable target is judged as written alone (review 004 M1)
  assert.equal(decide('runuser -u root -- rm -rf "$DIR"'),decide('rm -rf "$DIR"'));

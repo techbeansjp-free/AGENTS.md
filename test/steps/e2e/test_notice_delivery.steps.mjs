@@ -14,10 +14,8 @@ import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 import {editContext,preToolUse,onceGiven,defaultStateDir} from '../../../src/edit-context.mjs';
 import {promptContext} from '../../../src/prompt-context.mjs';
-import {ruleGate} from '../../../src/merge-guard.mjs';
 import {deliveryOf,readMarker,pendingContent,removeIfSame,publishNotice,noticeState,withNoticeLock} from '../../../src/notice-delivery.mjs';
 import {tempDir} from '../../helpers/temp-dir.mjs';
-import {publishSource,waitSource} from '../../helpers/peer-file.mjs';
 import {passedEvidence} from '../../helpers/merge-evidence.mjs';
 
 const root=fileURLToPath(new URL('..',__origUrl));
@@ -94,29 +92,7 @@ Then(...nodeTest('Codex missing prompt or call notice recovers ordinary display 
  };
  const boundary=()=>rollout(5000,'event_msg',{type:'raw_response_completed'});
  const laterOutput=()=>rollout(6000,'response_item',{type:'function_call_output',call_id:'later',output:'ordinary result'});
- for(const origin of ['prompt','tool']){
-  const {file,stateDir,write:w}=setup(t),sid=`codex-missing-${origin}`,o={stateDir,env:{}},gated={...bash(sid,'next',"node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o",file),asc_host:'codex'};
-  // #2716: the gate is the model-selection rule's only (a merge is not gated)
-  const firstPrompt={session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'サブエージェントに委譲してよいか確認する',transcript_path:file,asc_host:'codex'};
-  if(origin==='prompt')assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/サブエージェントのモデル選択/);
-  else{
-   const first={...gated,tool_use_id:'initial'};
-   assert.equal(ruleGate(first,{once:onceGiven(first,stateDir),env:{}}).decision,'deny');
-  }
-  backdate(stateDir);
-  const pending=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
-  assert.equal(pending.decision,'deny');
-  assert.match(pending.reason,/同じ応答/);
-  w([boundary(),laterOutput()]);
-  const recovering=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
-  // #2829: an unconfirmed delivery is left to the Host (the hooks never ask)
-  assert.equal(recovering,null,origin);
-  assert.match(ctx(promptContext(firstPrompt,o)).additionalContext,/サブエージェントのモデル選択/,origin);
-  const pendingAgain=ruleGate(gated,{once:onceGiven(gated,stateDir),env:{}});
-  // New notice generation has no proof of delivery; the gate never grants permission from the old generation.
-  assert.equal(pendingAgain.decision,'deny');
-  assert.match(pendingAgain.reason,/同じ応答/);
- }
+ // #2681: the model-selection gate (ruleGate) is gone; ordinary guidance recovers as before
  const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
  const first={...write('codex-missing-ordinary','initial',file),asc_host:'codex'};
  assert.deepEqual(editContext(first,o).sections,['precheck','method','implementation']);
@@ -127,57 +103,9 @@ Then(...nodeTest('Codex missing prompt or call notice recovers ordinary display 
  assert.equal(editContext({...first,tool_use_id:'parallel-next'},o).output,'');
 },{mayskip:false}));
 
-Then(...nodeTest('criterion 2: a gate refusal whose hook was cancelled does not let the next model-naming launch through',undefined,t=>{
- const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
- const first=ctx(preToolUse(agent('g1','t1',file),o));
- assert.equal(first.permissionDecision,'deny');
- // Cancelled: the Host ran the launch anyway, and its result holds no rule.
- w([use('t1','Agent'),cancelled('t1'),result('t1','merged')]);
- const second=ctx(preToolUse(agent('g1','t2',file),o));
- assert.equal(second.permissionDecision,'deny');
- assert.match(second.permissionDecisionReason,/モデル選択の規則をこのsessionでまだ示していない/,'the whole rule again, not the short reason');
- // Delivered this time (the refusal's reason is the call's result): the next response's launch runs.
- w([use('t1','Agent'),cancelled('t1'),result('t1','merged'),use('t2','Agent'),result('t2',`PreToolUse:Agent hook error: ${second.permissionDecisionReason}`),{type:'api-request'}]);
- assert.equal(ctx(preToolUse(agent('g1','t3',file),o)).permissionDecision,undefined);
-},{mayskip:false}));
 
-Then(...nodeTest('a competing notice claim keeps a model-selection decision pending',undefined,t=>{
- const {file}=setup(t);
- for(const state of ['pending','delivered','none']){
-  let reads=0;
-  const once=Object.assign(()=>false,{given:()=>state!=='none',state:()=>reads++===0?'none':state});
-  const decision=ruleGate(agent('s','t',file),{once});
-  assert.equal(decision.decision,'deny');
-  assert.match(decision.reason,/モデル選択の規則/);
-  assert.equal(reads,2);
- }
-},{mayskip:false}));
 
-Then(...nodeTest('criterion 2: the model gate, and a rule given with an earlier result still pending refuses with the short reason',undefined,t=>{
- const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{}}};
- assert.equal(ctx(preToolUse(agent('a1','t1',file),o)).permissionDecision,'deny');
- w([use('t1','Agent'),cancelled('t1'),result('t1','launched')]);
- const again=ctx(preToolUse(agent('a1','t2',file),o));
- assert.match(again.permissionDecisionReason,/モデル選択の規則をこのsessionでまだ示していない/);
- // t2's call is not over yet (its records not written): a third launch is refused with the short reason.
- const third=ctx(preToolUse(agent('a1','t3',file),o));
- assert.equal(third.permissionDecision,'deny');assert.match(third.permissionDecisionReason,/同じ応答/);
- // gh pr view gives the merge rule with its result; lost (cancelled), the merge is still not refused (#2716: merge-check gives it).
- const view=ctx(preToolUse(bash('a2','v1','gh pr view 12',file),o));
- assert.match(view.additionalContext,/許可の段階と範囲/);
- w([use('v1'),cancelled('v1'),result('v1','pr')]);
- const merge=ctx(preToolUse(bash('a2','v2',`gh pr merge 12 --merge --match-head-commit ${H}`,file),{...o,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}}));
- assert.equal(merge.permissionDecision,undefined);
-},{mayskip:false}));
 
-Then(...nodeTest('review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later launch with the short reason',undefined,t=>{
- const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
- assert.equal(ctx(preToolUse(agent('r1','t1',file),o)).permissionDecision,'deny');
- const later=new Date(Date.now()+5000).toISOString();
- w([{...use('t5'),timestamp:later},{...result('t5'),timestamp:later}]);
- const again=ctx(preToolUse(agent('r1','t6',file),o));
- assert.match(again.permissionDecisionReason,/モデル選択の規則をこのsessionでまだ示していない/,'the whole rule again');
-},{mayskip:false}));
 
 Then(...nodeTest('a prompt rule: delivered by the prompt hook\'s context, lost when the prompt hook was cancelled',undefined,t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
@@ -190,10 +118,13 @@ Then(...nodeTest('a prompt rule: delivered by the prompt hook\'s context, lost w
  // Another session: the prompt hook was cancelled, and the model answered.
  promptContext(prompt('p2'),{stateDir,env:{}});
  w([{type:'attachment',timestamp:later,attachment:{type:'hook_cancelled',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u2',timedOut:true}},{...use('x2'),timestamp:later}]);
- assert.equal(ctx(preToolUse(agent('p2','m2',file),o)).permissionDecision,'deny');
+ // #2681: not refused (ruleGate is gone); the rule comes again with the launch's result
+ const lost=ctx(preToolUse(agent('p2','m2',file),o));
+ assert.equal(lost.permissionDecision,undefined);
+ assert.match(lost.additionalContext??'',/サブエージェントのモデル選択/);
 },{mayskip:false}));
 
-Then(...nodeTest('restarted review M1: a prompt rule with no record of the prompt hook yet lets the first model-naming launch through; a cancelled prompt hook refuses it with the whole rule',undefined,t=>{
+Then(...nodeTest('restarted review M1: a prompt rule with no record of the prompt hook yet lets the first model-naming launch through; a cancelled prompt hook gives the rule again with the launch',undefined,t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,decision:{env:{},evidenceDir:passedEvidence([[12,H]])}};
  const prompt=sid=>({session_id:sid,hook_event_name:'UserPromptSubmit',prompt:'サブエージェントに委譲してよい',transcript_path:file});
  const merge=sid=>agent(sid,`${sid}-m`,file);
@@ -203,9 +134,10 @@ Then(...nodeTest('restarted review M1: a prompt rule with no record of the promp
  assert.equal(ctx(preToolUse(merge('q1'),o)).permissionDecision,undefined);
  promptContext(prompt('q2'),{stateDir,env:{}});
  w([{type:'attachment',timestamp:new Date(Date.now()+5000).toISOString(),attachment:{type:'hook_cancelled',hookEvent:'UserPromptSubmit',hookName:'UserPromptSubmit',toolUseID:'u3',timedOut:true}}]);
- const refused=ctx(preToolUse(merge('q2'),o));
- assert.equal(refused.permissionDecision,'deny');
- assert.match(refused.permissionDecisionReason,/モデル選択の規則をこのsessionでまだ示していない/);
+ // #2681: not refused (ruleGate is gone); the rule comes again with the launch's result
+ const again=ctx(preToolUse(merge('q2'),o));
+ assert.equal(again.permissionDecision,undefined);
+ assert.match(again.additionalContext??'',/サブエージェントのモデル選択/);
 },{mayskip:false}));
 
 Then(...nodeTest('deliveryOf reads the records of the marker\'s call only',undefined,()=>{
@@ -294,56 +226,7 @@ Then(...nodeTest('a real hook process killed after marking, before its output is
 },{mayskip:false}));
 
 // Only synthetic hook inputs are evaluated: neither subprocess launches an agent or performs external work.
-Then(...nodeTest('concurrent notice hooks both keep model selection pending',undefined,async t=>{
- const {d,file}=setup(t),tmp=path.join(d,'tmp');fs.mkdirSync(tmp);
- const env={...process.env,TMPDIR:tmp,ASC_STEP_GUIDANCE:'0'};delete env.CLAUDECODE;
- const inputs=['a','b'].map(id=>({...agent('parallel-notice',id,file),hook_event_name:'PreToolUse'}));
- const outputs=await Promise.all(inputs.map(input=>runHook(input,env)));
- for(const output of outputs)assert.equal(ctx(output).permissionDecision,'deny');
-},{mayskip:false}));
 
-// Run the actual notice claim and gate in separate processes, with only synthetic model selection inputs.
-// Synchronize the initial observations so the test checks the unsuccessful exclusive claim as well.
-Then(...nodeTest('both concurrent gate decisions refuse when only one notice claim succeeds',undefined,async t=>{
- const {d,file,stateDir}=setup(t);
- const guardUrl=new URL('../src/merge-guard.mjs',__origUrl).href;
- const onceUrl=new URL('../src/edit-context.mjs',__origUrl).href;
- const source=`import fs from 'node:fs';
- import path from 'node:path';
- import {ruleGate} from ${JSON.stringify(guardUrl)};
- import {onceGiven} from ${JSON.stringify(onceUrl)};
- const [dir,stateDir,file,id,peer]=process.argv.slice(1);
- const input={session_id:'synthetic-gate',tool_use_id:id,transcript_path:file,
-  tool_name:'Agent',tool_input:{model:'synthetic'}};
- const actual=onceGiven(input,stateDir);let first=true,initial,claimed;
- const once=Object.assign((...args)=>{claimed=actual(...args);return claimed;},{
-  given:actual.given,source:actual.source,state:rule=>{
-   const state=actual.state(rule);
-   if(first){first=false;initial=state;
-    ${publishSource("path.join(dir,id)","'ready'")};
-    // #2427: a wait for a state with the bound for a stuck run (WAIT_BOUND_MS), not a fixed few seconds a loaded machine can
-    // pass. #2449: the partner's pid is not known here; a partner that ends first is stopped with this one by the test.
-    ${waitSource({file:'path.join(dir,peer)',what:'synthetic claim partner did not arrive'})};
-   }
-   return state;
-  }
- });
- const result=ruleGate(input,{once});
- console.log(JSON.stringify({initial,claimed,decision:result?.decision}));`;
- // #2449: a gate that fails stops its partner, which would otherwise wait for it up to the bound
- const started=[];
- const run=(id,peer)=>new Promise((resolve,reject)=>{
-  const p=spawn(process.execPath,['--input-type=module','-e',source,d,stateDir,file,id,peer]);started.push(p);
-  let out='',err='';p.stdout.on('data',c=>{out+=c;});p.stderr.on('data',c=>{err+=c;});
-  p.on('error',reject);p.on('close',code=>code===0?resolve(JSON.parse(out)):reject(new Error(`synthetic gate exit ${code}: ${err}`)));
- }).catch(error=>{for(const other of started)other.kill('SIGKILL');throw error;});
- const results=await Promise.all([run('first','second'),run('second','first')]);
- assert.deepEqual(results.map(r=>r.initial),['none','none']);
- assert.equal(results.filter(r=>r.claimed===true).length,1);
- assert.equal(results.filter(r=>r.claimed===false).length,1);
- assert.deepEqual(results.map(r=>r.decision),['deny','deny']);
- assert.equal(fs.readdirSync(stateDir).some(name=>name.startsWith('.notice-')),false);
-},{mayskip:false}));
 
 Then(...nodeTest('delivery proof is cached for the exact immutable marker and survives bounded transcript loss',undefined,t=>{
  const {file,stateDir,write:w}=setup(t),o={stateDir,probe:()=>({docker:false,workspace:false})};
@@ -496,18 +379,6 @@ Then(...nodeTest('a stalled lock is uncertainty even when its recorded PID is al
  assert.equal(fs.existsSync(marker+'.notice-lock'),true,'age never authorizes automatic lock removal');
 },{mayskip:false}));
 
-Then(...nodeTest('safety gate keeps the delivery source from its classified generation',undefined,t=>{
- const {file,stateDir,write:w}=setup(t),first=agent('bound-source','one',file),o={stateDir,decision:{env:{}}};
- const shown=ctx(preToolUse(first,o));w([use('one','Agent'),result('one',shown.permissionDecisionReason)]);
- const current=agent('bound-source','two',file),once=onceGiven(current,stateDir),state=once.state;
- const marker=path.join(stateDir,fs.readdirSync(stateDir).find(n=>n.endsWith('.once-model-selection'))),read=fs.readFileSync;let replaced=false;
- t.after(()=>{fs.readFileSync=read;});
- once.state=id=>{const outcome=state(id);if(outcome==='delivered'&&!replaced){fs.writeFileSync(marker,pendingContent({...current,tool_use_id:'new-generation'},'notice'));replaced=true;}return outcome;};
- fs.readFileSync=(target,...args)=>{if(replaced&&target===marker){const e=new Error('unreadable replacement');e.code='EIO';throw e;}return read(target,...args);};
- const outcome=ruleGate(current,{once,env:{},sameResponse:source=>{assert.equal(source,'one');return true;}});
- assert.equal(replaced,true);assert.equal(outcome.decision,'deny');
- assert.equal(once.source('model-selection'),'one');
-},{mayskip:false}));
 
 Then(...nodeTest('unreadable unknown once-notice preserves its bytes and repeats normal prompt and operation guidance',undefined,t=>{
  const {file,stateDir}=setup(t),input={session_id:'unreadable-once',hook_event_name:'UserPromptSubmit',prompt:'mergeまで許可します',transcript_path:file};
@@ -683,8 +554,6 @@ Then(...nodeTest('CLI-owned merge rules remain pending until actual output and r
   const next={...request,tool_use_id:'next'};
   assert.equal(onceGiven(next,stateDir).state('merge-grant'),{delivered:'delivered',lost:'none',unknown:'unknown','empty-result':'unknown'}[outcome]);
   if(outcome==='lost')assert.ok(ctx(preToolUse({...next,tool_input:{command:'gh pr view 1'}},o)).additionalContext);
-  // #2716: a merge is not gated whatever the delivery state of the merge rule (merge-check prints it)
-  if(['unknown','empty-result'].includes(outcome))assert.equal(ruleGate({...next,tool_input:{command:'gh pr merge 1 --match-head-commit '+ 'a'.repeat(40)}},{once:onceGiven(next,stateDir),env:{}}),null);
  }
 },{mayskip:false}));
 

@@ -24,8 +24,7 @@
  *  table the hook also uses (src/gh-api-write.mjs ghWriteShape, given the argv and the default branches read here).
  *  Its merge row is row 1: left to the hook's decision, which refuses only with ASC_MERGE_GUARD=1.
  *  6 the rest: run (the hook never asks; the Host's permissions decide what is dangerous)
- * Any other refusal of the hook (its deny) is kept as it is. ruleGate (the review gate of the static hook) does not apply
- * here: that is intended.
+ * Any other refusal of the hook (its deny) is kept as it is.
  */
 
 import {ghWriteShape,WRITE_ROWS,WRITE_KINDS} from './gh-api-write.mjs';

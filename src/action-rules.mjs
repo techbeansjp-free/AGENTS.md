@@ -92,8 +92,8 @@ export const ENTRY_SECTIONS=[
 // may choose the snapshot or the Controller route without a subagent launch), so they stay in the entry. The whole
 // rules still come right before the call: merge-check, which the merge guard requires before every merge
 // (mergeEvidenceDecision of src/merge-evidence.mjs, which requires it only with ASC_MERGE_GUARD=1; with ASC_MERGE_GUARD=0
-// or ASC_MERGE_EVIDENCE=0 hooksRegistered sends the entry to the Skill), prints the merge rule; the edit hook refuses the first model-naming
-// launch of a session once with the whole rule in the reason (ruleGate of src/merge-guard.mjs); and the prompt hook gives
+// or ASC_MERGE_EVIDENCE=0 hooksRegistered sends the entry to the Skill), prints the merge rule; the edit hook gives the model-selection rule
+// with the first subagent launch's result (modelGuidance of src/merge-guard.mjs; #2681: no refusal); and the prompt hook gives
 // them on a prompt that speaks of them.
 // #2179 (C): the pointer paragraph of 複数IssueとContextの引継ぎ is not printed any more: its scenes are named in the
 // line below (so they still come before any operation, and the Skill is called there), and the project's read trigger

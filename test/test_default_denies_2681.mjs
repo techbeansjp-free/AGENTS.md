@@ -1,0 +1,131 @@
+/** #2681 (the coordinator's decision, issue comment 8290078809): the distributed edit-context hook keeps its guidance and
+ * refuses by default only an irreversible recursive deletion of an explicit root and a user's own Host deny rule for
+ * git add or commit in the -C form. The commit chain is a recommendation (no commit.chain, commit.record), a command that
+ * only cannot be read passes (no external.operation, external.tails, external.deep, delete.rewrite, shell.dialect), the
+ * model-selection rule comes with the launch's result (no ruleGate), and the gh api write and memory write refusals are
+ * opt-in (ASC_GH_WRITE_GUARD=1, ASC_MEMORY_GUARD=1). */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {toolDecision,preToolUse,DECISIONS,startedEnv,commitFormRuleDecision,bashRuleMatches} from '../src/edit-context.mjs';
+import {memoryWriteDecision} from '../src/memory-write.mjs';
+import {kindsOf,WRITE_GUIDANCE} from '../src/write-guidance.mjs';
+import {RULES} from '../src/rule-delivery.mjs';
+import {guidanceOf} from '../src/guidance-section.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+
+const home=os.homedir();
+const decide=(command,env={},cwd='/w/repo')=>toolDecision({session_id:'s',tool_use_id:'t',tool_name:'Bash',cwd,tool_input:{command}},{env,home});
+const kinds=(command,env)=>kindsOf(decide(command,env));
+
+test('#2681: the default decisions are the delete guard, the -C commit rule and the opt-in guards; the reader is not one',()=>{
+ assert.deepEqual(DECISIONS.map(f=>f.name),['deleteDecision','memoryWriteDecision','mergeDecision','mergeEvidenceDecision','ghWriteDecision','commitFormRuleDecision']);
+ for(const k of ['commit.chain','commit.record','commit.operators','commit.between','external.operation','external.deep','external.tails','delete.rewrite','shell.dialect','gate.model-selection'])
+  assert.equal(Object.hasOwn(WRITE_GUIDANCE,k),false,k);
+});
+
+test('#2681: a plain git commit and a chain in another form pass (the chain is a recommendation)',()=>{
+ for(const c of [
+  'git commit -m "fix: x"',
+  'git add -A && git commit -m x',
+  'git -C /w/repo add -A && git -C /w/repo commit -F /tmp/m',
+  'node /w/repo/bin/asc-v05.mjs review-run /w/repo --pre-commit | tee /tmp/log && git add -A && git commit -m x',
+  'node /w/repo/bin/asc-v05.mjs review-run /w/repo --pre-commit; cd /w/repo && git add -A && git commit -m x',
+  'W=/w/repo; node "$W/bin/asc-v05.mjs" review-run "$W" --pre-commit && git -C "$W" commit -am x',
+ ])assert.equal(decide(c),null,c);
+});
+
+test('#2681: a command that only cannot be read passes by default',()=>{
+ for(const c of [
+  'echo pr | xargs -I{} gh {} merge 1',
+  'cat f | xargs gh',
+  'gh "$(echo pr)" list',
+  'git -C $(echo . push --force origin main) status',
+  'rm -rf "$X"',
+  'rm -rf "$(pwd)/build"',
+  'cd "$D" && rm -rf build',
+  'xargs rm -rf < list.txt',
+  'find . -name x -exec sh -c \'rm -rf "$1"\' _ {} \\;',
+  'bash -c "bash -c \\"bash -c \\\\\\"bash -c \\\\\\\\\\\\\\"rm -rf x\\\\\\\\\\\\\\"\\\\\\"\\""',
+  'echo "${X:-\'a\'}"; rm -rf "$Y"',
+ ])assert.equal(decide(c),null,c);
+});
+
+test('#2681: a recursive deletion of an explicit root stays refused, also after a target that is not read',t=>{
+ const repo=tempDir('asc-2681-repo-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(repo,'.git'));
+ const env={HOME:home};
+ for(const c of ['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf "$HOME"/*','rm -rf /tmp',`rm -rf ${repo}/.git`,`rm -rf ${repo}`,'rm -rf "$X"/a; rm -rf /','rm -rf "$(pwd)" /','sudo rm -rf /','bash -c "rm -rf ~"'])
+  assert.deepEqual(kindsOf(decide(c,env,repo)),['delete.root'],c);
+ assert.equal(decide(`rm -rf ${repo}/build`,env,repo),null);
+ // behind a launcher too (carried from test_commit_launcher_guard)
+ assert.deepEqual(kindsOf(decide('mise exec -- rm -rf /',env,repo)),['delete.root']);
+ assert.deepEqual(kindsOf(decide(`git -C ${repo} commit -m x && rm -rf ~`,env,repo)),['delete.root']);
+});
+
+test('#2681: the merge guard (opt-in) still refuses a merge chosen at run time, by its own kinds',()=>{
+ const env={ASC_MERGE_GUARD:'1'};
+ assert.equal(decide('echo pr | xargs -I{} gh {} merge 1'),null);
+ for(const c of ['echo pr | xargs -I{} gh {} merge 1','gh "$(echo pr)" merge 1','gh pr merge 1 --merge']){
+  const d=decide(c,env);
+  assert.equal(d?.decision,'deny',c);
+  assert(kindsOf(d).every(k=>k.startsWith('merge.')),`${c}: ${kindsOf(d)}`);
+ }
+});
+
+test('#2681: the gh api write refusals are opt-in (ASC_GH_WRITE_GUARD=1); the merge row follows ASC_MERGE_GUARD',()=>{
+ assert.equal(decide('gh api -X DELETE repos/o/r'),null);
+ assert.equal(decide('gh api -X PATCH repos/o/r/git/refs/heads/main -F force=true'),null);
+ assert.deepEqual(kinds('gh api -X DELETE repos/o/r',{ASC_GH_WRITE_GUARD:'1'}),['ghapi.repo']);
+ assert.equal(decide('gh api -X PUT repos/o/r/pulls/1/merge',{ASC_GH_WRITE_GUARD:'1'}),null);
+ assert.deepEqual(kinds('gh api -X PUT repos/o/r/pulls/1/merge',{ASC_MERGE_GUARD:'1'}),['ghapi.merge']);
+ assert.equal(decide('gh api -X DELETE repos/o/r',{ASC_MERGE_GUARD:'1'}),null);
+ // a command ASC starts itself (no Host permission sees it) keeps the refusal unless it is switched off explicitly
+ assert.equal(startedEnv({}).ASC_GH_WRITE_GUARD,'1');
+ assert.equal(startedEnv({ASC_GH_WRITE_GUARD:'0'}).ASC_GH_WRITE_GUARD,'0');
+});
+
+test('#2681: the memory write refusal is opt-in (ASC_MEMORY_GUARD=1)',t=>{
+ const d=tempDir('asc-2681-memory-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));
+ const project=path.join(d,'projects','-w-repo');fs.mkdirSync(path.join(project,'memory'),{recursive:true});
+ const input={tool_name:'Bash',cwd:'/w/repo',transcript_path:path.join(project,'s.jsonl'),tool_input:{command:`echo x >> ${path.join(project,'memory','a.md')}`}};
+ assert.equal(memoryWriteDecision(input,{env:{}}),null);
+ assert.deepEqual(kindsOf(memoryWriteDecision(input,{env:{ASC_MEMORY_GUARD:'1'}})),['memory.bash']);
+});
+
+test('#2681: a Host deny rule for git commit is applied to git -C <dir> commit (commit.rule)',t=>{
+ const d=tempDir('asc-2681-rule-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));
+ const file=path.join(d,'settings.json');fs.writeFileSync(file,JSON.stringify({permissions:{deny:['Bash(git commit:*)']}}));
+ const call=command=>({tool_name:'Bash',cwd:d,tool_input:{command}});
+ assert.deepEqual(kindsOf(commitFormRuleDecision(call(`git -C ${d} commit -m x`),{commitRules:{files:[file]}})),['commit.rule']);
+ assert.deepEqual(kindsOf(commitFormRuleDecision(call(`git -C ${d} add -A && git -C ${d} commit -m x`),{commitRules:{files:[file]}})),['commit.rule']);
+ assert.equal(commitFormRuleDecision(call(`git -C ${d} status`),{commitRules:{files:[file]}}),null);
+ fs.writeFileSync(file,JSON.stringify({permissions:{deny:['Bash(rm:*)']}}));
+ assert.equal(commitFormRuleDecision(call(`git -C ${d} commit -m x`),{commitRules:{files:[file]}}),null);
+});
+
+test('#2681: the first model-naming launch is not refused; the model-selection rule comes with its result once',t=>{
+ const d=tempDir('asc-2681-gate-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));
+ const transcript=path.join(d,'t.jsonl');fs.writeFileSync(transcript,'');
+ const o={stateDir:path.join(d,'state'),decision:{env:{}}};
+ const launch=id=>({session_id:'g1',tool_use_id:id,transcript_path:transcript,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'}});
+ const first=JSON.parse(preToolUse(launch('a1'),o)||'{}').hookSpecificOutput??{};
+ assert.equal(first.permissionDecision,undefined);
+ const rule=guidanceOf(RULES['model-selection'].blocks()[0]).text;
+ assert(first.additionalContext?.includes(rule),'the rule comes with the first launch');
+ fs.appendFileSync(transcript,JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:'a1',content:first.additionalContext}]}})+'\n');
+ const second=JSON.parse(preToolUse(launch('a2'),o)||'{}').hookSpecificOutput??{};
+ assert.equal(second.permissionDecision,undefined);
+ assert(!(second.additionalContext??'').includes(rule),'not again in the same session');
+});
+
+test('#2326 (carried): bashRuleMatches reads Bash rules with * and the legacy :* prefix',()=>{
+ assert.equal(bashRuleMatches('Bash',['git commit']),true);
+ assert.equal(bashRuleMatches('Bash(git commit:*)',['git commit -F x']),true);
+ assert.equal(bashRuleMatches('Bash(git commit *)',['git commit']),true);
+ assert.equal(bashRuleMatches('Bash(git *)',['git add -A']),true);
+ assert.equal(bashRuleMatches('Bash(git push:*)',['git commit']),false);
+ assert.equal(bashRuleMatches('Edit(*)',['git commit']),false);
+});

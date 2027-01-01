@@ -181,10 +181,10 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   assert.equal(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1'}})?.decision,'deny',c);
  }
  // #2700: with no gh in the text (quotes and backslashes removed) it holds no merge: the merge guard gives no merge's
- // refusal (nor its rules), and the hook refuses the form as shell.dialect
+ // refusal (nor its rules), and #2681: the hook does not refuse the form for that alone (shell.dialect is gone)
  for(const c of [`echo "\${X:-'}"; ls; echo "'}"`,`echo "\${X:-'}"`]){
   assert.equal(decide(c),null,c);assert.deepEqual(mergeCalls(c),[],c);
-  assert.deepEqual(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1'}})?.kinds,['shell.dialect'],c);
+  assert.equal(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1'}}),null,c);
  }
 });
 

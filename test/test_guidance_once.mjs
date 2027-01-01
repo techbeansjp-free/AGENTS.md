@@ -17,7 +17,7 @@ const decide=c=>toolDecision({session_id:'s',cwd:'/r/repo',tool_name:'Bash',tool
 
 test('guided itself cuts nothing: a rule paragraph shown whole is found again by its whole text (review r0-Q1)',()=>{
  const twice='規則の文はここにある。規則の文はここにある。';
- assert(guided('deny','gate.model-selection',twice).reason.startsWith(twice));
+ assert(guided('deny','delete.root',twice).reason.startsWith(twice));
 });
 
 test('a merge HEAD from a variable beside a remote read says the variable rule once',()=>{

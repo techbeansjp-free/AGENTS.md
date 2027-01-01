@@ -26,6 +26,10 @@ const fixture=()=>{
  return repo;
 };
 const decider=repo=>(command,cwd=repo)=>deleteDecision({tool_name:'Bash',cwd,tool_input:{command}},{home:HOME,projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[repo],env:{}})?.decision??'pass';
+// #2681: a target that the command's text does not show (a variable, the words that xargs or find -exec give, the code
+// that find -exec or xargs run, a script that deletes "$X") is not read, so the command passes; only a root read is refused.
+const NOT_READ=new Set(["ls | xargs rimraf", "ls | xargs shx rm -rf", "npm run var", "rm -rf \"$DIR\"", "find . -maxdepth 0 -exec npm run nuke \\;", "ls | xargs npm run nuke", "ls | xargs npm run clean", "ls | xargs -I{} del {}", "ls | xargs -n 1 shx rm -rf", "ls | xargs -- rimraf", "find . -maxdepth 0 -execdir npm run nuke \\;", "find . -maxdepth 0 -okdir npm run nuke \\;", "ls | xargs sh -c 'npm run nuke'", "find . -exec sh -c 'npm run nuke' \\;", "ls | xargs bash -c 'eval npm run nuke'", "ls | xargs -i npm run nuke {}", "ls | xargs -i rimraf {}", "ls | xargs -l del", "ls | xargs -i shx rm -rf {}", "ls | xargs -e rimraf", "ls | xargs -iX rimraf X", "ls | xargs --replace rimraf {}", "find . -name package.json -execdir npm run nuke \\;", "find . -okdir npm run lint \\;", "find . -exec sh -c 'cd sub && npm run nuke' \\;", "ls | xargs sh -c 'cd sub && npm run nuke'", "ls | xargs sh -c 'xargs npm --prefix sub run nuke'", "ls | xargs sh -c 'find . -exec npm --prefix sub run nuke \\;'", "find . -exec npm --prefix sub run nuke \\;"]);
+const want=c=>NOT_READ.has(c)?'pass':'deny';
 
 test('criterion 1: a deletion tool is judged as rm -rf of the same targets (fails before the fix)',()=>{
  const decide=decider(fixture());
@@ -36,7 +40,7 @@ test('criterion 1: a deletion tool is judged as rm -rf of the same targets (fail
   assert.equal(decide(tool),decide(rm),`${tool} as ${rm}`);
  }
  for(const c of ['rimraf ~','npx rimraf /','pnpm exec rimraf ~','bunx rimraf ~','npx rimraf@5 ~','npx -y del-cli /','yarn dlx rimraf ~','mise exec -- rimraf ~',
-  'del-cli ~','shx rm -rf ~','/usr/local/bin/rimraf /','sh -c "rimraf ~"','find . -name x -exec rimraf / \\;','ls | xargs rimraf','ls | xargs shx rm -rf'])assert.equal(decide(c),'deny',c);
+  'del-cli ~','shx rm -rf ~','/usr/local/bin/rimraf /','sh -c "rimraf ~"','find . -name x -exec rimraf / \\;','ls | xargs rimraf','ls | xargs shx rm -rf'])assert.equal(decide(c),want(c),c);
  for(const c of ['rimraf dist','rimraf ./dist coverage','del dist "!dist/keep"','del-cli "dist/**"','shx rm -rf dist','rimraf /tmp/asc-x'])assert.equal(decide(c),'pass',c);
 });
 
@@ -51,7 +55,7 @@ test('criterion 2: a script of package.json is judged as its code written in the
  for(const c of ['npm run nuke','npm run-script nuke','pnpm run nuke','pnpm nuke','yarn nuke','yarn run nuke','bun run nuke','bun nuke','npm run root',
   'npm run chain','npm test','npm run var','npm run wipe -- ~','pnpm wipe ~','yarn wipe ~','npm run nuke -- -w a','npm --prefix other run clean',
   'pnpm -C other clean','yarn --cwd other clean','bun run --cwd other clean','cd other && npm run clean','mise exec -- npm run nuke','sh -c "npm run nuke"',
-  'npm run --silent nuke','pnpm test'])assert.equal(decide(c),'deny',c);
+  'npm run --silent nuke','pnpm test'])assert.equal(decide(c),want(c),c);
  // inside the package directory: the shell's directory is not where the script runs (npm runs it at the package root)
  for(const c of ['npm run clean','npm run build','npm run inside','yarn inside','pnpm del','bun run shx','cd sub/.. && npm run inside','npm run trash','npm run lint',
   'cd other && npm run tidy','npm --prefix other run tidy'])assert.equal(decide(c),'pass',c);
@@ -69,14 +73,14 @@ test('criterion 2: a script that is not read passes as before (no new stop witho
 
 test('an irreversible deletion stays refused',()=>{
  const decide=decider(fixture());
- for(const c of ['rm -rf /','rm -rf ~','rm -rf "$DIR"','find / -delete','npx rm -rf /'])assert.equal(decide(c),'deny',c);
+ for(const c of ['rm -rf /','rm -rf ~','rm -rf "$DIR"','find / -delete','npx rm -rf /'])assert.equal(decide(c),want(c),c);
 });
 
 // review 1 (M1, M2): the command that find -exec and xargs run is read (shx rm, a script), and only that command
 test('find -exec and xargs: shx rm and a script they run are read; a tool name among the words of another command is not',()=>{
  const repo=fixture(),decide=decider(repo);
  for(const c of ['find / -exec shx rm -rf {} +','find . -exec shx rm -rf ~ \\;','find . -maxdepth 0 -exec npm run nuke \\;','ls | xargs npm run nuke','ls | xargs npm run clean',
-  'ls | xargs rimraf','ls | xargs -I{} del {}','ls | xargs -n 1 shx rm -rf','ls | xargs -- rimraf'])assert.equal(decide(c),'deny',c);
+  'ls | xargs rimraf','ls | xargs -I{} del {}','ls | xargs -n 1 shx rm -rf','ls | xargs -- rimraf'])assert.equal(decide(c),want(c),c);
  for(const c of ['find . -name x -exec shx rm {} \\;','git ls-files | xargs grep -n rimraf','ls | xargs echo del','ls | xargs -I{} grep del-cli {}','ls | xargs npm run lint',
   'find . -name "*.js" -exec grep -l rimraf {} +','find . -maxdepth 0 -exec npm run lint \\;'])assert.equal(decide(c),'pass',c);
 });
@@ -106,7 +110,7 @@ test('find -execdir/-okdir, a shell that find or xargs start, xargs -i/-l/-e; --
  const repo=fixture(),decide=decider(repo);
  for(const c of ['find . -maxdepth 0 -execdir npm run nuke \\;','find . -maxdepth 0 -okdir npm run nuke \\;',"ls | xargs sh -c 'npm run nuke'","find . -exec sh -c 'npm run nuke' \\;",
   "ls | xargs bash -c 'eval npm run nuke'",'ls | xargs -i npm run nuke {}','ls | xargs -i rimraf {}','ls | xargs -l del','ls | xargs -i shx rm -rf {}','ls | xargs -e rimraf',
-  'ls | xargs -iX rimraf X','ls | xargs --replace rimraf {}'])assert.equal(decide(c),'deny',c);
+  'ls | xargs -iX rimraf X','ls | xargs --replace rimraf {}'])assert.equal(decide(c),want(c),c);
  for(const c of ['ls | xargs -i grep rimraf {}','ls | xargs -l echo del',"ls | xargs sh -c 'npm run lint'","find . -exec sh -c 'echo npm run nuke' \\;"])assert.equal(decide(c),'pass',c);
  const root=tempDir('asc-delete-life2-'),life=path.join(root,'repo'),r2=path.join(root,'r2');
  for(const d of [life,r2])fs.mkdirSync(path.join(d,'.git'),{recursive:true});
@@ -132,7 +136,7 @@ test('the code that find and xargs run: a script behind a cd, a shell or a neste
  for(const c of ['find . -name package.json -execdir npm run nuke \\;','find . -okdir npm run lint \\;',"find . -exec sh -c 'cd sub && npm run nuke' \\;",
   "ls | xargs sh -c 'cd sub && npm run nuke'","ls | xargs sh -c 'xargs npm --prefix sub run nuke'","ls | xargs sh -c 'find . -exec npm --prefix sub run nuke \\;'",
   'find . -exec npm --prefix sub run nuke \\;','npm ci --ignore-scripts false','npm ci --ignore-scripts=false','npm install -g','npm install -g .','npm i -g ./x','npm install -g file:../x'])
-  assert.equal(decide(c),'deny',c);
+  assert.equal(decide(c),want(c),c);
  for(const c of ['find . -exec npm run nuke \\;',"find . -exec sh -c 'npm run lint' \\;","ls | xargs sh -c 'cd sub && npm run lint'",'find . -name x -execdir rm -rf {} \\;',
   'find . -name "*.map" -exec rm {} +','ls | xargs rm -f','npm ci --ignore-scripts','npm ci --ignore-scripts true','npm install -g x','npm i --global typescript'])
   assert.equal(decide(c),'pass',c);
@@ -140,19 +144,20 @@ test('the code that find and xargs run: a script behind a cd, a shell or a neste
 
 // new initial review after the cap (M1, M2): a manager named by its path, a version or corepack; scripts and shells past
 // the bound of the reading
-test('a manager by its path or through corepack is read; nested scripts and shells past the bound are refused unread',()=>{
+test('a manager by its path or through corepack is read; nested scripts and shells past the bound pass unread (#2681)',()=>{
  const root=tempDir('asc-delete-deep-'),repo=path.join(root,'repo');
  fs.mkdirSync(path.join(repo,'.git'),{recursive:true});
  fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{nuke:'rm -rf ~',a:'npm run b',b:'npm run c',c:'npm run d',d:'npm run e',e:'rm -rf ~',
   two:'npm run e',ok:'tsc',x:'npm run y',y:'npm run z',z:'tsc'}}));
  const decide=decider(repo);
- for(const c of ['/opt/homebrew/bin/npm run nuke','corepack pnpm nuke','corepack pnpm@9 run nuke','corepack yarn nuke','./node_modules/.bin/pnpm nuke','npm run a','npm run two',
-  `sh -c "sh -c 'sh -c \\"sh -c npm\\\\ run\\\\ nuke\\"'"`])assert.equal(decide(c),'deny',c);
+ for(const c of ['/opt/homebrew/bin/npm run nuke','corepack pnpm nuke','corepack pnpm@9 run nuke','corepack yarn nuke','./node_modules/.bin/pnpm nuke','npm run a','npm run two'])assert.equal(decide(c),'deny',c);
+ // #2681: a script past the nesting bound is not read, so it passes
+ assert.equal(decide(`sh -c "sh -c 'sh -c \\"sh -c npm\\\\ run\\\\ nuke\\"'"`),'pass');
  for(const c of ['npm run ok','npm run x','corepack enable','/usr/local/bin/npm run ok'])assert.equal(decide(c),'pass',c);
 });
 
 // re-check 1 of the new initial review (N1, L1): scripts are followed by the scripts visited, not by a depth
-test('a chain of scripts is read to its end once per script (a loop ends); code past the bound is refused only for a script that deletes',()=>{
+test('a chain of scripts is read to its end once per script (a loop ends); code past the bound is not read (#2681)',()=>{
  const root=tempDir('asc-delete-chain-'),repo=path.join(root,'repo');
  fs.mkdirSync(path.join(repo,'.git'),{recursive:true});
  fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{p:'npm run q',q:'npm run r',r:'npm run s',s:'npm run t',t:'tsc',
@@ -161,7 +166,9 @@ test('a chain of scripts is read to its end once per script (a loop ends); code 
  const decide=decider(repo);
  const nest=(c,n)=>{let s=c;for(let i=0;i<n;i++)s=`sh -c ${JSON.stringify(s)}`;return s;};
  for(const c of ['npm run p','npm run loop','npm run ab','npm run all','npm run twice',nest('npm run ok',5),nest('echo npm',5),nest('npm run p',4)])assert.equal(decide(c),'pass',c);
- for(const c of ['npm run p2',nest('npm run nuke',4),nest('npm run nuke',6),nest('npm run p2',5)])assert.equal(decide(c),'deny',c);
+ assert.equal(decide('npm run p2'),'deny');
+ // #2681: code past the bound is not read, so it passes
+ for(const c of [nest('npm run nuke',4),nest('npm run nuke',6),nest('npm run p2',5)])assert.equal(decide(c),'pass',c);
 });
 
 // re-check 2 of the new initial review (N2): code past the bound is collected as above it (substitutions,
@@ -174,7 +181,7 @@ test('past the bound: a script run in a substitution, a here-document or a launc
  // single quotes, so that each shell level runs the substitution, not the outermost one
  const nest=(c,n)=>{let s=c;for(let i=0;i<n;i++)s=`sh -c '${s.replaceAll("'","'\\''")}'`;return s;};
  for(const c of [nest('echo $(npm run nuke)',4),nest('echo `npm run nuke`',4),nest('cat <<EOF\n$(npm run nuke)\nEOF',4),nest('mise exec -- npm run nuke',4),
-  nest('echo $(npm run nuke)',6)])assert.equal(decide(c),'deny',c);
+  nest('echo $(npm run nuke)',6)])assert.equal(decide(c),'pass',`#2681: not read past the bound: ${c}`);
  for(const c of [nest('echo $(npm run ok)',4),nest('echo `npm run ok`',4),nest('mise exec -- npm run ok',4)])assert.equal(decide(c),'pass',c);
  assert.equal(decide('npm run clean && npm run clean'),'pass');
 });
@@ -192,7 +199,7 @@ test('past the bound: a cd moves the package read; a script that runs itself aft
  const decide=decider(repo);
  const nest=(c,n)=>{let s=c;for(let i=0;i<n;i++)s=`sh -c '${s.replaceAll("'","'\\''")}'`;return s;};
  for(const c of ['cd sub && npm run nuke','(cd sub; npm run nuke)','pushd sub; npm run nuke','D=sub; cd $D && npm run nuke'])
-  for(const n of [0,4])assert.equal(decide(nest(c,n)),'deny',`${n}: ${c}`);
+  {assert.equal(decide(c),'deny',c);assert.equal(decide(nest(c,4)),'pass',`#2681: not read past the bound: ${c}`);}
  for(const c of ['cd sub && npm run lint','(cd sub; true); npm run nuke','cd sub; cd ..; npm run nuke'])
   for(const n of [0,4])assert.equal(decide(nest(c,n)),'pass',`${n}: ${c}`);
  for(const c of ['npm run s','npm run t','npm run u','npm run a',nest('npm run s',4)])assert.equal(decide(c),'pass',c);

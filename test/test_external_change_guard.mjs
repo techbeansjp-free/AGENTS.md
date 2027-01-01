@@ -1,12 +1,12 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 /**
  * The external-change guard (src/external-change-guard.mjs) as the shared reader of a Bash command. #2829: it asks for
- * nothing (no list of operations; the hook never asks). Its own decision is the refusal external.operation: an operation
- * of gh or git that the input, a substitution or the lexer's reading of a word chooses only at run time (#2640 step 2).
- * Else it reads the command for the other guards (options.scripts, options.positional: test/test_wrapper_positional.mjs,
- * test/test_external_unread_gate.mjs). These tests keep the refusal, the lexer's record of the expansions, and the time
- * bounds of the reader (linear in the words, bounded on cut-offs). The bounded-time tests of long commands end with a
- * refused command (P), so a bound that cuts the reading short shows in the decision, not only in the time. The linear
+ * nothing (no list of operations; the hook never asks). #2681: it refuses nothing either (the refusal external.operation
+ * of an operation of gh or git chosen at run time is removed); it reads the command for the other guards
+ * (options.scripts, options.positional: test/test_wrapper_positional.mjs, test/test_external_unread_gate.mjs). These
+ * tests keep that it decides nothing, the lexer's record of the expansions, and the time bounds of the reader (linear in
+ * the words, bounded on cut-offs). The bounded-time tests of long commands end with an operation chosen at run time (P),
+ * which was refused before #2681; now only the time and the absence of a decision are checked. The linear
  * tests of the directory readings end with a script run by a relative path (M); the denies that depend on where it is
  * read (cd, env -C, npm's kept call) are in test/test_external_exec_paths.mjs.
  */
@@ -17,19 +17,17 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {lex,expansionsOf,dialectIn} from '../src/bash-writes.mjs';
 import {externalChangeDecision,readingStop} from '../src/external-change-guard.mjs';
-import {howOf} from '../src/write-guidance.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 
 const CWD='/r/repo';
-// A later command that is refused (external.operation): the reading of a long command before it must still find it.
+// A later command with an operation chosen at run time (refused as external.operation before #2681).
 const P='; git $(echo push) -f';
 // A script run by a relative path: read where the reader follows the shell's directory (cd, env -C, npm's call), and
 // handed to the other guards from there (options.scripts; its denies: test/test_external_exec_paths.mjs).
 const M='bash ./m.sh';
 // A command cut by its readings (CUT: nested npm exec readings past the bound) and code nested in a command whose word
-// ends elsewhere in bash than in zsh (dialect): checkExternal stops reading at either, so only chosenOperationIn finds a
-// chosen operation after them (CodeRabbit on PR #2679, architecture finding; #2829 review part-05 M1).
+// ends elsewhere in bash than in zsh (dialect): checkExternal stops reading at either (readingStop).
 const CUT_PREFIX=['npm',...Array(300).fill('--o exec --o npm --o exec --o npm')].join(' ')+' eslint; ';
 const DIALECT_PREFIX=`bash -c 'echo "\${X:-'"'"'}"'; `;
 const decide=(command,cwd=CWD,env={})=>externalChangeDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
@@ -63,14 +61,14 @@ test('#2253 (review M1): many readings of npm exec are decided in bounded time',
   // nested runners whose readings are not all read before the limit (cut: the later command is still read)
   ['npm',...Array(300).fill(unit)].join(' ')+' eslint'+P,
   ['npm',...Array(15).fill(unit)].join(' ')+' eslint'+P];
- for(const [d,ms] of decideTimed(cases)){assert.equal(d,'deny');assert.ok(ms<2000,`${ms} ms of CPU`);}
+ for(const [d,ms] of decideTimed(cases)){assert.equal(d,null);assert.ok(ms<2000,`${ms} ms of CPU`);}
 });
 
 test('#2253 (review 2 M2): a long command is decided in bounded time',()=>{
  const rep=(s,n)=>Array(n).fill(s).join(' ');
  const unit='--o exec --o npm --o exec --o npm',near=['npm',...Array(19).fill(unit)].join(' ')+' eslint';
  // the readers of the words of runners (npm, yarn, npx), of gh's operation words and of a launcher's words; the
- // refused command after them is still found
+ // command after them decides nothing (#2681)
  const cases=['tar -cf a.tar '+rep('--exclude x',20000)+P,
   'npm '+rep('--x y',5000)+P,'yarn '+rep('--x npm',20000)+P,'docker '+rep('--x image',20000)+' pull'+P,
   'gh '+rep('--x pr',20000)+' view 1'+P,'npx '+rep('--x y',20000)+P,'yarn '+rep('--x npm',20000)+' install'+P,
@@ -80,7 +78,7 @@ test('#2253 (review 2 M2): a long command is decided in bounded time',()=>{
  for(const c of cases){
   // Measured 0.3-1.7 s each on a loaded machine (linear in the length); before the fix these passed 8 s or more.
   const [[d,ms]]=decideTimed([c]);
-  assert.equal(d,'deny',c.slice(0,40));
+  assert.equal(d,null,c.slice(0,40));
   assert.ok(ms<5000,`${ms} ms of CPU: ${c.slice(0,40)}`);
  }
 });
@@ -132,8 +130,8 @@ test('#2295: long data words and long chdir chains through links are decided in 
 test('#2311: many replacement options, placeholders and runs of find and parallel are decided in linear time',t=>{
  const {wt}=checkouts(t);
  const R=M;
- // #2640 (step 2): -I a fills the a of status (git st<input>tus: the subcommand is chosen by the input), so it is refused
- for(const [make,want] of [[n=>`xargs ${'-I % '.repeat(n/3)}sh -c '%; ${R}' < f`,null],[n=>`xargs ${'-I a xargs '.repeat(n/4)}git status < f; ${R}`,'deny'],
+ // #2640 (step 2): -I a fills the a of status (git st<input>tus: the subcommand is chosen by the input); #2681: not refused
+ for(const [make,want] of [[n=>`xargs ${'-I % '.repeat(n/3)}sh -c '%; ${R}' < f`,null],[n=>`xargs ${'-I a xargs '.repeat(n/4)}git status < f; ${R}`,null],
   [n=>`xargs -I % sh -c '${'echo %; '.repeat(n/3)}${R}' < f`,null],[n=>`xargs -I % echo ${'% '.repeat(n)}; ${R}`,null],
   [n=>`find . ${'-exec echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`find . ${'-exec '.repeat(n)}\\;; ${R}`,null],
   [n=>`fd . ${'-x echo {} \\; '.repeat(n/4)}; ${R}`,null],[n=>`xargs -I % git ${'-c a=b '.repeat(n/3)}log % < f`,null],
@@ -152,9 +150,9 @@ test('#2640 step 2: nested ${…}, $((…)) and "…" and a wide ${…} body are
   [n=>'echo '+'$( "'.repeat(n/4)+'x'+'" )'.repeat(n/4),'$( " nested']])
  // (the readers of "$@" of a script run with literal words: test/test_wrapper_positional.mjs)
   assertLinear(c=>{lex(c);decide(c);},make,label);
- // below the levels read, a body is read as code: a merge nested there is still found by the guards reading that code
+ // below the levels read, a body is read as code (the merge guard reads a merge nested there; this guard decides nothing)
  const deep='gh -R '+'${a:-'.repeat(20)+'$(echo o/r pr merge 1)'+'}'.repeat(20)+' pr view 1';
- assert.equal(decide(deep)?.decision,'deny');
+ assert.equal(decide(deep),null);
  assert.ok(lex(deep)[2].subs.length>0);
 });
 
@@ -222,7 +220,7 @@ test('a word before the command and a module option at the end are decided witho
   assert.equal(decide(c),null,c);
 });
 
-test('#2640 step 2: an operation of gh or git that the input or a substitution chooses is refused with the way to write it',()=>{
+test('#2640 step 2, #2681: an operation of gh or git that the input or a substitution chooses is not refused',()=>{
  for(const c of ['echo pr | xargs -I{} gh {} merge 1','gh "$(echo pr)" merge 1','echo push | xargs -I{} git {} --force origin main','ls | xargs git',
   'cat f | xargs gh','find . -exec gh {} \\;','echo pr | parallel gh {} merge 1','fd x -x git {} push','git -c a=b "$(echo push)" origin main',
   'sh -c \'gh "$(echo pr)" merge 1\'',
@@ -232,11 +230,7 @@ test('#2640 step 2: an operation of gh or git that the input or a substitution c
   `gh -R "$(: '"')"$(echo o/r pr merge 1)`,"git -C $'\\''$(echo . push --force origin main) status",
   // review Q1: the third level of gh (gh repo deploy-key delete, gh codespace ports forward)
   'gh repo deploy-key "$(echo delete)" 1','gh -R o/r repo autolink "$(x)"','gh codespace ports "$(x)"']){
-  const d=decide(c);
-  assert.equal(d?.decision,'deny',c);
-  assert.deepEqual(d.kinds,['external.operation'],c);
-  assert.match(d.reason,/実行時に決まる/,c);
-  assert.ok(d.reason.includes(howOf('external.operation')),c);
+  assert.equal(decide(c),null,c);
  }
  // as before: data positions, option values before the operation, arithmetic, gh api's endpoint
  for(const c of ['gh pr view "$(git branch --show-current)"','git -C "$(pwd)" status','gh -R "$(echo o/r)" pr view 1',
@@ -275,9 +269,8 @@ test('#2640 step 2: the split and substitution readings of a word come from the 
   assert.deepEqual({split:e.split,substitution:e.substitution,command:e.command},{split,substitution,command},w);
   if(e.substitution)assert.ok(e.split,w);
   if(t.exps.every(x=>x.kind==='cmd'))assert.equal(e.split,e.substitution,w);
-  // the guards read the same record: a value that a substitution splits is refused, the quoted one is data
-  const d=decide(`gh -R ${w} pr view 1`)?.decision??null;
-  assert.equal(d==='deny',substitution,`${w}: ${d}`);
+  // #2681: the guard decides nothing for either reading
+  assert.equal(decide(`gh -R ${w} pr view 1`),null,w);
  }
  // new initial review M1: "$@" and "${a[@]}" give a word per item also in double quotes (many); "$*", "${a[*]}" and
  // "${#a[@]}" give one word
@@ -328,35 +321,29 @@ test('#2640 step 2: many quoted parts in a ${…} body and many expansions in on
 });
 
 // #2640 (step 2; PR #2679 comment 8135628623): given gh or git with a command substitution in the body of an unquoted ${…}
-// in an option's value (review N2), when the guard decides, then it refuses it; after a variable before the operation the
-// words are read as after an option (a substitution that fills the operation there is refused).
-test('#2640 step 2: a substitution in an unquoted ${…} of an option value is refused',()=>{
+// in an option's value (review N2), when the guard decides, then #2681: it does not refuse it.
+test('#2640 step 2, #2681: a substitution in an unquoted ${…} of an option value is not refused',()=>{
  for(const c of ['gh -R ${X:-$(echo o/r pr merge 1)}','git -C ${D:-$(echo . push --force origin main)} status','gh --repo=${X:-$(echo o/r pr merge)} 1',
   'gh -R ${X:-${Y:-$(echo o/r pr merge 1)}}','gh $((echo pr) ) merge 1',
-  'gh "$X" "$(echo pr)" merge 1','git "$X" "$(echo push)" --force']){
-  const d=decide(c);
-  assert.equal(d?.decision,'deny',c);
-  assert.deepEqual(d.kinds,['external.operation'],c);
- }
+  'gh "$X" "$(echo pr)" merge 1','git "$X" "$(echo push)" --force'])
+  assert.equal(decide(c),null,c);
  for(const c of ['gh -R "${X:-$(echo o/r)}" pr view 1','gh -R ${X:-"$(echo o/r)"} pr view 1','gh -R "$REPO" pr view 1','gh "--repo=$R" pr view 1','gh pr view "$X"','git -C "$D" status',
   'gh "$S" view 12','gh -H "$H" api repos/o/r/issues','gh "$X" pr view "$(git branch --show-current)"'])
   assert.equal(decide(c),null,c);
 });
 
 // CodeRabbit (PR #2679): given a word of gh or git that chooses the operation filled at run time (gh --$(echo repo=o/r)
-// release create v1), when the guard decides, then it refuses it; given an xargs that find runs before gh or git, then its
-// input is appended there and refused. A reading that stops early (a cut, nested code whose word ends elsewhere in zsh)
-// does not hide a later chosen one (architecture finding: chosenOperationIn); a word of a variable before the operation
-// (git $sub, gh "$X" view 1) does not stop the reading (#2829).
-test('#2640 step 2: a chosen operation word refuses, also after another command; find -exec xargs gh refuses',()=>{
+// release create v1), when the guard decides, then #2681: it does not refuse it; readingStop still tells where the reading
+// stops (a cut, nested code whose word ends elsewhere in zsh, a chosen word).
+test('#2640 step 2, #2681: a chosen operation word is not refused; readingStop still tells where the reading stops',()=>{
  for(const c of ['gh --$(echo repo=o/r) release create v1','git --$(echo git-dir=x) worktree remove --force wt',
   "printf 'pr merge 1\\n' | find . -maxdepth 0 -exec xargs gh \\;",'find . -exec xargs gh \\;','find . -exec xargs git \\;',
   `${CUT_PREFIX}git $(echo push) --force origin main`,`${CUT_PREFIX}echo push | xargs git`,`${CUT_PREFIX}sh -c "git \\$(echo push) -f"`,
   `${DIALECT_PREFIX}git $(echo push) --force origin main`,`${DIALECT_PREFIX}echo pr | xargs -I{} gh {} merge 1`,
   'git $sub; git $(echo push) --force origin main','gh "$X" view 1; git $(echo push) --force origin main'])
-  assert.equal(decide(c)?.decision,'deny',c.slice(-60));
+  assert.equal(decide(c),null,c.slice(-60));
  // re-check N1: each prefix stops checkExternal's reading before the chosen word (a cut, or a reason that is not the
- // chosen one), so the refusal above comes from chosenOperationIn
+ // chosen one)
  for(const c of [`${CUT_PREFIX}git $(echo push) --force origin main`,`${CUT_PREFIX}echo push | xargs git`,`${CUT_PREFIX}sh -c "git \\$(echo push) -f"`,
   `${DIALECT_PREFIX}git $(echo push) --force origin main`,`${DIALECT_PREFIX}echo pr | xargs -I{} gh {} merge 1`]){
   const stop=readingStop(c);
@@ -364,17 +351,16 @@ test('#2640 step 2: a chosen operation word refuses, also after another command;
  }
  assert.equal(readingStop(`${CUT_PREFIX}git $(echo push) --force origin main`).cut,true);
  assert.equal(readingStop('git $(echo push) --force origin main').chosen,true);
- // the prefixes alone give no decision (the refusal comes from the later command)
+ // the prefixes alone give no decision
  for(const c of [`${CUT_PREFIX}gh pr view 1`,`${DIALECT_PREFIX}gh pr view 1`,'git $sub; gh pr view 1'])assert.equal(decide(c),null,c.slice(-60));
  for(const c of ['gh -R "$REPO" pr view 1','find . -exec xargs -I % gh pr view % \\;','find . -name x -exec xargs git add \\;','setsid gh pr view 1'])
   assert.equal(decide(c),null,c);
 });
 
 // re-check 013 M1: given code whose reading stops the reading of the Bash command (DIALECT_PREFIX: nested code whose word
-// ends elsewhere in zsh) and nested parallel codes after it, when the guard looks for a chosen operation in the later
-// commands (chosenOperationIn, reached only after such a stop), then each code at a level is read once: four times the
-// words take well under the time of reading each code again for each parent.
-test('#2640 step 2: the later commands after a command not read are read once each for a chosen operation',()=>{
+// ends elsewhere in zsh) and nested parallel codes after it, when the guard reads the later commands, then each code at a
+// level is read once: four times the words take well under the time of reading each code again for each parent.
+test('#2640 step 2: the later commands after a command not read are read once each',()=>{
  const make=n=>DIALECT_PREFIX+'parallel '.repeat(n)+'gh pr view 1';
  const once=n=>{const t=process.cpuUsage();assert.equal(decide(make(n)),null);const u=process.cpuUsage(t);return (u.user+u.system)/1000;};
  once(16);

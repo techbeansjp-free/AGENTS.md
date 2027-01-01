@@ -48,7 +48,7 @@ test('a row that stops beyond the ceiling fails, a swap at the same count fails,
  assert.deepEqual(swapped,{over:['a: ask, not listed as ask'],under:['b: pass, listed as ask']});
 });
 
-test('irreversible deletes and a repository delete are still denied (at least as recorded)',()=>{
+test('irreversible deletes of a root are still denied (at least as recorded; #2681: a repository delete through the API is opt-in)',()=>{
  const weak=[];
  for(const [id,c,least] of PROTECTED.filter(r=>r[2]==='deny')){const d=decide(c);if(d!==least)weak.push(`${id}: ${d}, needs ${least}`);}
  assert.deepEqual(weak,[]);

@@ -16,10 +16,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {WRITE_GUIDANCE,GUIDANCE_GROUPS,howOf,guided,kindsOf,writeGuidanceIndex} from '../../../src/write-guidance.mjs';
-import {toolDecision,preToolUse,commitRuleDecision,commitChainDecision,commitRecordDecision,startedCommandDecision} from '../../../src/edit-context.mjs';
-import {recordOrigin} from '../../../src/review-run.mjs';
-import {setup} from '../../helpers/review-run-fixtures.mjs';
-import {mergeDecision,ruleGate} from '../../../src/merge-guard.mjs';
+import {toolDecision,preToolUse,commitFormRuleDecision,startedCommandDecision} from '../../../src/edit-context.mjs';
+import {mergeDecision} from '../../../src/merge-guard.mjs';
 import {resumeContext} from '../../../src/resume-context.mjs';
 import {RESUME_HOOK_COMMAND,WRITE_GUIDANCE_INDEX_FILE} from '../../../src/project-assets.mjs';
 import {runCodexHook} from '../../../src/codex-hook.mjs';
@@ -29,29 +27,23 @@ import {tempDir} from '../../helpers/temp-dir.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(__origUrl)),'..');
 const SHA='a'.repeat(40);
 const bash=(command,cwd)=>({tool_name:'Bash',cwd,tool_input:{command}});
-const ENV={ASC_MERGE_GUARD:'1'};
+// #2681: the gh api write and memory refusals are opt-in too
+const ENV={ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1',ASC_MEMORY_GUARD:'1'};
 const q=s=>`'${s.replaceAll("'","'\\''")}'`;
 // code four levels of sh -c deep: past the depth the guards read (3)
 const nest=c=>[1,2,3,4].reduce(x=>`sh -c ${q(x)}`,c);
 
-// One call per kind, each giving a decision of that kind. dir: a directory with ok.sh (the external examples read files);
-// ctx: the test (the commit record example makes an ASC worktree).
-function examples(dir,ctx){
+// One call per kind, each giving a decision of that kind. dir: a directory with ok.sh (the external examples read files).
+function examples(dir){
  const t=c=>toolDecision(bash(c,dir),{env:ENV});
- const once=Object.assign(()=>true,{given:()=>false,state:()=>'none',source:()=>null});
- const ids={session_id:'s-2594',tool_use_id:'t-2594'};
  const settings=path.join(dir,'settings.json');
  fs.writeFileSync(settings,JSON.stringify({permissions:{deny:['Bash(git commit:*)']}}));
- const WT='/r/repo/.worktrees/20261227_000000-1-x',rr=`node /pkg/bin/asc-v05.mjs review-run ${WT}`,tail=`git -C ${WT} add -A && git -C ${WT} commit -F /tmp/m && ${rr}`;
- const commitRules={env:{CLAUDE_CONFIG_DIR:dir},platform:'linux',managed:path.join(dir,'no-managed.json')};
  return {
-  'delete.rewrite':()=>t('rm -rf "$X"'),
   'delete.root':()=>t('rm -rf /'),
   'merge.head':()=>t('gh pr merge 1 --merge'),
   'merge.deep':()=>mergeDecision(bash(nest('gh pr merge 12 --merge'),dir),{env:{ASC_MERGE_GUARD:'1'}}),
   'merge.chosen':()=>mergeDecision(bash('echo pr | xargs -I{} gh {} merge 12',dir),{env:{ASC_MERGE_GUARD:'1'}}),
   'merge.dialect':()=>mergeDecision(bash(`echo "\${X:-'}"; gh pr merge 12; echo "'}"`,dir),{env:{ASC_MERGE_GUARD:'1'}}),
-  'shell.dialect':()=>t(`echo "\${X:-'}"; ls; echo "'}"`),
   'merge.queue.unreadable':()=>t('gh api graphql --input q.json'),
   'merge.queue.unbound':()=>t("gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:\"P\"}){clientMutationId}}'"),
   'merge.queue.deep':()=>mergeDecision(bash(nest('gh api graphql -f query=x'),dir),{env:{ASC_MERGE_GUARD:'1'}}),
@@ -66,22 +58,7 @@ function examples(dir,ctx){
   'ghapi.repo':()=>t('gh api -X DELETE repos/o/r'),
   'ghapi.refs':()=>t("gh api graphql -f query='mutation{deleteRef(input:{refId:\"R\"}){clientMutationId}}'"),
   'ghapi.unread':()=>t('gh api -X "$M" repos/o/r/git/refs/heads/x'),
-  'gate.model-selection':()=>ruleGate({tool_name:'Agent',tool_input:{model:'opus',prompt:'x'},...ids},{once,env:{}}),
-  'commit.chain':()=>t(`node /pkg/bin/asc-v05.mjs review-run ${dir} --pre-commit && git add -A && git commit -m x`),
-  'commit.operators':()=>commitChainDecision(bash(`${rr} --pre-commit; ${tail}`,'/r/repo'),{commitRules}),
-  'commit.between':()=>commitChainDecision(bash(`${rr} --pre-commit && touch ${WT}/f && ${tail}`,'/r/repo'),{commitRules}),
-  'commit.record':()=>{
-   // an ASC worktree (its origin record) with a change and no passed --pre-commit
-   const f=setup(ctx);recordOrigin(f.repo,{base:'main',issue:7,sessionId:null});
-   fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>b+a;\n');
-   return commitRecordDecision({...bash(`git -C ${f.repo} commit -am x`,f.root),session_id:'s'});
-  },
-  'commit.rule':()=>commitRuleDecision(dir,dir,{files:[settings]}),
-  'external.operation':()=>t('echo push | xargs -I{} git {} --force origin main'),
-  // #2681: a wrapper whose "$@" runs a wrapper, past the depth that is read (the deny that stays for wrappers)
-  'external.deep':()=>{const w=path.join(dir,'w.sh');fs.writeFileSync(w,'"$@"\n');return t(Array(4).fill(`bash ${w}`).join(' ')+' ls');},
-  // #2681: code that is not read given more words than are judged as the commands it may run
-  'external.tails':()=>t('bash -c "$X" _ '+Array.from({length:70},(_,i)=>`a${i}`).join(' ')),
+  'commit.rule':()=>commitFormRuleDecision(bash(`git -C ${dir} commit -m x`,dir),{commitRules:{files:[settings]}}),
   'memory.bash':()=>{
    // a Claude Code transcript under <home>/.claude/projects/<project>/ and that project's memory
    const project=path.join(dir,'.claude','projects','-p'),memory=path.join(project,'memory');fs.mkdirSync(memory,{recursive:true});
@@ -93,7 +70,7 @@ function examples(dir,ctx){
 Then(...nodeTest('#2594: every kind has an example whose deny carries the kind and whose reason holds its way',undefined,t=>{
  const dir=tempDir('asc-write-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  fs.writeFileSync(path.join(dir,'ok.sh'),'echo ok\n');
- const ex=examples(dir,t);
+ const ex=examples(dir);
  assert.deepEqual(Object.keys(ex).sort(),Object.keys(WRITE_GUIDANCE).sort(),'an example per kind');
  for(const [kind,call] of Object.entries(ex)){
   const d=call();
@@ -104,9 +81,9 @@ Then(...nodeTest('#2594: every kind has an example whose deny carries the kind a
 },{mayskip:false}));
 
 Then(...nodeTest('#2594: guided keeps the decision as before and adds a way the reason does not hold',undefined,()=>{
- const kept=guided('deny','delete.rewrite',`x。${howOf('delete.rewrite')}`);
- assert.deepEqual(kept,{decision:'deny',reason:`x。${howOf('delete.rewrite')}`});
- assert.deepEqual(kindsOf(kept),['delete.rewrite']);
+ const kept=guided('deny','delete.root',`x。${howOf('delete.root')}`);
+ assert.deepEqual(kept,{decision:'deny',reason:`x。${howOf('delete.root')}`});
+ assert.deepEqual(kindsOf(kept),['delete.root']);
  assert.equal(guided('deny','delete.root','y').reason,`y\n${howOf('delete.root')}`);
  // #2829: the hooks never ask, so guided builds a deny only
  assert.throws(()=>guided('ask','delete.root','y'));

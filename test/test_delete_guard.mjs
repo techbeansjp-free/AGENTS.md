@@ -64,6 +64,49 @@ const DENY=[
  'rm -rf .[!.]*','rm -rf /tmp/.[!.]*','D="/tmp/a /var/tmp"; rm -rf $D','L="/tmp/a /"; for d in $L; do rm -rf "$d"; done',
  'echo ${X:-$(rm -rf ~)}','[[ -n "$(rm -rf "$TMPDIR"/*)" ]] && echo x','(( $(rm -rf ~; echo 1) ))',"find . -name 'pack-*' -delete",
 ];
+// #2681 (the coordinator's decision, comment 8290078809): the entries of DENY whose target is not read (a variable not
+// assigned, a substitution, a value-changing expansion, brace expansion, a split word, xargs or find -exec's shell, more
+// values than are read, another user's home, a dialect that hides the command) refuse nothing now: only an explicit root
+// is refused. (A brace, split or over-bound list that names a root is among them: the guard does not read it.)
+const UNREAD_PASS=[
+ "rm -rf \"$TMPDIR\"",
+ "rm -rf $TMPDIR/*",
+ "rm -rf \"${TMPDIR}\"",
+ "rm -rf \"$HOME/Library/Caches\"",
+ "rm -fr \"$1\"",
+ "cd /x && find \"$TMPDIR\" -delete",
+ "rm -rf $(git worktree list)",
+ "X=$(pwd); rm -rf \"$X\"",
+ "ls | xargs rm -rf",
+ "find . -print0 | xargs -0 rm -r",
+ "cd \"$X\" && rm -rf build",
+ "read d; rm -rf \"$d\"",
+ "for d in $(ls); do rm -rf \"$d\"; done",
+ "rm -rf \"${OUT:-/tmp/x}\"",
+ "rm -rf `cat list`",
+ "echo \"${X:-'}\"; rm -rf ~; echo \"'}\"",
+ "echo \"${X:-$'}\"; rm -rf /tmp; echo \"'}\"",
+ "bash -c \"rm -rf \\$TMPDIR\"",
+ "sh -c 'rm -rf \"$HOME\"'",
+ "eval rm -rf \\$X",
+ "bash <<EOF\nrm -rf \"$TMPDIR\"\nEOF",
+ "X=/tmp/w rm -rf \"$X\"",
+ "cd \"$D\"; bash -c \"rm -rf build\"",
+ "X=/tmp/a; rm -rf \"${X%/*}\"",
+ "X=/tmp/abc; rm -rf \"${X:0:4}\"",
+ "rm -rf {/tmp,/var/tmp}/*",
+ "rm -rf /tmp{,}",
+ "find . -exec sh -c 'rm -rf \"$1\"' _ {} \\;",
+ "ls | xargs sh -c 'rm -rf \"$@\"' _",
+ "rm -rf ~root",
+ "T=$(mktemp -d; echo /); rm -rf \"$T\"",
+ "out=$(rm -rf \"$TMPDIR\"/* 2>&1) || echo \"$out\"",
+ "find . -name x -exec rm -rf \"$TMPDIR\" \\;",
+ `for d in ${Array.from({length:64},(_,i)=>`/tmp/a${i}`).join(' ')} /; do rm -rf "$d"; done`,
+ "D=\"/tmp/a /var/tmp\"; rm -rf $D",
+ "L=\"/tmp/a /\"; for d in $L; do rm -rf \"$d\"; done",
+ "[[ -n \"$(rm -rf \"$TMPDIR\"/*)\" ]] && echo x"
+];
 const PASS=[
  // explicit paths inside the working areas (repository and worktrees, /tmp, /var/tmp, the user temp directory)
  `rm -rf ${SP}/work`,`rm -rf "${SP}/run 1"`,'rm -rf node_modules',`rm -rf ${REPO}/.worktrees/2026-x`,'rm -rf /var/tmp/r56','rm -rf /var/folders/qc/sqx/T/tmp.abc123',
@@ -111,8 +154,9 @@ const FORMER_ASK={
 };
 const formerAsksPass=(at,list,dir='')=>{for(const c of list){const r=at(c.replaceAll('DIR',dir));assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);}};
 
-test('deny: an unassigned variable, a command substitution, roots and their contents, the repository root and .git',()=>{
- for(const c of DENY){const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の拒否：.*明示の絶対pathで書き直/,c);}
+test('deny: roots and their contents, the repository root and .git; #2681: a target not read passes',()=>{
+ for(const c of UNREAD_PASS){assert.ok(DENY.includes(c),c);assert.equal(decide(c),null,c);}
+ for(const c of DENY.filter(c=>!UNREAD_PASS.includes(c))){const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の拒否：.*明示の絶対pathで書き直/,c);}
 });
 test('pass: worktree cleanup, explicit paths in the working areas, mktemp -d, and deletion text that is only data',()=>{
  for(const c of PASS)assert.equal(decide(c),null,c);
@@ -120,7 +164,6 @@ test('pass: worktree cleanup, explicit paths in the working areas, mktemp -d, an
  formerAsksPass(decide,FORMER_ASK.plain);
 });
 test('the reasons say what was refused and how to go on (an explicit absolute path; a root itself is not deleted)',()=>{
- assert.match(decide('rm -rf "$TMPDIR"').reason,/対象 \$TMPDIR は、このcommandの中で値を入れていない変数 \$TMPDIR を使う.*rm -rf \/tmp\/作業名/);
  assert.match(decide('rm -rf /tmp').reason,/\/tmpはsystem・home・一時dirの根である。この対象そのものは消さない/);
  assert.match(decide(`rm -rf ${REPO}`).reason,/repositoryの根である/);
 });
@@ -244,8 +287,10 @@ test('#2277: shells read code on stdin after option values, scripts and cat rece
  for(const c of ['cat','bash script.sh','bash -O extglob script.sh','bash -oe pipefail script.sh','bash -o pipefail -c cat','bash -- script.sh'])
   assert.equal(decide(c+" <<<'rm -rf ~'"),null,c);
  for(const shell of ['bash -c -e','bash -co pipefail','bash -ocO pipefail extglob','bash -c --unknown value']){
-  for(const c of [shell+" 'rm -rf ~'","find build -exec "+shell+" 'rm -rf \"$1\"' sh {} +","xargs "+shell+" 'rm -rf \"$1\"'"])
-   assert.equal(decide(c)?.decision,'deny',c);
+  assert.equal(decide(shell+" 'rm -rf ~'")?.decision,'deny',shell);
+  // #2681: the shell code of find -exec and xargs gets its targets at run time; not read, so it passes.
+  for(const c of ["find build -exec "+shell+" 'rm -rf \"$1\"' sh {} +","xargs "+shell+" 'rm -rf \"$1\"'"])
+   assert.equal(decide(c),null,c);
  }
  assert.equal(decide("bash -co pipefail 'echo ok' 'rm -rf ~'"),null);
  for(const c of ["bash script.sh -c 'rm -rf ~'","bash -- -e <<<'rm -rf ~'","bash -o -c 'rm -rf ~'"])
@@ -261,9 +306,10 @@ test('#2271: check existing symlinks before normalising a recursive deletion, ev
  fs.mkdirSync(path.join(dir,'work'));fs.symlinkSync('work',path.join(dir,'local'));
  fs.symlinkSync('.',path.join(dir,'root'));
  const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
- for(const c of ['rm -rf dangling/data','find -L dangling -delete','rm -rf loop/sub','rm -rf root/.git','find -L root -delete'])
+ for(const c of ['rm -rf root/.git','find -L root -delete'])
   assert.equal(at(c)?.decision,'deny',c);
- for(const c of ['rm -rf local/sub','find -H local -delete','rm -rf missing/sub','rm -rf link'])
+ // #2681: a dangling or looping link cannot be resolved; not read, so it passes.
+ for(const c of ['rm -rf dangling/data','find -L dangling -delete','rm -rf loop/sub','rm -rf local/sub','find -H local -delete','rm -rf missing/sub','rm -rf link'])
   assert.equal(at(c),null,c);
  formerAsksPass(at,FORMER_ASK.links,dir);
 });
@@ -322,7 +368,7 @@ test('#2271: check dot symlinks and deny when the root glob cannot be checked',t
  assert.equal(at('rm -rf */dist'),null);
  fs.symlinkSync('../shared/.env',path.join(dir,'.env'));
  assert.equal(at('rm -rf */dist'),null,'a dangling dot link cannot lead to dist');
- assert.equal(at('rm -rf .env/dist')?.decision,'deny','an explicit dangling parent stays refused');
+ assert.equal(at('rm -rf .env/dist'),null,'#2681: an explicit dangling parent is not read, so it passes');
  assert.equal(at('rm -rf */node_modules')?.decision,'deny','a different dot link still matches');
  fs.symlinkSync('.loop',path.join(dir,'.loop'));
  assert.equal(at('rm -rf */dist')?.decision,'deny');
@@ -401,7 +447,7 @@ const state=t=>{const dir=tempDir('asc-delete-hook-');t.after(()=>fs.rmSync(dir,
 test('hook output: a deny alone; every other call is the edit-context output byte for byte',t=>{
  const o=state(t);
  const call=(command,sid)=>({session_id:sid,cwd:REPO,tool_name:'Bash',tool_input:{command}});
- const denied=JSON.parse(preToolUse(call('rm -rf "$TMPDIR"','s1'),o)).hookSpecificOutput;
+ const denied=JSON.parse(preToolUse(call('rm -rf /','s1'),o)).hookSpecificOutput;
  assert.deepEqual(Object.keys(denied),['hookEventName','permissionDecision','permissionDecisionReason']);
  assert.equal(denied.hookEventName,'PreToolUse');assert.equal(denied.permissionDecision,'deny');
  // A denied call does not use up the guidance: the rewritten command gets it.
@@ -427,7 +473,7 @@ test('#2271: a decision that throws is ignored without exposing the error (#2829
 test('CLI: the hook denies in its process, and a non-deletion gives exactly the output it gave before',t=>{
  const dir=tempDir('asc-delete-cli-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const run=input=>spawnSync(process.execPath,[cli,'edit-context','--hook'],{encoding:'utf8',input:JSON.stringify(input),env:{...process.env,TMPDIR:dir}});
- const r=run({session_id:'cli',cwd:dir,tool_name:'Bash',tool_input:{command:'rm -rf "$TMPDIR"'}});
+ const r=run({session_id:'cli',cwd:dir,tool_name:'Bash',tool_input:{command:'rm -rf /'}});
  assert.equal(r.status,0);assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision,'deny');
  const plain=run({session_id:'cli',cwd:dir,tool_name:'Bash',tool_input:{command:'ls -la'}});
  assert.equal(plain.status,0);assert.equal(plain.stdout,'');assert.equal(plain.stderr,'');
@@ -441,7 +487,7 @@ test('#2186: outside any Git repository a non-POSIX cwd still ends (a child proc
  assert.equal(r.error,undefined);assert.equal(r.status,0,r.stderr);
  assert.deepEqual(r.stdout.trim().split('\n').map(l=>JSON.parse(l)),[[],[],[],[]]);
 });
-test('#2186: an inherited $TMPDIR or $HOME is the hook\'s own value when absolute and not the root; the rest stays refused',()=>{
+test('#2186: an inherited $TMPDIR or $HOME is the hook\'s own value when absolute and not the root; a value not known passes (#2681)',()=>{
  const T=options.tempDirs[0];
  const at=(command,env)=>deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{...options,env});
  const env={TMPDIR:`${T}/`,HOME};
@@ -450,11 +496,14 @@ test('#2186: an inherited $TMPDIR or $HOME is the hook\'s own value when absolut
  // Still refused: the roots, home itself and entries right under it, outside home, unknown or unset variables,
  // modifiers, command substitution, xargs, and a value that is not absolute, is the root or holds white space.
  const denied=['rm -rf "$TMPDIR"','rm -rf $TMPDIR/*','rm -rf "$TMPDIR/.."','rm -rf "$HOME"','rm -rf $HOME/','rm -rf $HOME/*','rm -rf "$HOME/Documents"',
-  'rm -rf "$HOME/../x"','rm -rf "${HOME%/*}/x"','rm -rf "$OTHER/x"','rm -rf "$TMP/x"','rm -rf "$(echo $TMPDIR)/x"','ls | xargs rm -rf',
-  'sh -c \'rm -rf "$HOME"\'','bash -c "rm -rf \\$TMPDIR"'];
+  'rm -rf "$HOME/../x"'];
  for(const c of denied){const r=at(c,env);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);}
+ // #2681: a value the guard cannot know (modifiers, unknown or unset variables, substitution, xargs, the inherited value
+ // inside sh -c, or an inherited value that is not a usable absolute path) is not read, so it passes.
+ for(const c of ['rm -rf "${HOME%/*}/x"','rm -rf "$OTHER/x"','rm -rf "$TMP/x"','rm -rf "$(echo $TMPDIR)/x"','ls | xargs rm -rf',
+  'sh -c \'rm -rf "$HOME"\'','bash -c "rm -rf \\$TMPDIR"'])assert.equal(at(c,env),null,c);
  for(const bad of [{},{TMPDIR:'',HOME:''},{TMPDIR:'/',HOME:'/'},{TMPDIR:'tmp',HOME:'home/u'},{TMPDIR:'/a b',HOME:'/home/a b'},{TMPDIR:'//',HOME:'/./'}]){
-  for(const c of ['rm -rf "$TMPDIR/x"','rm -rf $HOME/.npm/_cacache'])assert.equal(at(c,bad)?.decision,'deny',`${c} ${JSON.stringify(bad)}`);
+  for(const c of ['rm -rf "$TMPDIR/x"','rm -rf $HOME/.npm/_cacache'])assert.equal(at(c,bad),null,`${c} ${JSON.stringify(bad)}`);
  }
  assert.equal(at('HOME=/tmp/h; rm -rf "$HOME/x"',env),null);
  formerAsksPass(c=>at(c,env),FORMER_ASK.inherited);
@@ -466,14 +515,16 @@ test('#2186 review: an assignment, env, unset, eval, source or a function that m
   'eval \'TMPDIR=/\'; rm -rf "$TMPDIR/etc"','export -n TMPDIR; sh -c \'rm -rf "$TMPDIR/etc"\'','source ./x.sh; rm -rf "$TMPDIR/a"','. ./x.sh; rm -rf "$TMPDIR/a"',
   'f(){ TMPDIR=/; }; f; rm -rf "$TMPDIR/etc"','function f { :; }; rm -rf "$TMPDIR/a"','read TMPDIR; rm -rf "$TMPDIR/a"','HOME=/ sh -c \'rm -rf "$HOME/.npm/x"\'',
   'declare -n R=TMPDIR; rm -rf "$TMPDIR/a"','printf -v HOME %s /; rm -rf "$HOME/.npm/x"']){
-  const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+  // #2681: the value is unknown, so the target is not read and the command passes; a function that sets the root is still read.
+  const r=at(c);if(c.startsWith('f(){'))assert.equal(r?.decision,'deny',c);else assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);
  }
  // A copy of $HOME keeps the home checks; a cd into it leaves the directory unknown.
- for(const c of ['H="$HOME"; rm -rf "$H/Documents"','D=$HOME/Documents; rm -rf "$D"','for d in "$HOME/Documents"; do rm -rf "$d"; done','cd "$HOME" && rm -rf Documents','cd $HOME/.npm && rm -rf _cacache']){
+ for(const c of ['H="$HOME"; rm -rf "$H/Documents"','D=$HOME/Documents; rm -rf "$D"']){
   const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
  }
+ for(const c of ['for d in "$HOME/Documents"; do rm -rf "$d"; done','cd "$HOME" && rm -rf Documents','cd $HOME/.npm && rm -rf _cacache'])assert.equal(at(c),null,c);
  // Only a usual temp directory is used as $TMPDIR (the Bash tool may have another value from a shell rc file).
- for(const TMPDIR of ['/h/u','/h/u/tmp','/r/repo','/opt/t'])assert.equal(at('rm -rf "$TMPDIR/x"',{TMPDIR,HOME})?.decision,'deny',TMPDIR);
+ for(const TMPDIR of ['/h/u','/h/u/tmp','/r/repo','/opt/t'])assert.equal(at('rm -rf "$TMPDIR/x"',{TMPDIR,HOME}),null,TMPDIR);
  for(const TMPDIR of ['/tmp','/tmp/claude-1/','/private'+T+'/','/var/tmp/u'])assert.equal(at('rm -rf "$TMPDIR/x"',{TMPDIR,HOME}),null,TMPDIR);
 });
 test('#2186 re-review: the inherited values are used only in a plain command (allowlisted names, no substitution or here-document)',()=>{
@@ -486,22 +537,20 @@ test('#2186 re-review: the inherited values are used only in a plain command (al
   'X=/rm unset TMPDIR; rm -rf "$TMPDIR/etc"','X=/rm printf -v TMPDIR %s /; rm -rf "$TMPDIR/etc"','BASH_ENV=./git bash -c \'rm -rf "$TMPDIR/a"\'',
   'cd() ( : ); cd /tmp/x; rm -rf "$TMPDIR/a"','rm() { :; }; rm -rf "$TMPDIR/a"','true {TMPDIR}>/dev/null; rm -rf "$TMPDIR/x"','IFS=/; rm -rf $TMPDIR/x','true; (( TMPDIR=5 )); rm -rf "$TMPDIR/x"',
   'echo $((TMPDIR=5)); rm -rf "$TMPDIR/x"','echo $[TMPDIR=0]; rm -rf "$TMPDIR/x"','echo ${PWD:TMPDIR=0}; rm -rf "$TMPDIR/x"']){
-  const r=at(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+  // #2681: each leaves $TMPDIR unknown; the target is not read, so the command passes.
+  const r=at(c);assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);
  }
  // Plain commands next to the deletion keep it passing.
  for(const c of ['git add . && rm -rf "$TMPDIR/x"','mkdir -p "$TMPDIR/x" && rm -rf "$TMPDIR/x"','cd "$TMPDIR" && rm -rf x','ls; rm -rf "$TMPDIR/x"','find . -name "*.log" -print; rm -rf "$TMPDIR/x"'])assert.equal(at(c),null,c);
  // cd without an argument goes to the $HOME the command assigned.
  assert.equal(at('HOME=/; cd; rm -rf etc')?.decision,'deny');
 });
-// #2186 (nesting depth): code nested past the depth the guard reads (3: sh -c, eval, $(…), `…`, <(…), a here-document
-// into a shell) is not passed as "nothing found". If its text may hold rm, find or xargs once quotes and backslashes are
-// removed (a deeper level may spell r"m" or r\m), the command is refused (fail-closed: a shallower rewrite always
-// exists); deep code without such a word still passes. A variable or a decoded string (eval "$(echo … | base64 -d)")
-// is outside this test: the guard does not run code, and such a target is refused as not shown by the text elsewhere.
+// #2186, #2681 (nesting depth): the guard reads 3 levels of sh -c, eval, $(…), `…`, <(…) and a here-document into a shell.
+// Code nested deeper is not read; like any target not read, it passes (only a root read in the text is refused).
 const sq=s=>`'${s.replaceAll("'","'\\''")}'`;
 const nest=(k,inner,f)=>{let s=inner;for(let i=0;i<k;i++)s=f(s);return s;};
 const SUB=s=>`echo $(${s})`,SH=s=>`sh -c ${sq(s)}`,BASH=s=>`bash -c ${sq(s)}`;
-test('#2186: code nested past the depth bound that may delete is refused, at 4 and 5 levels of every form',()=>{
+test('#2186, #2681: code nested past the depth bound is not read and passes, at 4 and 5 levels of every form; within the bound a root is refused',()=>{
  const deep=[];
  for(const k of [4,5])for(const f of [SUB,SH,BASH])deep.push(nest(k,'rm -rf ~',f),nest(k,'r"m" -rf ~',f),nest(k,'r\\m -rf ~',f),nest(k,"r$'m' -rf ~",f),nest(k,'r$"m" -rf ~',f));
  deep.push('eval eval eval eval rm -rf ~','eval eval eval eval eval rm -rf ~','eval eval eval eval r\\\\m -rf \\~',
@@ -511,15 +560,16 @@ test('#2186: code nested past the depth bound that may delete is refused, at 4 a
   nest(4,'find / -delete',SUB),nest(4,'ls | xargs rm -rf',SH),
   // the shell code that find -exec and xargs run (codeDeletes), nested past the bound with rm spelled apart
   `find . -exec sh -c ${sq(nest(3,'r"m" -rf "$1"',SH))} _ {} \\;`,`ls | xargs sh -c ${sq(nest(3,'r\\m -rf "$@"',SH))} _`);
- for(const c of deep){const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の拒否：.*明示の絶対pathで書き直/,c);}
- // The same at 2 and 3 levels was read and refused before (the bound, not the form, made the deeper ones pass).
+ // #2681: code past the bound is not read, so it passes (only a root read in the text is refused).
+ for(const c of deep){const r=decide(c);assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);}
+ // The same at 2 and 3 levels is read, and the root is refused.
  for(const c of [nest(3,'rm -rf ~',SUB),nest(3,'rm -rf ~',SH),'eval eval eval rm -rf ~','echo $(echo `echo \\`rm -rf ~\\``)'])assert.equal(decide(c)?.decision,'deny',c);
- assert.match(decide(nest(4,'rm -rf ~',SUB)).reason,/入れ子/);
+ assert.equal(decide(nest(4,'rm -rf ~',SUB)),null);
 });
-test('#2186: deep nesting without rm, find or xargs still passes; a deep deletion is refused even inside a working area',()=>{
+test('#2186, #2681: deep nesting passes, with or without a deletion',()=>{
  for(const c of [nest(4,'ls',SUB),nest(5,'echo hi',SH),nest(4,'git status',BASH),'eval eval eval eval echo ok',nest(4,'cp a b',SUB)])assert.equal(decide(c),null,c);
- // The cost of fail-closed: what the guard cannot read is not judged by its target.
- for(const c of [nest(4,'rm -rf /tmp/w',SUB),nest(4,'rm -f x',SUB),nest(4,'grep -rn "rm -rf" src',SH)])assert.equal(decide(c)?.decision,'deny',c);
+ // #2681: what the guard cannot read passes; it is no longer refused by its depth.
+ for(const c of [nest(4,'rm -rf /tmp/w',SUB),nest(4,'rm -f x',SUB),nest(4,'grep -rn "rm -rf" src',SH)])assert.equal(decide(c),null,c);
 });
 test('#2186: a backquote escaped inside backquotes is a nested substitution, read with the escapes removed (it ended the outer one)',()=>{
  assert.deepEqual(lex('echo `echo \\`rm -rf ~\\``')[1].subs,['echo `rm -rf ~`']);
@@ -528,12 +578,13 @@ test('#2186: a backquote escaped inside backquotes is a nested substitution, rea
  // An unclosed backquote still reads to the end, as before.
  assert.deepEqual(lex('echo `ls')[1].subs,['ls']);
 });
-test('#2186 review M1: a find or xargs that deletes inside the shell code of find -exec or xargs is refused, at any depth',()=>{
+test('#2186, #2681: the shell code of find -exec or xargs is not read for its targets and passes',()=>{
  for(const c of ["find . -exec sh -c 'find / -delete' \\;","ls | xargs sh -c 'find / -delete'","find . -exec sh -c 'f\"ind\" / -delete' \\;",
   `find . -exec sh -c ${sq(nest(3,'find / -delete',SH))} _ {} \\;`,"find . -exec sh -c 'find \"$1\" -exec rm {} +' _ {} \\;",
   "find . -exec sh -c 'ls | xargs rm -rf' \\;","ls | xargs sh -c 'find \"$@\" -exec sh -c \"rm -rf \\$1\" _ {} \\;' _",
   `ls | xargs sh -c ${sq(nest(3,'ls | xargs r"m" -rf',SH))} _`,`find . -exec sh -c ${sq(nest(3,"r$'m' -rf \"$1\"",SH))} _ {} \\;`]){
-  const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+  // #2681: the shell code of find -exec and xargs is not read for its targets, so it passes.
+  const r=decide(c);assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);
  }
  // Shell code that only reads or lists still passes.
  for(const c of ["find . -exec sh -c 'ls \"$1\"' _ {} \\;","ls | xargs sh -c 'echo \"$@\"' _","find . -name '*.c' -exec sh -c 'find \"$1\" -name x -print' _ {} \\;"])assert.equal(decide(c),null,c);
@@ -541,13 +592,15 @@ test('#2186 review M1: a find or xargs that deletes inside the shell code of fin
 test('#2186 (CodeRabbit): -delete as the value of a find test is a pattern, not the action; the action still deletes',()=>{
  const sh="find . -exec sh -c 'find /tmp -name -delete -print' \\;";
  for(const c of ['find /tmp -name -delete -print',sh,"ls | xargs sh -c 'find /tmp -path -delete -print'"])assert.equal(decide(c),null,c);
- for(const c of ['find / -name -delete -delete',"find . -exec sh -c 'find / -name x -delete' \\;"])assert.equal(decide(c)?.decision,'deny',c);
+ assert.equal(decide('find / -name -delete -delete')?.decision,'deny');
+ assert.equal(decide("find . -exec sh -c 'find / -name x -delete' \\;"),null,'#2681: the shell code of find -exec is not read');
 });
-test('#2186 review H1, M1: a find run by find -exec or xargs that deletes is refused; $"…" is read as "…" at every depth',()=>{
+test('#2186, #2681: a find run by find -exec or xargs passes; $"…" is read as "…" at every depth and a root read is refused',()=>{
  for(const c of ['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
   "ls | xargs sh -c 'find . -exec find / -delete \\;'",'echo / | xargs find -delete','echo / | xargs -n 1 find -delete',
   'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))',`find . -exec sh -c 'r$"m" -rf "$1"' _ {} \\;`]){
-  const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);
+  // #2681: a root read in the text is refused; a find or shell code run by find -exec or xargs is not read, so it passes.
+  const r=decide(c);if(/^(r\$|sh -c|echo \$)/.test(c))assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);else assert.equal(r,null,c);
  }
  for(const c of ['find . -exec find {} -name x -print \\;','find /tmp -name -delete -print','echo $"m"','ls | xargs find -name x -print'])assert.equal(decide(c),null,c);
 });

@@ -3965,15 +3965,7 @@
  ],
  "writeGuidance": [
   {
-   "kind": "delete.rewrite",
-   "code": "code:src/delete-guard.mjs#deleteDecision"
-  },
-  {
    "kind": "delete.root",
-   "code": "code:src/delete-guard.mjs#deleteDecision"
-  },
-  {
-   "kind": "shell.dialect",
    "code": "code:src/delete-guard.mjs#deleteDecision"
   },
   {
@@ -4037,28 +4029,8 @@
    "code": "code:src/merge-evidence.mjs#mergeEvidenceDecision"
   },
   {
-   "kind": "gate.model-selection",
-   "code": "code:src/merge-guard.mjs#ruleGate"
-  },
-  {
-   "kind": "commit.chain",
-   "code": "code:src/edit-context.mjs#commitChainDecision"
-  },
-  {
-   "kind": "commit.operators",
-   "code": "code:src/edit-context.mjs#commitChainDecision"
-  },
-  {
-   "kind": "commit.between",
-   "code": "code:src/edit-context.mjs#commitChainDecision"
-  },
-  {
-   "kind": "commit.record",
-   "code": "code:src/edit-context.mjs#commitRecordDecision"
-  },
-  {
    "kind": "commit.rule",
-   "code": "code:src/edit-context.mjs#commitRuleDecision"
+   "code": "code:src/edit-context.mjs#commitFormRuleDecision"
   },
   {
    "kind": "merge.unread",
@@ -4067,18 +4039,6 @@
   {
    "kind": "check.failed",
    "code": "code:src/edit-context.mjs#startedCommandDecision"
-  },
-  {
-   "kind": "external.operation",
-   "code": "code:src/external-change-guard.mjs#externalChangeDecision"
-  },
-  {
-   "kind": "external.deep",
-   "code": "code:src/edit-context.mjs#toolDecision"
-  },
-  {
-   "kind": "external.tails",
-   "code": "code:src/edit-context.mjs#toolDecision"
   },
   {
    "kind": "memory.bash",

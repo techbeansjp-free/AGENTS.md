@@ -68,20 +68,18 @@ test('an unbound merge is refused for its binding only; the bound merge runs, --
  assert.equal(out(bash(`gh pr merge 12 --admin --match-head-commit ${H}`,'g4'),o).permissionDecision,undefined);
 });
 
-test('the first subagent launch of a session is refused once with the model rule; the same launch then runs',t=>{
+test('#2681: the first subagent launch of a session is not refused; the model rule comes with its result once',t=>{
  const o=state(t),model=blocks('model-selection')[0];
  const first=out(agent('m1'),o);
- assert.equal(first.permissionDecision,'deny');
- assert(first.permissionDecisionReason.includes(model));
- assert.equal(out(agent('m1'),o).permissionDecision,undefined);
+ assert.equal(first.permissionDecision,undefined);
+ assert(first.additionalContext?.includes(model));
+ const again=out(agent('m1'),o);
+ assert.equal(again.permissionDecision,undefined);
+ assert(!(again.additionalContext??'').includes(model));
  const launch="node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o";
  const h=out(bash(launch,'m2'),o);
- assert.equal(h.permissionDecision,'deny');assert(h.permissionDecisionReason.includes(model));
- assert.equal(out(bash(launch,'m2'),o).permissionDecision,undefined);
- // #2186: a launch that names no model is never refused (the rule comes with its result).
- const plain={...agent('m4'),tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose'}};
- const p=out(plain,o);assert.equal(p.permissionDecision,undefined);assert(p.additionalContext?.includes(model));
- // A host-session that names no model chooses none: not refused.
+ assert.equal(h.permissionDecision,undefined);assert(h.additionalContext?.includes(model));
+ // A host-session that names no model chooses none: not refused, no rule.
  assert.equal(out(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m3'),o).permissionDecision,undefined);
 });
 
@@ -137,102 +135,12 @@ test('the entry rules are printed only where the gate can run: Agent and Task co
 // call that set the marker (the transcript's assistant record of that tool_use_id, or the last assistant record when this
 // call's own is not written yet) is refused too, with a short reason; a call of a later response runs. Without a
 // transcript, or when the marker's call cannot be found, it runs (the guidance with the result stays).
-test('a call in the same response as the call that showed the rule is refused too; a later response runs',t=>{
- const o=state(t),dir=path.dirname(o.stateDir),file=path.join(dir,'transcript.jsonl');
- const use=(msg,id,name='Agent')=>JSON.stringify({type:'assistant',message:{id:msg,role:'assistant',content:[{type:'tool_use',id,name,input:{}}]}});
- // #2325: a refused call's result is the refusal's reason (the Host's tool_result), so the rule counts as delivered.
- const result=(id,content='x')=>JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content}]}});
- const write=lines=>fs.writeFileSync(file,lines.join('\n')+'\n');
- const launch=(sid,id)=>({...agent(sid),tool_use_id:id,transcript_path:file});
- write([use('M1','t1')]);
- const r1=out(launch('p1','t1'),o);
- assert.equal(r1.permissionDecision,'deny');
- const result1=result('t1',`PreToolUse:Agent hook error: ${r1.permissionDecisionReason}`);
- // The second call of the same response: its own record not written yet, then written.
- write([use('M1','t1'),result1]);
- const sibling=out(launch('p1','t2'),o);
- assert.equal(sibling.permissionDecision,'deny');assert.match(sibling.permissionDecisionReason,/同じ応答/);
- write([use('M1','t1'),result1,use('M1','t2')]);
- assert.equal(out(launch('p1','t2'),o).permissionDecision,'deny');
- // The next response (the model read the results): it runs.
- write([use('M1','t1'),result1,use('M1','t2'),result('t2'),use('M2','t3')]);
- assert.equal(out(launch('p1','t3'),o).permissionDecision,undefined);
- // #2716: a gh pr view and a gh pr merge in one response: the merge is not gated, so it runs.
- const g=(id,command)=>({...bash(command,'p2'),tool_use_id:id,transcript_path:file});
- write([use('N1','v1','Bash')]);
- assert.equal(out(g('v1','gh pr view 12'),o).permissionDecision,undefined);
- write([use('N1','v1','Bash'),result('v1'),use('N1','v2','Bash')]);
- assert.equal(out(g('v2',`gh pr merge 12 --merge --match-head-commit ${H}`),o).permissionDecision,undefined);
- // No transcript, or the marker's call not in it: runs.
- assert.equal(out({...agent('p3'),tool_use_id:'u1'},o).permissionDecision,'deny');
- assert.equal(out({...agent('p3'),tool_use_id:'u2'},o).permissionDecision,undefined);
- write([use('Z1','other')]);
- assert.equal(out(launch('p1','t9'),o).permissionDecision,undefined);
-});
-
 // x2179j (second real-Host run): the records of a response are written after its calls' hooks, so the first call of the
 // next response was taken for one of the same (one more refusal). Where the Host records its API requests (type
 // api-request, written when the next request is sent, after every result of a response), a request after the marker's
 // call means the model read its result: the call runs; without one it is the same response and is refused.
-test('with the Host\'s request records, a request after the marker\'s call tells a later response from the same one',t=>{
- const o=state(t),file=path.join(o.fixtureRoot,'transcript.jsonl');
- const use=(msg,id)=>JSON.stringify({type:'assistant',message:{id:msg,role:'assistant',content:[{type:'tool_use',id,name:'Agent',input:{}}]}});
- const result=(id,content='x')=>JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content}]}});
- const request=JSON.stringify({type:'api-request',id:'r'});
- const write=lines=>fs.writeFileSync(file,lines.join('\n')+'\n');
- const launch=id=>({...agent('q1'),tool_use_id:id,transcript_path:file});
- write([request,use('M1','t1')]);
- const r1=out(launch('t1'),o);
- assert.equal(r1.permissionDecision,'deny');
- const result1=result('t1',`PreToolUse:Agent hook error: ${r1.permissionDecisionReason}`);
- // Same response: the earlier call's result is in, no request since, and this call's record not written.
- write([request,use('M1','t1'),result1]);
- assert.equal(out(launch('t2'),o).permissionDecision,'deny');
- // Next response: the request that carried the results was sent; the response's own records are not written yet.
- write([request,use('M1','t1'),result1,use('M1','t2'),result('t2'),request]);
- assert.equal(out(launch('t3'),o).permissionDecision,undefined);
-});
-
 // astra H1 (gate review): one Bash call that needs both rules. Judged one rule at a time, a call refused for the merge
 // rule alone ran on its retry without the model rule ever shown (the launch with --model fable went ahead).
-test('astra H1: a Bash call with a merge and a model-naming launch is refused for the model rule only; the retry runs',t=>{
- const o=state(t),model=blocks('model-selection')[0],merge=blocks('merge-grant')[0];
- const launch="node bin/asc-v05.mjs host-session codex /w --name '1 x' --model fable --prompt-file p --output-dir o",gh=`gh pr merge 12 --merge --match-head-commit ${H}`;
- for(const [sid,command] of [['b1',`${launch} && ${gh}`],['b2',`${gh} && ${launch}`]]){
-  const first=out(bash(command,sid),o);
-  assert.equal(first.permissionDecision,'deny',command);
-  assert(first.permissionDecisionReason.includes(model)&&!first.permissionDecisionReason.includes(merge),command);
-  assert.equal(out(bash(command,sid),o).permissionDecision,undefined,'shown: the retry runs');
- }
-});
-
 // astra H2 (gate review): the calls of a subagent are in its own transcript (<session>/subagents/agent-<id>.jsonl, its
 // assistant records with isSidechain: true; claude 2.1.347). Read from the session's file with sidechain records left
 // out, the earlier call was never found, and the second call of the same response ran.
-test('astra H2: in a subagent, a call of the same response as the one that showed the rule is refused too, read from the subagent\'s own records',t=>{
- const o=state(t),dir=path.dirname(o.stateDir),main=path.join(dir,'sess.jsonl'),own=path.join(dir,'sess','subagents','agent-a1.jsonl');
- fs.mkdirSync(path.dirname(own),{recursive:true});fs.writeFileSync(main,'');
- const use=(msg,id)=>JSON.stringify({type:'assistant',isSidechain:true,agentId:'a1',message:{id:msg,role:'assistant',content:[{type:'tool_use',id,name:'Agent',input:{}}]}});
- const result=(id,content='x')=>JSON.stringify({type:'user',isSidechain:true,agentId:'a1',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content}]}});
- const request=JSON.stringify({type:'api-request',id:'r',agentId:'a1'});
- const write=lines=>fs.writeFileSync(own,lines.join('\n')+'\n');
- const launch=id=>({...agent('s1'),agent_id:'a1',tool_use_id:id,transcript_path:main});
- write([request,use('M1','t1')]);
- const r1=out(launch('t1'),o);
- assert.equal(r1.permissionDecision,'deny');
- const result1=result('t1',`PreToolUse:Agent hook error: ${r1.permissionDecisionReason}`);
- write([request,use('M1','t1'),result1]);
- const sibling=out(launch('t2'),o);
- assert.equal(sibling.permissionDecision,'deny');assert.match(sibling.permissionDecisionReason,/同じ応答/);
- // The subagent's next response (a request after the results): it runs.
- write([request,use('M1','t1'),result1,use('M1','t2'),result('t2'),request]);
- assert.equal(out(launch('t3'),o).permissionDecision,undefined);
- // The same records on the main thread are not this subagent's: a main-thread call reads the session's file only.
- fs.writeFileSync(main,[request,use('M9','m1')].join('\n')+'\n');
- const m1=out({...agent('s2'),tool_use_id:'m1',transcript_path:main},o);
- assert.equal(m1.permissionDecision,'deny');
- // #2325: the main thread's result of m1 (the refusal's reason) shows the rule delivered.
- const mainResult=JSON.stringify({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:'m1',content:m1.permissionDecisionReason}]}});
- fs.writeFileSync(main,[request,use('M9','m1'),mainResult].join('\n')+'\n');
- assert.equal(out({...agent('s2'),tool_use_id:'m2',transcript_path:main},o).permissionDecision,undefined,'sidechain records are not the main thread\'s');
-});

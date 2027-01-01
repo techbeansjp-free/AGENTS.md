@@ -19,12 +19,12 @@
 // The lines of the index, in order. Each kind names one of them (group).
 export const GUIDANCE_GROUPS=Object.freeze({
  delete:'再帰削除：自分が作ったものの明示の絶対pathだけ（system・home・一時dirの根、repositoryの根・.gitは消さない）',
- unread:'命令：読み切れないだけの命令は止めない。gh・gitのsubcommandは字句で直接書く（xargs・`$(…)`で埋めない）',
+ unread:'命令：読み切れないだけの命令は止めない',
  external:'GitHubの書換え（`gh api`等）：refのforce・既定のbranchの書換え・repositoryの削除をせず、作業用のbranchへpushしてPRを作る',
  session:'別session・subagent：レビュー・協議は`host-session claude|codex …`で起動する。モデルを指定する起動は、モデル選択の規則に沿って選ぶ',
  merge:'merge：`merge-check`の合格の後、`gh pr merge <PR> --merge --match-head-commit <完全SHA>`と字句で書く（`--admin`なし）',
- commit:'commit：`review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <worktreeの外のfile> && review-run <wt>`',
- memory:'Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要るので、ASCは拒否する）',
+ commit:'commit：Hostの設定のdenyの規則（`git commit`等）は`git -C <wt> commit`にも当てはめる',
+ memory:'Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要る。ASC_MEMORY_GUARD=1ならASCが拒否する）',
 });
 /* The way out of a merge that merge-check refuses on a review item (REVIEW_ITEMS: the review evidence and its findings,
  * the open findings of the work, the questions, the unresolved review threads) that is not the Agent's: the owner, who
@@ -41,7 +41,6 @@ const INDEX_HEAD='ASCの書き方（hookが拒否する操作の通る書き方�
 const entry=(group,how,extra={})=>Object.freeze({group,how,...extra});
 /** The kinds and their ways. A kind's how is the text the Agent follows; the reasons of its decisions hold it. */
 export const WRITE_GUIDANCE=Object.freeze({
- 'delete.rewrite':entry('delete','自分が作ったものの明示の絶対pathで書き直して続ける（例：rm -rf /tmp/作業名。mktemp -dの値を同じcommandで変数に入れて使うのは可）。'),
  'delete.root':entry('delete','この対象そのものは消さない。消すのは自分が作った個別のdir（例：/tmp/作業名、worktreeの中のbuild）だけにし、明示の絶対pathで書き直す。それ以外が本当に必要なら利用者に委ねる。'),
  'merge.head':entry('merge','`merge-check`で照合した完全なSHAを直接書く'),
  'merge.chosen':entry('merge','`gh pr merge`などのsubcommandとその前のoptionは字句で直接書く（xargsの入力・`$(…)`で埋めない。変数は引用してoptionの値に置く：`gh -R "$REPO" pr view 1`）。mergeは確認済みの完全なSHAつきで1件ずつ書く'),
@@ -59,18 +58,9 @@ export const WRITE_GUIDANCE=Object.freeze({
  'ghapi.refs':entry('external','refの書換えは`git push <remote> <作業用のbranch>`で行う（RESTなら作業用のbranchの`git/refs/heads/<名前>`を字句で書く）。'),
  'ghapi.unread':entry('external','endpointとoptionの値の変数は引用すれば（`gh api "repos/o/r/actions/runs/$id/jobs"`・`-H "$H"`）そのまま通る（loopの中でも同じ）。同じBashの命令の前で字句の値を入れた変数（`P=12;`・`for id in 101 102;`）は、引用しなくても値として読む。`xargs`・`find -exec`・`env -S`等に`gh api`の語を足させず、loopで回して語を命令に直接書く。endpointの後に2つ目の位置引数を置かない。`xargs -I{}`は、query以外の`-f`・`-F`の値（`-f item={}`）にだけ入れる。そのほかは、method（`-X`）・本文の値・GraphQLのqueryを字句で書く（`--input`・`@file`・command置換を使わない。queryだけは、前のBashの命令で書いたfileを`-F query=@<path>`で渡せる）。変数を含むendpointへのDELETE・PATCH・PUTと、`ref`・`base`・`query`のある・本文を読めないPOSTは、endpointを字句で書く。'),
  'merge.evidence':entry('merge','このrepositoryのcheckout（worktreeでもよい）で`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status <status.json>...`（軽い道は`--light`）を実行し、exit 0を確かめてから'),
- 'gate.model-selection':entry('session','規則に沿うようにモデル・起動の仕方を見直して起動し直す'),
- 'commit.chain':entry('commit','worktreeの絶対pathのまま書き直して続ける（変数・`cd`は使わない）'),
- 'commit.operators':entry('commit','すべて`&&`でつないで続ける（pipeで残すなら、命令の先頭に`set -o pipefail; `を付ける）'),
- 'commit.between':entry('commit','整形・修正などは確認の前の命令で行い、確認からcommitまでの間には何も入れずに続ける'),
- 'commit.record':entry('commit','確認・commit・レビューを1回のBashで、すべて`&&`でつないで実行する'),
  'commit.rule':entry('commit','その規則のとおりに扱う（Agentは規則を変えず、denyならcommitしない）'),
  'check.failed':entry('unread','命令を短く単純にして（wrapper・入れ子を減らして）再実行する。Hostの確認が無い所（ASCが自分で起動する命令・shim）でだけ出る'),
- 'external.operation':entry('unread','gh・gitのsubcommand（`pr merge`・`push`等）とその前のoptionは字句で直接書く。xargs・find -exec・parallelの入力や`$(…)`で埋めない。対象が複数なら、対象を先に読み、1つずつ字句の命令として書く'),
- 'external.deep':entry('unread','wrapperを重ねず、実行する命令を直接書く'),
- 'external.tails':entry('unread','読み切れないcodeに多くの語を渡さない。codeはWriteでfileに書いて字句のpathで実行し、多い語はfileに書いてそこから読む'),
- 'memory.bash':entry('memory','Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。'),
- 'shell.dialect':entry('unread','二重引用符の中の`${…}`に`\'`・`$\'`を置かない（既定値は先に変数へ入れ、`"${X:-$D}"`と書く）'),
+ 'memory.bash':entry('memory','Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASC_MEMORY_GUARD=1のときASCはその命令を拒否する。'),
 });
 
 /** The way of a kind (the text its reasons hold); throws for a kind that is not listed. */

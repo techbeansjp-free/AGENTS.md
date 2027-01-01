@@ -13,7 +13,6 @@
     "test/test_probe.mjs",
     "test/test_rule_delivery.mjs",
     "test/test_rule_gate.mjs",
-    "test/test_rule_gate_unknown.mjs",
     "test/test_rule_graph.mjs",
     "test/test_rule_ledger.mjs",
     "test/test_source_quality.mjs",
