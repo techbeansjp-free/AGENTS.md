@@ -1827,7 +1827,7 @@ export function nextStep(status,questions=[],design=null,settled=0){
  if(questions.length||v.question>0||carriedQuestionDebt(status.review).length){
   const confirmed=questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean);
   const low=v.low>0?`${closed?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed||round>=MAX_RECHECKS?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!closed?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
-  if(confirmed)return `次: 全質問に対象内の再確認記録がある。発行元の status SHA-256 とともに PR本文に処置を記録し、merge-checkで確認する。${low}`;
+  if(confirmed)return `次: 全質問に対象内の再確認記録がある。merge-checkで確認する。${low}`;
   return `次: 証跡鎖の質問を確認し、処置を決めて報告に書く。届かない仕様の質問は仮の決定で進め、決定を求めて止まらない（質問はmerge-checkを止めない）。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。'}`;
  }
  if(v.low>0&&closed)return '次: 残ったLowはこのPRで直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む（この後にcommitを足した場合は、同じ命令で足したcommitの差分だけを再確認する。再確認なしではmerge-checkが止める）。認可の過剰な許可の指摘だけは記録で残さず判断者へ報告する。';
@@ -1839,7 +1839,7 @@ export function nextStep(status,questions=[],design=null,settled=0){
 function questionReportLines(status,questions){
  const out=[],v=status.review.verdict;
  if(questions.some(q=>!q.askedBy.at(-1)?.clean)||(!questions.length&&(v.question>0||carriedQuestionDebt(status.review).length)))out.push(`未処置の質問${questionDispositionGuidance}`);
- for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置が必要（届かない仕様の質問は仮の決定で進める）'}。発行元 ${q.file}。`);
+ for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置が必要（届かない仕様の質問は仮の決定で進める）'}。発行元 ${q.file}（判断者の決定に添える行: asc-question-source ${q.id} ${q.source}）。`);
  if(!questions.length)for(const record of carriedQuestionDebt(status.review)){
   const texts=carriedQuestionTexts(record),shown=text=>text?`「${text.length>200?text.slice(0,200)+'…':text}」`:'（本文なし。result.txtまたはrequest.mdで確かめる）';
   out.push(`引き継いだ質問: ${texts.map((text,i)=>`${carriedQuestionId(record.source,i+1)} ${shown(text)}`).join('、')}。中身から処置を決める。`);

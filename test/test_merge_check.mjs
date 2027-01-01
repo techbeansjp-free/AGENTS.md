@@ -1321,6 +1321,34 @@ test('#2550: a PR body without question lines passes when the reviews leave no H
  const open=questions('Relates to #1',reviewChain([{head:REVIEWED,medium:1},{result:'M2\nASC-REVIEW high=0 medium=1 low=0 question=1\n'}]),()=>{},{bind:false});
  assert.equal(open.result.passed,false);assert.match(detail(open.result,'reviewEvidence'),/reports high=0 medium=1/);
 });
+test('reviewEvidence: a re-check\'s record of the questions it was asked about is matched fail-closed',()=>{
+ const Q='M1\nASC-REVIEW high=0 medium=1 low=0 question=1\n';
+ const chain=raw=>reviewChain([{head:REVIEWED,result:Q},{inScopeRaw:raw}]);
+ const first=reviewChain([{head:REVIEWED,result:Q}])[0].statusSha256,entry=(over={})=>({id:'r0-Q1',statusSha256:first,question:1,...over});
+ assert.equal(questions('asc-question r0-Q1 対象内',chain([entry()])).result.passed,true);
+ for(const [raw,why] of [[null,/not a non-empty list/],['r0-Q1',/not a non-empty list/],[[],/not a non-empty list/],[{},/not a non-empty list/],
+  [[null],/not \{id, statusSha256, question\}/],[['r0-Q1'],/not \{id, statusSha256, question\}/],[[entry({id:undefined})],/not \{id, statusSha256, question\}/],
+  [[entry({question:0})],/not \{id, statusSha256, question\}/],[[entry({question:'1'})],/not \{id, statusSha256, question\}/],[[entry({statusSha256:1})],/not \{id, statusSha256, question\}/],
+  [[entry(),entry()],/names r0-Q1 more than once/],[[entry({statusSha256:'f'.repeat(64)})],/not a question of a review before it/],
+  [[entry({question:2,id:'r0-Q2'})],/not a question of a review before it/],[[entry({id:'r0-Q9'})],/not \{id, statusSha256, question\}/]]){
+  const r=questions('asc-question r0-Q1 対象内',chain(raw));
+  assert.equal(r.result.passed,false,JSON.stringify(raw));assert.match(detail(r.result,'reviewEvidence'),why,JSON.stringify(raw));
+ }
+ // A first review cannot have been asked about a question; nor can a re-check about its own.
+ const own=reviewChain([{head:REVIEWED,result:Q},{result:'Q1\nASC-REVIEW high=0 medium=0 low=0 question=1\n'}]);
+ own[1].status.review.inScopeQuestions=[{id:'r1-Q1',statusSha256:own[1].statusSha256,question:1}];
+ assert.match(detail(questions('',own).result,'reviewEvidence'),/not a question of a review before it/);
+ assert.match(detail(questions('',reviewChain([{result:'ok\nASC-REVIEW high=0 medium=0 low=0\n',inScopeRaw:[]}])).result,'reviewEvidence'),/not a non-empty list in a re-check/);
+ // Questions a Reviewer listed but did not count (no question= in the verdict line) do not escape the check.
+ const uncounted=reviewChain([{head:REVIEWED,result:'## ASC questions\nQ1 x\n## ASC findings\n- M1 y\nASC-REVIEW high=0 medium=1 low=0\n'},{}]);
+ const escaped=questions('Relates to #1',uncounted);
+ assert.equal(escaped.result.passed,false);assert(detail(escaped.result,'reviewEvidence').includes(`${uncounted[0].file}: result.txt lists 1 question(s) (Q<n>) under ## ASC questions, and its verdict line counts none`));
+});
+test('reviewEvidence: a clean verdict alone does not confirm a question that was never answered',()=>{
+ const result=questions('asc-question r0-Q1 対象内',asking(1,0,{answers:false}));
+ assert.equal(result.result.passed,false);
+ assert.match(detail(result.result,'reviewEvidence'),/the reached question r0-Q1 needs exactly one visible answer line/);
+});
 // The four cases of Issue criterion 2 where merge-check must not pass.
 test('--review-status fails an unfinished review, a review of another HEAD, missing evidence where required, and a commit after the last review',()=>{
  for(const unfinished of ['prepared','running','failed']){

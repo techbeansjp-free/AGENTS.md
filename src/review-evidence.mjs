@@ -647,13 +647,8 @@ function questionLines(text,why=null,examples=null){
 export function questionRecordLines(text){return questionLines(text).filter(item=>item.record).map(item=>item.line);}
 // The raw start of a PR-body record (asc-question / asc-question-source); the decision line belongs to PR comments.
 const RECORD_MARK=/^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?asc-question(?:-source)?(?![\w-])/;
-/** Lines outside code and block quotes that look like question records but are not read as records, with the reason.
- * They stay unread (a record hidden from the rendered body must not count); merge-check names them instead (#2401). */
-export function hiddenQuestionRecords(text){const why=new Map();questionLines(text,why);return [...why.values()];}
 // #2471: a record mark that code wraps (`asc-question …`) or that follows blanks: the start of an example line.
 const EXAMPLE_MARK=/^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?`*\s*asc-question(?:-source)?(?![\w-])/;
-/** #2471: lines outside fenced code that look like a PR-body record but are code (inline or indented), with the reason. */
-export function exampleQuestionRecords(text){const examples=new Map();questionLines(text,null,examples);return [...examples.values()];}
 /** GitHub and host-session both produce UTC timestamps. Reject impossible calendar dates and non-string input. */
 export function reviewTimestamp(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return NaN;
