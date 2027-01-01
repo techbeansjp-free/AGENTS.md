@@ -27,6 +27,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv,gitPathOutput} from './source-limits.mjs';
 import {projectAssets} from './project-assets.mjs';
+import {GITHUB_HOST} from './question-decisions.mjs';
 
 export const DISTRIBUTION_MATCH_SCHEMA='asc-distribution-match/v1';
 export const OFFICIAL_RELEASE_REPO='techbeansjp-free/AGENTS.md';
@@ -89,11 +90,13 @@ function recordAt(cwd,rev){
 /** The release asset names and tag of a version. */
 export const releaseNames=version=>({tag:`v${version}`,asset:`agent-skill-chain-${version}.tgz`,sums:'SHA256SUMS'});
 /** Fetch the tarball and SHA256SUMS of an official release with gh (read only). Returns {tarball, sums}; with sumsOnly,
- * only {sums}. */
-export function ghReleaseFetch(version,{sumsOnly=false,repo=OFFICIAL_RELEASE_REPO,gh='gh'}={}){
+ * only {sums}. The release is read from github.com whatever GH_HOST in the environment names (a same-named repository
+ * on another host is not the official release): the repository is named with its host and the child gets
+ * GH_HOST=github.com, as githubComRunner of src/question-decisions.mjs does for merge-check's reads. */
+export function ghReleaseFetch(version,{sumsOnly=false,repo=OFFICIAL_RELEASE_REPO,gh='gh',spawn=spawnSync,env=process.env}={}){
  const {tag,asset,sums}=releaseNames(version),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-release-'));
  try{
-  const p=spawnSync(gh,['release','download',tag,'--repo',repo,...(sumsOnly?[]:['--pattern',asset]),'--pattern',sums,'--dir',dir],{encoding:'utf8',timeout:120000,stdio:['ignore','pipe','pipe']});
+  const p=spawn(gh,['release','download',tag,'--repo',`${GITHUB_HOST}/${repo}`,...(sumsOnly?[]:['--pattern',asset]),'--pattern',sums,'--dir',dir],{encoding:'utf8',timeout:120000,stdio:['ignore','pipe','pipe'],env:{...env,GH_HOST:GITHUB_HOST}});
   if(p.error||p.status!==0)throw Error(`gh release download ${tag} failed: ${String(p.stderr??p.error?.message??'').trim().slice(0,300)}`);
   return {...(sumsOnly?{}:{tarball:fs.readFileSync(path.join(dir,asset))}),sums:fs.readFileSync(path.join(dir,sums),'utf8')};
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
