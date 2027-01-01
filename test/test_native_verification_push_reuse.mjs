@@ -29,6 +29,25 @@ test('the fixture is the native-verification.yml the proposal approves, from the
  assert.equal(proposal.fromVersion,51);assert.equal(proposal.toVersion,52);
 });
 
+// The base validator accepts a new proposal only from the trusted version and the trusted bytes (check_project_quality.ts).
+// Contract 51 (TQP-ASC-MERGE-QUEUE-REUSE-001) is applied by #2872; until it is on main, this registration starts from the
+// state that 51 leaves: the version 51 and the ci.yml of 51, so this PR merges after #2872 (review M1 of #2874).
+test('the proposal starts from the version and bytes that main has, or that the proposal before it leaves',()=>{
+ const all=JSON.parse(fs.readFileSync(new URL('../.github/trusted-quality-proposals.json',import.meta.url),'utf8')).proposals;
+ const version=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).qualityContractVersion;
+ const previous=all.find(p=>p.toVersion===proposal.fromVersion);
+ assert.ok(version===proposal.fromVersion||previous&&version===previous.fromVersion,`package.json is at ${version}`);
+ const ci=fs.readFileSync(new URL('../.github/workflows/ci.yml',import.meta.url),'utf8');
+ const bytes={'.github/workflows/native-verification.yml':current,'.github/workflows/ci.yml':ci};
+ for(const target of proposal.targets.filter(x=>x.kind==='file')){
+  const now=sha256(bytes[target.name]);
+  if(now===target.afterSha256)continue; // the apply PR
+  const left=previous?.targets.find(x=>x.name===target.name);
+  assert.ok(now===target.beforeSha256||version!==proposal.fromVersion&&left&&left.beforeSha256===now&&left.afterSha256===target.beforeSha256,target.name);
+ }
+ assert.equal(proposal.targets.find(x=>x.kind==='packageField').beforeSha256,sha256(String(proposal.fromVersion)));
+});
+
 test('only the push decides; macos keeps its name, steps and checkout, and leaves macOS only when reuse was decided',()=>{
  const reuse=jobs.reuse;assert.ok(reuse);
  assert.match(reuse,/^ {4}if: github\.event_name == 'push'$/m);
