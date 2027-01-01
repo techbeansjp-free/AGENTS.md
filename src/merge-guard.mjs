@@ -332,6 +332,35 @@ function programMayBeGh(token,code){
  }
  return true;
 }
+// #2826 (PR #2835 decision 8269559013): a command that may change the directory the later commands of the same shell run
+// in: a builtin of that shell (cd, chdir, pushd, popd, eval, source, ., exec; alias, function and trap, which may hold
+// one), or a command whose name the shell fills or a glob makes, or whose readings are cut (not read: may be one). A
+// program (git -C, grep -C, env -C true) runs in a child process, which cannot move the shell: not one. A call's own
+// launch in another directory (env -C, a launcher's directory option) is its reading's dirs (the calls' self below).
+const SHELL_MOVES=new Set(['cd','chdir','pushd','popd','eval','source','.','exec','alias','function','trap']);
+export function movesShell(cmd){
+ if(cmd.scope||!cmd.words?.length)return false;
+ const words=cmd.words.map(w=>w.v);
+ const rds=commandReadings(words[0]==='do'?words.slice(1):words);
+ if(rds.cut||!launchReadings(rds))return true;
+ return rds.some(({cw})=>{
+  const name=cw[0];
+  if(SHELL_MOVES.has(name))return true;
+  if(!name||name==='['||name.startsWith('[[ '))return false;
+  return cmd.words[words.length-cw.length]?.expand||/[*?[{}]/.test(name);
+ });
+}
+// The moves before each command of a code's list (before: those of the code around it, then one for each command of
+// the list that movesShell). From the first loop body on, where a later command moves, every command counts one more:
+// the next pass of the loop runs after that move.
+function movesBefore(list,before){
+ const moves=list.map(movesShell),loop=list.findIndex(c=>c.words?.[0]?.v==='do');
+ const looped=loop>=0&&moves.some((m,i)=>m&&i>=loop);
+ const out=[];let n=before;
+ list.forEach((c,i)=>{out.push(n+(looped&&i>=loop?1:0));if(moves[i])n++;});
+ return out;
+}
+
 function callReadings(cmd,code,top=code){
  const words=cmd.words.map(w=>w.v);
  const rds=commandReadings(words[0]==='do'?words.slice(1):words);
@@ -497,8 +526,8 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
  // CodeRabbit (PR #2679): a code at a level is read once (the codes that parallel runs overlap: parallel parallel … gh);
  // what a visit records (deep, dialect, live, the calls) does not change on a second visit
  const seen=new Set();
- function visit(code,level){
-  const key=`${level}\0${code}`;
+ function visit(code,level,before=0){
+  const key=`${level}\0${before}\0${code}`;
   if(seen.has(key))return;
   seen.add(key);
   const toks=lex(code);
@@ -514,6 +543,7 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   // a variant of the command (src/literal-vars.mjs); the readings below then judge the value as if written
   const fixed=level===depth&&code===command?literalVariants(code):null;
   const list=commands(toks);
+  const moved=movesBefore(list,before);let now=before;
   // A second layer (#2719 PR #2732): a value only lets a merge be read (its HEAD, its PR); it never removes one. When the
   // command as written is a merge call (or may be one) and a variant with the values is not (F=--help; gh pr merge "$F"),
   // the command as written is judged too.
@@ -521,6 +551,7 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
   const isMerge=m=>m.chosen||Boolean(m.flags&&mergeCall(m.cw,m.tokens,live,m.code,m.flags));
   let ends,headCode,foreground;
   for(let i=0;i<list.length;i++){
+   now=moved[i];
    let variants=fixed?fixed.variantsOf(i):[list[i]];
    if(fixed&&list[i].words?.some(w=>w.expand)&&variants.every(v=>writtenHead(v)==='live')){
     ends??=commandEnds(code,list);
@@ -552,15 +583,15 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
    // tasks)
    if(itemsCut&&(mayMerge()||words.some(w=>base(w)==='gh')))merges.push({cut:true});
    for(const inner of nested){
-    if(level<INNER_DEPTH)visit(inner,level+1);
+    if(level<INNER_DEPTH)visit(inner,level+1,now);
     else if(inner.trim()){
      live=true;
      if(!deep&&GH_MERGE(unquoted(inner))){deep=true;merges.push({deep:true});}
     }
    }
-   const read=(cw,tokens,reading)=>{
+   const read=(cw,tokens,reading,self)=>{
     const flags=mergeFlags(cw);
-    if(flags)merges.push({cw,tokens,code,flags});
+    if(flags)merges.push({cw,tokens,code,flags,before:now,self});
     // #2640 (step 2): gh whose command, subcommand or an option before them the input of xargs, find or parallel, a
     // substitution or a variable fills may be gh pr merge (operationChosen, shared with the external-change guard):
     // refused as a merge whose words are not read
@@ -568,16 +599,17 @@ export function mergeCalls(command,depth=0,{detail=false}={}){
     else if(readsRemote(cw))live=true;
    };
    for(const {rd,tokens,xa,items} of reads){
-    read(rd.cw,tokens,{reps:rd.reps,xa});
+    const self=Boolean(rd.dirs?.length);
+    read(rd.cw,tokens,{reps:rd.reps,xa},self);
     // an xargs before the item's command appends its input there (find . -exec xargs gh \;: itemReadings xa, xaReps)
-    if(!items.cut)for(const x of items)read(x.cw,tokens.slice(x.at),{reps:x.reps,par:x.par,fd:x.fd,xa:xa||x.xa===true,xaReps:x.xa?x.xaReps:undefined});
+    if(!items.cut)for(const x of items)read(x.cw,tokens.slice(x.at),{reps:x.reps,par:x.par,fd:x.fd,xa:xa||x.xa===true,xaReps:x.xa?x.xaReps:undefined},self||Boolean(x.dirs?.length));
    }
   }
  }
  visit(command,depth);
- return merges.map(({cut,deep,chosen,dialect,cw,tokens,code,flags})=>{
+ return merges.map(({cut,deep,chosen,dialect,cw,tokens,code,flags,before,self})=>{
   const c=cut?{head:'cut'}:deep?{head:'deep'}:chosen?{head:'chosen'}:dialect?{head:'dialect'}:mergeCall(cw,tokens,live,code,flags);
-  return c&&detail&&cw?{...c,cw,at:code===command?tokens[0]?.start:undefined,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
+  return c&&detail&&cw?{...c,cw,before,self,sha:c.head==='ok'?literalHead(cw,tokens):null}:c;
  }).filter(Boolean);
 }
 
@@ -697,9 +729,9 @@ export function queueCalls(command,depth=0,{cwd,count,detail=false}={}){
  if(typeof command!=='string'||!API_HINT.test(command))return [];
  // #2671: options.cwd: the directory the command runs in (the hook's cwd), where a relative query file is read.
  const query=queryFileReader(command,cwd);
- return ghVisit(command,depth,(cw,tokens,code,lead)=>{
+ return ghVisit(command,depth,(cw,tokens,code,lead,place={})=>{
   const q=queueCall(cw,tokens,code,lead,query);
-  return detail&&(q?.sha||q?.variable)&&code===command?{...q,at:tokens[0]?.start}:q;
+  return detail&&(q?.sha||q?.variable)?{...q,before:place.before,self:place.self}:q;
  },API_WORD,GH_API,count).map(q=>q===DEEP?{problem:'deep'}:q===CHOSEN?{problem:'chosen'}:q);
 }
 const DEEP=Symbol('deep');
@@ -724,15 +756,16 @@ function ghVisit(command,depth,judge,clue,first,count){
  // A code at a level is read once, as in mergeCalls (CodeRabbit on PR #2705: the codes that nested parallel runs overlap,
  // parallel parallel … gh api, and were read again at each level); what a visit gives does not change on a second visit
  const seen=new Set(),judged=new Set();
- function visit(code,level){
-  const key=`${level}\0${code}`;
+ function visit(code,level,before=0){
+  const key=`${level}\0${before}\0${code}`;
   if(seen.has(key))return;
   seen.add(key);
   if(count)count.visits=(count.visits??0)+1;
   // #2720 (#2681 item 8): as in mergeCalls, a reference to a variable the text the hook was given fixes is read as its
   // value (each value of a literal for list as a variant of the command), so a read with a fixed id is a read
   const fixed=level===depth&&code===command?literalVariants(code):null;
-  for(const [variant,cmd] of commands(lex(code)).flatMap((c,i)=>(fixed?fixed.variantsOf(i):[c]).map((v,n)=>[n,v]))){
+  const list=commands(lex(code)),moved=movesBefore(list,before);
+  for(const [variant,cmd,now] of list.flatMap((c,i)=>(fixed?fixed.variantsOf(i):[c]).map((v,n)=>[n,v,moved[i]]))){
    if(cmd.scope)continue;
    // The same readings as gh pr merge (callReadings): the command behind a launcher, and the commands that find, fd
    // and parallel run (each read as gh's own words; the find, fd or parallel around it is also judged as written).
@@ -747,20 +780,21 @@ function ghVisit(command,depth,judge,clue,first,count){
    // A gh call that several readings reach (the commands that nested parallel or find run, read at each of them) is
    // judged once for the same words at the same place with the same words before it (#2720: in each variant of the command
    // with fixed values, src/literal-vars.mjs).
-   const once=(cw,tokens,lead)=>{
-    const key=`${level}\0${code}\0${variant}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
+   const once=(cw,tokens,lead,self)=>{
+    const key=`${level}\0${now}\0${code}\0${variant}\0${tokens[0]?.start}\0${cw.length}\0${lead.join('\0')}`;
     if(judged.has(key))return;
     judged.add(key);
     if(count)count.judged=(count.judged??0)+1;
-    const q=judge(cw,tokens,code,lead);if(q)out.push(q);
+    const q=judge(cw,tokens,code,lead,{before:now,self});if(q)out.push(q);
     else if(ghGlobbed(cw,tokens,code))out.push(CHOSEN);
    };
    for(const {rd,tokens,lead,items} of reads){
-    once(rd.cw,tokens,lead);
-    if(!items.cut)for(const x of items)once(x.cw,tokens.slice(x.at),[...lead,...x.lead]);
+    const self=Boolean(rd.dirs?.length);
+    once(rd.cw,tokens,lead,self);
+    if(!items.cut)for(const x of items)once(x.cw,tokens.slice(x.at),[...lead,...x.lead],self||Boolean(x.dirs?.length));
    }
    for(const inner of nested){
-    if(level<INNER_DEPTH)visit(inner,level+1);
+    if(level<INNER_DEPTH)visit(inner,level+1,now);
     // Below the depth, the words of gh api as clues, not only the word api: gh $A --input q.json with A='api graphql'.
     else if(!deep&&inner.trim()&&(first(unquoted(inner))||GH.test(inner)&&clue.test(inner))){deep=true;out.push(DEEP);}
    }

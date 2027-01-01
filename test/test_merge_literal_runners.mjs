@@ -171,7 +171,8 @@ test('#2739 decision A: unread code whose reaching text holds no merge or write 
  assert.equal(whole(bound),null);
  for(const c of [`eval "$(mise activate bash)"; ${bound}`,`eval "$(mise activate zsh)" && ${bound}`]){
   assert.deepEqual(mergeCalls(c),mergeCalls(bound),c);
-  assert.equal(outcome(c).decision,null,c);
+  // PR #2835 decision 8269559013: eval before the merge may change its directory, so no pass is used for it
+  assert.deepEqual([...outcome(c).kinds],['merge.evidence'],c);
  }
 });
 
@@ -205,7 +206,8 @@ test('#2739: a value read from a pipe reaches the code with the text of its inpu
  const f=`while read -r c; do eval "$c"; done < cmds.txt; gh pr merge 12 --merge --match-head-commit ${H}`;
  // #2826 (simplified): the code not read is not refused for that; the bound merge is compared with the evidence
  assert.equal(merge(f),null,f);
- assert.equal(whole(f),null,f);
+ // PR #2835 decision 8269559013: the eval in the loop before the merge may change its directory
+ assert.equal(whole(f)?.decision,'deny',f);
  assert.deepEqual(mergeCalls(f.replace(/gh pr merge.*/,'gh pr view 12')),[],f);
  // the input written in the text holds the merge: found (#2826 simplified: not refused by the merge guard for that)
  for(const c of [`echo 'gh pr merge 12' | while read -r c; do eval "$c"; done`,`printf '%s\\n' 'gh pr merge 12' | while read -r c; do sh -c "$c"; done`,`while read -r c; do eval "$c"; done <<'E'\ngh pr merge 12\nE`]){

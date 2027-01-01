@@ -494,9 +494,9 @@ test('#2826: evidence follows a single leading literal cd to a checkout, only up
  const run=`gh pr merge 12 --match-head-commit ${H}`;
  for(const sep of [' && ','; ','\n'])
   assert.equal(decide(cwd,`cd ${root}${sep}git fetch && ${run}`),null,sep);
- // PR #2835 decision: a possible move after the leading cd refuses every merge of the command, also one before it
+ // PR #2835 decision 8269559013: only a move before the merge counts; a cd after it does not move it
  for(const sep of [' && ','; ','\n'])
-  assert.equal(decide(cwd,`cd ${root}${sep}git fetch && ${run}; cd ${cwd}`)?.decision,'deny',sep);
+  assert.equal(decide(cwd,`cd ${root}${sep}git fetch && ${run}; cd ${cwd}`),null,sep);
  const spaced=path.join(root,'作業 directory');
  fs.mkdirSync(path.join(spaced,'.git'),{recursive:true});
  assert.equal(writeEvidence(passed(),{cwd:spaced,now:T0}).written,true);
@@ -522,7 +522,8 @@ test('#2826: a backgrounded cd list cannot supply another checkout’s evidence'
   assert.equal(d?.decision,'deny',command);
   assert.deepEqual([...d.kinds],['merge.evidence'],command);
  }
- assert.equal(decide(root,`cd ${cwd} && true & ${MERGE}`),null,'falls back to cwd');
+ // PR #2835 decision 8269559013: a cd that is not the leading cd of a checkout is a move, so no place is read
+ assert.equal(decide(root,`cd ${cwd} && true & ${MERGE}`)?.decision,'deny','no fallback to the session’s directory');
 });
 
 for(const body of ['{ true; } always { true; }','foreach i (1); true; end']){
@@ -597,7 +598,7 @@ test('#2826: no evidence lookup in a parent, a non-checkout or after an ambiguou
   const c=pre.includes('env -C')?`${pre} ${run}`:`${pre} && ${run}`;
   assert.equal(decide(cwd,c)?.decision,'deny',c);
  }
- assert.equal(decide(root,`cd ${plain}; ${run}`),null,'non-checkout keeps input.cwd');
+ assert.equal(decide(root,`cd ${plain}; ${run}`)?.decision,'deny','a cd to a non-checkout is a move (PR #2835 decision 8269559013)');
  assert.equal(decide(root,`cd ${cwd}; cd ${root}; ${run}`)?.decision,'deny','a move after the leading cd: no place (PR #2835 decision)');
 });
 
@@ -626,8 +627,9 @@ test('#2826 review 002 H3: a leading cd with no move after it holds for nested m
   assert.equal(decide(cwd,`cd ${root} && ${nest}`),null,`the leading cd’s own pass: ${nest}`);
  }
  // a move inside the nested code refuses it too
- for(const nest of [`sh -c 'cd ${cwd}; ${run}'`,`bash -c "git -C ${cwd} status; ${run}"`])
-  assert.equal(decide(cwd,`cd ${root} && ${nest}`)?.decision,'deny',nest);
+ assert.equal(decide(cwd,`cd ${root} && sh -c 'cd ${cwd}; ${run}'`)?.decision,'deny');
+ // a program's directory option runs a child, which does not move the shell
+ assert.equal(decide(cwd,`cd ${root} && bash -c "git -C ${cwd} status; ${run}"`),null);
  // CodeRabbit: a launcher's directory option is a move too, with a leading cd or without one
  for(const w of [`uv run --directory ${cwd}`,`mise exec --cd ${cwd} --`,`pnpm --dir=${cwd} exec`]){
   assert.equal(decide(root,`${w} ${filled}`)?.decision,'deny',w);
@@ -637,4 +639,25 @@ test('#2826 review 002 H3: a leading cd with no move after it holds for nested m
  // without a leading cd, as on main: the session's directory
  assert.equal(decide(root,`sh -c '${run}'`),null);
  assert.equal(decide(cwd,`sh -c '${run}'`)?.decision,'deny');
+});
+
+test('#2826 review 003: the closed set of moves (PR #2835 decision 8269559013), the partitions of H1 and M1',t=>{
+ const {root:A}=repo(t),{root:up}=repo(t);
+ const sub=path.join(up,'src');fs.mkdirSync(sub);
+ assert.equal(writeEvidence(passed(),{cwd:A,now:T0}).written,true);
+ const run=`gh pr merge 12 --match-head-commit ${H}`;
+ // H1 pass: programs and quoted text are no move
+ for(const c of [`cd ${A} && git add . && ${run}`,`cd ${A} && grep -C 3 x f && ${run}`,`cd ${A} && ${run} --body "then cd"`,
+  `cd ${A} && find . -name x && ${run}`,`cd ${A} && npm test -- --dir x && ${run}`,`cd ${A} && env -C ${up} true && ${run}`])
+  assert.equal(decide(up,c),null,c);
+ // H1 deny: a move before the merge, in nested code or of the call itself
+ for(const c of [`cd ${A} && sh -c 'cd ${up}; ${run}'`,`cd ${A} && env -C ${up} ${run}`,`cd ${A} && pushd ${up} && ${run}`,
+  `cd ${A} && eval "cd ${up}" && ${run}`,`cd ${A} && exec ${run}`.replace('exec ','source f; '),`cd ${A}; for i in 1 2; do ${run}; cd ${up}; done`])
+  assert.equal(decide(up,c)?.decision,'deny',c);
+ // M1 deny, from A with A's pass in place: the merge runs elsewhere
+ for(const c of [`env -C ${up} ${run}`,`cd ${sub} && ${run}`,`echo; cd ${up}; ${run}`,`sh -c 'cd ${up}; ${run}'`,
+  `uv run --directory ${up} ${run}`])
+  assert.equal(decide(A,c)?.decision,'deny',c);
+ // M1 pass
+ for(const c of [run,`cd ${A} && ${run}`,`sh -c '${run}'`])assert.equal(decide(A,c),null,c);
 });

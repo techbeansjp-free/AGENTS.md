@@ -10,8 +10,8 @@
  *   `gh pr merge` whose --match-head-commit has no evidence: missing, expired, another HEAD, or another repository or PR
  *   where the command names them (-R/--repo, a PR URL or number), no binding of what was read, or a later failure record
  *   that stops it. A HEAD written as a full SHA is compared; a value the shell fills (#2826) needs a usable pass of
- *   the PR and repository it names; one that names no PR is refused, and so is one after a possible directory move
- *   (evidencePlace). The shell's value is not compared: a push after the pass, merged within the TTL through a value
+ *   the PR and repository it names; one that names no PR is refused. A call after a possible directory move is
+ *   refused, whatever its HEAD (leadingCheckout). The shell's value is not compared: a push after the pass, merged within the TTL through a value
  *   read again from GitHub, is the accepted consequence.
  *   #2536: so is an enqueuePullRequest through `gh api graphql` (src/merge-guard.mjs queueCalls): its expectedHeadOid
  *   must be the HEAD of a usable pass whose read content names the same PR node id (prNodeId, src/merge-check.mjs); a
@@ -35,8 +35,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomBytes} from 'node:crypto';
 import {lex} from './bash-writes.mjs';
-import {commands,commandReadings,launchReadings} from './external-change-guard.mjs';
-import {commandEnds} from './literal-vars.mjs';
+import {commands} from './external-change-guard.mjs';
 import {leadingCd,mergeCalls,queueCalls,VALUE_OPTION} from './merge-guard.mjs';
 import {validBranchName,gitPathFile} from './source-limits.mjs';
 import {readReviewEvidenceFile} from './review-evidence.mjs';
@@ -400,45 +399,19 @@ function failureNote(sha,found,common,pr=null){
 const ADVICE=`${howOf('merge.evidence')}、${EVIDENCE_TTL_MS/60000}分以内に同じHEADの完全なSHAを\`--match-head-commit\`に直接書いてmergeする。exit 0以外ならmergeしない（skills/asc/references/merge-grant.mdの「許可されたmergeの直前」）。mergeの許可が無ければmergeしない。`;
 const REASON=detail=>`ASCのmergeの合格証拠：${detail}。${ADVICE}`;
 
-// #2826: only the first plain cd can supply a checkout (src/merge-guard.mjs leadingCd: written literally, an existing
-// directory, the root of a checkout: never a directory above it). One place per command: that checkout for every call
-// when nothing may move after it (a possible move, including a wrapper's directory and a later move in the same loop,
-// refuses them); else the session's directory. Never another checkout's or a parent's evidence (a fork's checkout may
-// hold a pass at the same SHA). {dir (the checkout's evidence, or null), until (the offset of the first possible move,
-// else the command's length), moves (whether there is one)}.
-const MOVES=new Set(['cd','chdir','pushd','popd','eval','source','.','alias','function','trap']);
-// A move word anywhere after the leading cd, in nested code too (sh -c 'cd …', $(…)): the checkout then holds for no call.
-const MOVE_WORD=/(?:^|[\s;&|(){}`'"])(?:cd|chdir|pushd|popd|eval|source|\.)(?=[\s;&|(){}`'"]|$)|(?:^|\s)(?:-C|--chdir|--cd|--cwd|--dir|--directory|--working-directory|--workdir|--prefix)(?=[\s=]|$)/;
-function mayMove(cmd){
- if(cmd.scope)return false;
- const words=cmd.words.map(w=>w.v);
- const rds=commandReadings(words[0]==='do'?words.slice(1):words);
- if(rds.cut||!launchReadings(rds))return true;
- return rds.some(({cw,dirs})=>{
-  const name=cw[0];
-  if(dirs.length||MOVES.has(name))return true;
-  if(!name||name==='['||name.startsWith('[[ '))return false;
-  return cmd.words[words.length-cw.length]?.expand||/[*?[{}]/.test(name);
- });
-}
-function evidencePlace(command){
- const list=commands(lex(command));
- let dir=null;
- if(/^\s*cd[ \t]/.test(command)){
-  const dest=leadingCd(command,list);
-  if(dest&&['&&',';','\n'].includes(list[0].end)){
-   try{const common=commonGitDir(dest.v,{rootOnly:true});if(common)dir=path.join(common,EVIDENCE_DIR);}catch{/* unreadable: no checkout, the session's directory is read */}
-   if(dir&&MOVE_WORD.test(command.slice(dest.adjacent)))return {dir,until:0,moves:true};
-  }
- }
- let move=list.findIndex((c,i)=>(dir?i>0:true)&&mayMove(c));
- let until=command.length;
- if(move>=0){
-  const ends=commandEnds(command,list);
-  while(move>(dir?1:0)&&ends[move-1]===ends[move])move--;
-  until=list[move].words?.[0]?.start??0;
- }
- return {dir,until,moves:move>=0};
+// #2826 (PR #2835 decisions 8269043415 and 8269559013): one place per command. A call with no move before it (the
+// closed set of src/merge-guard.mjs movesShell: a builtin of the same shell, before it in its code or in the code around
+// it, or its own launch in another directory) is compared with the session's directory's evidence; a command that
+// begins with a plain `cd <the root of a checkout>` (leadingCd: written literally, an existing directory, the root of a
+// checkout) and has no other move before the call, with that checkout's, nested calls too. Any other call is refused.
+// Never another checkout's or a parent's evidence (a fork's checkout may hold a pass at the same SHA). The checkout's
+// evidence directory, or null.
+function leadingCheckout(command){
+ if(!/^\s*cd[ \t]/.test(command))return null;
+ const list=commands(lex(command)),dest=leadingCd(command,list);
+ if(!dest||!['&&',';','\n'].includes(list[0].end))return null;
+ try{const common=commonGitDir(dest.v,{rootOnly:true});return common?path.join(common,EVIDENCE_DIR):null;}
+ catch{return null;/* unreadable: not a checkout, so the cd is a move */}
 }
 
 /** The hook decision: a deny for a `gh pr merge` without passed merge-check evidence, else null. options.env, options.now
@@ -460,7 +433,7 @@ export function mergeEvidenceDecision(input,options={}){
   const sha=c.sha??null;
   // a HEAD the shell fills binds nothing; without a PR number no pass is of this merge
   const unnamed=!sha&&pr===null?'`--match-head-commit`の値をshellが埋め、PR番号も書いていないため、どのPRのmerge-checkの合格かを確かめられない。PR番号と確認済みの完全なSHAを直接書く':null;
-  targets.push({at:c.at,sha,pr,unnamed,of:e=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r),
+  targets.push({before:c.before??0,self:c.self===true,sha,pr,unnamed,of:e=>(pr===null||e.pr===pr)&&repos.every(r=>String(e.repo).toLowerCase()===r),
    name:pr!==null?`（PR ${repos[0]??''}#${pr}）`:'',
    other:same=>`HEAD ${sha}のmerge-checkの合格は別のrepository・PR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）のものである`});
  }
@@ -468,12 +441,14 @@ export function mergeEvidenceDecision(input,options={}){
  // values the text does not fix is compared by what is read, in the Bash command only: in a script's code and in the
  // command reread with literal values (options.script, options.guardsOnly) it stays unjudged, as it was not refused there
  const unfixed=!options.script&&options.guardsOnly!==true;
- for(const q of queueCalls(command,0,{cwd:input.cwd,detail:true}))if(q.sha&&!q.variable||q.variable&&unfixed)targets.push({at:q.at,sha:q.sha??null,unnamed:q.id===null&&!q.sha?'`enqueuePullRequest`の`pullRequestId`と`expectedHeadOid`の値を命令から読めず、どのPRのmerge-checkの合格かを確かめられない。PRのnode idか確認済みの完全なSHAを直接書く':null,of:e=>q.id===null||e.content?.prNodeId===q.id,name:q.id?`（PRのnode id ${q.id}）`:'',
+ for(const q of queueCalls(command,0,{cwd:input.cwd,detail:true}))if(q.sha&&!q.variable||q.variable&&unfixed)targets.push({before:q.before??0,self:q.self===true,sha:q.sha??null,unnamed:q.id===null&&!q.sha?'`enqueuePullRequest`の`pullRequestId`と`expectedHeadOid`の値を命令から読めず、どのPRのmerge-checkの合格かを確かめられない。PRのnode idか確認済みの完全なSHAを直接書く':null,of:e=>q.id===null||e.content?.prNodeId===q.id,name:q.id?`（PRのnode id ${q.id}）`:'',
   other:same=>`HEAD ${q.sha}のmerge-checkの合格は、\`enqueuePullRequest\`の\`pullRequestId\`（${q.id}）のPRのものと確かめられない（別のPR（${same.map(({e})=>`${e.repo}#${e.pr}`).join('、')}）の合格か、PRのnode idを記録しない版のmerge-checkが書いた合格）`});
  if(!targets.length)return null;
  const now=options.now??Date.now();
  const cwd=typeof input.cwd==='string'?input.cwd:process.cwd();
- const place=options.evidenceDir?{dir:null,until:Infinity,moves:false}:evidencePlace(command);
+ const checkout=options.evidenceDir?null:leadingCheckout(command);
+ // (tests: options.evidenceDir stands for the place a leading cd names, so that cd is not counted as a move)
+ const lead=checkout!==null||Boolean(options.evidenceDir)&&/^\s*cd[ \t]/.test(command)?1:0;
  const read=new Map();
  const load=dir=>{
   if(!read.has(dir)){
@@ -484,14 +459,9 @@ export function mergeEvidenceDecision(input,options={}){
  };
  const cwdDir=options.evidenceDir??dirOf(cwd);
  for(const c of targets){
-  // the leading cd's checkout up to the first possible move, else the session's (see evidencePlace); a HEAD the shell
-  // fills binds nothing, so after a possible move it uses no pass (the merge may run in another repository's checkout)
-  // #2826 (PR #2835 decision): a leading cd's checkout holds for every call of the command, nested ones too, when
-  // nothing may move after it; with a possible move after it no pass is used. Without one, the session's directory
-  // (a HEAD the shell fills uses none after a possible move; a nested call has no offset: as after a move).
-  const cdMoved=place.dir!==null&&place.moves;
-  const moved=place.dir===null&&!(c.at<place.until);
-  const dirs=c.unnamed||cdMoved||moved&&!c.sha?[]:[place.dir??cwdDir].filter(Boolean);
+  // the leading cd's checkout when it is the only move before the call, the session's directory when there is none
+  const moved=c.self||c.before>lead;
+  const dirs=c.unnamed||moved?[]:[checkout??cwdDir].filter(Boolean);
   let refusal=null;
   for(const dir of dirs){
    const r=load(dir);
@@ -511,8 +481,7 @@ export function mergeEvidenceDecision(input,options={}){
    refusal=REASON(detail+(c.sha?noteOf(c.sha,r.failed,path.dirname(dir),c.pr??null):''));
   }
   if(c.unnamed)refusal=REASON(c.unnamed);
-  else if(cdMoved)refusal=REASON('命令の先頭のcdの後にdirectoryを変え得る書き方（cd・pushd・eval・env -C・変数の命令名等）があり、mergeがどのcheckoutで走るかを1つに決められないため、merge-checkの合格の記録を確かめられない。mergeするcheckoutへcdしてから、mergeを別の命令で実行する');
-  else if(!dirs.length&&moved&&!c.sha)refusal=REASON('`--match-head-commit`の値をshellが埋め、mergeの前にdirectoryを変え得る命令（cd・pushd・eval等）があるため、mergeが走るcheckoutのPRのmerge-checkの合格かを確かめられない。確認済みの完全なSHAを直接書くか、mergeするcheckoutへcdしてからmergeを別の命令で実行する');
+  else if(moved)refusal=REASON('mergeの前に、mergeが走るdirectoryを変え得る書き方（同じshellのcd・pushd・popd・eval・source・.・exec、入れ子の中のそれら、mergeの呼出しのenv -C・起動役のdirectoryのoption、命令の名前をshellが埋める形。命令の先頭のcheckoutの根へのcdを除く）があり、mergeがどのcheckoutで走るかを1つに決められないため、merge-checkの合格の記録を確かめられない。mergeするcheckoutへcdしてから、mergeを別の命令で実行する');
   else if(!dirs.length)refusal=REASON('作業directory（命令の先頭でcheckoutの絶対pathをそのまま書いてcdし、その後に移動が無ければそのcheckout、それ以外はsessionの作業directory）がGitのcheckoutの中に無く、merge-checkの合格の記録を読めない。mergeするrepositoryのcheckoutへcdしてから、merge-checkとmergeを別の命令で実行する');
   if(refusal)return guided('deny','merge.evidence',refusal);
  }

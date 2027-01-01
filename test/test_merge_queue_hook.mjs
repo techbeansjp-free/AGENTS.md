@@ -201,5 +201,11 @@ test('#2826 review 002 H3: a nested enqueue after a leading cd uses that checkou
  const nest=`sh -c "gh api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}"`;
  assert.equal(decide(root,`cd ${cwd} && ${nest}`)?.decision,'deny');
  assert.equal(decide(cwd,`cd ${root} && ${nest}`),null);
- assert.equal(decide(cwd,`cd ${root} && ${nest}; cd ${cwd}`)?.decision,'deny');
+ // a cd after the enqueue does not move it (PR #2835 decision 8269559013)
+ assert.equal(decide(cwd,`cd ${root} && ${nest}; cd ${cwd}`),null);
+ // review 003 M1: an enqueue after a move, with no leading cd, is refused even with the session's pass
+ const plain=`gh api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}`;
+ assert.equal(decide(root,plain),null);
+ for(const c of [`echo; cd ${cwd}; ${plain}`,`env -C ${cwd} ${plain}`,`sh -c "cd ${cwd}; ${plain.replaceAll('"','\\"')}"`])
+  assert.equal(decide(root,c)?.decision,'deny',c);
 });
