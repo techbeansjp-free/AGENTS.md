@@ -16,7 +16,7 @@ Claude Codeを登録すると、`--apply`は次も既定で加える。どれも
 
 | 加えるもの | 置き場所・契機 | 働き | 辞退 |
 | --- | --- | --- | --- |
-| `edit-context` | `PreToolUse`（`Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|Agent\|Task`） | 変更の直前に案内を示す。取り消せない再帰削除と、ASCの作業の決まり（merge・commit・memoryへの書込み等）に反する操作を拒否する。確認は求めない。規則を未提示のsessionの最初のモデル指定の起動は1回拒否し規則を示す | `--no-edit-hook` |
+| `edit-context` | `PreToolUse`（`Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|Agent\|Task`） | 変更の直前に案内を示す。既定で拒否するのは、明示した根（`/`・home・repositoryの根・`.git`等）の取り消せない再帰削除と、Hostのdeny規則を`git -C <dir> commit`等にも当てる`commit.rule`だけ。mergeの照合（`ASC_MERGE_GUARD=1`）・gh apiの書込み（`ASC_GH_WRITE_GUARD=1`）・memoryへの書込み（`ASC_MEMORY_GUARD=1`）の拒否はopt-in。確認は求めない。モデル選択の規則は最初のサブエージェントの起動の結果と一緒に示す（止めない） | `--no-edit-hook` |
 | `spec-check` | `PostToolUse`（`Edit\|Write\|MultiEdit`） | 仕様書の編集直後に点検（止めない） | `--no-spec-hook` |
 | `resume-context` | `SessionStart`（`startup\|compact\|clear`） | compaction・`/clear`後に現在地、起動時は委任の起票の行だけを示す | `--no-resume-hook` |
 | `secret-guard` | `UserPromptSubmit` | 秘密らしい文字列を含む入力を送信前に止める（完全ではない。貼った値は再発行する） | `--no-secret-guard-hook` |

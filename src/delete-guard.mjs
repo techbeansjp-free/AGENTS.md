@@ -157,12 +157,39 @@ export function judgePath(abs,ctx,{selective=false,patterns,quotedAssignment=fal
 }
 
 // The values a word can take: {values: [string]} or {unknown: reason}. vars: name -> {values} | {fresh: true} | {unknown}.
+// The words a brace expansion of plain text gives ({a,b}, nested in sequence, not {1..3}); null when it is not such a
+// word (a variable, a substitution, a quote, a glob, a range or more than 64 values).
+function braceWords(text){
+ if(/[$`'"\\[]/.test(text))return null;
+ let out=[text];
+ for(let n=0;n<8;n++){
+  const next=[];let changed=false;
+  for(const t of out){
+   const m=/\{([^{}]*)\}/.exec(t);
+   if(!m){next.push(t);continue;}
+   if(!m[1].includes(','))return null;
+   changed=true;
+   for(const alt of m[1].split(','))next.push(t.slice(0,m.index)+alt+t.slice(m.index+m[0].length));
+  }
+  if(next.length>64)return null;
+  out=next;
+  if(!changed)return out;
+ }
+ return null;
+}
 function expand(w,vars,ctx){
  const text=w.v;
  // Brace expansion ({a,b}, {1..3}; not ${…}) gives other paths than the text: read as not static. A quoted brace is
  // refused too (the lexer drops quotes), which is rare in a deletion target.
- if(/(?:^|[^$])\{[^{}]*(?:,|\.\.)[^{}]*\}/.test(text))return {unknown:`brace展開 ${text} を使う`};
- if(/^~[^/]/.test(text))return {unknown:`他の利用者のhome ${text.split('/')[0]} を使う`};
+ // #2681 review M3: a brace of plain words with commas and no variable is expanded as the shell does (at most 64 values),
+ // so a root written in it (/tmp{,}, {/tmp,/var/tmp}/*) is judged; another brace (a range, a nested one, with a variable)
+ // stays not read.
+ if(/(?:^|[^$])\{[^{}]*(?:,|\.\.)[^{}]*\}/.test(text)){
+  const values=braceWords(text);
+  return values?{values:values.map(v=>tilde(v,ctx)),brace:true}:{unknown:`brace展開 ${text} を使う`};
+ }
+ // another user's home itself (~root, ~u/) is a home wherever it is; a path below it stays not read
+ if(/^~[^/]/.test(text))return /^~[A-Za-z_][\w.-]*\/?$/.test(text)?{otherHome:text,unknown:`他の利用者のhome ${text} を使う`}:{unknown:`他の利用者のhome ${text.split('/')[0]} を使う`};
  if(!w.expand)return {values:[tilde(text,ctx)]};
  let values=[''];let unknown=null,fromHome=null;
  // More than 64 combinations are not judged one by one: the value is read as not static.
@@ -985,7 +1012,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    base=b;continue;
   }
   const seen={},cw=commandWords(cmd.words,true,seen);
-  if(seen.unread&&launchDeletes(seen))continue;
+  if(seen.unread&&launchDeletes(seen)){const r=writtenRoot(cmd.words,cmd.redirs,ctx);if(r)return r;continue;}
   // the other readings of a wrapper whose option is not known (sudo --x y rm -rf ~): refused where one of them is
   for(const alt of seen.alts??[]){
    if(!alt.length||depth>=INNER_DEPTH)continue;
@@ -1009,6 +1036,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    const r=checkDelete(code,{...ctx,cwd,roots:ctx.roots,...extra},depth+1,new Map(vars));
    if(r)return r;
   }
+  else for(const [code] of inner){const r=writtenRootIn(code,ctx);if(r)return r;}
   assign(cw,cmd.words,vars,ctx);
   if(!cw.length)continue;
   const n=name(cw[0]);
@@ -1050,14 +1078,18 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    const r=checkDelete(code,{...ctx,cwd:dir,inherited:plainCommand(code)?ctx.inherited:new Map()},depth,new Map());
    if(r)return r;
   }
-  const del=ctx.fed?null:deletion(cw,ctx.data);
+  // a command that find -exec or xargs runs (fed), or one whose targets come from its input (hidden): only a root written
+  // in its words is read
+  if(ctx.fed){const r=writtenRoot(cw,[],ctx);if(r)return r;continue;}
+  const del=deletion(cw,ctx.data);
   if(!del)continue;
-  if(del.hidden)continue;
+  if(del.hidden){const r=writtenRoot(cw,cmd.redirs,ctx);if(r)return r;continue;}
   if(del.root)return deny(del.root);
   // -H follows only the starting point. -L and -follow can leave it via any descendant.
   for(const t of [...del.targets,...(del.extra??[])]){
    const selective=del.selective&&!del.extra?.includes(t);
    const r=expand(t,vars,ctx);
+   if(r.otherHome)return deny(`対象 ${t.v} は、他の利用者のhomeそのものを指す`);
    if(r.unknown)continue;
    // X='.g*'; rm -r "$X" does not expand a partial glob. Keep the original whole-directory
    // and symlink checks on the expanded value, including for quoted variables.
@@ -1073,7 +1105,7 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
     // (a script's code: the same, read as home: a refusal that is not only for a value not read)
     if(r.home&&!(under(abs,r.home)&&P.dirname(abs)!==r.home))return deny(`対象 ${t.v} は、引き継いだ$HOME（${r.home}）そのもの・直下・外を指す`);
     // rm unlinks a final symlink itself. find -H/-L also traverses a link at the starting path.
-    const patterns=!P.isAbsolute(v)&&GLOB.test(at)?undefined:pathPatterns(t);
+    const patterns=r.brace||!P.isAbsolute(v)&&GLOB.test(at)?undefined:pathPatterns(t);
     const resolved=resolvedTarget(raw,del.follow&&!del.extra.includes(t),patterns);
     if(!resolved)continue;
     for(const target of new Set([abs,resolved.real??abs])){
@@ -1096,8 +1128,52 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
 // not known, a launcher's words, a place not known, nesting too deep, a dialect) refuses nothing and does not stop the
 // reading, so a deletion read after it (rm -rf "$X"/a; rm -rf /) is still refused. Only a target read as home, root, a
 // system or temporary root, the root of a repository or its .git is refused (delete.root).
+// #2681 review (H1, M1): a form that is not read whole (a launcher's words not read, the command find -exec, xargs or
+// parallel run, code past the nesting bound) still holds a recursive deletion whose target is written in the text as a
+// root: every rm, find or deletion tool among its words, in a quoted word that is code, in a substitution or a
+// here-document, is judged by its written targets only (a value from a variable not known, a relative path, a brace or
+// ~user stays not read and passes). So `pkexec rm -rf /`, `mise exec -c 'rm -rf ~'`, `ls | xargs rm -rf /`, `find . -exec
+// find / -delete \;` and `eval eval eval eval rm -rf ~` are refused, as a root written directly is.
+const WRITTEN_DEPTH=8;
+function writtenRoot(words,redirs,ctx,depth=0){
+ if(depth>WRITTEN_DEPTH)return null;
+ for(let i=0;i<words.length;i++){
+  const w=words[i],n=name(w);
+  if(n==='rm'||n==='find'||n==='shx'||isTool(w)){
+   const del=deletion(words.slice(i));
+   if(del?.root)return deny(del.root);
+   for(const t of del?.targets??[]){
+    const r=expand(t,new Map(),ctx);
+    if(r.otherHome)return deny(`対象 ${t.v} は、他の利用者のhomeそのものを指す`);
+    if(r.unknown)continue;
+    for(const v of r.values){
+     if(!P.isAbsolute(v))continue;
+     const abs=strip(P.normalize(v)),check=judgePath(abs,ctx,{patterns:r.brace?undefined:pathPatterns(t)});
+     if(check)return deny(`対象 ${t.v} は、${check.why}`);
+    }
+   }
+  }
+  // a quoted word that is code, also as the value of an option (--command='rm -rf ~')
+  const text=/\s/.test(w.v)?[w.v,...(/^-[^=\s]*=/.test(w.v)?[w.v.slice(w.v.indexOf('=')+1)]:[])]:[];
+  for(const code of [...w.subs??[],...text]){const r=writtenRootIn(code,ctx,depth+1);if(r)return r;}
+ }
+ for(const r of redirs??[]){for(const code of [...r.target?.subs??[],...r.heredoc!==undefined?[r.heredoc]:[]]){const d=writtenRootIn(code,ctx,depth+1);if(d)return d;}}
+ return null;
+}
+function writtenRootIn(code,ctx,depth=0){
+ if(typeof code!=='string'||depth>WRITTEN_DEPTH||!mayHold(HINT,code))return null;
+ for(const cmd of commands(lex(code))){if(cmd.scope)continue;const r=writtenRoot(cmd.words,cmd.redirs,ctx,depth);if(r)return r;}
+ return null;
+}
 function deny(why){return guided('deny','delete.root',`ASCの削除の拒否：${why}。${howOf('delete.root')}`);}
 
+/** #2681 review (M1 of part 3): the words given past the bounds to code that is not read are not judged one by one;
+ * a recursive deletion written among them with a root as its target is still refused (the text as written, its quoted
+ * code words and substitutions). */
+export function writtenRootDecision(input,text,options={}){
+ if(typeof text!=='string'||!mayHold(HINT,text))return null;
+ return writtenRootIn(text,contextOf(input,options));
+}
 /** The hook decision on a tool call: null for anything but a recursive deletion in a Bash command. */
 export function deleteDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;

@@ -187,12 +187,14 @@ Then(...nodeTest('third initial review M1: in a transcript over the part read, r
  assert.ok(fs.statSync(file).size>2<<20);
  const again=ctx(preToolUse(merge('c1','t6'),o));
  assert.equal(again.permissionDecision,undefined);assert.match(again.additionalContext??'',RULE);
- // (2) Only records after the marker in the part read: t1's may be before it, unknown (as delivered): not given again.
+ // (2) Only records after the marker in the part read: t1's may be before it, so its delivery is unknown; an injection
+ // whose delivery is unknown stays eligible (as SCN-E2E-NOTICE-DELIVERY-034), so the rule comes again (the refusal that
+ // read unknown as delivered is gone).
  assert.match(ctx(preToolUse(merge('c2','u1'),o)).additionalContext??'',RULE);
  const after2=new Date(Date.now()+5000).toISOString();
  big(after2,[{...use('u5'),timestamp:after2},{...result('u5'),timestamp:after2}]);
  const unknown=ctx(preToolUse(merge('c2','u6'),o));
- assert.equal(unknown.permissionDecision,undefined);assert.doesNotMatch(unknown.additionalContext??'',RULE);
+ assert.equal(unknown.permissionDecision,undefined);assert.match(unknown.additionalContext??'',RULE);
 },{mayskip:false}));
 
 // The real process: the hook makes its markers, then the Host kills it before taking its output (as at the timeout),

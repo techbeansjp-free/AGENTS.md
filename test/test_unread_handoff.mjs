@@ -92,28 +92,26 @@ test('#2681: code that is not read passes when it is given nothing a guard stops
  assert.equal(d?.decision,'deny');assert.match(d.reason,/wrapperのscriptが"\$@"で実行する命令/);
 });
 
-test('#2681: code that is not read given more words than are judged passes (external.tails is gone); a merge among them is still refused by the merge guard',t=>{
+test('#2681: code that is not read given more words than are judged passes (external.tails is gone), unless a root deletion or (merge guard on) a merge is written among them',t=>{
  const dir=fixture(t),big=path.join(dir,'big.sh'),many=Array.from({length:70},(_,i)=>`a${i}`).join(' ');
- // the merge is read only in the first form; the size bound leaves the last one unread (a design question of #2681)
- const MERGE_READ=new Set([`bash ${big} ${many} gh pr merge 1`]);
+ // review of #2681 (part 3 M1): past the bounds, a root deletion written among the words (delete.root) and, with the merge
+ // guard on, a merge's words (merge.unread) are still refused; words that hold neither pass
+ const WRITTEN=new Map([[`bash ${big} ${many} gh pr merge 1`,/^merge\./],[`$RUN ${many} rm -rf /`,/^delete\.root$/],[`bash ${big} ${'x'.repeat(140*1024)} gh pr merge 1`,/^merge\.unread$/]]);
  for(const c of [`bash ${big} ${many} gh pr merge 1`,`bash ${big} ${many}`,`$RUN ${many} rm -rf /`,`bash ${big} ${'x'.repeat(140*1024)} gh pr merge 1`]){
   const d=decide(c,dir);
   // a word given (a0 …) may itself start gh pr merge 1 after it (launchReadings, also read by the merge guard: #2640 step 2):
   // refused as that merge, before the bound is reached; without gh the words not judged pass
-  if(!MERGE_READ.has(c)){assert.equal(d,null,c.slice(0,80));continue;}
+  if(!WRITTEN.has(c)){assert.equal(d,null,c.slice(0,80));continue;}
   assert.equal(d?.decision,'deny',c.slice(0,80));
-  assert.ok(kinds(d).length===1&&/^merge\./.test(kinds(d)[0]),`${c.slice(0,80)}: ${kinds(d)}`);
+  assert.ok(kinds(d).length===1&&WRITTEN.get(c).test(kinds(d)[0]),`${c.slice(0,80)}: ${kinds(d)}`);
  }
  // review 2681-003 M5: shell code or a script read whose command's name is an argument ("${@:65}", shift 70; "$@") is code
  // not read: a merge in words past the bounds given to it is refused too; a script read that only reads its arguments as values
  // passes (test_wrapper_positional: lint.sh)
  fs.writeFileSync(path.join(dir,'run.sh'),'#!/bin/sh\n"${@:65}"\n');fs.writeFileSync(path.join(dir,'sh70.sh'),'#!/bin/sh\nshift 70\n"$@"\n');
  const w64=Array.from({length:64},(_,i)=>`w${i}`).join(' ');
- // the delete past the bound is not read (no unreadable deny any more); the merges are read by the merge guard
- const UNREAD_DELETE=`bash -c 'eval "$1"' _ ${w64} 'rm -rf /'`;
  for(const c of [`bash -c '"\${@:65}"' _ ${w64} gh pr merge 1 --admin`,`bash ${dir}/run.sh ${w64} gh pr merge 1 --admin`,`bash -c 'eval "$1"' _ ${w64} 'rm -rf /'`]){
   const d=decide(c,dir);
-  if(c===UNREAD_DELETE){assert.equal(d,null,c.slice(0,60));continue;}
   assert.equal(d?.decision,'deny',c.slice(0,60));
  }
  assert.equal(decide(`bash ${dir}/sh70.sh ${many} gh pr merge 1 --admin`,dir)?.decision,'deny');

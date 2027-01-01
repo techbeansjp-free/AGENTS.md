@@ -107,8 +107,34 @@ test('#2681: a Host deny rule for git commit is applied to git -C <dir> commit a
   assert.deepEqual(kindsOf(commitFormRuleDecision(call(c),{commitRules:{files:[file]}})),['commit.rule'],c);
  // a plain git commit is the Host's own to match; a launcher not read as written is not judged
  for(const c of ['git commit -m x','uv run git commit -m x','setsid git status'])assert.equal(commitFormRuleDecision(call(c),{commitRules:{files:[file]}}),null,c);
+ // review of #2681 (part 1 M2, Q1): the message and the paths after the subcommand may expand; a compound form's reserved
+ // words are read past; each -C is taken from the one before it
+ for(const c of [`git -C ${d} commit -m "$(cat <<'EOF'\nmsg\nEOF\n)"`,`if true; then git -C ${d} commit -m x; fi`,'setsid git commit -m "$M"',
+  `while false; do git -C ${d} add "$F"; done`,`git -C / -C ${d.slice(1)} commit -m x`])
+  assert.deepEqual(kindsOf(commitFormRuleDecision(call(c),{commitRules:{files:[file]}})),['commit.rule'],c);
+ // a -C or subcommand whose value is not written is not judged
+ for(const c of ['git -C "$W" commit -m x','git -C /x "$SUB" -m x'])assert.equal(commitFormRuleDecision(call(c),{commitRules:{files:[file]}}),null,c);
  fs.writeFileSync(file,JSON.stringify({permissions:{deny:['Bash(rm:*)']}}));
  assert.equal(commitFormRuleDecision(call(`git -C ${d} commit -m x`),{commitRules:{files:[file]}}),null);
+});
+
+// review of #2681 (part 2 M2): the settings files the hook reads for the rule (commitSettingsFiles): the worktree's own
+// .claude/settings.json and the managed-settings.d drop-ins; an ask rule is the Host's own and gives nothing here.
+test('#2681: commit.rule reads the worktree settings and the managed drop-ins; an ask rule gives no decision',t=>{
+ const root=tempDir('asc-2681-files-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const wt=path.join(root,'wt'),managedDir=path.join(root,'managed');
+ fs.mkdirSync(path.join(wt,'.claude'),{recursive:true});fs.mkdirSync(path.join(managedDir,'managed-settings.d'),{recursive:true});
+ const managed=path.join(managedDir,'managed-settings.json');
+ const options={commitRules:{managed,env:{CLAUDE_CONFIG_DIR:path.join(root,'config')}}};
+ const call=command=>({tool_name:'Bash',cwd:root,tool_input:{command}});
+ fs.writeFileSync(path.join(wt,'.claude','settings.json'),JSON.stringify({permissions:{deny:['Bash(git add *)']}}));
+ assert.deepEqual(kindsOf(commitFormRuleDecision(call(`git -C ${wt} add -A`),options)),['commit.rule']);
+ // the -C form's rule is matched with the plain add and commit forms too (a rule on git add stops the -C commit as well)
+ assert.deepEqual(kindsOf(commitFormRuleDecision(call(`git -C ${wt} commit -m x`),options)),['commit.rule']);
+ fs.writeFileSync(path.join(wt,'.claude','settings.json'),JSON.stringify({permissions:{ask:['Bash(git add *)']}}));
+ assert.equal(commitFormRuleDecision(call(`git -C ${wt} add -A`),options),null,'an ask rule is the Host\'s own');
+ fs.writeFileSync(path.join(managedDir,'managed-settings.d','10-git.json'),JSON.stringify({permissions:{deny:['Bash(git commit:*)']}}));
+ assert.deepEqual(kindsOf(commitFormRuleDecision(call(`git -C ${wt} commit -m x`),options)),['commit.rule']);
 });
 
 test('#2681: the first model-naming launch is not refused; the model-selection rule comes with its result once',t=>{

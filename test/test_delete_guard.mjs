@@ -94,11 +94,8 @@ const UNREAD_PASS=[
  "cd \"$D\"; bash -c \"rm -rf build\"",
  "X=/tmp/a; rm -rf \"${X%/*}\"",
  "X=/tmp/abc; rm -rf \"${X:0:4}\"",
- "rm -rf {/tmp,/var/tmp}/*",
- "rm -rf /tmp{,}",
  "find . -exec sh -c 'rm -rf \"$1\"' _ {} \\;",
  "ls | xargs sh -c 'rm -rf \"$@\"' _",
- "rm -rf ~root",
  "T=$(mktemp -d; echo /); rm -rf \"$T\"",
  "out=$(rm -rf \"$TMPDIR\"/* 2>&1) || echo \"$out\"",
  "find . -name x -exec rm -rf \"$TMPDIR\" \\;",
@@ -552,7 +549,7 @@ test('#2186 re-review: the inherited values are used only in a plain command (al
 const sq=s=>`'${s.replaceAll("'","'\\''")}'`;
 const nest=(k,inner,f)=>{let s=inner;for(let i=0;i<k;i++)s=f(s);return s;};
 const SUB=s=>`echo $(${s})`,SH=s=>`sh -c ${sq(s)}`,BASH=s=>`bash -c ${sq(s)}`;
-test('#2186, #2681: code nested past the depth bound is not read and passes, at 4 and 5 levels of every form; within the bound a root is refused',()=>{
+test('#2186, #2681: code nested past the depth bound is not read as code, but a root written in it is refused; a target not written passes',()=>{
  const deep=[];
  for(const k of [4,5])for(const f of [SUB,SH,BASH])deep.push(nest(k,'rm -rf ~',f),nest(k,'r"m" -rf ~',f),nest(k,'r\\m -rf ~',f),nest(k,"r$'m' -rf ~",f),nest(k,'r$"m" -rf ~',f));
  deep.push('eval eval eval eval rm -rf ~','eval eval eval eval eval rm -rf ~','eval eval eval eval r\\\\m -rf \\~',
@@ -562,11 +559,12 @@ test('#2186, #2681: code nested past the depth bound is not read and passes, at 
   nest(4,'find / -delete',SUB),nest(4,'ls | xargs rm -rf',SH),
   // the shell code that find -exec and xargs run (codeDeletes), nested past the bound with rm spelled apart
   `find . -exec sh -c ${sq(nest(3,'r"m" -rf "$1"',SH))} _ {} \\;`,`ls | xargs sh -c ${sq(nest(3,'r\\m -rf "$@"',SH))} _`);
- // #2681: code past the bound is not read, so it passes (only a root read in the text is refused).
- for(const c of deep){const r=decide(c);assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);}
+ // #2681 review: past the bound only the targets written in the text are read; these name no target (xargs, "$1", "$@")
+ const NOT_WRITTEN=new Set([nest(4,'ls | xargs rm -rf',SH),`find . -exec sh -c ${sq(nest(3,'r"m" -rf "$1"',SH))} _ {} \\;`,`ls | xargs sh -c ${sq(nest(3,'r\\m -rf "$@"',SH))} _`]);
+ for(const c of deep){const r=decide(c);assert.equal(r?.decision??'pass',NOT_WRITTEN.has(c)?'pass':'deny',`${c} -> ${JSON.stringify(r)}`);}
  // The same at 2 and 3 levels is read, and the root is refused.
  for(const c of [nest(3,'rm -rf ~',SUB),nest(3,'rm -rf ~',SH),'eval eval eval rm -rf ~','echo $(echo `echo \\`rm -rf ~\\``)'])assert.equal(decide(c)?.decision,'deny',c);
- assert.equal(decide(nest(4,'rm -rf ~',SUB)),null);
+ assert.equal(decide(nest(4,'rm -rf ~',SUB))?.decision,'deny');
 });
 test('#2186, #2681: deep nesting passes, with or without a deletion',()=>{
  for(const c of [nest(4,'ls',SUB),nest(5,'echo hi',SH),nest(4,'git status',BASH),'eval eval eval eval echo ok',nest(4,'cp a b',SUB)])assert.equal(decide(c),null,c);
@@ -580,13 +578,14 @@ test('#2186: a backquote escaped inside backquotes is a nested substitution, rea
  // An unclosed backquote still reads to the end, as before.
  assert.deepEqual(lex('echo `ls')[1].subs,['ls']);
 });
-test('#2186, #2681: the shell code of find -exec or xargs is not read for its targets and passes',()=>{
- for(const c of ["find . -exec sh -c 'find / -delete' \\;","ls | xargs sh -c 'find / -delete'","find . -exec sh -c 'f\"ind\" / -delete' \\;",
-  `find . -exec sh -c ${sq(nest(3,'find / -delete',SH))} _ {} \\;`,"find . -exec sh -c 'find \"$1\" -exec rm {} +' _ {} \\;",
+test('#2186, #2681: the shell code of find -exec or xargs refuses a root written in it; a target from find or the input passes',()=>{
+ const WRITTEN=new Set(["find . -exec sh -c 'find / -delete' \\;","ls | xargs sh -c 'find / -delete'","find . -exec sh -c 'f\"ind\" / -delete' \\;",
+  `find . -exec sh -c ${sq(nest(3,'find / -delete',SH))} _ {} \\;`]);
+ for(const c of [...WRITTEN,"find . -exec sh -c 'find \"$1\" -exec rm {} +' _ {} \\;",
   "find . -exec sh -c 'ls | xargs rm -rf' \\;","ls | xargs sh -c 'find \"$@\" -exec sh -c \"rm -rf \\$1\" _ {} \\;' _",
   `ls | xargs sh -c ${sq(nest(3,'ls | xargs r"m" -rf',SH))} _`,`find . -exec sh -c ${sq(nest(3,"r$'m' -rf \"$1\"",SH))} _ {} \\;`]){
-  // #2681: the shell code of find -exec and xargs is not read for its targets, so it passes.
-  const r=decide(c);assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);
+  // #2681: the targets that find or the input give are not read (pass); a root written in the code is refused
+  const r=decide(c);assert.equal(r?.decision??'pass',WRITTEN.has(c)?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
  }
  // Shell code that only reads or lists still passes.
  for(const c of ["find . -exec sh -c 'ls \"$1\"' _ {} \\;","ls | xargs sh -c 'echo \"$@\"' _","find . -name '*.c' -exec sh -c 'find \"$1\" -name x -print' _ {} \\;"])assert.equal(decide(c),null,c);
@@ -595,14 +594,15 @@ test('#2186 (CodeRabbit): -delete as the value of a find test is a pattern, not 
  const sh="find . -exec sh -c 'find /tmp -name -delete -print' \\;";
  for(const c of ['find /tmp -name -delete -print',sh,"ls | xargs sh -c 'find /tmp -path -delete -print'"])assert.equal(decide(c),null,c);
  assert.equal(decide('find / -name -delete -delete')?.decision,'deny');
- assert.equal(decide("find . -exec sh -c 'find / -name x -delete' \\;"),null,'#2681: the shell code of find -exec is not read');
+ assert.equal(decide("find . -exec sh -c 'find / -name x -delete' \\;")?.decision,'deny','#2681 review: a root written in the shell code of find -exec');
 });
-test('#2186, #2681: a find run by find -exec or xargs passes; $"…" is read as "…" at every depth and a root read is refused',()=>{
- const ROOT_READ=new Set(['r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))']);
+test('#2186, #2681: a find run by find -exec or xargs is refused for a root written in it; $"…" is read as "…" at every depth and a root read is refused',()=>{
+ const ROOT_READ=new Set(['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
+  "ls | xargs sh -c 'find . -exec find / -delete \\;'",'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))']);
  for(const c of ['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
   "ls | xargs sh -c 'find . -exec find / -delete \\;'",'echo / | xargs find -delete','echo / | xargs -n 1 find -delete',
   'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))',`find . -exec sh -c 'r$"m" -rf "$1"' _ {} \\;`]){
-  // #2681: a root read in the text is refused; a find or shell code run by find -exec or xargs is not read, so it passes.
+  // #2681: a root read in the text is refused; a target that find or the input gives (echo / | xargs find -delete) is not read.
   const r=decide(c);assert.equal(r?.decision??'pass',ROOT_READ.has(c)?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
  }
  for(const c of ['find . -exec find {} -name x -print \\;','find /tmp -name -delete -print','echo $"m"','ls | xargs find -name x -print'])assert.equal(decide(c),null,c);

@@ -40,8 +40,10 @@ test('the delete guard judges a deletion behind flock as the deletion written al
   assert.equal(del(`${f} rm -rf dist`),'pass',f);
  }
  for(const c of ["flock /tmp/l -c 'rm -rf ~'","flock /tmp/l --command 'rm -rf /'","flock -w 5 /tmp/l -c 'rm -rf ~'"])assert.equal(del(c),'deny',c);
- // #2681: an unknown option or a lock file not read leaves the command not read, so it passes
- for(const c of ["flock -Z /tmp/l rm -rf ~","flock \"$L\" rm -rf ~"])assert.equal(del(c),'pass',c);
+ // #2681 review: an unknown option or a lock file not read leaves the command not read whole, but a root written as the
+ // target of its rm is still refused; a target not written there passes
+ for(const c of ["flock -Z /tmp/l rm -rf ~","flock \"$L\" rm -rf ~"])assert.equal(del(c),'deny',c);
+ for(const c of ["flock -Z /tmp/l rm -rf \"$X\"","flock \"$L\" rm -rf dist"])assert.equal(del(c),'pass',c);
  for(const c of ["flock /tmp/l -c 'rm -rf dist'",'flock /tmp/l ls','flock 9','flock -u 9'])assert.equal(del(c),'pass',c);
 });
 

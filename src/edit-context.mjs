@@ -41,7 +41,7 @@ const sessionRequest=lazyModule('./session-request.mjs',REQUIRE_ESM?undefined:aw
 const riskCheck=lazyModule('./risk-check.mjs',REQUIRE_ESM?undefined:await import('./risk-check.mjs'));
 import {readCommand,bareSedInPlaceScript,commandBody,lex} from './bash-writes.mjs';
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
-import {deleteDecision} from './delete-guard.mjs';
+import {deleteDecision,writtenRootDecision} from './delete-guard.mjs';
 import {memoryWriteDecision} from './memory-write.mjs';
 import {guided,kindsOf} from './write-guidance.mjs';
 import {literalVariants} from './literal-vars.mjs';
@@ -722,6 +722,7 @@ export function commitRuleDecision(cwd,worktree,options={}){
 // flock: launchedCommand). Claude Code matches a rule such as `Bash(git commit:*)` against the command's start, so these
 // forms would pass it; the rule is the user's own, so it is applied here (commit.rule). The chain's form (review-run
 // --pre-commit && git add && git commit && review-run) is a recommendation and is not judged.
+const LEADING_WORDS=new Set(['if','then','elif','else','while','until','do','!','{','time']);
 export function commitFormRuleDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=String(input.tool_input?.command??'');
@@ -732,19 +733,24 @@ export function commitFormRuleDecision(input,options={}){
  for(const t of lex(command)){if(t.t==='w'){words.push(t);continue;}if(words.length)cmds.push(words);words=[];}
  if(words.length)cmds.push(words);
  const rule=(dir,text,at,exact)=>commitRuleDecision(cwd,dir,{...options.commitRules,commands:[text],...exact?{exact:true}:{},at,guard:'ASC',failClosed:options.failClosed});
- for(const ws of cmds){
-  if(ws.some(w=>w.expand))continue;
+ for(const all of cmds){
+  // a command in a compound form (if … then, while … do, !, {) starts after its reserved words
+  let ws=all;while(ws.length>1&&!ws[0].expand&&LEADING_WORDS.has(ws[0].v))ws=ws.slice(1);
   const k=ws[0]?.v==='git'?0:launchedCommand(ws.map(w=>w.v));
   if(k===null||ws[k]?.v!=='git')continue;
-  const g=gitCall(ws.slice(k)),dir=g.dirs.length===1?g.dirs[0]:null;
+  const g=gitCall(ws.slice(k));
+  // the words the rule is matched on up to the subcommand are read as written; the message and paths after it may expand
+  if(ws.slice(0,ws.length-g.rest.length).some(w=>w.expand)||g.dirs.some(w=>!w?.v))continue;
+  // each -C is taken relative to the one before it, as Git does (git -C a -C b: a/b)
+  const dir=g.dirs.length?path.resolve(cwd,...g.dirs.map(w=>w.v)):null,shown=g.dirs.map(w=>`-C ${w.v}`).join(' ');
   if(k>0){
    // a launcher's commit, with or without -C, in the directory it names or the shell's
-   if(g.sub!=='commit'||g.dirs.length>1)continue;
-   const d=rule(dir?path.resolve(cwd,dir.v):cwd,ws.slice(k).map(w=>w.v).join(' '),'launcherの後ろの`git commit`',true);
+   if(g.sub!=='commit')continue;
+   const d=rule(dir??cwd,ws.slice(k).map(w=>w.v).join(' '),'launcherの後ろの`git commit`',true);
    if(d)return d;continue;
   }
-  if(!dir||!dir.v||(g.sub!=='add'&&g.sub!=='commit'))continue;
-  const d=rule(path.resolve(cwd,dir.v),['git',g.sub,...g.rest.map(w=>w.v)].join(' '),`\`git -C ${dir.v} ${g.sub}\``,false);
+  if(!dir||(g.sub!=='add'&&g.sub!=='commit'))continue;
+  const d=rule(dir,['git',g.sub,...g.rest.map(w=>w.v)].join(' '),`\`git ${shown} ${g.sub}\``,false);
   if(d)return d;
  }
  return null;
@@ -871,8 +877,16 @@ export function toolDecision(input,options={}){
    if(d?.decision==='deny')return guided('deny',kindsOf(d),`変数を字句の値として読んだ命令（${x.command}）：${d.reason}`);
    continue;
   }
-  // words past the bounds or the depth are not judged (#2681: code that only cannot be read is not refused)
-  if(x.over||depth+1>=POSITIONAL_DEPTH)continue;
+  // words past the bounds or the depth are not judged one by one (#2681: code that only cannot be read is not refused);
+  // a root deletion or (with the merge guard) a merge written among them is still refused (review of #2681, part 3 M1)
+  if(x.over||depth+1>=POSITIONAL_DEPTH){
+   const text=String(input.tool_input?.command??'');
+   for(const t of new Set([x.command,text])){
+    let d=null;try{d=writtenRootDecision(input,t,options)??unreadMergeDecision(t,env);}catch{failed=true;}
+    if(d?.decision==='deny')return d;
+   }
+   continue;
+  }
   // CodeRabbit (#2681): the command made is a shell command, judged as Bash also when the call was a Monitor's (the
   // delete and merge guards judge Bash only)
   const d=toolDecision({...input,tool_name:'Bash',...(x.cwd?{cwd:x.cwd}:{}),tool_input:{...input.tool_input,command:x.command}},{...options,positionalDepth:depth+1,valuesTop:false,...x.unread?{unreadTail:true}:{}});
