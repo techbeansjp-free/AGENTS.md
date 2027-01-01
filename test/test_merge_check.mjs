@@ -4298,3 +4298,17 @@ test('small-code: a PR that passes today passes the same way (the reviewed HEAD 
  assert.equal(status(r,'reviewedHead'),'pass');assert.match(detail(r,'reviewedHead'),/the PR HEAD is the reviewed HEAD/);
  assert(!log.some(args=>/light-path\.json/.test(args[1]??'')),'no tier read where nothing would stop');
 });
+test('small-code: a Medium with a finding record given to a Reviewer as settled, or a malformed one, keeps the re-check',()=>{
+ const code=[['src/util.mjs'],['test/util.test.mjs','+test("a",()=>{})','added']];
+ const carried='a'.repeat(64);
+ for(const [name,decided,pattern] of [
+  ['a finding given as settled',[{id:`f-${carried}-M1`,question:'r0-Q1',decision:'対象外',raisedAt:'2026-12-07T00:00:00Z'}],/f-a{64}-M1 went to a later Reviewer as settled/],
+  ['a malformed record',[{id:'not-a-finding-id',decision:'対象外'}],/review\.decidedFindings names not-a-finding-id/],
+  ['a record without an id',[{decision:'対象外'}],/review\.decidedFindings names undefined/]]){
+  const chain=reviewChain([{head:REVIEWED,result:SMALL_MEDIUM,review:{schema:'asc-review-evidence/v2',carried:{statusSha256:[carried],high:0,medium:1},decidedFindings:decided}}]);
+  const r=withEvidence(smallWorld(code),chain);
+  assert.equal(r.passed,false,name);assert.equal(status(r,'reviewEvidence'),'fail',name);
+  assert.match(detail(r,'reviewEvidence'),pattern,`${name}: ${detail(r,'reviewEvidence')}`);
+  assert.doesNotMatch(detail(r,'reviewEvidence'),/need no re-check/,name);
+ }
+});
