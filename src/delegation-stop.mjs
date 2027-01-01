@@ -29,7 +29,7 @@ import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegati
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff,switchedOn} from './external-change-guard.mjs';
 import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
-import {openChain,reviewQuestionsAtHead,REVIEW_RUN_DEFAULT_BASE} from './review-run.mjs';
+import {openChain,reviewQuestionsAtHead,smallCodeTaken,REVIEW_RUN_DEFAULT_BASE} from './review-run.mjs';
 import {ORIGIN_FILE,ORIGIN_SCHEMA,reviewBase} from './session-request.mjs';
 import {gitPathOutput,gitPathFile} from './source-limits.mjs';
 import {createHash} from 'node:crypto';
@@ -184,6 +184,10 @@ function unreviewedHead({worktree,stateDir,origin},git){
  if(n.error||n.status!==0||!(Number(n.stdout.trim())>0))return null;
  const evidence=reviewEvidence(stateDir);
  if(reviewedHead(evidence,head))return null;
+ // #2778 (review 004 M1): a fix of the small-code tier after the newest run's one first review is taken by merge-check
+ // without a re-check (smallCodeTaken, as review-run reads it): the stop does not ask for one.
+ const newest=evidence.at(-1)?.run;
+ if(newest&&smallCodeTaken(worktree,{entries:evidence.filter(e=>e.run===newest),head,base}))return null;
  const light=json(path.join(stateDir,REVIEW_STOP_FILES.light));
  if(light?.head===head&&SHA.test(light.mergeBase??'')){
   // The light verdict covers the work only when it was judged from where the work began (or before), and it does not

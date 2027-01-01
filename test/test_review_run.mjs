@@ -907,6 +907,31 @@ test('small-code: the fix without its re-check keeps the quoting of a worktree p
  assert.equal(cmd('fix'),`${quick} && node /pkg/bin/asc-v05.mjs review-run '/tmp/a && b' --host claude`,'fix is quick and its re-check');
  const parsed=spawnSync('bash',['-n','-c',quick],{encoding:'utf8'});assert.equal(parsed.status,0,parsed.stderr);
 });
+// #2778 (review 004 M1): after the small-code fix is committed, the Stop hook (smallCodeTaken over the newest run's
+// records, as unreviewedHead reads them) asks for no re-check where merge-check takes the HEAD; elsewhere it stays. A
+// review-run the Agent calls itself still re-checks (the Agent may raise the tier).
+test('small-code: the Stop hook asks for no re-check of the committed fix after one first review, and an explicit review-run still re-checks',async t=>{
+ const {reviewEvidence}=await import('../src/delegation-stop.mjs');
+ const taken=f=>{const ev=reviewEvidence(reviewStateDir(f.repo)),newest=ev.at(-1)?.run;return reviewRunModule.smallCodeTaken(f.repo,{entries:ev.filter(e=>e.run===newest),head:git(f.repo,'rev-parse','HEAD'),base:'main'});};
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ assert.equal(taken(f),null,'the reviewed HEAD itself: nothing after the review');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');
+ assert(taken(f)?.reviewed,'the hook does not ask for a re-check');
+ f.review('## ASC findings\n- M1: resolved\n- L1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ const r=await f.run([]);assert.equal(r.exitCode,0,r.stdout);assert.equal(f.launches().length,2,'an explicit review-run re-checks');
+ // A merge after the review, the normal tier (smallCode:false) and a deploy on merge with a Medium keep the re-check.
+ const m=setup(t);fs.writeFileSync(m.requestFile,'原文');m.review(INITIAL);await m.run(['--request-file',m.requestFile]);
+ git(m.repo,'checkout','-q','-b','side','HEAD~1');m.commit('lib/side.mjs','export const s=1;\n','side');git(m.repo,'checkout','-q','feature');git(m.repo,'merge','-q','--no-edit','side');
+ assert.equal(taken(m),null,'a merge after the review');
+ for(const light of [{smallCode:false},{deployOnMerge:true}]){
+  const g=setup(t,{light});fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);await g.run(['--request-file',g.requestFile]);
+  g.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');
+  assert.equal(taken(g),null,JSON.stringify(light));
+  g.review('## ASC findings\n- M1: resolved\n- L1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+  const again=await g.run([]);assert.equal(again.exitCode,0,again.stdout);assert.equal(g.launches().length,2,`${JSON.stringify(light)}: the re-check is launched`);
+ }
+});
 test('nextStep: the small-code tier asks for no re-check where merge-check takes the commits',()=>{
  const st=(verdict,kind='initial',round=0)=>({review:{kind,round,verdict:{high:0,medium:0,low:0,question:0,...verdict}}});
  const small=()=>({deploy:false}),deploy=()=>({deploy:true});

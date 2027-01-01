@@ -31,7 +31,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {groupSpawnSync} from './test-process-group.mjs';
 import {testSlotLease,slotNote} from './test-slots.mjs';
-import {riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
+import {isTestFile,riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
 import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp} from './review-evidence.mjs';
@@ -1816,6 +1816,37 @@ export function mediumIdentified(evidence,entries){
  if(!(evidence.counts?.medium>0))return true;
  const list=chainFindingList(evidence.last.items,entries??[]);
  return !list.unread.length&&!list.malformed.length&&!list.findings.some(f=>f.given);
+}
+/**
+ * #2778 (review 004 M1): whether `head` is a fix merge-check takes after the chain's one first review without a re-check
+ * (the small-code tier), as read here without GitHub: the chain (`entries`, its records) is one first review without
+ * High or question, its Medium identified (mediumIdentified); `head` descends from the reviewed HEAD by commits that are
+ * not merges (a merge keeps its check: merge-check reads its cleanness on GitHub); the tier at `head` (risk-check) is
+ * small-code; with a deploy on merge, the review has no Medium and the commits change test files only. Then the Stop
+ * hook does not ask for a re-check (merge-check computes the tier again at the PR HEAD). A review-run the Agent calls on
+ * such a HEAD still re-checks it: the Agent may raise the tier, never lower it. {reviewed, files, deploy} or null;
+ * `risk`: risk-check of the worktree (tests).
+ */
+export function smallCodeTaken(worktree,{entries,head,base,risk=()=>defaultRiskCheck(worktree,base)}){
+ try{
+  if(!entries?.length||!/^[0-9a-f]{40,64}$/.test(head??''))return null;
+  const chain=verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:relatedReviewBranches});
+  if(!chain.ok||chain.groups.length!==1||chain.groups[0].kind!=='initial'||chain.counts.high!==0||!Number.isInteger(chain.counts.medium)||chain.questions?.length)return null;
+  if(chain.last.items.some(({status})=>(status.review.round??0)!==0||status.review.verdict?.question>0||carriedQuestionDebt(status.review).length))return null;
+  if(!mediumIdentified(chain,entries))return null;
+  const reviewed=chain.reviewed;
+  if(!reviewed||reviewed===head||!isAncestor(worktree,reviewed,head))return null;
+  if(git(worktree,['rev-list','--min-parents=2',`${reviewed}..${head}`])!=='')return null;
+  const r=risk();
+  if(r?.tier!=='small-code'||r.head!==head)return null;
+  const deploy=Boolean(r.deployOnMerge);
+  if(deploy){
+   if(chain.counts.medium!==0)return null;
+   const changed=git(worktree,['diff','--no-renames','--name-only',reviewed,head]);
+   if(changed===null||!changed||changed.split('\n').some(p=>!isTestFile(p)))return null;
+  }
+  return {reviewed,files:entries.map(entry=>entry.file).filter(Boolean),deploy};
+ }catch{return null;}
 }
 /** The small-code tier of a first review with no High and no question (risk-check's tier, {deploy}), else null. */
 function smallCodeQuick(status,questions,settled,smallCode){
