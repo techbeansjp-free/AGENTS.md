@@ -3,7 +3,7 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {setup,INITIAL} from './helpers/review-run-fixtures.mjs';
 import {riskCheck,verdictLine} from '../src/risk-check.mjs';
-import {sessionOptions} from '../src/host-session.mjs';
+import {sessionOptions,contextDiff} from '../src/host-session.mjs';
 import {ghReleaseFetch,OFFICIAL_RELEASE_REPO} from '../src/distribution-match.mjs';
 
 const RUNTIME='.agent-skill-chain/runtime.json';
@@ -62,4 +62,11 @@ test('ghReleaseFetch reads the release of github.com whatever GH_HOST names',()=
  assert.equal(call.env.GH_HOST,'github.com');assert.equal(call.env.PATH,'/bin');
  ghReleaseFetch('0.5.2',{spawn,sumsOnly:true,env:{}});
  assert.equal(calls[1].env.GH_HOST,'github.com');assert.ok(!calls[1].args.includes('agent-skill-chain-0.5.2.tgz'));
+});
+test('the review context reads only the paths the Reviewer is shown; the record keeps every covered path',()=>{
+ const diff={text:'diff --git a/lib/app.js b/lib/app.js\n',record:{coveredPathList:[RUNTIME,'lib/app.js'],distribution:{to:'0.5.2',excludedPathList:[RUNTIME]}}};
+ const shown=contextDiff(diff);
+ assert.deepEqual(shown.record.coveredPathList,['lib/app.js']);assert.equal(shown.text,diff.text);
+ assert.deepEqual(diff.record.coveredPathList,[RUNTIME,'lib/app.js'],'the record is not changed');
+ const plain={text:'x',record:{coveredPathList:['a']}};assert.equal(contextDiff(plain),plain);
 });

@@ -140,6 +140,17 @@ const pathSetHash=paths=>createHash('sha256').update(paths.join('\0')).digest('h
  * #2843: the exclusion a first review takes from src/distribution-match.mjs: the record of the matched paths (kept in
  * the diff record), or null when the change is reviewed whole. A change that matches as a whole needs no Reviewer.
  */
+/**
+ * #2843: the diff the review context reads. A path that matched the official release is not shown to the Reviewer, so
+ * the context does not attach it either (its whole text or its changed lines); the record keeps every covered path for
+ * the completion check.
+ */
+export function contextDiff(diff){
+ const excluded=diff?.record?.distribution?.excludedPathList;
+ if(!Array.isArray(excluded)||!excluded.length)return diff;
+ const drop=new Set(excluded);
+ return {...diff,record:{...diff.record,coveredPathList:diff.record.coveredPathList.filter(rel=>!drop.has(rel))}};
+}
 function distributionExclusion(targetDirectory,targetHead,diffBase,match=distributionMatch){
  let mergeBase;try{mergeBase=git(targetDirectory,['merge-base',diffBase,targetHead]).trim();}catch{return null;}
  const m=match({cwd:targetDirectory,mergeBase,head:targetHead,cacheDir:releaseCacheDir(targetDirectory)});
@@ -2051,7 +2062,7 @@ export async function runHostSession(options){
  // #2179 (x2179shape arm P): a first review by the Claude Host carries the files the Reviewer reads on every path
  // (review-context.mjs). Not a re-check (it sees only the remediation diff, as before), not the subagent or Codex (not
  // measured). Without a diff, past its time bound or on an error there is no section and the review runs as before.
- const context=!review?null:previous?{text:'',record:{attached:false,reason:'re-check'}}:host!=='claude'?{text:'',record:{attached:false,reason:'host'}}:reviewContextSection({targetDirectory,targetHead,diff,selectRulePaths:()=>contextRulePaths(targetDirectory,rulePaths),limits:options.reviewContextLimits});
+ const context=!review?null:previous?{text:'',record:{attached:false,reason:'re-check'}}:host!=='claude'?{text:'',record:{attached:false,reason:'host'}}:reviewContextSection({targetDirectory,targetHead,diff:contextDiff(diff),selectRulePaths:()=>contextRulePaths(targetDirectory,rulePaths),limits:options.reviewContextLimits});
  const contextNote=context?.text?' The files given whole under "## ASC review context" in the request count as read, rule files included.':'';
  const targetInstruction=`ASC session location: ${JSON.stringify({sessionRoot:cwd,targetDirectory,targetHead})}. ${rootNote} Review and read files in targetDirectory, never substitute the primary checkout or another worktree. ${headNote(reviewRulesNote(targetDirectory,rulePaths,undefined,reviewRules?'section':undefined))}${contextNote}${diff&&!previous?ascInstallNote(reviewedPaths):''} Do not modify files or use external write tools.`;
  // #2161: a diff that changes authorization lines also carries the authorization review rules (nothing otherwise).
