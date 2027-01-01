@@ -21,7 +21,7 @@ const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?
 // neither testCommand nor required CI runs the whole test), so it keeps the whole test.
 const NARROW=/時間のかかる試験fileを速くして同じ命令を実行する。この命令は鎖の命令になり、testCommandの宣言も必須のCIも無いprojectではlocal-checkがmergeの前にこの命令を流すので、全体の試験を含む命令にする/;
 // #2866: the way of a re-check: a faster command given in place of the recorded one.
-const RECHECK_WAY=/是正の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（再確認はその命令で検証し、新旧の命令をReviewerへの依頼に書く）/;
+const RECHECK_WAY=/変更の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（その命令で検証し、新旧の命令をReviewerへの依頼に書く）/;
 // The rule #2866 removed: never in any way.
 const OLD=/全部の試験を流す命令を渡し|記録した命令を置き換えない/;
 

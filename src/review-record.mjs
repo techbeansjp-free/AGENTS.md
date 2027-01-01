@@ -702,7 +702,9 @@ export function chainVerification(entries){
   const from=nonEmpty(binding.test)===test?dirs[0]:records.findLast(record=>nonEmpty(record.value.test)===test).dir;
   const request=read(path.join(from,'request.md'));
   if(request===null||!request.toString('utf8').includes(`\`${test}\``))return {problem:`the request.md of ${from} does not name the command ${JSON.stringify(test)}, so the Reviewer did not read it`};
-  return {test,from,digests:{...digests,request:sha256Of(request)}};
+  // #2866: `confirmed`, the last review of the chain was verified to a pass ('run'; not unconfirmed nor no-evidence), so
+  // local-check may take a pass of the command on the same tree in place of running it.
+  return {test,from,confirmed:records.at(-1).value.verification==='run',digests:{...digests,request:sha256Of(request)}};
  }
  if(binding.verification==='unrun'&&records.every(record=>record.value.verification==='unrun'&&!nonEmpty(record.value.test)))return {unrun:true,digests};
  return {problem:'the chain recorded no test command of its own (the test came from a light-path.json declaration, or the verification is unknown)'};

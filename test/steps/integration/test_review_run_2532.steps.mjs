@@ -39,7 +39,7 @@ const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?
 const NARROW=/時間のかかる試験fileを速くして同じ命令を実行する。この命令は鎖の命令になり、testCommandの宣言も必須のCIも無いprojectではlocal-checkがmergeの前にこの命令を流すので、全体の試験を含む命令にする/;
 // #2866: a chain whose given command becomes its own (no-evidence): the whole test is asked for.
 const ADOPT=/全体の試験を含む速い命令を--test-commandに渡して同じ命令を実行する（この鎖では渡した命令が鎖の命令になり、local-checkがmergeの前に流すので、全体の試験を含める）/;
-const REPLACE=/是正の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（再確認はその命令で検証し、新旧の命令をReviewerへの依頼に書く）/;
+const REPLACE=/変更の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（その命令で検証し、新旧の命令をReviewerへの依頼に書く）/;
 // The rule #2866 removed (a re-check kept its recorded command and only added a given one): never said.
 const UNCHANGED=/記録した命令を置き換えない/;
 

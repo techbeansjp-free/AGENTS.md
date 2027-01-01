@@ -90,7 +90,13 @@ Then(...nodeTest('local-check runs the command the review chain recorded when th
  const chain=chainVerification(entries());
  assert.equal(chain.test,f.given);assert.equal(chain.from,dir);
  const before=f.testRuns();
- const result=localCheck(f.repo,{head,base,reviewStatus:entries()});
+ // #2866 (review 003 H1): review-run passed the same command on this clean HEAD tree: that pass is taken, no test runs.
+ const taken=localCheck(f.repo,{head,base,reviewStatus:entries()});
+ assert.equal(taken.passed,true,JSON.stringify(taken));assert.equal(f.testRuns(),before,'not run again');
+ assert.equal(taken.reused?.tree,git(f.repo,'rev-parse','HEAD^{tree}'));
+ assert.equal(verifyLocalCheck(taken.evidence,{head,base,config:null,reviewStatus:entries()}),null,'merge-check takes it');
+ // --fresh (reuse:false) runs it in the checkout.
+ const result=localCheck(f.repo,{head,base,reviewStatus:entries(),reuse:false});
  assert.equal(result.passed,true,JSON.stringify(result));assert.equal(f.testRuns(),before+1,'the command ran once, in the checkout');
  const record=JSON.parse(fs.readFileSync(result.evidence,'utf8'));
  assert.equal(record.source,'review-chain');assert.equal(record.command,f.given);assert.deepEqual(record.chain.statusSha256,entries().map(e=>e.statusSha256));
@@ -115,7 +121,7 @@ Then(...nodeTest('local-check runs the command the review chain recorded when th
  fs.writeFileSync(request,asked);
  // A failing command is recorded and never passes.
  f.failTests(true);
- const failed=localCheck(f.repo,{head,base,reviewStatus:entries()});
+ const failed=localCheck(f.repo,{head,base,reviewStatus:entries(),reuse:false});
  assert.equal(failed.passed,false);assert.match(verifyLocalCheck(failed.evidence,{head,base,config:null,reviewStatus:entries()}),/local-check failed/);
  f.failTests(false);
  // Without the chain there is nothing to run, and the error names both ways.

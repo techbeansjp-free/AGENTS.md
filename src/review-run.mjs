@@ -34,7 +34,7 @@ import {testSlotLease,slotNote} from './test-slots.mjs';
 import {riskDistribution} from './distribution-match.mjs';
 import {isTestFile,riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
-import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
+import {sessionOptions,recordGateTest,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
 import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -1266,7 +1266,7 @@ function testFailure(x,then){
   const way=x.convention?'時間のかかる試験fileを速くするか、baseの.agent-skill-chain/light-path.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）同じ命令を実行する'
    :x.quick?'時間のかかる試験fileを速くするか、baseの.agent-skill-chain/light-path.jsonのpreCommitCommand（commitの前だけの短い検査）を見直して同じ命令を実行する'
    :x.declared?'時間のかかる試験fileを速くするか、変更の届く試験だけを流す命令を--test-commandに渡して同じ命令を実行する（testCommandの代わりにその命令で検証し、新旧の命令をReviewerへの依頼に書く。testCommandはmergeの前にlocal-checkか必須のCIが1回流す）'
-   :x.recorded==='replaceable'?'時間のかかる試験fileを速くするか、是正の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（再確認はその命令で検証し、新旧の命令をReviewerへの依頼に書く）'
+   :x.recorded==='replaceable'?'時間のかかる試験fileを速くするか、変更の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（その命令で検証し、新旧の命令をReviewerへの依頼に書く）'
    :x.recorded==='adopting'?'時間のかかる試験fileを速くするか、全体の試験を含む速い命令を--test-commandに渡して同じ命令を実行する（この鎖では渡した命令が鎖の命令になり、local-checkがmergeの前に流すので、全体の試験を含める）'
    :x.recorded==='chain'?'時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）'
    :'時間のかかる試験fileを速くして同じ命令を実行する。この命令は鎖の命令になり、testCommandの宣言も必須のCIも無いprojectではlocal-checkがmergeの前にこの命令を流すので、全体の試験を含む命令にする（全体の試験を必須のCIかtestCommandで流すprojectなら、変更が届く試験だけの速い命令でよい）';
@@ -1534,7 +1534,7 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  if(worktreeTree(worktree)!==tree)return stop(`ASC review-run: test（${oneLine(x.shown,160)}）の実行で作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない。Reviewerを起動していない。testが書いた変更を確かめ、戻してから同じ命令を実行する。log: ${x.logFile}`);
  // #2784: not the review's verification: the review after the commit runs the whole test at HEAD.
  if(quick.argv){
-  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前だけの検査（baseのlight-path.jsonのpreCommitCommand） ')}続くgit commitの後のreview-runは、レビューの前にHEADで全体のtest（${oneLine(plan.declared?plan.declared.map(a=>shellArg(a)).join(' '):plan.command,120)}）を実行する（この検査の合格は、レビュー・local-check・merge-checkの証拠にしない）。`);
+  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前だけの検査（baseのlight-path.jsonのpreCommitCommand） ')}続くgit commitの後のreview-runは、レビューの前にHEADでtest（${oneLine(plan.declared?plan.declared.map(a=>shellArg(a)).join(' '):plan.command,120)}）を実行する（この検査の合格は、レビュー・local-check・merge-checkの証拠にしない）。`);
   return {lines,record:{schema:PRE_COMMIT_SCHEMA,status:'passed',tree,base,chain:last?.outputDir??null,plan:{preCommit:quick.argv},x:{shown:x.shown,counts:x.counts,logFile:x.logFile,elapsedMs:x.elapsedMs}}};
  }
  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない${recheck&&typeof o.testCommand==='string'?'（--test-commandを付け直さなくてよい）':''}。`);
@@ -2782,6 +2782,9 @@ export async function runReviewRun(args,deps={}){
   const evidence=testEvidence(worktree,r.head,{base});
   if(evidence){stdout.push(`ASC review-run: この鎖は検証なしで始まったが、今のHEADにはtestがある（${evidence}）。検証せずに再確認しない。Reviewerを起動していない。testの命令を付けて実行する: ${cmd('next')} --test-command '<testの命令>'`);return done(2);}
  }
+ // #2866: a pass at this clean HEAD tree is kept (passedGateTest), so local-check of the same command there takes it
+ // and does not run the test again (the --pre-commit record is read the same way).
+ if(verification?.ok&&!verification.unrun&&verification.head===r.head&&verification.command)recordGateTest(worktree,verification.command,git(worktree,['rev-parse','HEAD^{tree}']));
  // #2611 (4): the start after the limit needs the chain's test to have run and passed at this HEAD (not only "unrun").
  if(selfStart&&(!verification||verification.unrun)){
   stdout.push(`ASC review-run: 再確認の上限の後の新しい初回を自分で起動しない（HEAD ${r.head} でtestが実行されていない: ${oneLine(verification?.unrunWhy??verification?.shown??'検証の結果が無い',200)}）。Reviewerを起動していない。${limitReport(restart())}`);return done(2);

@@ -1847,11 +1847,13 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
 /** #2784: the record of a declared test the re-check gate passed: the tree it ran on and its argv. */
 const GATE_TEST_FILE='recheck-test.json',GATE_TEST_SCHEMA='asc-recheck-test/v1';
 const cleanTree=root=>{try{return git(root,['status','--porcelain=v1','-z','--untracked-files=normal']).length===0?git(root,['rev-parse','HEAD^{tree}']).trim():null;}catch{return null;}};
-function recordGateTest(root,argv,treeBefore){
+export function recordGateTest(root,argv,treeBefore){
  try{const tree=cleanTree(root),dir=reviewStateDir(root);if(!tree||tree!==treeBefore||!dir)return;fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(dir,GATE_TEST_FILE),JSON.stringify({schema:GATE_TEST_SCHEMA,tree,command:argv})+'\n',{mode:0o600});}catch{/* not recorded: the next gate runs the test */}
 }
 /** #2784: {tree, source} when the clean worktree's HEAD tree passed `argv` (a declared testCommand) before: the gate's
- * own record, or review-run --pre-commit's record of the same declared argv (not a preCommitCommand pass). Else null. */
+ * own record, or review-run --pre-commit's record of the same declared argv (not a preCommitCommand pass). Else null.
+ * #2866: `argv` may be a shell command (the review chain's, local-check): the record review-run wrote of its pass at
+ * HEAD (recordGateTest), or the --pre-commit record of that same command whose output showed a count line. */
 export function passedGateTest(root,argv){
  const tree=cleanTree(root),dir=tree?reviewStateDir(root):null;
  if(!tree||!dir)return null;
@@ -1860,7 +1862,7 @@ export function passedGateTest(root,argv){
  const g=read(GATE_TEST_FILE);
  if(g?.schema===GATE_TEST_SCHEMA&&g.tree===tree&&same(g.command))return {tree,source:'前回の再確認の前のtest'};
  const p=read(PRE_COMMIT_FILE);
- if(p?.schema===PRE_COMMIT_SCHEMA&&p.status==='passed'&&p.tree===tree&&p.x&&p.plan&&p.plan.preCommit===undefined&&same(p.plan.declared))return {tree,source:'review-run --pre-commitのtest'};
+ if(p?.schema===PRE_COMMIT_SCHEMA&&p.status==='passed'&&p.tree===tree&&p.x&&p.plan&&p.plan.preCommit===undefined&&(Array.isArray(argv)?same(p.plan.declared):typeof argv==='string'&&p.plan.command===argv&&p.x.counts?.length>0))return {tree,source:'review-run --pre-commitのtest'};
  return null;
 }
 
