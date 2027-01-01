@@ -1160,7 +1160,11 @@ function writtenRoot(words,redirs,ctx,depth=0,opts={}){
      if(!P.isAbsolute(v)&&at===null)continue;
      // a selective find (-name, -empty) is judged as written directly: an entry below its starting point (review 004 N2)
      const selective=del.selective&&!del.extra?.includes(t);
-     const abs=strip(P.normalize(absolute(v,at))),check=judgePath(abs,ctx,{selective,patterns:r.brace||!P.isAbsolute(v)?undefined:pathPatterns(t)});
+     const abs=strip(P.normalize(absolute(v,at)));
+     // from the root of a repository (or above), a -name test also reaches into .git, as written directly (review 005 M1)
+     if(selective&&del.names?.some(([test,pattern])=>matchesGitName(test,pattern))&&ctx.roots.some(root=>abs===root||under(root,abs)))
+      return deny(`対象 ${t.v} は、repositoryの根からの-nameで、.gitの中の名前（objects・refs・logs・*.pack等）も選ぶ`);
+     const check=judgePath(abs,ctx,{selective,patterns:r.brace||!P.isAbsolute(v)?undefined:pathPatterns(t)});
      if(check)return deny(`対象 ${t.v} は、${check.why}`);
     }
    }

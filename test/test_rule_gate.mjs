@@ -129,18 +129,3 @@ test('the entry rules are printed only where the gate can run: Agent and Task co
  assert.equal(hooksRegistered([make('off',editHookEntry())],opts({ASC_MERGE_GUARD:'0'})),false,'the merge gate is off');
 });
 
-// Review of the gate (x2179j real Host): Claude Code runs the calls of one response one after another, and the second
-// call's hook ran after the first had set the marker, before the model read the first's result (two Agent launches with
-// model=fable in one response: the first refused, the second launched with fable). A call of the same response as the
-// call that set the marker (the transcript's assistant record of that tool_use_id, or the last assistant record when this
-// call's own is not written yet) is refused too, with a short reason; a call of a later response runs. Without a
-// transcript, or when the marker's call cannot be found, it runs (the guidance with the result stays).
-// x2179j (second real-Host run): the records of a response are written after its calls' hooks, so the first call of the
-// next response was taken for one of the same (one more refusal). Where the Host records its API requests (type
-// api-request, written when the next request is sent, after every result of a response), a request after the marker's
-// call means the model read its result: the call runs; without one it is the same response and is refused.
-// astra H1 (gate review): one Bash call that needs both rules. Judged one rule at a time, a call refused for the merge
-// rule alone ran on its retry without the model rule ever shown (the launch with --model fable went ahead).
-// astra H2 (gate review): the calls of a subagent are in its own transcript (<session>/subagents/agent-<id>.jsonl, its
-// assistant records with isSidechain: true; claude 2.1.347). Read from the session's file with sidechain records left
-// out, the earlier call was never found, and the second call of the same response ran.

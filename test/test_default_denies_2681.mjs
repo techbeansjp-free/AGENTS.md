@@ -176,4 +176,11 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
  for(const c of ["find /w/repo -name '*.log' -delete","echo x | xargs find /w/repo -name '*.log' -delete","parallel find /w/repo -name {} -delete ::: '*.log'",
   "find . -exec find /w/repo -name '*.tmp' -delete \\;","find . -exec find ~ -name '*.pyc' -delete \\;"])
   assert.equal(decide(c),null,c);
+ // review 005 M1: at a repository root a -name that reaches into .git is refused there too, as written directly
+ const root=tempDir('asc-2681-gitname-');fs.mkdirSync(path.join(root,'.git'));
+ try{
+  for(const c of ["find . -name '*.pack' -delete","ls | xargs -I{} find . -name '*.pack' -delete","echo x | xargs find . -name objects -delete",
+   "find . -maxdepth 0 -exec find . -name refs -delete \\;"])assert.equal(decide(c,{},root)?.decision,'deny',c);
+  assert.equal(decide("ls | xargs -I{} find . -name '*.log' -delete",{},root),null);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
