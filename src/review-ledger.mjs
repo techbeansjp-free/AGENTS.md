@@ -881,8 +881,11 @@ function readBranchAliases(worktree,common=commonDirOf(worktree)){
 }
 function readBranchAliasesNow(worktree,common,files){
  let ids;try{ids=fs.readdirSync(path.join(common,'worktrees')).filter(id=>fs.existsSync(path.join(common,'worktrees',id,'HEAD'))).sort();}catch(error){if(error.code!=='ENOENT')throw stop('ASC_CHAIN_UNREADABLE','The worktrees whose HEAD records renames cannot be listed');ids=[];}
- // Match the exact ref names, preserving significant whitespace.
- const read=refs=>gitRun(worktree,['reflog','show','--format=%gD%x09%gs','--grep-reflog=^Branch: renamed ',...refs,'--'],{maxBuffer:PATCH_LOG_BYTES});
+ // Match the exact ref names, preserving significant whitespace. #2727 (CodeRabbit): the pattern is read as a basic
+ // regular expression whatever grep.patternType or grep.extendedRegexp say (a worktree's config.worktree, an include),
+ // so the answer depends on the files of the mark alone and is the same from every worktree of the common directory;
+ // before, a fixed-string pattern type read no rename at all.
+ const read=refs=>gitRun(worktree,['reflog','show','--basic-regexp','--no-show-signature','--format=%gD%x09%gs','--grep-reflog=^Branch: renamed ',...refs,'--'],{maxBuffer:PATCH_LOG_BYTES});
  let groups=[];
  if(!files||anyRenameRecord(files)){
   let log=read(['--branches','main-worktree/HEAD',...ids.map(id=>`worktrees/${id}/HEAD`)]);

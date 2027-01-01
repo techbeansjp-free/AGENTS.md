@@ -134,6 +134,23 @@ test('#2727 where no reflog holds a rename record, the reflog is not read with G
  assert(read().some(line=>/reflog show/.test(line)));
 });
 
+test('#2727 (CodeRabbit) the pattern type of a worktree or an include does not change the aliases, so one answer serves every worktree',t=>{
+ const f=fixture(t);
+ f.git('branch','a');f.git('branch','-m','a','b');
+ f.git('config','extensions.worktreeConfig','true');
+ const linked=path.join(f.root,'linked');f.git('worktree','add','-q','-b','w',linked);
+ f.git('-C',linked,'config','--worktree','grep.patternType','fixed');
+ const inc=path.join(f.root,'inc.cfg');fs.writeFileSync(inc,'[grep]\n\textendedRegexp = true\n');
+ for(const [place,name] of [[linked,'linked, fixed'],[f.repo,'main'],[linked,'linked again']])assert.deepEqual(sorted(relatedReviewBranches(place,['b'],new Map())),['a','b'],name);
+ // A setting only in an include file, changed with no file of the mark changed: the same answer, as Git reads it now.
+ f.git('config','include.path',inc);fs.writeFileSync(inc,'[grep]\n\tpatternType = perl\n');
+ const snapshots=new Map();
+ assert.deepEqual(sorted(relatedReviewBranches(f.repo,['b'],snapshots)),['a','b']);
+ fs.writeFileSync(inc,'[grep]\n\tpatternType = fixed\n');
+ verifyRetainedSplitSnapshots(snapshots);
+ assert.deepEqual(sorted(relatedReviewBranches(linked,['b'],new Map())),['a','b']);
+});
+
 test('#2462 a judgement that reused its alias read still sees a reuse made before its boundary',t=>{
  const f=fixture(t);
  f.git('branch','a');f.git('branch','-m','a','c');
