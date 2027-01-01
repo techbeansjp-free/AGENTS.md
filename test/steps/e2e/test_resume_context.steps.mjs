@@ -366,8 +366,9 @@ else process.exit(1);`);
  const calls=()=>events().filter(line=>!/^(?:git[ -]|gh-end )/.test(line));
  // When the hook's record read (the first cat-file blob) ended, in epoch milliseconds (NaN if unknown).
  const recordRead=seen=>{const at=seen.findIndex(line=>line.startsWith('git ')&&line.includes('cat-file blob'));return Number(seen.slice(at+1).find(line=>line.startsWith('git-end'))?.slice(8)||NaN);};
- // Whether the hook runs delegation-check: the record has a marked filing line and the check is not switched off.
- const checked=extra=>record!==null&&markedFiling(record).filing.length>0&&!switchedOff(extra.ASC_RESUME_DELEGATION_CHECK??gitEnv.ASC_RESUME_DELEGATION_CHECK);
+ // Whether the hook runs delegation-check: after compaction or /clear (#2681: never in a new session), the record has a
+ // marked filing line and the check is not switched off.
+ const checked=(extra,source)=>source!=='startup'&&record!==null&&markedFiling(record).filing.length>0&&!switchedOff(extra.ASC_RESUME_DELEGATION_CHECK??gitEnv.ASC_RESUME_DELEGATION_CHECK);
  // Runs kept as the result, and the GitHub reads of runs thrown away as cut (they made any number of reads).
  let kept=0,discardedGh=0;
  const once=(source,{mode='ok',path:searchPath=`${bin}${path.delimiter}${process.env.PATH}`,extra={}}={})=>{
@@ -389,7 +390,7 @@ else process.exit(1);`);
    cut:seen.filter(line=>line.startsWith('git ')).length!==seen.filter(line=>line.startsWith('git-end')).length
     ||seen.filter(line=>!/^(?:git[ -]|gh-end )/.test(line)).length!==seen.filter(line=>line.startsWith('gh-end ')).length
     ||!ran(work)||!ran('cat-file -t')||(record!==null&&!ran('cat-file blob'))
-    ||(checked(extra)&&!/^ASC 委任の確認: このhookがdelegation-checkを実行した結果は/m.test(r.stdout)
+    ||(checked(extra,source)&&!/^ASC 委任の確認: このhookがdelegation-checkを実行した結果は/m.test(r.stdout)
      &&!/^gh-end [1-9]/.test(seen.findLast(line=>line.startsWith('gh-end '))??'')
      &&(ms>=HOOK_BUDGET-1000||!(ended-recordRead(seen)<HOOK_CHECK_LIMIT)))};
  };
@@ -412,10 +413,17 @@ const measured=[];
 const note=(name,r)=>measured.push(`${name}: ${r.ms} ms, ${Buffer.byteLength(r.stdout)} B`);
 AfterAll(()=>{if(measured.length)console.log(`resume-context hook (wall time, injected bytes):\n${measured.join('\n')}`);});
 
-Then(...nodeTest('with a marked filing line the hook runs delegation-check itself: AUTHORIZED gives the action with the record commit and the query time, at startup, compact and clear',{skip:process.platform==='win32'},t=>{
- const {work,head,hook,calls,git,kept,discardedGh}=delegated(t);
- for(const source of ['startup','compact','clear']){
-  const r=hook(source);note(`AUTHORIZED ${source}`,r);
+Then(...nodeTest('with a marked filing line the hook runs delegation-check itself after compaction and /clear: AUTHORIZED gives the action with the record commit and the query time; a new session gets the instruction without network',{skip:process.platform==='win32'},t=>{
+ const {work,head,hook,calls,git,discardedGh}=delegated(t);
+ let reads=0;
+ // #2681: a new session makes no network call: the marked lines and the instruction to run delegation-check.
+ const start=hook('startup');note('AUTHORIZED record, startup',start);reads+=start.gh;
+ assert.deepEqual([start.status,start.gh],[0,0],start.stderr);
+ assert.match(start.stdout,FALLBACK);assert.doesNotMatch(start.stdout,/委任の確認|現在の作業場所/);
+ assert.match(start.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
+ assert.ok(Buffer.byteLength(start.stdout)<1750,`the startup block is short (${Buffer.byteLength(start.stdout)} B)`);
+ for(const source of ['compact','clear']){
+  const r=hook(source);note(`AUTHORIZED ${source}`,r);reads+=r.gh;
   assert.equal(r.status,0,r.stderr);
   const m=AUTH.exec(r.stdout);assert.ok(m,r.stdout);assert.equal(m[1],head);
   assert.ok(Math.abs(Date.parse(m[2])-Date.now())<60000,'the query time is now, with its offset');
@@ -424,20 +432,18 @@ Then(...nodeTest('with a marked filing line the hook runs delegation-check itsel
   assert.ok(r.stdout.includes(`脆弱性・秘密を含む場合（聞く）は起票しない。${AUTHORIZED_GRANTED}この結果は`));
   assert.match(r.stdout,new RegExp(`この結果はこのhookの実行時（照会 ${m[2].replace(/\+/g,'\\+')}）のもので、merge等を許可しない。照会から30分を過ぎた後、または記録が変わったと知った後に起票するなら、先に\`node \\.agent-skill-chain\\/bin\\/asc\\.mjs delegation-check\`を再実行する。$`,'m'));
   assert.doesNotMatch(r.stdout,FALLBACK);
-  if(source==='startup')assert.doesNotMatch(r.stdout,/現在の作業場所/);else assert.match(r.stdout,/現在の作業場所/);
+  assert.match(r.stdout,/現在の作業場所/);
   // #2427: the check ran to its result (AUTHORIZED, four GitHub reads), not cut; the hook budget itself is held with an
   // injected clock (test_delegation_check), not by the wall time of a loaded machine
   assert.equal(r.gh,4,'four GitHub reads, to the result');
  }
- const block=hook('startup').stdout;
- assert.ok(Buffer.byteLength(block)<1750,`the startup block is short (${Buffer.byteLength(block)} B)`);
- assert.equal(calls().length,4*kept()+discardedGh(),'four GitHub reads per kept run, and none outside the runs');
+ assert.equal(calls().length,reads+discardedGh(),'four GitHub reads per kept compact or clear run, and none outside the runs');
  assert.deepEqual(git(work,'for-each-ref','--format=%(refname)').split('\n').sort(),['refs/remotes/origin/HEAD','refs/remotes/origin/main']);
 },{mayskip:true}));
 
 Then(...nodeTest('DENIED says in one line that the record does not authorize filing; ASC_RESUME_DELEGATION_CHECK=0 keeps the instruction without network',{skip:process.platform==='win32'},t=>{
  const {hook,calls}=delegated(t);
- for(const source of ['startup','compact','clear']){
+ for(const source of ['compact','clear']){
   const r=hook(source,{mode:'unprotected'});note(`DENIED ${source}`,r);
   assert.equal(r.status,0,r.stderr);
   const lines=r.stdout.split('\n').filter(l=>l.includes('委任'));
@@ -453,7 +459,7 @@ Then(...nodeTest('DENIED says in one line that the record does not authorize fil
 Then(...nodeTest('UNKNOWN, gh missing or not logged in fall back to the instruction to run delegation-check, quickly and with exit 0',{skip:process.platform==='win32'},t=>{
  const {hook,nogh}=delegated(t),failed={};
  for(const [name,options] of [['gh not logged in',{mode:'auth'}],['gh missing',{path:nogh}]]){
-  for(const source of ['startup','compact','clear']){
+  for(const source of ['compact','clear']){
    const r=hook(source,options);note(`${name} ${source}`,r);
    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,FALLBACK);assert.doesNotMatch(r.stdout,/委任の確認/);
    assert.match(r.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);

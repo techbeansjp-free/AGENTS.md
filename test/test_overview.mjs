@@ -12,7 +12,9 @@ const OVERVIEW_MAX_BYTES=6000;
 const bytes=fs.readFileSync(OVERVIEW),text=bytes.toString('utf8'),plain=text.replaceAll('\\|','|');
 
 // Opt-in hooks (optIn: their flag) are not default: the overview lists them as not installed by default, with the flag.
-const hookKeys=Object.keys(SETTINGS_HOOKS).filter(key=>!SETTINGS_HOOKS[key].optIn),optInKeys=Object.keys(SETTINGS_HOOKS).filter(key=>SETTINGS_HOOKS[key].optIn);
+// Retired hooks (#2681) are neither default nor opt-in: an update only removes the entry an earlier release added.
+const live=Object.keys(SETTINGS_HOOKS).filter(key=>!SETTINGS_HOOKS[key].retired);
+const hookKeys=live.filter(key=>!SETTINGS_HOOKS[key].optIn),optInKeys=live.filter(key=>SETTINGS_HOOKS[key].optIn);
 const rows=plain.split('\n').filter(line=>line.startsWith('| `'));
 const optional=plain.split('\n').find(line=>line.startsWith('既定で入らないもの'))??'';
 
@@ -69,7 +71,7 @@ test('the overview names only switches the code reads',()=>{
  assert.ok(names.length>=1);
  for(const name of names)assert.ok(new RegExp(`\\.${name}(?![A-Z0-9_])`).test(source)||source.includes(`{${name}-}`),name);
  // And the other way: every switch a settings hook command reads is named in the overview.
- for(const key of Object.keys(SETTINGS_HOOKS))for(const h of SETTINGS_HOOKS[key].entry().hooks)for(const [,name] of h.command.matchAll(/\{(ASC_[A-Z_]+)-\}/g))assert.ok(text.includes(name),`${OVERVIEW} does not name ${name}, which the ${SETTINGS_HOOKS[key].name} hook reads`);
+ for(const key of live)for(const h of SETTINGS_HOOKS[key].entry().hooks)for(const [,name] of h.command.matchAll(/\{(ASC_[A-Z_]+)-\}/g))assert.ok(text.includes(name),`${OVERVIEW} does not name ${name}, which the ${SETTINGS_HOOKS[key].name} hook reads`);
 });
 
 test('the overview stays about one page',()=>{

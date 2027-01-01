@@ -7,8 +7,8 @@
  *   (group). The hooks build every deny through guided(), which keeps the kind on the decision and
  *   puts the same how into its reason (it is appended when the reason does not hold it already), so the text is written
  *   once and cited where it applies.
- * - writeGuidanceIndex(): the short list (at most 10 lines) a new session gets before its first command (SessionStart:
- *   src/resume-context.mjs) and again after compaction or /clear. The full how comes with each refusal.
+ * - writeGuidanceIndex(): the short list (at most 10 lines) a session gets after compaction or /clear (SessionStart:
+ *   src/resume-context.mjs; #2681: not in a new session, where it cost about 509 tokens). The full how comes with each refusal.
  * - The hooks never ask: an operation that is dangerous outside ASC's own rules is left to the Host's permissions, its
  *   sandbox and the protection of what it changes. guided() refuses to build anything but a deny.
  * rules/asc-rule-graph.json lists the kinds with the code that decides them; scripts/rule-graph-check.mjs fails when a
@@ -98,7 +98,7 @@ export function guided(decision,kinds,reason,extra={}){
 /** The kinds a decision carries (none for a decision not made by guided). */
 export const kindsOf=d=>Array.isArray(d?.kinds)?d.kinds:[];
 
-/** The short list a session gets before its first command: the head and one line per group (at most 10 lines). host:
+/** The short list a session gets after compaction or /clear: the head and one line per group (at most 10 lines). host:
  * 'claude' (default; the text of src/write-guidance-index.txt) or another Host, which does not get the Claude Code lines. */
 export function writeGuidanceIndex({host='claude'}={}){
  const groups=Object.entries(GUIDANCE_GROUPS).filter(([g])=>host==='claude'||!CLAUDE_ONLY.has(g));
