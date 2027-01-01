@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * No refusal at a merge leaves the session without a way on. For every kind of refusal the merge hooks
  * give (the merge group of src/write-guidance.mjs: src/merge-guard.mjs, src/merge-evidence.mjs, the gh api merge route of
@@ -37,7 +39,7 @@ function checkout(t){
 // A pass of merge-check for PR 12 at H, as the CLI writes it (read just before it passed).
 const pass=(root,now=T0)=>{const r={schema:'asc-merge-check/v1',mode:'before-merge',repo:'o/r',pr:12,head:H,base:'main',baseSha:'c'.repeat(40),passed:true};
  const w=writeEvidence({...r,read:{startedAt:iso(now-2000),finishedAt:iso(now-1000),content:{repo:'o/r',pr:12,prNodeId:ID,head:H,base:'main',baseSha:r.baseSha}}},{cwd:root,now});assert.equal(w.written,true,w.reason);};
-const decide=(root,command,env={},now=T0+1000)=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command}},{env,now});
+const decide=(root,command,env={ASC_MERGE_GUARD:'1'},now=T0+1000)=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command}},{env,now});
 const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
 const enqueue=`gh api graphql -f query='mutation($id:ID!,$oid:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$oid}){clientMutationId}}' -f id=${ID} -f oid=${H}`;
 const rerunOf=root=>({cwd:root,argv:[process.execPath,cli,'merge-check','o/r','12','--head',H,'--base','main','--light']});
@@ -82,7 +84,7 @@ test('every kind of refusal at a merge has a row, and following its guidance pas
  for(const row of ROWS){
   const root=checkout(t);
   row.setup?.(root);
-  const refused=row.guard?row.guard({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:row.refused}},{env:{}}):decide(root,row.refused);
+  const refused=row.guard?row.guard({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:row.refused}},{env:{ASC_MERGE_GUARD:'1'}}):decide(root,row.refused);
   if(row.whole){const d=decide(root,row.refused);assert.equal(d?.decision,'deny',row.why);assert(d.kinds.includes(row.whole),`${row.why}: ${d.kinds}`);assert(d.reason.includes(WRITE_GUIDANCE[row.whole].how),row.why);assert.doesNotMatch(d.reason,/削除|rm -rf/,row.why);}
   assert.equal(refused?.decision,'deny',`${row.why}: ${row.refused}`);
   assert(refused.kinds.includes(row.kind),`${row.why}: ${refused.kinds}`);
@@ -104,7 +106,7 @@ test('#2716: the first bound merge of a session with a passed merge-check runs t
  const transcript=path.join(state,'t.jsonl');fs.writeFileSync(transcript,'');
  let n=0;
  const run=()=>{const input={session_id:'g',cwd:root,tool_name:'Bash',tool_input:{command:merge},transcript_path:transcript,tool_use_id:`u${++n}`};
-  const s=preToolUse(input,{stateDir:path.join(state,'s'),decision:{env:{}}}),out=s?JSON.parse(s).hookSpecificOutput:{};
+  const s=preToolUse(input,{stateDir:path.join(state,'s'),decision:{env:{ASC_MERGE_GUARD:'1'}}}),out=s?JSON.parse(s).hookSpecificOutput:{};
   fs.appendFileSync(transcript,JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:input.tool_use_id,content:[out.permissionDecisionReason,out.additionalContext].filter(Boolean).join('\n')}]}})+'\n');
   return out;};
  assert.equal(run().permissionDecision,undefined,'the first merge is not refused');
@@ -112,7 +114,7 @@ test('#2716: the first bound merge of a session with a passed merge-check runs t
 });
 
 test('ASC_MERGE_EVIDENCE=0 turns off only the pass-evidence check',t=>{
- const root=checkout(t),off={ASC_MERGE_EVIDENCE:'0'};
+ const root=checkout(t),off={ASC_MERGE_GUARD:'1',ASC_MERGE_EVIDENCE:'0'};
  assert.equal(decide(root,merge)?.decision,'deny','without a pass the merge is refused');
  assert.equal(decide(root,merge,off),null,'the switch lets a bound merge through without a pass');
  assert.equal(decide(root,enqueue,off),null,'and a bound enqueue');
@@ -309,10 +311,10 @@ test('the CLI: a held merge-check, the refusal that names its command, and that 
  assert.deepEqual(result.blocking,{unmet:[],undetermined:['pullRequest']});
  assert.equal(result.hold.rerun,`cd ${root} && ${process.execPath} ${cli} merge-check o/r 7 --head ${head} --base main --reviewed ${head}`);
  const command=`gh pr merge 7 --merge --match-head-commit ${head}`;
- const refused=toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command}},{env:{}});
+ const refused=toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command}},{env:{ASC_MERGE_GUARD:'1'}});
  assert.equal(refused?.decision,'deny');assert(refused.reason.includes(`\`${result.hold.rerun}\``),refused.reason);
  fs.rmSync(down);
  const again=spawnSync('/bin/sh',['-c',result.hold.rerun],{encoding:'utf8',env});
  assert.equal(again.status,0,(()=>{try{return JSON.stringify(JSON.parse(again.stdout.trim().split('\n').at(-1)).items.filter(i=>!['pass','info','not-applicable'].includes(i.status)));}catch{return again.stdout.slice(-2000)+again.stderr.slice(-2000);}})());
- assert.equal(toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command}},{env:{}}),null,'the merge goes on after the check passes');
+ assert.equal(toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command}},{env:{ASC_MERGE_GUARD:'1'}}),null,'the merge goes on after the check passes');
 });

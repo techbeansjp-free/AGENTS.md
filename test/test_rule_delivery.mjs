@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /** #2179: the two sections that left the entry (許可されたmerge, サブエージェントのモデル選択) are given whole by the hooks:
  * the UserPromptSubmit hook (src/prompt-context.mjs) on a prompt that speaks of them, the PreToolUse hook at the first
  * `gh pr` command and the first subagent launch (src/merge-guard.mjs), once per session with a shared marker, and

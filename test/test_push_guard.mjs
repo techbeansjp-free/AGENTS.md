@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * git push in the hook (#2829: the hook asks for nothing, so the asks before a force push, a push to a default branch and
  * the deletion of one are gone; the exec-time shim, src/exec-shim.mjs, still refuses them: test_exec_shim.mjs). What
@@ -29,7 +31,7 @@ function repos(t,{head='main'}={}){
  git(onMain,'switch','-q','main');
  return {root,remote,work,onMain};
 }
-const decide=(command,cwd,input={})=>toolDecision({tool_name:'Bash',cwd,tool_input:{command},...input},{env:{}});
+const decide=(command,cwd,input={})=>toolDecision({tool_name:'Bash',cwd,tool_input:{command},...input},{env:{ASC_MERGE_GUARD:'1'}});
 
 test('a push to a work branch, and deleting one, pass: no deny',t=>{
  const {work}=repos(t);

@@ -5,8 +5,8 @@
  *
  * The table it applies (decided with the owner; nothing stricter than the hook for what the hook can read, except
  * rows 2 to 5, which are stopped only here, at exec time):
- *  1 `gh pr merge` and the GraphQL `enqueuePullRequest` without a valid passed merge-check record: refused (the hook's
- *    own decision, src/merge-guard.mjs and src/merge-evidence.mjs)
+ *  1 `gh pr merge` and the GraphQL `enqueuePullRequest` without a valid passed merge-check record: refused by the hook's
+ *    own decision (src/merge-guard.mjs and src/merge-evidence.mjs), only with ASC_MERGE_GUARD=1
  *  2 `gh pr merge --admin`: refused
  *  3 a force push (--force, -f in a cluster such as -fu, --force-with-lease, a +refspec, --mirror): refused
  *    (--force-if-includes alone is not one: git-push(1) makes it a no-op without --force-with-lease)
@@ -22,7 +22,7 @@
  *  Rows 3 to 5 hold for the GitHub API too: a `gh api` call (REST or GraphQL) or `gh repo sync --force` that forces a
  *  ref, writes a default branch, deletes the repository, names a ref by an id, or cannot be read is refused by the one
  *  table the hook also uses (src/gh-api-write.mjs ghWriteShape, given the argv and the default branches read here).
- *  Its merge row is row 1: left to the hook's decision, which follows ASC_MERGE_GUARD.
+ *  Its merge row is row 1: left to the hook's decision, which refuses only with ASC_MERGE_GUARD=1.
  *  6 the rest: run (the hook never asks; the Host's permissions decide what is dangerous)
  * Any other refusal of the hook (its deny) is kept as it is. ruleGate (the review gate of the static hook) does not apply
  * here: that is intended.

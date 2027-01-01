@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /** #2716: the first `gh pr merge` is no longer refused for the merge rule (merge-check, needed before every merge, prints
  * it; the first `gh pr` command gets it with its result); what follows about the merge gate is history.
  * #2179: the whole merge and model-selection rules reach the model right before the call. A PreToolUse hook's
@@ -41,7 +43,7 @@ const out=(input,o)=>{
 };
 const bash=(command,sid)=>({session_id:sid,cwd:'/w',tool_name:'Bash',tool_input:{command}});
 const agent=sid=>({session_id:sid,cwd:'/w',tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'}});
-const state=t=>{const d=tempDir('asc-rule-gate-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {fixtureRoot:d,stateDir:path.join(d,'state'),decision:{env:{},evidenceDir:EVIDENCE}};};
+const state=t=>{const d=tempDir('asc-rule-gate-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return {fixtureRoot:d,stateDir:path.join(d,'state'),decision:{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}};};
 
 test('#2716: the first bound gh pr merge of a session runs; the merge rule comes with merge-check and the first gh pr command',t=>{
  const o=state(t),merge=`gh pr merge 12 --merge --match-head-commit ${H}`;

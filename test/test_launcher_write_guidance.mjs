@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /** A command that a launcher starts (mise exec --, uv run, setsid …) gets the same write guidance as the same command
  * written alone (#2694): src/bash-writes.mjs reads the launcher with the external-change guard's grammar (LAUNCHERS:
  * launchStarts…, given by src/edit-context.mjs), and only the guidance changes; the decisions (deny, pass) stay as

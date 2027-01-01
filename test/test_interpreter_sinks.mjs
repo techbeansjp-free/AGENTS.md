@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * Interpreter code written in the Bash command (python3 -c, python3 - <<'EOF', node -e, a script written in the
  * command) is judged by what reaches the places that run something (the sinks: a process launch, an evaluation of
@@ -12,7 +14,7 @@ import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 
-const ENV={HOME:'/home/user'};
+const ENV={HOME:'/home/user',ASC_MERGE_GUARD:'1'};
 const repo=(()=>{const d=tempDir('asc-sinks-');fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'draft.md'),'# PR\n\nbody\n');return d;})();
 const decide=(command,cwd=repo)=>{const d=toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:ENV});return d?`${d.decision}:${[...(d.kinds??[])].join('+')}`:'pass';};
 const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;

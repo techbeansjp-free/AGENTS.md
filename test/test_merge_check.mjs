@@ -543,7 +543,7 @@ test('the enqueuePullRequest that merge-check prints passes the merge hook only 
   const off=queued();off.autoMergeAllowed=false;
   const result=run(off),q=result.items.find(i=>i.name==='mergeQueue'),command=q.next[0];
   assert.equal(result.passed,true,JSON.stringify(result.items));assert.match(command,/enqueuePullRequest/);
-  const decide=c=>toolDecision({session_id:'s',cwd:repo,tool_name:'Bash',tool_input:{command:c}},{env:{}});
+  const decide=c=>toolDecision({session_id:'s',cwd:repo,tool_name:'Bash',tool_input:{command:c}},{env:{ASC_MERGE_GUARD:'1'}});
   // Before the pass is written the hook refuses the printed command; after, it lets the same bytes through.
   assert.equal(decide(command)?.decision,'deny');
   assert.equal(writeEvidence(result,{cwd:repo}).written,true);
@@ -1025,7 +1025,7 @@ test('the merge hook refuses gh pr merge while the required check that names an 
   const git=(...args)=>{const p=spawnSync('git',args,{cwd:repo,encoding:'utf8'});assert.equal(p.status,0,p.stderr);};
   git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
   const merge=`gh pr merge 7 --repo o/r --merge --match-head-commit ${HEAD}`;
-  const decide=()=>toolDecision({session_id:'s',cwd:repo,tool_name:'Bash',tool_input:{command:merge}},{env:{}});
+  const decide=()=>toolDecision({session_id:'s',cwd:repo,tool_name:'Bash',tool_input:{command:merge}},{env:{ASC_MERGE_GUARD:'1'}});
   const cases={failure:rabbit([{state:'failure',creator:RABBIT}]),pending:rabbit([{state:'pending',creator:RABBIT}]),missing:rabbit([]),
    'another issuer':rabbit([{state:'success',creator:{login:'coderabbitai[bot]',id:1,type:'User'}}]),unverified:rabbit([{state:'success',creator:RABBIT}],{apps:{}})};
   for(const [name,w] of Object.entries(cases)){
@@ -2866,7 +2866,7 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const preload=path.join(root,'publication.cjs'),evidenceDir=path.join(common,'asc-merge-check'),flag=path.join(root,'published');
  fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){const file=process.env.ASC_TEST_EVIDENCE;if(process.env.ASC_TEST_CHANGE==='replace')fs.appendFileSync(file,' ');else if(process.env.ASC_TEST_CHANGE==='mapping')fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('refs/heads/other','refs/heads/feature'));else if(process.env.ASC_TEST_CHANGE==='question'){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,path.basename(file)+'\\n');}else fs.unlinkSync(file);fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
  const execute=(args,file=null,change='remove')=>spawnSync(process.execPath,[...(file?['--require',preload]:[]),cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,ASC_TEST_EVIDENCE:file??'',ASC_TEST_CHANGE:change},cwd:root});
- const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`}},{env:{}});
+ const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`}},{env:{ASC_MERGE_GUARD:'1'}});
  for(const args of [['--reviewed',head],['--light'],['--review-status',splitRoot]]){
   save();const stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
   for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove'],[configFile,'mapping'],[questionFile,'question']]){
@@ -3148,7 +3148,7 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  const run=(...args)=>spawnSync(process.execPath,[cli,'merge-check',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
  const full=['--head',head,'--base','main','--reviewed',head,'--local-check',result.evidence];
  const merge=`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`;
- const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:merge}},{env:{}});
+ const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:merge}},{env:{ASC_MERGE_GUARD:'1'}});
  assert.equal(hook()?.decision,'deny','no merge-check yet');
  const ok=run(REPO,'7',...full);
  assert.equal(ok.status,0,ok.stderr+ok.stdout);assert.equal(JSON.parse(ok.stdout).mergeEvidence.written,true);

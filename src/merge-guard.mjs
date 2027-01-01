@@ -14,7 +14,10 @@
  *   not run; its corrected command gets the sections).
  * - #2536: the GraphQL enqueuePullRequest through `gh api` (merge queue) gets the same evidence check (queueCalls below);
  *   a graphql call whose query cannot be read from the text is refused.
- * ASC_MERGE_GUARD=0 (or off, false, no) turns all of it off. Not read: an alias or shell function, a script file and a
+ * The refusals of the merge (the HEAD binding, the queue calls, mergeEvidenceDecision and the merge row of ghWriteDecision) are
+ * on only with ASC_MERGE_GUARD=1 (or on, true, yes); by default a merge is left to --match-head-commit, the branch protection
+ * with its required CI and the merge-check of the procedure. ASC_MERGE_GUARD=0 (or off, false, no) also turns off the
+ * merge guidance. Not read: an alias or shell function, a script file and a
  * command built at run time (`$(…)` naming gh itself). A command, program or subcommand that the text fixes in a variable
  * (#2739, #2766: C="gh pr merge 12"; eval "$C" / $C; G=gh; S=pr; $G $S merge 12) is read with the value
  * (src/literal-vars.mjs); sh -c and eval code named by a value the text does not fix is code not read (valueText).
@@ -71,9 +74,11 @@ const GLOB_HINT={test:s=>/\bgh\b/.test(s)&&/[*?[{]/.test(s)};
 const PROGRAM_HINT=clue=>({test:s=>/[*?[{$`~=]/.test(s)&&clue.test(s)}),MERGE_PROGRAM=PROGRAM_HINT(/\b(?:pr|merg)/);
 const HINT={test:s=>GH_MERGE(s)||QUOTED.test(s)||GLOB_HINT.test(s)||MERGE_PROGRAM.test(s)||/\bgh\b/.test(s)&&/[$`]|\b(?:xargs|find|fd|fdfind|parallel|sem|env_parallel|env)\b/.test(s)};
 const GH=/\bgh\b/,MERGE=/\bmerge\b/;
-const OFF=/^(?:0|off|false|no)$/i;
-/** Whether ASC_MERGE_GUARD turns the merge guard off in an environment (default process.env). */
-export const mergeGuardOff=(env=process.env)=>OFF.test((env??process.env).ASC_MERGE_GUARD??'');
+const OFF=/^(?:0|off|false|no)$/i,ON=/^(?:1|on|true|yes)$/i;
+/** Whether ASC_MERGE_GUARD turns the merge guidance off in an environment (default process.env): 0, off, false, no. */
+export const mergeGuardOff=(env=process.env)=>OFF.test(String((env??process.env).ASC_MERGE_GUARD??'').trim());
+/** Whether ASC_MERGE_GUARD turns the merge refusals on (default process.env): only 1, on, true, yes; off by default. */
+export const mergeGuardOn=(env=process.env)=>ON.test(String((env??process.env).ASC_MERGE_GUARD??'').trim());
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 // gh options that take the next word before or after the subcommands (written in src/gh-api-write.mjs).
 export {VALUE_OPTION};
@@ -765,12 +770,12 @@ export function writeCalls(command,depth=0,{cwd,count}={}){
  return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE,count).map(w=>w===DEEP?{row:'unread',what:'deep'}:w===CHOSEN?{row:'unread',what:'chosen'}:w);
 }
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
- * one, or null. The merge kind follows ASC_MERGE_GUARD (with the rest of the merge guard); the others, like the shim's
+ * one, or null. The merge kind is on only with ASC_MERGE_GUARD=1 (as the rest of the merge refusals); the others, like the shim's
  * rows, have no switch. enqueuePullRequest is left to mergeDecision and mergeEvidenceDecision. */
 export function ghWriteDecision(input,options={}){
  const command=bash(input);
  if(command===null)return null;
- const off=OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
+ const off=!mergeGuardOn(options.env??process.env);
  const hits=writeCalls(command,0,{cwd:input.cwd}).filter(w=>!(off&&w.row==='merge'));
  // a script file's code (options.script): a call that is not read does not hide a write read after it
  const hit=(options.script?hits.find(w=>w.row!=='unread'):undefined)??hits[0];
@@ -786,7 +791,7 @@ const QUEUE_REASON={
  deep:`ASCのmergeの照合：\`gh … api\`を含み得るコードが、入れ子（sh -c・eval・$(…)・\`…\`等）の読む深さ（3段）を超えるか読み方が多すぎて読み切れず、\`enqueuePullRequest\`を含むかを確かめられない。${QUEUE_NOTE}ため、${howOf('merge.queue.deep')}`,
 };
 
-const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!OFF.test((options.env??process.env).ASC_MERGE_GUARD??'');
+const enabled=(input,options)=>input?.tool_name==='Bash'&&typeof input.tool_input?.command==='string'&&HINT.test(input.tool_input.command)&&!mergeGuardOff(options.env??process.env);
 const SECTION_NOTE=`（${GRANT}の「許可されたmergeの直前」「許可されたmergeの実行」）`;
 const DENY_REASON={
  missing:`ASCのmergeの期待HEAD拘束：\`gh pr merge\`に\`--match-head-commit <確認済みの完全HEAD>\`が無い。確認の後に別のpushが入ったHEADをmergeし得るため、このままでは実行しない。mergeの許可が無ければmergeしない。`,
@@ -804,10 +809,10 @@ const VARIABLE_NOTE=`変数が空なら拘束されない。${howOf('merge.head'
 
 /** The hook decision on a tool call: a deny for a `gh pr merge` without a full --match-head-commit, else null (--admin is
  * left to the Host's permissions and to the branch protection, which only an administrator can bypass). options.env: the
- * environment (default process.env). */
+ * environment (default process.env); null unless ASC_MERGE_GUARD turns the merge refusals on (mergeGuardOn). */
 const UNREAD_HEADS=new Set(['deep','chosen','dialect']);
 export function mergeDecision(input,options={}){
- if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string'||OFF.test((options.env??process.env).ASC_MERGE_GUARD??''))return null;
+ if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string'||!mergeGuardOn(options.env??process.env))return null;
  let unread=null;
  if(enabled(input,options)){
   const calls=mergeCalls(input.tool_input.command);
@@ -1057,8 +1062,8 @@ export function modelGuidance(input,options={}){
 // already shown the rule (a prompt, a launch) is not refused. Missing identifiers or unavailable marker storage require
 // Host confirmation rather than repeated denial: the guidance with the result stays.
 // #2716: a first `gh pr merge` is no longer refused to give the merge rule. The merge it would precede cannot run
-// without merge-check unless the user turned that check off (ASC_MERGE_GUARD=0 or ASC_MERGE_EVIDENCE=0; then the entry
-// names the Skill, hooksRegistered of src/action-rules.mjs) (mergeEvidenceDecision of src/merge-evidence.mjs refuses a merge without a passed merge-check for
+// without merge-check only where the user turned that check on (ASC_MERGE_GUARD=1 without ASC_MERGE_EVIDENCE=0; by default the
+// entry's merge paragraph names merge-check, hooksRegistered of src/action-rules.mjs) (mergeEvidenceDecision of src/merge-evidence.mjs refuses a merge without a passed merge-check for
 // its HEAD, and mergeDecision one not bound to a HEAD), and merge-check prints the merge rule itself (src/action-rules.mjs
 // on stderr), so the refusal only cost a retry. grantGuidance still gives it with the first `gh pr` command's result.
 const GATE={

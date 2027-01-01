@@ -13,7 +13,9 @@
  *   #2536: so is an enqueuePullRequest through `gh api graphql` (src/merge-guard.mjs queueCalls): its expectedHeadOid
  *   must be the HEAD of a usable pass whose read content names the same PR node id (prNodeId, src/merge-check.mjs); a
  *   pass without it (an older merge-check) is not used for it. Other commands are not checked (#2186);
- *   ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard. ASC_MERGE_EVIDENCE=0 turns off this check alone: the
+ *   It is on only with ASC_MERGE_GUARD=1 (or on, true, yes), as the rest of the merge refusals (mergeGuardOn); by default a
+ *   merge is left to --match-head-commit, the branch protection with its required CI and the merge-check of the procedure.
+ *   With the guard on, ASC_MERGE_EVIDENCE=0 turns off this check alone: the
  *   binding to a full --match-head-commit and the refusals of src/merge-guard.mjs stay. It is
  *   the person's way past a merge-check that misjudges or cannot determine a PR; no word of anyone makes merge-check pass.
  * - A failure record names what failed and how (outcome: the failing items by kind, unmet or undetermined, and the command
@@ -34,7 +36,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {lex} from './bash-writes.mjs';
 import {commands,commandReadings,launchReadings} from './external-change-guard.mjs';
 import {commandEnds} from './literal-vars.mjs';
-import {leadingCd,mergeCalls,queueCalls,VALUE_OPTION} from './merge-guard.mjs';
+import {leadingCd,mergeCalls,mergeGuardOn,queueCalls,VALUE_OPTION} from './merge-guard.mjs';
 import {validBranchName,gitPathFile} from './source-limits.mjs';
 import {readReviewEvidenceFile} from './review-evidence.mjs';
 import {guided,howOf,REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
@@ -437,7 +439,7 @@ function leadingCheckout(command){
 export function mergeEvidenceDecision(input,options={}){
  if(input?.tool_name!=='Bash'||typeof input.tool_input?.command!=='string')return null;
  const env=options.env??process.env;
- if(OFF.test(env.ASC_MERGE_GUARD??'')||OFF.test(env.ASC_MERGE_EVIDENCE??''))return null;
+ if(!mergeGuardOn(env)||OFF.test(env.ASC_MERGE_EVIDENCE??''))return null;
  const command=input.tool_input.command;
  // Each merge or enqueue to compare: its HEAD, which passes are of its PR and repository, and how to name it.
  const targets=[];

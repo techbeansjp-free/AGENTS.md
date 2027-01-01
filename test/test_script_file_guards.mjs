@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 // The merge, delete and gh api guards read the code of a shell script file that the Bash command runs (bash f, sh f,
 // ./f with no #! line or a shell's, and a file written in the same Bash command and run there), through the external-change
 // guard's one reading of those files, and judge it as the same code written directly where it runs, by the real
@@ -24,7 +26,7 @@ const fixture=t=>{
  const put=(n,s)=>{fs.mkdirSync(path.dirname(path.join(dir,n)),{recursive:true});fs.writeFileSync(path.join(dir,n),s,{mode:0o755});};
  return {dir,put};
 };
-const decide=(command,cwd,env={})=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
+const decide=(command,cwd,env={ASC_MERGE_GUARD:'1'})=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env});
 const shape=d=>d?{decision:d.decision,kinds:[...kindsOf(d)].filter(k=>!k.startsWith('external.')).sort()}:null;
 // each way to run the script file f.sh that holds code: by bash, by sh, by its path (no #! line, bash's, sh's, env bash),
 // and a file written in the same Bash command and then run
@@ -89,7 +91,7 @@ test('an irreversible deletion in a script file is refused as written directly',
 });
 
 // the environment of the hook, which the script inherits
-const ENV=()=>({HOME:os.homedir()});
+const ENV=()=>({HOME:os.homedir(),ASC_MERGE_GUARD:'1'});
 test('code in a read script that is refused only for a value or form not read keeps the decision it had before',t=>{
  const {dir,put}=fixture(t);
  // written directly these are refused (delete.rewrite, merge.chosen, ghapi.unread: a value not read); in a script read they
@@ -149,11 +151,11 @@ test('a script file made executable in the same command and run by its path is r
 
 test('in a script, a merge queue query not read does not hide a merge read after it',()=>{
  const input={tool_name:'Bash',cwd:'/',tool_input:{command:'gh api graphql -f query="$Q"\ngh pr merge 1'}};
- const d=mergeDecision(input,{env:{},script:{}});
+ const d=mergeDecision(input,{env:{ASC_MERGE_GUARD:'1'},script:{}});
  assert.equal(d?.decision,'deny');assert.ok(kindsOf(d).includes('merge.head'),kindsOf(d).join());
  // written directly the query not read is refused, as before
  const query={...input,tool_input:{command:'gh api graphql -f query="$Q"'}};
- assert.ok(kindsOf(mergeDecision(query,{env:{}})).includes('merge.queue.unreadable'));
+ assert.ok(kindsOf(mergeDecision(query,{env:{ASC_MERGE_GUARD:'1'}})).includes('merge.queue.unreadable'));
 });
 
 test('reading the scripts after one that runs a production change judges what they are given as written directly',t=>{
@@ -177,7 +179,7 @@ test('a file run by its path is judged only where it may be executed: its mode n
  file('self.sh',`chmod +x self.sh\n${M}\n`);
  file('q.sh',"echo 'chmod +x b.sh'\n");
  file('big.sh',`${'# pad\n'.repeat(60000)}echo\n`);
- const env={HOME:os.homedir()};
+ const env={HOME:os.homedir(),ASC_MERGE_GUARD:'1'};
  for(const c of ['./v05/USAGE.md','./b.sh','./self.sh','chmod 600 b.sh && ./b.sh','chmod 644 b.sh; ./b.sh',"echo 'chmod +x b.sh'; ./b.sh",'echo chmod +x b.sh; ./b.sh',
   'bash q.sh; ./b.sh','chmod +x in.sh && ./b.sh','./b.sh; chmod +x b.sh',
   // words given to code not read (big.sh is too large to read): only a file there that may be executed is judged
@@ -196,7 +198,7 @@ test('a file run by its path is judged only where it may be executed: its mode n
 test('a chmod counts by the order in which it runs (also in a script read), and for the paths a glob, -R or a word not read may name',t=>{
  const {dir}=fixture(t);
  const file=(n,s,mode=0o644)=>{fs.mkdirSync(path.dirname(path.join(dir,n)),{recursive:true});fs.writeFileSync(path.join(dir,n),s);fs.chmodSync(path.join(dir,n),mode);};
- const env={HOME:os.homedir()};
+ const env={HOME:os.homedir(),ASC_MERGE_GUARD:'1'};
  for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
   file('m.sh',`${code}\n`);file('scripts/m.sh',`${code}\n`);file('setup.sh','chmod +x m.sh\n');file('run.sh','./m.sh\n');
   // a chmod in a script read runs before the runs after its call; a run in a script read runs before a chmod after it
@@ -211,7 +213,7 @@ test('a chmod counts by the order in which it runs (also in a script read), and 
 test('a later call of a script read already runs its commands at its own place; a chmod whose mode is not read counts for its operands',t=>{
  const {dir}=fixture(t);
  const file=(n,s,mode=0o644)=>{fs.mkdirSync(path.dirname(path.join(dir,n)),{recursive:true});fs.writeFileSync(path.join(dir,n),s);fs.chmodSync(path.join(dir,n),mode);};
- const env={HOME:os.homedir()};
+ const env={HOME:os.homedir(),ASC_MERGE_GUARD:'1'};
  file('x.sh','true\n',0o755);file('run.sh','./m.sh\n');
  file('a.sh','bash b.sh\n');file('b.sh','bash a.sh\n');
  assert.equal(decide('bash a.sh',dir,env),null,'a script that calls itself ends');
@@ -229,7 +231,7 @@ test('a later call of a script read already runs its commands at its own place; 
 test('a chmod whose operands an input fills, a chmod run by its path and a mode that copies bits count as the rule says',t=>{
  const {dir}=fixture(t);
  const file=(n,s,mode=0o644)=>{fs.writeFileSync(path.join(dir,n),s);fs.chmodSync(path.join(dir,n),mode);};
- const env={HOME:os.homedir()};
+ const env={HOME:os.homedir(),ASC_MERGE_GUARD:'1'};
  for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
   file('m.sh',`${code}\n`);file('g.sh',`${code}\n`,0o654);
   for(const c of ['ls m.sh | xargs chmod +x && ./m.sh',"find . -name '*.sh' | xargs chmod +x; ./m.sh",'/bin/chmod +x m.sh && ./m.sh','chmod u=g g.sh && ./g.sh']){

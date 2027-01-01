@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * The exec-time shim for gh and git (opt-in): the launcher judges the words the program is really started with, so a
  * wrapper the static hook cannot read does not get past what the hook stops, and rows 2–5 of the table (gh pr merge
@@ -41,7 +43,7 @@ function fakes(root){
  fs.writeFileSync(path.join(bin,'git-zz'),`#!/bin/sh\nprintf 'git-zz %s\\n' "$*" >> '${calls}'\n`,{mode:0o755});
  return {bin,calls};
 }
-function setup(t,{env={},timeout,node,judge}={}){
+function setup(t,{env={ASC_MERGE_GUARD:'1'},timeout,node,judge}={}){
  const root=tempDir('asc-exec-shim-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const {bin,calls}=fakes(root);
  const shim=path.join(root,'shim');
@@ -607,7 +609,7 @@ test('a failed judgement (crash, timeout, no node) refuses rows 1–5 and lets t
 
 test('no recursion: a second shim directory and a link to the shim directory still end at the real program, once',t=>{
  const s=setup(t);
- const second=path.join(s.root,'shim2');writeShimDir(second,{env:{}});
+ const second=path.join(s.root,'shim2');writeShimDir(second,{env:{ASC_MERGE_GUARD:'1'}});
  const link=path.join(s.root,'shimlink');fs.symlinkSync(s.shim,link);
  const PATH=[second,link,s.shim,s.bin,...(process.env.PATH??'').split(path.delimiter)].join(path.delimiter);
  s.clear();
