@@ -1721,7 +1721,7 @@ test('#2416: a first review answers a carried question; only resolved without Hi
   assert.equal(run.result.status,'completed',`${text}: ${run.result.error}`);
   assert(run.sent.includes(`C1 (${id}) source ${source}`)&&run.sent.includes('Answer each of these earlier questions once under ## ASC findings'),run.sent);
   // #2834: host-session's remediation note is not carried, so the record holds the part of the result and its hash.
-  assert(new RegExp(`source ${source} \\(its questions and verdict; the whole result has SHA-256 [a-f0-9]{64}\\)\n\`\`\`text\n## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n\`\`\`\n`).test(run.sent)&&run.sent.includes('not one of the questions here'),'the earlier result is fenced data');
+  assert(new RegExp(`source ${source} \\(part of that result without host-session's note; the whole result has SHA-256 [a-f0-9]{64}\\)\n\`\`\`text\n## ASC questions\nQ1 check reach\nASC-REVIEW high=0 medium=0 low=0 question=0\n\`\`\`\n`).test(run.sent)&&run.sent.includes('not one of the questions here'),'the earlier result is fenced data');
   const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]),{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
   assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),[[id,want]],text);
  }
@@ -1743,7 +1743,7 @@ test('#2834: a new first review starts on a branch whose earlier question result
  assert.deepEqual(carried.map(q=>q.source).sort(),[...sources].sort());
  for(const [i,q] of carried.entries()){
   assert.match(q.resultSha256,/^[a-f0-9]{64}$/);assert(!q.result.includes(pad));
-  assert(last.sent.includes(`C${i+1} (r0-${q.source}-Q1) source ${q.source} (its questions and verdict; the whole result has SHA-256 ${q.resultSha256})`),`C${i+1}`);
+  assert(last.sent.includes(`C${i+1} (r0-${q.source}-Q1) source ${q.source} (part of that result without host-session's note; the whole result has SHA-256 ${q.resultSha256})`),`C${i+1}`);
   assert(last.sent.includes(`Q1 Does caller ${sources.indexOf(q.source)+1} reach this?`),`question of C${i+1}`);
  }
  assert(!last.sent.includes(pad.slice(0,200)),'no whole earlier result goes to the Reviewer');
@@ -1762,13 +1762,21 @@ test('#2834: a new first review starts on a branch whose earlier question result
  for(const bad of [{resultSha256:'0'.repeat(64)},{resultSha256:undefined},{result:carried[0].result.replace('reach','avoid')}])
   assert.match(questionCoverageProblem(records,withCarried([{...carried[0],...bad},...carried.slice(1)]),chain),/An earlier review question is absent/);
 });
+test('#2834: under the request limit a carried result keeps its findings, so a question that names one keeps it',async t=>{
+ const f=recheckFixture(t);
+ const first=await f.review('## ASC findings\n- L1 the path of parse() drops a byte\n\n## ASC questions\nQ1 Is the path of L1 reached?\n\nASC-REVIEW high=0 medium=0 low=1 question=1\n',{diffBase:f.branch});
+ assert.equal(first.result.status,'completed',first.result.error);
+ const next=await f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch});
+ assert.equal(next.result.status,'completed',next.result.error);
+ assert(next.sent.includes('- L1 the path of parse() drops a byte\n\n## ASC questions\nQ1 Is the path of L1 reached?'),next.sent);
+});
 test('#2834: questions still over the request limit stop the launch with the size over it and the next operations',async t=>{
  const f=recheckFixture(t),long='y'.repeat(30000);
  for(let n=1;n<=9;n++){const run=await f.review(`## ASC questions\nQ1 Does ${n} ${long} reach?\n\nASC-REVIEW high=0 medium=0 low=0 question=1\n`,{diffBase:f.branch});assert.equal(run.result.status,'completed',run.result.error);}
  await assert.rejects(f.review('ASC-REVIEW high=0 medium=0 low=0 question=0\n',{diffBase:f.branch}),error=>{
   assert.match(error.message,/^Earlier question evidence exceeds the review request limit: 9 question record\(s\) of earlier reviews of this branch are (\d+) bytes, (\d+) over the 262144 a request carries/);
   const [,size,over]=/are (\d+) bytes, (\d+) over/.exec(error.message);assert.equal(Number(size)-262144,Number(over));
-  assert(error.message.includes('No Reviewer was launched')&&error.message.includes('host-session --previous-review')&&error.message.includes('split the change'),error.message);return true;
+  assert(error.message.includes('No Reviewer was launched')&&error.message.includes('Next: split the change into smaller PRs; or, only while the latest review chain has a re-check left and no new first review is required')&&error.message.includes('host-session --previous-review'),error.message);return true;
  });
 });
 test('#2378: a "no questions" line in brackets or other words completes the review and carries no question',async t=>{

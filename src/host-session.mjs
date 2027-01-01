@@ -1448,12 +1448,14 @@ function carriedQuestionRecords(target,head,base,branch,previous,detachedBranche
  const records=questionRecordsInRange(target,head,questionBase,reviewQuestionBranches(target,branch,detachedBranches,snapshots),{snapshots});
  const seen=new Set();
  for(const item of earlier){seen.add(item.statusSha256);for(const q of item.status.review.carriedQuestions??[])seen.add(q.source);}
- // #2834: each record carries the part of its result with the questions (carriedQuestionRecord), not the whole result.
- const carried=records.filter(record=>record.source&&!seen.has(record.source)).map(carriedQuestionRecord);
- const size=Buffer.byteLength(JSON.stringify(carried));
+ // #2834: each record carries its result without host-session's note (carriedQuestionRecord), not the whole result.
+ // Over the limit, each goes with only its questions and verdict (questionsOnly); dropping a record would drop its question.
+ const selected=records.filter(record=>record.source&&!seen.has(record.source));
+ let carried=selected.map(record=>carriedQuestionRecord(record)),size=Buffer.byteLength(JSON.stringify(carried));
+ if(size>CARRIED_MAX){carried=selected.map(record=>carriedQuestionRecord(record,{questionsOnly:true}));size=Buffer.byteLength(JSON.stringify(carried));}
  if(size>CARRIED_MAX){
   const largest=carried.map(q=>({source:q.source,bytes:Buffer.byteLength(JSON.stringify(q))})).sort((a,b)=>b.bytes-a.bytes).slice(0,3).map(q=>`${q.source} (${q.bytes} bytes)`).join(', ');
-  throw Error(`Earlier question evidence exceeds the review request limit: ${carried.length} question record(s) of earlier reviews of this branch are ${size} bytes, ${size-CARRIED_MAX} over the ${CARRIED_MAX} a request carries, and dropping any would drop its question. Largest: ${largest}. No Reviewer was launched. Next: continue the latest review chain with a re-check (host-session --previous-review), which carries only the questions that chain has not, or split the change into smaller PRs`);
+  throw Error(`Earlier question evidence exceeds the review request limit: ${carried.length} question record(s) of earlier reviews of this branch are ${size} bytes, ${size-CARRIED_MAX} over the ${CARRIED_MAX} a request carries, and dropping any would drop its question. Largest: ${largest}. No Reviewer was launched. Next: split the change into smaller PRs; or, only while the latest review chain has a re-check left and no new first review is required (as after a design re-review), continue it with a re-check (host-session --previous-review), which carries only the questions that chain has not`);
  }
  verifyRetainedSplitSnapshots(snapshots);return carried;
 }

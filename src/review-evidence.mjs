@@ -286,37 +286,37 @@ export const carriedQuestionId=(source,n)=>`r0-${source}-Q${n}`;
 export const sameHeadRecheck=({open,inScope=0,verificationOnly=false})=>(open===0&&inScope>0)||(verificationOnly&&open>0);
 export const NO_RETAINED_QUESTION_TEXT='Earlier question evidence has no retained text; the decision owner must identify its disposition.';
 /**
- * #2834: the part of an earlier result a later review carries for its questions: from the first ASC questions heading to
- * the end (the questions, the verdict and what follows it) without host-session's remediation note, or the whole result
- * when that part does not read the same. Carrying the whole result of every earlier review put a branch reviewed many
- * times over the request limit. The part is kept only
- * when every reader of a carried result (the verdict, the question entries by the current, legacy and saved rules, the
- * question count problem and the no-question record) reads it as it reads the whole, so merge-check, which computes the
- * same part from the question ledger, judges each question as before.
+ * #2834: the part of an earlier result a later review carries for its questions. Host-session's remediation note
+ * (REMEDIATION_NOTE_MARK) never goes: it is no question, and it names every question carried then, so it grew with them.
+ * The rest of the result goes (so a question that names a finding above it keeps that finding), or, with questionsOnly,
+ * only the part from the first ASC questions heading to the end (the questions, the verdict and what follows it), which
+ * host-session uses when the first form is over the request limit. Either part is kept only when every reader of a
+ * carried result (the verdict, the question entries by the current, legacy and saved rules, the question count problem
+ * and the no-question record) reads it as it reads the whole; else the whole goes. merge-check computes the same parts
+ * from the question ledger (carriedQuestionMatches), so it judges each question as before.
  */
-export function carriedQuestionText(result){
+export function carriedQuestionText(result,{questionsOnly=false}={}){
  const text=String(result),parts=text.split(/(\r\n?|\n)/),lines=parts.filter((_,i)=>i%2===0);
  const start=lines.findIndex(line=>/^ {0,3}##[ \t]+ASC questions[ \t]*$/i.test(line.replace(/[*_`]/g,''))),verdictAt=verdictLineIndex(lines);
- const from=start>=0&&start<verdictAt?start:verdictAt;
+ const from=!questionsOnly?0:start>=0&&start<verdictAt?start:verdictAt;
  if(from<0)return text;
- // host-session's remediation note (REMEDIATION_NOTE_MARK) is no question; it names every question carried then, and grew with them.
  const kept=parts.slice(2*from),part=kept.filter((piece,i)=>!(i%2===0&&piece.startsWith(REMEDIATION_NOTE_MARK)||i%2===1&&kept[i-1].startsWith(REMEDIATION_NOTE_MARK))).join('');
  const reading=t=>{const verdict=parseVerdict(t);return JSON.stringify([verdict,...[{},{legacy:true},{saved:true}].map(o=>questionEntries(t,o).map(q=>[q.number,q.line.trim()])),questionCountProblem(t,verdict),questionCountProblem(t,verdict,{legacy:true}),emptyQuestionRecord({result:t})]);};
  return reading(part)===reading(text)?part:text;
 }
 /** #2834: the carried record of a question ledger record: the part of its result (carriedQuestionText) and, when that is
  * not the whole, the SHA-256 of the whole (resultSha256), which merge-check compares with the ledger. */
-export function carriedQuestionRecord(record){
- const whole=record.result??NO_RETAINED_QUESTION_TEXT,result=carriedQuestionText(whole);
+export function carriedQuestionRecord(record,options={}){
+ const whole=record.result??NO_RETAINED_QUESTION_TEXT,result=carriedQuestionText(whole,options);
  return {source:record.source,count:record.count??1,result,...(result===whole?{}:{resultSha256:sha256(whole)}),raisedAt:record.raisedAt??null};
 }
-/** #2834: how a request names a carried record that holds the part of its result (resultSha256), not the whole. */
-export const carriedQuestionPart=q=>q.resultSha256?` (its questions and verdict; the whole result has SHA-256 ${q.resultSha256})`:'';
-/** #2834: whether a carried record holds a ledger record: the whole result (before #2834) or its part and that hash. */
+/** #2834: how a request names a carried record that holds a part of its result (resultSha256), not the whole. */
+export const carriedQuestionPart=q=>q.resultSha256?` (part of that result without host-session's note; the whole result has SHA-256 ${q.resultSha256})`:'';
+/** #2834: whether a carried record holds a ledger record: the whole result (before #2834) or one of its parts and that hash. */
 export function carriedQuestionMatches(q,record){
  const whole=record.result??NO_RETAINED_QUESTION_TEXT;
  if(q.source!==record.source||q.count!==(record.count??1)||q.raisedAt!==(record.raisedAt??null))return false;
- return q.resultSha256===undefined?q.result===whole:q.resultSha256===sha256(whole)&&q.result===carriedQuestionText(whole)&&q.result!==whole;
+ return q.resultSha256===undefined?q.result===whole:q.resultSha256===sha256(whole)&&q.result!==whole&&(q.result===carriedQuestionText(whole)||q.result===carriedQuestionText(whole,{questionsOnly:true}));
 }
 export function carriedQuestionEntries(review){
  const entries=review?.carriedQuestions??[];

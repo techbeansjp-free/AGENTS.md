@@ -1178,11 +1178,17 @@ test('#2834: carriedQuestionText keeps the questions part only when it reads as 
   ['an HTML comment open before the heading keeps the whole', '<!--\n'+pad+tail, '<!--\n'+pad+tail],
   ['no question heading leaves the verdict on', pad+'ASC-REVIEW high=0 medium=0 low=1 question=0\n', 'ASC-REVIEW high=0 medium=0 low=1 question=0\n'],
  ];
- for(const [name,text,want] of table)assert.equal(carriedQuestionText(text),want,name);
+ for(const [name,text,want] of table)assert.equal(carriedQuestionText(text,{questionsOnly:true}),want,name);
+ // Without questionsOnly only the remediation note goes: the findings a question may name stay.
+ assert.equal(carriedQuestionText(pad+tail.replace('\nASC-REVIEW',`\n${REMEDIATION_NOTE_MARK}carried r0-a-Q1 …\nASC-REVIEW`)),pad+tail);
+ assert.equal(carriedQuestionText(pad+tail),pad+tail);
  const record={source:'a'.repeat(64),count:1,result:pad+tail,raisedAt:'2026-12-31T00:00:00.000Z',head:'b'.repeat(40)};
- const carried=carriedQuestionRecord(record);
+ const carried=carriedQuestionRecord(record,{questionsOnly:true});
  assert.deepEqual(carried,{source:record.source,count:1,result:tail,resultSha256:sha256(pad+tail),raisedAt:record.raisedAt});
+ assert.deepEqual(carriedQuestionRecord(record),{source:record.source,count:1,result:pad+tail,raisedAt:record.raisedAt});
  assert.deepEqual(carriedQuestionRecord({...record,result:tail}),{source:record.source,count:1,result:tail,raisedAt:record.raisedAt});
+ const noted={...record,result:pad+tail.replace('\nASC-REVIEW',`\n${REMEDIATION_NOTE_MARK}n\nASC-REVIEW`)};
+ assert.equal(carriedQuestionMatches(carriedQuestionRecord(noted),noted),true);assert.equal(carriedQuestionRecord(noted).result,pad+tail);
  // old-new: the whole result (before #2834) and the part with its hash match; anything else does not.
  assert.equal(carriedQuestionMatches(carried,record),true);
  assert.equal(carriedQuestionMatches({source:record.source,count:1,result:record.result,raisedAt:record.raisedAt},record),true);
