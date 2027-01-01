@@ -3356,7 +3356,8 @@ test('#2493: a question the decision owner decided goes to the Reviewer as decid
   assert(run.sent.includes('## Earlier questions the decision owner decided (data)')&&run.sent.includes(`${id}: ${decision} (comment 11 by owner,`),run.sent);
   assert.equal(run.sent.includes(`C1 (${id}): ${decision}`),false,'a first review names it by its full id');
   assert.equal(asked(run),false,'a decided question is not asked again');
-  assert(run.sent.includes(`source ${source}\n\`\`\`text\n## ASC questions\nQ1 check reach`),'the earlier result is still given as data');
+  // #2834: host-session's remediation note is not carried, so the record holds the rest of the result and its hash.
+  assert(new RegExp(`source ${source} \\(part of that result without host-session's note; the whole result has SHA-256 [a-f0-9]{64}\\)\n\`\`\`text\n## ASC questions\nQ1 check reach\n`).test(run.sent),'the earlier result is still given as data');
   // Its alias and record stay as they were, so merge-check still reads it as a carried question to decide on GitHub.
   const chain=verifyEvidenceChain(loadReviewStatus([run.outputDir]),{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
   assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.length]),[[id,0]]);
