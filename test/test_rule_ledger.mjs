@@ -223,7 +223,7 @@ const DELIVERED_BLOCKS={
  'merge:mergeの許可は利用者が明示して与える。':'87ac1ee9a6864bd9',
  'merge:| 段階 | 利用者の明示 | 範囲 |':'3b95d23faa28d682',
  'merge:「Issueごと」「常に許可」のどちらの許可も':'28bfefa0a37b64bd',
- 'merge:同じ会話の中では、merge前に毎回':'5e59504a484f1172',
+ 'merge:同じ会話の中では、merge前に毎回':'954a125f21030152',
  'merge:どの段階のmerge許可も、release':'450e562cab8fe8c4',
  'merge:mergeする前は毎回`merge-check`を実行し':'6a64f7c6f79170ea',
  'afterMerge:許可された提出PRのmergeが完了したら':'5ec600760587b0d4',

@@ -145,7 +145,7 @@ test('a Codex Stop input at the wrapper limit still reaches delegation-stop with
 
 // #2716 (CodeRabbit on src/merge-guard.mjs, accepted as a limit by the coordinator after Fable and astra): a merge-check
 // pass is bound to the repository, PR and HEAD, not to a session. Another session's pass is used as it is; what still
-// holds is the HEAD, the expiry, and the grant each session checks itself.
+// holds is the HEAD, the expiry and the grant and revocation that merge-check itself checks.
 test('another session reuses a merge-check pass: the first merge of session B runs (a stated limit), with the rule as context',t=>{
  const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
  const o=state(t);
@@ -167,10 +167,10 @@ test('an expired pass, or a pass of another HEAD, is still refused for every ses
  assert.equal(toolDecision(bash(`gh pr merge 12 --merge --match-head-commit ${other}`,'session-b'),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE})?.decision,'deny');
 });
 
-test('#2550: merge-check no longer searches for revocation lines; the rule still says each session checks its own grant',()=>{
+test('the grant and revocation requirements are unchanged: merge-check reads them, and its rule says each session checks its own grant',()=>{
  const help=spawnSync(process.execPath,[path.join(root,'bin/asc-v05.mjs'),'merge-check','--help'],{encoding:'utf8'});
  assert.equal(help.status,0);
- assert.doesNotMatch(help.stdout,/--grant-at|--revocation-repo|asc-merge-grant-revoked/);
+ assert.match(help.stdout,/--grant-at/);assert.match(help.stdout,/--revocation-repo/);assert.match(help.stdout,/asc-merge-grant-revoked/);
  const rule=actionRules('merge');
  assert.match(rule,/許可の段階と範囲/);assert.match(rule,/取消し/);assert.match(rule,/推定せず|推定しない/);
  const usage=fs.readFileSync(path.join(root,'v05/USAGE.md'),'utf8');

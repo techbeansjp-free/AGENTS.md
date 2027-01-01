@@ -7,7 +7,7 @@ import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEviden
 import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
 import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -16,7 +16,7 @@ import {REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
 import {distributionMatch as defaultDistributionMatch,releaseCacheDir,distributionLine,pathSetSha256} from './distribution-match.mjs';
-import {defaultGhRunner,githubComGh,readOnlyGh,pages,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,questionDecisions,settledFindings} from './question-decisions.mjs';
+import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,questionDecisions,settledFindings} from './question-decisions.mjs';
 
 export {defaultGhRunner,githubComGh,readOnlyGh};
 
@@ -28,8 +28,14 @@ export {defaultGhRunner,githubComGh,readOnlyGh};
  * exception is the rulesets API answering GitHub's exact "not on this plan" 403 (#2273): such a base can have no
  * ruleset, so it is read as none (requiredChecks then still needs a check or local evidence) and the detail says so.
  */
+export const REVOKED='asc-merge-grant-revoked';
 const PASSING_MERGE_STATES=new Set(['CLEAN','UNSTABLE','HAS_HOOKS']);
 const SHA=/^[0-9a-f]{40}$/,REPO=/^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
+
+/** Lines that start (after blanks, quote, list, heading or emphasis marks) with the revocation phrase or a broken form of it, outside fenced code blocks. */
+export function revocationLines(text){
+ return unfencedLines(text).filter(line=>/^[\s>*_#+\-\d.)[\]]*asc[-_ ]?merge[-_ ]?grant[-_ ]?revok/i.test(line)).map(line=>line.trim().slice(0,300));
+}
 
 /** Closing keywords GitHub reads in a PR body or commit message (close/fix/resolve and their forms). */
 export function closingReferences(text){
@@ -308,7 +314,7 @@ function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,ligh
 
 /**
  * "Not met" and "cannot determine" (kind on a failing item). Not met: a condition the PR does not meet, as read (a check that
- * failed, was cancelled or is still running, an unresolved thread, another HEAD, a finding left open): it
+ * failed, was cancelled or is still running, an unresolved thread, another HEAD, a finding left open, a revoked grant): it
  * stays a failure, and the item says what to fix. Cannot determine: ASC could not read or bind what decides it (a read that
  * failed or timed out, a required check ASC did not find or whose issuer it cannot bind to the app the rule names): the PR
  * is held, not failed for a fault of the PR, and the check is run again from the session (result.hold). Neither kind is
@@ -320,7 +326,7 @@ export const UNMET='unmet',UNDETERMINED='undetermined';
 const RECORD_ITEMS=new Set(['reviewEvidence','reviewedHead','openFindings','lightPath','distribution']);
 const GH_READ_ERROR=/(?:^|[\s(;:])(?:gh api \S+ failed|gh is unavailable|GraphQL errors|returned no JSON|read \d+ of \d+ items)/;
 export function kindOf(entry){
- if(['pass','info'].includes(entry?.status))return null;
+ if(['pass','info','not-applicable'].includes(entry?.status))return null;
  if(entry.kind===UNMET||entry.kind===UNDETERMINED)return entry.kind;
  if(entry.status==='unreadable')return RECORD_ITEMS.has(entry.name)&&!GH_READ_ERROR.test(String(entry.detail??''))?UNMET:UNDETERMINED;
  if(entry.name==='requiredChecks'&&Array.isArray(entry.checks)){
@@ -565,7 +571,7 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
  const branches=mapping.branches;
  const locations=output=>reviewWorktreeLocations(output,branches);
  retainReviewInventory(snapshots,`review worktrees:${worktree}:${JSON.stringify([...branches].sort())}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
- if(questionRecordsInRange(worktree,head,mergeBase,branches,{expectedInventory:mapping.questionInventory,baseTip,snapshots}).length)return failed('Earlier commits of this change have recorded review questions; pass the complete review evidence');
+ // #2550: a question does not stop merge-check; only open High or Medium findings do.
  const open=[];
  for(const record of list.split('\0\0')){
   const [name,...details]=record.split('\0');
@@ -858,6 +864,76 @@ function checkLight(gh,repo,head,base){
  return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) (${gate.stats.nonTestFiles} non-test) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
 }
 
+function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);}
+
+/** Read an Issue or PR body and every comment (issue comments; for a PR also review comments and review bodies). */
+function readThread(gh,repo,number){
+ const issue=gh(['api',`repos/${repo}/issues/${number}`]);
+ const entries=[{where:`#${number} body`,text:issue.body,at:[issue.created_at,issue.updated_at]}];
+ for(const c of pages(gh,`repos/${repo}/issues/${number}/comments`,d=>d,issue.comments))entries.push({where:`#${number} comment ${c.id}`,text:c.body,at:[c.created_at,c.updated_at]});
+ if(issue.pull_request){
+  const pull=gh(['api',`repos/${repo}/pulls/${number}`]);
+  for(const c of pages(gh,`repos/${repo}/pulls/${number}/comments`,d=>d,pull.review_comments))entries.push({where:`#${number} review comment ${c.id}`,text:c.body,at:[c.created_at,c.updated_at]});
+  // REST reviews carry no edit time; GraphQL gives updatedAt and lastEditedAt so an edit after the grant is seen.
+  const [owner,name]=repo.split('/');
+  const reviews=connection(gh,after=>`{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){reviews(first:100${after?`,after:${ghq(after)}`:''}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,body,createdAt,submittedAt,updatedAt,lastEditedAt}}}}}`,d=>d?.data?.repository?.pullRequest?.reviews);
+  for(const r of reviews)entries.push({where:`#${number} review ${r.id}`,text:r.body,at:[r.createdAt,r.submittedAt,r.updatedAt,r.lastEditedAt]});
+ }
+ return entries;
+}
+
+/**
+ * Read every page of an issue search. Results over one page are read twice and must match: the set can change
+ * between pages, which a count check alone does not see.
+ */
+function readSearch(gh,route,label){
+ const readAll=()=>{
+  const first=gh(['api',`${route}&per_page=100&page=1`]);
+  if(first.incomplete_results!==false)throw Error(`search for ${label} returned incomplete results`);
+  if(!Number.isInteger(first.total_count)||first.total_count>=1000)throw Error(`search for ${label} reached the 1000-result limit or has no count`);
+  const items=[...first.items];
+  for(let page=2;items.length<first.total_count&&page<=10;page++){
+   const next=gh(['api',`${route}&per_page=100&page=${page}`]);
+   if(next.incomplete_results!==false||next.total_count!==first.total_count)throw Error(`search for ${label} changed or was incomplete on page ${page}`);
+   items.push(...next.items);
+  }
+  const ids=items.map(i=>i.url??`${i.repository_url}#${i.number}`);
+  if(new Set(ids).size!==items.length)throw Error(`search for ${label} returned duplicates across pages`);
+  if(items.length!==first.total_count)throw Error(`search for ${label} read ${items.length} of ${first.total_count}`);
+  return {items,ids:ids.join('\n'),pages:Math.ceil(first.total_count/100)};
+ };
+ const once=readAll();
+ if(once.pages>1&&readAll().ids!==once.ids)throw Error(`search for ${label} changed while it was read`);
+ return once.items;
+}
+
+function checkRevocation(gh,repo,pr,grantAt,scopes){
+ const since=previousDay(grantAt),grant=Date.parse(grantAt),targets=new Map([[`${repo}#${pr}`,{repo,number:pr}]]);
+ for(const scope of scopes){
+  const q=`"${REVOKED}" ${scope.kind==='repo'?`repo:${scope.value}`:`user:${scope.value}`} updated:>=${since}`;
+  // Sorted by creation time so pages keep their order; readSearch also detects a set that changes while read.
+  const route=`search/issues?q=${encodeURIComponent(q)}&sort=created&order=asc`;
+  const items=readSearch(gh,route,`${scope.kind} ${scope.value}`);
+  for(const found of items){
+   const r=/repos\/([^/]+\/[^/]+)$/.exec(found.repository_url??'')?.[1];
+   if(!r||!REPO.test(r))throw Error(`search result #${found.number} has no repository`);
+   targets.set(`${r}#${found.number}`,{repo:r,number:found.number});
+  }
+ }
+ const hits=[];
+ for(const {repo:r,number} of targets.values()){
+  for(const entry of readThread(gh,r,number)){
+   const lines=revocationLines(entry.text);if(!lines.length)continue;
+   // Unknown or equal times count as after the grant: when the order is unknown the revocation wins (skills/asc/references/merge-grant.md).
+   const times=entry.at.filter(Boolean).map(Date.parse).filter(Number.isFinite),at=times.length?Math.max(...times):Number.NaN;
+   if(!(at<grant))hits.push({where:`${r} ${entry.where}`,at:Number.isFinite(at)?new Date(at).toISOString():null,lines});
+  }
+ }
+ const read=[...targets.keys()];
+ if(hits.length)return item('revocation','fail',`${hits.length} line-start ${REVOKED} line(s) newer than the grant ${grantAt}; the recorded grant cannot be used unless a later re-grant is recorded (skills/asc/references/merge-grant.md)`,{hits,read});
+ return item('revocation','pass',`no line-start ${REVOKED} after ${grantAt} in ${read.length} Issue/PR (search scope: ${scopes.map(s=>`${s.kind}:${s.value}`).join(', ')}; updated since ${since})`,{read});
+}
+
 /** The pull request commits route lists at most this many commits. */
 const PR_COMMITS_LIMIT=250;
 /**
@@ -982,8 +1058,8 @@ function issuesAfterMerge(gh,repo,number,pr){
 }
 
 /**
- * options: {repo, pr, head, base, reviewed | reviewStatus (loaded entries, review-evidence.mjs loadReviewStatus) | light, requireChecks, afterMerge}
- * Returns {passed, items}; an item with status other than pass/info fails the check.
+ * options: {repo, pr, head, base, reviewed | reviewStatus (loaded entries, review-evidence.mjs loadReviewStatus) | light, requireChecks, grantAt, scopes, afterMerge}
+ * Returns {passed, items}; an item with status other than pass/info/not-applicable fails the check.
  */
 /** #2437: what a before-merge check read of the PR and its evidence (not its verdicts), from the reads it already made:
  * the merge evidence binds a pass to it, and a failure with the same content removes the pass (src/merge-evidence.mjs).
@@ -1201,7 +1277,7 @@ function verdictOf(items,passed){
 /** #2831: a check that ran this long before its verdict makes its GitHub reads again before its pass is bound (confirmRead). */
 export const CONFIRM_AFTER_MS=5*60*1000;
 export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null,testEvidence=defaultTestEvidence,confirmAfterMs=CONFIRM_AFTER_MS,matchDistribution=defaultDistributionMatch}={}){
- const {repo,pr,head,base,requireChecks=[],localCheck=null,afterMerge=false,light=false,distribution=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
+ const {repo,pr,head,base,requireChecks=[],localCheck=null,grantAt=null,scopes=[],afterMerge=false,light=false,distribution=false,reviewStatus=null,baseReviews=[],baseReviewSuffix=null}=options;
  const snapshots=options.reviewSnapshots??new Map();
  let {reviewed=null}=options;
  if(!REPO.test(repo??''))throw Error('Expected <owner/repo>');
@@ -1213,10 +1289,14 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  if(light&&(reviewed||reviewStatus))throw Error('--light, --reviewed and --review-status are mutually exclusive');
  if(distribution&&(light||reviewed||reviewStatus||afterMerge))throw Error('--distribution, --light, --reviewed, --review-status and --after-merge are mutually exclusive');
  if(reviewed&&reviewStatus)throw Error('--reviewed and --review-status are mutually exclusive: --review-status derives the reviewed HEAD from the evidence');
- if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||localCheck!==null))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
+ if(afterMerge&&(light||reviewed||reviewStatus||requireChecks.length||localCheck!==null||grantAt||scopes.length))throw Error('--after-merge takes only <owner/repo> <PR> --head --base');
  if(localCheck!==null&&(typeof localCheck!=='string'||!localCheck.trim()||requireChecks.length))throw Error('use --local-check <evidence> or --require-check <name>, not both');
  if(reviewStatus&&(!Array.isArray(reviewStatus)||!reviewStatus.length))throw Error('--review-status needs at least one status.json');
  if(!afterMerge&&!light&&!distribution&&!reviewStatus&&!SHA.test(reviewed??''))throw Error('--review-status <status.json>... (or --reviewed <full SHA>, --light, or --distribution for an update that only matches the official release) is required: the evidence of the independent review and its re-checks');
+ if(grantAt!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(grantAt)||!Number.isFinite(Date.parse(grantAt))))throw Error('--grant-at must be an ISO 8601 date-time with an offset');
+ if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
+ if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
+ for(const s of scopes)if(!(s.kind==='repo'?REPO:OWNER).test(s.value))throw Error(`Invalid revocation scope ${s.value}`);
  const counter={calls:0},readGh=readOnlyGh(retrying(runner,sleep,counter),counter),items=[],mergedPrBranches=new Map();
  // #2831: every answer of every GitHub read of this check (a failed read too, by its message), so that a long check can
  // read all of them again before its pass is bound to that later read (confirmRead). (CodeRabbit) A read answered in two
@@ -1332,6 +1412,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   }
   const unresolved=prData.threads.filter(t=>t.isResolved!==true);
   items.push(unresolved.length?item('threads','fail',`${unresolved.length} unresolved of ${prData.threads.length} review threads`,{unresolved:unresolved.map(t=>t.id)}):item('threads','pass',`0 unresolved of ${prData.threads.length} review threads`));
+  items.push(grantAt===null?item('revocation','not-applicable','--grant-at was not given. A recorded "always" grant needs --grant-at before every merge, even when it was given in this conversation (skills/asc/references/merge-grant.md); an Issue-scoped grant in this conversation is the Agent\'s check'):attempt('revocation',()=>checkRevocation(gh,repo,pr,grantAt,scopes)));
   items.push(attempt('closing',()=>closingInfo(gh,repo,pr,prData)));
  }
  // The final boundary: the parts above leave the Git inventories they keep (deferBoundary) to it, so each is read
@@ -1340,7 +1421,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   const name=reviewStatus?'reviewEvidence':'openFindings',index=items.findIndex(entry=>entry.name===name),failure=item(name,'fail',error.message);
   if(index>=0)items[index]=failure;else items.push(failure);
  }
- const passed=items.every(i=>['pass','info'].includes(i.status));
+ const passed=items.every(i=>['pass','info','not-applicable'].includes(i.status));
  // #2831: a pass is not kept when its read began more than the expiry before it passed (src/merge-evidence.mjs; the
  // expiry of a kept pass counts from when it is written). A check whose judgement took longer than CONFIRM_AFTER_MS
  // makes every GitHub read of the check again and compares the review records it kept once more; when every answer is
@@ -1352,7 +1433,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  }
  const observedAt=new Date(Date.now()).toISOString();
  // #2488: a script that merged through a merge queue tells waiting (pending: read again, bounded) from a failure (stop).
- const pending=!passed&&items.some(i=>i.status==='pending')&&items.every(i=>['pass','info','pending'].includes(i.status));
+ const pending=!passed&&items.some(i=>i.status==='pending')&&items.every(i=>['pass','info','not-applicable','pending'].includes(i.status));
  return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,...(judgedTip?{baseTip:judgedTip}:{}),read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(afterMerge?{}:verdictOf(items,passed)),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }

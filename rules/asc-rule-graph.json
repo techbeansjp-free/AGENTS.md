@@ -533,6 +533,19 @@
    ]
   },
   {
+   "id": "mc.outcome.not-applicable",
+   "type": "outcome-class",
+   "domain": "merge",
+   "attrs": {
+    "status": "not-applicable",
+    "presenceVar": null
+   },
+   "label": "item status not-applicable",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck"
+   ]
+  },
+  {
    "id": "mc.outcome.pending",
    "type": "outcome-class",
    "domain": "merge",
@@ -826,6 +839,19 @@
     "item": "reviewedHead"
    },
    "label": "merge-check item reviewedHead",
+   "refs": [
+    "code:src/merge-check.mjs#mergeCheck",
+    "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
+   ]
+  },
+  {
+   "id": "mc.check.revocation",
+   "type": "check",
+   "domain": "merge",
+   "attrs": {
+    "item": "revocation"
+   },
+   "label": "merge-check item revocation",
    "refs": [
     "code:src/merge-check.mjs#mergeCheck",
     "test:test/test_rule_graph.mjs#merge-check items, outcomes and the aggregation equal the code"
@@ -2002,6 +2028,17 @@
    "bound": null
   },
   {
+   "id": "mc.aggregates.not-applicable",
+   "from": "mc.outcome.not-applicable",
+   "to": "mc.aggregate",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
    "id": "mc.aggregates.pending",
    "from": "mc.outcome.pending",
    "to": "mc.aggregate",
@@ -2920,6 +2957,69 @@
   {
    "id": "mc.emits.reviewedHead.unreadable.read-failed",
    "from": "mc.check.reviewedHead",
+   "to": "mc.outcome.unreadable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "read-failed",
+   "source": "literal"
+  },
+  {
+   "id": "mc.runs.revocation",
+   "from": "mc.run",
+   "to": "mc.check.revocation",
+   "type": "flow",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null
+  },
+  {
+   "id": "mc.emits.revocation.fail.not-satisfied",
+   "from": "mc.check.revocation",
+   "to": "mc.outcome.fail",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.revocation.not-applicable.not-requested",
+   "from": "mc.check.revocation",
+   "to": "mc.outcome.not-applicable",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "not-requested",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.revocation.pass.satisfied",
+   "from": "mc.check.revocation",
+   "to": "mc.outcome.pass",
+   "type": "emits",
+   "priority": 0,
+   "table": null,
+   "when": [],
+   "set": {},
+   "bound": null,
+   "meaning": "satisfied",
+   "source": "literal"
+  },
+  {
+   "id": "mc.emits.revocation.unreadable.read-failed",
+   "from": "mc.check.revocation",
    "to": "mc.outcome.unreadable",
    "type": "emits",
    "priority": 0,
