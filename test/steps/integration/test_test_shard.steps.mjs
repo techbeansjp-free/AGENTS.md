@@ -126,7 +126,7 @@ Then(...nodeTest('the required checks linux and linux (engines floor) pass only 
  const gate=ciJobs.linux;assert.ok(gate);
  // needs alone would make this job skipped when a shard fails, and a skipped required check counts as passed.
  assert.match(gate,/^ {4}if: always\(\)$/m);
- assert.match(gate,/^ {4}needs: \[linux-shards, floor-shards\]$/m);
+ assert.match(gate,/^ {4}needs: \[reuse, linux-shards, floor-shards\]$/m);
  assert.match(gate,/^ {4}name: \$\{\{ matrix\.check \}\}$/m);
  assert.deepEqual([...gate.matchAll(/^ {10}- check: (.+)\n {12}floor: (true|false)$/gm)].map(m=>[m[1],m[2]]),[['linux','false'],['linux (engines floor)','true']]);
  assert.match(gate,/^ {10}RESULT: \$\{\{ matrix\.floor && needs\.floor-shards\.result \|\| needs\.linux-shards\.result \}\}$/m);
@@ -136,4 +136,7 @@ Then(...nodeTest('the required checks linux and linux (engines floor) pass only 
  if(process.platform==='win32')return t.skip('needs bash');
  for(const result of ['success','failure','cancelled','skipped',''])
   assert.equal(spawnSync('bash',['-e','-c',run],{env:{...env,CHECK:'linux',RESULT:result},encoding:'utf8'}).status===0,result==='success',result);
+ // #2859: skipped shards pass only when the merge queue job reuse decided that the PR run tested the same tree.
+ for(const [result,reuse] of [['skipped','true'],['success','true'],['failure','true'],['cancelled','true'],['skipped','false']])
+  assert.equal(spawnSync('bash',['-e','-c',run],{env:{...env,CHECK:'linux',RESULT:result,REUSE:reuse},encoding:'utf8'}).status===0,result==='success'||result==='skipped'&&reuse==='true',`${result}/${reuse}`);
 },{mayskip:true}));
