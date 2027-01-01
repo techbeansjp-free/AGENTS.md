@@ -141,9 +141,10 @@ test('protected words match words of the path, not pieces of a word',()=>{
  for(const p of ['src/automigrate.ts','src/encrypt.ts','src/bcrypt.ts','src/unauthorized.ts'])assert(isProtected(p),p);
  // A session is protected as any word of the path (first, middle or last): it may be a login session.
  for(const p of ['src/session.ts','src/user-session.ts','src/UserSession.ts','src/sessions/store.ts','src/SessionManager.ts','src/session-store.ts','src/session-request.mjs'])assert(isProtected(p),p);
- // merge-check reads the same rules through pattern.test.
- assert(PROTECTED.some(r=>r.pattern.test('src/auth/login.ts'))&&!PROTECTED.some(r=>r.pattern.test('src/utils/clock.ts')));
- for(const p of ['src/refreshtoken.ts','src/jwtauth.mjs','src/multitenant.ts','docs/restapi.md'])assert(PROTECTED.some(r=>r.pattern.test(p)),p);
+ // Only the light-path check matches by word: pattern stays the whole-path regular expression the other callers (merge-check's
+ // stop area) read, so a word inside a compound (teammembers, usergrants, jwtauthmiddleware, clock) still matches there.
+ for(const p of ['src/teammembers.ts','src/usergrants.ts','src/jwtauthmiddleware.ts','src/utils/clock.ts'])assert(PROTECTED.some(r=>r.pattern.test(p)),p);
+ assert(PROTECTED.every(r=>r.pattern instanceof RegExp&&(r.words===undefined||typeof r.words==='function')));
 });
 
 test('deployWorkflows needs a push trigger and a deploy word',()=>{
