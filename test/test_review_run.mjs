@@ -963,6 +963,19 @@ test('small-code: base merges only after the review are taken as merge-check tak
  mergeBase(clean,20);
  assert.equal(taken(clean),null,'21 base merges: past the merges merge-check walks');
 });
+// (CodeRabbit on 9a282cccf) With a Medium left, an empty commit (git commit --allow-empty) is no fix: the Stop hook keeps
+// the re-check, as merge-check does; a commit that changes a file is taken.
+test('small-code: with a Medium left, the Stop hook does not take an empty commit as the fix',async t=>{
+ const {reviewEvidence}=await import('../src/delegation-stop.mjs');
+ const taken=f=>{const ev=reviewEvidence(reviewStateDir(f.repo)),newest=ev.at(-1)?.run;return reviewRunModule.smallCodeTaken(f.repo,{entries:ev.filter(e=>e.run===newest),head:git(f.repo,'rev-parse','HEAD'),base:'main'});};
+ const fresh=async review=>{const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(review);assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);return g;};
+ const empty=await fresh(INITIAL);git(empty.repo,'commit','-q','--allow-empty','-m','empty');
+ assert.equal(taken(empty),null,'an empty commit keeps the re-check');
+ empty.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');
+ assert(taken(empty)?.reviewed,'a commit that changes a file is taken');
+ const clean=await fresh(CLEAN);git(clean.repo,'commit','-q','--allow-empty','-m','empty');
+ assert(taken(clean)?.reviewed,'no Medium: an empty commit is taken as before');
+});
 test('nextStep: the small-code tier asks for no re-check where merge-check takes the commits',()=>{
  const st=(verdict,kind='initial',round=0)=>({review:{kind,round,verdict:{high:0,medium:0,low:0,question:0,...verdict}}});
  const small=()=>({deploy:false}),deploy=()=>({deploy:true});

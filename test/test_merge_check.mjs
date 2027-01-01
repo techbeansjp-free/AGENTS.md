@@ -4238,6 +4238,7 @@ const smallWorld=(files,{config,after=true}={})=>{
  w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},total_commits:2,files:w.prFiles};
  if(config!==undefined)w.lightConfig=config;
  w.commitInfo[HEAD]={...(after?{parents:[{sha:REVIEWED}]}:{}),commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};w.commitInfo.main={commit:{tree:{sha:'TBx'}}};
+ w.commitInfo[REVIEWED]={...w.commitInfo[REVIEWED],commit:{tree:{sha:'TRx'}}};
  return w;
 };
 test('small-code: one first review with Medium and a remediation commit passes without a re-check (distributed default, no config)',()=>{
@@ -4286,6 +4287,22 @@ test('small-code: High, a normal tier at the PR HEAD, a re-check chain and an un
  // A PR HEAD that does not descend from the reviewed HEAD.
  const apart=smallWorld(code);apart.compare[`${REVIEWED}...${HEAD}`]={status:'diverged',files:[],merge_base_commit:{sha:MB}};
  assert.match(detail(withEvidence(apart,reviewChain([{head:REVIEWED}])),'reviewedHead'),/does not descend from the reviewed HEAD/);
+});
+// (CodeRabbit on 9a282cccf) An empty commit (git commit --allow-empty: the tree of its parent) is no fix of an open Medium;
+// a commit that changes the tree is, and the tree that cannot be read is no change.
+test('small-code: an empty commit after a review with an open Medium does not pass, and a real change does',()=>{
+ const code=[['src/util.mjs']];
+ const real=withEvidence(smallWorld(code),reviewChain([{head:REVIEWED,result:SMALL_MEDIUM}]));
+ assert.equal(status(real,'reviewedHead'),'pass',detail(real,'reviewedHead'));
+ for(const [name,edit] of [['an empty commit',w=>{w.commitInfo[REVIEWED].commit.tree.sha='THx';}],['an unreadable tree',w=>{delete w.commitInfo[REVIEWED].commit;}]]){
+  const w=smallWorld(code);edit(w);
+  const r=withEvidence(w,reviewChain([{head:REVIEWED,result:SMALL_MEDIUM}]));
+  assert.equal(r.passed,false,name);assert.equal(status(r,'reviewedHead'),'fail',name);
+  assert.match(detail(r,'reviewedHead'),/Medium finding\(s\) are open and no commit after the reviewed HEAD .* changes a file \(an empty commit is no fix\)/,name);
+ }
+ // No Medium: an empty commit after the review passes as before (nothing to fix).
+ const w=smallWorld(code);w.commitInfo[REVIEWED].commit.tree.sha='THx';
+ assert.equal(status(withEvidence(w,reviewChain([{head:REVIEWED}])),'reviewedHead'),'pass');
 });
 test('small-code: a Medium with no fix commit after the review does not pass',()=>{
  const open=withEvidence(smallWorld([['src/util.mjs']],{after:false}),reviewChain([{head:HEAD,result:SMALL_MEDIUM}]));

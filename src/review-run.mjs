@@ -1856,6 +1856,9 @@ export function smallCodeTaken(worktree,{entries,head,base,risk=()=>defaultRiskC
   // (CodeRabbit on deb917559) Merges only: merge-check reads them as checkReviewed does (at most MAX_BASE_MERGES merges),
   // and a Medium left open with no fix commit after the review is not taken there.
   if(!commits.length&&(merges>MAX_BASE_MERGES||chain.counts.medium!==0))return null;
+  // (CodeRabbit on 9a282cccf) With a Medium left, a commit with one parent must change its parent's tree: an empty
+  // commit is no fix, as merge-check reads it (quickReviewed).
+  if(chain.counts.medium!==0&&!commits.some(([parent,sha])=>{const a=git(worktree,['rev-parse',`${parent}^{tree}`]),b=git(worktree,['rev-parse',`${sha}^{tree}`]);return Boolean(a&&b&&a!==b);}))return null;
   const r=risk();
   if(r?.tier!=='small-code'||r.head!==head)return null;
   const deploy=Boolean(r.deployOnMerge);

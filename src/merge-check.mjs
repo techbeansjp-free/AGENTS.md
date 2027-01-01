@@ -457,17 +457,19 @@ export function checkReviewed(gh,repo,head,reviewed,base,local=null){
  * HEAD descends from it and the tier computed at the PR HEAD is still small-code. Every merge among them is a clean merge
  * of the base (CodeRabbit on da9bdff20: also without a deploy on merge, as checkReviewed asks; a fix after a merge does not
  * hide it). When the merge starts a deploy, the review must also have no Medium (its recorded count), and the other
- * commits may only change test files. */
-export function quickReviewed(gh,repo,head,reviewed,smallTier,medium,base,local=null){
+ * commits may only change test files. With the first review's Medium open (mediumOpen), at least one commit with one
+ * parent must change the tree of its parent (CodeRabbit on 9a282cccf: an empty commit is no fix). */
+export function quickReviewed(gh,repo,head,reviewed,smallTier,medium,base,local=null,mediumOpen=false){
  const c=gh(['api',`repos/${repo}/compare/${reviewed}...${head}`]);
  if(c.status!=='ahead'||c.merge_base_commit?.sha!==reviewed)return {pass:false,detail:`${head} does not descend from the reviewed HEAD ${reviewed} (compare ${c.status})`};
  const t=smallTier();
  if(t.tier!=='small-code')return {pass:false,detail:`not the small-code tier at the PR HEAD (${t.detail})`};
  const deploy=t.deploy?`the merge starts a deploy (${t.deploy}), and `:'';
  if(t.deploy&&medium!==0)return {pass:false,detail:`${t.detail}, and the merge starts a deploy (${t.deploy}): the first review must report medium=0 (it reports ${medium})`};
+ let fixed=false;
  for(let sha=head,depth=0;sha!==reviewed;depth++){
   if(depth>=MAX_BASE_MERGES*2)return {pass:false,detail:`the reviewed HEAD ${reviewed} is not reached within ${MAX_BASE_MERGES*2} commits from ${head}`};
-  const parents=(gh(['api',`repos/${repo}/commits/${sha}`]).parents??[]).map(p=>p.sha);
+  const info=gh(['api',`repos/${repo}/commits/${sha}`]),parents=(info.parents??[]).map(p=>p.sha);
   if(parents.length===2){
    const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
    if(!['identical','ahead'].includes(onBase.status))return {pass:false,detail:`${deploy}${sha} after the review is not a clean merge of ${base}: its merged parent ${parents[1]} is not on ${base}; it needs its re-check`};
@@ -479,6 +481,8 @@ export function quickReviewed(gh,repo,head,reviewed,smallTier,medium,base,local=
    if(listError&&!git?.clean)throw listError;
    if(unclean&&!git?.clean)return {pass:false,detail:`${deploy}${sha} after the review is not a clean merge of ${base}: ${unclean}; it needs its re-check`};
   }else if(parents.length===1){
+   // A tree that cannot be read is no change (the Medium keeps its fix asked for).
+   if(mediumOpen&&!fixed){const tree=info.commit?.tree?.sha,before=gh(['api',`repos/${repo}/commits/${parents[0]}`]).commit?.tree?.sha;fixed=Boolean(tree&&before&&tree!==before);}
    if(t.deploy){
     // (CodeRabbit on da9bdff20) compare lists at most 300 files and does not say it cut the list: 300 is unreadable.
     const d=gh(['api',`repos/${repo}/compare/${parents[0]}...${sha}`]),files=Array.isArray(d.files)&&d.files.length<300?d.files:null;
@@ -488,6 +492,7 @@ export function quickReviewed(gh,repo,head,reviewed,smallTier,medium,base,local=
   }else return {pass:false,detail:`${sha} has ${parents.length} parents`};
   sha=parents[0];
  }
+ if(mediumOpen&&!fixed)return {pass:false,detail:`the first review's Medium finding(s) are open and no commit after the reviewed HEAD ${reviewed} changes a file (an empty commit is no fix): fix them and commit`};
  return {pass:true,detail:`the PR HEAD ${head} adds commits to the reviewed HEAD ${reviewed} after one first review without High${t.deploy?' or Medium (the merge starts a deploy, and the commits change test files only or merge the base cleanly)':' (its merges are clean merges of the base)'}, and ${t.detail}: they need no re-check; required checks are read on the PR HEAD`};
 }
 
@@ -1564,7 +1569,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
     :questionRecheck?nextQuestion:`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':lastReview.kind===DELTA_KIND?'a re-check of later commits':'a re-check'} without High or Medium, so the commits after it get a re-check of their diff alone, not a new first review: host-session ... --previous-review <the last review output-dir>, then merge-check with every status.json again (record a Low in the PR instead of fixing it)`;
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
    const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
-   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);if(r.status==='pass'&&mediumOpen)return item('reviewedHead','fail',`the first review's Medium finding(s) are open and no commit after the reviewed HEAD ${reviewed} fixes them (${r.detail}): fix them and commit (the small-code tier takes the fix without a re-check)`);if(r.status==='fail'&&quick&&!r.unclean&&/ is not a merge; /.test(r.detail)){let q;try{q=quickReviewed(gh,repo,prData.headRefOid,reviewed,smallTier,quickMedium,base,reviewLocal(reviewStatus)??localWorktree);}catch(error){q={pass:false,detail:`the small-code tier could not be read (${error.message.slice(0,200)})`};}if(q.pass)return item('reviewedHead','pass',q.detail,{chain:r.chain,smallCode:true});r.detail+=`; ${q.detail}`;}return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
+   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);if(r.status==='pass'&&mediumOpen)return item('reviewedHead','fail',`the first review's Medium finding(s) are open and no commit after the reviewed HEAD ${reviewed} fixes them (${r.detail}): fix them and commit (the small-code tier takes the fix without a re-check)`);if(r.status==='fail'&&quick&&!r.unclean&&/ is not a merge; /.test(r.detail)){let q;try{q=quickReviewed(gh,repo,prData.headRefOid,reviewed,smallTier,quickMedium,base,reviewLocal(reviewStatus)??localWorktree,mediumOpen);}catch(error){q={pass:false,detail:`the small-code tier could not be read (${error.message.slice(0,200)})`};}if(q.pass)return item('reviewedHead','pass',q.detail,{chain:r.chain,smallCode:true});r.detail+=`; ${q.detail}`;}return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
    // The evidence could not be read (a read of GitHub that failed): the reviewed HEAD is not known, which is not a fault of the PR.
    else items.push(evidence&&kindOf(evidence)===UNDETERMINED?item('reviewedHead','fail',`no reviewed HEAD: the review evidence could not be read (${evidence.detail}); run the same merge-check again`,{kind:UNDETERMINED}):item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
