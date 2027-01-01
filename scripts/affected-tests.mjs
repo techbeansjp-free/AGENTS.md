@@ -12,7 +12,8 @@
  * and it is not distributed: a project without a required check passes merge-check on the recorded command alone.
  * Every output says how many of all were chosen, and whether the whole suite has run; a selection of none runs all.
  * #2836: --run first takes one of the machine's test slots (default 2 here, ASC_TEST_SLOTS), and without --jobs runs
- * the CPUs shared by the slots at once; the wait and its reason are printed (localSlotEnv, localJobs).
+ * at most the CPUs shared by the slots as test processes at once, the cucumber processes of the BDD suite included; the
+ * wait and its reason are printed (localSlotEnv, localJobs, shareJobs).
  *
  * What it chooses (the test files `npm test` runs; the working tree against the base of the change, not HEAD):
  * - the test files whose tests or helpers reach a changed unit by the static edges (calls, may_reach, covers), or whose
@@ -440,9 +441,11 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
  const t0=performance.now();
  // NODE_TEST_CONTEXT marks a process the test runner started: node --test under it reports to that runner, not here.
  const runEnv={...env,...lease.env()};delete runEnv.NODE_TEST_CONTEXT;
+ const split=jobs?shareJobs(jobs,files.includes(BDD_SUITE)):null;
+ if(split?.bdd)runEnv.ASC_BDD_CONCURRENCY=String(split.bdd);
  let p;
- try{p=spawnSync(process.execPath,['--test',...(jobs?[`--test-concurrency=${jobs}`]:[]),...files],{cwd:o.root,stdio:'inherit',env:runEnv});}finally{lease.release();}
- stdout.write(`${countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}${jobs?`、同時に流す file ${jobs}`:''}${waited?`、${waited}`:''}）\n${notEvidence(result)}\n`);
+ try{p=spawnSync(process.execPath,['--test',...(split?[`--test-concurrency=${split.files}`]:[]),...files],{cwd:o.root,stdio:'inherit',env:runEnv});}finally{lease.release();}
+ stdout.write(`${countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}${split?`、同時に流す試験の process ${jobs}（file ${split.files}${split.bdd?`、うち ${BDD_SUITE} の cucumber ${split.bdd}`:''}）`:''}${waited?`、${waited}`:''}）\n${notEvidence(result)}\n`);
  return p.status===0?0:1;
 }
 
@@ -459,8 +462,20 @@ export function localSlotEnv(env){
  if(out[WAIT_ENV]===undefined||out[WAIT_ENV]==='')out[WAIT_ENV]=String(LOCAL_WAIT_MS);
  return out;
 }
-/** The test files one run runs at once: the CPUs shared by the slots (at least 1), so the slots together start no more
- * test processes than the machine has CPUs; null (the runner's own default) with the slots off. */
+/** The test processes one run starts at once: the CPUs shared by the slots (at least 1), so the slots together start no
+ * more test processes than the machine has CPUs (shareJobs); null (the runners' own defaults) with the slots off. */
 export const localJobs=(slots,cpus=os.availableParallelism())=>slots>0?Math.max(1,Math.floor(cpus/slots)):null;
+/**
+ * #2836 (review 001 M1): the test processes of one run within `jobs`. The BDD suite file (BDD_SUITE) starts its own
+ * cucumber processes (scripts/bdd-run.mjs, ASC_BDD_CONCURRENCY), so when it is chosen the files node --test runs at once
+ * and its cucumber processes share `jobs`: `files` at once (the suite is one of them, waiting on its cucumber
+ * processes) and `bdd` cucumber processes, so that the other files and the cucumber processes are at most `jobs`.
+ */
+export const BDD_SUITE='test/test_bdd_suite.mjs';
+export function shareJobs(jobs,bdd){
+ if(!bdd)return {files:jobs,bdd:null};
+ const files=Math.max(1,Math.floor(jobs/2));
+ return {files,bdd:Math.max(1,jobs-(files-1))};
+}
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(fs.realpathSync(process.argv[1])).href)process.exitCode=main(process.argv.slice(2));

@@ -2260,12 +2260,17 @@ export async function runReviewRun(args,deps={}){
  // M1: also one moved out of the state directory after it could not be read, which leaves no record here): the call
  // after the commit cannot take light, so neither does the test plan before it.
  // The base's defaultTestCommand is the --test-command of a first review (and of its --pre-commit) that names none: the
- // same as giving it, so the record, the reuse after the commit and the request are those of a --test-command.
- if(!recheck&&o.testCommand===undefined&&o.noTest===undefined&&!initialRetry?.bindings.some(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test)){
+ // same as giving it, so the record, the reuse after the commit and the request are those of a --test-command. Not for
+ // a re-check, nor for a new first review that takes over a chain's command: it is taken once initialRetry is known
+ // (here for --pre-commit, after the open chain is read for the review after the commit). False on a stop.
+ const takeDefault=()=>{
+  if(recheck||o.testCommand!==undefined||o.noTest!==undefined||initialRetry?.bindings.some(b=>b.chain&&typeof b.binding.test==='string'&&b.binding.test))return true;
   const d=defaultTestCommand(localConfig(worktree,base));
-  if(d.stop){stdout.push(d.stop);return stopped();}
+  if(d.stop){stdout.push(d.stop);return false;}
   if(d.command){o.testCommand=d.command;stdout.push(`ASC review-run: --test-commandが無いので、baseの.agent-skill-chain/light-path.jsonのdefaultTestCommand（${oneLine(d.command,200)}）を--test-commandとして使う。`);}
- }
+  return true;
+ };
+ if(o.preCommit&&!takeDefault())return stopped();
  const forcedFull=Boolean(o.restart)||retryHashes.length>0;
  if(o.preCommit){
   // A new first review that takes over a failed re-check verifies with that chain's command (unless a declaration runs).
@@ -2282,7 +2287,6 @@ export async function runReviewRun(args,deps={}){
   if(escalated){stdout.push(`ASC review-run: ${c.record?`commitの前のtestを実行して記録した（${path.join(stateDir,PRE_COMMIT_FILE)}。testした作業treeの内容に限る）`:'commitの前に実行するtestは無い'}。設計の見直しの状態なので、exit 2で止め、続くcommitとReviewerの起動はしない。`,DESIGN_ESCALATION_REPORT,escalationRestart(restart(last)));return done(2);}
   return done(0);
  }
- const pre=preCommitTested({stateDir,worktree,base,o,recheck,bound,last,forced:forcedFull});
  const r=riskCheck(worktree,base);
  const reason=`${String(r.reasons?.[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons?.length>1?` ほか${r.reasons.length-1}件`:''}`;
  if(!r.head){stdout.push(`ASC review-run: risk-checkが対象を読めない（${reason}）。Reviewerを起動していない。`);return stopped();}
@@ -2299,6 +2303,9 @@ export async function runReviewRun(args,deps={}){
    stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある。Reviewerを起動していない。記録のある鎖を再確認する。${allowedRestart()}`);return stopped();
   }}catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
  }
+ if(!o.preCommit&&!takeDefault())return stopped();
+ // After the default is taken: the test before the commit is reused only for the same command.
+ const pre=preCommitTested({stateDir,worktree,base,o,recheck,bound,last,forced:forcedFull});
  const verify=deps.runVerification??runVerification,decide=deps.toolDecision;
  // (CodeRabbit 2nd on #2313) How each run was verified is kept in its own directory (the binding keeps the chain's first
  // setting): the completion and the summary of the same HEAD say what that run verified. A run without the file (an

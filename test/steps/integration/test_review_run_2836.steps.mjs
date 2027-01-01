@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {shellArg} from '../../../src/guidance-section.mjs';
-import {reviewStateDir,defaultTestCommand} from '../../../src/review-run.mjs';
+import {reviewStateDir,defaultTestCommand,runReviewRun} from '../../../src/review-run.mjs';
+import {loadReviewStatus} from '../../../src/review-evidence.mjs';
 import {tempDir} from '../../helpers/temp-dir.mjs';
-import {git,setup,CLEAN,INITIAL,RESOLVED_ALL,runChain,chainFor} from '../../helpers/review-run-fixtures.mjs';
+import {git,setup,CLEAN,INITIAL,RESOLVED_ALL,runChain,chainFor,statusFile} from '../../helpers/review-run-fixtures.mjs';
 
 // A test that counts its runs and prints a node:test count line; `command` is its shell command (as a --test-command).
 function counted(t){
@@ -79,4 +80,26 @@ Then(...nodeTest('#2836: a re-check runs the command its first review recorded f
  assert.equal(r.exitCode,0,r.stdout);assert.doesNotMatch(r.stdout,USED,'a re-check does not take the default; it runs the recorded command');
  assert.ok(d.runs()>=2,'the recorded command (the default) verified the fix');assert.equal(f.testRuns(),0);
  assert.equal(f.launches().length,2);
+},{mayskip:false}));
+
+// Review 001 r0-Q1: after a re-check failed on its question evidence, the next call verifies with that chain's command,
+// with --restart (a new first review that takes the chain over) and without it (the re-check): the default is not taken
+// there (it would be refused as another command). The default is taken only once initialRetry is known.
+Then(...nodeTest('#2836: a new first review that takes over a failed re-check runs the chain\'s command, not defaultTestCommand, with or without --restart',undefined,async t=>{
+ for(const restart of [[],['--restart']]){
+  const d=counted(t),f=setup(t,{light:{defaultTestCommand:d.command}});fs.writeFileSync(f.requestFile,'原文');
+  f.review('## ASC questions\nQ1 Check reach\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
+  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');
+  f.review('## ASC findings\n- r0-Q1: unresolved\n- M1 the reach is not handled\nASC-REVIEW high=0 medium=1 low=0 question=0\n');
+  assert.equal((await f.run(['--in-scope-question','r0-Q1'])).exitCode,2);
+  assert.equal(loadReviewStatus([statusFile(f,'002')])[0].status.failure?.cause,'review-question-evidence');
+  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)+0;\n');f.review(CLEAN);
+  const before=f.testRuns();
+  const r=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,...restart],f.deps);
+  assert.doesNotMatch(r.stdout,/別の命令や--no-testでは引き継がない/,r.stdout);
+  assert.doesNotMatch(r.stdout,USED,r.stdout);
+  assert.equal(d.runs(),0,'the default did not run');
+  assert.ok(f.testRuns()>before||r.exitCode!==0,r.stdout);
+ }
 },{mayskip:false}));
