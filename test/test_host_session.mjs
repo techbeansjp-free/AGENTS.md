@@ -19,7 +19,7 @@ import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {setTimeout,clearTimeout} from 'node:timers';
 // The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
 const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
-import {questionCoverageProblem,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT} from '../src/review-evidence.mjs';
+import {questionCoverageProblem,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT,sameHeadRecheck} from '../src/review-evidence.mjs';
 
 // #2254: a run inside a parent Codex sandbox inherits CODEX_SANDBOX, which changes the diagnosed cause; tests set it themselves.
 delete process.env.CODEX_SANDBOX;
@@ -2460,14 +2460,20 @@ test('remediationNote: the re-check command for any High or Medium at any round 
  const inherited=[{source:'a'.repeat(64),count:1,result:'Q1 Reach'}];
  for(const round of [1,2]){const st=state(round,'ASC-REVIEW high=0 medium=0 low=1 question=0');st.review.carriedQuestions=inherited;const note=remediationNote(st,'/cli.mjs');assert(note.includes('--in-scope-question <id>'),note);assert.equal(note.includes('再確認をもう起動できない'),false,note);assert(note.includes('再確認をする: ')&&!note.includes('最後の再確認'),note);} // #2865: no round limit
  const alone=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=0 question=2'),'/cli.mjs');
- assert(alone.startsWith(`${MARK}${questionNote(0,2)}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする: 質問r0-Q1、r0-Q2ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review --in-scope-question r0-Q1 --in-scope-question r0-Q2 --prompt-file ')&&alone.includes(' ／ 届かなければ（未確認）: node /cli.mjs host-session claude /w ')&&alone.includes('--previous-review /o/review --unreached-question r0-Q1 --unreached-question r0-Q2 --prompt-file ')&&!alone.includes('probe '),alone);
+ assert(alone.startsWith(`${MARK}${questionNote(0,2)}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする: 質問r0-Q1、r0-Q2ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届かなければ（未確認）は再確認は要らない（PR本文に記録する）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review --in-scope-question r0-Q1 --in-scope-question r0-Q2 --prompt-file ')&&!alone.includes('probe '),alone);
+ // CodeRabbit on #2868: with nothing to change, every re-check the line offers is one host-session runs at the same HEAD:
+ // no --unreached-question command (sameHeadRecheck refuses it, remediationScope: "Nothing was committed"), and the line
+ // ends with the in-scope command. With a Low, the unreached command is offered only for a committed Low fix.
+ assert(!alone.includes('--unreached-question')&&/--in-scope-question r0-Q2 --prompt-file \S+ --output-dir \S+ && cat \S+$/.test(alone),alone);
+ assert.equal(sameHeadRecheck({open:0,inScope:0}),false);assert.equal(sameHeadRecheck({open:0,inScope:2}),true);
+ for(const round of [0,2]){const low=remediationNote(state(round,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');assert(low.includes(`届かなければ（未確認）は、Lowを直してcommitしなければ再確認は要らない（PR本文に記録する）。届いたら（対象内）: node /cli.mjs`)&&low.includes(` ／ 届かない質問を残してLowを直してcommitしたなら（未確認）: node /cli.mjs host-session claude /w `)&&low.includes(`--unreached-question r${round}-Q1 --prompt-file`),low);}
  // #2179 independent review M1: a question of re-check 1 found reached gets the last re-check (host-session runs it with
  // --in-scope-question) at any round (#2865).
  const mixed=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');
  assert(mixed.includes('認可の過剰な許可の指摘は重要度の表記によらず直す。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。'),mixed);
  assert(mixed.includes('既に是正済みなら同じHEADのまま'),mixed);
  const one=remediationNote(state(1,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');
- assert(one.startsWith(`${MARK}${questionNote(1,1)}認可の過剰な許可は判断者へ報告する。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする: 質問r1-Q1ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --in-scope-question r1-Q1 --prompt-file')&&one.includes('--previous-review /o/review --unreached-question r1-Q1 --prompt-file'),one);
+ assert(one.startsWith(`${MARK}${questionNote(1,1)}認可の過剰な許可は判断者へ報告する。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする: 質問r1-Q1ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届かなければ（未確認）は、Lowを直してcommitしなければ再確認は要らない（PR本文に記録する）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --in-scope-question r1-Q1 --prompt-file')&&one.includes('--previous-review /o/review --unreached-question r1-Q1 --prompt-file'),one);
  const two=remediationNote(state(2,'ASC-REVIEW high=0 medium=0 low=0 question=1'),'/cli.mjs');
  assert(two.startsWith(`${MARK}${questionNote(2,1)}`)&&two.includes('--in-scope-question r2-Q1')&&!two.includes('再確認をもう起動できない'),two);
  // The questions a re-check was asked about go to the next re-check again while High or Medium remain (merge-check accepts

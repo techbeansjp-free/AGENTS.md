@@ -1261,7 +1261,11 @@ export function remediationNote(state,cli=ascCli()){
  // The always-Medium kinds (verdictSection) are not dropped for an unknown reach.
  if(!found&&hasQuestions){
   const questionLow=verdict.low>0?`${lowOnly?'認可の過剰な許可の指摘は重要度の表記によらず直す。':'認可の過剰な許可は判断者へ報告する。'}質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。`:'';
-  return `${head}${branchNote}${questionLow}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする${splitNote('--previous-review')}: ${command}`;
+  // CodeRabbit on #2868: an unreached question alone changes nothing, and host-session refuses a re-check of the same HEAD
+  // without an in-scope question (remediationScope), so the unreached route is the PR record; its re-check command is
+  // offered only after a committed Low fix (as review-run's question lines say). The line still ends with a command.
+  const questionCommand=choose.length?`質問${choose.join('、')}ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届かなければ（未確認）は${verdict.low>0?'、Lowを直してcommitしなければ':''}再確認は要らない（PR本文に記録する）。届いたら（対象内）: ${commandWith(flagsOf('--in-scope-question'))}${verdict.low>0?` ／ 届かない質問を残してLowを直してcommitしたなら（未確認）: ${commandWith(flagsOf('--unreached-question'))}`:''}`:command;
+  return `${head}${branchNote}${questionLow}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする${splitNote('--previous-review')}: ${questionCommand}`;
  }
  // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.
  if(lowOnly)return `${head}Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
