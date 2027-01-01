@@ -594,15 +594,16 @@ const codexHook=(kind,matcher,timeout=10)=>()=>({...matcher?{matcher}:{},hooks:[
 // CLI (two more Node processes). The candidates are matched on the input's bytes (latin1: one character per byte, as
 // LC_ALL=C grep reads them; ASCII case folding, and Latin-1 letters too, which only starts Node more often), written
 // in the command as \x escapes so no quote, dollar or backslash pair of any shell is in it. The same switch
-// (ASC_SECRET_GUARD, ASC_PROMPT_CONTEXT: 0, off, false, no) ends it first; an input it cannot read starts the adapter on
-// the inherited stdin.
+// (ASC_SECRET_GUARD, ASC_PROMPT_CONTEXT: 0, off, false, no) ends it first.
 const latin1Escaped=text=>[...Buffer.from(text,'utf8').toString('latin1')].map(c=>/[A-Za-z0-9]/.test(c)?c:'\\x'+c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
 const INHERITED_STDIO="stdio:['inherit','inherit','ignore']";
 const codexPrefiltered=(kind,variable,candidates)=>()=>{
  if(!codexRunner.includes(INHERITED_STDIO))throw Error('codexRunner changed: update codexPrefiltered');
- // review 002: no `!` (cmd.exe with delayed expansion drops it, M-L2); an input it cannot read (M3) starts the runner as
- // the releases before did, with the stdin inherited, so the adapter reads the prompt itself and the guard still checks it.
- const runner="try{const v=process.env."+variable+"||'';if(['0','off','false','no'].includes(v.toLowerCase())===false){let i=null;try{i=require('node:fs').readFileSync(0)}catch{}if(i===null){"+codexRunner+"}else if(new RegExp('"+latin1Escaped(candidates)+"','i').test(i.toString('latin1'))){"+codexRunner.replace(INHERITED_STDIO,"input:i,stdio:['pipe','inherit','ignore']")+"}}}catch{}";
+ // review 002: no `!` (cmd.exe with delayed expansion drops it, L2). Review 003 M3: stdin is read as the adapter reads it
+ // (process.stdin data/end, which waits on a pipe that is still open instead of stopping at EAGAIN as readFileSync(0)
+ // does), and the adapter always gets every byte read. An input that ends empty, or a read that fails, starts the adapter
+ // with what was read (it errs on checking), so no prompt skips the guard because the runner could not read it.
+ const runner="try{const v=process.env."+variable+"||'';if(['0','off','false','no'].includes(v.toLowerCase())===false){const c=[];let done=false;const go=i=>{if(done)return;done=true;"+codexRunner.replace(INHERITED_STDIO,"input:i,stdio:['pipe','inherit','ignore']")+"};process.stdin.on('data',d=>c.push(d)).on('end',()=>{const i=Buffer.concat(c);if(i.length===0||new RegExp('"+latin1Escaped(candidates)+"','i').test(i.toString('latin1')))go(i);done=true}).on('error',()=>go(Buffer.concat(c)))}}catch{}";
  return {hooks:[{type:'command',command:'node -e "'+runner+'" '+kind,timeout:10}]};
 };
 export const codexSecretHookEntry=codexPrefiltered('secret-guard','ASC_SECRET_GUARD',SECRET_CANDIDATES);

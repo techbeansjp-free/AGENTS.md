@@ -12,7 +12,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {execFileSync,spawnSync} from 'node:child_process';
+import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {spawnBounded} from './helpers/load-bounds.mjs';
 import {Readable} from 'node:stream';
 import {projectAssets,uninstallProjectAssets,secretHookEntry,notifyHookEntry,delegationStopHookEntry,legacyDelegationStopHookEntry,SECRET_HOOK_COMMAND,EDIT_HOOK_PATH,CODEX_HOOK_PATH,CODEX_HOOK_COMMAND,codexSecretHookEntry,codexPromptHookEntry,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
@@ -264,8 +264,8 @@ test('the Codex secret guard and prompt context commands start the adapter on th
  assert.equal(run(secret,aws,{PATH:onlyNode}).stdout,`RAN secret-guard ${aws.length}`);
  assert.equal(run(promptCommand,'マージして',{PATH:onlyNode}).stdout,'RAN prompt-context 5');
  assert.equal(run(secret,'テスト',{PATH:onlyNode}).stdout,'');
- // Review 002 M3: an input the runner cannot read (here a directory as stdin) starts the adapter on the inherited stdin,
- // so the guard still reads the prompt itself, as with the entry of the releases before.
+ // Review 002 M3: an input the runner cannot read (here a directory as stdin, which ends empty) still starts the adapter,
+ // so the guard errs on checking.
  const started=tempDir('asc-codex-unread-');t.after(()=>fs.rmSync(started,{recursive:true,force:true}));
  put(path.join(started,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs'),"process.stdout.write('STARTED '+process.argv[2]);\n");
  put(path.join(started,'.agent-skill-chain/managed-runtime/src/runtime-files.json'),JSON.stringify(['src/codex-hook.mjs']));
@@ -275,6 +275,25 @@ test('the Codex secret guard and prompt context commands start the adapter on th
  }
 });
 const shellWord=s=>`'${s.replaceAll("'","'\\''")}'`;
+
+// Review 003 M3: the runner reads stdin as the adapter does, so a pipe the writer holds open (the prompt written in parts,
+// with pauses, before the close) still reaches the adapter whole, and a secret-bearing prompt is checked.
+test('the Codex secret guard runner waits for a pipe that stays open and passes the whole prompt on',async t=>{
+ const dir=tempDir('asc-codex-delayed-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ put(path.join(dir,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs'),"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write('RAN '+process.argv[2]+' '+JSON.parse(s).prompt.length));\n");
+ put(path.join(dir,'.agent-skill-chain/managed-runtime/src/runtime-files.json'),JSON.stringify(['src/codex-hook.mjs']));
+ const payload=JSON.stringify({session_id:'s',turn_id:'t',transcript_path:null,cwd:dir,hook_event_name:'UserPromptSubmit',model:'m',prompt:`token ${gh} here`});
+ const pause=ms=>new Promise(r=>setTimeout(r,ms));
+ const child=spawn('/bin/sh',['-c',codexSecretHookEntry().hooks[0].command],{cwd:dir,env:{PATH:process.env.PATH},stdio:['pipe','pipe','pipe']});
+ let out='';child.stdout.on('data',d=>out+=d);
+ const closed=new Promise(r=>child.on('close',r));
+ const cut=payload.indexOf('ghp_')+6;
+ await pause(200);child.stdin.write(payload.slice(0,cut));
+ await pause(300);child.stdin.write(payload.slice(cut));
+ await pause(300);child.stdin.end();
+ assert.equal(await closed,0);
+ assert.equal(out,`RAN secret-guard ${`token ${gh} here`.length}`);
+});
 
 test('the notification is opt-in: shown with optIn, a plain --apply neither adds nor records it, --notify-hook adds it, --no-notify-hook declines it',t=>{
  const f=fixture(t),plain=extra=>opts(f,{notifyHook:false,...extra});
