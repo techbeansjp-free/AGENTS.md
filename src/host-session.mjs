@@ -30,6 +30,7 @@ import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs'
 import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings,PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA} from './review-record.mjs';
 import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
 import {sameHeadRecheck,carriedQuestionRecord,carriedQuestionPart,CARRIED_MAX} from './review-evidence.mjs';
+import {distributionMatch,releaseCacheDir,distributionLine} from './distribution-match.mjs';
 
 /** `claude-subagent` launches nothing: it checks the distributed Claude Code subagent definition and writes the request. */
 const HOSTS=['claude','codex','claude-subagent'];
@@ -62,6 +63,7 @@ export function sessionOptions(args){
   // uncommitted changes on purpose does not give it.
   // A re-check of the same HEAD whose open findings a verification alone settles (sameHeadRecheck); it spends a round.
   if(args[i]==='--verification-only'){if(options.verificationOnly)throw Error(`host-session option --verification-only is a duplicate: give it once. ${usage(options.host)}`);options.verificationOnly=true;continue;}
+  if(args[i]==='--distribution'){if(options.distribution)throw Error(`host-session option --distribution is a duplicate: give it once. ${usage(options.host)}`);options.distribution=true;continue;}
   if(args[i]==='--expect-clean'){if(options.expectClean)throw Error(`host-session option --expect-clean is a duplicate: give it once. ${usage(options.host)}`);options.expectClean=true;continue;}
   if((args[i]==='--diff-path'||args[i]==='--previous-review'||args[i]==='--in-scope-question'||args[i]==='--unreached-question'||args[i]==='--claim-legacy-review')&&args[i+1]===undefined)throw Error(`host-session option ${args[i]} needs a value. ${usage(options.host)}`);
   if(args[i]==='--diff-path'){options.diffPaths.push(args[++i]);continue;}
@@ -95,6 +97,7 @@ export function sessionOptions(args){
  if(options.outputDir!==undefined&&!options.outputDir.trim())throw Error('Missing host-session outputDir: omit --output-dir to let ASC create a new directory');
  if(options.diffBase!==undefined&&(!options.diffBase.trim()||options.diffBase.startsWith('-')))throw Error('Invalid diff-base');
  if(options.diffPaths.length&&options.diffBase===undefined)throw Error('diff-path requires diff-base');
+ if(options.distribution&&(options.diffBase===undefined||options.diffPaths.length||options.previousReviews.length))throw Error('--distribution is for a first review of the whole change: give it with --diff-base, without --diff-path or --previous-review');
  if(options.expectHead!==undefined&&!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(options.expectHead))throw Error('Invalid expect-head: give the full commit SHA of the HEAD to review');
  if(options.diffPaths.some(item=>!item.trim()||/[\r\n\x00]/.test(item)))throw Error('Invalid diff-path');
  if(options.previousReviews.some(item=>!item.trim()))throw Error('Invalid previous-review');
@@ -133,6 +136,18 @@ const pathSetHash=paths=>createHash('sha256').update(paths.join('\0')).digest('h
  * `segment` ({index, count, limit}) takes the index-th piece of the single path in `paths`, cut by segmentDiffText from
  * that path's whole diff, so the same call at completion gives the same piece.
  */
+/**
+ * #2843: the exclusion a first review takes from src/distribution-match.mjs: the record of the matched paths (kept in
+ * the diff record), or null when the change is reviewed whole. A change that matches as a whole needs no Reviewer.
+ */
+function distributionExclusion(targetDirectory,targetHead,diffBase,match=distributionMatch){
+ let mergeBase;try{mergeBase=git(targetDirectory,['merge-base',diffBase,targetHead]).trim();}catch{return null;}
+ const m=match({cwd:targetDirectory,mergeBase,head:targetHead,cacheDir:releaseCacheDir(targetDirectory)});
+ if(m.kind==='distribution-only')throw Error(`${distributionLine(m)}. Every changed path matches the official release, so no Reviewer is launched: check it with merge-check --distribution. Nothing was launched`);
+ if(m.kind!=='mixed'){process.stderr.write(`${distributionLine(m)}; the whole change is reviewed.\n`);return null;}
+ process.stderr.write(`${distributionLine(m)}.\n`);
+ return {from:m.from,to:m.to,release:m.release,mergeBase:m.mergeBase,excluded:m.excluded.length,excludedSha256:m.excludedSha256,excludedPathList:m.excluded};
+}
 export function reviewDiff({segment,split,...options}){
  if(!segment){const diff=reviewDiffWhole(options);if(split)diff.record.split=split;return diff;}
  const whole=reviewDiffWhole({...options,maxBytes:REVIEW_SPLIT_MAX_TOTAL_BYTES});
@@ -147,7 +162,7 @@ export function reviewDiff({segment,split,...options}){
 }
 // #2421: one diff is one Git read pass, so the untracked list it names and then diffs is read once.
 const reviewDiffWhole=options=>oneGitReadPass(()=>reviewDiffWholeNow(options));
-function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolvedBase,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES,reduced=null}){
+function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolvedBase,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES,reduced=null,distribution=null}){
  // Every command runs at the repository top level, so tracked, untracked and --diff-path names share one root even
  // when the target is a subdirectory. Only diff output counts toward the limit; names and object IDs use a fixed buffer.
  let top;try{top=fs.realpathSync(gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel'])));}catch{throw Error('Cannot resolve the repository top level of the target');}
@@ -173,21 +188,26 @@ function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolved
  // #2753: a re-check after merges of the base shows the change the PR made since the previous review, the base's changes
  // that overlap the PR's lines and the resolutions (reducedRecheckDiff); the whole diff is kept as evidence beside it.
  const fullCommitted=reduced?run(['diff',...options,mergeBase,targetHead,...spec]):null;
- const committed=reduced?diffRun(['diff',...options,reduced.tree,targetHead,...spec]):diffRun(['diff',...options,mergeBase,targetHead,...spec]);
+ // #2843: the committed paths that match the official release (src/distribution-match.mjs) are left out of the text and
+ // named in their own section; they stay in the covered paths, and merge-check checks the match again.
+ const matched=distribution?distribution.excludedPathList.filter(file=>covered.includes(file)):[];
+ const committedSpec=matched.length?[...spec,...matched.map(file=>`:(exclude,literal)${file}`)]:spec;
+ const committed=reduced?diffRun(['diff',...options,reduced.tree,targetHead,...spec]):diffRun(['diff',...options,mergeBase,targetHead,...committedSpec]);
+ const matchedSection=matched.length?`### matched the official release ${distribution.to} (${distribution.release.tag}, tarball sha256 ${distribution.release.tarballSha256}), not shown: ${matched.length} committed path(s) whose entries are exactly what project-assets of that release writes on the merge base ${mergeBase} (checked by machine; merge-check checks it again)\n${matched.map(file=>`${JSON.stringify(file)}\n`).join('')}`:'';
  const overlap=reduced?run(['diff','--no-renames','-z','--name-only',reduced.start,reduced.baseCommit,...spec]).split('\0').filter(Boolean).map(file=>baseOverlapDiff(run,{start:reduced.start,previous:mergeBase,base:reduced.baseCommit,file})).join(''):'';
  const uncommitted=diffRun(['diff',...options,targetHead,...spec]);
  const untracked=run(['ls-files','--others','--exclude-standard','-z',...spec]).split('\0').filter(Boolean);
  // A nested repository is listed as `dir/` and cannot be diffed as a file; it is named instead.
  const nested=untracked.filter(file=>file.endsWith('/'));
  const added=untracked.filter(file=>!file.endsWith('/')).map(file=>diffRun(['diff',...options,'--no-index','--',GIT_NULL_DEVICE,file],{codes:[0,1]}));
- const head=reduced?`### committed (the PR's own change since the previous review and the resolutions): git diff ${reduced.tree} ${targetHead} (${reduced.tree} is git merge-tree --write-tree of the previous review's HEAD ${mergeBase} and the base ${reduced.baseCommit}; conflict markers in it are the conflicts the resolution replaced)\n${committed}### base changes that overlap the PR's lines: git diff ${reduced.start} ${reduced.baseCommit}, the hunks within ${OVERLAP_MARGIN} lines of a line the PR changed (git diff ${reduced.start} ${mergeBase})\n${overlap}`:`### committed: git diff ${mergeBase} ${targetHead}\n${committed}`;
+ const head=reduced?`### committed (the PR's own change since the previous review and the resolutions): git diff ${reduced.tree} ${targetHead} (${reduced.tree} is git merge-tree --write-tree of the previous review's HEAD ${mergeBase} and the base ${reduced.baseCommit}; conflict markers in it are the conflicts the resolution replaced)\n${committed}### base changes that overlap the PR's lines: git diff ${reduced.start} ${reduced.baseCommit}, the hunks within ${OVERLAP_MARGIN} lines of a line the PR changed (git diff ${reduced.start} ${mergeBase})\n${overlap}`:`### committed: git diff ${mergeBase} ${targetHead}${matched.length?' (without the paths of the next section)':''}\n${committed}${matchedSection}`;
  const text=`${head}### uncommitted: git diff ${targetHead}\n${uncommitted}### untracked: ${untracked.length} files\n${added.join('')}${nested.map(dir=>`### untracked nested repository, not diffed: ${dir}\n`).join('')}`;
  const bytes=Buffer.byteLength(text);
  if(bytes>maxBytes)throw tooLarge(`is ${bytes} bytes, over`);
  // Binary files and files with a -diff attribute show no content; they are named so the Reviewer reads them.
  const binary=[...text.matchAll(/^Binary files (.+) differ$/gm)].map(match=>match[1]);
  const full=reduced?`### committed: git diff ${mergeBase} ${targetHead}\n${fullCommitted}`:null;
- return {text,...(full?{fullText:full}:{}),record:{base,baseCommit,mergeBase,head:targetHead,paths,...scope,coveredPathList:covered,untrackedFiles:untracked.length,nestedRepositories:nested,binary,bytes,sha256:createHash('sha256').update(text).digest('hex'),file:'diff.patch',
+ return {text,...(full?{fullText:full}:{}),record:{base,baseCommit,mergeBase,head:targetHead,paths,...scope,coveredPathList:covered,...(distribution?{distribution}:{}),untrackedFiles:untracked.length,nestedRepositories:nested,binary,bytes,sha256:createHash('sha256').update(text).digest('hex'),file:'diff.patch',
   ...(full?{reduced:{tree:reduced.tree,start:reduced.start,baseCommit:reduced.baseCommit,file:REDUCED_FULL_FILE,fullBytes:Buffer.byteLength(full),fullSha256:createHash('sha256').update(full).digest('hex')}}:{})}};
 }
 /** #2753: the whole committed diff of a re-check whose Reviewer was given the reduced one (evidence; the Reviewer did not read it). */
@@ -267,9 +287,9 @@ export function segmentDiffText(text,limit){
 /** #2421: one plan reads the change once (one Git read pass): the whole diff and the diff of each file share the same
  * top level, merge base and changed path set instead of asking Git again for each file. */
 export function planReviewParts(options){return oneGitReadPass(()=>planReviewPartsNow(options));}
-function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES,maxParts=REVIEW_SPLIT_MAX_PARTS}){
+function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=REVIEW_DIFF_MAX_BYTES,maxParts=REVIEW_SPLIT_MAX_PARTS,distribution=null}){
  const total=maxBytes*maxParts;
- let whole;try{whole=reviewDiffWhole({targetDirectory,targetHead,base,paths,maxBytes:total});}
+ let whole;try{whole=reviewDiffWhole({targetDirectory,targetHead,base,paths,maxBytes:total,distribution});}
  catch(error){if(error.hostSessionDiagnostic)throw Object.assign(Error(`Review diff is over ${total} bytes (${maxParts} parts of ${maxBytes} bytes): too large for one review. Split the change into smaller pull requests`),{hostSessionDiagnostic:error.hostSessionDiagnostic});throw error;}
  const covered=whole.record.coveredPathList,budget=maxBytes-PART_HEADROOM;
  // Size of each path: its blocks in the whole diff (a header names it as `diff --git a/<path> b/<path>`, quoted as Git
@@ -280,11 +300,11 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
  // The section line that follows the last block of a section is not part of that block (only at a line start: a diff
  // line that quotes it starts with +, - or a space).
  for(const block of blocks){const file=header.get(block.split('\n',1)[0]);if(file!==undefined)sizes.set(file,sizes.get(file)+Buffer.byteLength(block.replace(/^### (?:uncommitted|untracked)[^\n]*\n[\s\S]*$/m,'')));}
- const exact=file=>Buffer.byteLength(reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:whole.record.baseCommit,paths:[`:(literal)${file}`],maxBytes:total}).text);
+ const exact=file=>Buffer.byteLength(reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:whole.record.baseCommit,paths:[`:(literal)${file}`],maxBytes:total,distribution}).text);
  for(const file of covered)if(!sizes.get(file))sizes.set(file,exact(file));
  let parts=pack(sizes);
  // The sizes read from the headers are checked: a part over the limit is planned again from each path's own diff.
- const over=parts.some(part=>!part.segment&&(()=>{try{reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:whole.record.baseCommit,paths:part.paths,maxBytes});return false;}catch(error){if(error.hostSessionDiagnostic)return true;throw error;}})());
+ const over=parts.some(part=>!part.segment&&(()=>{try{reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:whole.record.baseCommit,paths:part.paths,maxBytes,distribution});return false;}catch(error){if(error.hostSessionDiagnostic)return true;throw error;}})());
  if(over){for(const file of covered)sizes.set(file,exact(file));parts=pack(sizes);}
  if(parts.length>maxParts)throw Error(`Review diff needs ${parts.length} parts of ${maxBytes} bytes, more than ${maxParts}: too large for one review. Split the change into smaller pull requests`);
  return {base:whole.record.base,baseCommit:whole.record.baseCommit,mergeBase:whole.record.mergeBase,bytes:whole.record.bytes,scope:{paths:covered.length,sha256:pathSetHash(covered)},parts:parts.map(({paths,segment})=>segment?{paths,segment}:{paths})};
@@ -294,7 +314,7 @@ function planReviewPartsNow({targetDirectory,targetHead,base,paths=[],maxBytes=R
   const size=sizes.get(file);
   if(size>budget){
    // One path over the limit: its own parts, one segment each (the segment line takes some of the headroom).
-   const own=reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:whole.record.baseCommit,paths:[`:(literal)${file}`],maxBytes:total});
+   const own=reviewDiffWhole({targetDirectory,targetHead,base,baseCommit:whole.record.baseCommit,paths:[`:(literal)${file}`],maxBytes:total,distribution});
    const limit=budget-1024,count=segmentDiffText(own.text,limit).length;
    current=null;for(let index=1;index<=count;index++)parts.push({paths:[`:(literal)${file}`],segment:{index,count,limit}});
    continue;
@@ -487,7 +507,7 @@ function worktreeState(targetDirectory){
 /** The review diff and the tracked and untracked counts at completion must be those recorded at preparation. */
 function assertTreeUnchanged({targetDirectory,targetHead,diff,review}){
  if(diff){
-  const again=reviewDiff({targetDirectory,targetHead,base:diff.base,baseCommit:diff.baseCommit,paths:diff.paths,reduced:diff.reduced??null,segment:diff.segment&&{index:diff.segment.index,count:diff.segment.count,limit:diff.segment.limit}});
+  const again=reviewDiff({targetDirectory,targetHead,base:diff.base,baseCommit:diff.baseCommit,paths:diff.paths,reduced:diff.reduced??null,distribution:diff.distribution??null,segment:diff.segment&&{index:diff.segment.index,count:diff.segment.count,limit:diff.segment.limit}});
   if(again.record.sha256!==diff.sha256)throw Error('Review diff changed during session');
  }
  if(review?.worktree){
@@ -1957,9 +1977,12 @@ export async function runHostSession(options){
  if(host!=='codex'&&targetHead&&diffBase===undefined)throw Error(`${host} requires --diff-base for a Git target`);
  if(diffBase!==undefined&&!targetHead)throw Error('diff-base requires a Git target');
  const maxBytes=options.diffMaxBytes??REVIEW_DIFF_MAX_BYTES;
+ // #2843: --distribution (a first review from review-run): the paths that match the official release are left out of
+ // the diff, judged here once for every part (src/distribution-match.mjs). Nothing matched: the whole change is reviewed.
+ if(options.distribution&&!part&&!options.distributionExclusion)options.distributionExclusion=distributionExclusion(targetDirectory,targetHead,diffBase,options.matchDistribution);
  const makeDiff=()=>{
   if(diffBase===undefined)return null;
-  try{return reviewDiff({targetDirectory,targetHead,base:diffBase,baseCommit:part?.baseCommit,paths:diffPaths,maxBytes,segment:part?.segment,split:part?.record,reduced:part?null:scope?.reduced??null});}catch(error){
+  try{return reviewDiff({targetDirectory,targetHead,base:diffBase,baseCommit:part?.baseCommit,paths:diffPaths,maxBytes,segment:part?.segment,split:part?.record,reduced:part?null:scope?.reduced??null,distribution:options.distributionExclusion??null});}catch(error){
    // #2315: past the limit, claude and codex split the review themselves (runSplitReview), a first review and a re-check
    // alike. The subagent route (one Agent call per request) still stops: the parent splits it with --diff-path.
    if(error.hostSessionDiagnostic&&!part&&!subagent)throw Object.assign(error,{splitReview:true});
@@ -2261,7 +2284,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
  }
  // #2179: the open findings of an earlier chain of the worktree's review-run record, read once: every part carries them.
  // #2502: a re-check too large to split names the new first review too (a full review takes over what the chain left open).
- let plan;try{plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts});}
+ let plan;try{plan=planReviewParts({targetDirectory,targetHead,base:diffBase,paths:diffPaths,maxBytes,maxParts:options.diffMaxParts,distribution:options.distributionExclusion??null});}
  catch(error){if(previous&&error instanceof Error&&!error.code)error.message+=fullReviewWay(targetDirectory,previous.base);throw error;}
  if(options.retryInitialBase!==undefined&&plan.mergeBase!==options.retryInitialBase)throw Error('The merge base of the incomplete review changed. Nothing was launched');
  const carried=targetHead?await carriedFindings(targetDirectory,previous,branch,plan.mergeBase,options.legacyClaims):null;

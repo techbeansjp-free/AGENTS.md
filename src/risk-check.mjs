@@ -401,7 +401,7 @@ function pendingFiles(worktree,unread){
 
 /** Gate over the local diff, plus the clean-tree and deploy-on-merge checks. #2179 (design C): only a docs-only change
  * is light, so risk-check runs no test (review-run runs the project's test before the review). */
-export function riskCheck(worktree,base){
+export function riskCheck(worktree,base,{distribution=null}={}){
  const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
@@ -426,7 +426,10 @@ export function riskCheck(worktree,base){
   if(!dirty)out.method=methodRecord(worktree,base)??undefined;
  }catch(error){out.reasons.push(error.message);}
  out.path=out.reasons.length?'normal':'light';
- if(out.path==='normal')out.review=reviewLaunch(worktree,base);
+ // #2843: the comparison with the official release (riskDistribution of src/distribution-match.mjs, given by the CLI and
+ // review-run, so a hook that reads this module's settings does not load it). The light path is not changed by it.
+ if(distribution&&out.path==='normal'&&out.head&&out.mergeBase&&!out.uncommitted&&out.files.includes('.agent-skill-chain/runtime.json'))out.distribution=distribution(worktree,out.mergeBase,out.head)??undefined;
+ if(out.path==='normal')out.review=out.distribution?.kind==='distribution-only'?distributionReview(out):reviewLaunch(worktree,base);
  return out;
 }
 /** #2179 (C4): the whole result as a file in a new directory (not removed here), for the light path, whose stdout is the one verdict line. Returns the path, or null when it cannot be
@@ -438,12 +441,18 @@ export function saveResult(result){
  }catch{return null;}
 }
 
+/** #2843: the next step of a change whose every path matches the official release: no Reviewer, merge-check --distribution. */
+function distributionReview(r){
+ return `独立レビューは要らない（変更のすべてのpathが公式の配布物 ${r.distribution.release.tag} と一致する）。必須の検査は要る。PRを作り、このrepositoryのcheckoutで\`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --distribution\`を実行する（Releaseの取得と照合をやり直す）。`;
+}
 /** #2179: the first line of the CLI's stdout: the decision and the next step, before the JSON (which starts on line 2). */
 export function verdictLine(r,jsonFile){
  // #2179: the record comes before the pointer to the JSON: the path of the saved JSON stays the end of the line.
  const method=r.method?`${methodLine(r.method)} `:'';
  if(r.uncommitted)return `ASC risk-check: uncommitted changes (${r.uncommitted.count}) — commit them, then run risk-check again; this result is not the decision. JSONは2行目以降。`;
  if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。${method}${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
+ if(r.distribution?.kind==='distribution-only')return `ASC risk-check: path=normal distribution=only — ${r.review} ${method}JSONは2行目以降。`;
+ if(r.distribution?.kind==='mixed')return `ASC risk-check: path=normal distribution=mixed — 独立レビューを行う。公式の配布物と一致する${r.distribution.excluded}個のpathはReviewerに渡さない（review-runが行う。手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。${method}JSONは2行目以降。`;
  return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。${method}JSONは2行目以降。`;
 }
 
@@ -484,5 +493,6 @@ export function reviewLaunch(worktree,base,{packageRoot,platform=process.platfor
   `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
   '（出力の最後の行にも結果とstatus.jsonのpathが出る。モデルはASCが決めるので`--model`は付けない。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
   REVIEW_REQUEST_BRIEF+
+  '配布資産を新しい版へ更新した変更では、`host-session`に`--distribution`を足すと、公式の配布物と一致するpathをReviewerに渡さない（照合できなければ全体を渡す）。'+
   '`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う。';
 }
