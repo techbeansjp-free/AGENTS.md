@@ -4200,6 +4200,9 @@ assert.equal(result.passed,true,`${n} commits`);assert.equal(closing.status,'inf
  const other=many(281);other.commits[280]={sha:sha(999),commit:{message:'x'}};other.compare[`${MAIN}...${HEAD}`]=answer(other.commits);refused(other,/do not include the PR head/);
  // No full base SHA to compare from.
  const noBase=many(281);noBase.pr.baseRefOid='main';refused(noBase,/not a full SHA/);
+ const shortSha=many(281);shortSha.commits[5]={...shortSha.commits[5],sha:'123'};shortSha.compare[`${MAIN}...${HEAD}`]=answer(shortSha.commits);refused(shortSha,/no full SHA/);
+ const noSha=many(281);noSha.commits[5]={commit:noSha.commits[5].commit};noSha.compare[`${MAIN}...${HEAD}`]=answer(noSha.commits);refused(noSha,/no full SHA/);
+ const noMsg=many(281);noMsg.commits[5]={sha:noMsg.commits[5].sha};noMsg.compare[`${MAIN}...${HEAD}`]=answer(noMsg.commits);refused(noMsg,/no readable message/);
  // After merge: the merge commit's first parent (not the base tip or baseRefOid) is compared with the PR head.
  const merged=(parents)=>{const w=many(281,270);Object.assign(w.pr,{state:'MERGED',merged:true,mergedAt:'2026-12-01T00:00:00Z',mergeCommit:{oid:MERGE}});w.compare[`${MERGE}...main`]='ahead';
   w.commitInfo[MERGE]={commit:{tree:{sha:'t1'}},parents};w.commitInfo[HEAD]={commit:{tree:{sha:'t1'}}};w.compare[`${P1}...${HEAD}`]=w.compare[`${MAIN}...${HEAD}`];delete w.compare[`${MAIN}...${HEAD}`];w.issues[9]={state:'closed',state_reason:'completed'};w.pr.body='';return w;};

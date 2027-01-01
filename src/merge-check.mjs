@@ -1012,6 +1012,8 @@ function prCommits(gh,repo,number,pr,afterMerge=false){
  if(!SHA.test(base??'')||!SHA.test(head??''))throw Error(`the ${afterMerge?'merge commit\'s first parent':'PR base'} or head is not a full SHA, so the commits cannot be compared`);
  let total=null;
  const rows=pages(gh,`repos/${repo}/compare/${base}...${head}`,d=>{if(!Array.isArray(d?.commits))return null;if(total!==null&&d.total_commits!==total)throw Error('compare total_commits changed while it was read');total=d.total_commits;return d.commits;},d=>d?.total_commits);
+ // Every row must carry a full SHA and a message string (an empty message is read): a row without them is unreadable, not "no reference".
+ for(const c of rows){if(!SHA.test(c?.sha??""))throw Error(`a compare row has no full SHA (${String(c?.sha).slice(0,40)})`);if(typeof c?.commit?.message!=="string")throw Error(`commit ${c.sha} has no readable message`);}
  const shas=new Set(rows.map(c=>c?.sha));
  if(shas.size!==total||shas.size!==count)throw Error(`read ${shas.size} distinct commits; compare ${base}...${head} counts ${total} and the PR ${count}`);
  if(!shas.has(head))throw Error(`the commits read do not include the PR head ${head}`);
