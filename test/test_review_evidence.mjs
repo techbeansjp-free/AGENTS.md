@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {execFileBounded} from './helpers/load-bounds.mjs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
+import {QUESTION_ID,reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
 import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,undeclaredQuestions,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,normalizedNoQuestionResult,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,questionIssueDetail,reviewQuestionProblem,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
@@ -1198,4 +1198,9 @@ test('#2834: carriedQuestionText keeps the questions part only when it reads as 
   assert.equal(carriedQuestionMatches({...carried,...bad},record),false,JSON.stringify(Object.keys(bad)));
  const none={source:record.source,count:1,raisedAt:null};
  assert.equal(carriedQuestionMatches(carriedQuestionRecord(none),none),true);
+});
+
+test('#2865: a question id of any re-check round is read (no round limit; rounds past 99 too)',()=>{
+ for(const id of ['r0-Q1','r99-Q2','r100-Q1','r1234.5-Q3',`r150-${'a'.repeat(64)}-Q1`])assert.match(id,QUESTION_ID,id);
+ assert.doesNotMatch('r12345-Q1',QUESTION_ID);
 });

@@ -372,14 +372,14 @@ export function decidedFindingsSection(decided){
  const lines=[...decided.values()].map(f=>`${f.finding} of ${f.dir??'an earlier review'} (${f.id}): ${f.question?`bound to ${f.question}, decided ${f.decision}`:`decided ${f.decision}${f.issue?`, taken by Issue #${f.issue}`:''}`} (${f.where} by ${f.by}, ${f.at})`);
  return `\n\n## Earlier findings settled by the decision owner (data)\nThe decision owner decided these earlier findings in a PR comment, directly or by binding each to a question they decided; merge-check verifies each on GitHub. 対象外 means it is not fixed in this change; 保留 means the change may be merged with the decision left open.\n${fenced(lines.join('\n'),'text')}\nThey are not findings of this review: do not report them again (not as findings, not as questions, not as "unresolved" lines of earlier findings), and do not count them in the verdict. A finding of this HEAD that goes beyond what they say (another place, another input) is reported as usual.`;
 }
-export const QUESTION_ID=/^r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
+export const QUESTION_ID=/^r\d{1,4}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4}$/;
 /**
  * #2400: an id that carries a hash (a carried question r0-<status SHA-256>-Q<n>, or one after a base merge resolution) is
  * about 70 characters long, and a Reviewer shortened it in its answer line. The re-check request shows such a reached
  * question with a short alias, C<k> for the k-th of them in review.inScopeQuestions, and the record keeps that alias, so the
  * answer is read back to the original id (the id the PR body and merge-check record). Other ids are short and get none.
  */
-const HASHED_QUESTION_ID=/^(r\d{1,2}(?:\.\d{1,3})?)-([a-f0-9]{40}|[a-f0-9]{64})-Q(\d{1,4})$/;
+const HASHED_QUESTION_ID=/^(r\d{1,4}(?:\.\d{1,3})?)-([a-f0-9]{40}|[a-f0-9]{64})-Q(\d{1,4})$/;
 export function questionAliases(entries){let n=0;return entries.map(entry=>HASHED_QUESTION_ID.test(entry.id)?`C${++n}`:null);}
 export const QUESTIONS_HEADING='## ASC questions';
 // The answer line of a reached question is read in its exact form (questionResponseProblem): a reason after resolved, text
@@ -843,7 +843,7 @@ function questionReplies(result,sources=new Map(),{legacy=false,asked=[]}={}){
  const resolve=written=>{
   const alias=aliased.find(entry=>entry.alias===written);
   if(alias)return [alias.id];
-  const short=/^(r\d{1,2}(?:\.\d{1,3})?)-([a-fA-F0-9]*)(…|\.{3})?([a-fA-F0-9]*)-Q(\d{1,4})$/.exec(written);
+  const short=/^(r\d{1,4}(?:\.\d{1,3})?)-([a-fA-F0-9]*)(…|\.{3})?([a-fA-F0-9]*)-Q(\d{1,4})$/.exec(written);
   if(!short||aliased.some(entry=>entry.id===written))return [written];
   const [,round,head,ellipsis,tail,number]=short,start=head.toLowerCase(),end=tail.toLowerCase();
   if(!ellipsis&&start.length<8)return [written];
@@ -1048,7 +1048,7 @@ export function recheckLines(text){
 export const findingFullId=(statusSha256,id)=>`f-${statusSha256}-${id}`;
 // The local id is H<n>/M<n>, or, for the unresolved answer of a reached question in a re-check (a Medium by the request,
 // recheckSection), the id of that question: the open Medium is the question's own, so its decision settles it.
-export const FINDING_FULL_ID=/^f-([a-f0-9]{64})-([HM]\d{1,4}|r\d{1,2}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4})$/;
+export const FINDING_FULL_ID=/^f-([a-f0-9]{64})-([HM]\d{1,4}|r\d{1,4}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4})$/;
 /** The question whose unresolved answer a full finding id names, or null (an H<n>/M<n> finding or another value). */
 export const findingQuestion=fullId=>{const local=FINDING_FULL_ID.exec(String(fullId??''))?.[2];return local&&QUESTION_ID.test(local)?local:null;};
 /**
@@ -1509,10 +1509,12 @@ function inScopeQuestions(items,ids){
 }
 /** The questions of a chain by id (its groups from the first review on), numbered as merge-check numbers them. */
 function chainQuestions(items){
- const known=new Map(),groups=[];
+ // #2865: no fixed number of generations (re-checks have no limit); a status.json met again is a cycle.
+ const known=new Map(),groups=[],seen=new Set();
  let group=items;
- for(let step=0;;step++){
-  if(step>=64)throw Error(`${items[0].outputDir}: its previous reviews do not lead back to a first review`);
+ for(;;){
+  if(group.some(entry=>seen.has(entry.statusSha256)))throw Error(`${items[0].outputDir}: its previous reviews do not lead back to a first review`);
+  for(const entry of group)seen.add(entry.statusSha256);
   groups.unshift(group);
   if(group[0].status.review.kind==='initial')break;
   group=linkedReviewGroup(group[0].status.review.previous).map(entry=>({...entry,outputDir:path.dirname(entry.file)}));
@@ -2221,7 +2223,7 @@ export function linkedReviewGroup(links,{snapshots=new Map()}={}){
 export function previousReviewChainFiles(dirs,{relatedBranches=null,snapshots=new Map()}={}){
  let group=loadReviewStatus(dirs,{snapshots}),groups=[],seen=new Set(),seenFiles=new Set();
  for(;;){
-  if(!group.length||groups.length>=64)throw Error('The review chain has no complete group or is beyond its supported length');
+  if(!group.length)throw Error('The review chain has no complete group');
   for(const entry of group){
    const problem=entryProblem(entry);if(problem)throw Error(problem);
    const file=resolveReviewLocation(entry.file);
