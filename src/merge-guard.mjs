@@ -4,7 +4,7 @@
  *   checked HEAD, so the Agent goes on at once.
  * - #2826 (simplified, as #2829 removed the asks): only a merge written plainly is judged. A value the shell fills (a
  *   variable, `$(…)`) is not judged by how it is written: the evidence check then compares the PR and repository
- *   (src/merge-evidence.mjs), and GitHub binds the merge to the value. A literal value must be a full SHA (40 or 64 hex
+ *   (src/merge-evidence.mjs); the value itself is not compared. A literal value must be a full SHA (40 or 64 hex
  *   digits). Code that is not read (nested past the depth, an operation chosen at run time, a dialect) is not refused
  *   for that: the Host's permissions and GitHub's protection keep their part. `--disable-auto` is not a merge.
  * - #2314: a bound merge without the evidence of a passed merge-check is refused after this (src/merge-evidence.mjs).
@@ -116,7 +116,7 @@ export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
   const value=eq?eq[1]:cw[i+1];
   head=headOf(value,tokens[eq?i:i+1],live,source);
   // #2826 (simplified): a value the shell fills (a variable, $(…)) is not judged by how it is written: the evidence
-  // check compares the PR and repository instead (src/merge-evidence.mjs); GitHub binds the merge to the value
+  // check compares the PR and repository instead (src/merge-evidence.mjs); the value itself is not compared
   variable=head!=='missing'&&tokens[eq?i:i+1]?.expand===true;
   if(!eq)i++;
  }

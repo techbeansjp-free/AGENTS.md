@@ -86,6 +86,10 @@ test('other spellings of the same enqueue are read or refused, never passed unch
  assert.deepEqual(queueCalls(fromFile(ID)),[{variable:true,id:ID,sha:null}]);
  assert.equal(decide(root,fromFile(ID)),null);
  assert.deepEqual([...decide(root,fromFile('PR_other')).kinds],['merge.evidence']);
+ // review 001 H1: neither value read: no pass is of this enqueue
+ const neither=`gh api graphql -f query='${MUTATION}' -F id=@id.txt -F h=@head.txt`;
+ assert.deepEqual(queueCalls(neither),[{variable:true,id:null,sha:null}]);
+ assert.match(decide(root,neither)?.reason??'',/どちらも|値を命令から読めず/);
  // Not readable: refused even with the pass in place (#2826: by the gh api guard, which cannot read the query or the call).
  for(const command of [
   'gh api graphql --input q.json','gh api graphql --input - < q.json',`gh api graphql -F query=@q.graphql -f id=${ID} -f h=${H}`,

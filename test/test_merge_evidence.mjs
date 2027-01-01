@@ -85,10 +85,13 @@ test('another HEAD, PR or repository, or a HEAD in a variable, is refused',t=>{
  ])assert.match(decide(root,command)?.reason??'',why,command);
  // #2719: a full SHA the same command assigns literally is compared as written
  assert.equal(decide(root,`H=${H}; gh pr merge 12 --match-head-commit "\${H:?}"`),null);
- // #2826 (simplified): a HEAD the shell fills passes on a usable pass of its PR (GitHub binds the merge to the value)
+ // #2826 (simplified): a HEAD the shell fills passes on a usable pass of its PR (the value itself is not compared)
  for(const command of [`H=$(git rev-parse HEAD); gh pr merge 12 --match-head-commit "\${H:?}"`,`gh pr merge 12 --match-head-commit "$H"`,
-  `gh pr merge 12 --match-head-commit "$(gh pr view 12 --json headRefOid -q .headRefOid)"`,`gh pr merge --match-head-commit $H`])
+  `gh pr merge 12 --match-head-commit "$(gh pr view 12 --json headRefOid -q .headRefOid)"`])
   assert.equal(decide(root,command),null,command);
+ // review 001 H1: a HEAD the shell fills with no PR number is of no pass
+ for(const command of ['gh pr merge --match-head-commit $H','gh pr merge --squash --match-head-commit "$(git rev-parse HEAD)"'])
+  assert.match(decide(root,command)?.reason??'',/PR番号も書いていない/,command);
  // ...but never on an expired pass
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit "$H"`,{now:T0+EVIDENCE_TTL_MS+1})?.decision,'deny');
 });
@@ -485,7 +488,7 @@ test('#2437 review M1: passes and removals of a merge-check before #2437 and of 
  assert.deepEqual(revokeFailed(ARGS,{cwd:root,now:T0+500,read:failedRead(T0+200,T0+300)}),[legacy],'a failure removes it');
 });
 
-test('#2826: evidence follows a single leading literal cd to a checkout (later moves are not read for a full SHA)',t=>{
+test('#2826: evidence follows a single leading literal cd to a checkout, only up to the merge',t=>{
  const {root}=repo(t),{root:cwd}=repo(t);
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
  const run=`gh pr merge 12 --match-head-commit ${H}`;
@@ -500,21 +503,10 @@ test('#2826: evidence follows a single leading literal cd to a checkout (later m
  }
  assert.equal(decide(cwd,`cd ${root} && H=${H} && gh pr merge 12 --match-head-commit "$H" && [ -n "$H" ]`),null);
  assert.equal(decide(cwd,`cd ${root} && ${run.replace(H,OTHER)}`)?.decision,'deny');
- // #2826 (simplified): a full SHA and its PR bind the pass, so the session's checkout is read too
- assert.equal(decide(root,`cd ${cwd} && ${run}`),null,'the SHA and PR of the session checkout’s pass');
+ assert.equal(decide(root,`cd ${cwd} && ${run}`)?.decision,'deny','never borrow another checkout’s pass');
  assert.equal(decide(cwd,`cd ${root}; [ -n "$H" ] && ${run}`),null);
- assert.equal(decide(cwd,`cd ${root}; ${run}; cd ${cwd}; ${run}`),null,'later moves are not read for a full SHA');
- assert.equal(decide(cwd,`cd ${root}; for i in 1 2; do ${run}; cd ${cwd}; done`),null);
- // a HEAD the shell fills is compared by its PR alone: never another checkout's pass
- const filled='gh pr merge 12 --match-head-commit "$H"';
- assert.equal(decide(cwd,`cd ${root} && ${filled}`),null,'the leading cd’s own pass');
- assert.equal(decide(root,`cd ${cwd} && ${filled}`)?.decision,'deny','never borrow another checkout’s pass by the PR alone');
- for(const command of [`cd ${root}; ${filled}; cd ${cwd}; ${filled}`,`cd ${root}; pushd ${cwd}; ${filled}`,`cd ${root}; env -C ${cwd} ${filled}`,
-  `cd ${root}; eval "cd ${cwd}"; ${filled}`,`cd ${root}; sh -c 'cd ${cwd}; ${filled}'`]){
-  const d=decide(cwd,command);
-  assert.equal(d?.decision,'deny',command);
-  assert.match(d.reason,/directoryを変え得る語/,command);
- }
+ assert.equal(decide(cwd,`cd ${root}; ${run}; cd ${cwd}; ${run}`)?.decision,'deny','each merge has its own location');
+ assert.equal(decide(cwd,`cd ${root}; for i in 1 2; do ${run}; cd ${cwd}; done`)?.decision,'deny','the next iteration may run elsewhere');
 });
 
 test('#2826: a backgrounded cd list cannot supply another checkout’s evidence',t=>{
@@ -554,7 +546,7 @@ for(const pipe of ['|','|&']){
   const {root}=repo(t),{root:cwd}=repo(t);
   assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
   assert.equal(decide(cwd,`cd ${root} && y ${pipe} cat; ${MERGE}`),null);
-  assert.equal(decide(root,`cd ${cwd} && y ${pipe} cat; ${MERGE}`),null,'a full SHA: the session checkout’s pass too');
+  assert.equal(decide(root,`cd ${cwd} && y ${pipe} cat; ${MERGE}`)?.decision,'deny');
   assert.equal(decide(root,`cd ${cwd} && y ${pipe} cat; gh pr merge 12 --match-head-commit "$H"`)?.decision,'deny');
  });
 }
@@ -566,10 +558,9 @@ test('#2826: a later background list or pipeline leaves the foreground cd in eff
   const command=`cd ${root} && ${tail} ${MERGE}`;
   assert.equal(decide(cwd,command),null,command);
  }
- // #2826 (simplified): a full SHA uses the session's pass too; a HEAD the shell fills uses only the cd's checkout
+ // A subsequent foreground command must not make the merge borrow the original cwd's pass.
  for(const next of ['! false','time true','if true; then true; fi','(true)','coproc true','repeat 1 true']){
-  assert.equal(decide(root,`cd ${cwd} && ${next}; x & ${MERGE}`),null,next);
-  const command=`cd ${cwd} && ${next}; x & gh pr merge 12 --match-head-commit "$H"`;
+  const command=`cd ${cwd} && ${next}; x & ${MERGE}`;
   assert.equal(decide(root,command)?.decision,'deny',command);
  }
 });
@@ -590,24 +581,35 @@ test('#2826: a cd without search permission cannot select another checkout’s e
  assert.deepEqual([...d.kinds],['merge.evidence']);
 });
 
-test('#2826: no evidence lookup in a parent or a non-checkout; a later move is not read for a full SHA',t=>{
+test('#2826: no evidence lookup in a parent, a non-checkout or after an ambiguous directory change',t=>{
  const {root}=repo(t),{root:cwd}=repo(t);
  const child=path.join(root,'child');fs.mkdirSync(child);
  const plain=tempDir('asc-plain-');t.after(()=>fs.rmSync(plain,{recursive:true,force:true}));
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
  const run=`gh pr merge 12 --match-head-commit ${H}`;
- for(const pre of [`cd ${root}; cd ${cwd}`,`cd ${root}; pushd ${cwd}`,`cd ${root}; popd`,
-  `cd ${root}; chdir ${cwd}`,`cd ${root}; builtin cd ${cwd}`,`cd ${root}; eval "cd ${cwd}"`,`cd ${root}; env -C ${cwd}`]){
-  // the leading cd names the checkout whose pass binds the SHA and PR
-  const c=pre.includes('env -C')?`${pre} ${run}`:`${pre} && ${run}`;
-  assert.equal(decide(cwd,c),null,c);
- }
- for(const pre of [`cd ${child}`,`cd ${plain}`,`echo ok; cd ${root}`,
+ for(const pre of [`cd ${child}`,`cd ${plain}`,`cd ${root}; cd ${cwd}`,`cd ${root}; pushd ${cwd}`,`cd ${root}; popd`,
+  `cd ${root}; chdir ${cwd}`,`cd ${root}; builtin cd ${cwd}`,`cd ${root}; eval "cd ${cwd}"`,`echo ok; cd ${root}`,
   `cd "${root}"/`,`cd ${root}/*`,'cd "$D"','cd ~/x','cd relative',`cd -P ${root}`,`cd ${root} extra`,
-  `cd ${root} || true`]){
-  const c=`${pre} && ${run}`;
+  `cd ${root} || true`,`cd ${root}; env -C ${cwd}`]){
+  const c=pre.includes('env -C')?`${pre} ${run}`:`${pre} && ${run}`;
   assert.equal(decide(cwd,c)?.decision,'deny',c);
  }
  assert.equal(decide(root,`cd ${plain}; ${run}`),null,'non-checkout keeps input.cwd');
  assert.equal(decide(root,`cd ${cwd}; cd ${root}; ${run}`),null,'second cd keeps input.cwd');
+});
+
+test('#2826 review 001 H2: a HEAD the shell fills uses one place, and no pass after a possible move',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const filled='gh pr merge 12 --match-head-commit "$H"';
+ assert.equal(decide(cwd,`cd ${root} && ${filled}`),null,'the leading cd’s own pass');
+ assert.equal(decide(root,filled),null,'the session checkout’s own pass');
+ assert.equal(decide(root,`cd ${cwd} && ${filled}`)?.decision,'deny','never borrow the session checkout’s pass');
+ for(const command of [`cd ${root}; ${filled}; cd ${cwd}; ${filled}`,`cd ${root}; pushd ${cwd}; ${filled}`,`cd ${root}; env -C ${cwd} ${filled}`,
+  `cd ${root}; eval "cd ${cwd}"; ${filled}`,`cd ${root}; sh -c 'cd ${cwd}; ${filled}'`,`cd ${cwd}; ${filled}`,`echo; cd ${cwd}; ${filled}`,
+  `cd ${root}; C=cd; $C ${cwd}; ${filled}`]){
+  const d=decide(root,command);
+  assert.equal(d?.decision,'deny',command);
+ }
+ assert.match(decide(root,`cd ${root}; pushd ${cwd}; ${filled}`)?.reason??'',/directoryを変え得る命令/);
 });

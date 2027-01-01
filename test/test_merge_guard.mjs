@@ -34,7 +34,7 @@ const DENY=[
 ];
 const INVALID=['gh pr merge 12 --match-head-commit abc123','gh pr merge 12 --match-head-commit=HEAD',`gh pr merge 12 --match-head-commit ${H.slice(0,39)}`];
 // #2826 (simplified): a value the shell fills, also one read from GitHub at run time, is not judged by how it is written
-// here: the evidence check compares the PR (test_merge_evidence.mjs), and GitHub binds the merge to the value.
+// here: the evidence check compares the PR (test_merge_evidence.mjs); the value itself is not compared.
 const LIVE=[
  'gh pr merge 12 --merge --match-head-commit "$(gh pr view 12 --json headRefOid -q .headRefOid)"',
  'gh pr merge 12 --match-head-commit=`gh api repos/o/r/pulls/12 -q .head.sha`',
