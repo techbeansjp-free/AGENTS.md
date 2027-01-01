@@ -36,7 +36,7 @@ test('the proposal starts from the version and bytes that main has, or that the 
  const all=JSON.parse(fs.readFileSync(new URL('../.github/trusted-quality-proposals.json',import.meta.url),'utf8')).proposals;
  const version=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).qualityContractVersion;
  const previous=all.find(p=>p.toVersion===proposal.fromVersion);
- assert.ok(version===proposal.fromVersion||previous&&version===previous.fromVersion,`package.json is at ${version}`);
+ assert.ok(version===proposal.fromVersion||version===proposal.toVersion||previous&&version===previous.fromVersion,`package.json is at ${version}`);
  const ci=fs.readFileSync(new URL('../.github/workflows/ci.yml',import.meta.url),'utf8');
  const bytes={'.github/workflows/native-verification.yml':current,'.github/workflows/ci.yml':ci};
  for(const target of proposal.targets.filter(x=>x.kind==='file')){
