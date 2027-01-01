@@ -172,4 +172,8 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
  for(const c of ["git ls-files | xargs grep -n 'rm -rf ~'","find . -name '*.md' -exec grep -l 'rm -rf /' {} \\;",'ls | xargs rm -rf build',
   'git commit -m "drop rm -rf / guard"','echo "rm -rf /"'])
   assert.equal(decide(c),null,c);
+ // review 004 N2: a selective find run by xargs, parallel or find -exec is judged as written directly
+ for(const c of ["find /w/repo -name '*.log' -delete","echo x | xargs find /w/repo -name '*.log' -delete","parallel find /w/repo -name {} -delete ::: '*.log'",
+  "find . -exec find /w/repo -name '*.tmp' -delete \\;","find . -exec find ~ -name '*.pyc' -delete \\;"])
+  assert.equal(decide(c),null,c);
 });

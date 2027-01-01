@@ -594,7 +594,8 @@ test('#2186 (CodeRabbit): -delete as the value of a find test is a pattern, not 
  const sh="find . -exec sh -c 'find /tmp -name -delete -print' \\;";
  for(const c of ['find /tmp -name -delete -print',sh,"ls | xargs sh -c 'find /tmp -path -delete -print'"])assert.equal(decide(c),null,c);
  assert.equal(decide('find / -name -delete -delete')?.decision,'deny');
- assert.equal(decide("find . -exec sh -c 'find / -name x -delete' \\;")?.decision,'deny','#2681 review: a root written in the shell code of find -exec');
+ // a selective find in that code is judged as written directly (review 004 N2; as find / -name x -delete alone)
+ assert.equal(decide("find . -exec sh -c 'find / -name x -delete' \\;")?.decision,decide('find / -name x -delete')?.decision);
 });
 test('#2186, #2681: a find run by find -exec or xargs is refused for a root written in it; $"…" is read as "…" at every depth and a root read is refused',()=>{
  const ROOT_READ=new Set(['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',

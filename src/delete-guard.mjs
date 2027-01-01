@@ -1158,7 +1158,9 @@ function writtenRoot(words,redirs,ctx,depth=0,opts={}){
     if(r.unknown)continue;
     for(const v of r.values){
      if(!P.isAbsolute(v)&&at===null)continue;
-     const abs=strip(P.normalize(absolute(v,at))),check=judgePath(abs,ctx,{patterns:r.brace||!P.isAbsolute(v)?undefined:pathPatterns(t)});
+     // a selective find (-name, -empty) is judged as written directly: an entry below its starting point (review 004 N2)
+     const selective=del.selective&&!del.extra?.includes(t);
+     const abs=strip(P.normalize(absolute(v,at))),check=judgePath(abs,ctx,{selective,patterns:r.brace||!P.isAbsolute(v)?undefined:pathPatterns(t)});
      if(check)return deny(`対象 ${t.v} は、${check.why}`);
     }
    }
