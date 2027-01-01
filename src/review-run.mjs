@@ -1503,7 +1503,8 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
   const shown=refused&&recheck&&bound?.guardStopped&&plan.command===bound.test?recordedGuardStop(refused,null):refused;
   if(shown)return stop(shown.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  // #2784: the base's short check before the commit, in place of the main test; the convention test stays.
- const quick=preCommitCommandPlan(worktree,base);if(quick.stop)return stop(quick.stop);
+ // #2866: not in place of the command a re-check is given (it is that re-check's verification, taken after the commit).
+ const quick=recheck&&typeof o.testCommand==='string'&&o.testCommand!==bound?.test?{}:preCommitCommandPlan(worktree,base);if(quick.stop)return stop(quick.stop);
  if(quick.argv){const refused=testCommandStop(quick.argv,worktree,decide);if(refused)return stop(refused.replace('light-path.jsonのtestCommandを','light-path.jsonのpreCommitCommandを').replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
  const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return stop(limit.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  const grace=testStopGrace(localConfig(worktree,base));if(grace.stop)return stop(grace.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1536,7 +1537,7 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
   lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前だけの検査（baseのlight-path.jsonのpreCommitCommand） ')}続くgit commitの後のreview-runは、レビューの前にHEADで全体のtest（${oneLine(plan.declared?plan.declared.map(a=>shellArg(a)).join(' '):plan.command,120)}）を実行する（この検査の合格は、レビュー・local-check・merge-checkの証拠にしない）。`);
   return {lines,record:{schema:PRE_COMMIT_SCHEMA,status:'passed',tree,base,chain:last?.outputDir??null,plan:{preCommit:quick.argv},x:{shown:x.shown,counts:x.counts,logFile:x.logFile,elapsedMs:x.elapsedMs}}};
  }
- lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない（--test-commandを付け直さなくてよい）。`);
+ lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない${recheck&&typeof o.testCommand==='string'?'（--test-commandを付け直さなくてよい）':''}。`);
   const kept=v=>({shown:v.shown,counts:v.counts,declared:v.declared,logFile:v.logFile,elapsedMs:v.elapsedMs,slot:v.slot});
   // #2866: a re-check's own --test-command (given) is taken by the call after the commit that names none.
   const given=recheck&&typeof o.testCommand==='string'&&plan.command===o.testCommand&&(covered||plan.command!==bound?.test);
