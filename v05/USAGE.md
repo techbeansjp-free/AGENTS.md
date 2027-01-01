@@ -1024,7 +1024,7 @@ Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確�
 
 ### mergeの直前に期待HEADの拘束を確かめる
 
-この節と次の節のmergeの拒否（期待HEADの拘束、合格した`merge-check`の記録との照合、`enqueuePullRequest`の照合、`gh api`でのmerge）は、既定では働かない。既定のmergeは、`--match-head-commit`（GitHubがHEADを照合する）、branchの保護とrulesetの必須のCI（merge queueを含む）、ASCの手順の`merge-check`で守る。hookにも止めさせるには、環境変数`ASC_MERGE_GUARD=1`（`on`・`true`・`yes`も可）をHostの設定に置く（Claude Codeは`.claude/settings.json`、個人だけなら`.claude/settings.local.json`の`env`。commandの中に書いても効かない）。
+この節と次の節のmergeの拒否（期待HEADの拘束、合格した`merge-check`の記録との照合、`enqueuePullRequest`の照合、`gh api`でのmerge）は、既定では働かない。既定のmergeは、`--match-head-commit`（GitHubがHEADを照合する）、branchの保護とrulesetの必須のCI（merge queueを含む）、ASCの手順の`merge-check`で守る。hookにも止めさせるには、環境変数`ASC_MERGE_GUARD=1`（`on`・`true`・`yes`も可）をHostの設定に置く（Claude Codeは`.claude/settings.json`、個人だけなら`.claude/settings.local.json`の`env`。commandの中に書いても効かない）。ASCが自分で起動する命令（`review-run`の`--test-command`、`light-path.json`の`testCommand`等）はHostの権限の確認を通らないので、`ASC_MERGE_GUARD=0`を置かない限り、既定でもこれらの拒否で判定する。
 
 `ASC_MERGE_GUARD=1`の時、同じhookは、Bashの`gh pr merge`を次のとおり判定する。
 

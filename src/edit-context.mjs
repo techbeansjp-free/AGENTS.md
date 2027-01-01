@@ -56,7 +56,7 @@ const LAUNCH={launchStarts,launchDirs,launchPlace,launchCodes};
 import {waitLoopGuidance} from './wait-loop.mjs';
 import {mergeEvidenceDecision} from './merge-evidence.mjs';
 import {queryFileReader} from './gh-query-file.mjs';
-import {shellOf,ghWriteDecision,mergeDecision,mergeGuardOn,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
+import {shellOf,ghWriteDecision,mergeDecision,mergeGuardOn,mergeGuardOff,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,stepGuidance,grantGuidance,modelGuidance,entryGuidance,ruleGate} from './merge-guard.mjs';
 
 const P=path.posix;
 // ASC and Host files at any depth (also inside a worktree under the session's cwd) get no guidance.
@@ -1326,11 +1326,14 @@ export function toolDecision(input,options={}){
  * command (--test-command, or the testCommand of .agent-skill-chain/light-path.json that review-run, host-session's
  * re-check and local-check run). command: shell text, or argv words (quoted as one Bash command). The caller stops before
  * it starts anything when this gives a deny; a judgement that fails is a deny too (check.failed: no Host decides here).
+ * The merge refusals are on here whatever ASC_MERGE_GUARD says, except its explicit off (0, off, false, no): a Bash
+ * merge is left to the Host's permissions and the branch protection, but no Host permission sees a command ASC starts.
  * null: the command runs as before.
  */
+export const startedEnv=(env=process.env)=>mergeGuardOff(env)?env:{...env,ASC_MERGE_GUARD:'1'};
 export function startedCommandDecision(command,cwd,decide=toolDecision){
  const text=Array.isArray(command)?command.map(x=>shellArg(String(x),'linux')).join(' '):String(command);
- try{return decide({tool_name:'Bash',cwd,tool_input:{command:text}},{failClosed:true});}catch{return guided('deny','check.failed','ASCのguardの判定に失敗した。');}
+ try{return decide({tool_name:'Bash',cwd,tool_input:{command:text}},{failClosed:true,env:startedEnv()});}catch{return guided('deny','check.failed','ASCのguardの判定に失敗した。');}
 }
 // Whether a section given once per session (or subagent) is still to be given; it marks it given with the same
 // exclusive marker as the edit guidance. Without a session id, or when the marker cannot be made for another reason

@@ -130,9 +130,6 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
 },{mayskip:false}));
 
 Then(...nodeTest('H3: a --test-command the guards deny is not run, also when it is the stored command of a chain',undefined,async t=>{
- // the merge refusals the guards apply here are on only with ASC_MERGE_GUARD=1 (off by default)
- const kept=process.env.ASC_MERGE_GUARD;process.env.ASC_MERGE_GUARD='1';
- try{
  assert.match(testCommandStop('gh pr merge 12 --merge','/w'),/guardが拒否する命令/);
  assert.equal(testCommandStop('node --test','/w'),null,'an ordinary test command passes');
  // a judgement that fails stops the test command: ASC starts it itself, so no Host decides it (#2829: check.failed)
@@ -151,7 +148,6 @@ Then(...nodeTest('H3: a --test-command the guards deny is not run, also when it 
  const recheck=await runReviewRun([f.repo],f.deps);
  assert.equal(recheck.exitCode,2,recheck.stdout);assert.equal(f.launches().length,1);assert(!fs.existsSync(marker));
  assert.match(recheck.stdout,/この検証の命令は実行しない/);
- }finally{if(kept===undefined)delete process.env.ASC_MERGE_GUARD;else process.env.ASC_MERGE_GUARD=kept;}
 },{mayskip:false}));
 
 Then(...nodeTest('H4: --no-test is refused where the project has tests, a command that verifies nothing is not a pass, and an unrun verification is said to the end',undefined,async t=>{

@@ -9,7 +9,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mergeDecision,mergeGuidance,ghWriteDecision,mergeGuardOn} from '../src/merge-guard.mjs';
 import {mergeEvidenceDecision} from '../src/merge-evidence.mjs';
-import {toolDecision,unreadMergeDecision} from '../src/edit-context.mjs';
+import {toolDecision,unreadMergeDecision,startedCommandDecision,startedEnv} from '../src/edit-context.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567';
@@ -81,4 +81,18 @@ test('the merge guidance of gh pr merge stays by default; ASC_MERGE_GUARD=0 turn
  assert.notEqual(mergeGuidance(merge,{env:{}}),'');
  assert.notEqual(mergeGuidance(merge,{env:{ASC_MERGE_GUARD:'1'}}),'');
  assert.equal(mergeGuidance(merge,{env:{ASC_MERGE_GUARD:'0'}}),'');
+});
+
+test('a command ASC starts itself (a test command) keeps the merge refusals by default: no Host permission sees it',()=>{
+ for(const env of [{},{ASC_MERGE_GUARD:'1'},{ASC_MERGE_GUARD:''},{ASC_MERGE_GUARD:'2'}])assert.equal(startedEnv(env).ASC_MERGE_GUARD,'1',JSON.stringify(env));
+ for(const v of ['0','off','false','no'])assert.equal(startedEnv({ASC_MERGE_GUARD:v}).ASC_MERGE_GUARD,v,v);
+ const kept=process.env.ASC_MERGE_GUARD;
+ try{
+  delete process.env.ASC_MERGE_GUARD;
+  assert.equal(startedCommandDecision('gh pr merge 12 --merge','/r/repo')?.decision,'deny');
+  assert.equal(startedCommandDecision(['gh','api','-X','PUT','repos/o/r/pulls/12/merge'],'/r/repo')?.decision,'deny');
+  assert.equal(startedCommandDecision('node --test','/r/repo'),null);
+  process.env.ASC_MERGE_GUARD='0';
+  assert.equal(startedCommandDecision('gh pr merge 12 --merge','/r/repo'),null);
+ }finally{if(kept===undefined)delete process.env.ASC_MERGE_GUARD;else process.env.ASC_MERGE_GUARD=kept;}
 });
