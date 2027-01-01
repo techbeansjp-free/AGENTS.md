@@ -176,6 +176,12 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
  for(const c of ["find /w/repo -name '*.log' -delete","echo x | xargs find /w/repo -name '*.log' -delete","parallel find /w/repo -name {} -delete ::: '*.log'",
   "find . -exec find /w/repo -name '*.tmp' -delete \\;","find . -exec find ~ -name '*.pyc' -delete \\;"])
   assert.equal(decide(c),null,c);
+ // review 008 H1, M2: find's -exec actions are read as commands of their own; a launcher not read keeps every quoted word as
+ // code at every depth
+ for(const c of ['pkexec find . -exec rm -rf / \\;','eval eval eval eval find . -exec rm -rf ~ \\;','pkexec find . -exec find / -delete \\;',
+  `pkexec sh -c "mise exec -qc 'rm -rf /'"`,`mise exec -qc "mise exec -qc 'rm -rf /'"`])assert.deepEqual(kinds(c),['delete.root'],c);
+ // eval joins its words and parses them again: the \; becomes a separator and -exec a command name (it runs no sh -c)
+ assert.equal(decide("eval eval eval eval find . -exec sh -c : \\; -exec sh -c 'rm -rf ~' \\;"),null);
  // review 005 M1: at a repository root a -name that reaches into .git is refused there too, as written directly
  const root=tempDir('asc-2681-gitname-');fs.mkdirSync(path.join(root,'.git'));
  try{

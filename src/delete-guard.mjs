@@ -1148,14 +1148,14 @@ function writtenRoot(words,redirs,ctx,depth=0,opts={}){
  const at=typeof opts.at==='string'?opts.at:null;
  // the first deletion tool and the first shell, eval or parallel of the command take the words after them as their own
  // arguments or code, so each is read once (linear in the words: rm rm rm … is one rm)
- const codes=[];let del0=false,code0=false;
+ const codes=[];let del0=false,code0=false,find0=false;
  for(let i=0;i<words.length;i++){
   const w=words[i],n=name(w);
   if(!del0&&(n==='rm'||n==='find'||n==='shx'||isTool(w))){
    del0=true;
    const del=deletion(words.slice(i));
    if(del?.root)return deny(del.root);
-   for(const t of del?.targets??[]){
+   for(const t of [...del?.targets??[],...del?.extra??[]]){
     const r=expand(t,new Map(),ctx);
     if(r.otherHome)return deny(`対象 ${t.v} は、他の利用者のhomeそのものを指す`);
     if(r.unknown)continue;
@@ -1173,15 +1173,26 @@ function writtenRoot(words,redirs,ctx,depth=0,opts={}){
    }
   }
   codes.push(...w.subs??[]);
-  if(opts.all&&/\s/.test(w.v))codes.push(w.v,...(/^-[^=\s]*=/.test(w.v)?[w.v.slice(w.v.indexOf('=')+1)]:[]));
-  else if(code0)continue;
-  else if(SHELL.test(n)){code0=true;codes.push(...shellCode(words.slice(i).map(x=>x.v)));}
+  // the commands of find's -exec actions (to their terminator), each read as a command of its own (review 006 H1)
+  if(n==='find'&&!find0){
+   find0=true;
+   for(let j=i+1;j<words.length;j++){
+    if(!['-exec','-execdir','-ok','-okdir'].includes(words[j].v))continue;
+    let e=j+1;while(e<words.length&&words[e].v!==';'&&!(words[e].v==='+'&&words[e-1]?.v==='{}'))e++;
+    const r=writtenRoot(words.slice(j+1,e),[],ctx,depth+1,{all:opts.all});if(r)return r;
+    j=e;
+   }
+  }
+  // a launcher not read whole (opts.all): every quoted word may be code, at every depth (review 006 M2)
+  if(opts.all){if(/\s/.test(w.v))codes.push(w.v,...(/^-[^=\s]*=/.test(w.v)?[w.v.slice(w.v.indexOf('=')+1)]:[]));continue;}
+  if(code0)continue;
+  if(SHELL.test(n)){code0=true;codes.push(...shellCode(words.slice(i).map(x=>x.v)));}
   else if(n==='eval'){code0=true;codes.push(words.slice(i+1).map(x=>x.v).join(' '));}
   else if(PARALLELS.has(n)&&(code0=true))codes.push(...words.slice(i+1).filter(x=>/\s/.test(x.v)).map(x=>x.v),words.slice(i+1).filter(x=>!PARALLEL_ITEMS.has(x.v)).map(x=>x.v).join(' '));
  }
  const shell=words.some(w=>SHELL.test(name(w)));
  for(const r of redirs??[])codes.push(...r.target?.subs??[],...shell&&r.heredoc!==undefined?[r.heredoc]:[]);
- for(const code of codes){const r=writtenRootIn(code,ctx,depth+1);if(r)return r;}
+ for(const code of codes){const r=writtenRootIn(code,ctx,depth+1,{all:opts.all});if(r)return r;}
  return null;
 }
 // the commands of code read for a root written in them; a literal absolute cd fixes the directory of the later ones
