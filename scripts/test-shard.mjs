@@ -5,10 +5,14 @@
  * .github/workflows/ci.yml runs `node scripts/test-shard.mjs <shard>/3` in 3 jobs per Node.js version (24 and the
  * engines floor), lint and `npm pack --dry-run` once, and keeps the required check names `linux` and
  * `linux (engines floor)` on a job that needs every shard of its version and fails unless all passed, in pull_request
- * and merge_group alike (quality contract 50, #2568). */
+ * and merge_group alike (quality contract 50, #2568).
+ * #2839: `--record-reads <record>` runs the shard with the preload that records what each test file read
+ * (scripts/test-reads-hook.mjs) and, when every test passed, writes the record of the shard (scripts/test-reads.mjs
+ * collect) for the selection before a commit. The tests run as without it; a failed shard writes no record. */
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import os from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
 // The command whose files the shards split. If package.json changes it, this script stops instead of running
@@ -53,10 +57,12 @@ export function readSeconds(root){
  return value;
 }
 
-function main(argv){
+async function main(argv){
  const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
  const {index,total}=parseShard(argv[0]);
- if(argv.length!==1)throw new Error('takes only <index>/<total>');
+ let out=null;
+ if(argv.length===3&&argv[1]==='--record-reads')out=path.resolve(argv[2]);
+ else if(argv.length!==1)throw new Error('takes only <index>/<total> [--record-reads <record>]');
  const command=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'))?.scripts?.test;
  if(command!==TEST_COMMAND)throw new Error(`package.json scripts.test is ${JSON.stringify(command)}, not ${JSON.stringify(TEST_COMMAND)}: change scripts/test-shard.mjs with it`);
  const all=testFiles(root),shards=assign(all,readSeconds(root),total),files=shards[index-1];
@@ -66,13 +72,23 @@ function main(argv){
  // assign gives every shard a file; an empty list would make `node --test` run its default patterns, another set.
  if(files.length===0)throw new Error(`shard ${index}/${total} has no test file`);
  console.log(`shard ${index}/${total}: ${files.length} files: ${files.join(' ')}`);
- const r=spawnSync(process.execPath,['--test',...files],{cwd:root,stdio:'inherit'});
- if(r.error)throw r.error;
- if(r.signal)throw new Error(`node --test ended by ${r.signal}`);
- return r.status??1;
+ // Loaded only to record: without --record-reads the script needs no other file.
+ const reads=out?await import('./test-reads.mjs'):null;
+ const dir=out?fs.mkdtempSync(path.join(os.tmpdir(),'asc-test-reads-')):null;
+ try{
+  const r=spawnSync(process.execPath,['--test',...files],{cwd:root,stdio:'inherit',...(dir?{env:reads.recordEnv(process.env,root,dir)}:{})});
+  if(r.error)throw r.error;
+  if(r.signal)throw new Error(`node --test ended by ${r.signal}`);
+  if(dir&&r.status===0){
+   const record=reads.collect(root,dir,{shard:`${index}/${total}`});
+   fs.writeFileSync(out,JSON.stringify(record));
+   const tests=Object.values(record.tests);
+   console.log(`test-reads: ${tests.length} keys (${tests.filter(t=>t.unmeasured).length} not measured whole), ${fs.statSync(out).size} bytes, commit ${record.commit}: ${out}`);
+  }
+  return r.status??1;
+ }finally{if(dir)fs.rmSync(dir,{recursive:true,force:true});}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
- try{process.exitCode=main(process.argv.slice(2));}
- catch(error){console.error(`test-shard: ${error.message}`);process.exitCode=2;}
+ main(process.argv.slice(2)).then(code=>{process.exitCode=code;},error=>{console.error(`test-shard: ${error.message}`);process.exitCode=2;});
 }

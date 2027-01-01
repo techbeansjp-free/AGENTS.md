@@ -54,10 +54,20 @@ jobs:
       - name: Lint
         if: matrix.shard == 3
         run: npm run lint
+      # 同じ全件の試験で、試験の file ごとに読んだ file とその Git の id を記録する（#2839）。
+      # commit の前の試験（scripts/affected-tests.mjs --fetch）が、base の最寄りの祖先の記録を取って絞る。
+      # 記録は「path → id」だけで、coverage は持たない。全部の試験が通った shard だけが記録を書く。
       - name: Test harness including Linux isolation
         env:
           ASC_TEST_CGROUP: "1"
-        run: node scripts/test-shard.mjs ${{ matrix.shard }}/3
+        run: node scripts/test-shard.mjs ${{ matrix.shard }}/3 --record-reads "$RUNNER_TEMP/affected-tests-reads-${{ matrix.shard }}.json"
+      - name: Upload the record of the files each test read
+        uses: actions/upload-artifact@v4
+        with:
+          name: affected-tests-reads-${{ matrix.shard }}
+          path: ${{ runner.temp }}/affected-tests-reads-${{ matrix.shard }}.json
+          retention-days: 14
+          if-no-files-found: error
       - name: Inspect standard unpublished distribution
         if: matrix.shard == 3
         run: npm pack --dry-run --json

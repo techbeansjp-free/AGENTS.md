@@ -101,7 +101,7 @@ const ciJobs=(()=>{
 Then(...nodeTest('CI runs every shard of each Node.js version, as many as it passes to the script',undefined,()=>{
  for(const [id,node,name] of [['linux-shards','24','linux'],['floor-shards','22.13.0','linux (engines floor)']]){
   const job=ciJobs[id];assert.ok(job,id);
-  const totals=[...job.matchAll(/node scripts\/test-shard\.mjs \$\{\{ matrix\.shard \}\}\/(\d+)$/gm)].map(m=>Number(m[1]));
+  const totals=[...job.matchAll(/node scripts\/test-shard\.mjs \$\{\{ matrix\.shard \}\}\/(\d+)(?: --record-reads "[^"\n]+")?$/gm)].map(m=>Number(m[1]));
   assert.equal(totals.length,1,`${id} runs test-shard.mjs once`);const total=totals[0];
   // The matrix lists exactly the shards 1..total, so no shard of the split is left out of CI.
   const shards=JSON.parse(/^ {8}shard: (\[[\d, ]+\])$/m.exec(job)?.[1]??'null');
@@ -114,6 +114,10 @@ Then(...nodeTest('CI runs every shard of each Node.js version, as many as it pas
   assert.ok(split.every(s=>s.length>0));assert.deepEqual(split.flat().sort(),testFiles(root));
  }
  assert.equal(ci.match(/node scripts\/test-shard\.mjs/g).length,2);
+ // #2839: the shards of Node.js 24 record what each test read and upload it, one record per shard; the floor does not.
+ assert.match(ciJobs['linux-shards'],/test-shard\.mjs \$\{\{ matrix\.shard \}\}\/\d+ --record-reads "\$RUNNER_TEMP\/affected-tests-reads-\$\{\{ matrix\.shard \}\}\.json"$/m);
+ assert.match(ciJobs['linux-shards'],/uses: actions\/upload-artifact@v4\n {8}with:\n {10}name: affected-tests-reads-\$\{\{ matrix\.shard \}\}\n/);
+ assert.doesNotMatch(ciJobs['floor-shards'],/record-reads|upload-artifact/);
  // npm test is not run whole any more, and lint and npm pack run once, in one shard of Node.js 24.
  assert.doesNotMatch(ci,/run: npm (?:test|run quality)$/m);
  for(const command of ['npm run lint','npm pack --dry-run --json'])assert.equal(ci.split(`run: ${command}\n`).length-1,1,command);
