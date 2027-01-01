@@ -121,7 +121,10 @@ Then(...nodeTest('risk-check records the tests added in merge-base..HEAD in its 
  assert.equal(full.path,'normal');assert.deepEqual(full.reasons.map(x=>x.replace(/ \(.*$/,'')),['src/a.mjs: not a plain document','test/a.test.mjs: changes the test area']);
  assert.deepEqual(full.method,{schema:'asc-method/v1',tests:{files:1,lines:3,scenarios:2,negative:1,listed:['given nothing, when read, then a is 1','given a missing file, when read, then it is refused']}});
  assert.match(verdictLine(full),/実装の記録（判定は変えない）: 変更と一緒に足されたtest 1 file（\+3行、名前の読めたtest 2、うち拒否・境界の語のある名前 1）。 JSONは2行目以降。$/);
- assert.match(verdictLine({...full,path:'normal',reasons:['x']}),/理由: x。実装の記録（判定は変えない）: .*。 JSONは2行目以降。$/);
+ // #2778: the change is small-code, so its tier comes after the reason, before the record.
+ assert.equal(full.tier,'small-code');
+ assert.match(verdictLine({...full,path:'normal',reasons:['x']}),/理由: x。段: small-code（[^。]*。[^）]*）。実装の記録（判定は変えない）: .*。 JSONは2行目以降。$/);
+ assert.match(verdictLine({...full,tier:'normal',path:'normal',reasons:['x']}),/理由: x。実装の記録（判定は変えない）: .*。 JSONは2行目以降。$/);
  // An uncommitted tree gets no record line.
  r.put('src/b.mjs','x\n');
  const dirty=riskCheck(r.dir,'main');

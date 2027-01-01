@@ -3775,3 +3775,136 @@ assert.equal(result.passed,true,`${n} commits`);assert.equal(closing.status,'inf
  const short=merged([{sha:P1},{sha:HEAD}]);short.pr.commits={totalCount:300};
  const issues=after(short);assert.deepEqual(issues.closing,[]);assert(issues.unreadable.some(u=>u.startsWith('commit messages: read 281 distinct commits')));
 });
+
+// The small-code tier: one first review without High, then remediation commits, merges without a re-check when the tier
+// merge-check computes at the PR HEAD (from the base's config, or the distributed default without one) is small-code.
+const SMALL_MEDIUM='## ASC findings\n- M1: x\n\n```asc-findings\n[{"id":"M1","severity":"Medium","where":"a:1","counterexample":"x -> y"}]\n```\nASC-REVIEW high=0 medium=1 low=0\n';
+const smallWorld=(files,{config,after=true}={})=>{
+ const w=evidenceWorld();
+ w.prFiles=files.map(([filename,patch='+x',status='modified'])=>({filename,status,additions:1,deletions:0,changes:1,patch}));
+ w.compare[`main...${HEAD}`]={status:'ahead',merge_base_commit:{sha:MB},total_commits:2,files:w.prFiles};
+ if(config!==undefined)w.lightConfig=config;
+ w.commitInfo[HEAD]={...(after?{parents:[{sha:REVIEWED}]}:{}),commit:{tree:{sha:'THx'}}};w.commitInfo[MB]={commit:{tree:{sha:'TBx'}}};w.commitInfo.main={commit:{tree:{sha:'TBx'}}};
+ w.commitInfo[REVIEWED]={...w.commitInfo[REVIEWED],commit:{tree:{sha:'TRx'}}};
+ return w;
+};
+test('small-code: one first review with Medium and a remediation commit passes without a re-check (distributed default, no config)',()=>{
+ const code=[['src/util.mjs'],['test/util.test.mjs','+test("a",()=>{})','added']];
+ const r=withEvidence(smallWorld(code),reviewChain([{head:REVIEWED,result:SMALL_MEDIUM}]));
+ assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));assert.match(detail(r,'reviewEvidence'),/1 Medium finding\(s\) of the one first review without High need no re-check: the tier at .* is small-code/);
+ assert.equal(status(r,'reviewedHead'),'pass',detail(r,'reviewedHead'));assert.match(detail(r,'reviewedHead'),/after one first review without High/);
+ assert.equal(r.passed,true,JSON.stringify(r.items.filter(i=>!['pass','info','not-applicable'].includes(i.status))));
+ // A Medium that cannot be identified (no catalogue) is not taken: the problem of before stands.
+ assert.match(detail(withEvidence(smallWorld(code),reviewChain([{head:REVIEWED,medium:1}])),'reviewEvidence'),/cannot be identified/);
+ // A base that enables the light path with its limits: the same.
+ assert.equal(withEvidence(smallWorld(code,{config:{enabled:true}}),reviewChain([{head:REVIEWED,result:SMALL_MEDIUM}])).passed,true);
+});
+test('small-code: High, a normal tier at the PR HEAD, a re-check chain and an unreadable tier keep the re-check',()=>{
+ const code=[['src/util.mjs']];
+ // Any High: the re-check stays (the Medium path is not taken, and the commit after needs its re-check).
+ const high=withEvidence(smallWorld(code),reviewChain([{head:REVIEWED,high:1}]));
+ assert.equal(high.passed,false);assert.equal(status(high,'reviewEvidence'),'fail');assert.doesNotMatch(detail(high,'reviewEvidence')+detail(high,'reviewedHead'),/small-code/);
+ for(const [name,files,config] of [['6 files',['a','b','c','d','e','f'].map(n=>[`src/${n}.mjs`])],['a protected path',[['src/auth.mjs']]],['merging',[['src/merge-util.mjs']]],['a removed file',[['src/util.mjs','-x','removed']]],['a renamed file',[['src/util.mjs','+x','renamed']]],['enabled:false at the base',code,{enabled:false}],['smallCode:false at the base',code,{smallCode:false}]]){
+  const medium=withEvidence(smallWorld(files,{config,after:false}),reviewChain([{head:REVIEWED,result:SMALL_MEDIUM}]));
+  assert.equal(status(medium,'reviewEvidence'),'fail',name);assert.match(detail(medium,'reviewEvidence'),/not the small-code tier at the PR HEAD \(the tier at .* is normal/,name);
+  const later=withEvidence(smallWorld(files,{config}),reviewChain([{head:REVIEWED}]));
+  assert.equal(status(later,'reviewedHead'),'fail',name);assert.match(detail(later,'reviewedHead'),/is not a merge; review the new commits; not the small-code tier at the PR HEAD/,name);
+ }
+ // A deploy on merge at the base (a workflow the merge's push starts, or deployOnMerge): the tier stays, but a Medium needs
+ // its re-check, and after the review only commits that change test files alone pass.
+ const publish='on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n';
+ for(const [name,make] of [['a workflow',()=>{const w=smallWorld(code);w.workflows={'d.yml':publish};return w;}],['deployOnMerge',()=>smallWorld(code,{config:{deployOnMerge:true}})]]){
+  const medium=withEvidence(make(),reviewChain([{head:REVIEWED,result:SMALL_MEDIUM}]));
+  assert.equal(status(medium,'reviewEvidence'),'fail',name);assert.match(detail(medium,'reviewEvidence'),/is small-code .*, but the merge starts a deploy .*, so a Medium needs its re-check/,name);
+  const fix=withEvidence(make(),reviewChain([{head:REVIEWED}]));
+  assert.equal(status(fix,'reviewedHead'),'fail',name);assert.match(detail(fix,'reviewedHead'),/after the review changes no file, not test files only: it needs its re-check/,name);
+  const code2=make();code2.compare[`${REVIEWED}...${HEAD}`]={status:'ahead',files:[{filename:'src/util.mjs'}],merge_base_commit:{sha:REVIEWED}};
+  assert.match(detail(withEvidence(code2,reviewChain([{head:REVIEWED}])),'reviewedHead'),/changes src\/util\.mjs, not test files only/,name);
+  const tests=make();tests.compare[`${REVIEWED}...${HEAD}`]={status:'ahead',files:[{filename:'test/util.test.mjs'}],merge_base_commit:{sha:REVIEWED}};
+  const ok=withEvidence(tests,reviewChain([{head:REVIEWED}]));
+  assert.equal(status(ok,'reviewedHead'),'pass',`${name}: ${detail(ok,'reviewedHead')}`);assert.match(detail(ok,'reviewedHead'),/without High or Medium \(the merge starts a deploy/,name);
+ }
+ // A chain with a re-check is read as before (the quick path is for one first review only).
+ const rechecked=withEvidence(smallWorld(code),reviewChain([{head:REVIEWED,result:SMALL_MEDIUM},{head:REVIEWED}]));
+ assert.equal(rechecked.passed,false);assert.doesNotMatch(detail(rechecked,'reviewedHead'),/small-code/);
+ // The tier cannot be read: the result of before stands (fail), with the reason.
+ const broken=smallWorld(code);broken.lightConfigError='HTTP 502';
+ const unread=withEvidence(broken,reviewChain([{head:REVIEWED}]));
+ assert.equal(status(unread,'reviewedHead'),'fail');assert.match(detail(unread,'reviewedHead'),/could not be read/);
+ // A PR HEAD that does not descend from the reviewed HEAD.
+ const apart=smallWorld(code);apart.compare[`${REVIEWED}...${HEAD}`]={status:'diverged',files:[],merge_base_commit:{sha:MB}};
+ assert.match(detail(withEvidence(apart,reviewChain([{head:REVIEWED}])),'reviewedHead'),/does not descend from the reviewed HEAD/);
+});
+// (CodeRabbit on 9a282cccf) An empty commit (git commit --allow-empty: the tree of its parent) is no fix of an open Medium;
+// a commit that changes the tree is, and the tree that cannot be read is no change.
+test('small-code: an empty commit after a review with an open Medium does not pass, and a real change does',()=>{
+ const code=[['src/util.mjs']];
+ const real=withEvidence(smallWorld(code),reviewChain([{head:REVIEWED,result:SMALL_MEDIUM}]));
+ assert.equal(status(real,'reviewedHead'),'pass',detail(real,'reviewedHead'));
+ for(const [name,edit] of [['an empty commit',w=>{w.commitInfo[REVIEWED].commit.tree.sha='THx';}],['an unreadable tree',w=>{delete w.commitInfo[REVIEWED].commit;}]]){
+  const w=smallWorld(code);edit(w);
+  const r=withEvidence(w,reviewChain([{head:REVIEWED,result:SMALL_MEDIUM}]));
+  assert.equal(r.passed,false,name);assert.equal(status(r,'reviewedHead'),'fail',name);
+  assert.match(detail(r,'reviewedHead'),/Medium finding\(s\) are open and no commit after the reviewed HEAD .* changes a file \(an empty commit is no fix\)/,name);
+ }
+ // No Medium: an empty commit after the review passes as before (nothing to fix).
+ const w=smallWorld(code);w.commitInfo[REVIEWED].commit.tree.sha='THx';
+ assert.equal(status(withEvidence(w,reviewChain([{head:REVIEWED}])),'reviewedHead'),'pass');
+});
+test('small-code: a Medium with no fix commit after the review does not pass',()=>{
+ const open=withEvidence(smallWorld([['src/util.mjs']],{after:false}),reviewChain([{head:HEAD,result:SMALL_MEDIUM}]));
+ assert.equal(open.passed,false);assert.equal(status(open,'reviewEvidence'),'pass');
+ assert.match(detail(open,'reviewedHead'),/Medium finding\(s\) are open and no commit after the reviewed HEAD .* fixes them/);
+});
+test('small-code: a PR that passes today passes the same way (the reviewed HEAD is the PR HEAD, no Medium), with no tier read',()=>{
+ const log=[],w=smallWorld([['src/util.mjs']],{after:false});
+ const r=mergeCheck({repo:REPO,pr:7,head:HEAD,base:'main',reviewStatus:reviewChain([{head:HEAD}])},{runner:runner(w,log),sleep:()=>{}});
+ assert.equal(status(r,'reviewedHead'),'pass');assert.match(detail(r,'reviewedHead'),/the PR HEAD is the reviewed HEAD/);
+ assert(!log.some(args=>/light-path\.json/.test(args[1]??'')),'no tier read where nothing would stop');
+});
+test('small-code: a Medium with a finding record given to a Reviewer as settled, or a malformed one, keeps the re-check',()=>{
+ const code=[['src/util.mjs'],['test/util.test.mjs','+test("a",()=>{})','added']];
+ const carried='a'.repeat(64);
+ for(const [name,decided,pattern] of [
+  ['a finding given as settled',[{id:`f-${carried}-M1`,question:'r0-Q1',decision:'対象外',raisedAt:'2026-12-07T00:00:00Z'}],/f-a{64}-M1 went to a later Reviewer as settled/],
+  ['a malformed record',[{id:'not-a-finding-id',decision:'対象外'}],/review\.decidedFindings names not-a-finding-id/],
+  ['a record without an id',[{decision:'対象外'}],/review\.decidedFindings names undefined/]]){
+  const chain=reviewChain([{head:REVIEWED,result:SMALL_MEDIUM,review:{schema:'asc-review-evidence/v2',carried:{statusSha256:[carried],high:0,medium:1},decidedFindings:decided}}]);
+  const r=withEvidence(smallWorld(code),chain);
+  assert.equal(r.passed,false,name);assert.equal(status(r,'reviewEvidence'),'fail',name);
+  assert.match(detail(r,'reviewEvidence'),pattern,`${name}: ${detail(r,'reviewEvidence')}`);
+  assert.doesNotMatch(detail(r,'reviewEvidence'),/need no re-check/,name);
+ }
+});
+// (CodeRabbit on da9bdff20, Major) Without a deploy on merge too, a merge among the commits after the review is a clean
+// merge of the base: a fix after an unclean merge does not hide it (checkReviewed stops at the fix, quickReviewed walks on).
+test('small-code: an unclean merge followed by a fix commit keeps the re-check, also without a deploy on merge',()=>{
+ const code=[['src/util.mjs']],MERGE='9'.repeat(40),ON='8'.repeat(40);
+ const w=smallWorld(code);w.commitInfo[HEAD]={parents:[{sha:MERGE}],commit:{tree:{sha:'THx'}}};w.commitInfo[MERGE]={parents:[{sha:REVIEWED},{sha:ON}]};
+ const r=withEvidence(w,reviewChain([{head:REVIEWED}]));
+ assert.equal(r.passed,false);assert.equal(status(r,'reviewedHead'),'fail');
+ assert.match(detail(r,'reviewedHead'),new RegExp(`${MERGE} after the review is not a clean merge of main: its merged parent ${ON} is not on main; it needs its re-check`),detail(r,'reviewedHead'));
+ // The fix alone (no merge between): it passes without a re-check (control).
+ assert.equal(withEvidence(smallWorld(code),reviewChain([{head:REVIEWED}])).passed,true);
+});
+// (CodeRabbit on da9bdff20) compare lists at most 300 files without saying it cut the list: a commit after the review with
+// 300 files listed is unreadable where only test files may follow (a deploy on merge).
+test('small-code: with a deploy on merge, a commit after the review that lists 300 files is unreadable, not test files only',()=>{
+ const w=smallWorld([['src/util.mjs']],{config:{deployOnMerge:true}});
+ const many=Array.from({length:300},(_,i)=>({filename:`test/t${i}.test.mjs`}));
+ w.compare[`${REVIEWED}...${HEAD}`]={status:'ahead',files:many,merge_base_commit:{sha:REVIEWED}};
+ const r=withEvidence(w,reviewChain([{head:REVIEWED}]));
+ assert.equal(status(r,'reviewedHead'),'fail');assert.match(detail(r,'reviewedHead'),/reach the 300-file limit of compare/);
+ w.compare[`${REVIEWED}...${HEAD}`]={status:'ahead',files:many.slice(1),merge_base_commit:{sha:REVIEWED}};
+ assert.equal(status(withEvidence(w,reviewChain([{head:REVIEWED}])),'reviewedHead'),'pass','299 test files (control)');
+});
+// (CodeRabbit on da9bdff20) A docs change is small-code only without a reason against the tier: smallCode:false or the
+// small-code limits at the base make it normal (its commits after the review then need their re-check).
+test('small-code: a docs change with smallCode:false or over the small-code limits at the base is not small-code',()=>{
+ const docs=[['docs/a.md'],['docs/b.md']];
+ for(const [name,config] of [['smallCode:false',{smallCode:false}],['smallCodeMaxFiles:1',{smallCodeMaxFiles:1}]]){
+  const r=withEvidence(smallWorld(docs,{config}),reviewChain([{head:REVIEWED}]));
+  assert.equal(status(r,'reviewedHead'),'fail',name);assert.match(detail(r,'reviewedHead'),/not the small-code tier at the PR HEAD \(the tier at .* is normal/,`${name}: ${detail(r,'reviewedHead')}`);
+ }
+ assert.equal(status(withEvidence(smallWorld(docs),reviewChain([{head:REVIEWED}])),'reviewedHead'),'pass','the default (control)');
+});

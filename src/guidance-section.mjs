@@ -378,12 +378,13 @@ export const shellArg=(x,platform=process.platform)=>platform==='win32'?`"${x}"`
  * The message is best a file outside the worktree (`git add -A` would commit one inside it); the hook does not judge it. `review-run --pre-commit` runs the test on the working tree before it (a
  * failure, or a test that changes the tree, ends the && chain before the commit); the review-run after it does not run
  * that test again when HEAD holds the tested tree. `args`/`after`: the arguments of the two review-run calls after the
- * worktree (each with a leading space).
+ * worktree (each with a leading space). `after:null` (#2778): the chain ends with the commit, without the review-run after it
+ * (the small-code tier, whose fix merge-check takes without a re-check).
  */
 export const MESSAGE_FILE_PLACEHOLDER="'<commit messageのfile（worktreeの外）>'";
 export function commitChain(cli,worktree,{platform=process.platform,args='',after=args}={}){
  const q=x=>shellArg(x,platform),rr=`node ${q(cli)} review-run ${q(worktree)}`,git=`git -C ${q(worktree)}`;
- return `${rr}${args} --pre-commit && ${git} add -A && ${git} commit -F ${MESSAGE_FILE_PLACEHOLDER} && ${rr}${after}`;
+ return `${rr}${args} --pre-commit && ${git} add -A && ${git} commit -F ${MESSAGE_FILE_PLACEHOLDER}${after===null?'':` && ${rr}${after}`}`;
 }
 // #2313: the placeholder of a chain where the base declares no testCommand (worktree-create's next and the hook's note).
 export const TEST_PLACEHOLDER=" --test-command '<testの命令>'";

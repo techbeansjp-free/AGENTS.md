@@ -98,52 +98,77 @@ export function textDeltas(oldText,newText){
  return {skipDelta:n(newText)-n(oldText),declDelta:d(newText)-d(oldText)};
 }
 
+/** The tier of a change (the path stays light or normal): docs is the light path; small-code is a small code change that
+ * keeps one initial independent review and CI but no re-check round unless that review has a High (merge-check reads it
+ * again at the PR HEAD); normal is every other change. */
+export const TIERS=['docs','small-code','normal'];
+/** The paths small-code never takes beyond PROTECTED: hooks, merging and deletion (what decides what runs, merges or is
+ * removed). Kept apart from PROTECTED, so the light path and the areas merge-check stops on are as before. */
+export const SMALL_CODE_PROTECTED=rx('hooks/merge/deletion','hook','merg','delet','remov','purge','destroy','wipe','trash','unlink','(^|[^a-z])rm([^a-z]|$)');
+export const SMALL_CODE_LIMITS={maxFiles:5,maxLines:100};
+/** A deploy on merge (deployOnMerge:true, or a base workflow the merge starts) keeps the small-code tier, but merge-check
+ * then takes less after the first review: no Medium in it, and after it only commits that change test files alone or clean
+ * merges of the base (an unreviewed fix must not ship on its own). */
+export const isTestFile=p=>isTest(p);
+/** The small-code limits of the config (smallCodeMaxFiles, smallCodeMaxLines; positive integers, else the defaults). */
+export const smallCodeLimits=cfg=>({maxFiles:posInt(cfg?.smallCodeMaxFiles,SMALL_CODE_LIMITS.maxFiles),maxLines:posInt(cfg?.smallCodeMaxLines,SMALL_CODE_LIMITS.maxLines)});
+
 /** Pure gate over the changed files and the parsed config (null, or {invalid:true} for an unreadable one). */
 export function riskGate(files,config){
  const reasons=[],cfg=config&&typeof config==='object'?config:null;
+ // reasons: why the path is normal (in order, as before); tierReasons: why the tier is not small-code. `both` adds a reason
+ // both stop on.
+ const tierReasons=[],both=r=>{reasons.push(r);tierReasons.push(r);};
  // On by default (#2116 owner decision): no config file means enabled; enabled:false turns it off; any other enabled value
  // is invalid. Only plain documents can be light (#2179 design C), so the default stays fail-closed and needs no testCommand.
- if(cfg?.invalid||(cfg&&cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean'))reasons.push('invalid light-path.json (enabled must be true or false)');
- else if(cfg?.enabled===false)reasons.push('light path is disabled (.agent-skill-chain/light-path.json enabled:false)');
- if(cfg?.reviewRequired===true)reasons.push('reviewRequired is true in light-path.json');
+ if(cfg?.invalid||(cfg&&cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean'))both('invalid light-path.json (enabled must be true or false)');
+ else if(cfg?.enabled===false)both('light path is disabled (.agent-skill-chain/light-path.json enabled:false)');
+ if(cfg&&!cfg.invalid&&cfg.smallCode!==undefined&&typeof cfg.smallCode!=='boolean')tierReasons.push('invalid light-path.json (smallCode must be true or false)');
+ else if(cfg?.smallCode===false)tierReasons.push('the small-code tier is disabled (light-path.json smallCode:false)');
+ // reviewRequired is the project's opt-out of both: always normal.
+ if(cfg?.reviewRequired===true)both('reviewRequired is true in light-path.json');
  if(cfg?.deployOnMerge===true)reasons.push('deployOnMerge is true in light-path.json');
- if(!files.length)reasons.push('no change');
- const maxFiles=posInt(cfg?.maxFiles,3),maxLines=posInt(cfg?.maxLines,50);
+ if(!files.length)both('no change');
+ const maxFiles=posInt(cfg?.maxFiles,3),maxLines=posInt(cfg?.maxLines,50),limits=smallCodeLimits(cfg);
  const nonTestFiles=countedFiles(files).length;
  if(nonTestFiles>maxFiles)reasons.push(`${nonTestFiles} non-test files changed (max ${maxFiles}; test files are not counted)`);
+ if(nonTestFiles>limits.maxFiles)tierReasons.push(`${nonTestFiles} non-test files changed (small-code max ${limits.maxFiles})`);
  const nonTestLines=files.filter(f=>!isTest(f.path)).reduce((n,f)=>n+(f.additions||0)+(f.deletions||0),0);
  if(nonTestLines>maxLines)reasons.push(`${nonTestLines} non-test lines changed (max ${maxLines})`);
+ if(nonTestLines>limits.maxLines)tierReasons.push(`${nonTestLines} non-test lines changed (small-code max ${limits.maxLines})`);
  let extra=[];
- for(const s of Array.isArray(cfg?.protectedPaths)?cfg.protectedPaths:[]){try{extra.push(new RegExp(s,'i'));}catch{reasons.push(`protectedPaths has an invalid pattern: ${String(s).slice(0,80)}`);}}
+ for(const s of Array.isArray(cfg?.protectedPaths)?cfg.protectedPaths:[]){try{extra.push(new RegExp(s,'i'));}catch{both(`protectedPaths has an invalid pattern: ${String(s).slice(0,80)}`);}}
  let anyProtected=false;
  for(const f of files){
-  if(!['added','modified'].includes(f.status))reasons.push(`${f.path}: status ${f.status} (only added or modified files)`);
-  if(f.binary)reasons.push(`${f.path}: binary file`);
-  if(f.submodule)reasons.push(`${f.path}: submodule`);
-  if(f.modeChange)reasons.push(`${f.path}: file mode change`);
-  if(f.symlink)reasons.push(`${f.path}: symlink`);
-  if(f.unreadable)reasons.push(`${f.path}: ${f.unreadable}`);
-  if(changesAuthorization(f))reasons.push(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
-  if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))reasons.push(`${f.path}: adds a test skip or disable marker`);
+  if(!['added','modified'].includes(f.status))both(`${f.path}: status ${f.status} (only added or modified files)`);
+  if(f.binary)both(`${f.path}: binary file`);
+  if(f.submodule)both(`${f.path}: submodule`);
+  if(f.modeChange)both(`${f.path}: file mode change`);
+  if(f.symlink)both(`${f.path}: symlink`);
+  if(f.unreadable)both(`${f.path}: ${f.unreadable}`);
+  if(changesAuthorization(f))both(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
+  if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))both(`${f.path}: adds a test skip or disable marker`);
   if(isTestArea(f.path)){
-   if((f.deletions||0)>(f.additions||0))reasons.push(`${f.path}: removes more test lines than it adds`);
+   if((f.deletions||0)>(f.additions||0))both(`${f.path}: removes more test lines than it adds`);
    // Editing a test's line removes and adds a declaration; only a net loss of declarations removes a test.
-   if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)reasons.push(`${f.path}: removes a test declaration`);
+   if(decls(f.removedLines)>decls(f.addedLines)||(f.declDelta??0)<0)both(`${f.path}: removes a test declaration`);
    // #2179 (design C): every change in the test area is normal, whatever its shape or status, a document there included.
    // A test file can change what the tests check without failing them: a changed
    // expectation, a rebound name or a test double in an existing test (review M1 twice, CodeRabbit), and a new file a
    // runner loads or imports first (a stub module beside the tests, conftest.py, TestMain, a module-level patch in a new
    // test_*.py: review M1 of the new first review). Reading which shapes are safe kept missing cases.
+   // The small-code tier keeps its independent review, which reads such a change, so it takes it.
    reasons.push(`${f.path}: changes the test area (tests are what the light path rests on)`);
   }
   else if(!lightKind(f.path))reasons.push(`${f.path}: not a plain document (code, a runner's configuration, test data or a dotfile can change what the tests check)`);
   const hit=PROTECTED.find(p=>p.words?p.words(f.path):p.pattern.test(f.path));
-  if(hit){anyProtected=true;reasons.push(`${f.path}: protected path (${hit.category})`);}
-  else if(extra.some(r=>r.test(f.path))){anyProtected=true;reasons.push(`${f.path}: protected path (config.protectedPaths)`);}
+  if(hit){anyProtected=true;both(`${f.path}: protected path (${hit.category})`);}
+  else if(extra.some(r=>r.test(f.path))){anyProtected=true;both(`${f.path}: protected path (config.protectedPaths)`);}
+  else{const more=SMALL_CODE_PROTECTED.find(p=>p.pattern.test(f.path));if(more)tierReasons.push(`${f.path}: protected path for small-code (${more.category})`);}
  }
  // #2179 (design C): a light change is docs only (every file passed lightKind), so no testCommand is needed or run for it.
  const docsOnly=files.length>0&&!anyProtected&&files.every(f=>PLAIN_DOCS.test(f.path));
- return {path:reasons.length?'normal':'light',reasons,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly}};
+ return {path:reasons.length?'normal':'light',tier:!reasons.length?'docs':tierReasons.length?'normal':'small-code',reasons,tierReasons,deployOnMerge:cfg?.deployOnMerge===true,stats:{files:files.length,nonTestFiles,nonTestLines,docsOnly}};
 }
 
 // The repository is the one of cwd, read without inherited Git variables: no GIT_* (GIT_DIR=... from a hook or a shell,
@@ -427,7 +452,7 @@ function pendingFiles(worktree,unread){
 /** Gate over the local diff, plus the clean-tree and deploy-on-merge checks. #2179 (design C): only a docs-only change
  * is light, so risk-check runs no test (review-run runs the project's test before the review). */
 export function riskCheck(worktree,base,{distribution=null}={}){
- const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null};
+ const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null,tier:'normal',tierReasons:[]};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
   const dirty=uncommittedOf(worktree);
@@ -444,13 +469,22 @@ export function riskCheck(worktree,base,{distribution=null}={}){
   if(unread.length)Object.assign(out.uncommitted,{notReadForAuthorization:unread.slice(0,MAX_LISTED),notReadCount:unread.length});
   // Which config decided it: absent means on by default, so a stale local base is visible in the output.
   out.config=cfg===null?'absent (on by default)':cfg.invalid||(cfg.enabled!==undefined&&typeof cfg.enabled!=='boolean')?'invalid':cfg.enabled===false?'disabled':'present';
+  // The tier: a dirty tree is normal (the tier is of the committed change). A deploy on merge keeps small-code and is named
+  // (deployOnMerge), as merge-check then takes less after the first review (isTestFile).
+  if(!dirty)Object.assign(out,{tier:gate.tier,tierReasons:gate.tierReasons});else out.tierReasons=dirtyReasons;
   Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
-  out.reasons.push(...localDeployWorkflows(worktree,base));
+  const deploy=localDeployWorkflows(worktree,base);out.reasons.push(...deploy);
+  // A plain-document change the light path does not take here (a deploy on merge, a review record) still meets every
+  // small-code condition: it is small-code, as merge-check's tier reads it.
+  // (CodeRabbit on da9bdff20) Only without a reason against the tier (smallCode:false, its limits): else normal.
+  if(out.tier==='docs'&&(deploy.length||gate.deployOnMerge||out.reasons.length>gate.reasons.length))out.tier=gate.tierReasons.length?'normal':'small-code';
+  if(out.tier==='small-code')out.deployOnMerge=gate.deployOnMerge||deploy.length>0;
   // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
   // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
   if(!dirty)out.method=methodRecord(worktree,base)??undefined;
- }catch(error){out.reasons.push(error.message);}
+ }catch(error){out.reasons.push(error.message);out.tier='normal';out.tierReasons=[error.message];}
  out.path=out.reasons.length?'normal':'light';
+ if(out.path==='normal'&&out.tier==='docs')out.tier='normal';
  // #2843: the comparison with the official release (riskDistribution of src/distribution-match.mjs, given by the CLI and
  // review-run, so a hook that reads this module's settings does not load it). The light path is not changed by it.
  if(distribution&&out.path==='normal'&&out.head&&out.mergeBase&&!out.uncommitted&&out.files.includes('.agent-skill-chain/runtime.json'))out.distribution=distribution(worktree,out.mergeBase,out.head)??undefined;
@@ -476,9 +510,11 @@ export function verdictLine(r,jsonFile){
  const method=r.method?`${methodLine(r.method)} `:'';
  if(r.uncommitted)return `ASC risk-check: uncommitted changes (${r.uncommitted.count}) — commit them, then run risk-check again; this result is not the decision. JSONは2行目以降。`;
  if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。${method}${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
+ // The tier follows the reasons: the start of the line keeps its form (bench and review-run read it).
+ const tier=r.tier!=='small-code'?'':r.deployOnMerge?'段: small-code（mergeで公開・反映される構成：初回の独立レビューでHighもMediumも無ければ、再確認なしでmergeできる。その後は試験のfileだけの変更とbaseのclean mergeだけ足せる。light-path.md「小さなコードの段」）。':'段: small-code（初回の独立レビューでHighが無ければ、再確認なしで是正のcommitを足してmergeできる。light-path.md「小さなコードの段」）。';
  if(r.distribution?.kind==='distribution-only')return `ASC risk-check: path=normal distribution=only — ${r.review} ${method}${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
- if(r.distribution?.kind==='mixed')return `ASC risk-check: path=normal distribution=mixed — 独立レビューを行う。公式の配布物と一致する${r.distribution.excluded}個のpathはReviewerに渡さない（review-runが行う。手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。${method}JSONは2行目以降。`;
- return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。${method}JSONは2行目以降。`;
+ if(r.distribution?.kind==='mixed')return `ASC risk-check: path=normal distribution=mixed — 独立レビューを行う。公式の配布物と一致する${r.distribution.excluded}個のpathはReviewerに渡さない（review-runが行う。手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。${tier}${method}JSONは2行目以降。`;
+ return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。${tier}${method}JSONは2行目以降。`;
 }
 
 // #2179: how to launch the independent review, where it is needed. On Claude Code the first launch of the distributed
