@@ -434,12 +434,12 @@ test('readReviewOutput refuses a JSON root that is not an object, and previousRe
  const splitStatus=(part,branch)=>({...status(ok),branch,diff:{paths:[part],changedPaths:2,changedPathsSha256:sha256('a\0b'),coveredPathList:[part],mergeBase:'b'.repeat(40)}});
  assert.throws(()=>previousReviews([write('branch-a',splitStatus('a','feature'),ok),write('branch-b',splitStatus('b','other'),ok)]),/recorded branch/);
  assert.throws(()=>previousReviews([path.join(root,'whole'),path.join(root,'whole')]),/given more than once/);
- // #2179 C3: questions start no re-check and end no loop (merge-check matches them with the PR's records). A first review with a question line continues as before; a re-check
+ // #2179 C3: questions start no re-check and end no loop (they do not stop merge-check, #2550). A first review with a question line continues as before; a re-check
  // with questions but no High or Medium ends the loop like one without them; an old record (no question key) still reads.
  const asked='M1\n## ASC questions\nQ1 a\nQ2 b\nASC-REVIEW high=0 medium=1 low=0 question=2\n';
  // #2471: the re-check names a disposition for each question (here 未確認); without one it is not launched.
  const askedDir=write('asked',status(asked),asked);
- assert.throws(()=>previousReviews([askedDir]),error=>error.code==='ASC_QUESTION_UNDECLARED'&&error.pending.join()==='r0-Q1,r0-Q2');
+ assert.throws(()=>previousReviews([askedDir]),error=>error.code==='ASC_QUESTION_UNDECLARED'&&error.pending.join()==='r0-Q1,r0-Q2'&&/--in-scope-question <id>[\s\S]*--unreached-question <id>/.test(error.message)&&!/PR body "asc-question|merge-check would refuse/.test(error.message));
  assert.equal(previousReviews([askedDir],{unreachedIds:['r0-Q1','r0-Q2']}).round,1);
  const legacy=status(ok);assert.deepEqual(legacy.review.verdict,{high:0,medium:1,low:0});
  assert.equal(previousReviews([write('legacy',legacy,ok)]).round,1);

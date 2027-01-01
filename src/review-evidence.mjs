@@ -1486,7 +1486,7 @@ export function undeclaredQuestionsOf(dirs,options){
 }
 /** #2471: the stop before a re-check launch when undeclaredQuestions names any; code ASC_QUESTION_UNDECLARED, ids in `pending`. */
 function undeclaredQuestionError(pending){
- return Object.assign(Error(`#2471: this re-check names no disposition for question(s) ${pending.join(', ')} of its chain, so it would spend a round without confirming them and merge-check would refuse a 対象内 one later. Nothing was launched. Add to the same command, for each: --in-scope-question <id> when its reach was found (fix it as a Medium; PR body "asc-question <id> 対象内") or --unreached-question <id> when it was not (PR body "asc-question <id> 未確認 探した場所: <places>")`),{code:'ASC_QUESTION_UNDECLARED',pending});
+ return Object.assign(Error(`#2471: this re-check names no disposition for question(s) ${pending.join(', ')} of its chain, so it would spend a round without confirming them. Nothing was launched. Add to the same command, for each: --in-scope-question <id> when its reach was found (fix it as a Medium) or --unreached-question <id> when it was not (no PR body record is needed)`),{code:'ASC_QUESTION_UNDECLARED',pending});
 }
 
 /**
