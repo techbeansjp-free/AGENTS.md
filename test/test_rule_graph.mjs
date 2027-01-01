@@ -6,7 +6,7 @@ process.env.ASC_MERGE_GUARD='1';
  *   label (A1–A4, B1–B4, C1–C4, X2, X3) is still found by a check (a pinned label nobody finds would pass vacuously).
  * - Each check is shown to fire on a small graph made for it (overlap at the boundary 2 of "<= 2" and ">= 2", a gap, an
  *   unreachable row, ...), so a check that never fires cannot pass here.
- * - The graph is compared with the code it claims to describe: reviewTransitions and MAX_RECHECKS, the merge-check items,
+ * - The graph is compared with the code it claims to describe: reviewTransitions (without a round limit, #2865), the merge-check items,
  *   outcomes and aggregation, the external-change hook on one example per form, the merge hooks on the actions they do
  *   not read, and the question disposition sets.
  */
@@ -17,7 +17,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {runChecks,compareBaseline,DEFAULT_GRAPH,DEFAULT_BASELINE} from '../scripts/rule-graph-check.mjs';
-import {reviewTransitions,transitionOf,MAX_RECHECKS,REVIEW_KINDS} from '../src/review-evidence.mjs';
+import {reviewTransitions,transitionOf,REVIEW_KINDS} from '../src/review-evidence.mjs';
 import {mergeDecision,ghWriteDecision} from '../src/merge-guard.mjs';
 import {mergeEvidenceDecision} from '../src/merge-evidence.mjs';
 import {DECISIONS} from '../src/question-decisions.mjs';
@@ -42,7 +42,8 @@ test('the checker finds no violation outside the baseline, no stale entry, and e
  // A1–A4 (the external-change confirmation) are resolved: A1 and A3 by #2548, A2 by #2708, and A4 by #2829, which removed
  // the hook's confirmations.
  // B3 (the gh api merge route reached merged without merge-check) is resolved by #2663: the hook refuses it.
- for(const label of ['B1','B2','B4','C1','C2','C3','C4','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
+ // B2 (the way on from the re-check limit was outside the table) is resolved by #2865, which removed the limit.
+ for(const label of ['B1','B4','C1','C2','C3','C4','X2','X3'])assert.ok(labels.has(label),`${label} is not found by any check`);
  // C2 alone compares a declared attribute: what a word says, read in the #2550 analysis (no owner decision is recorded;
  // the owner renames the words in phase 2). Its effect is found in the doc. Every other label is derived from the rows, whose conditions and meanings are written by hand from the code
  // and compared with it below.
@@ -157,17 +158,18 @@ test('(review M1) every edge that raises a variable past its domain is reported,
  assert.deepEqual((await found(g,'state-overflow')).map(v=>v.key),['p2:c','q2:c']);
 });
 
-test('(review M2) a new unbounded edge or a new way past the cap in a baselined component is a new violation',async()=>{
- const copy=JSON.parse(JSON.stringify(graph)),open=copy.edges.find(e=>e.id==='rc.T.recheck-open');
- // (#2554) The cap is per phase (INV-cap-phase): a copy of the re-check row that fires at round 3 takes round past the
- // cap and past its domain, in the component of the baselined X2.
- copy.edges.push({...open,id:'rc.T.recheck-open-again',when:open.when.map(([v,op,x])=>v==='round'?[v,'le',3]:[v,op,x])});
+test('(review M2) a new unbounded edge or a new way past the domain in a baselined component is a new violation',async()=>{
+ const copy=JSON.parse(JSON.stringify(graph)),open=copy.edges.find(e=>e.id==='rc.T.recheck-open'),more=copy.edges.find(e=>e.id==='rc.T.recheck-open-more');
+ // (#2865) Without a round limit, the re-check from round 3 (three or more) stays at 3, bounded by the fix commit it
+ // needs. A copy of it without that bound, and a copy of the raising row that fires at round 3 (past the domain), are
+ // new violations in the component of the baselined X2.
+ copy.edges.push({...more,id:'rc.T.recheck-open-unbound',bound:null},{...open,id:'rc.T.recheck-open-again',when:open.when.map(([v,op,x])=>v==='round'?[v,'le',3]:[v,op,x])});
  const {violations}=await runChecks(copy,{root}),{new:fresh}=compareBaseline(violations,baseline);
  const checks=new Set(fresh.map(v=>v.check));
  assert.ok(checks.has('unbounded-cycle'),fresh.map(v=>v.key).join('\n'));
- assert.ok(checks.has('state-bound'),fresh.map(v=>v.key).join('\n'));
  assert.ok(checks.has('state-overflow'),fresh.map(v=>v.key).join('\n'));
 });
+
 
 test('a gate bypass, an evaluator-dependent answer, a table without an exit, an expectation and a state bound are found',async()=>{
  const g=base();
@@ -193,15 +195,16 @@ test('a malformed graph is refused before any check',async()=>{
 });
 
 // ---- the graph against the code ----
-test('the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event',()=>{
- assert.equal(graph.constants.MAX_RECHECKS.value,MAX_RECHECKS);
+test('the review-chain rows equal reviewTransitions over kind × round 0..3 (3 or more) × open × event',()=>{
  assert.deepEqual(variable('kind').values,[...REVIEW_KINDS]);
- assert.equal(variable('round').min,0);assert.equal(variable('round').max,MAX_RECHECKS+1);
+ assert.equal(variable('round').min,0);const max=variable('round').max;assert.equal(max,3);
+ // #2865: the code has no round limit: a re-check follows open findings at any round, past the domain too.
+ for(const round of [max,max+1,10])assert.deepEqual(reviewTransitions({kind:'remediation',round,open:1}).recheck,{kind:'remediation',round:round+1});
  const rows=graph.edges.filter(e=>e.from==='rc.next'&&e.table==='reviewTransitions').map(e=>({priority:0,...e}));
  const feasible=graph.feasible.filter(f=>f.node==='rc.next');
  const name={recheck:'recheck',mergeResolution:'mergeResolution',delta:'delta'};
  let compared=0;
- for(const kind of REVIEW_KINDS)for(let round=0;round<=MAX_RECHECKS+1;round++)for(const open of [false,true]){
+ for(const kind of REVIEW_KINDS)for(let round=0;round<=max;round++)for(const open of [false,true]){
   if(!feasible.some(f=>matches(f.when,{kind,round})))continue;
   const code=reviewTransitions({kind,round,open:open?1:0});
   for(const event of Object.keys(name)){
@@ -209,20 +212,21 @@ test('the review-chain rows equal reviewTransitions over kind × round 0..cap+1 
    assert.equal(w.length,1,`${kind} ${round} ${open} ${event}: ${w.map(r=>r.id)}`);
    const target=node(w[0].to),want=code[name[event]];
    const got=target.type==='refusal'?{refused:target.attrs.reason}:{kind:target.id.replace('rc.review.',''),round:w[0].set.round==='+1'?round+1:w[0].set.round};
-   assert.deepEqual(got,want,`${kind} round ${round} open ${open} ${event}`);compared++;
+   // The domain reads its top round as that round or more (#2865): the code's round past it is held there.
+   assert.deepEqual(got,want.refused?want:{...want,round:Math.min(want.round,max)},`${kind} round ${round} open ${open} ${event}`);compared++;
   }
  }
- // The feasible domain holds every state the code reaches from a first review, and the cap+1 boundary.
+ // The feasible domain holds every state the code reaches from a first review (rounds held at the top of the domain).
  const seen=new Set(),queue=[{kind:'initial',round:0}];
  while(queue.length){const s=queue.shift(),k=`${s.kind}:${s.round}`;if(seen.has(k))continue;seen.add(k);
-  for(const open of [0,1])for(const kind of REVIEW_KINDS){const t=transitionOf(reviewTransitions({...s,open}),kind);if(!t.refused)queue.push(t);}}
- for(const k of [...seen,`remediation:${MAX_RECHECKS+1}`]){const [kind,round]=k.split(':');assert.ok(feasible.some(f=>matches(f.when,{kind,round:Number(round)})),`${k} is outside the feasible domain`);}
+  for(const open of [0,1])for(const kind of REVIEW_KINDS){const t=transitionOf(reviewTransitions({...s,open}),kind);if(!t.refused)queue.push({...t,round:Math.min(t.round,max)});}}
+ for(const k of [...seen,`remediation:${max}`]){const [kind,round]=k.split(':');assert.ok(feasible.some(f=>matches(f.when,{kind,round:Number(round)})),`${k} is outside the feasible domain`);}
  assert.ok(compared>=36,`${compared} comparisons`);
  // The out-of-table re-check of a question found reached is written in these evaluators, and the ledger's partial
  // checks call the bare table (B1).
  const body=(file,fn)=>{const text=read(file),start=text.search(new RegExp(`function ${fn}\\(`));assert.ok(start>=0,`${file} ${fn}`);let i=text.indexOf('(',start),depth=0;for(;i<text.length;i++){if(text[i]==='(')depth++;else if(text[i]===')'&&--depth===0)break;}i=text.indexOf('{',i);for(depth=0;i<text.length;i++){if(text[i]==='{')depth++;else if(text[i]==='}'&&--depth===0)break;}return text.slice(start,i);};
  const q=graph.edges.find(e=>e.id==='rc.X.in-scope-question');
- for(const ref of q.evaluators){const [file,fn]=ref.replace(/^code:/,'').split('#');assert.match(body(file,fn),/inScope|asked/,`${fn} reads the questions asked`);assert.match(body(file,fn),/MAX_RECHECKS/);}
+ for(const ref of q.evaluators){const [file,fn]=ref.replace(/^code:/,'').split('#');assert.match(body(file,fn),/inScope|asked/,`${fn} reads the questions asked`);assert.doesNotMatch(body(file,fn),/MAX_RECHECKS/);}
  for(const fn of ['cleanReviewScope','claimEvidence']){const b=body('src/review-ledger.mjs',fn);assert.match(b,/reviewTransitions\(/);assert.doesNotMatch(b,/inScopeQuestions/);}
 });
 

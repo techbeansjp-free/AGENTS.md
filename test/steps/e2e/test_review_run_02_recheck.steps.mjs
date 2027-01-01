@@ -221,7 +221,7 @@ Then(...nodeTest('H6: a chain is bound to its request: another Issue or another 
  assert.equal(file.exitCode,2);assert.match(file.stdout,/今回の--request-file .*は、鎖の初回の依頼（会話の記録から取り込んだ）と内容が違う|内容が違う/);
  // The same Issue again, or no request argument, continues the chain.
  f.review(RESOLVED_ALL);
- const same=await f.run(['--issue','42'],gh);assert.equal(same.exitCode,0,same.stdout);assert.equal(f.launches().length,2);assert.match(same.stdout,/（再確認1\/2）$/m);
+ const same=await f.run(['--issue','42'],gh);assert.equal(same.exitCode,0,same.stdout);assert.equal(f.launches().length,2);assert.match(same.stdout,/（再確認1）$/m);
  // A file chain: the same content continues, a changed file stops.
  const g=setup(t);g.review(INITIAL);fs.writeFileSync(g.requestFile,'原文');
  assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);
@@ -1155,22 +1155,23 @@ Then(...nodeTest('#2606: the record of a re-check keeps its own test time and th
 },{mayskip:false}));
 
 // ---- #2179 (astra・Fable on 970122229): M1, the way round the chain, and the tree at the launch ----
-/** A chain of review-run whose second re-check still has a Medium (the limit). */
-async function chainAtLimit(f){
+/** A chain of review-run whose second re-check still has a Medium. */
+async function chainAfterTwoRechecks(f){
  fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);await f.run(['--request-file',f.requestFile]);
  for(let n=1;n<=2;n++){f.commit('lib/calc.mjs',`export const add=(a,b)=>a+b+${n}-${n};\n`,`fix ${n}`);f.review(INITIAL);const r=await f.run([]);assert.equal(r.exitCode,0,r.stdout);}
  assert.equal(reviewRuns(stateOf(f)).at(-1).status.review.round,2);
 }
-Then(...nodeTest('M1: the stops at the limit, of --restart behind it and of a lost request name no route that is refused',undefined,async t=>{
- const f=setup(t);await chainAtLimit(f);
+Then(...nodeTest('M1: after two re-checks a fix commit gets re-check 3 (#2865: no limit), and the stops of --restart with a Medium open and of a lost request name no route that is refused',undefined,async t=>{
+ const f=setup(t);await chainAfterTwoRechecks(f);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix 3');
- const limit=await f.run([]);assert.equal(limit.exitCode,1,limit.stdout);
- assert.match(limit.stdout,/残った指摘を判断者へ報告する（再確認はもう起動できない）。判断者が上限の後の新しい初回を認めている場合/);
- assert.doesNotMatch(limit.stdout,/--restart(（[^）]*）)?と元要求を付ける|--restartなしで再確認する: /,'no refused route');
- // #2611 (4): the route it names is taken: after the fix commit, --restart checks its conditions and starts the new first review.
- f.review(CLEAN);const launches=f.launches().length,restart=await f.run(['--restart','--request-file',f.requestFile]);
- assert.equal(restart.exitCode,0,restart.stdout);assert.equal(f.launches().length,launches+1,restart.stdout);
- assert.match(restart.stdout,/新しい初回のレビューを自分で起動した/);
+ const third=await f.run([]);assert.equal(third.exitCode,0,third.stdout);
+ assert.equal(reviewRuns(stateOf(f)).at(-1).status.review.round,3);
+ assert.doesNotMatch(third.stdout,/再確認はもう起動できない|上限の後/);
+ // --restart with the Medium open is refused: it names the re-check, not a new first review started by itself.
+ const launches=f.launches().length,restart=await f.run(['--restart','--request-file',f.requestFile]);
+ assert.equal(restart.exitCode,2,restart.stdout);assert.equal(f.launches().length,launches,restart.stdout);
+ assert.match(restart.stdout,/--restartを受け付けない/);assert.match(restart.stdout,/--restartなしで再確認する: /);
+ assert.doesNotMatch(restart.stdout,/自分で起動/);
  // The lost request of a chain with a Medium open: put it back, or the decision maker; not --restart (refused).
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);await g.run(['--request-file',g.requestFile]);
  fs.rmSync(path.join(stateOf(g),'001','request.md'));g.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
@@ -1181,7 +1182,7 @@ Then(...nodeTest('M1: the stops at the limit, of --restart behind it and of a lo
 
 Then(...nodeTest('the way round the chain: a new first review in a worktree whose record has a Medium open takes it over, and merge-check takes only that or the chain',undefined,async t=>{
  const {sessionOptions}=await import('../../../src/host-session.mjs');
- const f=setup(t);await chainAtLimit(f);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix 3');
+ const f=setup(t);await chainAfterTwoRechecks(f);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix 3');
  const open=openChain(f.repo);assert(open,'the record has a Medium open');assert.equal(open.medium,1);
  // The decision maker allowed a new first review: host-session in that worktree, outside the record.
  f.review(CLEAN);const out=path.join(f.root,'fresh');

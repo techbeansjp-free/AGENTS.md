@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as reviewRun from '../src/review-run.mjs';
+import {loadReviewStatus,DESIGN_ESCALATION_HEADING} from '../src/review-evidence.mjs';
 import {git,setup,INITIAL,RESOLVED_ALL,stateOf} from './helpers/review-run-fixtures.mjs';
 
 const {reviewRuns,referenceSection,withoutReference,previousReference,refreshedIssue,restartRequestText,REFERENCE_HEADING,EARLIER_VERSION}=reviewRun;
@@ -119,13 +120,19 @@ test('#2753: given comments that are no decisions, when the re-check is made, th
  assert.match(text,/### 判断者の設計の決定として記録されたcomment[^\n]*\n（無い）/);
 });
 
-test('#2753: given the re-check limit, when the second re-check leaves a Medium open, then the limit and the way to a new first review are as before, and the new first review\'s request is read again too',async t=>{
+const ESCALATE=prior=>['## ASC findings',`- M1 [source ${prior}]: resolved`,'- M2 Another category raises the same question: unresolved (lib/calc.mjs:1, requirement)',
+ DESIGN_ESCALATION_HEADING,JSON.stringify({source:prior,resolved:'M1',newFinding:'M2',reason:'Another category raises the same question.',alternatives:['Move the judgement to its owner.']}),'ASC-REVIEW high=0 medium=1 low=0'].join('\n');
+// (#2865 removed the re-check limit, whose stop was the way here before; a design escalation is the stop that names a
+// new first review now.)
+test('#2753: given a re-check that escalates to a design decision, when --restart names the way to a new first review, then that request is read again too',async t=>{
  const s=await started(t);
  s.f.review(OPEN);await recheck(s,1);
  s.world.issue='受入条件 v2';s.world.comments.push(comment(11,'asc-design-decision\n> 案1に決めた。',iso(s.startedAt+1)));
- const limit=await recheck(s,2);
- assert.match(limit.stdout,/2回目の再確認でもHigh・Mediumが残った/);
- // --restart without a fix commit is refused, and names the decision owner's route with the request review-run wrote.
+ const [prior]=loadReviewStatus([reviewRuns(stateOf(s.f)).at(-1).outputDir]);
+ s.f.review(ESCALATE(prior.statusSha256));
+ const escalated=await recheck(s,2);
+ assert.match(escalated.stdout,/設計の見直し/);
+ // --restart is refused in the escalation, and names the decision owner's route with the request review-run wrote.
  s.world.prBody='PRの本文 v3';
  const refused=await s.f.run(['--restart'],s.deps);
  assert.equal(refused.exitCode,2,refused.stdout);

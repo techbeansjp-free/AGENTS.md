@@ -7,7 +7,7 @@ import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEviden
 import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,hiddenQuestionRecords,exampleQuestionRecords,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
 import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -783,7 +783,7 @@ function checkQuestions(gh,repo,pr,base,baseSha,headSha,prData,given,paths,lastR
  const head=undecided.length?`${undecided.length} unconfirmed question(s) without a decision (${undecided.join(', ')}); `:'';
  if(unfixed.length){
   const dirs=lastReview?.dirs??[],ids=unfixed.map(id=>`--in-scope-question ${id}`).join(' ');
-  const next=lastReview&&lastReview.round<MAX_RECHECKS?`fix it with its test, commit, and run the re-check that confirms it: host-session ... ${dirs.map(dir=>`--previous-review ${shellArg(dir)}`).join(' ')} ${ids} (with nothing left to commit, an explicit reached-question re-check may confirm the same HEAD within the remaining rounds, also after clean merges of the base)`:`${MAX_RECHECKS} re-checks are done: report to the decision owner and start again with a new first review`;
+  const next=`fix it with its test, commit, and run the re-check that confirms it: host-session ... ${dirs.map(dir=>`--previous-review ${shellArg(dir)}`).join(' ')} ${ids} (with nothing left to commit, an explicit reached-question re-check may confirm the same HEAD, also after clean merges of the base)`;
   return item('questions','fail',`${head}${unfixed.join(', ')} is 対象内, a Medium, and no re-check that was asked about it (--in-scope-question) ended without High or Medium${unfixed.some(id=>records.get(id).disposition!=='対象内')?' after the decision':''}; ${next} (review.md「質問の処置」)`,extra);
  }
  const summary=`${expected.length} question(s) recorded: ${expected.length-unconfirmed.length-settledInScope.length} 対象内 and re-checked, ${settledInScope.length?`${settledInScope.length} 対象内 settled by the decision owner (${settledInScope.map(id=>`${id} ${of(id).decision}`).join(', ')}), `:''}${unconfirmed.length} 未確認 (decided ${unconfirmed.length-undecided.length}${deferred.length?`, of which ${deferred.length} 保留: the decision is still open, keep it in the PR and at the head of every report`:''})`;
@@ -1482,14 +1482,14 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
     if(markedLines(prData.body,QUESTION_LINE).length)items.push(item('questions','fail',`the PR body records review questions (${QUESTION_LINE} lines), and --reviewed has no review record to match them with: pass every host-session review in order with --review-status <output-dir>/status.json instead (review.md「質問の処置」)`));
    }
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
-   // A closed re-check can be followed by a reached question while a remediation round remains.
+   // A closed re-check can be followed by a re-check of a reached question.
    const lastReview=evidence?.chain?.at?.(-1);
-   const questionRecheck=Boolean(lastReview&&lastReview.round<MAX_RECHECKS&&questions.length>0);
+   const questionRecheck=Boolean(lastReview&&questions.length>0);
    const nextQuestion='; if this commit resolves a reached question, run host-session --previous-review <the last review output-dir> --in-scope-question <id> and pass the full review chain again';
    const after=!reviewStatus||!lastReview?'':lastReview.kind==='initial'?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again'
     :questionRecheck?nextQuestion:`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':lastReview.kind===DELTA_KIND?'a re-check of later commits':'a re-check'} without High or Medium, so the commits after it get a re-check of their diff alone, not a new first review: host-session ... --previous-review <the last review output-dir>, then merge-check with every status.json again (record a Low in the PR instead of fixing it)`;
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
-   const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
+   const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
    // The evidence could not be read (a read of GitHub that failed): the reviewed HEAD is not known, which is not a fault of the PR.
    else items.push(evidence&&kindOf(evidence)===UNDETERMINED?item('reviewedHead','fail',`no reviewed HEAD: the review evidence could not be read (${evidence.detail}); run the same merge-check again`,{kind:UNDETERMINED}):item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));

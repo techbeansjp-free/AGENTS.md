@@ -11,7 +11,7 @@ import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSec
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
-test('reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none',()=>{
+test('reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none',()=>{
  const R=(kind,round)=>({kind:'remediation',round:round+1}),M={kind:MERGE_RESOLUTION_KIND,round:0},D={kind:DELTA_KIND,round:0},O={refused:'open'};
  const rows=[
   // kind, round, open -> recheck, mergeResolution, delta (#2411: the commits after a review that left none)
@@ -20,11 +20,13 @@ test('reviewTransitions: a re-check follows open findings up to the limit or a f
   ['remediation',1,0,{refused:'closed'},M,D],         // a closed chain: no re-check of findings; later commits get their diff checked
   ['remediation',1,1,R('remediation',1),O,O],
   ['remediation',2,0,{refused:'closed'},M,D],         // after two re-checks too
-  ['remediation',2,1,{refused:'limit'},O,O],          // the loop stops at MAX_RECHECKS, also for later commits
+  ['remediation',2,1,R('remediation',2),O,O],         // #2865: no round limit, a third re-check follows
+  ['remediation',7,1,R('remediation',7),O,O],         // and any later one
+  ['remediation',7,0,{refused:'closed'},M,D],
   [MERGE_RESOLUTION_KIND,0,0,{refused:'closed'},M,D], // a check that left none
   [MERGE_RESOLUTION_KIND,0,1,R(MERGE_RESOLUTION_KIND,0),O,O], // its findings are fixed like a first review's
   [DELTA_KIND,0,0,{refused:'closed'},M,D],            // a re-check of later commits that left none
-  [DELTA_KIND,0,1,R(DELTA_KIND,0),O,O],               // its findings are fixed like a first review's, at most twice
+  [DELTA_KIND,0,1,R(DELTA_KIND,0),O,O],               // its findings are fixed like a first review's
  ];
  for(const [kind,round,open,recheck,mergeResolution,delta] of rows)assert.deepEqual(reviewTransitions({kind,round,open}),{recheck,mergeResolution,delta},`${kind} ${round} open=${open}`);
 });
@@ -349,7 +351,7 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  assert(verdictSection('remediation').includes('Do not repeat a previous question; list and count only new ones.')&&!verdictSection('initial').includes('previous question'));
  assert.deepEqual(questionIds(0,2),['r0-Q1','r0-Q2']);assert.deepEqual(questionIds(1,1),['r1-Q1']);assert.deepEqual(questionIds(0,1,2),['r0.2-Q1']);assert.deepEqual(questionIds(2,0),[]);
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});
- assert.match(section,/re-check 1 of 2 at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
+ assert.match(section,/This is re-check 1\. /);assert.doesNotMatch(section,/at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
 });
 // #2179 (owner: quality is not lowered for cost): which way the severity text tips each kind of finding. "keep": named
 // inside the one "Always at least Medium and never a Question" sentence, so neither a missing reach nor an unknown one

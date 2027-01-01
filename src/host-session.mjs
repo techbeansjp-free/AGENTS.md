@@ -28,7 +28,7 @@ import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
 import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings,PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA} from './review-record.mjs';
-import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,MAX_RECHECKS,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
 import {sameHeadRecheck,carriedQuestionRecord,carriedQuestionPart,CARRIED_MAX} from './review-evidence.mjs';
 import {distributionMatch,releaseCacheDir,distributionLine} from './distribution-match.mjs';
 
@@ -1006,8 +1006,8 @@ export function hostSessionSummary(state){
 // characters each time, also to the launches that succeeded): the review is not done, and what must not stand in for it.
 // The CLI prints it after the cause and its action, so it also reaches a Host without hooks.
 export const FAILED_LAUNCH_NOTE='ASC: これが独立レビューの起動か記録なら、レビューは未完了。上の対処に従う。直せなければ止めてmergeせず、原因を利用者へ示す（環境を直して再実行するか未完了のままにするかは利用者が決める。自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。経路の順序は'+skillFile('skills/asc/references/review.md')+'の「独立レビューの経路を選ぶ」。';
-// The same for a launch that stops before it starts (an argument or target error, a diff over the limit, the end of the
-// re-check loop): there is no status.json, and the error after it is the whole diagnosis.
+// The same for a launch that stops before it starts (an argument or target error, a diff over the limit, a refused
+// re-check): there is no status.json, and the error after it is the whole diagnosis.
 export const STOPPED_LAUNCH_NOTE='ASC: host-sessionはsessionを起動せずに止まった（この呼出しでは結果は記録されていない）。次の行からの診断に従う（差分の上限超えで止まるのはclaude-subagentと16組を超える変更だけ。claude-subagentは初回なら--diff-pathで範囲を分け、再確認なら分けずに--previous-reviewなしで全体を初回からやり直す。16組を超える変更はPRを分ける）。独立レビューの起動・記録で、診断のとおりに直せない場合は、止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。';
 // #2179 (CodeRabbit on #2299): an error after status.json was first written (its last save failing on a full disk, closing
 // the Host connection, printing the output) also reaches the CLI's handler. The Host may have run and a result may be
@@ -1064,7 +1064,7 @@ export function hostSessionOutput(state){
  * findings. Route 2's --complete keeps the line whole: that parent read the Reviewer's answer from the Agent tool,
  * which has no such line, and may never open result.txt.
  */
-export const REMEDIATION_POINTER='ASC: result.txtの判定行の直前に「ASCの是正」の行を足した。直すか・再確認するか（上限なら判断者への報告）はその行に従う（result.txtを読む）。';
+export const REMEDIATION_POINTER='ASC: result.txtの判定行の直前に「ASCの是正」の行を足した。直すか・再確認するかはその行に従う（result.txtを読む）。';
 function remediationPointer(state){
  const note=addedRemediationNote(state);
  return note&&state.host!=='claude-subagent'?REMEDIATION_POINTER:note;
@@ -1085,12 +1085,12 @@ function withAuthorizationRemediation(state){
 }
 // #2268: probe needs the worktree root, even when the review targets a subdirectory. Check only the
 // declaration at the reviewed commit. Probe records whether the script and runner are usable.
-// The first review and re-check 1 (#2268: v0.5.408 had no steps after a re-check); after re-check 2 the loop stops. Each
-// round records in its own output directory (--review), so ids that repeat across rounds do not clash.
+// The first review and every re-check of findings (#2865: no round limit). Each round records in its own output
+// directory (--review), so ids that repeat across rounds do not clash.
 export function probeWorktree({review,targetDirectory,targetHead},verdict){
  // #2268 criterion 1: a check of base merge resolutions (#2306) or a re-check of later commits (#2411) is round 0 but
  // neither a first review nor a re-check of findings.
- if(!review||startsPhase(review.kind)||!Number.isInteger(review.round)||review.round<0||review.round>=MAX_RECHECKS||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
+ if(!review||startsPhase(review.kind)||!Number.isInteger(review.round)||review.round<0||!(verdict?.high>0||verdict?.medium>0)||!targetHead)return null;
  try{
   const blob=git(targetDirectory,['cat-file','blob',`${targetHead}:.agent-skill-chain/light-path.json`],{encoding:'buffer'});
   if(!isUtf8(blob)||!hasTestCommand(JSON.parse(blob.toString('utf8'))))return null;
@@ -1182,19 +1182,17 @@ export function remediationNote(state,cli=ascCli()){
  // Keep the question records required by merge-check, but the design decision takes precedence over launching another review.
  if(design?.kind==='escalate')return `${REMEDIATION_NOTE_MARK}${designEscalationLine(design)}${hasQuestions?` ${inheritedNote}${question}承認された設計が決まるまでは、質問の到達の確認と記録を進め、是正と再確認の起動は待つ。`:''}`;
  if(!found&&!lowOnly&&!hasQuestions&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;
- const head=`${REMEDIATION_NOTE_MARK}${designEscalationLine(design)?`${designEscalationLine(design)} `:''}${inheritedNote}${question}${lastLow&&hasQuestions&&review.round>=MAX_RECHECKS?'残ったLowはPRへ記録し、認可の過剰な許可は判断者へ報告する。':''}`;
+ const head=`${REMEDIATION_NOTE_MARK}${designEscalationLine(design)?`${designEscalationLine(design)} `:''}${inheritedNote}${question}`;
  // A re-check's diff is the remediation diff only, which cannot tell whether the PR changes authorization: the
  // over-permission caveat always stays (fail closed). Fixing one leaves an unreviewed commit, so it goes to the owner (review.md 5).
- if(lastLow&&!hasQuestions)return `${head}${mergeCheck?'baseの取込みの解消の確認':review.kind===DELTA_KIND?'後のcommitの差分の再確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。${review.round<MAX_RECHECKS?'質問の是正が必要にならない限り、残ったLowはこのPRで直さずPRへ記録する。以前の質問が対象内となり是正が必要な場合は、同じ是正で小さく安全に直せるLowもまとめて直し、同じ検証を通してcommitする。既に是正済みなら同じHEADのまま、いずれの場合も--in-scope-question <id>を指定して残り回数で再確認する。':'残ったLowはこのPRで直さずPRへ記録する。'}${DELTA_NOTE}baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。`;
+ if(lastLow&&!hasQuestions)return `${head}${mergeCheck?'baseの取込みの解消の確認':review.kind===DELTA_KIND?'後のcommitの差分の再確認':'再確認'}でHigh・Mediumは0。認可の過剰な許可の指摘だけは重要度の表記によらず記録で残さず、判断者へ報告する（認められれば直して新しい初回のレビューからやり直す）。質問の是正が必要にならない限り、残ったLowはこのPRで直さずPRへ記録する。以前の質問が対象内となり是正が必要な場合は、同じ是正で小さく安全に直せるLowもまとめて直し、同じ検証を通してcommitする。既に是正済みなら同じHEADのまま、いずれの場合も--in-scope-question <id>を指定して再確認する。${DELTA_NOTE}baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる。`;
  // A first review split with --diff-path sees only its part: the re-check names the other parts' output directories too.
  // #2315: a part of a review host-session split names the whole review (its output directory, which --previous-review
  // takes as all its parts), so the command needs no other directory; probe takes one review's catalogue, so a split
  // review gets no probe steps.
  // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
- if(found&&review.round>=MAX_RECHECKS)return `${head}${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`;
  // Questions of the second re-check: no re-check of them can follow (previousReviews; later commits still get a re-check
  // of their diff); after re-check 1 one reached gets the last.
- if(!found&&review.round>=MAX_RECHECKS)return `${head}届いた質問は、再確認をもう起動できないため判断者へ報告する。`;
  if(state.branch===null)return `${head}レビュー時に作業ブランチが確定していないため、判断者へ報告する。作業ブランチをチェックアウトし、許可を得て変更全体の新しい初回レビューを行う（未解決の指摘を引き継ぐ）。`;
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
  // A new path that is not this run's own (an initial --output-dir may itself end in -recheckN) and does not exist yet (#2247 CodeRabbit).
@@ -1234,7 +1232,7 @@ export function remediationNote(state,cli=ascCli()){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
   const rr=commitChain(cli,state.targetDirectory,{args:' --host claude'});
   if(lowOnly)return `${head}${hasQuestions?'通常の':''}Lowだけ。${'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は'}直さずPRへ記録して終える（再確認は不要）。直すなら編集と同じBashの末尾で（test→git commit→再確認の順に走る。再確認は必須）: ${rr}`;
-  return `${head}${probeNotApplicableGuidance({...state,review:{...review,verdict}},cli)}${rule}、編集と同じBashの末尾で（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない。${review.round?'最後の':'1回だけの'}再確認になる）: ${rr}`;
+  return `${head}${probeNotApplicableGuidance({...state,review:{...review,verdict}},cli)}${rule}、編集と同じBashの末尾で（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない。再確認になる）: ${rr}`;
  }
  const commandWith=flags=>`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${modelOption}${carried} --previous-review ${q(own)}${reached}${flags} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
  const flagsOf=flag=>choose.map(id=>` ${flag} ${q(id)}`).join('');
@@ -1264,12 +1262,12 @@ export function remediationNote(state,cli=ascCli()){
  // The always-Medium kinds (verdictSection) are not dropped for an unknown reach.
  if(!found&&hasQuestions){
   const questionLow=verdict.low>0?`${lowOnly?'認可の過剰な許可の指摘は重要度の表記によらず直す。':'認可の過剰な許可は判断者へ報告する。'}質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。`:'';
-  return `${head}${branchNote}${questionLow}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+  return `${head}${branchNote}${questionLow}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする${splitNote('--previous-review')}: ${command}`;
  }
  // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.
  if(lowOnly)return `${head}Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
- return `${head}${branchNote}${pre}${reasons}${rule}、同じ検証を通してcommitしてから、${post}${review.round?'最後の':'1回だけ'}再確認をする${splitNote('--previous-review')}: ${command}`;
+ return `${head}${branchNote}${pre}${reasons}${rule}、同じ検証を通してcommitしてから、${post}再確認をする${splitNote('--previous-review')}: ${command}`;
 }
 /** #2428: a zero count as the only answer under the questions heading is stored as None (normalizedNoQuestionResult), with
  * the original lines and the hash before in review.noQuestionNormalized, so an ASC before #2428 reads the evidence too. */
@@ -1775,29 +1773,29 @@ export function targetRelativePaths(targetDirectory,paths){
 // Over the bound: warn and launch, the result recorded as unconfirmed (status.json recheckTest, the request, review-run's
 // verification.json), never as passed (#2639: kept; 'stop' would make it stop).
 const RECHECK_TEST_UNDECIDED='warn';
-const RECHECK_STOP='ASC host-session: 再確認を起動していない。',RECHECK_UNUSED='再確認の回数は消費していない。';
+const RECHECK_STOP='ASC host-session: 再確認を起動していない。';
 /** {ran}: whether the command ran (the caller then takes the diff and the counts again); throws the stop. bound: runOnce's
  * (the in-process option recheckTestBound, for tests only). */
 export async function recheckTestGate({targetDirectory,targetHead,base=null,timeoutMs,platform=process.platform,decide,bound,slot=null}){
  let root=null,config;
  try{root=gitPathOutput(git(targetDirectory,['rev-parse','--show-toplevel']));config=localConfig(root,targetHead);}catch{config={invalid:true};}
  if(config===null||(!config.invalid&&(config.testCommand===undefined||config.testCommand===null)))return {ran:false};
- if(!root)throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（gitでworktreeの根を読めない）。gitで対象のworktreeを読めることを確かめてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
- if(config.invalid||!hasTestCommand(config))throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（${config.invalid?'JSONのobjectとして読めない':'testCommandが空でない文字列の配列でない'}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+ if(!root)throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（gitでworktreeの根を読めない）。gitで対象のworktreeを読めることを確かめてから、同じコマンドで再確認を起動する。`);
+ if(config.invalid||!hasTestCommand(config))throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（${config.invalid?'JSONのobjectとして読めない':'testCommandが空でない文字列の配列でない'}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。`);
  const shown=config.testCommand.map(x=>shellArg(x)).join(' ');
  if(timeoutMs===undefined){
   const limit=testTimeout(base?localConfig(root,base):null);
-  if(limit.stop)throw Error(`${RECHECK_STOP}${limit.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}${RECHECK_UNUSED}`);
+  if(limit.stop)throw Error(`${RECHECK_STOP}${limit.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}`);
   timeoutMs=limit.ms;
  }
  // The grace after a stop is review-run's (the base's testStopGraceMs); without one a stop sends SIGKILL at once, as before.
  const grace=testStopGrace(base?localConfig(root,base):null);
- if(grace.stop)throw Error(`${RECHECK_STOP}${grace.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}${RECHECK_UNUSED}`);
+ if(grace.stop)throw Error(`${RECHECK_STOP}${grace.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}`);
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny stops before
  // anything starts.
  const guard=startedCommandDecision(config.testCommand,root,decide);
- if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが拒否する命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+ if(guard)throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）は、Bashで実行すればASCのguardが拒否する命令である（${String(guard.reason).replace(/\s+/g,' ').slice(0,200)}）。起動していない。.agent-skill-chain/light-path.jsonのtestCommandを、testだけを実行する命令にしてから、同じコマンドで再確認を起動する。`);
  // #2784: a declared test that already passed on this tree (this gate's last pass, or review-run --pre-commit's run of
  // the same declared argv) is not run again: a host-session --previous-review called directly re-ran it every time.
  const reused=passedGateTest(root,config.testCommand);
@@ -1809,7 +1807,7 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
  // #2606: the machine-wide test slot first; a wait past its limit stops as a test that cannot start does.
  const lease=slot??testSlotLease({label:root});let run,slotInfo,started;
  try{
-  try{slotInfo=await lease.holdAsync();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を始めていない。${error.message}${RECHECK_UNUSED}`,{cause:error});throw error;}
+  try{slotInfo=await lease.holdAsync();}catch(error){if(['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を始めていない。${error.message}`,{cause:error});throw error;}
   started=Date.now();
   // The test ends with this process however it ends, SIGKILL too: the next run must not find it still running.
   run=await runOnce(root,config.testCommand,{binPath:false,timeoutMs,tail:true,endWithCaller:true,env:lease.env(),...bound?{bound}:{},...(grace.ms!==null&&{stopGraceMs:grace.ms})});
@@ -1819,7 +1817,7 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
  const note=slotNote(slotInfo);
  process.stderr.write(`ASC: 再確認の前のtest（${shown}）: 試験${Math.round(timing.testMs/1000)}秒${note?`、${note}`:''}。\n`);
  if(run.error){
-  if(platform!=='win32')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を起動できない（${run.error}）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+  if(platform!=='win32')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）を起動できない（${run.error}）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。`);
   process.stderr.write(`ASC: 宣言されたtest（${shown}）を起動できない（${run.error}）。Windowsではこのcommandをshellなしで起動できず、testを確かめていないまま再確認を起動する。\n`);
   return {ran:false,unconfirmed:`起動できない（${run.error}）`,timing};
  }
@@ -1828,15 +1826,15 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
   // One line (the error is the last line of stderr): the last 200 characters of the output's non-empty lines.
   const tail=String(run.tail??'').split(/\r?\n/).map(line=>line.replace(/[\x00-\x1f\x7f]/g,' ').trim()).filter(Boolean).join(' / ');
   const short=[...tail].length>200?`…${[...tail].slice(-200).join('')}`:tail;
-  throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）がHEAD ${targetHead.slice(0,12)}で失敗した（exit ${run.code??run.signal}。末尾：${short||'出力なし'}）。是正を直し、testを通してcommitしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+  throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）がHEAD ${targetHead.slice(0,12)}で失敗した（exit ${run.code??run.signal}。末尾：${short||'出力なし'}）。是正を直し、testを通してcommitしてから、同じコマンドで再確認を起動する。`);
  }
  // As in probe post, a run that changed the worktree is not trusted: a tracked file (or HEAD) changed stops here.
  if(after.head!==before.head||after.tracked.length){
   const paths=after.tracked.map(line=>line.slice(3));
-  throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）の実行で追跡fileかHEADが変わった（${paths.slice(0,5).join(', ')||'HEAD'}${paths.length>5?' 等':''}）。testが書いた変更を戻し、testが追跡fileを書かないようにしてから、同じコマンドで再確認を起動する。${RECHECK_UNUSED}`);
+  throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）の実行で追跡fileかHEADが変わった（${paths.slice(0,5).join(', ')||'HEAD'}${paths.length>5?' 等':''}）。testが書いた変更を戻し、testが追跡fileを書かないようにしてから、同じコマンドで再確認を起動する。`);
  }
  if(run.timedOut){
-  if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）が${timeoutMs} msで終わらなかった。${RECHECK_UNUSED}`);
+  if(RECHECK_TEST_UNDECIDED!=='warn')throw Error(`${RECHECK_STOP}宣言されたtest（${shown}）が${timeoutMs} msで終わらなかった。`);
   const extend=timeoutMs<TEST_TIMEOUT_MAX_MS?`testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。`:`この上限はbaseのtestTimeoutMsで宣言できる最大（${minutesSeconds(TEST_TIMEOUT_MAX_MS)}）で、これより延ばせない。`;
   process.stderr.write(`ASC: 宣言されたtest（${shown}）が上限${minutesSeconds(timeoutMs)}（${timeoutMs} ms）で終わらず止めた（経過${minutesSeconds(Date.now()-started)}）。結果が分からないまま再確認を起動し、この検証は未確認として記録する（合格としない）。${extend}\n`);
   return {ran:true,unconfirmed:`${timeoutMs} msで終わらない`,timing};
@@ -1959,7 +1957,7 @@ export async function runHostSession(options){
  if(previousDirs.length&&!targetHead)throw Error('previous-review requires a Git target');
  if(previousDirs.length&&branch===null)throw Error('A re-check needs the branch of the work checked out to share its open findings. Check out that branch in the same worktree and run the command again. Nothing was launched');
  // #2306: when only base merges follow a review that left no High or Medium, this is a check of their resolutions
- // (previous.resolution), not a re-check: the same command, the same limited diff, no round of the re-check limit.
+ // (previous.resolution), not a re-check: the same command, the same limited diff, no round of re-check.
  const snapshots=new Map(),previous=previousDirs.length?previousReviews(previousDirs,{inScopeIds:options.inScopeQuestions??[],unreachedIds:options.unreachedQuestions??[],baseMerges:(previousHead,base)=>baseMergesSince({targetDirectory,targetHead,previousHead,base}),snapshots}):null;
  if(previous?.items.some(item=>typeof item.status.branch!=='string'||!item.status.branch))
   throw Error('The previous review has no identified branch. Check out the branch of this work and obtain approval for a new full review that carries the earlier findings. Nothing was launched');

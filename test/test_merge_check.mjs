@@ -1707,7 +1707,7 @@ test('questions: the table of a question\'s state and the re-check that follows 
  const three=inScope=>reviewChain([raised,{head:REVIEWED,medium:1,inScope:[[0,1,'r0-Q1']]},{round:2,finishedAt:'2026-12-10T00:00:00Z',...(inScope?{inScope}:{})}]);
  assert.equal(questions('asc-question r0-Q1 対象内',three([[0,1,'r0-Q1']])).result.passed,true);
  const dropped=questions('asc-question r0-Q1 対象内',three(null));
- assert.equal(dropped.result.passed,false);assert.match(dropped.found.detail,/r0-Q1 is 対象内.*2 re-checks are done: report to the decision owner and start again with a new first review/);
+ assert.equal(dropped.result.passed,false);assert.match(dropped.found.detail,/r0-Q1 is 対象内.*fix it with its test, commit, and run the re-check that confirms it/);assert.doesNotMatch(dropped.found.detail,/decision owner|remaining rounds/);
 });
 test('questions: a re-check\'s record of the questions it was asked about is matched fail-closed',()=>{
  const Q='M1\nASC-REVIEW high=0 medium=1 low=0 question=1\n';
@@ -1926,7 +1926,8 @@ test('--review-status fails remaining High or Medium with the next step, a broke
  const remainingChain=reviewChain([{head:REVIEWED,high:1},{medium:1}]),remaining=withEvidence(evidenceWorld(),remainingChain);
  assert.equal(remaining.passed,false);assert(detail(remaining,'reviewEvidence').includes(`medium=1; fix all findings together, then run one re-check: host-session ... --previous-review ${shellArg(path.dirname(remainingChain[1].file))}`));
  const second=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1},{head:REVIEWED,high:1},{high:1}]));
- assert.match(detail(second,'reviewEvidence'),/two re-checks are done: stop and report the remaining findings to the decision owner/);
+ // #2865: no round limit: after two re-checks the next step is still the fix and one more re-check.
+ assert.match(detail(second,'reviewEvidence'),/fix all findings together, then run one re-check: host-session/);assert.doesNotMatch(detail(second,'reviewEvidence'),/re-checks are done|stop and report/);
  const chain=reviewChain([{head:REVIEWED,high:1},{low:1}]);
  assert.match(detail(withEvidence(evidenceWorld(),chain.slice(1)),'reviewEvidence'),/must start with the first full review/,'A re-check alone is not evidence');
  assert.match(detail(withEvidence(evidenceWorld(),[...chain].reverse()),'reviewEvidence'),/must start with the first full review/);
@@ -1950,12 +1951,12 @@ test('--review-status fails remaining High or Medium with the next step, a broke
   const blank=reviewChain([{head:REVIEWED,high:1},{low:0}]);blank[1].status.review.worktree=worktree;
   assert(detail(withEvidence(evidenceWorld(),blank),'reviewEvidence').includes(`${blank[1].file}: the review record has no working tree state`),JSON.stringify(worktree));
  }
- // A hand-written chain: a re-check of a HEAD that does not descend from the review before it, a third re-check, and a
- // re-check whose diff does not start at the previous review's HEAD.
+ // A hand-written chain: a re-check of a HEAD that does not descend from the review before it, a third re-check (taken:
+ // #2865 removed the round limit), and a re-check whose diff does not start at the previous review's HEAD.
  const apart=evidenceWorld();apart.compare[`${REVIEWED}...${HEAD}`]={status:'diverged',files:[],merge_base_commit:{sha:MB}};
  assert.match(detail(withEvidence(apart,reviewChain([{head:REVIEWED,high:1},{low:0}])),'reviewEvidence'),/does not descend from the review before it/);
  const third=reviewChain([{head:REVIEWED,high:1},{head:REVIEWED,high:1},{head:REVIEWED,high:1},{low:0}]);
- assert.match(detail(withEvidence(evidenceWorld(),third),'reviewEvidence'),/re-check 3 is beyond the 2 re-checks/);
+ {const r=withEvidence(evidenceWorld(),third);assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));}
  const skipped=reviewChain([{head:REVIEWED,high:1},{low:0,mergeBase:MB}]);
  assert.match(detail(withEvidence(evidenceWorld(),skipped),'reviewEvidence'),/does not start at the previous review's HEAD/);
  const legacyStatus=reviewChain([{head:REVIEWED}]);delete legacyStatus[0].status.review;
@@ -2018,7 +2019,8 @@ test('#2306: --review-status accepts a check of base merge resolutions after a c
  assert.match(evidence(found,[first,open]),/merge-resolution round 0\) reports high=0 medium=1; fix all findings together, then run one re-check/);
  const fixed=withEvidence(found,reviewChain([first,open,{follow:true,round:1,head:HEAD,mergeBase:MERGE}]));
  assert.equal(status(fixed,'reviewEvidence'),'pass',detail(fixed,'reviewEvidence'));assert.equal(fixed.items.find(i=>i.name==='reviewEvidence').reviewed,HEAD);
- assert.match(evidence(found,[first,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}]),/re-check 3 is beyond the 2 re-checks/);
+ found.compare[`${MERGE}...${MERGE}`]={status:'identical',files:[],merge_base_commit:{sha:MERGE}};
+ {const r=withEvidence(found,reviewChain([first,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}]));assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));} // #2865: re-check 3 is taken
  // A re-check after a check (or a re-check) that left no High or Medium is not one host-session runs.
  assert.match(evidence(found,[first,{...open,medium:0},{follow:true,round:1,head:HEAD,mergeBase:MERGE}]),/left no High or Medium, so no re-check of findings follows it/);
  assert.match(evidence(evidenceWorld(),[{head:REVIEWED,medium:1},{head:REVIEWED},{round:2}]),/left no High or Medium, so no re-check of findings follows it/);
@@ -2049,14 +2051,15 @@ test('#2411: --review-status accepts a re-check of later commits after a clean r
  assert.match(evidence([...closed,{...delta,previous:[{outputDir:'/o',statusSha256:'0'.repeat(64),targetHead:REVIEWED}]}]),/does not name the review given before it/);
  assert.match(evidence([...closed,{...delta,round:1}]),/is not round 0/);
  assert.match(evidence([{...delta,follow:false}]),/must start with the first full review/);
- // A High or Medium it finds goes through the re-check of its fix, within the limit.
+ // A High or Medium it finds goes through the re-check of its fix (no round limit, #2865).
  const found=later();found.commitInfo[MERGE]={parents:[{sha:REVIEWED}]};
  found.compare[`${REVIEWED}...${MERGE}`]={status:'ahead',files:[],merge_base_commit:{sha:REVIEWED}};found.compare[`${MERGE}...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MERGE}};
  const open={...delta,head:MERGE,medium:1};
  assert.match(detail(withEvidence(found,reviewChain([...closed,open])),'reviewEvidence'),/delta round 0\) reports high=0 medium=1; fix all findings together, then run one re-check/);
  const fixed=withEvidence(found,reviewChain([...closed,open,{follow:true,round:1,head:HEAD,mergeBase:MERGE}]));
  assert.equal(fixed.passed,true,JSON.stringify(fixed.items.filter(i=>i.status==='fail')));
- assert.match(detail(withEvidence(found,reviewChain([...closed,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}])),'reviewEvidence'),/re-check 3 is beyond the 2 re-checks/);
+ found.compare[`${MERGE}...${MERGE}`]={status:'identical',files:[],merge_base_commit:{sha:MERGE}};
+ {const r=withEvidence(found,reviewChain([...closed,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}]));assert.equal(r.passed,true,JSON.stringify(r.items.filter(i=>i.status==='fail')));} // #2865: re-check 3 is taken
  // After two re-checks that left a High, no re-check of later commits passes over it.
  assert.match(detail(withEvidence(found,reviewChain([...closed,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{...delta}])),'reviewEvidence'),/a re-check of later commits follows only a review without High or Medium/);
 });

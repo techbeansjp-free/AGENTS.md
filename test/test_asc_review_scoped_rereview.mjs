@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 // #1980: re-review after remediation is scoped to the previous findings and the affected scope. #2192: the order fixes all
-// severities together, then one re-check with --previous-review (a second only if High/Medium remain), and Lows of the
-// last re-check are recorded, so the review does not loop and no unreviewed remediation commit follows the last re-check.
+// severities together, then one re-check with --previous-review (another while High/Medium remain; #2865: no limit), and Lows
+// of a re-check without High or Medium are recorded, so the review does not loop and no unreviewed remediation commit follows the last re-check.
 // #2179: safe, small Low fixes can be included in a required remediation; a Low-only review is recorded by default.
 test('review.md fixes High and Medium together, records Lows, then runs one limited re-check, and records the Lows of the last one', () => {
   const review = fs.readFileSync(new URL('../skills/asc/references/review.md', import.meta.url), 'utf8');
@@ -18,9 +18,9 @@ test('review.md fixes High and Medium together, records Lows, then runs one limi
     '是正の後に1回だけ、`host-session`を`--previous-review <初回の出力先>`で起動する',
     'ASCは前回の指摘、前回のHEADからの是正差分、範囲の規則を依頼に入れる。',
     'Reviewerは各指摘の解消と、影響範囲の回帰だけを確かめ、全体のレビューをやり直さない。範囲外で見つけた新しい指摘はHigh・Mediumだけを報告する。',
-    '1回目の再確認でHigh・Mediumが残った場合だけ',
-    '2回目でも残れば、是正をやめ、残った指摘を判断者へ報告する。',
-    '**最後の再確認のLow**：同じPRで直さず、PRへ記録する。',
+    '再確認でHigh・Mediumが残った場合は',
+    '再確認の回数に上限は無い。',
+    '**High・Mediumの無い再確認のLow**：同じPRで直さず、PRへ記録する。',
     '`merge-check --review-status`',
   ]) assert(section.includes(rule), rule);
   assert(!section.includes('Lowを含む'));

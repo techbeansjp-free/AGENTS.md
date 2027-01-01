@@ -1,14 +1,7 @@
 {
  "schema": "asc-rule-graph/v1",
  "about": "ASCの規則（レビューの鎖の遷移、merge-checkの項目と集計、mergeの関所、質問の処置）を1つのグラフに起こした正本（#2550 第1段、#2551）。いまの振る舞いをそのまま写す（直すのは後の段）。scripts/rule-graph-check.mjs がnode:sqliteへ平らな表（variables・domain_values・nodes・edges・conditions・effects・feasible・invariants・refs・vocabulary・examples）として読み込み、グラフ（再帰CTE）と有限の定義域の総当たりで検査する。refは code:<file>#<宣言名>、doc:<file>#<見出し>、test:<file>#<test名> で、行番号は使わない。開発用で、配布物には含めない。 writeGuidance（#2594）は、hookが拒否する操作の種類ごとに、それを決めるcodeを示す（書き方の文の正本はsrc/write-guidance.mjs。種類の過不足、DECISIONSと通る書き方の対応、guided()を通らない拒否をscripts/rule-graph-check.mjsが検査する）。",
- "constants": {
-  "MAX_RECHECKS": {
-   "value": 2,
-   "refs": [
-    "code:src/review-evidence.mjs#MAX_RECHECKS"
-   ]
-  }
- },
+ "constants": {},
  "edgeTypes": {
   "row": {
    "requiresTest": true,
@@ -71,9 +64,9 @@
    "max": 3,
    "role": "state",
    "initial": 0,
-   "about": "the round of the review just done; the domain runs to cap+1 (MAX_RECHECKS+1) so the boundary is enumerated",
+   "about": "the round of the review just done; re-checks have no limit (#2865), so the domain 0..3 is read with 3 as three or more: a re-check from 3 stays at 3, and the rounds up to it are enumerated",
    "refs": [
-    "code:src/review-evidence.mjs#MAX_RECHECKS"
+    "code:src/review-evidence.mjs#reviewTransitions"
    ]
   },
   {
@@ -375,19 +368,6 @@
    "label": "refused: a High or Medium is open",
    "refs": [
     "code:src/review-evidence.mjs#reviewTransitions"
-   ]
-  },
-  {
-   "id": "rc.refused.limit",
-   "type": "refusal",
-   "domain": "review-chain",
-   "attrs": {
-    "reason": "limit"
-   },
-   "label": "re-check refused: the cap is reached",
-   "refs": [
-    "code:src/review-evidence.mjs#reviewTransitions",
-    "code:src/review-evidence.mjs#MAX_RECHECKS"
    ]
   },
   {
@@ -1218,44 +1198,8 @@
    "refs": [
     "code:src/review-evidence.mjs#reviewTransitions",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
-    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
-   ]
-  },
-  {
-   "id": "rc.T.recheck-limit",
-   "from": "rc.next",
-   "to": "rc.refused.limit",
-   "type": "row",
-   "priority": 0,
-   "table": "reviewTransitions",
-   "when": [
-    [
-     "event",
-     "eq",
-     "recheck"
-    ],
-    [
-     "open",
-     "eq",
-     true
-    ],
-    [
-     "round",
-     "ge",
-     2
-    ]
-   ],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/review-evidence.mjs#reviewTransitions"
-   ],
-   "refs": [
-    "code:src/review-evidence.mjs#reviewTransitions",
-    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
-    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..3 (3 or more) × open × event"
    ]
   },
   {
@@ -1279,7 +1223,7 @@
     [
      "round",
      "le",
-     1
+     2
     ]
    ],
    "set": {
@@ -1295,9 +1239,51 @@
    "refs": [
     "code:src/review-evidence.mjs#reviewTransitions",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
-    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..3 (3 or more) × open × event"
    ]
+  },
+  {
+   "id": "rc.T.recheck-open-more",
+   "from": "rc.next",
+   "to": "rc.review.remediation",
+   "type": "row",
+   "priority": 0,
+   "table": "reviewTransitions",
+   "when": [
+    [
+     "event",
+     "eq",
+     "recheck"
+    ],
+    [
+     "open",
+     "eq",
+     true
+    ],
+    [
+     "round",
+     "eq",
+     3
+    ]
+   ],
+   "set": {
+    "kind": "remediation",
+    "round": 3
+   },
+   "bound": {
+    "by": "a fix commit after the reviewed HEAD (remediationScope refuses a re-check of the same HEAD unless --verification-only is given)"
+   },
+   "evaluators": [
+    "code:src/review-evidence.mjs#reviewTransitions"
+   ],
+   "refs": [
+    "code:src/review-evidence.mjs#reviewTransitions",
+    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..3 (3 or more) × open × event"
+   ],
+   "note": "#2865: no round limit; round 3 stands for three or more, so a re-check from it stays at 3"
   },
   {
    "id": "rc.T.recheck-first-clean",
@@ -1341,8 +1327,8 @@
    "refs": [
     "code:src/review-evidence.mjs#reviewTransitions",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
-    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..3 (3 or more) × open × event"
    ]
   },
   {
@@ -1375,8 +1361,8 @@
    "refs": [
     "code:src/review-evidence.mjs#reviewTransitions",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
-    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..3 (3 or more) × open × event"
    ],
    "resets": [
     "round"
@@ -1409,8 +1395,8 @@
    "refs": [
     "code:src/review-evidence.mjs#reviewTransitions",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
-    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..3 (3 or more) × open × event"
    ]
   },
   {
@@ -1443,8 +1429,8 @@
    "refs": [
     "code:src/review-evidence.mjs#reviewTransitions",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
-    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..3 (3 or more) × open × event"
    ],
    "resets": [
     "round"
@@ -1477,8 +1463,8 @@
    "refs": [
     "code:src/review-evidence.mjs#reviewTransitions",
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
-    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..cap+1 × open × event"
+    "test:test/test_review_evidence.mjs#reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none",
+    "test:test/test_rule_graph.mjs#the review-chain rows equal reviewTransitions over kind × round 0..3 (3 or more) × open × event"
    ]
   },
   {
@@ -1536,7 +1522,7 @@
     [
      "round",
      "le",
-     1
+     2
     ],
     [
      "evaluator",
@@ -1565,6 +1551,68 @@
     "test:test/test_review_run.mjs#review-run passes an in-scope question to the next committed review",
     "test:test/test_review_evidence.mjs#previousReviews: in-scope questions are found back along the chain and refused when unknown, repeated or tampered"
    ]
+  },
+  {
+   "id": "rc.X.in-scope-question-more",
+   "from": "rc.next",
+   "to": "rc.review.remediation",
+   "type": "row",
+   "priority": 1,
+   "table": null,
+   "when": [
+    [
+     "event",
+     "eq",
+     "recheck"
+    ],
+    [
+     "open",
+     "eq",
+     false
+    ],
+    [
+     "inScope",
+     "eq",
+     true
+    ],
+    [
+     "kind",
+     "ne",
+     "initial"
+    ],
+    [
+     "round",
+     "eq",
+     3
+    ],
+    [
+     "evaluator",
+     "in",
+     [
+      "previousReviews",
+      "verifyEvidenceChain",
+      "invalidQuestionEvidence"
+     ]
+    ]
+   ],
+   "set": {
+    "kind": "remediation",
+    "round": 3
+   },
+   "bound": {
+    "by": "an explicit --in-scope-question of the parent (no round limit, #2865)"
+   },
+   "evaluators": [
+    "code:src/review-evidence.mjs#previousReviews",
+    "code:src/review-evidence.mjs#verifyEvidenceChain",
+    "code:src/review-record.mjs#invalidQuestionEvidence"
+   ],
+   "refs": [
+    "doc:skills/asc/references/review.md#質問の処置",
+    "test:test/test_review_run.mjs#review-run passes an in-scope question to the next committed review",
+    "test:test/test_review_evidence.mjs#previousReviews: in-scope questions are found back along the chain and refused when unknown, repeated or tampered"
+   ],
+   "note": "#2865: no round limit; round 3 stands for three or more, so a re-check from it stays at 3"
   },
   {
    "id": "rc.X.design-escalation",
@@ -1617,25 +1665,6 @@
    "note": "the launch (previousReviews) refuses the re-check and the chain check (verifyEvidenceChain) refuses a review after an escalating one; invalidQuestionEvidence, cleanReviewScope and claimEvidence do not read design escalation themselves (whether that changes an answer in practice is unconfirmed)"
   },
   {
-   "id": "rc.limit-report",
-   "from": "rc.refused.limit",
-   "to": "owner.report",
-   "type": "transition",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {},
-   "bound": null,
-   "evaluators": [
-    "code:src/review-run.mjs#limitReport"
-   ],
-   "refs": [
-    "code:src/review-run.mjs#limitReport",
-    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_run.mjs#HEAD unchanged: no launch, the last result again; a fix commit makes the next call a re-check of the previous output; the limit stops"
-   ]
-  },
-  {
    "id": "rc.escalation-report",
    "from": "rc.escalate",
    "to": "owner.report",
@@ -1676,32 +1705,6 @@
     "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
     "test:test/steps/e2e/test_review_run_02_recheck.steps.mjs#H5: --restart is refused while the chain has a High or Medium open, whatever the environment says; a clean chain restarts, never as light"
    ]
-  },
-  {
-   "id": "rc.limit-self-restart",
-   "from": "rc.refused.limit",
-   "to": "rc.review.initial",
-   "type": "transition",
-   "priority": 0,
-   "table": null,
-   "when": [],
-   "set": {
-    "kind": "initial",
-    "round": 0
-   },
-   "bound": {
-    "by": "measured-progress"
-   },
-   "evaluators": [
-    "code:src/review-run.mjs#limitSelfRestart"
-   ],
-   "refs": [
-    "code:src/review-run.mjs#limitSelfRestart",
-    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー",
-    "test:test/test_review_run_self_restart.mjs##2611: given the re-check limit and a fix commit whose test passes, when --restart is given, then review-run starts the new first review itself, carries the open Medium and records the conditions, the HEAD, the test and the carried findings",
-    "test:test/test_review_run_self_restart.mjs##2611: given a chain started by such a restart that reached the limit again with as many findings open, when --restart is given again, then it is refused as no progress"
-   ],
-   "note": "--restart after the limit starts the new first review itself only when the facts it measures hold (a fix commit after the findings, the chain's test passed at that HEAD, no design escalation, no broken record, the chain's request); each such start needs strictly fewer High and Medium open than the start its chain began with, so the cycle through it ends. The owner's consent is kept by the parent Agent, not proved here."
   },
   {
    "id": "pr.merge-check",
@@ -3815,27 +3818,6 @@
    "about": "every path to merged passes merge-check (the passed evidence)",
    "refs": [
     "doc:skills/asc/references/merge-grant.md#許可されたmergeの直前"
-   ]
-  },
-  {
-   "id": "INV-cap-phase",
-   "kind": "state-bound",
-   "when": [
-    [
-     "kind",
-     "eq",
-     "remediation"
-    ]
-   ],
-   "bound": [
-    "round",
-    "le",
-    "MAX_RECHECKS"
-   ],
-   "about": "within one phase (from a first review, a check of base merge resolutions or a re-check of later commits) at most MAX_RECHECKS re-checks run. The cap is per phase by the owner decision of 2026-12-26 (https://github.com/techbeansjp-free/AGENTS.md/issues/2550#issuecomment-8085204290: 「局面ごとでよい」), so the whole-chain reading (X1 of #2551) is not a rule",
-   "refs": [
-    "code:src/review-evidence.mjs#MAX_RECHECKS",
-    "doc:skills/asc/references/review.md#重要度別の是正と再レビュー"
    ]
   },
   {
