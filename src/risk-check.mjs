@@ -451,7 +451,7 @@ export function verdictLine(r,jsonFile){
  const method=r.method?`${methodLine(r.method)} `:'';
  if(r.uncommitted)return `ASC risk-check: uncommitted changes (${r.uncommitted.count}) — commit them, then run risk-check again; this result is not the decision. JSONは2行目以降。`;
  if(r.path==='light')return `ASC risk-check: path=light head=${String(r.head).slice(0,9)} digest=${r.digest} — 独立レビューは省ける。次: 自己確認をして、PRに\`ASC path=light\`の1行を残す（light-path.md）。${method}${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
- if(r.distribution?.kind==='distribution-only')return `ASC risk-check: path=normal distribution=only — ${r.review} ${method}JSONは2行目以降。`;
+ if(r.distribution?.kind==='distribution-only')return `ASC risk-check: path=normal distribution=only — ${r.review} ${method}${jsonFile?`全結果のJSON: ${jsonFile}`:'JSONは2行目以降。'}`;
  if(r.distribution?.kind==='mixed')return `ASC risk-check: path=normal distribution=mixed — 独立レビューを行う。公式の配布物と一致する${r.distribution.excluded}個のpathはReviewerに渡さない（review-runが行う。手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。${method}JSONは2行目以降。`;
  return `ASC risk-check: path=normal — 独立レビューを行う（手順はJSONの\`review\`）。理由: ${String(r.reasons[0]??'(none)').replace(/\s+/g,' ').slice(0,200)}${r.reasons.length>1?` ほか${r.reasons.length-1}件`:''}。${method}JSONは2行目以降。`;
 }

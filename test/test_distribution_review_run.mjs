@@ -39,6 +39,7 @@ test('risk-check: the verdict names the distribution match; a change of no runti
  for(const [kind,pattern] of [['distribution-only',/^ASC risk-check: path=normal distribution=only — 独立レビューは要らない.*--distribution/],['mixed',/^ASC risk-check: path=normal distribution=mixed — 独立レビューを行う。公式の配布物と一致する1個のpath/]]){
   const r=riskCheck(f.repo,'main',{distribution:risk(match(kind,{residual:kind==='mixed'?['lib/app.js']:[]}))});
   assert.equal(r.distribution.kind,kind);assert.match(verdictLine(r,null),pattern);
+  if(kind==='distribution-only')assert.match(verdictLine(r,'/saved/r.json'),/全結果のJSON: \/saved\/r\.json$/);
  }
  const g=setup(t);g.commit('lib/calc.mjs','export const add=(a,b)=>a+b+0;\n','no update');
  let asked=0;const r=riskCheck(g.repo,'main',{distribution:()=>{asked++;return null;}});

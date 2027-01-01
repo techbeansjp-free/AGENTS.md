@@ -70,9 +70,11 @@ function treeEntries(cwd,rev){
  }
  return entries;
 }
-/** Every path the change merge-base..HEAD touches (committed only), without rename detection. */
+/** Every path the change merge-base..HEAD touches (committed only), without rename detection. The plumbing diff-tree
+ * with --ignore-submodules=none: a repository's own configuration (diff.ignoreSubmodules) does not drop a submodule's
+ * change from the list, where it would not be compared and the change would match as a whole. */
 function changedPaths(cwd,mergeBase,head){
- return gitRun(cwd,['diff','--name-only','--no-renames','-z',mergeBase,head]).split('\0').filter(Boolean);
+ return gitRun(cwd,['diff-tree','-r','--name-only','--no-renames','--ignore-submodules=none','-z',mergeBase,head]).split('\0').filter(Boolean);
 }
 function fileAt(cwd,rev,file){
  const p=spawnSync('git',[...ISOLATED_GIT_ARGS,'cat-file','blob',`${rev}:${file}`],{cwd,env:isolatedGitEnv(),maxBuffer:64*1024*1024});

@@ -39,6 +39,14 @@ test('a mixed change leaves the project\'s own changes (code, docs, light-path.j
  assert.ok(m.excluded.includes(MANAGED_USAGE));
 });
 // Criterion 3 of #2843: none of these is excluded from review.
+test('a submodule changed with the update is reviewed whatever diff.ignoreSubmodules the repository sets',()=>{
+ git(project.wt,'config','diff.ignoreSubmodules','all');
+ try{
+  // An empty directory keeps the gitlink through the fixture's `git add -A` (a missing one would be staged as deleted).
+  const m=judge({change:wt=>{fs.mkdirSync(path.join(wt,'vendor/lib'),{recursive:true});git(wt,'update-index','--add','--cacheinfo',`160000,${'1'.repeat(40)},vendor/lib`);}});
+  assert.equal(m.kind,'mixed',m.reason);assert.deepEqual(m.residual,['vendor/lib']);
+ }finally{git(project.wt,'config','--unset','diff.ignoreSubmodules');}
+});
 test('a distributed file changed by one byte is reviewed, not excluded',()=>{
  const m=judge({change:wt=>fs.appendFileSync(path.join(wt,MANAGED_USAGE),'x')});
  assert.equal(m.kind,'mixed',m.reason);assert.deepEqual(m.residual,[MANAGED_USAGE]);assert.ok(!m.excluded.includes(MANAGED_USAGE));
