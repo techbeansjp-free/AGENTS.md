@@ -4220,7 +4220,7 @@ assert.equal(result.passed,true,`${n} commits`);assert.equal(closing.status,'inf
  const repo=tempDir('asc-mc-2854-');try{
   const git=(...args)=>{const p=spawnSync('git',args,{cwd:repo,encoding:'utf8'});assert.equal(p.status,0,p.stderr);};
   git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
-  const decide=c=>toolDecision({session_id:'s',cwd:repo,tool_name:'Bash',tool_input:{command:c}},{env:{}}),command=`gh pr merge 7 --repo ${REPO} --merge --match-head-commit ${HEAD}`;
+  const decide=c=>toolDecision({session_id:'s',cwd:repo,tool_name:'Bash',tool_input:{command:c}},{env:{ASC_MERGE_GUARD:'1'}}),command=`gh pr merge 7 --repo ${REPO} --merge --match-head-commit ${HEAD}`;
   assert.equal(decide(command)?.decision,'deny');
   const result=run(many(281,270));assert.equal(result.passed,true);assert.equal(writeEvidence(result,{cwd:repo}).written,true,JSON.stringify(writeEvidence(result,{cwd:repo})));assert.equal(decide(command),null);
  }finally{fs.rmSync(repo,{recursive:true,force:true});}
