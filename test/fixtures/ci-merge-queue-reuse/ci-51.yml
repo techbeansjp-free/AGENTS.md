@@ -16,8 +16,9 @@ jobs:
   # 同じで、PRのCIがそのHEADで成功していれば、列で試すものはPRのCIが試したものとちょうど同じなので、2つのshard jobを流さず、
   # 必須checkのlinux・linux (engines floor)はその結果で成功にする。mainが進んで木が違えば、今までどおり全件を流す。
   # pull_requestのrunが使うworkflowの定義は、PRのbaseとのmergeから来る。runの記録はどのPRが起こしたかを示さない
-  # （pull_requestsは同じHEADの開いたPRの一覧）ので、列に入れたPR（head_refのpr-<N>）の枝から出たPRがどれもbaseの枝へのPRで、
-  # そのPRのbaseが変えられたことが無く、その枝・そのHEAD・同じrepositoryのrunの最新が成功のときだけ使い回す。
+  # （pull_requestsは同じHEADの開いたPRの一覧）ので、列に入れたPR（head_refのpr-<N>）の枝から出たPRが閉じたものを含めてPR <N>だけで、
+  # PR <N>のbaseが変えられたことが無く、その枝・そのHEAD・同じrepositoryのrunの最新が成功のときだけ使い回す。
+  # 枝に別のPRがあれば、そのPRがbaseを変える前に別の定義で流したrunと区別できないので、全件を流す。
   # 読めない・形が違う・runが未完了や失敗など、どの場合もreuse=falseにして全件を流す（このjobは失敗しない）。
   # checkoutはしない（scripts/release.mjsがci.ymlのcheckoutの数と、PRのHEADへの固定を照合する）。読むのは読み取りのAPIだけ。
   # PRのCIが全件を流すことが前提。PRのCIで試験を絞るなら、この使い回しは外す。
@@ -55,9 +56,9 @@ jobs:
             # 列に入れたPRは、このHEADで、同じrepositoryの枝からbaseの枝へのPRである。
             branch=$(gh api "repos/$repo/pulls/$number" --jq "select(.head.sha==\"$head\" and .head.repo.full_name==\"$repo\" and .base.ref==\"$base\")|.head.ref") || return 1
             [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "PR #$number is not from a branch of $repo into $base at $head"; return 1; }
-            # その枝から出たPR（閉じたものを含む）は、どれもbaseの枝へのPRである。100件以上は数えきれないので使わない。
-            others=$(gh api "repos/$repo/pulls?state=all&head=${repo%%/*}:$branch&per_page=100" --jq "if length<100 and any(.[]; .number==$number) then [.[]|select(.base.ref!=\"$base\")]|length else -1 end") || return 1
-            [ "$others" = 0 ] || { echo "the branch $branch has PRs into other bases, or PR #$number is not listed: $others"; return 1; }
+            # その枝から出たPR（閉じたものを含む）はPR <N>だけである。その枝のpull_requestのrunは、どれもPR <N>が起こした。
+            others=$(gh api "repos/$repo/pulls?state=all&head=${repo%%/*}:$branch&per_page=100" --jq "if length==1 and .[0].number==$number and .[0].base.ref==\"$base\" then 0 else length end") || return 1
+            [ "$others" = 0 ] || { echo "the branch $branch has other PRs than #$number (or does not list it): $others"; return 1; }
             # baseを変えたPRは、前のbaseとのmergeの定義で流れたrunを持ち得る。
             retargeted=$(gh api "repos/$repo/issues/$number/events?per_page=100" --paginate --jq '.[]|select(.event=="base_ref_changed")|.id') || return 1
             [ -z "$retargeted" ] || { echo "PR #$number changed its base"; return 1; }

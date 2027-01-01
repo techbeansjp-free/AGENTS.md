@@ -79,8 +79,7 @@ const routes=(over={})=>{
   [route.queue]:{tree:{sha:tree},parents:[{sha:base},{sha:head}]},
   [route.head]:{tree:{sha:tree},parents:[{sha:base}]},
   [route.pull]:pull(),
-  // An earlier closed PR from the same branch into the same base does not change the workflow definition.
-  [route.branchPulls]:[pull(),pull({number:5,head:{sha:other,ref:branch,repo:{full_name:repo}}})],
+  [route.branchPulls]:[pull()],
   [route.events]:[{id:1,event:'labeled'},{id:2,event:'head_ref_force_pushed'}],
   [route.runs]:{workflow_runs:[prRun({id:9,conclusion:'failure'}),prRun()]},
   ...over,
@@ -107,9 +106,13 @@ test('the queue reuses the PR run only for the same tree with a successful newes
   // Another PR from the same branch into another base ran the ci.yml of that base (open or closed; GitHub lists it in
   // pull_requests of every run, so the runs cannot tell the PRs apart).
   ['another PR from the branch into another base',routes({[route.branchPulls]:[pull(),pull({number:8,base:{ref:'release'}})]})],
+  // A PR retargeted to the base could have run under another base's ci.yml before; its events are not read, so any other PR
+  // of the branch (even into the same base now, or closed) stops the reuse.
+  ['another PR from the branch, now into the same base (retargeted), whose run is the newest success',{...routes({[route.branchPulls]:[pull(),pull({number:8})]}),[route.runs]:{workflow_runs:[prRun({conclusion:'failure'}),prRun({id:11})]}}],
+  ['an earlier closed PR from the branch into the same base',routes({[route.branchPulls]:[pull(),pull({number:5,head:{sha:other,ref:branch,repo:{full_name:repo}}})]})],
+  ['the only PR of the branch is listed into another base',routes({[route.branchPulls]:[pull({base:{ref:'release'}})]})],
   ['the PRs of the branch cannot be read',routes({[route.branchPulls]:undefined})],
   ['the PRs of the branch do not list the PR',routes({[route.branchPulls]:[pull({number:5})]})],
-  ['100 PRs from the branch (not all read)',routes({[route.branchPulls]:Array.from({length:100},(_,i)=>pull({number:i+1===100?7:i+1000}))})],
   ['the PR changed its base',routes({[route.events]:[{id:3,event:'base_ref_changed'}]})],
   ['the events cannot be read',routes({[route.events]:undefined})],
   ['the runs cannot be read',routes({[route.runs]:undefined})],
