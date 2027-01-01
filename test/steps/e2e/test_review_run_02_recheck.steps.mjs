@@ -700,7 +700,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  assert.match(many.message,/\.agent-skill-chain\/light-path\.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する/,many.message);
  const plain=setup(t);
  const given=runVerification({worktree:plain.repo,base:'main',head:git(plain.repo,'rev-parse','HEAD'),o:{testCommand:'npm test'},run:cut(section(six))});
- assert.match(given.message??JSON.stringify(given),/時間のかかる試験fileを速くして同じ命令を実行する。--test-commandには全部の試験を流す命令を渡し、変更が届く試験だけを選んだ命令に替えない/,given.message);
+ assert.match(given.message??JSON.stringify(given),/時間のかかる試験fileを速くするか、変更が届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（全体の試験は、mergeの前に必須のCIかlocal-checkで1回流す）/,given.message);
  // --pre-commit stops the chain with the same time-out, before the commit.
  const {preCommitStep}=await import('../../../src/review-run.mjs');
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');

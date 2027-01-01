@@ -24,18 +24,18 @@ const restartLine=out=>out.split('\n').find(l=>l.includes(' host-session claude 
 const launchArgs=line=>shellWords(splitChain(line.slice(line.lastIndexOf(': node ')+2))[0]).slice(3);
 const valueOf=(args,flag)=>args[args.indexOf(flag)+1];
 
-test('the new first review after the limit is asked with the chain\'s verification (and an added command) of the HEAD it reviews',async t=>{
+test('the new first review after the limit is asked with the verification (the given command, #2866) of the HEAD it reviews',async t=>{
  const f=await capped(t),head=git(f.repo,'rev-parse','HEAD'),before=f.testRuns();
  const added=`${f.given} added`;
  const stop=await plain(f,['--test-command',added]);
  assert.notEqual(stop.exitCode,0,stop.stdout);assert.match(stop.stdout,/2回の再確認を終えてもHigh・Mediumが残っている/);
- assert.equal(f.testRuns(),before+2,'the recorded command and the added one ran at this HEAD');
+ assert.equal(f.testRuns(),before+1,'the given command ran at this HEAD in place of the recorded one');
  const line=restartLine(stop.stdout);assert(line,stop.stdout);
  const args=launchArgs(line);
  assert.equal(valueOf(args,'--expect-head'),head,'host-session reviews the verified HEAD only');assert(args.includes('--expect-clean'));
  const request=fs.readFileSync(valueOf(args,'--prompt-file'),'utf8');
  assert(request.includes(`${RESTART_VERIFIED_HEADING}\nHEAD ${head}`),request);
- assert(request.includes(added),'the added command and its result');assert.match(request,/追加の検証/);
+ assert(request.includes(added),'the given command and its result');
  // The Reviewer of the new first review reads that verification.
  f.review(CLEAN);
  const state=await f.deps.runHostSession(sessionOptions(args));

@@ -17,9 +17,13 @@ import {git,setup,INITIAL,CLEAN,RESOLVED_ALL,statusFile} from '../../helpers/rev
 const CUT_LOG=['✔ fast a (1.3ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 2','ℹ pass 1','ℹ cancelled 1',''].join('\n');
 // A run of the test that stops at the limit, as groupSpawnSync reports it; `seen` collects what it was asked to run.
 const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?[command,...args]:command);fs.writeSync(options.stdio[1],CUT_LOG);return {error:Object.assign(Error('spawnSync ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
-// The way of the plain first review: speed the slow files up; the command keeps running every test (never narrowed).
-const NARROW=/--test-commandには全部の試験を流す命令を渡し、変更が届く試験だけを選んだ命令に替えない/;
-const RECHECK_WAY=/時間のかかる試験fileを速くして同じ命令を実行する。再確認は初回のreview-runが記録した命令で検証し、--test-commandの命令はそれに加えて実行するだけで、記録した命令を置き換えない（是正の後も初回と同じ命令で比べ、検証を黙って狭めないため）。検証の命令を変えるなら、変更の中で\.agent-skill-chain\/light-path\.jsonにtestCommandを宣言してcommitし、同じ命令を実行する/;
+// #2866: the way of the plain first review: speed the slow files up, or give the tests the change reaches (the whole test
+// runs once before the merge).
+const NARROW=/変更が届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（全体の試験は、mergeの前に必須のCIかlocal-checkで1回流す）/;
+// #2866: the way of a re-check: a faster command given in place of the recorded one.
+const RECHECK_WAY=/是正の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（再確認はその命令で検証し、新旧の命令をReviewerへの依頼に書く）/;
+// The rule #2866 removed: never in any way.
+const OLD=/全部の試験を流す命令を渡し|記録した命令を置き換えない/;
 
 Then(...nodeTest('a time-out names the way of the state it ran in: --test-command only where it is the command that runs',undefined,async t=>{
  const plain=setup(t),declared=setup(t,{testCommand:true});
@@ -27,29 +31,28 @@ Then(...nodeTest('a time-out names the way of the state it ran in: --test-comman
  // Each row: the state, the way the message must name, what it must not name.
  const rows=[
   ['a first review with --test-command',runVerification({...at(plain),o:{testCommand:'npm test'},run:cutRun()}),NARROW,null],
-  ['a re-check with the recorded command',runVerification({...at(plain),o:{testCommand:'npm test'},recorded:'recheck',run:cutRun()}),RECHECK_WAY,NARROW],
-  ['a new first review that takes over a failed re-check',runVerification({...at(plain),o:{testCommand:'npm test'},recorded:'chain',run:cutRun()}),/時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）。testが正しく、この上限より長くかかるだけなら、baseの\.agent-skill-chain\/light-path\.jsonにtestTimeoutMs/,NARROW],
+  ['a re-check with the recorded command',runVerification({...at(plain),o:{testCommand:'npm test'},recorded:'replaceable',run:cutRun()}),RECHECK_WAY,OLD],
+  ['a new first review that takes over a failed re-check',runVerification({...at(plain),o:{testCommand:'npm test'},recorded:'chain',run:cutRun()}),/時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）。testが正しく、この上限より長くかかるだけなら、baseの\.agent-skill-chain\/light-path\.jsonにtestTimeoutMs/,OLD],
   // A declaration runs before any command (recorded or given), so its way is the declaration whatever was recorded.
-  ['a declared testCommand',runVerification({...at(declared),o:{},recorded:'recheck',run:cutRun()}),/\.agent-skill-chain\/light-path\.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する/,/再確認は初回のreview-runが記録した命令/],
+  ['a declared testCommand',runVerification({...at(declared),o:{},recorded:'replaceable',run:cutRun()}),/\.agent-skill-chain\/light-path\.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する/,RECHECK_WAY],
  ];
  for(const [name,v,way,not] of rows){
   assert.equal(v.ok,false,name);assert.match(v.message,/が時間切れで打ち切られた/,name);assert.match(v.message,way,`${name}\n${v.message}`);
   if(not)assert.doesNotMatch(v.message,not,`${name}\n${v.message}`);
  }
- // --pre-commit of a re-check: the recorded command runs (a given --test-command does not replace it), and the stop says so;
- // a chain that recorded none runs the given command, which is then the way to narrow it.
+ // --pre-commit of a re-check: a given --test-command runs in place of the recorded one (#2866), and the stop names a faster
+ // one; a chain that recorded none runs the given command too.
  fs.writeFileSync(path.join(plain.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
  const seen=[];
  const step=await preCommitStep({worktree:plain.repo,base:'main',o:{testCommand:'node --test test/one.mjs'},recheck:true,bound:{test:'npm test'},last:null,run:cutRun(seen),cmd:()=>'review-run',warn:()=>[]});
- assert.equal(step.stop,true);assert.deepEqual(seen,['npm test'],'the recorded command ran, not the given one');
- assert.match(step.lines.join('\n'),/渡した--test-command（node --test test\/one\.mjs）は、初回のreview-runが記録した命令（npm test）に加えて実行する/);
- assert.match(step.lines.at(-1),RECHECK_WAY,step.lines.at(-1));assert.doesNotMatch(step.lines.at(-1),NARROW);
+ assert.equal(step.stop,true);assert.deepEqual(seen,['node --test test/one.mjs'],'the given command ran, not the recorded one');
+ assert.match(step.lines.at(-1),RECHECK_WAY,step.lines.at(-1));assert.doesNotMatch(step.lines.at(-1),OLD);
  assert.match(step.lines.at(-1),/commitしていない。Reviewerを起動していない。/);
  const none=await preCommitStep({worktree:plain.repo,base:'main',o:{testCommand:'node --test test/one.mjs'},recheck:true,bound:{test:null},last:null,run:cutRun(),cmd:()=>'review-run',warn:()=>[]});
  assert.equal(none.stop,true);assert.match(none.lines.at(-1),NARROW,none.lines.at(-1));
 },{mayskip:false}));
 
-Then(...nodeTest('a re-check cut at the limit goes on by the way it names: the declaration in the change, not --test-command',undefined,async t=>{
+Then(...nodeTest('a re-check cut at the limit goes on by the way it names: a narrower --test-command, or the declaration in the change',undefined,async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0,'the first review records the given command');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');
@@ -57,13 +60,11 @@ Then(...nodeTest('a re-check cut at the limit goes on by the way it names: the d
  const seen=[],cut={runVerification:a=>runVerification({...a,run:cutRun(seen)})};
  const stopped=await runReviewRun([f.repo,'--base','main'],{...f.deps,...cut});
  assert.equal(stopped.exitCode,2,stopped.stdout);assert.equal(f.launches().length,1,'no re-check is launched');
- assert.match(stopped.stdout,RECHECK_WAY,stopped.stdout);assert.doesNotMatch(stopped.stdout,NARROW,stopped.stdout);
- // A narrower --test-command does not take the recorded command's place (#2622: it is only added after it); the recorded
- // one runs and is cut again, and the added one does not run after it.
+ assert.match(stopped.stdout,RECHECK_WAY,stopped.stdout);assert.doesNotMatch(stopped.stdout,OLD,stopped.stdout);
+ // #2866: a narrower --test-command takes the recorded command's place (here cut too, by this fake run).
  const narrowed=await runReviewRun([f.repo,'--base','main','--test-command','node --test test/one.mjs'],{...f.deps,...cut});
  assert.equal(narrowed.exitCode,2,narrowed.stdout);assert.equal(f.launches().length,1);
- assert.match(narrowed.stdout,/渡した--test-command（node --test test\/one\.mjs）は、初回のreview-runが記録した命令（[^）]*）に加えて実行する/);
- assert.deepEqual(seen,[f.given,f.given],'both calls ran the recorded command');
+ assert.deepEqual(seen,[f.given,'node --test test/one.mjs'],'the second call ran the given command in place of the recorded one');
  // The way the line names: declare testCommand in the change and commit; the same command then re-checks with it.
  fs.mkdirSync(path.join(f.repo,'.agent-skill-chain'),{recursive:true});
  const declaration=JSON.stringify({testCommand:[process.execPath,path.join(f.root,'project-test.mjs')]});
@@ -219,14 +220,14 @@ Then(...nodeTest('--pre-commit runs the test (and the convention test) with the 
 },{mayskip:false}));
 
 Then(...nodeTest('a re-check verified with the chain\'s recorded command (config:null) also takes the base testTimeoutMs and names it when cut',undefined,t=>{
- // A re-check cannot change its command (the recorded one runs), so the base's testTimeoutMs is a way forward it accepts.
+ // #2866: a re-check takes a faster --test-command, and the base's testTimeoutMs is a way forward it accepts too.
  const root=repo(t,{enabled:false,testTimeoutMs:3600000}),ok=runner();
  const head=git(root,'rev-parse','HEAD');
  assert.equal(runVerification({worktree:root,base:'main',head,o,config:null,run:ok.run}).ok,true);assert.deepEqual(ok.limits,[3600000]);
  const plain=repo(t,undefined),cut=runner({cut:true});
- const v=runVerification({worktree:plain,base:'main',head:git(plain,'rev-parse','HEAD'),o,config:null,recorded:'recheck',run:cut.run});
+ const v=runVerification({worktree:plain,base:'main',head:git(plain,'rev-parse','HEAD'),o,config:null,recorded:'replaceable',run:cut.run});
  assert.deepEqual(cut.limits,[TEST_TIMEOUT_MS]);
  assert.match(v.message,/（上限30分0秒、経過\d+分\d+秒）。[\s\S]*baseの\.agent-skill-chain\/light-path\.jsonにtestTimeoutMs（ミリ秒。60000〜14400000）を宣言して上限を延ばせる/,v.message);
- // Only ways the re-check takes are named: not narrowing by --test-command, which a re-check does not run.
- assert.match(v.message,RECHECK_WAY,v.message);assert.doesNotMatch(v.message,NARROW,v.message);
+ // Only ways the re-check takes are named.
+ assert.match(v.message,RECHECK_WAY,v.message);assert.doesNotMatch(v.message,OLD,v.message);
 },{mayskip:false}));

@@ -149,23 +149,24 @@ test('a chain whose first verification showed no count line takes another --test
  const next=await runReviewRun([f.repo],f.deps);
  assert.equal(next.exitCode,0,next.stdout);assert.equal(quiet.runs(),1);assert.equal(f.testRuns(),2);
  assert.equal(f.launches()[2].input.split('検証の命令の差し替え').length-1,1,'the request carries the earlier note once; this re-check replaced nothing');
- // Once the replaced command has passed with a count line, it is not replaced again (the chain now has a passed run).
+ // Once the replaced command has passed with a count line, it stays the chain's (a command given now verifies this
+ // re-check only, #2866).
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||1;\n','fix 3');f.review(RESOLVED_ALL);
  const other=printer(f,'other',['ℹ tests 1','ℹ pass 1','ℹ fail 0']);
  const again=await runReviewRun([f.repo,'--test-command',other.command],f.deps);
- assert.equal(again.exitCode,0,again.stdout);assert.equal(other.runs(),1,'added after it (#2622), not in its place');assert.equal(f.testRuns(),3,'not replaced again');
- assert.match(again.stdout,/初回のreview-runが記録した命令.*に加えて実行する/);assert.doesNotMatch(again.stdout,/差し替えた/);
+ assert.equal(again.exitCode,0,again.stdout);assert.equal(other.runs(),1,'in its place for this re-check');assert.equal(f.testRuns(),2);
+ assert.match(again.stdout,/この再確認は--test-commandの命令で検証した[^\n]*鎖の命令は変えない/);assert.doesNotMatch(again.stdout,/検証の命令を差し替えた/);
 });
 
-test('a chain whose first verification passed keeps its command on the re-check (a replacement is refused, the first command runs)',async t=>{
+test('#2866: a chain whose first verification passed keeps its command; a re-check given another verifies with that one only',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const first=await f.run(['--request-file',f.requestFile]);
  assert.equal(first.exitCode,0,first.stdout);assert.equal(f.testRuns(),1);
  const other=printer(f,'other',['ℹ tests 1','ℹ pass 1','ℹ fail 0']);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
  const recheck=await runReviewRun([f.repo,'--test-command',other.command],f.deps);
- assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(other.runs(),1,'added after it (#2622)');assert.equal(f.testRuns(),2,'the first command runs');
- assert.match(recheck.stdout,/初回のreview-runが記録した命令.*に加えて実行する/);assert.doesNotMatch(recheck.stdout,/差し替えた/);
+ assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(other.runs(),1,'the given command runs');assert.equal(f.testRuns(),1,'the first command does not');
+ assert.match(recheck.stdout,/この再確認は--test-commandの命令で検証した[^\n]*鎖の命令は変えない/);assert.doesNotMatch(recheck.stdout,/検証の命令を差し替えた/);
 });
 
 test('--pre-commit of a re-check of a chain whose first verification showed no count line runs the new command once, and the Reviewer reads the replacement',async t=>{

@@ -35,14 +35,14 @@ Then(...nodeTest('a quote of a full reference link with empty text shows no word
 
 const CUT_LOG=['✔ fast a (1.3ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 2','ℹ pass 1','ℹ cancelled 1',''].join('\n');
 const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?[command,...args]:command);fs.writeSync(options.stdio[1],CUT_LOG);return {error:Object.assign(Error('spawnSync ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
-// The way of the plain first review: speed the slow files up; the command keeps running every test (never narrowed).
-const NARROW=/--test-commandには全部の試験を流す命令を渡し、変更が届く試験だけを選んだ命令に替えない/;
-const REPLACE=/同じtestを含む速い命令を--test-commandに渡して同じ命令を実行する。この鎖の初回の検証には件数の行が無かったので、再確認は--test-commandの命令に差し替えて検証する/;
-const UNCHANGED=/--test-commandの命令はそれに加えて実行するだけで、記録した命令を置き換えない/;
+// #2866: the way of the plain first review (the tests the change reaches, the whole test once before the merge).
+const NARROW=/変更が届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（全体の試験は、mergeの前に必須のCIかlocal-checkで1回流す）/;
+const REPLACE=/是正の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（再確認はその命令で検証し、新旧の命令をReviewerへの依頼に書く）/;
+// The rule #2866 removed (a re-check kept its recorded command and only added a given one): never said.
+const UNCHANGED=/記録した命令を置き換えない/;
 
 Then(...nodeTest('a re-check cut at the limit on a chain that takes a replacement names replacing the command by --test-command, not that it changes nothing',undefined,async t=>{
- // --pre-commit: a chain whose first verification showed no count line takes a replacement; one that has passed with a
- // count line since (proven) or adopted its command does not, and keeps the recorded way.
+ // --pre-commit: #2866: every chain with a recorded command takes a --test-command in its place, so each names it.
  const f=setup(t);
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
  const step=bound=>preCommitStep({worktree:f.repo,base:'main',o:{},recheck:true,bound,last:null,run:cutRun(),cmd:()=>'review-run',warn:()=>[]});
@@ -55,7 +55,7 @@ Then(...nodeTest('a re-check cut at the limit on a chain that takes a replacemen
  assert.match(given.lines.at(-1),REPLACE,given.lines.at(-1));assert.doesNotMatch(given.lines.at(-1),NARROW);
  for(const bound of [{test:'npm test',verification:'no-evidence',proven:true},{test:'npm test',verification:'no-evidence',adopted:true},{test:'npm test',verification:'run'}]){
   const kept=await step(bound);
-  assert.equal(kept.stop,true);assert.match(kept.lines.at(-1),UNCHANGED,JSON.stringify(bound));assert.doesNotMatch(kept.lines.at(-1),NARROW);
+  assert.equal(kept.stop,true);assert.match(kept.lines.at(-1),REPLACE,JSON.stringify(bound));assert.doesNotMatch(kept.lines.at(-1),UNCHANGED);
  }
 },{mayskip:false}));
 

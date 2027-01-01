@@ -16,7 +16,7 @@ function other(f,name='other'){
  fs.writeFileSync(script,`import fs from 'node:fs';fs.appendFileSync(${JSON.stringify(marker)},'x');console.log('✔ ${name} (1ms)');console.log('ℹ tests 1');console.log('ℹ pass 1');console.log('ℹ fail 0');\n`);
  return {command:`${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`,script,ran:()=>fs.existsSync(marker)};
 }
-const ADDED=/渡した--test-command（[^）]*other\.mjs[^）]*）は、初回のreview-runが記録した命令（[^）]*project-test\.mjs[^）]*）に加えて実行する（記録した命令は置き換えない/;
+const REPLACED=/この再確認は--test-commandの命令で検証した（鎖の命令: [^\n]*project-test\.mjs[^\n]*、この回: [^\n]*other\.mjs[^\n]*）/;
 async function firstReview(t,options){
  const f=setup(t,options);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const first=await f.run(['--request-file',f.requestFile]);
@@ -29,7 +29,7 @@ Then(...nodeTest('#2460: unusedTestCommand names the command that runs instead a
  assert.equal(unusedTestCommand(undefined,{stored:'npm test'}),null,'none given');
  assert.equal(unusedTestCommand('npm test',{stored:'npm test'}),null,'the recorded command given again');
  assert.equal(unusedTestCommand('npm test',{}),null,'nothing recorded or declared: the given one runs');
- assert.match(unusedTestCommand('node --test a.mjs',{stored:'npm test'}),/（node --test a\.mjs）は、初回のreview-runが記録した命令（npm test）に加えて実行する[\s\S]*どちらかが失敗すれば検証は失敗する/);
+ assert.equal(unusedTestCommand('node --test a.mjs',{stored:'npm test'}),null,'#2866: a re-check runs the given command in place of the recorded one');
  assert.match(unusedTestCommand('npm test',{declared:['node','--test'],stored:'npm test',platform:'linux'}),/（npm test）は実行しない。\.agent-skill-chain\/light-path\.jsonのtestCommand（node --test）を実行する（宣言があると--test-commandは使われない）/,'a declaration is the reason when the given command differs from it');
  // CodeRabbit on #2464: the declaration given as the words it runs is the command that runs: no notice.
  assert.equal(unusedTestCommand('npm test',{declared:['npm','test']}),null);
@@ -45,38 +45,39 @@ Then(...nodeTest('#2460: unusedTestCommand names the command that runs instead a
  assert.equal(unusedTestCommand('npm test',{stored:'npm test',replay:true}),null,'the reviewed command given again');
 },{mayskip:false}));
 
-Then(...nodeTest('#2460, #2622: a re-check given another --test-command runs the recorded one and the given one after it, and says so; the same command given again says nothing',undefined,async t=>{
+Then(...nodeTest('#2460, #2866: a re-check given another --test-command runs it in place of the recorded one, and says so; the same command given again says nothing',undefined,async t=>{
  const f=await firstReview(t),o=other(f);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
  const tested=f.testRuns(),r=await f.run(['--test-command',o.command]);
  assert.equal(r.exitCode,0,r.stdout);
- assert.match(r.stdout,ADDED);
- assert.equal(f.testRuns(),tested+1,'the recorded command ran');
- assert.equal(o.ran(),true,'the given command ran too');
+ assert.match(r.stdout,REPLACED);
+ assert.equal(f.testRuns(),tested,'the recorded command did not run');
+ assert.equal(o.ran(),true,'the given command ran');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix 2');
  const same=await f.run([]);
  assert.equal(same.exitCode,0,same.stdout);
  assert.doesNotMatch(same.stdout,/は実行しない/,'the recorded command given again (the fixture adds it) is no notice');
+ assert.doesNotMatch(same.stdout,/この再確認は--test-commandの命令で検証した/,'the chain\'s command is unchanged');
 },{mayskip:false}));
 
-Then(...nodeTest('#2460: the notice is in --pre-commit\'s output and in the review-run after the commit, and in a failure\'s output too',undefined,async t=>{
+Then(...nodeTest('#2460, #2866: the replacement is said by the review-run after the commit, which runs no test again; a failure of the given command stops before the commit',undefined,async t=>{
  const f=await firstReview(t),o=other(f);
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
- const pre=await runReviewRun([f.repo,'--base','main','--pre-commit','--test-command',o.command],f.deps);
+ const tested0=f.testRuns(),pre=await runReviewRun([f.repo,'--base','main','--pre-commit','--test-command',o.command],f.deps);
  assert.equal(pre.exitCode,0,pre.stdout);
- assert.match(pre.stdout,ADDED);assert.equal(o.ran(),true,'--pre-commit runs the added command after the recorded one');
+ assert.equal(o.ran(),true,'--pre-commit runs the given command');assert.equal(f.testRuns(),tested0,'and not the recorded one');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
- const tested=f.testRuns(),after=await f.run(['--test-command',o.command]);
+ const tested=f.testRuns(),after=await runReviewRun([f.repo],f.deps);
  assert.equal(after.exitCode,0,after.stdout);
- assert.match(after.stdout,ADDED);
+ assert.match(after.stdout,REPLACED);
  assert.equal(f.testRuns(),tested,'the test --pre-commit ran is not run again');
- assert.match(f.launches().at(-1).input,/追加の検証：/,'the Reviewer reads the added command from the --pre-commit record');
- // The recorded command fails: the notice is with the failure, and the added command does not run after it.
+ assert.match(f.launches().at(-1).input,/検証の命令の差し替え：/,'the Reviewer reads the given command from the --pre-commit record');
+ // The given command fails: nothing is committed.
  fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b)||0;\n');
- f.failTests(true);
+ fs.writeFileSync(o.script,"console.log('ℹ tests 1');console.log('ℹ pass 0');console.log('ℹ fail 1');process.exit(1);\n");
  const failed=await runReviewRun([f.repo,'--base','main','--pre-commit','--test-command',o.command],f.deps);
  assert.equal(failed.exitCode,2,failed.stdout);
- assert.match(failed.stdout,ADDED);
+ assert.match(failed.stdout,/commitしていない/);
 },{mayskip:false}));
 
 Then(...nodeTest('#2460: a declared testCommand runs instead of a given --test-command, and the output says so',undefined,async t=>{
