@@ -57,6 +57,7 @@ jobs:
       # 同じ全件の試験で、試験の file ごとに読んだ file とその Git の id を記録する（#2839）。
       # commit の前の試験（scripts/affected-tests.mjs --fetch）が、base の最寄りの祖先の記録を取って絞る。
       # 記録は「path → id」だけで、coverage は持たない。全部の試験が通った shard だけが記録を書く。
+      # main に入る commit（merge_group）の記録は main-、PR の push の記録は pr- の名前にし、探すのは main- だけにする。
       - name: Test harness including Linux isolation
         env:
           ASC_TEST_CGROUP: "1"
@@ -64,9 +65,9 @@ jobs:
       - name: Upload the record of the files each test read
         uses: actions/upload-artifact@v4
         with:
-          name: affected-tests-reads-${{ matrix.shard }}
+          name: affected-tests-reads-${{ github.event_name == 'merge_group' && 'main' || 'pr' }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/affected-tests-reads-${{ matrix.shard }}.json
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'merge_group' && 14 || 3 }}
           if-no-files-found: error
       - name: Inspect standard unpublished distribution
         if: matrix.shard == 3

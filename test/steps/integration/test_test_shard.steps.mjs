@@ -116,7 +116,7 @@ Then(...nodeTest('CI runs every shard of each Node.js version, as many as it pas
  assert.equal(ci.match(/node scripts\/test-shard\.mjs/g).length,2);
  // #2839: the shards of Node.js 24 record what each test read and upload it, one record per shard; the floor does not.
  assert.match(ciJobs['linux-shards'],/test-shard\.mjs \$\{\{ matrix\.shard \}\}\/\d+ --record-reads "\$RUNNER_TEMP\/affected-tests-reads-\$\{\{ matrix\.shard \}\}\.json"$/m);
- assert.match(ciJobs['linux-shards'],/uses: actions\/upload-artifact@v4\n {8}with:\n {10}name: affected-tests-reads-\$\{\{ matrix\.shard \}\}\n/);
+ assert.match(ciJobs['linux-shards'],/uses: actions\/upload-artifact@v4\n {8}with:\n {10}name: affected-tests-reads-\$\{\{ github\.event_name == 'merge_group' && 'main' \|\| 'pr' \}\}-\$\{\{ matrix\.shard \}\}\n/);
  assert.doesNotMatch(ciJobs['floor-shards'],/record-reads|upload-artifact/);
  // npm test is not run whole any more, and lint and npm pack run once, in one shard of Node.js 24.
  assert.doesNotMatch(ci,/run: npm (?:test|run quality)$/m);

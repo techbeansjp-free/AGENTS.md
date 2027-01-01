@@ -14,7 +14,7 @@
  * the same reads the same now.
  *
  * Where the record comes from: CI runs every test with the preload (scripts/test-shard.mjs --record-reads) and uploads
- * one record per shard (affected-tests-reads-<shard>). Before a commit, the selection takes the record of the nearest
+ * one record per shard (affected-tests-reads-main-<shard> for a commit that goes into main). Before a commit, the selection takes the record of the nearest
  * first-parent ancestor of the base that has one, at most ANCESTOR_LIMIT commits back, through gh (cached in the Git
  * directory); with no gh, no network or no record, there is no record.
  *
@@ -31,7 +31,10 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {DIR_ENV,ROOT_ENV,KEY_ENV,HOOK_NAME} from './test-reads-hook.mjs';
 
 export const READS_SCHEMA='affected-tests-reads/v1';
-export const ARTIFACT_PREFIX='affected-tests-reads-';
+/** The records CI made for commits that went into main (merge_group); a PR's own are named apart and never looked for. */
+export const ARTIFACT_PREFIX='affected-tests-reads-main-';
+/** The records kept in the cache: the newest few, so it never grows with the history. */
+export const CACHE_LIMIT=5;
 /** How far back the ancestor with a record is looked for: one record, never a walk through the history. */
 export const ANCESTOR_LIMIT=50;
 export const HOOK=fileURLToPath(new URL(`./${HOOK_NAME}`,import.meta.url));
@@ -80,8 +83,10 @@ export function idIn(tree,kind,rel){
 
 /** The lines the preload wrote, per key: {key: {reads: Map(`${kind}:${rel}` → kind), unmeasured: [...]}}. */
 export function readLines(dir){
- const out=new Map();
- for(const name of fs.readdirSync(dir).filter(n=>/^reads-.*\.ndjson$/.test(n)).sort()){
+ const out=new Map(),children=[];
+ const names=fs.readdirSync(dir).filter(n=>/^reads-.*\.ndjson$/.test(n)).sort();
+ const recorded=new Set(names.map(n=>/^reads-(\d+)-/.exec(n)?.[1]).filter(Boolean));
+ for(const name of names){
   const lines=fs.readFileSync(path.join(dir,name),'utf8').split('\n').filter(Boolean);
   let key=null;
   for(const line of lines){
@@ -90,6 +95,7 @@ export function readLines(dir){
    if(!key)continue;
    const test=out.get(key),[kind,rel]=value;
    if(kind==='x'){test.unmeasured.add(rel);continue;}
+   if(kind==='c'){children.push([key,rel]);continue;}
    if(!KINDS.includes(kind))continue;
    // Installed dependencies are what package-lock.json pins; the Git directory is read by nothing the record can see.
    if(rel==='node_modules'||rel.startsWith('node_modules/')){test.reads.set('read:package-lock.json','read');continue;}
@@ -100,6 +106,8 @@ export function readLines(dir){
    else if(!test.reads.has(`read:${rel}`)&&!test.reads.has(`list:${rel}`))test.reads.set(`stat:${rel}`,'stat');
   }
  }
+ // A node child started with the preload that left no record of its own read unseen (the preload could not start).
+ for(const [key,pid] of children)if(!recorded.has(pid))out.get(key).unmeasured.add(`起動した node（pid ${pid}）が記録を残さなかった`);
  return out;
 }
 
@@ -203,6 +211,9 @@ export function fetchRecord(root,base,{env=process.env,timeoutMs=60000}={}){
   fs.mkdirSync(cache,{recursive:true});
   const file=path.join(cache,`${sha}.json`);
   fs.writeFileSync(`${file}.tmp`,JSON.stringify(merged));fs.renameSync(`${file}.tmp`,file);
+  // The newest CACHE_LIMIT records stay; older ones are removed.
+  const kept=fs.readdirSync(cache).filter(n=>/^[0-9a-f]{40}\.json$/.test(n)).map(n=>({n,t:fs.statSync(path.join(cache,n)).mtimeMs})).sort((a,b)=>b.t-a.t);
+  for(const old of kept.slice(CACHE_LIMIT))fs.rmSync(path.join(cache,old.n),{force:true});
   return {file,commit:sha,distance:found,notes};
  }catch(error){notes.push(`取った記録を読めない（${error.message}）`);return fromCache();}
  finally{fs.rmSync(tmp,{recursive:true,force:true});}

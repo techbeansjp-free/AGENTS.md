@@ -296,9 +296,14 @@ export function select(root,{measurement=null,measurementNotes=[],env=process.en
    const u=usable(record,baseTree);
    valid=u.valid;
    const keys=Object.keys(record.tests).length;
-   result.measurement={file:measurement,commit:record.commit,keys,valid:u.valid.size,stale:u.stale.size};
+   result.measurement={file:measurement,commit:record.commit,platform:record.platform??null,keys,valid:u.valid.size,stale:u.stale.size};
    result.stale=Object.fromEntries([...u.stale].sort(([a],[b])=>compare(a,b)));
   }
+  // A record made on another machine holds only for a test whose own side does not branch on where it runs.
+  // The BDD suite's own skips only mirror what its features' processes reported; each feature is read by its steps.
+  const sensitive=measurement?environmentBranches(root,graph,[...valid.keys()].filter(k=>k!==BDD_SUITE).map(k=>k.includes('#')?stepOf(k.slice(k.indexOf('#')+1))??k:k),{platformDiffers:!String(result.measurement.platform??'').startsWith(`${process.platform}-`)}):new Map();
+  for(const [key] of valid){const file=key.includes('#')?stepOf(key.slice(key.indexOf('#')+1)):key;const why=file&&sensitive.get(file);if(why){valid.delete(key);result.stale[key]=why;}}
+  if(result.measurement){result.measurement.valid=valid.size;result.measurement.stale=Object.keys(result.stale).length;}
   const measured=f=>valid.has(f);
   const why=new Map();
   const add=(file,reason)=>{if(!allSet.has(file))return;if(!why.has(file))why.set(file,new Set());why.get(file).add(reason);};
@@ -309,12 +314,12 @@ export function select(root,{measurement=null,measurementNotes=[],env=process.en
    const hits=readChanged(reads,change.files,baseTree);
    if(hits.length)add(file,`実測で読んだ file が変わった（${hits.slice(0,3).join('、')}${hits.length>3?` ほか ${hits.length-3}`:''}）`);
   }
-  // Static: every test and helper that reaches a changed unit, read backwards; a measured test is chosen by its reads.
+  // Static: every test and helper that reaches a changed unit, read backwards (a measured test too).
   const reverse=new Map();
   for(const e of graph.edges)if(STATIC.has(e.kind)){if(!reverse.has(e.to))reverse.set(e.to,[]);reverse.get(e.to).push(e.from);}
   const fileOf=new Map(graph.nodes.map(n=>[n.id,n.file]));
   const reached=reach([...targets],reverse);
-  for(const id of reached)if(!measured(fileOf.get(id)))add(fileOf.get(id),'静的な線');
+  for(const id of reached)add(fileOf.get(id),'静的な線');
   // A test file npm test does not run itself that the change reaches: a step definition goes to its feature (by the
   // names), a file CI runs itself (direct) is left to CI; any other falls back.
   const unnamed=new Map(),stepHits=new Set();
@@ -352,6 +357,31 @@ export function select(root,{measurement=null,measurementNotes=[],env=process.en
 }
 
 /**
+ * The test files (and step files) whose own side (the file and the test helpers and steps it imports, through any
+ * number of files) branches on where it runs: the platform (when the record was made on another one), a skip decided
+ * at run time, the CI's own variables. A record made elsewhere may not have seen the branch they take here, so such a
+ * test is chosen as with no record. The source's own branches are not read here: the required CI runs everything.
+ */
+const SKIP_OR_CI=/\bskip\s*:|\.skip\s*\(|\btodo\s*:|process\.env\.(?:CI|GITHUB_\w*|RUNNER_\w*|ASC_TEST_\w*)\b/;
+const PLATFORM=/\bprocess\.platform\b|\bos\.platform\s*\(|\bplatform\s*\(\s*\)/;
+export function environmentBranches(root,graph,testFiles,{platformDiffers}){
+ const parsed=new Set(graph.recs.keys()),texts=new Map(),out=new Map();
+ const own=file=>{if(!texts.has(file)){let t='';try{t=fs.readFileSync(path.join(root,file),'utf8');}catch{/* gone: no branch read */}texts.set(file,t);}return texts.get(file);};
+ const testSide=file=>['test','test-helper'].includes(graph.roleOf.get(file));
+ for(const start of new Set(testFiles)){
+  const seen=new Set([start]),queue=[start];
+  while(queue.length){
+   const file=queue.pop(),text=own(file);
+   const hit=SKIP_OR_CI.exec(text)??(platformDiffers?PLATFORM.exec(text):null);
+   if(hit){out.set(start,`試験の側（${file}）が動く場所で分かれる（${hit[0].trim()}）。記録した所と違う所では読む file が変わり得る`);break;}
+   const rec=graph.recs.get(file);
+   for(const imp of rec?.imports??[]){const to=resolveSource(imp.source,file,parsed);if(to&&testSide(to)&&!seen.has(to)){seen.add(to);queue.push(to);}}
+  }
+ }
+ return out;
+}
+
+/**
  * The features of the BDD suite to run. The suite's own process (its static check and the runner) chosen for any
  * reason but the data of its check runs every feature; otherwise each feature on its own: by its measured reads when
  * they hold at the base, else by its feature file and its step files (changed, reached by a change, incomplete).
@@ -371,12 +401,12 @@ function chooseFeatures({result,why,add,features,valid,baseTree,change,allSet,ch
  const choose=(feature,reason)=>{if(!chosen.has(feature))chosen.set(feature,new Set());chosen.get(feature).add(reason);};
  if(!every)for(const feature of features){
   const reads=valid.get(bddKey(feature));
-  if(reads){const hits=readChanged(reads,change.files,baseTree);if(hits.length)choose(feature,`実測で読んだ file が変わった（${hits.slice(0,3).join('、')}）`);continue;}
+  if(reads){const hits=readChanged(reads,change.files,baseTree);if(hits.length)choose(feature,`実測で読んだ file が変わった（${hits.slice(0,3).join('、')}）`);}
   if(changedFeatures.has(feature))choose(feature,'変わった feature');
   for(const step of [stepOf(feature),...commons]){
    if(changedSteps.has(step))choose(feature,`変わった step（${step}）`);
    if(stepHits.has(step))choose(feature,`step に変更が届く（${step}）`);
-   if(incomplete.has(step))choose(feature,`step が spawn・動的 import（${step}、実測が無いか古い）`);
+   if(!reads&&incomplete.has(step))choose(feature,`step が spawn・動的 import（${step}、実測が無いか古い）`);
   }
  }
  const list=every?features:[...chosen.keys()].sort(compare);

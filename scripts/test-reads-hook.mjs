@@ -11,7 +11,10 @@
  * Each process appends one line per new read to a file of its own as it happens, so a process that is killed keeps
  * what it read. What it cannot see makes the test unmeasured (a line ["x", reason]), never a smaller set of reads:
  * - a node process started with an environment that drops this preload or its directory;
- * - a program other than node started in the repository, or given a path of it (git, a shell, bwrap read it unseen);
+ * - a program other than node started in the repository, or given a path of it anywhere in an argument (git, a
+ *   shell, bwrap read it unseen);
+ * - a node process started with this preload that wrote no record (it could not start it: the collector checks every
+ *   child's pid, written here, against the records);
  * - no module.registerHooks (an older Node), so module loads could not be seen.
  * It writes nothing to stdout or stderr and never throws into the test.
  */
@@ -78,7 +81,8 @@ function start(dir,rootEnv){
    }catch{/* recording never changes the call */}
    return Reflect.apply(original,this,args);
   };
-  for(const extra of Object.keys(original))wrapped[extra]=original[extra];
+  // Every own property, symbols included (util.promisify.custom of fs.exists and fs.read): a caller sees the same function.
+  for(const key of [...Object.keys(original),...Object.getOwnPropertySymbols(original)])wrapped[key]=original[key];
   Object.defineProperty(wrapped,'name',{value:original.name});
   object[name]=wrapped;
  };
@@ -96,6 +100,9 @@ function start(dir,rootEnv){
  }
 
  // Processes: a node process records itself when its environment keeps this preload; anything else is unseen.
+ // Programs that read no file by themselves (a closed list): seen as reading nothing wherever they run, unless an
+ // argument names the repository. Anything else started in the repository, or given a path of it, is unseen.
+ const READS_NOTHING=new Set(['sleep','which','true','false','kill','id','uname','whoami','hostname','date','nproc','getconf','ps','mkfifo','printf','echo']);
  const nodeLike=file=>typeof file==='string'&&(file===process.execPath||/(^|[/\\])node(\.exe)?$/i.test(file)||/\.[cm]?js$/i.test(file));
  const keeps=env=>{const e=env??process.env;return e[DIR_ENV]===dir&&e[ROOT_ENV]===rootEnv&&String(e.NODE_OPTIONS??'').includes(HOOK_NAME);};
  const inRepo=(p,cwd)=>{const abs=toAbs(p,cwd);return abs!==null&&relOf(abs)!==null;};
@@ -112,13 +119,23 @@ function start(dir,rootEnv){
    else if(relOf(cwd)!==null||roots.some(r=>text.includes(r)))unmeasured(`repo の中で shell を起動した（${text.slice(0,120)}）`);
    return;
   }
-  if(nodeLike(file)){if(!measured)unmeasured(`実測の env なしで node を起動した（${[file,...argv].join(' ').slice(0,120)}）`);return;}
-  if(relOf(cwd)!==null||inRepo(file,cwd)||argv.some(a=>typeof a==='string'&&path.isAbsolute(a)&&inRepo(a,cwd)))unmeasured(`node でない program が repo を読み得る（${String(file).slice(0,80)}）`);
+  if(nodeLike(file)){if(!measured){unmeasured(`実測の env なしで node を起動した（${[file,...argv].join(' ').slice(0,120)}）`);return null;}return 'node';}
+  const named=[file,...argv].some(a=>typeof a==='string'&&(roots.some(r=>a.includes(r))||(path.isAbsolute(a)&&inRepo(a,cwd))));
+  if(!named&&typeof file==='string'&&READS_NOTHING.has(path.basename(file)))return null;
+  if(relOf(cwd)!==null||inRepo(file,cwd)||named)unmeasured(`node でない program が repo を読み得る（${String(file).slice(0,80)}）`);
+  return null;
  };
  for(const name of ['spawn','spawnSync','execFile','execFileSync','fork','exec','execSync']){
   const original=childProcess[name];
   if(typeof original!=='function')continue;
-  const wrapped=function(...args){try{inspect(name,args);}catch{/* never changes the call */}return Reflect.apply(original,this,args);};
+  const wrapped=function(...args){
+   let kind=null;
+   try{kind=inspect(name,args);}catch{/* never changes the call */}
+   const child=Reflect.apply(original,this,args);
+   // The node child must leave a record of its own: its pid is written, and the collector looks for it.
+   try{if(kind==='node'&&Number.isInteger(child?.pid))note('c',String(child.pid));}catch{/* never changes the call */}
+   return child;
+  };
   for(const extra of Object.keys(original))wrapped[extra]=original[extra];
   for(const symbol of Object.getOwnPropertySymbols(original))wrapped[symbol]=original[symbol];
   childProcess[name]=wrapped;

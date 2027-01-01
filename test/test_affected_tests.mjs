@@ -179,7 +179,7 @@ test('a record of what each test read: a test whose reads all hold at the base i
  assert.deepEqual(r.fallback,[]);
  // The spawn test is incomplete statically, but its reads are measured and it did not read src/b.mjs.
  assert.deepEqual(chosen(r),['test/test_e2e_pack.mjs','test/test_limit.mjs','test/test_over.mjs']);
- assert.deepEqual(whyOf(r,'test/test_over.mjs'),['実測で読んだ file が変わった（src/b.mjs）']);
+ assert.deepEqual(whyOf(r,'test/test_over.mjs'),['実測で読んだ file が変わった（src/b.mjs）','静的な線'],'the static edges stay for a measured test');
  assert.deepEqual({valid:r.measurement.valid,stale:r.measurement.stale,keys:r.measurement.keys},{valid:5,stale:0,keys:5});
  assert.match(report(r),/実測: .*読んだ file が base と同じ試験 5 \/ 5/);
  // What only a run shows: the spawn test reads src/a.mjs through the CLI, with no static edge from it.
@@ -193,6 +193,27 @@ test('a record of what each test read: a test whose reads all hold at the base i
  write(root,'test/test_limit.mjs',FILES['test/test_limit.mjs']);
  const n=select(root,{env,measurement:created});
  assert(chosen(n).includes('test/test_limit.mjs'),'a read of a missing path is chosen when the change creates it');
+});
+
+test('a test whose own side branches on where it runs is chosen as with no record: a skip or CI variable always, the platform on another one',t=>{
+ const files={...FILES,
+  'test/test_over.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {over} from '../src/b.mjs';\ntest('over',{skip:process.env.ASC_TEST_CGROUP?false:'no cgroup'},()=>{assert.equal(over(4),true);});\n",
+  'test/helpers/os.mjs':"export const win=process.platform==='win32';\n",
+  'test/test_limit.mjs':"import test from 'node:test';import assert from 'node:assert/strict';import {LIMIT} from '../src/b.mjs';import {win} from './helpers/os.mjs';\ntest('limit',()=>{assert.equal(LIMIT,win?3:3);});\n",
+ };
+ const {root,base,env}=repo(t,files);
+ const m=record(root,base,READS);
+ const rec=JSON.parse(fs.readFileSync(m,'utf8'));
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const other=path.join(path.dirname(m),'other.json');fs.writeFileSync(other,JSON.stringify({...rec,platform:'plan9-x64'}));
+ const here=path.join(path.dirname(m),'here.json');fs.writeFileSync(here,JSON.stringify({...rec,platform:`${process.platform}-${process.arch}`}));
+ const o=select(root,{env,measurement:other});
+ assert.match(o.stale['test/test_over.mjs'],/試験の側（test\/test_over\.mjs）が動く場所で分かれる（skip/);
+ assert.match(o.stale['test/test_limit.mjs'],/試験の側（test\/helpers\/os\.mjs）が動く場所で分かれる（process\.platform）/);
+ const h=select(root,{env,measurement:here});
+ assert.match(h.stale['test/test_over.mjs'],/skip/,'a skip decided at run time, on any machine');
+ assert.equal(h.stale['test/test_limit.mjs'],undefined,'the same platform: the platform branch takes the same way');
+ assert.equal(o.measurement.valid+o.measurement.stale,5);
 });
 
 test('a read that differs at the base, or a test measured only in part, is unmeasured: only that test is chosen as with no record',t=>{

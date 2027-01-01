@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import module from 'node:module';
 import {ANCESTOR_LIMIT,READS_SCHEMA,collect,fetchRecord,idIn,mergeRecords,readChanged,recordEnv,treeAt,usable} from '../scripts/test-reads.mjs';
 import {BDD_SUITE,bddKey} from '../scripts/test-reads-hook.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -23,7 +24,9 @@ function repo(t,files){
 }
 const commit=(g,message)=>{g('add','-A');g('-c','user.name=t','-c','user.email=t@example.invalid','commit','-qm',message);return g('rev-parse','HEAD');};
 
-test('the preload records, per test file, the modules it loaded and what fs read, listed or looked at, and what it could not see',t=>{
+// The record is made on Node.js 24 in CI; an older Node (the engines floor) has no module.registerHooks to see the loads.
+const NO_HOOKS=typeof module.registerHooks!=='function'?'no module.registerHooks in this Node':false;
+test('the preload records, per test file, the modules it loaded and what fs read, listed or looked at, and what it could not see',{skip:NO_HOOKS},t=>{
  const {root}=repo(t,{
   'src/a.mjs':"export const a=1;\n",
   'src/data.json':'{"x":1}\n',
@@ -34,10 +37,16 @@ test('the preload records, per test file, the modules it loaded and what fs read
   'test/test_child.mjs':"import test from 'node:test';import {spawnSync} from 'node:child_process';import {createRequire} from 'node:module';\ntest('child',()=>{createRequire(import.meta.url)('../src/data.json');spawnSync(process.execPath,['src/cli.mjs']);spawnSync(process.execPath,['-e','0'],{env:{PATH:process.env.PATH}});});\n",
   // git in the repository reads it unseen.
   'test/test_git.mjs':"import test from 'node:test';import {execFileSync} from 'node:child_process';\ntest('git',()=>{execFileSync('git',['status','--short']);});\n",
+  // A program outside the repository given a path of it inside an argument (a shell's script) reads it unseen.
+  'test/test_sh.mjs':"import test from 'node:test';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';\ntest('sh',()=>{spawnSync('sh',['-c',`cat ${path.resolve('docs/x.md')} >/dev/null`],{cwd:os.tmpdir()});});\n",
+  // A program that reads no file, run in the repository: nothing unseen.
+  'test/test_sleep.mjs':"import test from 'node:test';import {spawnSync} from 'node:child_process';\ntest('sleep',()=>{spawnSync('sleep',['0']);});\n",
+  // A node child with the preload that never ran it (--version exits first) leaves no record: not measured whole.
+  'test/test_version.mjs':"import test from 'node:test';import {spawnSync} from 'node:child_process';\ntest('version',()=>{spawnSync(process.execPath,['--version']);});\n",
  });
  const dir=tempDir('asc-test-reads-dir-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const env=recordEnv(process.env,root,dir);delete env.NODE_TEST_CONTEXT;
- const p=spawnSync(process.execPath,['--test','test/test_one.mjs','test/test_child.mjs','test/test_git.mjs'],{cwd:root,env,encoding:'utf8'});
+ const p=spawnSync(process.execPath,['--test','test/test_one.mjs','test/test_child.mjs','test/test_git.mjs','test/test_sh.mjs','test/test_version.mjs','test/test_sleep.mjs'],{cwd:root,env,encoding:'utf8'});
  assert.equal(p.status,0,p.stdout+p.stderr);
  const record=collect(root,dir);
  assert.equal(record.schema,READS_SCHEMA);
@@ -56,12 +65,16 @@ test('the preload records, per test file, the modules it loaded and what fs read
  assert.equal(child.reads['read:src/a.mjs'],idIn(tree,'read','src/a.mjs'));
  assert.match(child.unmeasured.join(),/実測の env なしで node を起動した/);
  assert.match(record.tests['test/test_git.mjs'].unmeasured.join(),/node でない program が repo を読み得る（git）/);
- assert.deepEqual(Object.keys(record.tests).sort(),['test/test_child.mjs','test/test_git.mjs','test/test_one.mjs'],'the node --test runner itself records nothing');
+ assert.match(record.tests['test/test_sh.mjs'].unmeasured.join(),/node でない program が repo を読み得る（sh）/);
+ assert.match(record.tests['test/test_version.mjs'].unmeasured.join(),/起動した node（pid \d+）が記録を残さなかった/);
+ assert.equal(record.tests['test/test_child.mjs'].unmeasured.some(u=>u.includes('記録を残さなかった')),false,'the CLI child left its record');
+ assert.equal(record.tests['test/test_sleep.mjs'].unmeasured,undefined,'sleep reads no file');
+ assert.deepEqual(Object.keys(record.tests).sort(),['test/test_child.mjs','test/test_git.mjs','test/test_one.mjs','test/test_sh.mjs','test/test_sleep.mjs','test/test_version.mjs'],'the node --test runner itself records nothing');
  // Nothing but path → id is kept (no coverage).
  for(const t2 of Object.values(record.tests))for(const [entry,id] of Object.entries(t2.reads)){assert.match(entry,/^(read|list|stat):/);assert.ok(id===null||typeof id==='string');}
 });
 
-test('a cucumber process of the BDD suite records under the feature it runs',t=>{
+test('a cucumber process of the BDD suite records under the feature it runs',{skip:NO_HOOKS},t=>{
  const {root}=repo(t,{
   'test/features/unit/f.feature':'Feature: f\n',
   'test/steps/unit/f.steps.mjs':"export const s=1;\n",
@@ -113,8 +126,8 @@ test('the record of the nearest ancestor with one, at most the limit back, fetch
  const stand=(artifacts)=>write(bin,'gh',`#!/usr/bin/env node
 const fs=require('node:fs'),path=require('node:path');const a=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},a[0]+'\\n');
 const artifacts=${JSON.stringify(artifacts)};
-if(a[0]==='api'){process.stdout.write(JSON.stringify({artifacts:artifacts.map(x=>({name:'affected-tests-reads-1',expired:false,workflow_run:{id:x.run,head_sha:x.sha}}))}));process.exit(0);}
-if(a[0]==='run'&&a[1]==='download'){const x=artifacts.find(x=>String(x.run)===a[2]);const d=a[a.indexOf('--dir')+1];for(const k of [1,2]){fs.mkdirSync(path.join(d,'affected-tests-reads-'+k),{recursive:true});fs.writeFileSync(path.join(d,'affected-tests-reads-'+k,'r.json'),JSON.stringify({schema:'${READS_SCHEMA}',commit:x.sha,shard:k+'/2',tests:{['t'+k]:{reads:{}}}}));}process.exit(0);}
+if(a[0]==='api'){if(!a[1].includes('name=affected-tests-reads-main-1&'))process.exit(3);process.stdout.write(JSON.stringify({artifacts:artifacts.map(x=>({name:'affected-tests-reads-main-1',expired:false,workflow_run:{id:x.run,head_sha:x.sha}}))}));process.exit(0);}
+if(a[0]==='run'&&a[1]==='download'){const x=artifacts.find(x=>String(x.run)===a[2]);const d=a[a.indexOf('--dir')+1];if(a[a.indexOf('--pattern')+1]!=='affected-tests-reads-main-*')process.exit(4);for(const k of [1,2]){fs.mkdirSync(path.join(d,'affected-tests-reads-main-'+k),{recursive:true});fs.writeFileSync(path.join(d,'affected-tests-reads-main-'+k,'r.json'),JSON.stringify({schema:'${READS_SCHEMA}',commit:x.sha,shard:k+'/2',tests:{['t'+k]:{reads:{}}}}));}process.exit(0);}
 process.exit(1);
 `,0o755);
  const env={...process.env,PATH:`${bin}${path.delimiter}${process.env.PATH}`};
