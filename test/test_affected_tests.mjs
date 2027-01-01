@@ -10,7 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {CONFIG_FILE,audit,countLine,failedTestFiles,main,npmTestFiles,readConfig,report,select} from '../scripts/affected-tests.mjs';
+import {CONFIG_FILE,LOCAL_SLOTS,LOCAL_WAIT_MS,audit,countLine,failedTestFiles,localJobs,localSlotEnv,main,shareJobs,BDD_SUITE,npmTestFiles,readConfig,report,select} from '../scripts/affected-tests.mjs';
+import {testSlotLease} from '../src/test-slots.mjs';
+import {defaultConcurrency} from '../scripts/bdd-run.mjs';
 import {staticGraph} from '../scripts/fn-test-graph.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
@@ -426,4 +428,58 @@ test('--run with an empty selection runs every test file; a selection of every f
  assert.doesNotMatch(all.stdout,/選んだ 4 件 \/ 全 4 件、全部は未実行/);
  assert.doesNotMatch(all.stdout,/全部の試験の合格ではない/);
  assert.match(all.stdout,/--test-command には、選んだ file の一覧でなく/);
+});
+
+// #2836: --run takes one of the machine's test slots (src/test-slots.mjs), on by default in this repository (2), and
+// without --jobs runs the CPUs shared by the slots at once; a run that cannot take a slot waits, says why, and past its
+// bound stops without running a test.
+test('the slots are on by default here (2, bounded wait), ASC_TEST_SLOTS and the wait setting win, and --jobs shares the CPUs',()=>{
+ assert.equal(LOCAL_SLOTS,2);assert.ok(LOCAL_WAIT_MS<60*60*1000,'below the one-hour testTimeoutMs of review-run');
+ assert.deepEqual([localSlotEnv({}).ASC_TEST_SLOTS,localSlotEnv({}).ASC_TEST_SLOT_WAIT_MS],['2',String(LOCAL_WAIT_MS)]);
+ assert.deepEqual([localSlotEnv({ASC_TEST_SLOTS:''}).ASC_TEST_SLOTS,localSlotEnv({ASC_TEST_SLOTS:'0'}).ASC_TEST_SLOTS,localSlotEnv({ASC_TEST_SLOT_WAIT_MS:'5000'}).ASC_TEST_SLOT_WAIT_MS],['2','0','5000']);
+ assert.deepEqual([localJobs(2,8),localJobs(3,8),localJobs(2,1),localJobs(0,8)],[4,2,1,null]);
+});
+
+test('--run waits for a slot another run holds, stops past the bound with the reason and runs no test; with a free slot it says the wait',t=>{
+ const {root,base}=repo(t);
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const slots=tempDir('asc-affected-slots-');t.after(()=>fs.rmSync(slots,{recursive:true,force:true}));
+ const env={...process.env,ASC_FN_TEST_BASE:base,ASC_TEST_SLOTS:'1',ASC_TEST_SLOT_WAIT_MS:'1000',ASC_TEST_SLOT_DIR:slots};
+ delete env.NODE_TEST_CONTEXT;delete env.ASC_TEST_SLOT_HELD;
+ const run=()=>spawnSync(process.execPath,[SCRIPT,'--root',root,'--run'],{encoding:'utf8',env});
+ const holder=testSlotLease({env,report:()=>{}});holder.hold();
+ let r;try{r=run();}finally{holder.release();}
+ assert.equal(r.status,1,r.stdout+r.stderr);
+ assert.match(r.stderr,/試験の枠を待っている（同じ機械で同時に試験を流す数1を、1本が使っている/,'the reason of the wait');
+ assert.match(r.stderr,/試験の枠を0分1秒待っても取れなかった.*試験は実行していない/);
+ assert.doesNotMatch(r.stdout,/ℹ tests|# tests/,'no test ran');
+ const ok=run();
+ assert.equal(ok.status,0,ok.stdout+ok.stderr);
+ assert.match(ok.stdout,/試験の枠の待ち0分0秒（同時に流す数1、試験の開始時に1本）。同じ機械の試験の数を抑えるため/);
+ assert.match(ok.stdout,/ℹ tests \d+|# tests \d+/,'the tests ran (node:test prints either form by version)');
+ assert.deepEqual(fs.readdirSync(slots).filter(n=>n.startsWith('slot-')),[],'the slot is freed after the run');
+});
+
+// Review 001 M1: the BDD suite file starts its own cucumber processes; they count within the run's share of the CPUs.
+test('with the BDD suite chosen, its cucumber processes and the other files share the jobs of the run',t=>{
+ assert.equal(BDD_SUITE,'test/test_bdd_suite.mjs');
+ for(const jobs of [1,2,3,4,7,8]){
+  const s=shareJobs(jobs,true);
+  assert.ok(s.files>=1&&s.bdd>=1);assert.equal((s.files-1)+s.bdd,jobs,`jobs ${jobs}: the other files and the cucumber processes are jobs`);
+  assert.deepEqual(shareJobs(jobs,false),{files:jobs,bdd:null});
+ }
+ assert.equal(defaultConcurrency({ASC_BDD_CONCURRENCY:'3'}),3);
+ for(const v of [undefined,'','0','-1','x','2.5'])assert.ok(defaultConcurrency({ASC_BDD_CONCURRENCY:v})>=1);
+ assert.equal(defaultConcurrency({}),defaultConcurrency({ASC_BDD_CONCURRENCY:'0'}));
+ const {root,base}=repo(t);
+ write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
+ const seen=path.join(root,'..','bdd-env.txt');t.after(()=>fs.rmSync(seen,{force:true}));
+ write(root,BDD_SUITE,`import test from 'node:test';import fs from 'node:fs';\ntest('bdd',()=>{fs.writeFileSync(${JSON.stringify(seen)},String(process.env.ASC_BDD_CONCURRENCY));});\n`);
+ const slots=tempDir('asc-affected-slots-');t.after(()=>fs.rmSync(slots,{recursive:true,force:true}));
+ const env={...process.env,ASC_FN_TEST_BASE:base,ASC_TEST_SLOT_DIR:slots};
+ delete env.NODE_TEST_CONTEXT;delete env.ASC_TEST_SLOT_HELD;delete env.ASC_TEST_SLOTS;delete env.ASC_BDD_CONCURRENCY;
+ const r=spawnSync(process.execPath,[SCRIPT,'--root',root,'--run','--jobs','4'],{encoding:'utf8',env});
+ assert.equal(r.status,0,r.stdout+r.stderr);
+ assert.equal(fs.readFileSync(seen,'utf8'),'3','the suite got its share (4 jobs: 2 files at once, 3 cucumber processes)');
+ assert.match(r.stdout,/同時に流す試験の process 4（file 2、うち test\/test_bdd_suite\.mjs の cucumber 3）/);
 });

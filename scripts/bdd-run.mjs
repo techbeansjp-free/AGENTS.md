@@ -102,7 +102,9 @@ function runFeature(feature,dir){
 
 /** Run features in a pool. Returns {features:[...], problems:[...], warnings:[...]} (problems empty when every scenario counts;
  * warnings are the static check's, printed and not failing). */
-export async function runAll(features=listFeatures(),{concurrency=Math.max(1,os.availableParallelism()-1)}={}){
+// #2836: ASC_BDD_CONCURRENCY (set by scripts/affected-tests.mjs --run inside its test slot) bounds the default.
+export const defaultConcurrency=(env=process.env)=>/^[1-9]\d*$/.test(env.ASC_BDD_CONCURRENCY??'')?Number(env.ASC_BDD_CONCURRENCY):Math.max(1,os.availableParallelism()-1);
+export async function runAll(features=listFeatures(),{concurrency=defaultConcurrency()}={}){
  const {problems,warnings}=staticReport();
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-bdd-'));
  const results=[];let next=0;

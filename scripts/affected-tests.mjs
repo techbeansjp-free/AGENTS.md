@@ -5,12 +5,15 @@
  * Development only: scripts/ is not distributed.
  *
  * #2599 (#2681 item 10, Fable and Astra agreed 2026-12-29): in this repository it is also the check before a commit:
- * `review-run <wt> --pre-commit --test-command 'node scripts/affected-tests.mjs --run'` (the command itself, never a
- * list of the files it chose). The review gets the command and its counts, not "every test passed"; the pass is reused
+ * `review-run <wt> --pre-commit`, whose --test-command is this command (the command itself, never a list of the files
+ * it chose), given by defaultTestCommand of this repository's light-path.json (#2836). The review gets the command and its counts, not "every test passed"; the pass is reused
  * only for the same tree and the same command; before the merge the required CI runs every test file. It is not
  * declared as testCommand in light-path.json (that would make merge-check, local-check and the re-check gate run it),
  * and it is not distributed: a project without a required check passes merge-check on the recorded command alone.
  * Every output says how many of all were chosen, and whether the whole suite has run; a selection of none runs all.
+ * #2836: --run first takes one of the machine's test slots (default 2 here, ASC_TEST_SLOTS), and without --jobs runs
+ * at most the CPUs shared by the slots as test processes at once, the cucumber processes of the BDD suite included; the
+ * wait and its reason are printed (localSlotEnv, localJobs, shareJobs).
  *
  * What it chooses (the test files `npm test` runs; the working tree against the base of the change, not HEAD):
  * - the test files whose tests or helpers reach a changed unit by the static edges (calls, may_reach, covers), or whose
@@ -58,6 +61,8 @@ import {extractFile,resolveSource} from './fn-test-graph-extract.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {CONFIG_FILE as GRAPH_CONFIG_FILE,MISSED_FUNCTION,changedFiles,idOf,readConfig as readGraphConfig,readMeasurement,reach,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
 import {CODE,CONFIG_FILE as ROLES_FILE} from './file-graph-check.mjs';
+import os from 'node:os';
+import {SLOTS_ENV,WAIT_ENV,slotNote,slotSettings,testSlotLease} from '../src/test-slots.mjs';
 
 const HERE=path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT=path.resolve(HERE,'..');
@@ -426,12 +431,51 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
  if(!result.all.length){stderr.write(`affected-tests: 全部の試験を決められないので、選べない・流せない（${result.fallback.join(' / ')}）\n`);return 1;}
  if(!o.run)return 0;
  const files=result.selected.map(s=>s.file);
+ // #2836: the machine-wide slot of src/test-slots.mjs, on by default here (LOCAL_SLOTS; the distributed default is off).
+ const slotEnv=localSlotEnv(env);
+ let jobs=o.jobs,lease,slot;
+ try{jobs??=localJobs(slotSettings(slotEnv).slots);lease=testSlotLease({env:slotEnv,label:o.root});slot=lease.hold();}
+ catch(error){if(!['ASC_TEST_SLOT_WAIT','ASC_TEST_SLOT_SETTING'].includes(error?.code))throw error;stderr.write(`affected-tests: ${error.message}\n`);return 1;}
+ const waited=slotNote(slot);
+ if(waited)stdout.write(`${waited}。同じ機械の試験の数を抑えるため（${SLOTS_ENV}、既定 ${LOCAL_SLOTS}）\n`);
  const t0=performance.now();
  // NODE_TEST_CONTEXT marks a process the test runner started: node --test under it reports to that runner, not here.
- const runEnv={...env};delete runEnv.NODE_TEST_CONTEXT;
- const p=spawnSync(process.execPath,['--test',...(o.jobs?[`--test-concurrency=${o.jobs}`]:[]),...files],{cwd:o.root,stdio:'inherit',env:runEnv});
- stdout.write(`${countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}）\n${notEvidence(result)}\n`);
+ const runEnv={...env,...lease.env()};delete runEnv.NODE_TEST_CONTEXT;
+ const split=jobs?shareJobs(jobs,files.includes(BDD_SUITE)):null;
+ if(split?.bdd)runEnv.ASC_BDD_CONCURRENCY=String(split.bdd);
+ let p;
+ try{p=spawnSync(process.execPath,['--test',...(split?[`--test-concurrency=${split.files}`]:[]),...files],{cwd:o.root,stdio:'inherit',env:runEnv});}finally{lease.release();}
+ stdout.write(`${countLine(result)}（流すのに ${((performance.now()-t0)/1000).toFixed(1)} 秒、終了コード ${p.status??p.signal}${split?`、同時に流す試験の process ${jobs}（file ${split.files}${split.bdd?`、うち ${BDD_SUITE} の cucumber ${split.bdd}`:''}）`:''}${waited?`、${waited}`:''}）\n${notEvidence(result)}\n`);
  return p.status===0?0:1;
+}
+
+/**
+ * #2836: in this repository, --run takes one of the machine's test slots (src/test-slots.mjs: a lock directory under the
+ * temp directory, shared by every worktree, whose ended holders are removed) before it starts node --test. The number
+ * is ASC_TEST_SLOTS when set, else LOCAL_SLOTS; the wait is bounded below the test limit of review-run (testTimeoutMs of
+ * light-path.json, one hour), so a wait that is too long stops with its reason before review-run cuts the test.
+ */
+export const LOCAL_SLOTS=2,LOCAL_WAIT_MS=50*60*1000;
+export function localSlotEnv(env){
+ const out={...env};
+ if(out[SLOTS_ENV]===undefined||out[SLOTS_ENV]==='')out[SLOTS_ENV]=String(LOCAL_SLOTS);
+ if(out[WAIT_ENV]===undefined||out[WAIT_ENV]==='')out[WAIT_ENV]=String(LOCAL_WAIT_MS);
+ return out;
+}
+/** The test processes one run starts at once: the CPUs shared by the slots (at least 1), so the slots together start no
+ * more test processes than the machine has CPUs (shareJobs); null (the runners' own defaults) with the slots off. */
+export const localJobs=(slots,cpus=os.availableParallelism())=>slots>0?Math.max(1,Math.floor(cpus/slots)):null;
+/**
+ * #2836 (review 001 M1): the test processes of one run within `jobs`. The BDD suite file (BDD_SUITE) starts its own
+ * cucumber processes (scripts/bdd-run.mjs, ASC_BDD_CONCURRENCY), so when it is chosen the files node --test runs at once
+ * and its cucumber processes share `jobs`: `files` at once (the suite is one of them, waiting on its cucumber
+ * processes) and `bdd` cucumber processes, so that the other files and the cucumber processes are at most `jobs`.
+ */
+export const BDD_SUITE='test/test_bdd_suite.mjs';
+export function shareJobs(jobs,bdd){
+ if(!bdd)return {files:jobs,bdd:null};
+ const files=Math.max(1,Math.floor(jobs/2));
+ return {files,bdd:Math.max(1,jobs-(files-1))};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(fs.realpathSync(process.argv[1])).href)process.exitCode=main(process.argv.slice(2));
