@@ -920,10 +920,10 @@ test('small-code: the Stop hook asks for no re-check of the committed fix after 
  assert(taken(f)?.reviewed,'the hook does not ask for a re-check');
  f.review('## ASC findings\n- M1: resolved\n- L1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
  const r=await f.run([]);assert.equal(r.exitCode,0,r.stdout);assert.equal(f.launches().length,2,'an explicit review-run re-checks');
- // A merge after the review, the normal tier (smallCode:false) and a deploy on merge with a Medium keep the re-check.
+ // A merge of a branch not on the base after the review, the normal tier (smallCode:false) and a deploy on merge with a Medium keep the re-check.
  const m=setup(t);fs.writeFileSync(m.requestFile,'原文');m.review(INITIAL);await m.run(['--request-file',m.requestFile]);
  git(m.repo,'checkout','-q','-b','side','HEAD~1');m.commit('lib/side.mjs','export const s=1;\n','side');git(m.repo,'checkout','-q','feature');git(m.repo,'merge','-q','--no-edit','side');
- assert.equal(taken(m),null,'a merge after the review');
+ assert.equal(taken(m),null,'a merge of a branch not on the base after the review (a clean base merge: test_delegation_stop)');
  for(const light of [{smallCode:false},{deployOnMerge:true}]){
   const g=setup(t,{light});fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);await g.run(['--request-file',g.requestFile]);
   g.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');

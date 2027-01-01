@@ -47,6 +47,7 @@ import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings
 import {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA,addAllTree,BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
 import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest,worktreeMaker,DELEGATION_HINT} from './session-request.mjs';
 import {sameHeadRecheck} from './review-evidence.mjs';
+import {reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 // The record's location and what it owes (review-record) and the captured request (session-request) are read by
 // host-session and the edit guidance as well; they are below this module and named from it as before.
 export {additionalBranchFindings,reviewStateDir,reviewRuns,judgeRun,openChain,chainStatusFiles} from './review-record.mjs';
@@ -1820,9 +1821,10 @@ export function mediumIdentified(evidence,entries){
 /**
  * #2778 (review 004 M1): whether `head` is a fix merge-check takes after the chain's one first review without a re-check
  * (the small-code tier), as read here without GitHub: the chain (`entries`, its records) is one first review without
- * High or question, its Medium identified (mediumIdentified); `head` descends from the reviewed HEAD by commits that are
- * not merges (a merge keeps its check: merge-check reads its cleanness on GitHub); the tier at `head` (risk-check) is
- * small-code; with a deploy on merge, the review has no Medium and the commits change test files only. Then the Stop
+ * High or question, its Medium identified (mediumIdentified); `head` descends from the reviewed HEAD on its first-parent
+ * line by commits and clean merges of the base (reproduced by Git here, as merge-check does in the local clone); the tier
+ * at `head` (risk-check) is small-code; with a deploy on merge, the review has no Medium and the commits other than the
+ * merges change test files only. Then the Stop
  * hook does not ask for a re-check (merge-check computes the tier again at the PR HEAD). A review-run the Agent calls on
  * such a HEAD still re-checks it: the Agent may raise the tier, never lower it. {reviewed, files, deploy} or null;
  * `risk`: risk-check of the worktree (tests).
@@ -1836,14 +1838,29 @@ export function smallCodeTaken(worktree,{entries,head,base,risk=()=>defaultRiskC
   if(!mediumIdentified(chain,entries))return null;
   const reviewed=chain.reviewed;
   if(!reviewed||reviewed===head||!isAncestor(worktree,reviewed,head))return null;
-  if(git(worktree,['rev-list','--min-parents=2',`${reviewed}..${head}`])!=='')return null;
+  // (review 005 M1) The first-parent line from `head` to the reviewed HEAD: each merge on it is a clean merge of the base
+  // (its second parent on `base`; Git reproduces it as its own automatic merge, reproducedMerge, the check merge-check
+  // makes in the local clone); each other commit has one parent. Unreadable, conflicting or edited: not taken.
+  const commits=[];
+  for(let sha=head,depth=0;sha!==reviewed;depth++){
+   if(depth>=MAX_BASE_MERGES*2)return null;
+   const parents=(git(worktree,['rev-list','--parents','-n','1',sha,'--'])??'').split(' ').slice(1);
+   if(parents.length===2){
+    if(!isAncestor(worktree,parents[1],base)||reproducedMerge(worktree,{merge:sha,pr:parents[0],base:parents[1]}).clean!==true)return null;
+   }else if(parents.length===1)commits.push([parents[0],sha]);
+   else return null;
+   sha=parents[0];
+  }
   const r=risk();
   if(r?.tier!=='small-code'||r.head!==head)return null;
   const deploy=Boolean(r.deployOnMerge);
   if(deploy){
    if(chain.counts.medium!==0)return null;
-   const changed=git(worktree,['diff','--no-renames','--name-only',reviewed,head]);
-   if(changed===null||!changed||changed.split('\n').some(p=>!isTestFile(p)))return null;
+   // The commits other than the clean merges change test files only (as merge-check reads each of them).
+   for(const [parent,sha] of commits){
+    const changed=git(worktree,['diff','--no-renames','--name-only',parent,sha]);
+    if(changed===null||!changed||changed.split('\n').some(p=>!isTestFile(p)))return null;
+   }
   }
   return {reviewed,files:entries.map(entry=>entry.file).filter(Boolean),deploy};
  }catch{return null;}
