@@ -1146,10 +1146,13 @@ const WRITTEN_DEPTH=8;
 function writtenRoot(words,redirs,ctx,depth=0,opts={}){
  if(depth>WRITTEN_DEPTH)return null;
  const at=typeof opts.at==='string'?opts.at:null;
- const codes=[];
+ // the first deletion tool and the first shell, eval or parallel of the command take the words after them as their own
+ // arguments or code, so each is read once (linear in the words: rm rm rm … is one rm)
+ const codes=[];let del0=false,code0=false;
  for(let i=0;i<words.length;i++){
   const w=words[i],n=name(w);
-  if(n==='rm'||n==='find'||n==='shx'||isTool(w)){
+  if(!del0&&(n==='rm'||n==='find'||n==='shx'||isTool(w))){
+   del0=true;
    const del=deletion(words.slice(i));
    if(del?.root)return deny(del.root);
    for(const t of del?.targets??[]){
@@ -1171,13 +1174,14 @@ function writtenRoot(words,redirs,ctx,depth=0,opts={}){
   }
   codes.push(...w.subs??[]);
   if(opts.all&&/\s/.test(w.v))codes.push(w.v,...(/^-[^=\s]*=/.test(w.v)?[w.v.slice(w.v.indexOf('=')+1)]:[]));
-  else if(SHELL.test(n))codes.push(...shellCode(words.slice(i).map(x=>x.v)));
-  else if(n==='eval')codes.push(words.slice(i+1).map(x=>x.v).join(' '));
-  else if(PARALLELS.has(n))codes.push(...words.slice(i+1).filter(x=>/\s/.test(x.v)).map(x=>x.v),words.slice(i+1).filter(x=>!PARALLEL_ITEMS.has(x.v)).map(x=>x.v).join(' '));
+  else if(code0)continue;
+  else if(SHELL.test(n)){code0=true;codes.push(...shellCode(words.slice(i).map(x=>x.v)));}
+  else if(n==='eval'){code0=true;codes.push(words.slice(i+1).map(x=>x.v).join(' '));}
+  else if(PARALLELS.has(n)&&(code0=true))codes.push(...words.slice(i+1).filter(x=>/\s/.test(x.v)).map(x=>x.v),words.slice(i+1).filter(x=>!PARALLEL_ITEMS.has(x.v)).map(x=>x.v).join(' '));
  }
  const shell=words.some(w=>SHELL.test(name(w)));
  for(const r of redirs??[])codes.push(...r.target?.subs??[],...shell&&r.heredoc!==undefined?[r.heredoc]:[]);
- for(const code of codes){const r=writtenRootIn(code,ctx,depth+1,{...opts,at:null});if(r)return r;}
+ for(const code of codes){const r=writtenRootIn(code,ctx,depth+1);if(r)return r;}
  return null;
 }
 // the commands of code read for a root written in them; a literal absolute cd fixes the directory of the later ones
