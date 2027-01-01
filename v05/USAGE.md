@@ -610,6 +610,7 @@ mkdir -p .agent-skill-chain && [ ! -e .agent-skill-chain/light-path.json ] && pr
 ```
 
 - 変わるもの：提出の直前に`risk-check`が`light`と判定し、Agentも通常の道へ上げる理由が無いと判断した変更だけ、独立レビューを省いて提出・mergeできる（PRに`ASC path=light`の1行を残す）。判定の条件と、通常の道へ上げる条件は[軽い道](../skills/asc/references/light-path.md)にある。
+- 小さなコードの段：保護pathに触れない小さなコードの変更（既定でtest以外5 file・100行以下）は、`risk-check`の`tier`が`small-code`になる。独立レビューは初回の1回だけ行い、Highが無ければ是正のcommitに再確認は要らない（mergeで公開・反映される構成では、Mediumも0で、レビューの後は試験のfileの変更とbaseのclean mergeだけ）。`merge-check`がPRのHEADで段を計算し直す。設定のfileが無くても効く（条件は[軽い道](../skills/asc/references/light-path.md#小さなコードの段)）。
 - 変わらないもの：hook（変更の直前の案内・再帰削除の拒否・mergeの判定・秘密の値の停止等）、入口・Skill・CLAUDE.mdの読む契機、CI、mergeの許可、`merge-check`（`--light`で軽い道の条件を確かめ直す）。コード・設定・data・dotfileを含む変更、testの領域のfileを足す・変える変更、認証・権限・秘密・課金・依存・CI・deploy・Agentへの指示file等の保護pathに触れる文書の変更、削除・rename、変更が大きいもの、判定できないものは、常に通常の道（独立レビューあり）になる（条件は[軽い道](../skills/asc/references/light-path.md)）。
 - 注意：`testCommand`は`.gitignore`に無い成果物を残さない命令にする。`merge-check`は検証を実行しない。必須CIにtestを含めるか、必須checkが無い場合は上記の`local-check`で証拠を取る。
 - testの件数の行：`review-run`は、`--test-command`の命令がexit 0でも、出力にtestの件数の行が無ければ検証を「未確認」としてReviewerに伝える。exit 0以外は、件数の行によらず成功にしない。minitest以降の形は、失敗・errorが0で、skip・pending等を除いて実行したtestが1件以上の行だけを読み、同じlogにそれらのrunnerの失敗を数える行（`Tests run: 3, Failures: 1`・`FAIL`・`Failed!`等）があれば読まない。node:test・TAP・Jest・Vitest・pytest・cargo testの形は、件数の行の失敗の数を確かめない（成功かはexit 0で決まる）。認識する件数の行は次の形である（例。数・package名・時間は違ってよい）。件数の行が無いときは、`review-run`の出力にこの例とlogの最後の数行が出る（`review-run --help`にも同じ例がある）。
