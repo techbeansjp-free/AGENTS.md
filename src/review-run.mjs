@@ -31,6 +31,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {groupSpawnSync} from './test-process-group.mjs';
 import {testSlotLease,slotNote} from './test-slots.mjs';
+import {riskDistribution} from './distribution-match.mjs';
 import {isTestFile,riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
@@ -2362,7 +2363,7 @@ export async function runReviewRun(args,deps={}){
   if(escalated){stdout.push(`ASC review-run: ${c.record?`commitの前のtestを実行して記録した（${path.join(stateDir,PRE_COMMIT_FILE)}。testした作業treeの内容に限る）`:'commitの前に実行するtestは無い'}。設計の見直しの状態なので、exit 2で止め、続くcommitとReviewerの起動はしない。`,DESIGN_ESCALATION_REPORT,escalationRestart(restart(last)));return done(2);}
   return done(0);
  }
- const r=riskCheck(worktree,base);
+ const r=riskCheck(worktree,base,{distribution:deps.riskDistribution??riskDistribution});
  // The tier of this change for the next step after a review (small-code: no re-check where merge-check takes the commits).
  // (CodeRabbit on da9bdff20) Only where merge-check takes the Medium: each identified in the chain's records.
  const smallCode=(evidence,entries)=>()=>r.tier==='small-code'&&mediumIdentified(evidence,entries)?{deploy:Boolean(r.deployOnMerge)}:null;
@@ -2446,6 +2447,20 @@ export async function runReviewRun(args,deps={}){
   const lastEntries=submission?null:chainEntries(last),lastDecisions=submission?null:chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:lastEntries});
   stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:decidedQuestions(lastEntries,evidence,lastDecisions),cli,findingDecisions:lastDecisions,restartGuide:restart,smallCode:smallCode(evidence,lastEntries??chainEntries(last))})));
   if(submission?.approved)stderr.push(actionRules('reviewed'));
+  return done(0);
+ }
+ // #2843: every changed path matches the official release (risk-check's distribution): no Reviewer; merge-check
+ // --distribution checks the match again and the required checks. Recorded as the light verdict is, for the Stop hook.
+ if(!recheck&&r.distribution?.kind==='distribution-only'&&!forcedFull&&!initialRetry){
+  let open,questions,snapshots;
+  try{({open,questions,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
+  catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
+  if(open){stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認する。${allowedRestart()}`);return stopped();}
+  if(questions.length){stdout.push('ASC review-run: 先行レビューの質問があるため、配布物だけの更新として提出できない。質問の発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');return stopped();}
+  const saved=saveResult(r);
+  try{if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved},snapshots)){verifyRetainedSplitSnapshots(snapshots);stderr.push(LIGHT_UNRECORDED(stateDir));}}
+  catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
+  stdout.push(`${r.distribution.line}`,verdictLine(r,saved));stderr.push(actionRules('submit'));
   return done(0);
  }
  if(!recheck&&r.path==='light'&&!forcedFull&&!initialRetry){
@@ -2903,7 +2918,7 @@ export async function runReviewRun(args,deps={}){
  }
  const stem=o.name??(recheck?strippedName(last.status.name):(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,'')))??'review';
  const name=`${stem||'review'} ${recheck?`再確認${(last.status.review.round??0)+1}`:'独立レビュー'}`;
- const hsArgs=['claude',worktree,'--name',name,'--prompt-file',promptFile,'--output-dir',outputDir,...(recheck?['--previous-review',last.outputDir]:['--diff-base',base]),...(o.timeout?['--timeout-ms',o.timeout]:[]),
+ const hsArgs=['claude',worktree,'--name',name,'--prompt-file',promptFile,'--output-dir',outputDir,...(recheck?['--previous-review',last.outputDir]:['--diff-base',base,...(r.distribution?.kind==='mixed'?['--distribution']:[])]),...(o.timeout?['--timeout-ms',o.timeout]:[]),
   ...(o.inScopeQuestions??[]).flatMap(id=>['--in-scope-question',id]),
   ...(o.unreachedQuestions??[]).flatMap(id=>['--unreached-question',id]),
   ...(o.verificationOnly?['--verification-only']:[]),
