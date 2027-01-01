@@ -807,7 +807,8 @@ function entryProblem(entry,branch,name){
  return null;
 }
 
-/** The rename records and the local branch names, read once per judgement (#2462). Git writes a rename into the reflog
+/** The rename records and the local branch names, asked of Git once per judgement (#2462), and again only where the
+ * mark of their files changed (#2727). Git writes a rename into the reflog
  * of the new local branch and, while it is checked out, of that worktree's HEAD (the only place when the branch has no
  * reflog of its own: core.logAllRefUpdates=false). Those reflogs are read: the remote-tracking refs and tags, which
  * never hold a rename, are not, so their count does not change the read. */
@@ -900,7 +901,8 @@ export function shareJudgementReads(snapshots,own){
  for(const cache of [branchAliasReads,mappingReads]){let reads=cache.get(snapshots);if(!reads)cache.set(snapshots,reads=new Map());cache.set(own,reads);}
 }
 /** One read for a judgement (its snapshots), and one fresh read for each boundary that compares the retained
- * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary never reuses the judgement's read. */
+ * inventories (its pass, see verifyRetainedSplitSnapshots). The boundary asks Git again where the mark of the files
+ * the aliases depend on changed since the judgement's read (#2727); with the same mark, Git would print the same. */
 function branchAliases(worktree,snapshots,pass){
  let reads=pass;
  if(!reads){
