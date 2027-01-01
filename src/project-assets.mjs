@@ -477,16 +477,17 @@ export const specHookEntry=()=>({matcher:'Edit|Write|MultiEdit',hooks:[{type:'co
 // The source is matched as the JSON member ("source":"startup", with or without a space), not any "startup" in the input;
 // a miss only starts Node, which reads the source itself. `cat` relies on the Host closing stdin after writing the
 // input, as Claude Code does; a Host that kept it open would end the hook at its timeout (30 seconds) with no text.
-// #2594: at startup the shell first prints the short list of the ways to write (src/write-guidance-index.txt, the text of
-// writeGuidanceIndex() of src/write-guidance.mjs, held equal by a test) from the managed runtime, with no Node: a new
-// session gets it before its first command. A missing file prints nothing. The list itself is not in this command, so a
-// change of its text needs no new entry here (PREVIOUS_RESUME_HOOK_COMMAND is the command before it, offered the update).
+// #2681: a new session no longer gets the short list of the ways to write (it cost about 509 tokens in every new
+// session, docs/evidence/2594-write-guidance; a deny reason still carries the way to write what it refuses), and the hook
+// makes no network call at startup (bin/asc-v05.mjs passes no delegation-check there). This command is the one before
+// #2594 again; the #2594 command (it printed src/write-guidance-index.txt first) is WRITE_GUIDANCE_RESUME_HOOK_COMMAND,
+// and an adopted project that holds it byte for byte is offered this one in its place.
 export const WRITE_GUIDANCE_INDEX_FILE='src/write-guidance-index.txt';
-export const RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) cat "$CLAUDE_PROJECT_DIR/.agent-skill-chain/managed-runtime/${WRITE_GUIDANCE_INDEX_FILE}" 2>/dev/null && export ASC_WRITE_GUIDANCE_GIVEN=1; git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
+export const RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
 export const resumeHookEntry=()=>({matcher:'startup|compact|clear',hooks:[{type:'command',command:RESUME_HOOK_COMMAND,timeout:30}]});
-// The entry of the releases before the memory line: an adopted project that holds it byte for byte is offered the update.
-const PREVIOUS_RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
-export const previousResumeHookEntry=()=>({matcher:'startup|compact|clear',hooks:[{type:'command',command:PREVIOUS_RESUME_HOOK_COMMAND,timeout:30}]});
+// The entry of the releases from #2594 to #2681 (the short list of the ways to write printed at startup).
+const WRITE_GUIDANCE_RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) cat "$CLAUDE_PROJECT_DIR/.agent-skill-chain/managed-runtime/${WRITE_GUIDANCE_INDEX_FILE}" 2>/dev/null && export ASC_WRITE_GUIDANCE_GIVEN=1; git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || exit 0;; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
+export const writeGuidanceResumeHookEntry=()=>({matcher:'startup|compact|clear',hooks:[{type:'command',command:WRITE_GUIDANCE_RESUME_HOOK_COMMAND,timeout:30}]});
 // The entry of the releases with the memory line printed by the shell (its text as released, not the current one): the
 // line is now in the short list of the ways to write; an adopted project that holds it byte for byte is offered the update.
 const MEMORY_RESUME_HOOK_COMMAND=`i=$(cat 2>/dev/null); case "$i" in *'"source":"startup"'*|*'"source": "startup"'*) git -C "$CLAUDE_PROJECT_DIR" cat-file -e 'refs/remotes/origin/HEAD:.agent-skill-chain/project/delegation.md' 2>/dev/null || { printf '%s\\n' 'ASC: Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASCはその命令を拒否する。'; exit 0; };; esac; printf '%s' "$i" | node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs" resume-context --hook 2>/dev/null || :`;
@@ -565,7 +566,7 @@ export const SETTINGS_HOOKS=Object.freeze({
  editHook:Object.freeze({id:editHookId,event:'PreToolUse',entry:editHookEntry,legacy:[legacyEditHookEntry,previousEditHookEntry],declinedUpgrade:{entry:legacyContinueEditHookEntry,legacy:[legacyEditHookEntry]},name:'edit-context',label:'edit',flag:'--no-edit-hook'}),
  specHook:Object.freeze({id:'claude-settings-spec-check',event:'PostToolUse',entry:specHookEntry,name:'spec-check',label:'spec',flag:'--no-spec-hook',tools:['Edit','Write','MultiEdit']}),
  // tools: a hand-written entry for compaction and /clear still counts as present (startup is not required of it).
- resumeHook:Object.freeze({id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry,previousResumeHookEntry,memoryResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']}),
+ resumeHook:Object.freeze({id:'claude-settings-resume-context',event:'SessionStart',entry:resumeHookEntry,legacy:[legacyResumeHookEntry,writeGuidanceResumeHookEntry,memoryResumeHookEntry],name:'resume-context',label:'resume',flag:'--no-resume-hook',tools:['compact','clear']}),
  secretHook:Object.freeze({id:'claude-settings-secret-guard',event:'UserPromptSubmit',entry:secretHookEntry,name:'secret-guard',label:'secret guard',flag:'--no-secret-guard-hook'}),
  // No tools: every hand-written Notification entry that runs notify counts, also with a narrower matcher; adding ASC's
  // beside it would show the same wait twice.
@@ -573,22 +574,48 @@ export const SETTINGS_HOOKS=Object.freeze({
  // nor records it, so it stays on offer); an entry adopted by an earlier release stays until removed or uninstalled.
  notifyHook:Object.freeze({id:'claude-settings-notify',event:'Notification',entry:notifyHookEntry,name:'notify',label:'notify',flag:'--no-notify-hook',optIn:'--notify-hook'}),
  execShimHook:Object.freeze({id:'claude-settings-exec-shim',event:'SessionStart',entry:execShimHookEntry,name:'exec-shim',label:'exec shim',flag:'--no-exec-shim-hook',optIn:'--exec-shim-hook'}),
- delegationStopHook:Object.freeze({id:'claude-settings-delegation-stop',event:'Stop',entry:delegationStopHookEntry,legacy:[legacyDelegationStopHookEntry,priorDelegationStopHookEntry,priorWhitespaceStopHookEntry],name:'delegation-stop',label:'delegation stop',flag:'--no-delegation-stop-hook'}),
+ // Retired (#2681, owner 2027-01-02: no hook that only adds a stop or a loop; merge-check already checks the review at
+ // HEAD): never proposed again. An adopted entry that is still one of ASC's byte for byte is removed by an update
+ // (retiredHookPlan); an edited one is left as it is, and its record stays so that uninstall still names it.
+ delegationStopHook:Object.freeze({id:'claude-settings-delegation-stop',event:'Stop',entry:delegationStopHookEntry,legacy:[legacyDelegationStopHookEntry,priorDelegationStopHookEntry,priorWhitespaceStopHookEntry],name:'delegation-stop',label:'delegation stop',flag:'--no-delegation-stop-hook',retired:true}),
  promptHook:Object.freeze({id:'claude-settings-prompt-context',event:'UserPromptSubmit',entry:promptHookEntry,name:'prompt-context',label:'prompt context',flag:'--no-prompt-context-hook'}),
 });
 export const CODEX_HOOK_PATH='.codex/hooks.json';
 // Codex starts hooks in the session cwd. Locate the installed project runtime from there,
 // including when the session begins in a subdirectory or in a non-Git project.
 const codexRunner="try{const fs=require('node:fs'),p=require('node:path');let d=fs.realpathSync(process.cwd());for(;;){const f=p.join(d,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs');if(fs.existsSync(f)){const inventory=p.join(d,'.agent-skill-chain/managed-runtime/src/runtime-files.json');if(JSON.parse(fs.readFileSync(inventory,'utf8')).includes('src/codex-hook.mjs'))require('node:child_process').spawnSync(process.execPath,[f,process.argv[1]],{cwd:process.cwd(),stdio:['inherit','inherit','ignore'],timeout:['resume-context','delegation-stop'].includes(process.argv[1])?28000:8000});break}const parent=p.dirname(d);if(parent===d||fs.existsSync(p.join(d,'.git')))break;d=parent}}catch{}";
-const codexCommand='node -e "'+codexRunner+'"';
+export const CODEX_HOOK_COMMAND='node -e "'+codexRunner+'"';
+const codexCommand=CODEX_HOOK_COMMAND;
 const codexHook=(kind,matcher,timeout=10)=>()=>({...matcher?{matcher}:{},hooks:[{type:'command',command:codexCommand+' '+kind,timeout}]});
+// #2681: the Codex prompt hooks get the pre-filter of Claude Code's (SECRET_HOOK_COMMAND, PROMPT_HOOK_COMMAND), in the
+// runner's own Node process and with no shell syntax (review M1: the command stays a plain `node -e "…" <kind>`, as the
+// releases before, so it runs wherever they ran, a Windows shell included). The runner reads the input, and only when it
+// holds one of the same candidates starts the adapter with it, so an ordinary prompt no longer starts the adapter and the
+// CLI (two more Node processes). The candidates are matched on the input's bytes (latin1: one character per byte, as
+// LC_ALL=C grep reads them; ASCII case folding, and Latin-1 letters too, which only starts Node more often), written
+// in the command as \x escapes so no quote, dollar or backslash pair of any shell is in it. The same switch
+// (ASC_SECRET_GUARD, ASC_PROMPT_CONTEXT: 0, off, false, no) ends it first.
+const latin1Escaped=text=>[...Buffer.from(text,'utf8').toString('latin1')].map(c=>/[A-Za-z0-9]/.test(c)?c:'\\x'+c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+const INHERITED_STDIO="stdio:['inherit','inherit','ignore']";
+const codexPrefiltered=(kind,variable,candidates)=>()=>{
+ if(!codexRunner.includes(INHERITED_STDIO))throw Error('codexRunner changed: update codexPrefiltered');
+ // review 002: no `!` (cmd.exe with delayed expansion drops it, L2). Review 003 M3: stdin is read as the adapter reads it
+ // (process.stdin data/end, which waits on a pipe that is still open instead of stopping at EAGAIN as readFileSync(0)
+ // does), and the adapter always gets every byte read. An input that ends empty, or a read that fails, starts the adapter
+ // with what was read (it errs on checking), so no prompt skips the guard because the runner could not read it.
+ const runner="try{const v=process.env."+variable+"||'';if(['0','off','false','no'].includes(v.toLowerCase())===false){const c=[];let done=false;const go=i=>{if(done)return;done=true;"+codexRunner.replace(INHERITED_STDIO,"input:i,stdio:['pipe','inherit','ignore']")+"};process.stdin.on('data',d=>c.push(d)).on('end',()=>{const i=Buffer.concat(c);if(i.length===0||new RegExp('"+latin1Escaped(candidates)+"','i').test(i.toString('latin1')))go(i);done=true}).on('error',()=>go(Buffer.concat(c)))}}catch{}";
+ return {hooks:[{type:'command',command:'node -e "'+runner+'" '+kind,timeout:10}]};
+};
+export const codexSecretHookEntry=codexPrefiltered('secret-guard','ASC_SECRET_GUARD',SECRET_CANDIDATES);
+export const codexPromptHookEntry=codexPrefiltered('prompt-context','ASC_PROMPT_CONTEXT',PROMPT_CANDIDATES);
 const CODEX_SETTINGS_HOOKS=Object.freeze({
  codexEditHook:Object.freeze({event:'PreToolUse',entry:codexHook('edit-context','Bash|apply_patch'),label:'Codex edit',flag:'--no-edit-hook',id:'codexEditHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
  codexSpecHook:Object.freeze({event:'PostToolUse',entry:codexHook('spec-check','apply_patch'),label:'Codex spec',flag:'--no-spec-hook',id:'codexSpecHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
  codexResumeHook:Object.freeze({event:'SessionStart',entry:codexHook('resume-context','startup|resume|clear|compact',30),label:'Codex resume',flag:'--no-resume-hook',id:'codexResumeHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
- codexSecretHook:Object.freeze({event:'UserPromptSubmit',entry:codexHook('secret-guard',null),label:'Codex secret guard',flag:'--no-secret-guard-hook',id:'codexSecretHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
- codexPromptHook:Object.freeze({event:'UserPromptSubmit',entry:codexHook('prompt-context',null),label:'Codex prompt',flag:'--no-prompt-context-hook',id:'codexPromptHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
- codexStopHook:Object.freeze({event:'Stop',entry:codexHook('delegation-stop',null,30),label:'Codex stop',flag:'--no-delegation-stop-hook',id:'codexStopHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
+ codexSecretHook:Object.freeze({event:'UserPromptSubmit',entry:codexSecretHookEntry,legacy:[codexHook('secret-guard',null)],label:'Codex secret guard',flag:'--no-secret-guard-hook',id:'codexSecretHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
+ codexPromptHook:Object.freeze({event:'UserPromptSubmit',entry:codexPromptHookEntry,legacy:[codexHook('prompt-context',null)],label:'Codex prompt',flag:'--no-prompt-context-hook',id:'codexPromptHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH}),
+ // Retired with delegationStopHook (#2681).
+ codexStopHook:Object.freeze({event:'Stop',entry:codexHook('delegation-stop',null,30),label:'Codex stop',flag:'--no-delegation-stop-hook',id:'codexStopHook',name:'codex-hook.mjs',path:CODEX_HOOK_PATH,retired:true}),
 });
 const ALL_SETTINGS_HOOKS=Object.freeze({...SETTINGS_HOOKS,...CODEX_SETTINGS_HOOKS});
 const canonicalJson=value=>JSON.stringify(value,null,2)+'\n';
@@ -612,8 +639,10 @@ const registersHook=(settings,hook)=>{
 const registersCodexHook=(settings,hook)=>{
  const entry=hook.entry(),list=settings?.hooks?.[hook.event];
  if(!Array.isArray(list))return false;
- const command=entry.hooks[0].command;
- const runs=list.filter(item=>Array.isArray(item?.hooks)&&item.hooks.some(h=>h?.type==='command'&&h.command===command));
+ // #2681: a command of an earlier release (the Codex prompt hooks before their pre-filter) still counts as present, so a
+ // copy registered by hand is never joined by a second one.
+ const commands=[entry,...(hook.legacy??[]).map(f=>f())].map(e=>e.hooks[0].command);
+ const runs=list.filter(item=>Array.isArray(item?.hooks)&&item.hooks.some(h=>h?.type==='command'&&commands.includes(h.command)));
  if(!entry.matcher)return runs.some(item=>item.matcher===undefined||item.matcher===''||item.matcher==='*');
  return entry.matcher.split('|').every(tool=>runs.some(item=>coversTools(item.matcher,[tool])));
 };
@@ -698,6 +727,7 @@ function fileDiff(name,before,after){
 function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
  const hookPath=hook.path??EDIT_HOOK_PATH;
  const result={default:hook.id,options:[]};
+ if(hook.retired)return retiredHookPlan(repo,state,hook,base,{...result,retired:true});
  // An upgrade declined once (--no-<hook>-hook while adopted) is not proposed again.
  // After a declined upgrade, only the upgrade that keeps the declined change out (declinedUpgrade) is offered, once.
  if(state)return (state.state==='adopted'&&hook.legacy&&!state.upgradeDeclined&&upgradePlan(repo,hook,base,result))
@@ -749,7 +779,8 @@ function editHookPlan(repo,state,hook=SETTINGS_HOOKS.editHook,base=null){
 // An adopted hook whose settings still hold exactly one earlier entry of ASC's, unchanged, and not the current one: the
 // current entry replaces it in place. Anything else (a file not in the exact form, an edited entry) is left as it is.
 function upgradePlan(repo,hook,base,result){
- let current;try{current=inspect(repo,EDIT_HOOK_PATH);}catch{return null;}
+ const hookPath=hook.path??EDIT_HOOK_PATH;
+ let current;try{current=inspect(repo,hookPath);}catch{return null;}
  const bytes=base??current.bytes;if(bytes===null)return null;
  const settings=settingsJson(bytes),list=settings?.hooks?.[hook.event];
  if(!Array.isArray(list))return null;
@@ -759,7 +790,27 @@ function upgradePlan(repo,hook,base,result){
  if(found.length!==1)return null;
  const next=structuredClone(settings);next.hooks[hook.event][found[0]]=hook.entry();
  const after=Buffer.from(canonicalJson(next));
- return {result:{...result,adopted:true,options:[{id:hook.id,path:EDIT_HOOK_PATH,action:'update',upgrade:true,shared:'project settings shared with everyone who uses this repository',beforeSha256:hash(bytes),afterSha256:hash(after),diff:fileDiff(EDIT_HOOK_PATH,bytes,after)}]},current,after};
+ return {result:{...result,adopted:true,options:[{id:hook.id,path:hookPath,action:'update',upgrade:true,shared:'project settings shared with everyone who uses this repository',beforeSha256:hash(bytes),afterSha256:hash(after),diff:fileDiff(hookPath,bytes,after)}]},current,after};
+}
+// A retired hook (#2681) is never added. An adopted one whose settings hold exactly one of ASC's entries for it (the last
+// one or an earlier one), unchanged, is taken out; the event (and hooks) left empty is removed. The file itself stays
+// (also an empty {}): another hook of the same apply may be planned on these bytes. Anything else (not adopted, declined, registered by hand, an edited entry, a file not in
+// the exact form) is left as it is.
+function retiredHookPlan(repo,state,hook,base,result){
+ const hookPath=hook.path??EDIT_HOOK_PATH;
+ const kept={result:{...result,...(state?{[state.state]:true}:{})},current:null,after:null};
+ if(state?.state!=='adopted')return kept;
+ let current;try{current=inspect(repo,hookPath);}catch{return kept;}
+ const bytes=base??current.bytes;if(bytes===null)return kept;
+ const settings=settingsJson(bytes),list=settings?.hooks?.[hook.event];
+ if(!Array.isArray(list))return kept;
+ const texts=[hook.entry,...(hook.legacy??[])].map(f=>JSON.stringify(f()));
+ if(list.filter(e=>texts.includes(JSON.stringify(e))).length!==1)return kept;
+ const next=structuredClone(settings);next.hooks[hook.event]=list.filter(e=>!texts.includes(JSON.stringify(e)));
+ if(!next.hooks[hook.event].length)delete next.hooks[hook.event];
+ if(!Object.keys(next.hooks).length)delete next.hooks;
+ const after=Buffer.from(canonicalJson(next));
+ return {result:{...result,adopted:true,options:[{id:hook.id,path:hookPath,action:'update',retire:true,shared:'project settings shared with everyone who uses this repository',beforeSha256:hash(bytes),afterSha256:hash(after),diff:fileDiff(hookPath,bytes,after)}]},current,after};
 }
 // Uninstall: the recorded entries are removed when the file is still in the exact form and holds each exactly once.
 function editHookRemoval(repo,states,hookPath=EDIT_HOOK_PATH){
@@ -916,7 +967,7 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
  for(const key of [...(hosts.includes('.claude')?Object.keys(SETTINGS_HOOKS):[]),...(hosts.includes('.agents')?Object.keys(CODEX_SETTINGS_HOOKS):[])]){
   const hook=ALL_SETTINGS_HOOKS[key],hookPath=hook.path??EDIT_HOOK_PATH;
   const plan=editHookPlan(repo,hookStates[key],hook,hookFiles.get(hookPath)?.after??null),option=plan.result.options[0]??null;
-  plans[key]=plan;plan.result.onApply=option&&!declined[key]&&(!ALL_SETTINGS_HOOKS[key].optIn||optedIn[key])?option.id:null;
+  plans[key]=plan;plan.result.onApply=option&&(option.retire||!declined[key])&&(!ALL_SETTINGS_HOOKS[key].optIn||optedIn[key])?option.id:null;
   if(ALL_SETTINGS_HOOKS[key].optIn){
    plan.result.optIn=ALL_SETTINGS_HOOKS[key].optIn;
    // An opt-in asked for after a recorded decline or registration adds nothing; say why instead of staying silent.
@@ -932,6 +983,9 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   // Declining the upgrade of an adopted entry keeps the adoption (uninstall still removes the entry) and records the
   // decline, so a later ordinary --apply does not replace the entry.
   const upgradeDeclined=declined[key]&&state?.state==='adopted'&&plan?.result.options[0]?.upgrade===true;
+  // A retired hook records no new decline or registration found by hand (it is not proposed any more), and one taken out
+  // leaves no record.
+  if(ALL_SETTINGS_HOOKS[key].retired){if(!add&&state)hookRecords[key]=state;continue;}
   // An upgrade applied after a declined one keeps that decline (the matcher stays as chosen); declining it again is recorded apart.
   const next=add?{state:'adopted',path:add.path,created:add.upgrade?state.created:add.action==='create',...(add.upgrade&&state?.upgradeDeclined?{upgradeDeclined:true}:{})}:upgradeDeclined?{...state,upgradeDeclined:true,...(state.upgradeDeclined?{continueDeclined:true}:{})}:declined[key]&&plan&&!state?{state:'declined'}:plan?.present?{state:'present'}:state;
   if(next)hookRecords[key]=next;
@@ -973,8 +1027,8 @@ export function projectAssets(directory,{apply=false,registerSkill=false,registe
   if(adoption)demand(read(repo,readTriggerPath)?.equals(adoption.after),'Applied read trigger verification failed');
   for(const [hookPath,{after}] of hookFiles)demand(read(repo,hookPath)?.equals(after),'Applied edit hook verification failed');
   // One line per owner-file change: what was added and how to take it back (accompanies the user, never asks).
-  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[]),...(adds.resumeHook?[adds.resumeHook.upgrade?`Updated the ASC resume-context hook in ${EDIT_HOOK_PATH} to the current entry (at session startup it shows the delegation record's marked filing lines and the short list of the ways to write, with the line on writing the Claude Code memory with Write/Edit); remove that SessionStart entry to stop it.`:`Added the ASC resume-context hook to ${EDIT_HOOK_PATH} (shared project settings; runs at startup, after compaction and /clear in new Claude Code sessions; at startup it shows only the delegation record's marked filing lines and the short list of the ways to write, with the line on writing the Claude Code memory with Write/Edit); remove that SessionStart entry to stop it (it is not added again).`]:[]),...(adds.secretHook?[`Added the ASC secret guard to ${EDIT_HOOK_PATH} (shared project settings; new Claude Code sessions stop a prompt holding a secret-like string before sending it); one person turns it off with ASC_SECRET_GUARD=0, everyone by removing that UserPromptSubmit entry (it is not added again).`]:[]),...(adds.notifyHook?[`Added the ASC stop notification to ${EDIT_HOOK_PATH} (shared project settings; an OS notification when Claude Code waits for a confirmation or input, on macOS and on Linux with notify-send; elsewhere it does nothing); one person turns it off with ASC_NOTIFY=0, everyone by removing that Notification entry (it is not added again).`]:[]),...(adds.delegationStopHook?[adds.delegationStopHook.upgrade?`Updated the ASC stop hook in ${EDIT_HOOK_PATH} to also stop once a session that ends with a commit of a worktree it made and no independent review of it (one person turns that off with ASC_REVIEW_STOP=0); remove that Stop entry to stop it.`:`Added the ASC delegation stop to ${EDIT_HOOK_PATH} (shared project settings; when the delegation record authorizes filing and delegation-check answers AUTHORIZED, new Claude Code sessions stop once an answer that leaves the filing to the user, and once a session that ends with a commit of a worktree it made and no independent review of it); one person turns it off with ASC_DELEGATION_STOP=0 (the filing part) and ASC_REVIEW_STOP=0 (the review part), everyone by removing that Stop entry (it is not added again).`]:[]),...(adds.execShimHook?[`Added the ASC exec-time shim to ${EDIT_HOOK_PATH} (shared project settings; at the start of new Claude Code sessions it puts gh and git launchers first on the Bash tool's PATH, so a merge, a force push, a push to the default branch or a repository deletion is stopped also through a wrapper the edit-time hook cannot read; see the usage guide for its limits); remove that SessionStart entry to stop it (it is not added again).`]:[]),...(adds.promptHook?[`Added the ASC prompt context to ${EDIT_HOOK_PATH} (shared project settings; when a prompt speaks of a merge, a permission or delegation, new Claude Code sessions get the ASC rule for it once, without blocking the prompt); one person turns it off with ASC_PROMPT_CONTEXT=0, everyone by removing that UserPromptSubmit entry (it is not added again).`]:[])];
-  return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...Object.fromEntries(Object.entries(adds).map(([key,add])=>[`${key}Adopted`,{id:add.id,path:add.path,action:add.action,beforeSha256:add.beforeSha256,afterSha256:add.afterSha256}])),...(Object.keys(adds).some(key=>key.startsWith('codex'))?{notices:[...notices,'Added Codex hooks to .codex/hooks.json. Check the installed entries in Codex /hooks and review and trust them. Linked worktrees may discover hooks in the main checkout; see the usage guide for owner-managed registration.']} : notices.length?{notices}:{})};
+  const notices=[...(adoption?[`Appended the ASC read trigger block to ${readTriggerPath}; delete the delimited block to remove it (it is not added again).`]:[]),...(adds.editHook?[`Added the ASC edit-time hook to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PreToolUse entry to stop it (it is not added again).`]:[]),...(adds.specHook?[`Added the ASC post-edit spec check to ${EDIT_HOOK_PATH} (shared project settings; takes effect in new Claude Code sessions); remove that PostToolUse entry to stop it (it is not added again).`]:[]),...(adds.resumeHook?[adds.resumeHook.upgrade?`Updated the ASC resume-context hook in ${EDIT_HOOK_PATH} to the current entry (at session startup it shows only the delegation record's marked filing lines, read from the local Git refs with no network call); remove that SessionStart entry to stop it.`:`Added the ASC resume-context hook to ${EDIT_HOOK_PATH} (shared project settings; runs at startup, after compaction and /clear in new Claude Code sessions; at startup it shows only the delegation record's marked filing lines, read from the local Git refs with no network call); remove that SessionStart entry to stop it (it is not added again).`]:[]),...(adds.secretHook?[`Added the ASC secret guard to ${EDIT_HOOK_PATH} (shared project settings; new Claude Code sessions stop a prompt holding a secret-like string before sending it); one person turns it off with ASC_SECRET_GUARD=0, everyone by removing that UserPromptSubmit entry (it is not added again).`]:[]),...(adds.notifyHook?[`Added the ASC stop notification to ${EDIT_HOOK_PATH} (shared project settings; an OS notification when Claude Code waits for a confirmation or input, on macOS and on Linux with notify-send; elsewhere it does nothing); one person turns it off with ASC_NOTIFY=0, everyone by removing that Notification entry (it is not added again).`]:[]),...(adds.delegationStopHook?[`Removed the retired ASC delegation stop (the Stop entry) from ${EDIT_HOOK_PATH}; merge-check still checks the independent review at the PR HEAD.`]:[]),...(adds.codexStopHook?[`Removed the retired ASC delegation stop (the Stop entry) from ${CODEX_HOOK_PATH}.`]:[]),...(adds.execShimHook?[`Added the ASC exec-time shim to ${EDIT_HOOK_PATH} (shared project settings; at the start of new Claude Code sessions it puts gh and git launchers first on the Bash tool's PATH, so a merge, a force push, a push to the default branch or a repository deletion is stopped also through a wrapper the edit-time hook cannot read; see the usage guide for its limits); remove that SessionStart entry to stop it (it is not added again).`]:[]),...(adds.promptHook?[`Added the ASC prompt context to ${EDIT_HOOK_PATH} (shared project settings; when a prompt speaks of a merge, a permission or delegation, new Claude Code sessions get the ASC rule for it once, without blocking the prompt); one person turns it off with ASC_PROMPT_CONTEXT=0, everyone by removing that UserPromptSubmit entry (it is not added again).`]:[])];
+  return {...result,applied:true,...(adoption?{readTriggerAdopted:{id:adoption.option.id,path:readTriggerPath,action:adoption.option.action,beforeSha256:adoption.option.beforeSha256,afterSha256:hash(adoption.after)}}:{}),...Object.fromEntries(Object.entries(adds).map(([key,add])=>[`${key}Adopted`,{id:add.id,path:add.path,action:add.action,beforeSha256:add.beforeSha256,afterSha256:add.afterSha256}])),...(Object.keys(adds).some(key=>key.startsWith('codex')&&!adds[key].retire)?{notices:[...notices,'Added or updated Codex hooks in .codex/hooks.json. Check the installed entries in Codex /hooks and review and trust them (a changed entry is trusted again). Linked worktrees may discover hooks in the main checkout; see the usage guide for owner-managed registration.']} : notices.length?{notices}:{})};
  }catch(error){
   if(applying){const failed=restorePreimages(repo,transaction);if(failed.length)throw Error(`Asset update failed; rollback incomplete for ${failed.join(', ')}; restore the saved distribution before retry`,{cause:error});}
   throw error;

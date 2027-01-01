@@ -15,8 +15,8 @@ Feature: test_write_guidance
     Then #2594: the short list is at most 10 lines, names every group, and the distributed file equals it
 
   @conditional-skip
-  Scenario: SCN-INT-WRITE-GUIDANCE-005 #2594: a new session gets the short list from the SessionStart shell (Claude Code) and the Codex hook
-    Then #2594: a new session gets the short list from the SessionStart shell (Claude Code) and the Codex hook
+  Scenario: SCN-INT-WRITE-GUIDANCE-005 #2681: a new session gets no short list from the SessionStart shell (Claude Code) or the Codex hook
+    Then #2681: a new session gets no short list from the SessionStart shell (Claude Code) or the Codex hook
 
   Scenario: SCN-INT-WRITE-GUIDANCE-006 #2594: after compaction or /clear the short list comes again before the rules; a new session does not get it from resume-context
     Then #2594: after compaction or /clear the short list comes again before the rules; a new session does not get it from resume-context

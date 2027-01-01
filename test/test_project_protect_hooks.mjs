@@ -12,10 +12,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {execFileSync,spawnSync} from 'node:child_process';
+import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {spawnBounded} from './helpers/load-bounds.mjs';
 import {Readable} from 'node:stream';
-import {projectAssets,uninstallProjectAssets,secretHookEntry,notifyHookEntry,delegationStopHookEntry,SECRET_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {setTimeout as pause} from 'node:timers/promises';
+import {projectAssets,uninstallProjectAssets,secretHookEntry,notifyHookEntry,delegationStopHookEntry,legacyDelegationStopHookEntry,SECRET_HOOK_COMMAND,EDIT_HOOK_PATH,CODEX_HOOK_PATH,CODEX_HOOK_COMMAND,codexSecretHookEntry,codexPromptHookEntry,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 import {detectSecrets,runSecretGuardHook,secretGuardOff} from '../src/secret-guard.mjs';
 import {notifyOff,runNotifyHook} from '../src/notify.mjs';
 
@@ -103,40 +104,92 @@ test('a hand registration from the usage text (settings.json or settings.local.j
  }
 });
 
-// The delegation stop hook (Stop, delegation-stop --hook) gets the same treatment; its behaviour is in test_delegation_stop.
-test('the delegation stop hook is proposed by default as a Stop entry, declined for good by its flag, not doubled and removed by uninstall',t=>{
- const f=fixture(t),stopOpts=extra=>opts(f,{noSecretHook:true,noNotifyHook:true,noDelegationStopHook:false,...extra});
- const plan=projectAssets(f.work,stopOpts());
- assert.equal(plan.delegationStopHook.onApply,'claude-settings-delegation-stop');
- const o=plan.delegationStopHook.options[0];
- assert.deepEqual([o.action,o.beforeSha256],['create','absent']);
- assert(o.diff.includes('"Stop"')&&o.diff.includes('delegation-stop --hook')&&o.diff.includes('"timeout": 30'));
- const applied=projectAssets(f.work,stopOpts({apply:true}));
- assert.equal(fs.readFileSync(f.settings,'utf8'),canonical({hooks:{Stop:[delegationStopHookEntry()]}}));
- assert(applied.notices.some(x=>x.includes('ASC_DELEGATION_STOP=0')&&x.includes('Stop entry')));
- assert.deepEqual(record(f).delegationStopHook,{state:'adopted',path:EDIT_HOOK_PATH,created:true});
- const again=projectAssets(f.work,stopOpts());
- assert.deepEqual([again.delegationStopHook.adopted,again.delegationStopHook.options.length],[true,0]);
- uninstallProjectAssets(f.work,{packageRoot:f.pkg,apply:true});
- assert(!fs.existsSync(f.settings),'the file ASC created is removed when only its entry was in it');
- // Declined by the flag (also through the CLI), recorded, and not proposed on a later apply.
- const d=fixture(t);
- projectAssets(d.work,opts(d,{apply:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true}));
- assert.deepEqual(record(d).delegationStopHook,{state:'declined'});
- assert.equal(projectAssets(d.work,opts(d,{apply:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:false})).delegationStopHook.declined,true);
- assert(!fs.existsSync(d.settings));
+// #2681: the delegation stop hook (Stop, delegation-stop --hook; its behaviour is in test_delegation_stop) is retired for
+// both Hosts: never proposed, and an adopted entry that is still ASC's byte for byte is removed by an update.
+const putRecord=(f,key,state)=>{const file=path.join(f.work,'.agent-skill-chain/distribution.json'),r=JSON.parse(fs.readFileSync(file,'utf8'));r[key]=state;fs.writeFileSync(file,JSON.stringify(r,null,2)+'\n');};
+const notifyEntry={matcher:'x',hooks:[{type:'command',command:'echo kept',timeout:5}]};
+test('the retired delegation stop hook is not proposed, and an update removes the adopted entry it left only while unedited',t=>{
+ const stopOpts=(f,extra)=>opts(f,{noSecretHook:true,noNotifyHook:true,noDelegationStopHook:false,...extra});
+ // A new install: no Stop entry, no record.
+ const f=fixture(t);
+ const plan=projectAssets(f.work,stopOpts(f));
+ assert.deepEqual([plan.delegationStopHook.retired,plan.delegationStopHook.options.length,plan.delegationStopHook.onApply],[true,0,null]);
+ projectAssets(f.work,stopOpts(f,{apply:true}));
+ assert(!fs.existsSync(f.settings));assert.equal(record(f).delegationStopHook,undefined);
+ // An earlier release adopted it (the last entry and each earlier form): the update takes it out, keeps the other
+ // entries and bytes, drops the record and says so; --no-delegation-stop-hook does not keep it.
+ for(const [label,entry,extra] of [['current',delegationStopHookEntry(),{}],['legacy',legacyDelegationStopHookEntry(),{}],['flag',delegationStopHookEntry(),{noDelegationStopHook:true}]]){
+  const a=fixture(t);projectAssets(a.work,stopOpts(a,{apply:true}));
+  put(a.settings,canonical({hooks:{Stop:[notifyEntry,entry],PreToolUse:[notifyEntry]},env:{A:'1'}}));
+  putRecord(a,'delegationStopHook',{state:'adopted',path:EDIT_HOOK_PATH,created:false});
+  const p=projectAssets(a.work,stopOpts(a,extra)),o=p.delegationStopHook.options[0];
+  assert.deepEqual([o.retire,o.action,p.delegationStopHook.onApply],[true,'update','claude-settings-delegation-stop'],label);
+  assert(o.diff.includes('delegation-stop --hook'),label);
+  const applied=projectAssets(a.work,stopOpts(a,{...extra,apply:true}));
+  assert.equal(fs.readFileSync(a.settings,'utf8'),canonical({hooks:{Stop:[notifyEntry],PreToolUse:[notifyEntry]},env:{A:'1'}}),label);
+  assert.equal(record(a).delegationStopHook,undefined,label);
+  assert(applied.notices.some(x=>x.startsWith('Removed the retired ASC delegation stop')),label);
+  // Nothing more on the next run.
+  assert.deepEqual(projectAssets(a.work,stopOpts(a)).delegationStopHook.options,[],label);
+ }
+ // The only entry of the event (and of hooks) goes with its key; the file stays.
+ const only=fixture(t);projectAssets(only.work,stopOpts(only,{apply:true}));
+ put(only.settings,canonical({hooks:{Stop:[delegationStopHookEntry()]}}));putRecord(only,'delegationStopHook',{state:'adopted',path:EDIT_HOOK_PATH,created:true});
+ projectAssets(only.work,stopOpts(only,{apply:true}));
+ assert.equal(fs.readFileSync(only.settings,'utf8'),canonical({}));
+ // An edited entry is left as it is, and its record stays for uninstall to name.
+ const edited=fixture(t);projectAssets(edited.work,stopOpts(edited,{apply:true}));
+ const changed={...delegationStopHookEntry(),hooks:[{...delegationStopHookEntry().hooks[0],timeout:31}]};
+ put(edited.settings,canonical({hooks:{Stop:[changed]}}));putRecord(edited,'delegationStopHook',{state:'adopted',path:EDIT_HOOK_PATH,created:false});
+ const kept=projectAssets(edited.work,stopOpts(edited,{apply:true}));
+ assert.deepEqual([kept.delegationStopHook.options.length,kept.delegationStopHook.adopted],[0,true]);
+ assert.equal(fs.readFileSync(edited.settings,'utf8'),canonical({hooks:{Stop:[changed]}}));
+ assert.deepEqual(record(edited).delegationStopHook,{state:'adopted',path:EDIT_HOOK_PATH,created:false});
+ assert(uninstallProjectAssets(edited.work,{packageRoot:edited.pkg}).retained.some(r=>r.path===EDIT_HOOK_PATH&&r.reason.includes('delegation-stop')));
+ // Registered by hand (no adoption record): left as it is, and no record is added.
+ const launcher='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs"';
+ const h=fixture(t),hand=canonical({hooks:{Stop:[{hooks:[{type:'command',command:`${launcher} delegation-stop --hook`,timeout:30}]}]}});put(h.settings,hand);
+ projectAssets(h.work,stopOpts(h,{apply:true}));
+ assert.equal(fs.readFileSync(h.settings,'utf8'),hand);assert.equal(record(h).delegationStopHook,undefined);
+ // The flag is still accepted by the CLI (once), and changes nothing.
  const run=(...a)=>spawnSync(process.execPath,[path.resolve('bin/asc-v05.mjs'),'project-assets',...a],{encoding:'utf8'});
  const e=fixture(t);
  assert.notEqual(run(e.work,'--register-claude-skill','--no-delegation-stop-hook','--no-delegation-stop-hook').status,0);
- assert.equal(JSON.parse(run(e.work,'--register-claude-skill','--no-delegation-stop-hook').stdout).delegationStopHook.onApply,null);
- assert.equal(JSON.parse(run(e.work,'--register-claude-skill').stdout).delegationStopHook.onApply,'claude-settings-delegation-stop');
- // A hand registration is present and not doubled; a Stop entry that runs notify is not this hook.
- const launcher='node "$CLAUDE_PROJECT_DIR/.agent-skill-chain/bin/asc.mjs"';
- const h=fixture(t);put(h.local,canonical({hooks:{Stop:[{hooks:[{type:'command',command:`${launcher} delegation-stop --hook`,timeout:30}]}]}}));
- projectAssets(h.work,opts(h,{apply:true,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:false}));
- assert.deepEqual(record(h).delegationStopHook,{state:'present'});
- const n=fixture(t);put(n.settings,canonical({hooks:{Stop:[{hooks:[{type:'command',command:`${launcher} notify --hook`,timeout:10}]}]}}));
- assert.equal(projectAssets(n.work,opts(n,{noSecretHook:true,noNotifyHook:true,noDelegationStopHook:false})).delegationStopHook.options.length,1);
+ const viaCli=run(e.work,'--register-claude-skill','--no-delegation-stop-hook');
+ assert.equal(viaCli.status,0,viaCli.stderr);assert.equal(JSON.parse(viaCli.stdout).delegationStopHook.onApply,null);
+});
+
+// Codex (.codex/hooks.json): the retired Stop entry goes on an update, and the prompt hooks' entries of the releases
+// before the shell pre-filter are replaced by the current ones, each only while unedited.
+test('a Codex update removes the retired Stop entry and replaces the unfiltered prompt entries, leaving edited ones',t=>{
+ const f=fixture(t),codex=extra=>({packageRoot:f.pkg,registerSkill:true,...extra});
+ const file=path.join(f.work,CODEX_HOOK_PATH);
+ const first=projectAssets(f.work,codex({apply:true}));
+ assert.equal(first.codexStopHook.options.length,0);
+ const fresh=JSON.parse(fs.readFileSync(file,'utf8'));
+ assert.equal(fresh.hooks.Stop,undefined);
+ assert.deepEqual(fresh.hooks.UserPromptSubmit,[codexSecretHookEntry(),codexPromptHookEntry()]);
+ // The entries an earlier release wrote, recorded as adopted.
+ const old=kind=>({hooks:[{type:'command',command:`${CODEX_HOOK_COMMAND} ${kind}`,timeout:10}]});
+ const stop={hooks:[{type:'command',command:`${CODEX_HOOK_COMMAND} delegation-stop`,timeout:30}]};
+ put(file,canonical({...fresh,hooks:{...fresh.hooks,UserPromptSubmit:[old('secret-guard'),old('prompt-context')],Stop:[stop]}}));
+ putRecord(f,'codexStopHook',{state:'adopted',path:CODEX_HOOK_PATH,created:false});
+ const plan=projectAssets(f.work,codex());
+ assert.deepEqual([plan.codexStopHook.options[0].retire,plan.codexSecretHook.options[0].upgrade,plan.codexPromptHook.options[0].upgrade],[true,true,true]);
+ projectAssets(f.work,codex({apply:true}));
+ assert.equal(fs.readFileSync(file,'utf8'),canonical(fresh));
+ assert.equal(record(f).codexStopHook,undefined);
+ // An edited old entry is kept, and no second entry is added beside it.
+ const edited={hooks:[{type:'command',command:`${CODEX_HOOK_COMMAND} secret-guard`,timeout:11}]};
+ put(file,canonical({...fresh,hooks:{...fresh.hooks,UserPromptSubmit:[edited,codexPromptHookEntry()]}}));
+ projectAssets(f.work,codex({apply:true}));
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).hooks.UserPromptSubmit,[edited,codexPromptHookEntry()]);
+ // Registered by hand in its old form: present, not doubled.
+ const g=fixture(t),gFile=path.join(g.work,CODEX_HOOK_PATH);
+ put(gFile,canonical({hooks:{UserPromptSubmit:[old('secret-guard')]}}));
+ const present=projectAssets(g.work,{packageRoot:g.pkg,registerSkill:true,apply:true});
+ assert.equal(present.codexSecretHook.present,CODEX_HOOK_PATH);
+ assert.deepEqual(JSON.parse(fs.readFileSync(gFile,'utf8')).hooks.UserPromptSubmit.filter(e=>e.hooks[0].command.includes('secret-guard')),[old('secret-guard')]);
 });
 
 // A stand-in launcher shows whether the shell started Node and passed the input through unchanged.
@@ -147,13 +200,13 @@ function standIn(t){
 }
 const prompt=p=>JSON.stringify({session_id:'s',transcript_path:'/h/t.jsonl',cwd:'/w/app',permission_mode:'default',hook_event_name:'UserPromptSubmit',prompt:p});
 
-test('the secret guard command starts Node for every detected case and not for ordinary prompts, also without grep',t=>{
- const dir=standIn(t);
- const detected=[gh,`export AWS_ACCESS_KEY_ID=${aws}`,`${['-----BEGIN ','OPENSSH',' PRIVATE KEY-----'].join('')}\nb3Bl`,['xo','xb-','1234567890-abcdef'].join(''),
+const detected=[gh,`export AWS_ACCESS_KEY_ID=${aws}`,`${['-----BEGIN ','OPENSSH',' PRIVATE KEY-----'].join('')}\nb3Bl`,['xo','xb-','1234567890-abcdef'].join(''),
   `https://admin:${pass}@staging.corp.internal/`,'Authorization: Basic dXNlcjpwYXNzd29yZA==','authorization : bearer abcdefghij',`DB_PASSWORD=${pass}`,`{"api_key": "${pass}"}`,
   `password\n  =\t"${pass}"`,`token\u3000=\u3000${pass}`,`client_secret: '${pass}'`,`ApiKey=${pass}`,`passwd : "${pass}"`,`pwd="${pass}"`,`access-token = ${pass}`,`これ sk-${'a1'.repeat(16)}`,`sk-proj-${'Z9_-'.repeat(8)}`,
   `x ${['AS','IA'].join('')}${'Q7'.repeat(8)}`,`github_pat_${'a'.repeat(22)}`];
- const ordinary=['テストを直して','tokenを減らす。費用も報告して','READMEのpasswordの節を直す','secretの扱いを決める','C:\\work\\token\\a.txt を開いて','https://example.test/a@b を見て','task-runner を足す'];
+const ordinary=['テストを直して','tokenを減らす。費用も報告して','READMEのpasswordの節を直す','secretの扱いを決める','C:\\work\\token\\a.txt を開いて','https://example.test/a@b を見て','task-runner を足す'];
+test('the secret guard command starts Node for every detected case and not for ordinary prompts, also without grep',t=>{
+ const dir=standIn(t);
  const envs=[{label:'grep',PATH:process.env.PATH},{label:'system grep',PATH:`${path.dirname(process.execPath)}:/usr/bin:/bin`}];
  for(const {label,PATH} of envs){
   for(const text of detected){
@@ -180,6 +233,66 @@ test('the secret guard command starts Node for every detected case and not for o
   assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],v);
  }
  assert.equal(sh(SECRET_HOOK_COMMAND,prompt(aws),{PATH:process.env.PATH,CLAUDE_PROJECT_DIR:dir,ASC_SECRET_GUARD:'1'}).stdout,`RAN ${aws.length}`);
+});
+
+// #2681: the Codex prompt hooks have the same pre-filter, in the runner's Node process. A stand-in adapter (found by the
+// runner from the cwd, as in a consumer project) shows whether it started and what it got.
+test('the Codex secret guard and prompt context commands start the adapter on the same candidates as Claude Code, with no shell syntax',t=>{
+ const dir=tempDir('asc-codex-prefilter-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ put(path.join(dir,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs'),"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write('RAN '+process.argv[2]+' '+JSON.parse(s).prompt.length));\n");
+ put(path.join(dir,'.agent-skill-chain/managed-runtime/src/runtime-files.json'),JSON.stringify(['src/codex-hook.mjs']));
+ const secret=codexSecretHookEntry().hooks[0].command,promptCommand=codexPromptHookEntry().hooks[0].command;
+ const run=(command,text,env={})=>spawnBounded('/bin/sh',['-c',command],{input:JSON.stringify({session_id:'s',turn_id:'t',transcript_path:null,cwd:dir,hook_event_name:'UserPromptSubmit',model:'m',prompt:text}),encoding:'utf8',cwd:dir,env:{PATH:process.env.PATH,...env}});
+ for(const text of detected){const r=run(secret,text);assert.deepEqual([r.status,r.stdout],[0,`RAN secret-guard ${text.length}`],text);}
+ for(const text of ordinary){const r=run(secret,text);assert.deepEqual([r.status,r.stdout,r.stderr],[0,'',''],text);}
+ // Every word of the Claude Code pre-filter (raw and as a JSON escape) starts Node for the prompt context.
+ const words=PROMPT_CANDIDATES.split('|').filter(w=>!w.includes('\\')).map(w=>w.replace('-?','-'));
+ assert.ok(words.length>=20);
+ for(const w of words){const r=run(promptCommand,`これを${w}して`);assert.equal(r.stdout,`RAN prompt-context ${w.length+5}`,w);}
+ assert.equal(run(promptCommand,'gcdを追加して').stdout,'');
+ // The personal switches end it before the adapter.
+ assert.equal(run(secret,aws,{ASC_SECRET_GUARD:'off'}).stdout,'');
+ assert.equal(run(promptCommand,'マージ',{ASC_PROMPT_CONTEXT:'0'}).stdout,'');
+ // Review M1: the command is a plain `node -e "…" <kind>` as before (no shell syntax, no quote, dollar or backslash
+ // pair inside), so it runs where the earlier one ran; it needs only node, not grep or cat.
+ for(const [command,kind] of [[secret,'secret-guard'],[promptCommand,'prompt-context']]){
+  assert.ok(command.startsWith('node -e "')&&command.endsWith(`" ${kind}`),command.slice(0,40));
+  const inner=command.slice('node -e "'.length,-`" ${kind}`.length);
+  assert.doesNotMatch(inner,/["$`!]|\\[^x]/);
+ }
+ const onlyNode=tempDir('asc-codex-onlynode-');t.after(()=>fs.rmSync(onlyNode,{recursive:true,force:true}));
+ fs.symlinkSync(process.execPath,path.join(onlyNode,'node'));
+ assert.equal(run(secret,aws,{PATH:onlyNode}).stdout,`RAN secret-guard ${aws.length}`);
+ assert.equal(run(promptCommand,'マージして',{PATH:onlyNode}).stdout,'RAN prompt-context 5');
+ assert.equal(run(secret,'テスト',{PATH:onlyNode}).stdout,'');
+ // Review 002 M3: an input the runner cannot read (here a directory as stdin, which ends empty) still starts the adapter,
+ // so the guard errs on checking.
+ const started=tempDir('asc-codex-unread-');t.after(()=>fs.rmSync(started,{recursive:true,force:true}));
+ put(path.join(started,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs'),"process.stdout.write('STARTED '+process.argv[2]);\n");
+ put(path.join(started,'.agent-skill-chain/managed-runtime/src/runtime-files.json'),JSON.stringify(['src/codex-hook.mjs']));
+ for(const [command,kind] of [[secret,'secret-guard'],[promptCommand,'prompt-context']]){
+  const r=spawnBounded('/bin/sh',['-c',`${command} < ${shellWord(started)}`],{encoding:'utf8',cwd:started,env:{PATH:process.env.PATH}});
+  assert.deepEqual([r.status,r.stdout],[0,`STARTED ${kind}`],r.stderr);
+ }
+});
+const shellWord=s=>`'${s.replaceAll("'","'\\''")}'`;
+
+// Review 003 M3: the runner reads stdin as the adapter does, so a pipe the writer holds open (the prompt written in parts,
+// with pauses, before the close) still reaches the adapter whole, and a secret-bearing prompt is checked.
+test('the Codex secret guard runner waits for a pipe that stays open and passes the whole prompt on',async t=>{
+ const dir=tempDir('asc-codex-delayed-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ put(path.join(dir,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs'),"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write('RAN '+process.argv[2]+' '+JSON.parse(s).prompt.length));\n");
+ put(path.join(dir,'.agent-skill-chain/managed-runtime/src/runtime-files.json'),JSON.stringify(['src/codex-hook.mjs']));
+ const payload=JSON.stringify({session_id:'s',turn_id:'t',transcript_path:null,cwd:dir,hook_event_name:'UserPromptSubmit',model:'m',prompt:`token ${gh} here`});
+ const child=spawn('/bin/sh',['-c',codexSecretHookEntry().hooks[0].command],{cwd:dir,env:{PATH:process.env.PATH},stdio:['pipe','pipe','pipe']});
+ let out='';child.stdout.on('data',d=>out+=d);
+ const closed=new Promise(r=>child.on('close',r));
+ const cut=payload.indexOf('ghp_')+6;
+ await pause(200);child.stdin.write(payload.slice(0,cut));
+ await pause(300);child.stdin.write(payload.slice(cut));
+ await pause(300);child.stdin.end();
+ assert.equal(await closed,0);
+ assert.equal(out,`RAN secret-guard ${`token ${gh} here`.length}`);
 });
 
 test('the notification is opt-in: shown with optIn, a plain --apply neither adds nor records it, --notify-hook adds it, --no-notify-hook declines it',t=>{

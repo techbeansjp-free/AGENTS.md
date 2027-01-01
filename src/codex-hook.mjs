@@ -175,12 +175,8 @@ async function codexHook(kind,stream,write,{spawn,env,childEnv=false}){
   }
   // (#2380 D3) A Stop that delegation-stop could not block does not start it: the shell pre-filter of Claude Code's entry.
   if(kind==='delegation-stop'&&!stopMayBlock(input,{env}))return;
-  // #2594: a new Codex session gets the short list of the ways to write before its first command (Claude Code's
-  // SessionStart shell prints the same text from src/write-guidance-index.txt).
-  // The child is told so (ASC_WRITE_GUIDANCE_GIVEN=1) and does not print it again.
-  const listed=kind==='resume-context'&&raw.source==='startup';
-  if(listed)write(`${(await import('./write-guidance.mjs')).writeGuidanceIndex({host:'codex'})}\n`);
-  const childOptions=childEnv||listed?{env:{...(childEnv?env:process.env),...(listed?{ASC_WRITE_GUIDANCE_GIVEN:'1'}:{})}}:{};
+  // #2681: a new Codex session no longer gets the short list of the ways to write here (#2594 printed it).
+  const childOptions=childEnv?{env}:{};
   const child=spawn([cli,kind,'--hook'],{input:kind==='prompt-context'||kind==='delegation-stop'?JSON.stringify(input):text,encoding:'utf8',timeout:25000,maxBuffer:1024*1024,...childOptions});
   if(child.status===0&&child.stdout)write(child.stdout);
   else if(child.status!==0)return 'error';
