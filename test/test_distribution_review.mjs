@@ -3,7 +3,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
-import {git,makeProject,makeRelease,update,REPO_ROOT} from './helpers/distribution-fixture.mjs';
+import {makeProject,makeRelease,update,REPO_ROOT} from './helpers/distribution-fixture.mjs';
 import {HELP} from './helpers/review-run-fixtures.mjs';
 import {distributionMatch} from '../src/distribution-match.mjs';
 import {runHostSession,sessionOptions} from '../src/host-session.mjs';

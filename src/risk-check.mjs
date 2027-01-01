@@ -493,6 +493,6 @@ export function reviewLaunch(worktree,base,{packageRoot,platform=process.platfor
   `\`D=$(mktemp -d); <依頼を"$D/request.md"へ書く>; node ${cli} host-session claude ${wt} --name '<Issue> 独立レビュー' --diff-base ${base} --prompt-file "$D/request.md" --output-dir "$D/review" && cat "$D/review/result.txt"\``+
   '（出力の最後の行にも結果とstatus.jsonのpathが出る。モデルはASCが決めるので`--model`は付けない。待機の上限は`--timeout-ms`で指定し、外部の`timeout`で包まない）。'+
   REVIEW_REQUEST_BRIEF+
-  '配布資産を新しい版へ更新した変更では、`host-session`に`--distribution`を足すと、公式の配布物と一致するpathをReviewerに渡さない（照合できなければ全体を渡す）。'+
+  '版の更新は`--distribution`で公式の配布物と一致するpathを除ける。'+
   '`host-session claude-subagent`とasc-independent-reviewerは、この起動が`unsupported-version`か`authentication`で失敗したときだけ、その失敗の出力の手順で使う。';
 }
