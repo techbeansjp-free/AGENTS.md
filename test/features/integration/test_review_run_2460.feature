@@ -11,11 +11,11 @@ Feature: test_review_run_2460
   Scenario: SCN-INT-REVIEW-RUN-2460-003 #2460, #2866: the replacement is said by the review-run after the commit, which runs no test again; a failure of the given command stops before the commit
     Then #2460, #2866: the replacement is said by the review-run after the commit, which runs no test again; a failure of the given command stops before the commit
 
-  Scenario: SCN-INT-REVIEW-RUN-2460-004 #2460: a declared testCommand runs instead of a given --test-command, and the output says so
-    Then #2460: a declared testCommand runs instead of a given --test-command, and the output says so
+  Scenario: SCN-INT-REVIEW-RUN-2460-004 #2866: where the base declares testCommand, a given --test-command runs in its place in the first review, the commit before a re-check and the re-check; the Reviewer reads both; the declaration is not run and stays the check before the merge
+    Then #2866: where the base declares testCommand, a given --test-command runs in its place in the first review, the commit before a re-check and the re-check; the Reviewer reads both; the declaration is not run and stays the check before the merge
 
-  Scenario: SCN-INT-REVIEW-RUN-2460-005 #2460: the way the notice names to change a re-check's command, a testCommand declared at HEAD, is run by the re-check
-    Then #2460: the way the notice names to change a re-check's command, a testCommand declared at HEAD, is run by the re-check
+  Scenario: SCN-INT-REVIEW-RUN-2460-005 #2460, #2866: a testCommand declared at HEAD is run by a re-check given no --test-command
+    Then #2460, #2866: a testCommand declared at HEAD is run by a re-check given no --test-command
 
   Scenario: SCN-INT-REVIEW-RUN-2460-006 #2460 (r0-Q2): a docs-only change on the light path runs no test, and a given --test-command is said to be unused, in --pre-commit and after the commit
     Then #2460 (r0-Q2): a docs-only change on the light path runs no test, and a given --test-command is said to be unused, in --pre-commit and after the commit

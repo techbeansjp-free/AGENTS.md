@@ -1059,7 +1059,9 @@ export function testCommandStop(command,worktree,decide=defaultToolDecision){
 export const ranDeclared=(verification,head,headConfig)=>Boolean(verification?.ok&&!verification.unrun&&verification.source==='declared'
  &&verification.head===head&&Array.isArray(verification.command)&&JSON.stringify(headConfig?.testCommand)===JSON.stringify(verification.command));
 export function runVerification({worktree,base,head,o,config=localConfig(worktree,base),run=groupSpawnSync,decide,platform=process.platform,recorded=null,slot=null,noLight}){
- const declared=hasTestCommand(config)?config.testCommand:null;
+ // #2866: a --test-command given to this call is what it runs, also where the base declares testCommand (the declared
+ // test is then the check before the merge: local-check runs it once at the PR's HEAD, or required CI does).
+ const declared=o.testCommand===undefined&&hasTestCommand(config)?config.testCommand:null;
  if(!declared&&o.testCommand===undefined){
   if(o.noTest!==undefined){
    const evidence=testEvidence(worktree,head,{base});
@@ -1084,24 +1086,19 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
 }
 /**
  * #2460: the line saying the --test-command given to this call is not the command it verifies with, and why; null when it
- * is (or none was given). A declared testCommand (light-path.json) is the project's command. A re-check verifies with the
- * command given to it (#2866: the tests the change reaches may be chosen; the Reviewer reads which command ran, and the
- * whole test runs once before the merge, in required CI or local-check). A docs-only change on the light path runs
+ * is (or none was given). A call verifies with the command given to it, also where light-path.json declares testCommand
+ * (#2866: the tests the change reaches may be chosen; the Reviewer reads which command ran, and the whole test runs once
+ * before the merge, in required CI or local-check). A docs-only change on the light path runs
  * no test at all (light), so a given command is said to be unused there too.
  */
-export function unusedTestCommand(given,{declared=null,stored=null,light=false,replay=false,platform=process.platform}={}){
+export function unusedTestCommand(given,{declared=null,stored=null,light=false,replay=false}={}){
  if(typeof given!=='string')return null;
  const head=`ASC review-run: 渡した--test-command（${oneLine(given,300)}）は実行しない。`;
  if(light)return `${head}risk-checkが軽い道とする文書だけの変更なので、testもReviewerも実行しない（testの宣言があっても同じ）。`;
- // CodeRabbit on #2464: the declaration given as the words it runs (`npm test` for ["npm","test"]) is the command that runs.
- const shown=declared?declared.map(x=>shellArg(x,platform)).join(' '):null;
- // The shown form, or the words joined when none needs quoting (Windows shows "npm" "test" for `npm test`, review 005 L1).
- // Words that need quoting are not joined bare: 'node --test a b.mjs' is not ["node","--test","a b.mjs"] (review 004 M1).
- const plain=declared&&declared.every(x=>/^[\w@%+=:,./-]+$/.test(x))?declared.join(' '):null;
- if(declared&&(given.trim()===shown||given.trim()===plain))return null;
  // CodeRabbit on #2464: an unchanged HEAD replays its review: no test runs, neither the given command nor the chain's.
+ // #2866: elsewhere a given command is what the call runs, a declared testCommand too (it is then the check before the
+ // merge, in local-check).
  if(replay)return declared||stored!==given?`${head}このHEADはレビュー済みで、その結果を再提示するので、testを実行しない（記録した命令も実行しない）。`:null;
- if(declared)return `${head}.agent-skill-chain/light-path.jsonのtestCommand（${oneLine(shown,300)}）を実行する（宣言があると--test-commandは使われない）。`;
  return null;
 }
 /**
@@ -1127,9 +1124,9 @@ export function recheckTestCommand(bound,given){
  return {command:stored??given,replaced:null,replaceable,adopts};
 }
 /** Why a recorded command was replaced (recheckTestCommand), for the request of the re-check and the parent. */
-const replacedWhy=why=>why==='guard'?'この鎖が記録した検証の命令は、今のASCのguardが止める命令（実行できない）なので':why==='given'?'親がこの再確認の検証の命令を--test-commandに渡したので（変更が届く試験だけを選んだ命令でよい。全体の試験はmergeの前に必須のCIかlocal-checkで1回流す）':'この鎖の初回の検証はexit 0だが出力にtestの件数の行が無く（no-evidence）、testが走った証拠が無かったので';
+const replacedWhy=why=>why==='declared'?'baseの.agent-skill-chain/light-path.jsonがtestCommandを宣言し、親がこの回の検証の命令を--test-commandに渡したので（変更が届く試験だけを選んだ命令でよい。testCommandはmergeの前にlocal-checkか必須のCIが1回流す）':why==='guard'?'この鎖が記録した検証の命令は、今のASCのguardが止める命令（実行できない）なので':why==='given'?'親がこの再確認の検証の命令を--test-commandに渡したので（変更が届く試験だけを選んだ命令でよい。全体の試験はmergeの前に必須のCIかlocal-checkで1回流す）':'この鎖の初回の検証はexit 0だが出力にtestの件数の行が無く（no-evidence）、testが走った証拠が無かったので';
 /** The line of the request of a re-check that says its command was replaced (recheckTestCommand). */
-const replacedTestLine=({from,to,why})=>`検証の命令の差し替え：${replacedWhy(why)}、親が--test-commandに渡した命令で検証した。旧: \`${from}\`、新: \`${to}\`。${why==='given'?'Reviewerは、新しい命令が是正の届く試験を含むかを確かめる。鎖の命令は変えない。':'Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないか（同じtestを含むか）を確かめる。'}`;
+const replacedTestLine=({from,to,why})=>`検証の命令の差し替え：${replacedWhy(why)}、親が--test-commandに渡した命令で検証した。旧: \`${from}\`、新: \`${to}\`。${why==='given'||why==='declared'?'Reviewerは、新しい命令が変更の届く試験を含むかを確かめる。鎖の命令は変えない。':'Reviewerは、新しい命令が旧い命令の検証の範囲を狭めていないか（同じtestを含むか）を確かめる。'}`;
 /**
  * #2609 (A): the stop of a new first review that takes over a failed re-check whose recorded command the guard of this ASC
  * stops, when no other --test-command is given: the way that passes is a --test-command, which takes its place
@@ -1263,12 +1260,12 @@ function testFailure(x,then){
   const cut=l=>{const rest=l.replace(/^✖\s+/,'');return interrupted.some(n=>rest===n||rest.startsWith(`${n} (`));};
   const failed=failedLines(x.log,new Set(tapCut.map(c=>c.index))).filter(l=>!cut(l)).slice(0,5).map(l=>oneLine(l,150));
   const shownRunning=running.slice(0,5).map(n=>oneLine(n,150)).join(' / ')+(running.length>5?` ほか${running.length-5}件`:'');
-  // Only a way this state takes is named (A declared testCommand runs before --test-command (runVerification), so the way
-  // to narrow it is the declaration; the convention test is the base's testConventionCommand, which neither of them
+  // Only a way this state takes is named (#2866: a --test-command runs in place of a declared testCommand, runVerification,
+  // so it is the way to narrow a declared test too; the convention test is the base's testConventionCommand, which neither of them
   // changes (CodeRabbit on #2423); a recorded command is not changed by --test-command either (unusedTestCommand).
   const way=x.convention?'時間のかかる試験fileを速くするか、baseの.agent-skill-chain/light-path.jsonのtestConventionCommandを見直して（規約の試験はtestCommandと--test-commandでは変わらない）同じ命令を実行する'
    :x.quick?'時間のかかる試験fileを速くするか、baseの.agent-skill-chain/light-path.jsonのpreCommitCommand（commitの前だけの短い検査）を見直して同じ命令を実行する'
-   :x.declared?'時間のかかる試験fileを速くするか、.agent-skill-chain/light-path.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する'
+   :x.declared?'時間のかかる試験fileを速くするか、変更の届く試験だけを流す命令を--test-commandに渡して同じ命令を実行する（testCommandの代わりにその命令で検証し、新旧の命令をReviewerへの依頼に書く。testCommandはmergeの前にlocal-checkか必須のCIが1回流す）'
    :x.recorded==='replaceable'?'時間のかかる試験fileを速くするか、是正の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（再確認はその命令で検証し、新旧の命令をReviewerへの依頼に書く）'
    :x.recorded==='adopting'?'時間のかかる試験fileを速くするか、全体の試験を含む速い命令を--test-commandに渡して同じ命令を実行する（この鎖では渡した命令が鎖の命令になり、local-checkがmergeの前に流すので、全体の試験を含める）'
    :x.recorded==='chain'?'時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）'
@@ -1355,8 +1352,9 @@ function docsOnlyNoTestHint(worktree,base,ref,committed,noLight){
 function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  const declaredAt=ref=>{const c=localConfig(worktree,ref);return hasTestCommand(c)?c.testCommand:null;};
  if(recheck){
+  // #2866: the command given to the call first (recheckTestCommand: it replaces the chain's too), then a declaration.
   const atTree=declaredAt(tree),atBase=atTree?null:declaredAt(base),chain=recheckTestCommand(bound,o.testCommand).command;
-  const plan=atTree?{declared:atTree,gate:true}:atBase?{declared:atBase}:chain!==undefined&&chain!==null?{command:chain}:null;
+  const plan=o.testCommand!==undefined?{command:o.testCommand}:atTree?{declared:atTree,gate:true}:atBase?{declared:atBase}:chain!==undefined&&chain!==null?{command:chain}:null;
   // #2442 (CodeRabbit on 686238ae5): a chain with no binding and no declaration has no test of its own: the commit
   // waits for --test-command (or --no-test), as the re-check after it does.
   // A --no-test there is taken only where the project has no test, as for a first review (independent review 006 M1).
@@ -1370,9 +1368,9 @@ function mainTestPlan({worktree,base,o,recheck,bound,tree,forced=false}){
  // (CodeRabbit 5th on cddaf73c3) Not when the call after the commit cannot take light (forced: a --restart after a
  // record is a full first review): its test runs here, so a failure stops before the commit, not after it.
  if(!forced&&docsOnlyLight(worktree,base,tree))return {plan:null};
+ if(o.testCommand!==undefined)return {plan:{command:o.testCommand}};
  const atBase=declaredAt(base);
  if(atBase)return {plan:{declared:atBase}};
- if(o.testCommand!==undefined)return {plan:{command:o.testCommand}};
  if(o.noTest!==undefined){const evidence=testEvidence(worktree,tree,{base});if(evidence)return {stop:`ASC review-run: --no-testを受け付けない。このprojectにはtestがある（${evidence}）ので、検証を省いたレビューは作らない。commitしていない。Reviewerを起動していない。${docsOnlyNoTestHint(worktree,base,tree,false,forced?'forced':undefined)}--no-testを外し、--test-command '<testの命令>'を付ける（.agent-skill-chain/light-path.jsonにtestCommandを宣言すれば以後は要らない）。`};return {plan:null};}
  return {stop:`ASC review-run: projectの必須の検証をcommitの前に実行する。.agent-skill-chain/light-path.jsonにtestCommandが無いので、--test-command '<testの命令>'を付ける（検証が無いprojectなら--no-test '<理由>'）。commitしていない。Reviewerを起動していない。`};
 }
@@ -1522,7 +1520,9 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
  // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
  const chosen=recheck?recheckTestCommand(bound,o.testCommand):null;
- const recorded=plan.declared?null:recheck?(chosen.replaceable&&[bound.test,o.testCommand].includes(plan.command)?chosen.adopts?'adopting':'replaceable':null):chainTest&&plan.command===chainTest?'chain':null;
+ // #2866: where the base declares testCommand, a given command is this call's only (local-check runs the declared one).
+ const covered=hasTestCommand(localConfig(worktree,base));
+ const recorded=plan.declared?null:covered&&plan.command===o.testCommand?'replaceable':recheck?(chosen.replaceable&&[bound.test,o.testCommand].includes(plan.command)?chosen.adopts?'adopting':'replaceable':null):chainTest&&plan.command===chainTest?'chain':null;
  const x=quick.argv?execTest({worktree,declared:quick.argv,quick:true,countPattern:counted.pattern,run,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot}):execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot});
  const failure=testFailure(x,quick.argv?'commitの前だけの検査（baseのlight-path.jsonのpreCommitCommand）である。直して同じ命令を実行する':'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1539,7 +1539,7 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  lines.push(`${testPassed(x,'').shown.replace('ASC review-run: test ','ASC review-run: commitの前のtest ')}続くgit commitの後のreview-runは、HEADがこの内容ならtestを繰り返さない（--test-commandを付け直さなくてよい）。`);
   const kept=v=>({shown:v.shown,counts:v.counts,declared:v.declared,logFile:v.logFile,elapsedMs:v.elapsedMs,slot:v.slot});
   // #2866: a re-check's own --test-command (given) is taken by the call after the commit that names none.
-  const given=recheck&&typeof o.testCommand==='string'&&plan.command===o.testCommand&&plan.command!==bound?.test;
+  const given=recheck&&typeof o.testCommand==='string'&&plan.command===o.testCommand&&(covered||plan.command!==bound?.test);
   return {lines,record:{schema:PRE_COMMIT_SCHEMA,status:'passed',tree,base,chain:last?.outputDir??null,plan,x:kept(x),...(given?{given:true}:{})}};
 }
 /**
@@ -1559,7 +1559,8 @@ export function preCommitTested({stateDir,worktree,base,o,recheck,bound,last,for
  // #2866: the call after the commit (the printed chain) does not repeat the --test-command a re-check's commit ran
  // (record.given): its plan is the chain's command, and the tested tree's record is taken, with the command it ran.
  // Another command is another plan (run at HEAD): only a call that names no command leaves it to the record.
- const same=JSON.stringify(p.plan)===JSON.stringify(record.plan)||record.given===true&&o.testCommand===undefined&&typeof p.plan?.command==='string'&&typeof record.plan.command==='string'&&JSON.stringify({...p.plan,command:record.plan.command})===JSON.stringify(record.plan);
+ // The plan it would run may be a declaration (#2866: the given command ran in its place before the commit).
+ const same=JSON.stringify(p.plan)===JSON.stringify(record.plan)||record.given===true&&o.testCommand===undefined&&Boolean(p.plan)&&typeof record.plan.command==='string'&&JSON.stringify(p.plan.conventions??null)===JSON.stringify(record.plan.conventions??null);
  if(!same)return null;
  return {x:record.x,tree,gate:Boolean(record.plan.gate),head,command:record.plan.declared??null,...(record.given===true?{given:record.plan.command}:{})};
 }
@@ -2758,14 +2759,15 @@ export async function runReviewRun(args,deps={}){
   verification=verify({worktree,base,head:r.head,r,o:verifyOptions,decide,recorded:byChain&&!replacement?'chain':null,noLight:forcedFull||initialRetry?'forced':undefined});
   if(!verification.ok){stdout.push(verification.message);return stopped();}
   stdout.push(verification.shown);
- }else if(!headDeclares()&&hasTestCommand(baseConfig())){
+ }else if(o.testCommand===undefined&&!headDeclares()&&hasTestCommand(baseConfig())){
   verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:undefined,noTest:undefined},decide});
   if(!verification.ok){stdout.push(verification.message);return done(2);}
   stdout.push(verification.shown);
- }else if(!headDeclares()&&(storedTest||o.testCommand!==undefined)){
-  // The one the parent gives now, else the chain's own command (recheckTestCommand).
-  const chosen=recheckTestCommand(bound,o.testCommand);
-  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:chosen.replaceable?chosen.adopts?'adopting':'replaceable':null});
+ }else if(o.testCommand!==undefined||!headDeclares()&&storedTest){
+  // The one the parent gives now (#2866: also where testCommand is declared), else the chain's own command
+  // (recheckTestCommand). Where the base declares testCommand, the given one is this call's only (covered).
+  const chosen=recheckTestCommand(bound,o.testCommand),covered=hasTestCommand(baseConfig());
+  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:covered||chosen.replaceable?!covered&&chosen.adopts?'adopting':'replaceable':null});
   if(!verification.ok){stdout.push(bound?.guardStopped&&chosen.command===storedTest?recordedGuardStop(verification.message,cmd('next')):verification.message);return done(2);}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&!bound){
@@ -2789,8 +2791,11 @@ export async function runReviewRun(args,deps={}){
  // review is void, so no Reviewer has judged it yet).
  // #2866: the command given to this call, or to the commit before it when its test is this call's (preCommitTested).
  const givenNow=typeof o.testCommand==='string'?o.testCommand:pre&&pre.head===r.head?pre.given:undefined;
- const replaced=recheck&&!headDeclares()&&!hasTestCommand(baseConfig())&&verification?.source==='given'?recheckTestCommand(bound,givenNow).replaced:null;
- if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(replaced.why==='given'?`ASC review-run: この再確認は--test-commandの命令で検証した（鎖の命令: ${oneLine(replaced.from,200)}、この回: ${oneLine(replaced.to,200)}）。新旧の命令を再確認の依頼に入れた。鎖の命令は変えない（local-checkは鎖の命令を流す）。`:`ASC review-run: ${replaced.why==='guard'?'この鎖が記録した検証の命令は今のASCのguardが止める':'この鎖の初回の検証は件数の行が無い（no-evidence）'}ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`);}
+ // Where the base declares testCommand, the given command ran in its place (why: declared), in a first review too.
+ const baseDeclared=hasTestCommand(baseConfig())?baseConfig().testCommand:null;
+ const replaced=verification?.source!=='given'?null:baseDeclared?(!byChain&&typeof givenNow==='string'?{from:baseDeclared.map(a=>shellArg(a)).join(' '),to:givenNow,why:'declared'}:null)
+  :recheck?recheckTestCommand(bound,givenNow).replaced:null;
+ if(replaced){verification={...verification,request:[replacedTestLine(replaced),...verification.request]};stdout.push(replaced.why==='declared'?`ASC review-run: この${recheck?'再確認':'初回'}は、baseのtestCommand（${oneLine(replaced.from,200)}）の代わりに--test-commandの命令（${oneLine(replaced.to,200)}）で検証した。新旧の命令を依頼に入れた。testCommandはmergeの前にlocal-check（または必須のCI）がHEADで1回流す。`:replaced.why==='given'?`ASC review-run: この再確認は--test-commandの命令で検証した（鎖の命令: ${oneLine(replaced.from,200)}、この回: ${oneLine(replaced.to,200)}）。新旧の命令を再確認の依頼に入れた。鎖の命令は変えない（local-checkは鎖の命令を流す）。`:`ASC review-run: ${replaced.why==='guard'?'この鎖が記録した検証の命令は今のASCのguardが止める':'この鎖の初回の検証は件数の行が無い（no-evidence）'}ので、再確認の検証の命令を差し替えた（旧: ${oneLine(replaced.from,200)}、新: ${oneLine(replaced.to,200)}）。差し替えた事実と新旧の命令を再確認の依頼に入れた。以後の再確認は新しい命令で検証する。`);}
  // A new first review that takes over a chain says every replacement no Reviewer has judged yet, in order: the one a failed
  // re-check made (its review is void) and the one made here for a command the guard stops (independent review Q1: the
  // second does not hide the first, so the Reviewer can compare the last command with the first).
@@ -2810,7 +2815,7 @@ export async function runReviewRun(args,deps={}){
  // How this run is verified: by this call (its result), by host-session's gate (HEAD declares the test), else as the chain.
  let verified=verification?(verification.unrun?(verification.unrunWhy??'unrun'):'run'):headDeclares()?'run':(bound?.verification??'run');
  // #2866: a command given for this re-check only ('given') does not become the chain's (local-check runs the chain's).
- const adoptedTest=recheck&&(!storedTest||replaced&&replaced.why!=='given')&&verification?.source==='given'&&typeof givenNow==='string'?{test:givenNow,...(replaced?{replaced:replaced.from,...(replaced.why==='guard'?{replacedWhy:'guard'}:{})}:{})}:recheck&&!bound&&verification?.unrun&&typeof o.noTest==='string'?{noTest:o.noTest}:{};
+ const adoptedTest=recheck&&!baseDeclared&&(!storedTest||replaced&&replaced.why!=='given')&&verification?.source==='given'&&typeof givenNow==='string'?{test:givenNow,...(replaced?{replaced:replaced.from,...(replaced.why==='guard'?{replacedWhy:'guard'}:{})}:{})}:recheck&&!bound&&verification?.unrun&&typeof o.noTest==='string'?{noTest:o.noTest}:{};
   // #2606: how long the test took and how long it waited for its slot (a record for the report; nothing reads it to decide).
   const timing=verification?.timing?{timing:verification.timing}:{};
  fs.writeFileSync(path.join(runDir,VERIFIED_FILE),JSON.stringify({verification:verified,...adoptedTest,...timing})+'\n',{flag:'wx',mode:0o600});
@@ -2922,6 +2927,10 @@ export async function runReviewRun(args,deps={}){
   // (CodeRabbit 2nd on #2313) Also when this call ran the declared test itself: what ran, at which HEAD, is in the
   // result, and only HEAD's own declaration of that command counts.
   if(recheck&&ranDeclared(verification,r.head,localConfig(worktree,r.head)))options.recheckTestDone=r.head;
+  // #2866: and when it verified this HEAD with the given command (the tests the change reaches): the gate does not run
+  // HEAD's testCommand on top of it. Only the gate is skipped; nothing records it as a pass of testCommand (local-check
+  // runs that before the merge, and merge-check reads only its record).
+  if(recheck&&verification?.ok&&!verification.unrun&&verification.source==='given'&&verification.head===r.head)options.recheckTestDone=r.head;
   // (CodeRabbit 3rd on 970122229) What host-session's gate found is this run's verification: a declared test it could not
   // start (Windows) or that ran past its bound is not a passed one, in the completion and when the same HEAD is shown again.
   // #2606: the gate's test time and slot wait are kept in the same record beside this run's own (recheckTiming and

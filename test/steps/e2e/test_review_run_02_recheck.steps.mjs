@@ -687,7 +687,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  assert.match(sameName,/時間切れだったfile: same\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: ✖ same\.test\.mjs \(2ms\)。/,sameName);
  // CodeRabbit on #2423: a file name with brackets keeps them (only the trailing "(<file>:<line>:<col>)" is dropped), a long
  // name is matched whole before a line is shortened, every interrupted file is matched (only the shown list is cut to 5,
- // so a failure after five interrupted lines is still named), and a declared command is narrowed in its declaration.
+ // so a failure after five interrupted lines is still named), and a declared command is narrowed by a --test-command (#2866).
  const section=names=>['✔ fast a (1.3ms)','','Interrupted while running:','',...names.map(n=>`⚠ ${n} (${n}:1:1)`),...names.map(n=>`✖ ${n} (1800000.1ms)`),'✖ real failure (2ms)',''].join('\n');
  const bracket=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section(['route(auth).test.mjs']))});
  assert.match(bracket.message,/時間切れだったfile: route\(auth\)\.test\.mjs。失敗した試験（打ち切りの後に出たものを含む）: ✖ real failure \(2ms\)。/,bracket.message);
@@ -697,7 +697,7 @@ Then(...nodeTest('#2421: a test command cut at its time limit is reported as a t
  const six=['t1','t2','t3','t4','t5','t6'].map(n=>`test/${n}.test.mjs`);
  const many=runVerification({worktree:f.repo,base:'main',head,o:{},run:cut(section(six))});
  assert.match(many.message,/時間切れだったfile: test\/t1\.test\.mjs \/ (?:test\/t\d\.test\.mjs \/ ){3}test\/t5\.test\.mjs ほか1件。失敗した試験（打ち切りの後に出たものを含む）: ✖ real failure \(2ms\)。/,many.message);
- assert.match(many.message,/\.agent-skill-chain\/light-path\.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する/,many.message);
+ assert.match(many.message,/変更の届く試験だけを流す命令を--test-commandに渡して同じ命令を実行する（testCommandの代わりにその命令で検証し/,many.message);
  const plain=setup(t);
  const given=runVerification({worktree:plain.repo,base:'main',head:git(plain.repo,'rev-parse','HEAD'),o:{testCommand:'npm test'},run:cut(section(six))});
  assert.match(given.message??JSON.stringify(given),/時間のかかる試験fileを速くして同じ命令を実行する。この命令は鎖の命令になり、testCommandの宣言も必須のCIも無いprojectではlocal-checkがmergeの前にこの命令を流すので、全体の試験を含む命令にする/,given.message);

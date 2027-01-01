@@ -33,8 +33,8 @@ Then(...nodeTest('a time-out names the way of the state it ran in: --test-comman
   ['a first review with --test-command',runVerification({...at(plain),o:{testCommand:'npm test'},run:cutRun()}),NARROW,null],
   ['a re-check with the recorded command',runVerification({...at(plain),o:{testCommand:'npm test'},recorded:'replaceable',run:cutRun()}),RECHECK_WAY,OLD],
   ['a new first review that takes over a failed re-check',runVerification({...at(plain),o:{testCommand:'npm test'},recorded:'chain',run:cutRun()}),/時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）。testが正しく、この上限より長くかかるだけなら、baseの\.agent-skill-chain\/light-path\.jsonにtestTimeoutMs/,OLD],
-  // A declaration runs before any command (recorded or given), so its way is the declaration whatever was recorded.
-  ['a declared testCommand',runVerification({...at(declared),o:{},recorded:'replaceable',run:cutRun()}),/\.agent-skill-chain\/light-path\.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する/,RECHECK_WAY],
+  // #2866: a declared test (no --test-command given) is narrowed by giving one, which runs in its place.
+  ['a declared testCommand',runVerification({...at(declared),o:{},recorded:'replaceable',run:cutRun()}),/変更の届く試験だけを流す命令を--test-commandに渡して同じ命令を実行する（testCommandの代わりにその命令で検証し/,RECHECK_WAY],
  ];
  for(const [name,v,way,not] of rows){
   assert.equal(v.ok,false,name);assert.match(v.message,/が時間切れで打ち切られた/,name);assert.match(v.message,way,`${name}\n${v.message}`);
