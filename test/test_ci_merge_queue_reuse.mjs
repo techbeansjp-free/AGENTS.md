@@ -48,14 +48,16 @@ test('the required check passes on success, and on skipped shards only when reus
 
 const sha=n=>n.repeat(40).slice(0,40),queue=sha('a'),base=sha('b'),head=sha('c'),tree=sha('d'),other=sha('e');
 const repo='o/r';
-const prRun=(over={})=>({id:10,head_sha:head,event:'pull_request',path:'.github/workflows/ci.yml',status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/10',...over});
-function decide(t,routes){
+const pr=(number=7,ref='main')=>({number,base:{ref}});
+const prRun=(over={})=>({id:10,head_sha:head,event:'pull_request',path:'.github/workflows/ci.yml',head_repository:{full_name:repo},pull_requests:[pr()],status:'completed',conclusion:'success',html_url:'https://github.com/o/r/actions/runs/10',...over});
+const queueRef=`refs/heads/gh-readonly-queue/main/pr-7-${base}`;
+function decide(t,routes,{headRef=queueRef,baseRef='refs/heads/main'}={}){
  const dir=tempDir('asc-ci-reuse-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const data=path.join(dir,'routes.json'),bin=path.join(dir,'bin'),out=path.join(dir,'out');
  fs.mkdirSync(bin);fs.writeFileSync(data,JSON.stringify(routes));fs.writeFileSync(out,'');
  // gh api <route> --jq <expr>: an unknown route fails as an API error does.
  fs.writeFileSync(path.join(bin,'gh'),`#!/usr/bin/env bash\n[ "$1" = api ] && [ "$3" = --jq ] || exit 2\njq -e --arg r "$2" 'has($r)' "$ROUTES" >/dev/null || { echo "HTTP 404" >&2; exit 1; }\njq -r --arg r "$2" ".[\\$r]|$4" "$ROUTES"\n`,{mode:0o755});
- const r=spawnSync('bash',['--noprofile','--norc','-eo','pipefail','-c',runOf(jobs.reuse)],{env:{PATH:`${bin}${path.delimiter}${process.env.PATH}`,ROUTES:data,GITHUB_SHA:queue,GITHUB_REPOSITORY:repo,GITHUB_OUTPUT:out},encoding:'utf8'});
+ const r=spawnSync('bash',['--noprofile','--norc','-eo','pipefail','-c',runOf(jobs.reuse)],{env:{PATH:`${bin}${path.delimiter}${process.env.PATH}`,ROUTES:data,GITHUB_SHA:queue,GITHUB_REPOSITORY:repo,GITHUB_OUTPUT:out,HEAD_REF:headRef,BASE_REF:baseRef},encoding:'utf8'});
  assert.equal(r.status,0,r.stderr);
  return {output:fs.readFileSync(out,'utf8'),log:r.stdout};
 }
@@ -81,9 +83,19 @@ test('the queue reuses the PR run only for the same tree with a successful newes
   ['only a run of another sha',routes({[runs]:{workflow_runs:[prRun({head_sha:other})]}})],
   ['only a run of another workflow file',routes({[runs]:{workflow_runs:[prRun({path:'.github/workflows/x.yml'})]}})],
   ['only a merge_group run',routes({[runs]:{workflow_runs:[prRun({event:'merge_group'})]}})],
+  // The run of another PR on the same HEAD (into another base, or another number) or of a fork ran another workflow definition.
+  ['its own newest run failed, a newer run of a PR into another base passed',routes({[runs]:{workflow_runs:[prRun({conclusion:'failure'}),prRun({id:11,pull_requests:[pr(7,'release')]})]}})],
+  ['only a run of another PR number',routes({[runs]:{workflow_runs:[prRun({pull_requests:[pr(8)]})]}})],
+  ['only a run of a fork (no pull_requests, another repository)',routes({[runs]:{workflow_runs:[prRun({pull_requests:[],head_repository:{full_name:'x/r'}})]}})],
+  ['only a run of another repository that names the PR',routes({[runs]:{workflow_runs:[prRun({head_repository:{full_name:'x/r'}})]}})],
+  ['a run without pull_requests',routes({[runs]:{workflow_runs:[prRun({pull_requests:undefined})]}})],
  ];
  for(const [why,r] of full){
   for(const k of Object.keys(r))if(r[k]===undefined)delete r[k];
   assert.equal(decide(t,r).output,'reuse=false\n',why);
  }
+ // The queue ref names the PR; without it (or another base) nothing is reused. A base name jq could misread is not used.
+ for(const [why,refs] of [['no head_ref',{headRef:''}],['a head_ref that is not the queue',{headRef:'refs/heads/feature'}],['another base',{baseRef:'refs/heads/release'}],['no base_ref',{baseRef:''}],['a base name with a quote',{baseRef:'refs/heads/ma"in'}]])
+  assert.equal(decide(t,routes(),refs).output,'reuse=false\n',why);
+ assert.equal(decide(t,routes(),{headRef:`gh-readonly-queue/main/pr-7-${base}`,baseRef:'main'}).output,'reuse=true\n','the ref names without refs/heads/');
 });
