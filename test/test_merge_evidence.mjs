@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * #2314: the merge hook lets `gh pr merge` through only with the evidence a passed merge-check wrote in the Git directory
  * the worktrees share, bound to the repository, PR, HEAD and an expiry; every other command is judged as before (#2186).
@@ -27,7 +29,7 @@ function repo(t){
  git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
  return {root,git};
 }
-const decide=(cwd,command,{now=T0+1000,env={}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now});
+const decide=(cwd,command,{now=T0+1000,env={ASC_MERGE_GUARD:'1'}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now});
 
 test('gh pr merge is refused without passed merge-check evidence, and the reason names the check',t=>{
  const {root}=repo(t);
@@ -145,8 +147,8 @@ test('a broken evidence file is no evidence (refused, not asked) and other comma
   assert.equal(decide(root,command),null,command);
  // GH_REPO in the hook's environment names the repository too (review M1).
  writeEvidence(passed(),{cwd:root,now:T0});
- assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{GH_REPO:'o/other'}})?.decision,'deny');
- assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{GH_REPO:'o/r'}}),null);
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{ASC_MERGE_GUARD:'1',GH_REPO:'o/other'}})?.decision,'deny');
+ assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{ASC_MERGE_GUARD:'1',GH_REPO:'o/r'}}),null);
  // ASC_MERGE_GUARD=0 turns it off with the rest of the merge guard.
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H}`,{env:{ASC_MERGE_GUARD:'0'}}),null);
 });

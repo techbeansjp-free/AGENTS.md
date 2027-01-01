@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * #2817: a here-document whose delimiter is quoted (<<'EOF') goes to its command as written, so its body sets no
  * variable: the values that the rest of the text fixes (S=/abs; … > $S/a.md) are read as with no here-document there
@@ -14,7 +16,7 @@ import {passedEvidence} from './helpers/merge-evidence.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567';
 const EVIDENCE=passedEvidence([[12,H]]);
-const tool=c=>toolDecision({session_id:'t2817',cwd:'/r/repo',tool_name:'Bash',tool_input:{command:c}},{env:{HOME:'/home/user'},platform:'linux',evidenceDir:EVIDENCE})?.decision??'pass';
+const tool=c=>toolDecision({session_id:'t2817',cwd:'/r/repo',tool_name:'Bash',tool_input:{command:c}},{env:{HOME:'/home/user',ASC_MERGE_GUARD:'1'},platform:'linux',evidenceDir:EVIDENCE})?.decision??'pass';
 // the words of every variant of every command (the values put in)
 const words=(code,o={chain:true,targets:true})=>{const v=literalVariants(code,o),n=commands(lex(code)).length,out=[];for(let i=0;i<n;i++)for(const c of v.variantsOf(i))out.push([...(c.words??[]).map(w=>w.v),...(c.redirs??[]).map(r=>r.target?.v??'')].join(' '));return out.join('\n');};
 

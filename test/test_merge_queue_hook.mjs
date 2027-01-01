@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * #2536: the merge hook checks the GraphQL enqueuePullRequest (merge queue) through `gh api graphql` as it checks
  * `gh pr merge`: a passed merge-check of the same HEAD (expectedHeadOid) and PR node id (pullRequestId) within its
@@ -25,7 +27,7 @@ function repo(t){
  git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
  return root;
 }
-const decide=(cwd,command,{now=T0+1000,env={}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now});
+const decide=(cwd,command,{now=T0+1000,env={ASC_MERGE_GUARD:'1'}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now});
 // The command merge-check prints in mergeQueue.next for a repository that does not allow auto-merge (#2534). The
 // contract test in test/test_merge_check.mjs passes merge-check's own output through the hook.
 const MUTATION='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{state position enqueuedAt}}}';

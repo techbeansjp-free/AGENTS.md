@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {managedSettingsArgs,managedSettingsEnv} from './helpers/managed-settings.mjs';
 /**
@@ -212,7 +214,7 @@ test('an unwritable state directory keeps ordinary guidance and exits 0',t=>{
 });
 
 test('#2271: guidance errors cannot create or discard a permission decision',()=>{
- const options={decision:{env:{}},get stateDir(){throw Error('guidance failed');}};
+ const options={decision:{env:{ASC_MERGE_GUARD:'1'}},get stateDir(){throw Error('guidance failed');}};
  const run=command=>preToolUse({tool_name:'Bash',tool_input:{command}},options);
  assert.equal(run('ls'),'');
  // Asked on main (a production change); #2829: passes with no decision.
@@ -236,7 +238,7 @@ test('#2271: invalid JSON or over 1 MiB gives nothing, at the limit the merge gu
  assert.equal(run(JSON.stringify({session_id:'s',tool_name:'Write',tool_input:{content:'あ'.repeat(400000)}})),'');
 });
 test('#2281: a Bash, Agent or Task input of the wrong shape gets no decision or guidance; an edit tool or another tool name is not judged',()=>{
- const env={env:{}};
+ const env={env:{ASC_MERGE_GUARD:'1'}};
  const malformed=[null,7,'Bash',[],{},{tool_name:7},{tool_name:['Bash'],tool_input:{command:'ls'}},
   {tool_name:'Bash'},{tool_name:'Bash',tool_input:null},{tool_name:'Bash',tool_input:[]},{tool_name:'Bash',tool_input:'rm -rf /'},
   {tool_name:'Bash',tool_input:{}},{tool_name:'Bash',tool_input:{command:7}},{tool_name:'Bash',tool_input:{command:['rm','-rf','/']}},
@@ -1036,7 +1038,7 @@ test('bsdSedGuidance: a bare sed -i with a script on darwin gets one note; the r
  for(const platform of ['linux','win32'])assert.equal(note("sed -i 's/a/b/' x",platform),'',platform);
  assert.equal(bsdSedGuidance({tool_name:'Edit',tool_input:{command:"sed -i 's/a/b/' x"}},{platform:'darwin'}),'');
  // Through the hook: no permission decision, once per session.
- const o={stateDir,platform:'darwin',decision:{env:{}}};
+ const o={stateDir,platform:'darwin',decision:{env:{ASC_MERGE_GUARD:'1'}}};
  const out=c=>{const r=preToolUse(call(c,'p1'),o);return r?JSON.parse(r).hookSpecificOutput:{};};
  const first=out("sed -i 's/a/b/' /tmp/x.txt");
  assert.equal(first.permissionDecision,undefined);assert.match(first.additionalContext??'',/macOS標準のsed/);

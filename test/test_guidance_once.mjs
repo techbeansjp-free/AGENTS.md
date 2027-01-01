@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * #2721: the text a refusal gives says each sentence once, and keeps every way to write (how): a reason restated its how
  * in other words before the how itself.
@@ -11,7 +13,7 @@ import {toolDecision} from '../src/edit-context.mjs';
 import {guided,howOf,writeGuidanceIndex} from '../src/write-guidance.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 
-const decide=c=>toolDecision({session_id:'s',cwd:'/r/repo',tool_name:'Bash',tool_input:{command:c}},{env:{HOME:'/home/user'}});
+const decide=c=>toolDecision({session_id:'s',cwd:'/r/repo',tool_name:'Bash',tool_input:{command:c}},{env:{HOME:'/home/user',ASC_MERGE_GUARD:'1'}});
 
 test('guided itself cuts nothing: a rule paragraph shown whole is found again by its whole text (review r0-Q1)',()=>{
  const twice='規則の文はここにある。規則の文はここにある。';

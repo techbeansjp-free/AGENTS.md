@@ -28,10 +28,10 @@ const LINEAR_RM={
 
 const REPO='/r/repo',H='0123456789abcdef0123456789abcdef01234567';
 // #2314: a passed merge-check of PR 1 at H, so a bound merge also passes the evidence check of the hook.
-const options={home:'/Users/u',projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{},evidenceDir:passedEvidence([[1,H]])};
+const options={home:'/Users/u',projectDir:null,tempDirs:['/var/folders/qc/sqx/T'],roots:[REPO],env:{ASC_MERGE_GUARD:'1'},evidenceDir:passedEvidence([[1,H]])};
 const call=command=>({cwd:REPO,tool_name:'Bash',tool_input:{command}});
 const del=c=>deleteDecision(call(c),options)?.decision??'pass';
-const merge=c=>mergeDecision(call(c),{env:{}})?.decision??'pass';
+const merge=c=>mergeDecision(call(c),{env:{ASC_MERGE_GUARD:'1'}})?.decision??'pass';
 const GUARDS={delete:del,merge};
 
 // The spellings of one command word w that bash and zsh run as w (the top level of a Bash command).

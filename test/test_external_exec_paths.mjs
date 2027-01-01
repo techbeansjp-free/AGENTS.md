@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 // #2686 (#2681 item 6), #2674, #2697: the readings of the external-change guard on the paths that run, judged by the real
 // toolDecision of the hook. #2829: nothing asks; these tests keep the readers that the guard still uses for the other
 // guards (the destination of a copier: destinationHit; a file written from outside and then read by a later command:
@@ -24,7 +26,7 @@ const fixture=t=>{
  put('package.json','{"name":"x","dependencies":{"a":"1"}}\n');put('x.json','{"a":1}\n');
  return dir;
 };
-const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{}});
+const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{ASC_MERGE_GUARD:'1'}});
 const kinds=d=>[...kindsOf(d)];
 const H=(f,body)=>`cat > ${f} <<'EOF'\n${body}\nEOF\n`;
 

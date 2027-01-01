@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 /**
  * Commands ASC starts itself, not through the Bash tool: no PreToolUse hook sees them, so the guards judge them before
  * they start (src/edit-context.mjs startedCommandDecision). Each path that runs a declared testCommand (review-run's
@@ -22,7 +24,7 @@ import {runSelected} from '../src/probe.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
 import {localCheck} from '../src/local-check.mjs';
 
-const ENV={};
+const ENV={ASC_MERGE_GUARD:'1'};
 
 test('ansiC decodes $\'…\' as bash does: the escapes, octal, hex, unicode, control, an unknown escape, a NUL',()=>{
  const d=body=>ansiC(`${body}'`,0).text;

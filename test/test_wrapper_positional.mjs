@@ -1,3 +1,5 @@
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
+process.env.ASC_MERGE_GUARD='1';
 // A wrapper script whose "$@" runs the words of its call (bash w.sh cargo test): with every word of the call a literal,
 // the guards read "$@" as those words, and judge the command they make as if it were written directly. A word that is
 // not a literal, a wrapper that may change or hide its arguments, or a "$@" that is not the command, stays not known.
@@ -24,7 +26,7 @@ const setupDir=t=>{
  put('shift.sh','#!/bin/bash\nshift\n"$@"\n');put('set.sh','#!/bin/bash\nset -- rm -rf /\n"$@"\n');put('one.sh','#!/bin/bash\n$1 "$@"\n');
  return dir;
 };
-const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{}});
+const decide=(command,cwd)=>toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:{ASC_MERGE_GUARD:'1'}});
 
 test('a "$@" wrapper called with literal words passes when they are a test, as the words written directly do',t=>{
  const dir=setupDir(t);
@@ -62,8 +64,8 @@ test('a "$@" wrapper stays not known where its words are not literals, or the wr
  // The external-change guard alone (a caller that does not judge the words) reads "$@" as before: not known (it passes as
  // code not read, and gives no command to judge)
  const positional=[];
- assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash w.sh cargo test'}},{env:{}}),null);
- assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash w.sh cargo test'}},{env:{},positional}),null);
+ assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash w.sh cargo test'}},{env:{ASC_MERGE_GUARD:'1'}}),null);
+ assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash w.sh cargo test'}},{env:{ASC_MERGE_GUARD:'1'},positional}),null);
  assert.deepEqual(positional.map(x=>x.command),['cargo test']);
 });
 
@@ -223,13 +225,13 @@ test('the readings of a forwarding command are bounded before they are made: a l
  put('es.sh','#!/bin/bash\nshift; eslint "$@"\n');
  const files=Array.from({length:500},(_,i)=>`a${i+1}.mjs`).join(' ');
  const positional=[];
- assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${files}`}},{env:{}, positional}),null);
+ assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${files}`}},{env:{ASC_MERGE_GUARD:'1'}, positional}),null);
  assert(positional.length>0&&positional.length<=2,`${positional.length} readings`);
  assert.equal(decide(`bash es.sh x ${files}`,dir),null);
  // more forwarding commands than the bound: none is made, and the wrapper is read as before (its "$@" a value not known)
  put('many.sh',`#!/bin/bash\n${Array.from({length:80},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
  const many=[];
- externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash many.sh a b'}},{env:{},positional:many});
+ externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:'bash many.sh a b'}},{env:{ASC_MERGE_GUARD:'1'},positional:many});
  // #2681: only the words of the call, as code not read may run them (no reading of the script is made)
  assert.ok(many.length>0,'no word is given');
  assert.ok(many.every(x=>x.unread),JSON.stringify(many));
@@ -238,7 +240,7 @@ test('the readings of a forwarding command are bounded before they are made: a l
  // as before. #2681: its words, past the bounds of those judged as commands it may run, are not refused either: its code
  // is read (only code not read is refused past them)
  const big=['a'.repeat(150*1024),'b'.repeat(150*1024)].join(' '),large=[];
- assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${big}`}},{env:{},positional:large}),null);
+ assert.equal(externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash es.sh x ${big}`}},{env:{ASC_MERGE_GUARD:'1'},positional:large}),null);
  assert.equal(large.length,0);
  assert.equal(decide(`bash es.sh x ${big}`,dir),null);
  // review 2681-002 M4: a script read that runs a linter on each of many long paths passes; the same words given to a
@@ -262,7 +264,7 @@ test('the readings of a forwarding command are bounded before they are made: a l
  // review 006 r0-Q1: many forwarding commands with large words: the words are joined once, and the bound is met first
  put('wide.sh',`#!/bin/bash\n${Array.from({length:2000},(_,i)=>`t${i} "$@"`).join('\n')}\n`);
  const wide=[],w0=Date.now();
- externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash wide.sh ${'c'.repeat(200*1024)}`}},{env:{},positional:wide});
+ externalChangeDecision({tool_name:'Bash',cwd:dir,tool_input:{command:`bash wide.sh ${'c'.repeat(200*1024)}`}},{env:{ASC_MERGE_GUARD:'1'},positional:wide});
  // #2681 (review 2681-003 M5): its "$@", past the bound, is read as before as code not known, so its word past the bounds
  // of the commands judged is refused (it was refused on main too, as code not read)
  assert.deepEqual(wide.map(x=>x.over),[true]);assert(Date.now()-w0<20000,`${Date.now()-w0} ms`);
