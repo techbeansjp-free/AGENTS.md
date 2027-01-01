@@ -58,7 +58,7 @@ test('the first call runs risk-check and launches host-session claude with the s
  // No light-path.json and a small code change: the distributed default gives the small-code tier, so the Medium is fixed
  // and committed without a re-check (the normal wording is checked with nextStep below).
  assert.match(next,/^次: 段はsmall-code。High は無い。Mediumと同じ種類の箇所も確認して直し/);assert.match(next,/再確認（commitの後のreview-run）はしない/);
- assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: 是正してcommitし、再確認せずに初回のstatus.jsonでmerge-checkへ進む（段はsmall-code）: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '<commit messageのfile（worktreeの外）>'`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git -C commit)');
+ assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: 是正してcommitし、再確認せずに上の --review-status でmerge-checkへ進む（段はsmall-code）: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '<commit messageのfile（worktreeの外）>'`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git -C commit)');
  assert.match(result.stdout,/指摘が成立しないと判断したものは.*--uncertain '<id>: 成立しない。根拠: <test名と結果>'/,'the way to dispute a finding');
  assert(!result.stdout.includes('--previous-review'),'the parent never writes --previous-review');
  assert.match(result.stdout,/^ASC host-session: completed .*status=(?:"(?:[^"\\]|\\.)*?|\S+)\/001\/review\/status\.json"?$/m,'the summary line with status= (bench reads it)');
@@ -885,11 +885,33 @@ test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
 
 // The small-code tier: after one first review without High, the next step asks for no re-check where merge-check takes
 // the commits (no deploy on merge: Medium and Low fixes; a deploy on merge: Low fixes of test files only).
+// (CodeRabbit on da9bdff20) The small-code fix without its re-check is only printed where merge-check can tell the Medium
+// (its asc-findings catalogue read): a Medium it cannot tell keeps the chain with the re-check.
+test('small-code: a first review whose Medium merge-check cannot identify keeps the fix with its re-check',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review('Checked the change.\n\n## ASC findings\n- M1 add ignores strings\nASC-REVIEW high=0 medium=1 low=0\n');
+ const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,0,r.stdout);
+ const last=r.stdout.split('\n').at(-1);
+ assert.doesNotMatch(r.stdout,/段はsmall-code/,r.stdout);
+ assert(last.endsWith(`commit -F '<commit messageのfile（worktreeの外）>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}`),last);
+ // The same review with its catalogue: the fix without the re-check (control).
+ const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
+ assert.match((await g.run(['--request-file',g.requestFile])).stdout.split('\n').at(-1),/段はsmall-code/);
+});
+// (CodeRabbit on da9bdff20) The fix without its re-check is built from the chain's parts (commitChain), never cut out of
+// the chain's text: a worktree path with ` && ` in it stays quoted, and the command parses.
+test('small-code: the fix without its re-check keeps the quoting of a worktree path that holds &&',{skip:process.platform==='win32'&&'bash -n is checked on POSIX'},()=>{
+ const worktree='/tmp/a && b',cmd=reviewRunModule.reviewRunCommands({cli:'/pkg/bin/asc-v05.mjs',worktree,args:[worktree,'--host','claude']});
+ const quick=cmd('quick');
+ assert.equal(quick,`node /pkg/bin/asc-v05.mjs review-run '/tmp/a && b' --host claude --pre-commit && git -C '/tmp/a && b' add -A && git -C '/tmp/a && b' commit -F '<commit messageのfile（worktreeの外）>'`);
+ assert.equal(cmd('fix'),`${quick} && node /pkg/bin/asc-v05.mjs review-run '/tmp/a && b' --host claude`,'fix is quick and its re-check');
+ const parsed=spawnSync('bash',['-n','-c',quick],{encoding:'utf8'});assert.equal(parsed.status,0,parsed.stderr);
+});
 test('nextStep: the small-code tier asks for no re-check where merge-check takes the commits',()=>{
  const st=(verdict,kind='initial',round=0)=>({review:{kind,round,verdict:{high:0,medium:0,low:0,question:0,...verdict}}});
  const small=()=>({deploy:false}),deploy=()=>({deploy:true});
  const medium=reviewRunModule.nextStep(st({medium:1}),[],null,0,small);
- assert.match(medium,/段はsmall-code/);assert.match(medium,/再確認（commitの後のreview-run）はしない/);assert.match(medium,/この初回のstatus\.jsonだけを --review-status/);
+ assert.match(medium,/段はsmall-code/);assert.match(medium,/再確認（commitの後のreview-run）はしない/);assert.match(medium,/下の行の --review-status（分割レビューでは各partのstatus\.json）をそのまま渡す/);assert.doesNotMatch(medium,/初回のstatus\.jsonだけ|git -C/,'(CodeRabbit on da9bdff20) the line names the printed --review-status and the last line\'s command, no chain of its own');
  // With a deploy on merge, a High, a question, or after a re-check, the guidance is that of before.
  const before=s=>reviewRunModule.nextStep(s);
  assert.match(before(st({medium:1})),/High・Mediumと同じ種類の箇所も確認して直し、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);

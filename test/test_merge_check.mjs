@@ -4312,3 +4312,35 @@ test('small-code: a Medium with a finding record given to a Reviewer as settled,
   assert.doesNotMatch(detail(r,'reviewEvidence'),/need no re-check/,name);
  }
 });
+// (CodeRabbit on da9bdff20, Major) Without a deploy on merge too, a merge among the commits after the review is a clean
+// merge of the base: a fix after an unclean merge does not hide it (checkReviewed stops at the fix, quickReviewed walks on).
+test('small-code: an unclean merge followed by a fix commit keeps the re-check, also without a deploy on merge',()=>{
+ const code=[['src/util.mjs']],MERGE='9'.repeat(40),ON='8'.repeat(40);
+ const w=smallWorld(code);w.commitInfo[HEAD]={parents:[{sha:MERGE}],commit:{tree:{sha:'THx'}}};w.commitInfo[MERGE]={parents:[{sha:REVIEWED},{sha:ON}]};
+ const r=withEvidence(w,reviewChain([{head:REVIEWED}]));
+ assert.equal(r.passed,false);assert.equal(status(r,'reviewedHead'),'fail');
+ assert.match(detail(r,'reviewedHead'),new RegExp(`${MERGE} after the review is not a clean merge of main: its merged parent ${ON} is not on main; it needs its re-check`),detail(r,'reviewedHead'));
+ // The fix alone (no merge between): it passes without a re-check (control).
+ assert.equal(withEvidence(smallWorld(code),reviewChain([{head:REVIEWED}])).passed,true);
+});
+// (CodeRabbit on da9bdff20) compare lists at most 300 files without saying it cut the list: a commit after the review with
+// 300 files listed is unreadable where only test files may follow (a deploy on merge).
+test('small-code: with a deploy on merge, a commit after the review that lists 300 files is unreadable, not test files only',()=>{
+ const w=smallWorld([['src/util.mjs']],{config:{deployOnMerge:true}});
+ const many=Array.from({length:300},(_,i)=>({filename:`test/t${i}.test.mjs`}));
+ w.compare[`${REVIEWED}...${HEAD}`]={status:'ahead',files:many,merge_base_commit:{sha:REVIEWED}};
+ const r=withEvidence(w,reviewChain([{head:REVIEWED}]));
+ assert.equal(status(r,'reviewedHead'),'fail');assert.match(detail(r,'reviewedHead'),/reach the 300-file limit of compare/);
+ w.compare[`${REVIEWED}...${HEAD}`]={status:'ahead',files:many.slice(1),merge_base_commit:{sha:REVIEWED}};
+ assert.equal(status(withEvidence(w,reviewChain([{head:REVIEWED}])),'reviewedHead'),'pass','299 test files (control)');
+});
+// (CodeRabbit on da9bdff20) A docs change is small-code only without a reason against the tier: smallCode:false or the
+// small-code limits at the base make it normal (its commits after the review then need their re-check).
+test('small-code: a docs change with smallCode:false or over the small-code limits at the base is not small-code',()=>{
+ const docs=[['docs/a.md'],['docs/b.md']];
+ for(const [name,config] of [['smallCode:false',{smallCode:false}],['smallCodeMaxFiles:1',{smallCodeMaxFiles:1}]]){
+  const r=withEvidence(smallWorld(docs,{config}),reviewChain([{head:REVIEWED}]));
+  assert.equal(status(r,'reviewedHead'),'fail',name);assert.match(detail(r,'reviewedHead'),/not the small-code tier at the PR HEAD \(the tier at .* is normal/,`${name}: ${detail(r,'reviewedHead')}`);
+ }
+ assert.equal(status(withEvidence(smallWorld(docs),reviewChain([{head:REVIEWED}])),'reviewedHead'),'pass','the default (control)');
+});

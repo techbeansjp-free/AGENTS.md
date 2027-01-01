@@ -61,7 +61,8 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
  // re-check takes in its place (test_review_run_2609.mjs runs it as printed, the placeholder filled in).
  // #2661: two fewer, the stop for authorization rules is gone (authorization, and the chain with --authorization-read:
  // authorized). The rules are printed and the call goes on.
- assert.equal([...source.matchAll(/\bcmd\('/g)].length,29,'the cmd(kind) sites');
+ // #2778: one more, quick at the last line (the fix of the small-code tier, committed without its re-check).
+ assert.equal([...source.matchAll(/\bcmd\('/g)].length,30,'the cmd(kind) sites');
  // #2179 (CodeRabbit on #2313): one more retryLine, a HEAD that moved after the verification (headMoved below).
  // #2179 (CodeRabbit 3rd on #2313): one more retryLine, a file made after the test, before the launch (dirtyAtLaunch).
  // Invalid question counts and a failed launch now share the final failure retryLine site. The single/split
@@ -76,10 +77,13 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
  const printed=/: node \S+ review-run /;
  const rows=[
   // #2179 (x2179i): fix, dispute, commit and authorized are chains: the edit stays uncommitted and the chain commits it.
-  {kind:'fix',site:'next',route:'a first review with a Medium open (the last line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
+  // #2778: the fixture's one-file change is small-code by default; the fix rows pin it to normal (smallCode:false).
+  {kind:'fix',site:'next',route:'a first review with a Medium open (the last line)',launch:'remediation',fixture:{light:{smallCode:false}},async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
+  // #2778: the small-code tier (the default fixture): the fix is the test and the commit, no re-check is launched.
+  {kind:'quick',site:'next',route:'a small-code first review with a Medium open (the last line)',launch:null,async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);assert.match(r.stdout,/段はsmall-code/);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');return r.stdout.split('\n').at(-1);}},
   {kind:'dispute',site:'dispute',route:'a first review with a Medium open (the dispute line)',launch:'remediation',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile]);fs.mkdirSync(path.join(f.repo,'test'),{recursive:true});fs.writeFileSync(path.join(f.repo,'test/calc.test.mjs'),'// basis\n');f.review(RESOLVED);return lineWith(r.stdout,/成立しない/);}},
   {kind:'commit',site:'uncommitted',route:'uncommitted changes (the chain of this call)',launch:'initial',async make(f){f.review(INITIAL);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>a+b+0;\n');const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);const l=lineWith(r.stdout,/uncommitted changes/);assert.equal(f.launches().length,0);return l.slice(0,l.indexOf('。',l.indexOf(': node ')));}},
-  {kind:'fix',site:'next',route:'the same HEAD again (the last result once more)',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);const r=await f.run([]);assert.match(r.stdout,/前回レビュー済み/);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
+  {kind:'fix',site:'next',route:'the same HEAD again (the last result once more)',launch:'remediation',fixture:{light:{smallCode:false}},async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);const r=await f.run([]);assert.match(r.stdout,/前回レビュー済み/);fs.writeFileSync(path.join(f.repo,'lib/calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');f.review(RESOLVED);return r.stdout.split('\n').at(-1);}},
   {kind:'retry',site:'noVerdict',route:'a first review without a verdict line',launch:'initial',async make(f){f.review(NO_VERDICT);const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,2,r.stdout);f.review(INITIAL);return lineWith(r.stdout,printed);}},
   {kind:'retry',site:'noVerdict',route:'a re-check without a verdict line, with the parent\'s notes',launch:'remediation',async make(f){f.review(INITIAL);await f.run(['--request-file',f.requestFile]);f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(NO_VERDICT);const r=await f.run(['--uncertain','M1: 成立しない。根拠: test']);assert.equal(r.exitCode,2,r.stdout);f.review(RESOLVED);return lineWith(r.stdout,printed);}},
   {kind:'retry',site:'failed',route:'a launch that fails',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:options=>runHostSession({...options,executable:path.join(f.root,'no-such-claude')})});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
@@ -105,7 +109,7 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
   {kind:'retry',site:'headMoved',route:'a HEAD that moved after the verification, before the launch',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runVerification:args=>{const v=runVerification(args);f.commit('lib/late.mjs','export const late=1;\n','late');return v;}});assert.equal(r.exitCode,2,r.stdout);assert.equal(f.launches().length,0);return lineWith(r.stdout,printed);}},
   {kind:'retry',site:'afterStart',route:'host-session stops after status.json was started',launch:'initial',async make(f){f.review(INITIAL);const r=await f.run(['--request-file',f.requestFile],{runHostSession:()=>{throw Object.assign(Error('disk full (test)'),{hostSessionOutputDir:path.join(f.root,'started')});}});assert.equal(r.exitCode,2,r.stdout);return lineWith(r.stdout,printed);}},
  ];
- const CHAINS=new Set(['fix','dispute','commit']);
+ const CHAINS=new Set(['fix','dispute','commit','quick']);
  for(const row of rows){
   const f=setup(t,row.fixture);fs.writeFileSync(f.requestFile,'原文');
   const line=await row.make(f),before=f.launches().length,head=git(f.repo,'rev-parse','HEAD');
@@ -113,13 +117,14 @@ Then(...nodeTest('every command the output prints, on every route, runs as print
   if(CHAINS.has(row.kind)){
    const first=shellWords(chainOf(line)[0]);assert.equal(first[first.indexOf('review-run')+1],f.repo,line);assert(!chainOf(line).some(p=>p.startsWith('cd ')),line);
    r=await runChain(line,{...f.deps,...row.deps});
-   assert.deepEqual(r.ran,['review-run --pre-commit','git add','git commit','review-run'],`${row.kind}: the test, the Host's commit, the review`);
+   assert.deepEqual(r.ran,['review-run --pre-commit','git add','git commit',...(row.launch?['review-run']:[])],`${row.kind}: the test, the Host's commit${row.launch?', the review':''}`);
    assert.equal(git(f.repo,'rev-parse','HEAD~1'),head,`${row.kind}: one commit, made by the chain's git commit`);
   }else{
    const words=commandWords(line);assert.equal(words[0],f.repo,line);
    r=await runReviewRun(words,{...f.deps,...row.deps});
   }
   assert.equal(r.exitCode,0,`${row.kind} (${row.route}): ${line}\n${r.stdout}`);
+  if(!row.launch){assert.equal(f.launches().length,before,`${row.kind} (${row.route}) launches no review`);continue;}
   assert.equal(f.launches().length,before+1,`${row.kind} (${row.route}) launches a review`);
   assert.equal(reviewRuns(reviewStateDir(f.repo)).at(-1).status.review.kind,row.launch,`${row.kind} (${row.route})`);
  }

@@ -442,32 +442,35 @@ export function checkReviewed(gh,repo,head,reviewed,base,local=null){
 }
 
 /** The small-code tier after one first review without High: commits after the reviewed HEAD need no re-check when the PR
- * HEAD descends from it and the tier computed at the PR HEAD is still small-code. When the merge starts a deploy, the
- * review must also have no Medium (its recorded count), and the commits after it may only change test files or be clean
- * merges of the base. */
+ * HEAD descends from it and the tier computed at the PR HEAD is still small-code. Every merge among them is a clean merge
+ * of the base (CodeRabbit on da9bdff20: also without a deploy on merge, as checkReviewed asks; a fix after a merge does not
+ * hide it). When the merge starts a deploy, the review must also have no Medium (its recorded count), and the other
+ * commits may only change test files. */
 function quickReviewed(gh,repo,head,reviewed,smallTier,medium,base){
  const c=gh(['api',`repos/${repo}/compare/${reviewed}...${head}`]);
  if(c.status!=='ahead'||c.merge_base_commit?.sha!==reviewed)return {pass:false,detail:`${head} does not descend from the reviewed HEAD ${reviewed} (compare ${c.status})`};
  const t=smallTier();
  if(t.tier!=='small-code')return {pass:false,detail:`not the small-code tier at the PR HEAD (${t.detail})`};
- if(t.deploy){
-  if(medium!==0)return {pass:false,detail:`${t.detail}, and the merge starts a deploy (${t.deploy}): the first review must report medium=0 (it reports ${medium})`};
-  for(let sha=head,depth=0;sha!==reviewed;depth++){
-   if(depth>=MAX_BASE_MERGES*2)return {pass:false,detail:`the reviewed HEAD ${reviewed} is not reached within ${MAX_BASE_MERGES*2} commits from ${head}`};
-   const parents=(gh(['api',`repos/${repo}/commits/${sha}`]).parents??[]).map(p=>p.sha);
-   if(parents.length===2){
-    const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
-    const unclean=['identical','ahead'].includes(onBase.status)?cleanMerge(gh,repo,sha,parents[0],parents[1]):`its merged parent ${parents[1]} is not on ${base}`;
-    if(unclean)return {pass:false,detail:`the merge starts a deploy (${t.deploy}), and ${sha} is not a clean merge of ${base}: ${unclean}`};
-   }else if(parents.length===1){
-    const d=gh(['api',`repos/${repo}/compare/${parents[0]}...${sha}`]),files=Array.isArray(d.files)?d.files:null;
-    const other=files===null?'(its files cannot be read)':files.flatMap(f=>[f.filename,...(f.previous_filename?[f.previous_filename]:[])]).find(p=>!isTestFile(p));
-    if(other||!files.length)return {pass:false,detail:`the merge starts a deploy (${t.deploy}), and ${sha} after the review changes ${other??'no file'}, not test files only: it needs its re-check`};
-   }else return {pass:false,detail:`${sha} has ${parents.length} parents`};
-   sha=parents[0];
-  }
+ const deploy=t.deploy?`the merge starts a deploy (${t.deploy}), and `:'';
+ if(t.deploy&&medium!==0)return {pass:false,detail:`${t.detail}, and the merge starts a deploy (${t.deploy}): the first review must report medium=0 (it reports ${medium})`};
+ for(let sha=head,depth=0;sha!==reviewed;depth++){
+  if(depth>=MAX_BASE_MERGES*2)return {pass:false,detail:`the reviewed HEAD ${reviewed} is not reached within ${MAX_BASE_MERGES*2} commits from ${head}`};
+  const parents=(gh(['api',`repos/${repo}/commits/${sha}`]).parents??[]).map(p=>p.sha);
+  if(parents.length===2){
+   const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
+   const unclean=['identical','ahead'].includes(onBase.status)?cleanMerge(gh,repo,sha,parents[0],parents[1]):`its merged parent ${parents[1]} is not on ${base}`;
+   if(unclean)return {pass:false,detail:`${deploy}${sha} after the review is not a clean merge of ${base}: ${unclean}; it needs its re-check`};
+  }else if(parents.length===1){
+   if(t.deploy){
+    // (CodeRabbit on da9bdff20) compare lists at most 300 files and does not say it cut the list: 300 is unreadable.
+    const d=gh(['api',`repos/${repo}/compare/${parents[0]}...${sha}`]),files=Array.isArray(d.files)&&d.files.length<300?d.files:null;
+    const other=files===null?'(its files cannot be read, or reach the 300-file limit of compare)':files.flatMap(f=>[f.filename,...(f.previous_filename?[f.previous_filename]:[])]).find(p=>!isTestFile(p));
+    if(other||!files.length)return {pass:false,detail:`${deploy}${sha} after the review changes ${other??'no file'}, not test files only: it needs its re-check`};
+   }
+  }else return {pass:false,detail:`${sha} has ${parents.length} parents`};
+  sha=parents[0];
  }
- return {pass:true,detail:`the PR HEAD ${head} adds commits to the reviewed HEAD ${reviewed} after one first review without High${t.deploy?' or Medium (the merge starts a deploy, and the commits change test files only or merge the base cleanly)':''}, and ${t.detail}: they need no re-check; required checks are read on the PR HEAD`};
+ return {pass:true,detail:`the PR HEAD ${head} adds commits to the reviewed HEAD ${reviewed} after one first review without High${t.deploy?' or Medium (the merge starts a deploy, and the commits change test files only or merge the base cleanly)':' (its merges are clean merges of the base)'}, and ${t.detail}: they need no re-check; required checks are read on the PR HEAD`};
 }
 
 /**
@@ -946,7 +949,9 @@ function prFiles(gh,repo,head,base,readUpTo){
 export function checkTier(gh,repo,head,base){
  try{
   const config=lightConfig(gh,repo,`?ref=${encodeURIComponent(base)}`),{cmp,files}=prFiles(gh,repo,head,base,smallCodeLimits(config).maxFiles);
-  const gate=riskGate(files,config),tier=gate.tier==='docs'?'small-code':gate.tier;
+  // (CodeRabbit on da9bdff20) A docs change is taken as small-code only without a reason against the tier (smallCode:false,
+  // its limits): riskGate gives docs whatever tierReasons holds.
+  const gate=riskGate(files,config),tier=gate.tier==='docs'?gate.tierReasons.length?'normal':'small-code':gate.tier;
   if(tier!=='small-code')return {tier,deploy:null,detail:`the tier at ${head} is normal: ${gate.tierReasons.slice(0,3).join('; ')}`};
   // A deploy on merge keeps the tier; what merge-check takes after the review is narrower then (quickReviewed).
   const deploy=gate.deployOnMerge?['deployOnMerge is true in light-path.json']:deployOnMergeReasons(gh,repo,base,cmp,false);

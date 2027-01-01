@@ -31,9 +31,9 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
   - 削除・rename・binary・submodule・modeの変更・symlinkが無い。testの削除・skip化が無い。権限を名指す行を変えない。testを足す・変える変更は入る。
   - 設定が有効（`enabled`がfalseでない、`smallCode`がfalseでない、`reviewRequired`がtrueでない）。
 - 段は、baseの設定と組込みの既定で決まる。設定のfileが無いrepoでも`small-code`が効く。Agentは段を上げる（通常の道で扱う）ことだけができる。
-- `small-code`の進め方：初回の独立レビューを1回行う。Highが1つも無ければ、MediumとLowは是正のcommitで直し、再確認をせずに`merge-check --review-status <初回のstatus.json>`へ進める。Highが1つでもあれば、今までどおり再確認が要る。
-- `merge-check`は、初回のレビューが1つ（分割の部分は1つと数える）でHighが0のとき、止まる所（残ったMedium、レビューの後のmergeでないcommit）でだけ、PRのHEADとbaseの設定で段を計算し直す。`small-code`なら通し、そうでなければ今までどおり止める。PRのHEADはレビューしたHEADの子孫でなければならない。段を読めなければ止める。必須CIはPRのHEADで確かめる。
-- mergeで公開・反映される構成（`deployOnMerge: true`、またはbaseのworkflowがこのmergeで起動する。上の条件と同じ読み方）では、`small-code`の段は保つが、受け付けを狭める。初回のレビューの記録（`status.json`の判定行）がHigh 0・Medium 0であることを求め、レビューの後のcommitは、試験のfileだけを変えるものと、baseのclean mergeだけを認める。Mediumが残る、または試験以外のfileを変えるcommitがあれば、再確認が要る。`risk-check`のJSONの`deployOnMerge`と1行目の案内が、この構成であることを示す。この構成の文書だけの変更は、軽い道に乗らず（`path=normal`、独立レビューあり）、段は`small-code`になり、同じ受け付けで扱う。
+- `small-code`の進め方：初回の独立レビューを1回行う。Highが1つも無ければ、MediumとLowは是正のcommitで直し、再確認をせずに、`review-run`が示す`--review-status`（分割レビューでは各partの`status.json`）で`merge-check`へ進める。Mediumは、レビューの結果の`asc-findings`の目録で識別できるものに限る（識別できなければ、`review-run`は再確認を案内し、`merge-check`も止める）。Highが1つでもあれば、今までどおり再確認が要る。
+- `merge-check`は、初回のレビューが1つ（分割の部分は1つと数える）でHighが0のとき、止まる所（残ったMedium、レビューの後のmergeでないcommit）でだけ、PRのHEADとbaseの設定で段を計算し直す。`small-code`なら通し、そうでなければ今までどおり止める。PRのHEADはレビューしたHEADの子孫でなければならず、レビューの後のmergeはどの構成でもbaseのclean mergeに限る。段を読めなければ止める。必須CIはPRのHEADで確かめる。
+- mergeで公開・反映される構成（`deployOnMerge: true`、またはbaseのworkflowがこのmergeで起動する。上の条件と同じ読み方）では、`small-code`の段は保つが、受け付けを狭める。初回のレビューの記録（`status.json`の判定行）がHigh 0・Medium 0であることを求め、レビューの後のcommitは、試験のfileだけを変えるものと、baseのclean mergeだけを認める。Mediumが残る、または試験以外のfileを変えるcommitがあれば、再確認が要る。`risk-check`のJSONの`deployOnMerge`と1行目の案内が、この構成であることを示す。この構成の文書だけの変更は、軽い道に乗らず（`path=normal`、独立レビューあり）、段は`small-code`になり、同じ受け付けで扱う。ただし`smallCode: false`や`small-code`の上限の超過があれば、文書だけの変更も`normal`になる。
 
 ## Agentが通常の道へ上げる条件
 

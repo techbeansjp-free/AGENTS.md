@@ -476,7 +476,8 @@ export function riskCheck(worktree,base){
   const deploy=localDeployWorkflows(worktree,base);out.reasons.push(...deploy);
   // A plain-document change the light path does not take here (a deploy on merge, a review record) still meets every
   // small-code condition: it is small-code, as merge-check's tier reads it.
-  if(out.tier==='docs'&&(deploy.length||gate.deployOnMerge||out.reasons.length>gate.reasons.length))out.tier='small-code';
+  // (CodeRabbit on da9bdff20) Only without a reason against the tier (smallCode:false, its limits): else normal.
+  if(out.tier==='docs'&&(deploy.length||gate.deployOnMerge||out.reasons.length>gate.reasons.length))out.tier=gate.tierReasons.length?'normal':'small-code';
   if(out.tier==='small-code')out.deployOnMerge=gate.deployOnMerge||deploy.length>0;
   // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
   // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.

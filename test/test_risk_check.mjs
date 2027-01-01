@@ -774,6 +774,12 @@ test('riskCheck: the distributed default (no light-path.json) gives small-code t
  r.put('src/dirty.mjs','b\n');
  const dirty=riskCheck(r.dir,'main');assert.equal(dirty.tier,'normal');assert.match(dirty.tierReasons[0],/uncommitted/);
 }));
+// (CodeRabbit on da9bdff20) A document promoted to small-code (a release on merge) keeps the opt-out: smallCode:false at
+// the base is normal, as merge-check's tier reads it.
+test('riskCheck: a document with a release on merge and smallCode:false at the base is normal, not small-code',()=>{
+ const base=r=>{r.put('.github/workflows/release.yml','on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n');enable({smallCode:false})(r);};
+ withRepo(base,r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.equal(o.tier,'normal',JSON.stringify(o.tierReasons));assert.match(o.tierReasons.join(';'),/smallCode:false/);assert.doesNotMatch(verdictLine(o),/段: small-code/);});
+});
 test('riskCheck: a light change has tier docs; enabled:false at the base makes a small code change normal',()=>{
  withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'light');assert.equal(o.tier,'docs');});
  withRepo(enable({enabled:false}),r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.tier,'normal');assert.match(o.tierReasons.join(';'),/disabled/);assert.doesNotMatch(verdictLine(o),/段: small-code/);});
