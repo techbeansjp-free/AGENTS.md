@@ -932,6 +932,23 @@ test('small-code: the Stop hook asks for no re-check of the committed fix after 
   const again=await g.run([]);assert.equal(again.exitCode,0,again.stdout);assert.equal(g.launches().length,2,`${JSON.stringify(light)}: the re-check is launched`);
  }
 });
+// (CodeRabbit nitpick on c8e7d918e) With a deploy on merge and a first review with no Medium (CLEAN), the commits after it
+// are read one by one: test-only commits are taken; a code commit, and a code change undone later (a total diff of test
+// files only), keep the re-check, as merge-check reads each commit.
+test('small-code: with a deploy on merge and no Medium, the Stop hook takes test-only commits and not a code change, even one undone later',async t=>{
+ const {reviewEvidence}=await import('../src/delegation-stop.mjs');
+ const taken=f=>{const ev=reviewEvidence(reviewStateDir(f.repo)),newest=ev.at(-1)?.run;return reviewRunModule.smallCodeTaken(f.repo,{entries:ev.filter(e=>e.run===newest),head:git(f.repo,'rev-parse','HEAD'),base:'main'});};
+ const fresh=async()=>{const g=setup(t,{light:{deployOnMerge:true}});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);return g;};
+ const only=await fresh();only.commit('test/calc.test.mjs','import test from "node:test";\ntest("add",()=>{});\n','test');
+ const ok=taken(only);assert(ok?.reviewed,'a test-only commit is taken');assert.equal(ok.deploy,true);
+ const code=await fresh();code.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','code');
+ assert.equal(taken(code),null,'a code commit keeps the re-check');
+ const undone=await fresh(),before=fs.readFileSync(path.join(undone.repo,'lib/calc.mjs'),'utf8');
+ undone.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','code');undone.commit('lib/calc.mjs',before,'undo');
+ undone.commit('test/calc.test.mjs','import test from "node:test";\ntest("add",()=>{});\n','test');
+ assert.equal(git(undone.repo,'diff','--name-only','HEAD~3','HEAD'),'test/calc.test.mjs','the total diff is test files only');
+ assert.equal(taken(undone),null,'a code change undone later keeps the re-check');
+});
 test('nextStep: the small-code tier asks for no re-check where merge-check takes the commits',()=>{
  const st=(verdict,kind='initial',round=0)=>({review:{kind,round,verdict:{high:0,medium:0,low:0,question:0,...verdict}}});
  const small=()=>({deploy:false}),deploy=()=>({deploy:true});
