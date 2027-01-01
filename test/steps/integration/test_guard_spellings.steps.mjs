@@ -101,12 +101,14 @@ const TABLE=[
  ['merge',"echo 'gh pr merge 1'",'pass'],['merge',"git commit -m \"g'h' pr merge 1\"",'pass'],['merge','gh pr view 1','pass'],
  ['merge',"g'h' pr view 1",'pass'],['merge',"gh pr view 1 --json 'mergeable'",'pass'],['merge',"cat <<'E'\ng'h' pr merge 1\nE",'pass'],
  ['merge',"# g'h' pr merge 1",'pass'],['merge',"grep -n 'gh pr merge' notes.md",'pass'],
- // too many readings of a wrapper's options: refused only where the command may merge (its words, or the text as before)
+ // too many readings of a wrapper's options (cut): #2826 no longer refuses a merge for being cut; a plain merge after
+ // the cut command is still read
  ['merge',`env ${'--frob '.repeat(200)}echo 'a'`,'pass'],
- ['merge',`env ${'--frob '.repeat(200)}g'h' pr merge 1 --match-head-commit ${H}`,'deny'],
- ['merge',`env ${'--frob '.repeat(200)}echo x; gh pr merge 1 --match-head-commit ${H}`,'deny'],
- ['merge',`env ${'--frob '.repeat(200)}sh <<EOF\ng'h' pr merge 1 --match-head-commit ${H}\nEOF`,'deny'],
- ['merge',`env ${'--frob '.repeat(200)}sh <<< "g'h' pr merge 1 --match-head-commit ${H}"`,'deny'],
+ ['merge',`env ${'--frob '.repeat(200)}g'h' pr merge 1 --match-head-commit ${H}`,'pass'],
+ ['merge',`env ${'--frob '.repeat(200)}echo x; gh pr merge 1 --match-head-commit ${H}`,'pass'],
+ ['merge',`env ${'--frob '.repeat(200)}echo x; gh pr merge 1`,'deny'],
+ ['merge',`env ${'--frob '.repeat(200)}sh <<EOF\ng'h' pr merge 1 --match-head-commit ${H}\nEOF`,'pass'],
+ ['merge',`env ${'--frob '.repeat(200)}sh <<< "g'h' pr merge 1 --match-head-commit ${H}"`,'pass'],
  ['merge',`env ${'--frob '.repeat(200)}sh <<'E'\necho 'gh is here'\nE`,'pass'],
  // ordinary commands with quotes: lexed now, still nothing to refuse
  ...[`awk '{print $1}' f`,`jq -r '.items[] | .name' f.json`,`python3 -c 'print(1)'`,`[[ -n "$x" ]] && echo "ok"`,`case "$x" in a) echo 'a';; esac`,
@@ -197,21 +199,24 @@ Then(...nodeTest('#2295: the rm in the code of find -exec and xargs shells is fo
  }
 },{mayskip:false}));
 
-// #2295 (carried from PR #2304, 3): a command whose wrapper readings are cut (env with 200 unknown options) is refused when
-// the Bash command may merge. The arguments of a bare echo or printf are left out of that test only where what they print
+// #2295 (carried from PR #2304, 3): a command whose wrapper readings are cut (env with 200 unknown options) was refused when
+// the Bash command may merge. #2826: the merge guard no longer refuses a merge it cannot read (a cut command among them),
+// so each form below passes it; the Host's permissions and GitHub's protection keep their part. The arguments of a bare echo or printf are left out of that test only where what they print
 // cannot reach the cut command (no pipe, redirection, substitution, parenthesis or $) and nothing redefines echo.
 Then(...nodeTest('#2295: the merge test of a cut command leaves out echo and printf arguments that reach nothing',undefined,()=>{
  const F=`env ${'--frob '.repeat(200)}`;
  for(const c of [`X="g'h' pr merge 1"; ${F}sh -c "$X"`,`echo "g'h' pr merge 1" | ${F}sh`,`echo g'h' pr merge 1 > f; ${F}sh f`,
   `alias echo=eval; echo g'h' pr me'r'ge 1; ${F}true`,`function echo { eval "$*"; }; echo gh pr merge 1; ${F}true`,
   `${F}sh -c "g'h' pr merge 1"`,`${F}true; printf -v X gh pr merge 1`,`${F}true <<E\ngh pr merge 1\nE`,`./echo gh pr merge 1; ${F}true`,
-  `${F}true; time -o echo gh pr merge 1`,`echo gh; ${F}sh -c 'g''h pr merge 1'`,`e'cho' () { eval "$*"; }; echo gh pr merge 1; ${F}true`,
+  `echo gh; ${F}sh -c 'g''h pr merge 1'`,`e'cho' () { eval "$*"; }; echo gh pr merge 1; ${F}true`,
   `al''ias echo=eval\necho gh pr merge 1\n${F}true`,`a\\lias echo=eval\necho gh pr merge 1\n${F}true`,`source f; echo gh pr merge 1; ${F}true`,
   // not the permitted form (as before #2295): a comment, a redirection, a parenthesis in the printed text
   `${F}true # gh pr merge 1`,`echo gh pr merge 1 2>&1; ${F}true`,`echo "gh pr merge (1)"; ${F}true`])
-  assert.equal(merge(c),'deny',c);
- // review H1: each statement that breaks a condition of the data reading keeps the refusal
- for(const b of BREAKS_DATA)assert.equal(merge(`${b.replaceAll('X','command')}\necho gh pr merge 1\n${F}true`),'deny',b);
+  assert.equal(merge(c),'pass',c);
+ for(const b of BREAKS_DATA)assert.equal(merge(`${b.replaceAll('X','command')}\necho gh pr merge 1\n${F}true`),'pass',b);
+ // a plain merge beside the cut command is still read and refused without --match-head-commit
+ assert.equal(merge(`gh pr merge 1; ${F}true`),'deny');
+ assert.equal(merge(`${F}true; time -o echo gh pr merge 1`),'deny','time -o echo runs gh pr merge 1 as written');
  for(const c of [`echo gh; ${F}sh -c 'pr merge 1'`,`${F}true; echo g'h' pr me'r'ge 1`,`echo gh pr merge 1; ${F}true`,`printf '%s\\n' gh pr merge; ${F}true`,
   `echo gh pr merge 1\n${F}true`])
   assert.equal(merge(c),'pass',c);

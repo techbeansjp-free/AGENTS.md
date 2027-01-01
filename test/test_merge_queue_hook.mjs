@@ -194,3 +194,12 @@ test('gh pr merge is judged as before',t=>{
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H} && ${guided()}`),null);
  assert.equal(decide(root,`gh pr merge 12 --match-head-commit ${H} && ${guided('PR_other')}`)?.decision,'deny');
 });
+
+test('#2826 review 002 H3: a nested enqueue after a leading cd uses that checkout alone',t=>{
+ const root=repo(t),cwd=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const nest=`sh -c "gh api graphql -f query='${MUTATION}' -f id=${ID} -f h=${H}"`;
+ assert.equal(decide(root,`cd ${cwd} && ${nest}`)?.decision,'deny');
+ assert.equal(decide(cwd,`cd ${root} && ${nest}`),null);
+ assert.equal(decide(cwd,`cd ${root} && ${nest}; cd ${cwd}`)?.decision,'deny');
+});

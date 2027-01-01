@@ -114,6 +114,9 @@ test('a bound merge passes, --admin too; other gh commands and quoted text give 
   assert.equal(decide(c),null,c);assert.equal(toolDecision(call(c),{env:{},evidenceDir:EVIDENCE}),null,c);
  }
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
+ // CodeRabbit: an escaped `$` or backquote is a literal, judged as a full SHA, not as a value the shell fills
+ for(const c of ['gh pr merge 12 --match-head-commit "\\$H"','gh pr merge 12 --match-head-commit \\$H','gh pr merge 12 --match-head-commit="\\`x\\`"'])
+  assert.deepEqual(mergeCalls(c),[{head:'invalid'}],c);
  // #2826: a merge without --match-head-commit stays refused even with a usable pass of its PR
  for(const c of ['gh pr merge 12 --merge','gh pr merge 12 --admin','gh pr merge 12 --auto --squash'])
   assert.deepEqual([...toolDecision(call(c),{env:{},evidenceDir:EVIDENCE}).kinds],['merge.head'],c);

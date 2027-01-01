@@ -32,6 +32,9 @@ test('a graphql call whose query cannot be read gives the gh api rule once, with
   assert.deepEqual([...d.kinds],['ghapi.unread'],c);
   assert(d.reason.includes(howOf('ghapi.unread')),d.reason);
   assert.equal(d.reason.split(howOf('ghapi.unread')).length,2,d.reason);
+  // CodeRabbit: the conditions of a query file stay stated (an ordinary file, written before, nothing else touches it)
+  assert.match(d.reason,/前のBashの命令で普通のfileとして書いた/,c);
+  assert.match(d.reason,/同じ命令の他の語でそのfileと置き場所のdirectoryに触れない/,c);
  }
 });
 

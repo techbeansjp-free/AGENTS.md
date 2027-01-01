@@ -493,7 +493,10 @@ test('#2826: evidence follows a single leading literal cd to a checkout, only up
  assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
  const run=`gh pr merge 12 --match-head-commit ${H}`;
  for(const sep of [' && ','; ','\n'])
-  assert.equal(decide(cwd,`cd ${root}${sep}git fetch && ${run}; cd ${cwd}`),null,sep);
+  assert.equal(decide(cwd,`cd ${root}${sep}git fetch && ${run}`),null,sep);
+ // PR #2835 decision: a possible move after the leading cd refuses every merge of the command, also one before it
+ for(const sep of [' && ','; ','\n'])
+  assert.equal(decide(cwd,`cd ${root}${sep}git fetch && ${run}; cd ${cwd}`)?.decision,'deny',sep);
  const spaced=path.join(root,'作業 directory');
  fs.mkdirSync(path.join(spaced,'.git'),{recursive:true});
  assert.equal(writeEvidence(passed(),{cwd:spaced,now:T0}).written,true);
@@ -595,7 +598,7 @@ test('#2826: no evidence lookup in a parent, a non-checkout or after an ambiguou
   assert.equal(decide(cwd,c)?.decision,'deny',c);
  }
  assert.equal(decide(root,`cd ${plain}; ${run}`),null,'non-checkout keeps input.cwd');
- assert.equal(decide(root,`cd ${cwd}; cd ${root}; ${run}`),null,'second cd keeps input.cwd');
+ assert.equal(decide(root,`cd ${cwd}; cd ${root}; ${run}`)?.decision,'deny','a move after the leading cd: no place (PR #2835 decision)');
 });
 
 test('#2826 review 001 H2: a HEAD the shell fills uses one place, and no pass after a possible move',t=>{
@@ -611,5 +614,27 @@ test('#2826 review 001 H2: a HEAD the shell fills uses one place, and no pass af
   const d=decide(root,command);
   assert.equal(d?.decision,'deny',command);
  }
- assert.match(decide(root,`cd ${root}; pushd ${cwd}; ${filled}`)?.reason??'',/directoryを変え得る命令/);
+ assert.match(decide(root,`cd ${root}; pushd ${cwd}; ${filled}`)?.reason??'',/directoryを変え得る/);
+});
+
+test('#2826 review 002 H3: a leading cd with no move after it holds for nested merges too',t=>{
+ const {root}=repo(t),{root:cwd}=repo(t);
+ assert.equal(writeEvidence(passed(),{cwd:root,now:T0}).written,true);
+ const run=`gh pr merge 12 --match-head-commit ${H}`,filled='gh pr merge 12 --match-head-commit "$H"';
+ for(const nest of [`sh -c '${run}'`,`bash -c '${run}'`,`echo "$(${run})"`,`sh -c '${filled}'`]){
+  assert.equal(decide(root,`cd ${cwd} && ${nest}`)?.decision,'deny',`never the session checkout’s pass: ${nest}`);
+  assert.equal(decide(cwd,`cd ${root} && ${nest}`),null,`the leading cd’s own pass: ${nest}`);
+ }
+ // a move inside the nested code refuses it too
+ for(const nest of [`sh -c 'cd ${cwd}; ${run}'`,`bash -c "git -C ${cwd} status; ${run}"`])
+  assert.equal(decide(cwd,`cd ${root} && ${nest}`)?.decision,'deny',nest);
+ // CodeRabbit: a launcher's directory option is a move too, with a leading cd or without one
+ for(const w of [`uv run --directory ${cwd}`,`mise exec --cd ${cwd} --`,`pnpm --dir=${cwd} exec`]){
+  assert.equal(decide(root,`${w} ${filled}`)?.decision,'deny',w);
+  assert.equal(decide(cwd,`cd ${root} && ${w} ${filled}`)?.decision,'deny',w);
+  assert.equal(decide(cwd,`cd ${root} && ${w} ${run}`)?.decision,'deny',w);
+ }
+ // without a leading cd, as on main: the session's directory
+ assert.equal(decide(root,`sh -c '${run}'`),null);
+ assert.equal(decide(cwd,`sh -c '${run}'`)?.decision,'deny');
 });

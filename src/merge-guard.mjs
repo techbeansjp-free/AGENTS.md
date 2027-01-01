@@ -117,10 +117,18 @@ export function mergeCall(cw,tokens,live=false,source,flags=mergeFlags(cw)){
   head=headOf(value,tokens[eq?i:i+1],live,source);
   // #2826 (simplified): a value the shell fills (a variable, $(…)) is not judged by how it is written: the evidence
   // check compares the PR and repository instead (src/merge-evidence.mjs); the value itself is not compared
-  variable=head!=='missing'&&tokens[eq?i:i+1]?.expand===true;
+  variable=head!=='missing'&&fills(tokens[eq?i:i+1],source);
   if(!eq)i++;
  }
  return variable?{head,variable}:{head};
+}
+
+// Whether the shell fills a word: lex's expand, and where the written text is at hand, an unescaped `$` or backquote
+// outside single quotes in it (an escaped `"\$H"` is a literal, judged as a full SHA).
+function fills(token,source){
+ if(token?.expand!==true)return false;
+ if(typeof source!=='string'||!Number.isInteger(token.start)||!Number.isInteger(token.adjacent))return true;
+ return /[$`]/.test(source.slice(token.start,token.adjacent).replace(/\\[\s\S]|'[^']*'/g,''));
 }
 
 // Called only for commands other than gh pr merge. A file or ref named ls-remote is data.
