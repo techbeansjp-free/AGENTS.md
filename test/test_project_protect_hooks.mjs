@@ -257,14 +257,24 @@ test('the Codex secret guard and prompt context commands start the adapter on th
  for(const [command,kind] of [[secret,'secret-guard'],[promptCommand,'prompt-context']]){
   assert.ok(command.startsWith('node -e "')&&command.endsWith(`" ${kind}`),command.slice(0,40));
   const inner=command.slice('node -e "'.length,-`" ${kind}`.length);
-  assert.doesNotMatch(inner,/["$`]|\\[^x]/);
+  assert.doesNotMatch(inner,/["$`!]|\\[^x]/);
  }
  const onlyNode=tempDir('asc-codex-onlynode-');t.after(()=>fs.rmSync(onlyNode,{recursive:true,force:true}));
  fs.symlinkSync(process.execPath,path.join(onlyNode,'node'));
  assert.equal(run(secret,aws,{PATH:onlyNode}).stdout,`RAN secret-guard ${aws.length}`);
  assert.equal(run(promptCommand,'マージして',{PATH:onlyNode}).stdout,'RAN prompt-context 5');
  assert.equal(run(secret,'テスト',{PATH:onlyNode}).stdout,'');
+ // Review 002 M3: an input the runner cannot read (here a directory as stdin) starts the adapter on the inherited stdin,
+ // so the guard still reads the prompt itself, as with the entry of the releases before.
+ const started=tempDir('asc-codex-unread-');t.after(()=>fs.rmSync(started,{recursive:true,force:true}));
+ put(path.join(started,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs'),"process.stdout.write('STARTED '+process.argv[2]);\n");
+ put(path.join(started,'.agent-skill-chain/managed-runtime/src/runtime-files.json'),JSON.stringify(['src/codex-hook.mjs']));
+ for(const [command,kind] of [[secret,'secret-guard'],[promptCommand,'prompt-context']]){
+  const r=spawnBounded('/bin/sh',['-c',`${command} < ${shellWord(started)}`],{encoding:'utf8',cwd:started,env:{PATH:process.env.PATH}});
+  assert.deepEqual([r.status,r.stdout],[0,`STARTED ${kind}`],r.stderr);
+ }
 });
+const shellWord=s=>`'${s.replaceAll("'","'\\''")}'`;
 
 test('the notification is opt-in: shown with optIn, a plain --apply neither adds nor records it, --notify-hook adds it, --no-notify-hook declines it',t=>{
  const f=fixture(t),plain=extra=>opts(f,{notifyHook:false,...extra});

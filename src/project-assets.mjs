@@ -594,12 +594,15 @@ const codexHook=(kind,matcher,timeout=10)=>()=>({...matcher?{matcher}:{},hooks:[
 // CLI (two more Node processes). The candidates are matched on the input's bytes (latin1: one character per byte, as
 // LC_ALL=C grep reads them; ASCII case folding, and Latin-1 letters too, which only starts Node more often), written
 // in the command as \x escapes so no quote, dollar or backslash pair of any shell is in it. The same switch
-// (ASC_SECRET_GUARD, ASC_PROMPT_CONTEXT: 0, off, false, no) ends it first; an input it cannot read starts the adapter.
+// (ASC_SECRET_GUARD, ASC_PROMPT_CONTEXT: 0, off, false, no) ends it first; an input it cannot read starts the adapter on
+// the inherited stdin.
 const latin1Escaped=text=>[...Buffer.from(text,'utf8').toString('latin1')].map(c=>/[A-Za-z0-9]/.test(c)?c:'\\x'+c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
 const INHERITED_STDIO="stdio:['inherit','inherit','ignore']";
 const codexPrefiltered=(kind,variable,candidates)=>()=>{
  if(!codexRunner.includes(INHERITED_STDIO))throw Error('codexRunner changed: update codexPrefiltered');
- const runner="try{const v=process.env."+variable+"||'';if(!['0','off','false','no'].includes(v.toLowerCase())){let i=null;try{i=require('node:fs').readFileSync(0)}catch{}if(i===null||new RegExp('"+latin1Escaped(candidates)+"','i').test(i.toString('latin1'))){"+codexRunner.replace(INHERITED_STDIO,"input:i??'',stdio:['pipe','inherit','ignore']")+"}}}catch{}";
+ // review 002: no `!` (cmd.exe with delayed expansion drops it, M-L2); an input it cannot read (M3) starts the runner as
+ // the releases before did, with the stdin inherited, so the adapter reads the prompt itself and the guard still checks it.
+ const runner="try{const v=process.env."+variable+"||'';if(['0','off','false','no'].includes(v.toLowerCase())===false){let i=null;try{i=require('node:fs').readFileSync(0)}catch{}if(i===null){"+codexRunner+"}else if(new RegExp('"+latin1Escaped(candidates)+"','i').test(i.toString('latin1'))){"+codexRunner.replace(INHERITED_STDIO,"input:i,stdio:['pipe','inherit','ignore']")+"}}}catch{}";
  return {hooks:[{type:'command',command:'node -e "'+runner+'" '+kind,timeout:10}]};
 };
 export const codexSecretHookEntry=codexPrefiltered('secret-guard','ASC_SECRET_GUARD',SECRET_CANDIDATES);
