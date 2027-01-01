@@ -17,9 +17,9 @@ import {git,setup,INITIAL,CLEAN,RESOLVED_ALL,statusFile} from '../../helpers/rev
 const CUT_LOG=['✔ fast a (1.3ms)','','Interrupted while running:','','⚠ test/test_slow.mjs (test/test_slow.mjs:1:1)','✖ test/test_slow.mjs (1800000.1ms)','ℹ tests 2','ℹ pass 1','ℹ cancelled 1',''].join('\n');
 // A run of the test that stops at the limit, as groupSpawnSync reports it; `seen` collects what it was asked to run.
 const cutRun=seen=>(command,args,options=args)=>{seen?.push(Array.isArray(args)?[command,...args]:command);fs.writeSync(options.stdio[1],CUT_LOG);return {error:Object.assign(Error('spawnSync ETIMEDOUT'),{code:'ETIMEDOUT'}),status:null,signal:'SIGTERM'};};
-// #2866: the way of the plain first review: speed the slow files up, or give the tests the change reaches (the whole test
-// runs once before the merge).
-const NARROW=/変更が届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（全体の試験は、mergeの前に必須のCIかlocal-checkで1回流す）/;
+// #2866: the way of the plain first review: its command becomes the chain's (local-check runs it before the merge where
+// neither testCommand nor required CI runs the whole test), so it keeps the whole test.
+const NARROW=/時間のかかる試験fileを速くして同じ命令を実行する。この命令は鎖の命令になり、testCommandの宣言も必須のCIも無いprojectではlocal-checkがmergeの前にこの命令を流すので、全体の試験を含む命令にする/;
 // #2866: the way of a re-check: a faster command given in place of the recorded one.
 const RECHECK_WAY=/是正の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（再確認はその命令で検証し、新旧の命令をReviewerへの依頼に書く）/;
 // The rule #2866 removed: never in any way.

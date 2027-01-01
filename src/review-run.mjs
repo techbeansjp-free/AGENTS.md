@@ -1120,9 +1120,11 @@ export function recheckTestCommand(bound,given){
  // verification was; the replacement and its reason go to the Reviewer as for no-evidence (replacedTestLine).
  const stopped=Boolean(stored)&&bound.guardStopped===true;
  // `replaceable`: a --test-command replaces the recorded command, so a time-out names a faster one (testFailure).
- const replaceable=Boolean(stored),unproven=bound?.verification===NO_EVIDENCE&&!bound.adopted&&!bound.proven;
- if(replaceable&&typeof given==='string'&&given!==stored)return {command:given,replaced:{from:stored,to:given,why:stopped?'guard':unproven?NO_EVIDENCE:'given'},replaceable};
- return {command:stored??given,replaced:null,replaceable};
+ // `adopts`: a command given in its place becomes the chain's (local-check runs it before the merge), so a time-out asks
+ // for one with the whole test (testFailure).
+ const replaceable=Boolean(stored),unproven=bound?.verification===NO_EVIDENCE&&!bound.adopted&&!bound.proven,adopts=stopped||unproven;
+ if(replaceable&&typeof given==='string'&&given!==stored)return {command:given,replaced:{from:stored,to:given,why:stopped?'guard':unproven?NO_EVIDENCE:'given'},replaceable,adopts};
+ return {command:stored??given,replaced:null,replaceable,adopts};
 }
 /** Why a recorded command was replaced (recheckTestCommand), for the request of the re-check and the parent. */
 const replacedWhy=why=>why==='guard'?'この鎖が記録した検証の命令は、今のASCのguardが止める命令（実行できない）なので':why==='given'?'親がこの再確認の検証の命令を--test-commandに渡したので（変更が届く試験だけを選んだ命令でよい。全体の試験はmergeの前に必須のCIかlocal-checkで1回流す）':'この鎖の初回の検証はexit 0だが出力にtestの件数の行が無く（no-evidence）、testが走った証拠が無かったので';
@@ -1268,8 +1270,9 @@ function testFailure(x,then){
    :x.quick?'時間のかかる試験fileを速くするか、baseの.agent-skill-chain/light-path.jsonのpreCommitCommand（commitの前だけの短い検査）を見直して同じ命令を実行する'
    :x.declared?'時間のかかる試験fileを速くするか、.agent-skill-chain/light-path.jsonのtestCommandを見直して（宣言があると--test-commandは使われない）同じ命令を実行する'
    :x.recorded==='replaceable'?'時間のかかる試験fileを速くするか、是正の届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（再確認はその命令で検証し、新旧の命令をReviewerへの依頼に書く）'
+   :x.recorded==='adopting'?'時間のかかる試験fileを速くするか、全体の試験を含む速い命令を--test-commandに渡して同じ命令を実行する（この鎖では渡した命令が鎖の命令になり、local-checkがmergeの前に流すので、全体の試験を含める）'
    :x.recorded==='chain'?'時間のかかる試験fileを速くして同じ命令を実行する。引き継ぐ再確認の鎖が記録した命令で検証し、--test-commandを付けても変わらない（別の命令では鎖を引き継がない）'
-   :'時間のかかる試験fileを速くするか、変更が届く試験だけを流す速い命令を--test-commandに渡して同じ命令を実行する（全体の試験は、mergeの前に必須のCIかlocal-checkで1回流す）';
+   :'時間のかかる試験fileを速くして同じ命令を実行する。この命令は鎖の命令になり、testCommandの宣言も必須のCIも無いprojectではlocal-checkがmergeの前にこの命令を流すので、全体の試験を含む命令にする（全体の試験を必須のCIかtestCommandで流すprojectなら、変更が届く試験だけの速い命令でよい）';
   return `ASC review-run: test（${oneLine(x.shown,160)}）が時間切れで打ち切られた（上限${minutesSeconds(limit)}、経過${minutesSeconds(x.elapsedMs??limit)}）。時間切れだったfile: ${running.length?shownRunning:`（runnerが示さない。最後に終わった試験: ${oneLine(lastProgress(x.log)??'なし',150)}）`}。失敗した試験（打ち切りの後に出たものを含む）: ${failed.join(' / ')||'なし'}。${t.groupLeft?'打ち切りの後も試験のprocessが残っている（停止を確認できない。同じ命令の前に止める）。':''}Reviewerを起動していない。${way}。${limit<TEST_TIMEOUT_MAX_MS?`testが正しく、この上限より長くかかるだけなら、baseの.agent-skill-chain/light-path.jsonにtestTimeoutMs（ミリ秒。${TEST_TIMEOUT_MIN_MS}〜${TEST_TIMEOUT_MAX_MS}）を宣言して上限を延ばせる（作業のbranchで足しても効かない）。`:`この上限はbaseのtestTimeoutMsで宣言できる最大（${minutesSeconds(TEST_TIMEOUT_MAX_MS)}）で、これより延ばせない。`}log: ${x.logFile}`;
  }
  if(t.error||t.status!==0)return `ASC review-run: test（${oneLine(x.shown,160)}）が失敗した（${t.error?oneLine(t.error.message,120):`exit ${t.status??t.signal}`}）。Reviewerを起動していない。落ちたtest: ${failedTests(x.log).join(' / ')||'（logを読む）'}。${then}。log: ${x.logFile}`;
@@ -1518,7 +1521,8 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  }
  // Where a --test-command is not what the review after the commit takes, the time-out says so (testFailure): a re-check
  // runs its recorded command, and a new first review that takes over a failed re-check (`chainTest`) runs that chain's.
- const recorded=plan.declared?null:recheck?(recheckTestCommand(bound,o.testCommand).replaceable&&[bound.test,o.testCommand].includes(plan.command)?'replaceable':null):chainTest&&plan.command===chainTest?'chain':null;
+ const chosen=recheck?recheckTestCommand(bound,o.testCommand):null;
+ const recorded=plan.declared?null:recheck?(chosen.replaceable&&[bound.test,o.testCommand].includes(plan.command)?chosen.adopts?'adopting':'replaceable':null):chainTest&&plan.command===chainTest?'chain':null;
  const x=quick.argv?execTest({worktree,declared:quick.argv,quick:true,countPattern:counted.pattern,run,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot}):execTest({worktree,declared:plan.declared,command:plan.command,countPattern:counted.pattern,run,recorded,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot});
  const failure=testFailure(x,quick.argv?'commitの前だけの検査（baseのlight-path.jsonのpreCommitCommand）である。直して同じ命令を実行する':'直して同じ命令を実行する');
  if(failure)return stop(failure.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -2761,7 +2765,7 @@ export async function runReviewRun(args,deps={}){
  }else if(!headDeclares()&&(storedTest||o.testCommand!==undefined)){
   // The one the parent gives now, else the chain's own command (recheckTestCommand).
   const chosen=recheckTestCommand(bound,o.testCommand);
-  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:chosen.replaceable?'replaceable':null});
+  verification=verify({worktree,base,head:r.head,r,o:{...o,testCommand:chosen.command,noTest:undefined},config:null,decide,recorded:chosen.replaceable?chosen.adopts?'adopting':'replaceable':null});
   if(!verification.ok){stdout.push(bound?.guardStopped&&chosen.command===storedTest?recordedGuardStop(verification.message,cmd('next')):verification.message);return done(2);}
   stdout.push(verification.shown);
  }else if(!headDeclares()&&!bound){
