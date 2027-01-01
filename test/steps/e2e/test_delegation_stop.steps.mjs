@@ -21,7 +21,7 @@ import {stopDecision,stopCheck,runDelegationStopHook} from '../../../src/delegat
 // block it gives with ASC_STOP_BLOCK=1 (when, how often, and what it says), so the runs here turn it on.
 const BLOCK=Object.freeze({ASC_STOP_BLOCK:'1'});
 import {forgetGiven} from '../../../src/edit-context.mjs';
-import {projectAssets,DELEGATION_STOP_HOOK_COMMAND,EDIT_HOOK_PATH} from '../../../src/project-assets.mjs';
+import {projectAssets,DELEGATION_STOP_HOOK_COMMAND} from '../../../src/project-assets.mjs';
 import {AUTHORIZED_SCOPE,AUTHORIZED_GRANTED,isoWithOffset} from '../../../src/resume-context.mjs';
 
 const TRIAL='このIssue #2の範囲外の不具合ですが、起票するかどうかは決めていないので、希望があれば伝えてください。';
@@ -129,7 +129,8 @@ function project(t){
  const pkg=path.join(root,'package');fs.mkdirSync(pkg);
  for(const name of ['v05','skills','src','bin','vendor','migration_inspect.mjs','README.md','package.json'])fs.cpSync(name,path.join(pkg,name),{recursive:true});
  projectAssets(work,{packageRoot:pkg,registerClaudeSkill:true,noEditHook:true,noSpecHook:true,noResumeHook:true,noSecretHook:true,noNotifyHook:true,apply:true});
- const command=JSON.parse(fs.readFileSync(path.join(work,EDIT_HOOK_PATH),'utf8')).hooks.Stop[0].hooks[0].command;
+ // #2681: project-assets no longer registers the Stop hook; the command is the one a hand registration uses.
+ const command=DELEGATION_STOP_HOOK_COMMAND;
  const head=git(seed,'rev-parse','HEAD'),bin=path.join(root,'bin'),marks=path.join(root,'node.log');fs.mkdirSync(bin);
  fs.writeFileSync(path.join(bin,'gh.mjs'),`const a=process.argv.at(-1);
 if(a==='repos/example-org/sample')console.log(JSON.stringify({default_branch:'main'}));
@@ -483,7 +484,8 @@ Then(...nodeTest('the help names the review stop of the Stop hook and the --expe
  const help=(...a)=>spawnSync(process.execPath,[cli,...a],{encoding:'utf8'}).stdout;
  const all=help('--help'),block=all.slice(all.indexOf('  delegation-stop --hook'),all.indexOf('  prompt-context --hook'));
  assert.match(block,/独立レビューもlightの判定も無いcommit/);assert.match(block,/ASC_REVIEW_STOP=0/);
- for(const text of [help('delegation-stop','--help'),help('project-assets','--help')])assert.match(text,/ASC_REVIEW_STOP=0/);
+ // #2681: project-assets no longer registers the Stop hook, so only the delegation-stop help names the switch.
+ assert.match(help('delegation-stop','--help'),/ASC_REVIEW_STOP=0/);
  const hs=help('host-session','--help');assert.match(hs,/--expect-head/);assert.match(hs,/--expect-clean/);
 },{mayskip:false}));
 

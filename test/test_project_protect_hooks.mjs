@@ -234,9 +234,9 @@ test('the secret guard command starts Node for every detected case and not for o
  assert.equal(sh(SECRET_HOOK_COMMAND,prompt(aws),{PATH:process.env.PATH,CLAUDE_PROJECT_DIR:dir,ASC_SECRET_GUARD:'1'}).stdout,`RAN ${aws.length}`);
 });
 
-// #2681: the Codex prompt hooks have the same shell pre-filter. A stand-in adapter (found by the runner from the cwd, as in a
-// consumer project) shows whether Node started and what it got.
-test('the Codex secret guard and prompt context commands start Node on the same candidates as Claude Code, also without grep',t=>{
+// #2681: the Codex prompt hooks have the same pre-filter, in the runner's Node process. A stand-in adapter (found by the
+// runner from the cwd, as in a consumer project) shows whether it started and what it got.
+test('the Codex secret guard and prompt context commands start the adapter on the same candidates as Claude Code, with no shell syntax',t=>{
  const dir=tempDir('asc-codex-prefilter-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  put(path.join(dir,'.agent-skill-chain/managed-runtime/src/codex-hook.mjs'),"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write('RAN '+process.argv[2]+' '+JSON.parse(s).prompt.length));\n");
  put(path.join(dir,'.agent-skill-chain/managed-runtime/src/runtime-files.json'),JSON.stringify(['src/codex-hook.mjs']));
@@ -249,14 +249,21 @@ test('the Codex secret guard and prompt context commands start Node on the same 
  assert.ok(words.length>=20);
  for(const w of words){const r=run(promptCommand,`これを${w}して`);assert.equal(r.stdout,`RAN prompt-context ${w.length+5}`,w);}
  assert.equal(run(promptCommand,'gcdを追加して').stdout,'');
- // The personal switches stop before grep and Node.
+ // The personal switches end it before the adapter.
  assert.equal(run(secret,aws,{ASC_SECRET_GUARD:'off'}).stdout,'');
  assert.equal(run(promptCommand,'マージ',{ASC_PROMPT_CONTEXT:'0'}).stdout,'');
- // Without grep both err on starting Node.
- const noGrep=tempDir('asc-codex-nogrep-');t.after(()=>fs.rmSync(noGrep,{recursive:true,force:true}));
- for(const name of ['node','cat'])fs.symlinkSync(name==='node'?process.execPath:'/bin/cat',path.join(noGrep,name));
- assert.equal(run(secret,'テスト',{PATH:noGrep}).stdout,'RAN secret-guard 3');
- assert.equal(run(promptCommand,'テスト',{PATH:noGrep}).stdout,'RAN prompt-context 3');
+ // Review M1: the command is a plain `node -e "…" <kind>` as before (no shell syntax, no quote, dollar or backslash
+ // pair inside), so it runs where the earlier one ran; it needs only node, not grep or cat.
+ for(const [command,kind] of [[secret,'secret-guard'],[promptCommand,'prompt-context']]){
+  assert.ok(command.startsWith('node -e "')&&command.endsWith(`" ${kind}`),command.slice(0,40));
+  const inner=command.slice('node -e "'.length,-`" ${kind}`.length);
+  assert.doesNotMatch(inner,/["$`]|\\[^x]/);
+ }
+ const onlyNode=tempDir('asc-codex-onlynode-');t.after(()=>fs.rmSync(onlyNode,{recursive:true,force:true}));
+ fs.symlinkSync(process.execPath,path.join(onlyNode,'node'));
+ assert.equal(run(secret,aws,{PATH:onlyNode}).stdout,`RAN secret-guard ${aws.length}`);
+ assert.equal(run(promptCommand,'マージして',{PATH:onlyNode}).stdout,'RAN prompt-context 5');
+ assert.equal(run(secret,'テスト',{PATH:onlyNode}).stdout,'');
 });
 
 test('the notification is opt-in: shown with optIn, a plain --apply neither adds nor records it, --notify-hook adds it, --no-notify-hook declines it',t=>{

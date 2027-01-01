@@ -367,8 +367,8 @@ else process.exit(1);`);
  // When the hook's record read (the first cat-file blob) ended, in epoch milliseconds (NaN if unknown).
  const recordRead=seen=>{const at=seen.findIndex(line=>line.startsWith('git ')&&line.includes('cat-file blob'));return Number(seen.slice(at+1).find(line=>line.startsWith('git-end'))?.slice(8)||NaN);};
  // Whether the hook runs delegation-check: after compaction or /clear (#2681: never in a new session), the record has a
- // marked filing line and the check is not switched off.
- const checked=(extra,source)=>source!=='startup'&&record!==null&&markedFiling(record).filing.length>0&&!switchedOff(extra.ASC_RESUME_DELEGATION_CHECK??gitEnv.ASC_RESUME_DELEGATION_CHECK);
+ // marked filing line and the check is not switched off (review Q2: nor when a Codex session resumes).
+ const checked=(extra,source)=>!['startup','resume'].includes(source)&&record!==null&&markedFiling(record).filing.length>0&&!switchedOff(extra.ASC_RESUME_DELEGATION_CHECK??gitEnv.ASC_RESUME_DELEGATION_CHECK);
  // Runs kept as the result, and the GitHub reads of runs thrown away as cut (they made any number of reads).
  let kept=0,discardedGh=0;
  const once=(source,{mode='ok',path:searchPath=`${bin}${path.delimiter}${process.env.PATH}`,extra={}}={})=>{
@@ -422,6 +422,10 @@ Then(...nodeTest('with a marked filing line the hook runs delegation-check itsel
  assert.match(start.stdout,FALLBACK);assert.doesNotMatch(start.stdout,/委任の確認|現在の作業場所/);
  assert.match(start.stdout,/^・Issueの起票: 「作業中に見つけた、そのPRで直せない実在の不具合。」$/m);
  assert.ok(Buffer.byteLength(start.stdout)<1750,`the startup block is short (${Buffer.byteLength(start.stdout)} B)`);
+ // Review Q2: a Codex session that resumes is a session start too: its state and the instruction, no network.
+ const resumed=hook('resume');note('AUTHORIZED record, resume',resumed);reads+=resumed.gh;
+ assert.deepEqual([resumed.status,resumed.gh],[0,0],resumed.stderr);
+ assert.match(resumed.stdout,FALLBACK);assert.match(resumed.stdout,/現在の作業場所/);assert.doesNotMatch(resumed.stdout,/委任の確認/);
  for(const source of ['compact','clear']){
   const r=hook(source);note(`AUTHORIZED ${source}`,r);reads+=r.gh;
   assert.equal(r.status,0,r.stderr);

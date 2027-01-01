@@ -587,11 +587,21 @@ const codexRunner="try{const fs=require('node:fs'),p=require('node:path');let d=
 export const CODEX_HOOK_COMMAND='node -e "'+codexRunner+'"';
 const codexCommand=CODEX_HOOK_COMMAND;
 const codexHook=(kind,matcher,timeout=10)=>()=>({...matcher?{matcher}:{},hooks:[{type:'command',command:codexCommand+' '+kind,timeout}]});
-// #2681: the Codex prompt hooks get the shell pre-filter of Claude Code's (SECRET_HOOK_COMMAND, PROMPT_HOOK_COMMAND): one
-// grep over the JSON input decides whether Node starts at all, so an ordinary prompt no longer starts the three Node
-// processes of the runner, the adapter and the CLI. The same switch (ASC_SECRET_GUARD, ASC_PROMPT_CONTEXT) and the same
-// candidates; grep missing or failing (status 2) starts Node. It needs a POSIX shell, as Claude Code's commands do.
-const codexPrefiltered=(kind,variable,candidates)=>()=>({hooks:[{type:'command',command:`i=$(cat 2>/dev/null); case "\${${variable}-}" in ${OFF_VALUES}) exit 0;; esac; if [ -n "$(command -v grep 2>/dev/null)" ]; then printf '%s' "$i" | LC_ALL=C grep -Eiq -e ${shellQuote(candidates)} 2>/dev/null; [ $? -eq 1 ] && exit 0; fi; printf '%s' "$i" | ${codexCommand} ${kind}; :`,timeout:10}]});
+// #2681: the Codex prompt hooks get the pre-filter of Claude Code's (SECRET_HOOK_COMMAND, PROMPT_HOOK_COMMAND), in the
+// runner's own Node process and with no shell syntax (review M1: the command stays a plain `node -e "…" <kind>`, as the
+// releases before, so it runs wherever they ran, a Windows shell included). The runner reads the input, and only when it
+// holds one of the same candidates starts the adapter with it, so an ordinary prompt no longer starts the adapter and the
+// CLI (two more Node processes). The candidates are matched on the input's bytes (latin1: one character per byte, as
+// LC_ALL=C grep reads them; ASCII case folding, and Latin-1 letters too, which only starts Node more often), written
+// in the command as \x escapes so no quote, dollar or backslash pair of any shell is in it. The same switch
+// (ASC_SECRET_GUARD, ASC_PROMPT_CONTEXT: 0, off, false, no) ends it first; an input it cannot read starts the adapter.
+const latin1Escaped=text=>[...Buffer.from(text,'utf8').toString('latin1')].map(c=>/[A-Za-z0-9]/.test(c)?c:'\\x'+c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+const INHERITED_STDIO="stdio:['inherit','inherit','ignore']";
+const codexPrefiltered=(kind,variable,candidates)=>()=>{
+ if(!codexRunner.includes(INHERITED_STDIO))throw Error('codexRunner changed: update codexPrefiltered');
+ const runner="try{const v=process.env."+variable+"||'';if(!['0','off','false','no'].includes(v.toLowerCase())){let i=null;try{i=require('node:fs').readFileSync(0)}catch{}if(i===null||new RegExp('"+latin1Escaped(candidates)+"','i').test(i.toString('latin1'))){"+codexRunner.replace(INHERITED_STDIO,"input:i??'',stdio:['pipe','inherit','ignore']")+"}}}catch{}";
+ return {hooks:[{type:'command',command:'node -e "'+runner+'" '+kind,timeout:10}]};
+};
 export const codexSecretHookEntry=codexPrefiltered('secret-guard','ASC_SECRET_GUARD',SECRET_CANDIDATES);
 export const codexPromptHookEntry=codexPrefiltered('prompt-context','ASC_PROMPT_CONTEXT',PROMPT_CANDIDATES);
 const CODEX_SETTINGS_HOOKS=Object.freeze({
