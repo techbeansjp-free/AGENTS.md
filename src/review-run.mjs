@@ -85,7 +85,7 @@ function invalidQuestionRetryHashes(runs,head,branch,restart){
 }
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
-export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--unreached-question <id>]... [--verification-only（同じHEADの再確認。検証だけで済む未解決の指摘に。回数に数える）] [--authorization-read（不要になった。受け付けて何もしない）] [--restart] [--host claude]';
+export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--unreached-question <id>]... [--verification-only（同じHEADの再確認。検証だけで済む未解決の指摘に）] [--authorization-read（不要になった。受け付けて何もしない）] [--restart] [--host claude]';
 // What a failing test at HEAD asks for: the fix, then the chain (the test before the Host's commit).
 const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree>";
 const FIX_AND_CHAIN=`直し、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（testが通ってからcommitする）`;
@@ -1388,7 +1388,7 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  if(status===null)return stop('ASC review-run: worktreeの状態を読めない。testしていない。commitしていない。Reviewerを起動していない。');
  if(status===''){
   const v=last?.status.review.verdict;
-  if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。判断者の決定（質問への結び付けのasc-question-finding、または指摘への直接のasc-finding-decision）がある指摘だけが残るなら、--pre-commitとcommitを外して同じ命令を実行すると照合の結果を示す。直すコードが無く、検証だけで済む指摘（testを実行していない等）なら、--pre-commitとcommitを外し、--verification-onlyを付けて同じHEADで再確認する（再確認の回数に数える）。Reviewerを起動していない。`);
+  if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。判断者の決定（質問への結び付けのasc-question-finding、または指摘への直接のasc-finding-decision）がある指摘だけが残るなら、--pre-commitとcommitを外して同じ命令を実行すると照合の結果を示す。直すコードが無く、検証だけで済む指摘（testを実行していない等）なら、--pre-commitとcommitを外し、--verification-onlyを付けて同じHEADで再確認する。Reviewerを起動していない。`);
   return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('retry')}`);
  }
  const tree=worktreeTree(worktree);

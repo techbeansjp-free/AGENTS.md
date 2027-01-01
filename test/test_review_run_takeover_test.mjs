@@ -78,3 +78,11 @@ test('given a failed re-check that replaced a command with no count line, when t
  assert(first>=0&&second>first,input);
  assert.equal(JSON.parse(fs.readFileSync(path.join(reviewRuns(stateOf(f)).at(-1).dir,'binding.json'),'utf8')).test,last.command);
 });
+
+test('#2865: a new first review drops the verification section a pre-#2865 request holds, idempotently',()=>{
+ const {restartRequestText,RESTART_VERIFIED_HEADING}=reviewRun;
+ const old=`依頼の原文\n\n${RESTART_VERIFIED_HEADING}\n旧い検証の結果\n`;
+ const once=restartRequestText(old);
+ assert(!once.includes(RESTART_VERIFIED_HEADING)&&!once.includes('旧い検証の結果')&&once.startsWith('依頼の原文'),once);
+ assert.equal(restartRequestText(once),once);
+});

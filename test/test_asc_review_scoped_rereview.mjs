@@ -6,7 +6,7 @@ import fs from 'node:fs';
 // severities together, then one re-check with --previous-review (another while High/Medium remain; #2865: no limit), and Lows
 // of a re-check without High or Medium are recorded, so the review does not loop and no unreviewed remediation commit follows the last re-check.
 // #2179: safe, small Low fixes can be included in a required remediation; a Low-only review is recorded by default.
-test('review.md fixes High and Medium together, records Lows, then runs one limited re-check, and records the Lows of the last one', () => {
+test('review.md fixes High and Medium together, records Lows, then re-checks each fix commit, and records the Lows of the last one', () => {
   const review = fs.readFileSync(new URL('../skills/asc/references/review.md', import.meta.url), 'utf8');
   assert(review.includes('\n## 重要度別の是正と再レビュー\n'));
   const section = review.split('\n## 重要度別の是正と再レビュー\n')[1].split('\n## ')[0];

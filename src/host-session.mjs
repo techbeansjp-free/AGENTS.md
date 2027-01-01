@@ -1190,9 +1190,8 @@ export function remediationNote(state,cli=ascCli()){
  // #2315: a part of a review host-session split names the whole review (its output directory, which --previous-review
  // takes as all its parts), so the command needs no other directory; probe takes one review's catalogue, so a split
  // review gets no probe steps.
- // #2192: after the second re-check any remaining High or Medium stops the loop and goes to the decision owner.
- // Questions of the second re-check: no re-check of them can follow (previousReviews; later commits still get a re-check
- // of their diff); after re-check 1 one reached gets the last.
+ // #2865: no round limit; any remaining High or Medium gets the next re-check after its fix commit, and a reached
+ // question gets an --in-scope-question re-check at any round.
  if(state.branch===null)return `${head}レビュー時に作業ブランチが確定していないため、判断者へ報告する。作業ブランチをチェックアウトし、許可を得て変更全体の新しい初回レビューを行う（未解決の指摘を引き継ぐ）。`;
  const q=x=>shellArg(x),subagent=state.host==='claude-subagent';
  // A new path that is not this run's own (an initial --output-dir may itself end in -recheckN) and does not exist yet (#2247 CodeRabbit).
