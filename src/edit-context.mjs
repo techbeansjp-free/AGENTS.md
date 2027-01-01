@@ -48,7 +48,7 @@ import {literalVariants} from './literal-vars.mjs';
 // #2730: the external-change guard reads a variable that the text sets to fixed text as that text, a value built from
 // such variables too (B=/abs; A=$B/x), in the words and the redirection targets
 const LITERAL=code=>literalVariants(code,{chain:true,targets:true});
-import {externalChangeDecision,switchedOff,launchStarts,launchDirs,launchPlace,launchCodes} from './external-change-guard.mjs';
+import {externalChangeDecision,switchedOff,launchStarts,launchDirs,launchPlace,launchCodes,launchedCommand} from './external-change-guard.mjs';
 // #2694: the launcher grammar of the external-change guard, given to the static reading of a Bash command
 // (src/bash-writes.mjs readCommand, commandBody) so that a launched command gets the guidance of the same command alone.
 const LAUNCH={launchStarts,launchDirs,launchPlace,launchCodes};
@@ -718,22 +718,33 @@ export function commitRuleDecision(cwd,worktree,options={}){
 }
 
 // #2681 (the coordinator's decision, comment 8290078809): a Host deny rule for git add or commit, applied to a top-level
-// `git -C <dir> add|commit`. Claude Code matches a rule such as `Bash(git commit:*)` against the command's start, so the
-// -C form that ASC's guidance shows would pass it; the rule is the user's own, so it is applied here (commit.rule). The
-// chain's form (review-run --pre-commit && git add && git commit && review-run) is a recommendation and is not judged.
+// `git -C <dir> add|commit` and to a `git commit` that a launcher read as written starts (setsid, stdbuf, mise exec --,
+// flock: launchedCommand). Claude Code matches a rule such as `Bash(git commit:*)` against the command's start, so these
+// forms would pass it; the rule is the user's own, so it is applied here (commit.rule). The chain's form (review-run
+// --pre-commit && git add && git commit && review-run) is a recommendation and is not judged.
 export function commitFormRuleDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=String(input.tool_input?.command??'');
- if(!/\bgit\b/.test(command)||!/\b(?:add|commit)\b/.test(command)||!command.includes('-C'))return null;
- const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:'/';
+ if(!/\bgit\b/.test(command)||!/\b(?:add|commit)\b/.test(command))return null;
+ const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
+ if(!cwd)return null;
  let words=[];const cmds=[];
  for(const t of lex(command)){if(t.t==='w'){words.push(t);continue;}if(words.length)cmds.push(words);words=[];}
  if(words.length)cmds.push(words);
+ const rule=(dir,text,at,exact)=>commitRuleDecision(cwd,dir,{...options.commitRules,commands:[text],...exact?{exact:true}:{},at,guard:'ASC',failClosed:options.failClosed});
  for(const ws of cmds){
-  if(ws[0]?.v!=='git'||ws[0].expand)continue;
-  const g=gitCall(ws),dir=g.dirs.length===1?g.dirs[0]:null;
-  if(!dir||dir.expand||!dir.v||(g.sub!=='add'&&g.sub!=='commit'))continue;
-  const d=commitRuleDecision(cwd,path.resolve(cwd,dir.v),{...options.commitRules,commands:[['git',g.sub,...g.rest.map(w=>w.v)].join(' ')],at:`\`git -C ${dir.v} ${g.sub}\``,guard:'ASC',failClosed:options.failClosed});
+  if(ws.some(w=>w.expand))continue;
+  const k=ws[0]?.v==='git'?0:launchedCommand(ws.map(w=>w.v));
+  if(k===null||ws[k]?.v!=='git')continue;
+  const g=gitCall(ws.slice(k)),dir=g.dirs.length===1?g.dirs[0]:null;
+  if(k>0){
+   // a launcher's commit, with or without -C, in the directory it names or the shell's
+   if(g.sub!=='commit'||g.dirs.length>1)continue;
+   const d=rule(dir?path.resolve(cwd,dir.v):cwd,ws.slice(k).map(w=>w.v).join(' '),'launcherの後ろの`git commit`',true);
+   if(d)return d;continue;
+  }
+  if(!dir||!dir.v||(g.sub!=='add'&&g.sub!=='commit'))continue;
+  const d=rule(path.resolve(cwd,dir.v),['git',g.sub,...g.rest.map(w=>w.v)].join(' '),`\`git -C ${dir.v} ${g.sub}\``,false);
   if(d)return d;
  }
  return null;

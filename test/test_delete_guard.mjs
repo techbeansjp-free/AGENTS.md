@@ -511,12 +511,14 @@ test('#2186: an inherited $TMPDIR or $HOME is the hook\'s own value when absolut
 test('#2186 review: an assignment, env, unset, eval, source or a function that may change $TMPDIR or $HOME keeps them unknown',()=>{
  const T=options.tempDirs[0];
  const at=(command,env={TMPDIR:`${T}/`,HOME})=>deleteDecision({tool_name:'Bash',cwd:REPO,tool_input:{command}},{...options,env});
+ // the one form read as setting the root: the function body is read
+ const READ_ROOT=new Set(['f(){ TMPDIR=/; }; f; rm -rf "$TMPDIR/etc"']);
  for(const c of ['TMPDIR=$HOME sh -c \'rm -rf "$TMPDIR/Documents"\'','env TMPDIR=/ bash -c \'rm -rf $TMPDIR/home/u/x\'','unset TMPDIR; rm -rf "$TMPDIR/etc"',
   'eval \'TMPDIR=/\'; rm -rf "$TMPDIR/etc"','export -n TMPDIR; sh -c \'rm -rf "$TMPDIR/etc"\'','source ./x.sh; rm -rf "$TMPDIR/a"','. ./x.sh; rm -rf "$TMPDIR/a"',
   'f(){ TMPDIR=/; }; f; rm -rf "$TMPDIR/etc"','function f { :; }; rm -rf "$TMPDIR/a"','read TMPDIR; rm -rf "$TMPDIR/a"','HOME=/ sh -c \'rm -rf "$HOME/.npm/x"\'',
   'declare -n R=TMPDIR; rm -rf "$TMPDIR/a"','printf -v HOME %s /; rm -rf "$HOME/.npm/x"']){
   // #2681: the value is unknown, so the target is not read and the command passes; a function that sets the root is still read.
-  const r=at(c);if(c.startsWith('f(){'))assert.equal(r?.decision,'deny',c);else assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);
+  const r=at(c);assert.equal(r?.decision??'pass',READ_ROOT.has(c)?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
  }
  // A copy of $HOME keeps the home checks; a cd into it leaves the directory unknown.
  for(const c of ['H="$HOME"; rm -rf "$H/Documents"','D=$HOME/Documents; rm -rf "$D"']){
@@ -596,11 +598,12 @@ test('#2186 (CodeRabbit): -delete as the value of a find test is a pattern, not 
  assert.equal(decide("find . -exec sh -c 'find / -name x -delete' \\;"),null,'#2681: the shell code of find -exec is not read');
 });
 test('#2186, #2681: a find run by find -exec or xargs passes; $"…" is read as "…" at every depth and a root read is refused',()=>{
+ const ROOT_READ=new Set(['r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))']);
  for(const c of ['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
   "ls | xargs sh -c 'find . -exec find / -delete \\;'",'echo / | xargs find -delete','echo / | xargs -n 1 find -delete',
   'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))',`find . -exec sh -c 'r$"m" -rf "$1"' _ {} \\;`]){
   // #2681: a root read in the text is refused; a find or shell code run by find -exec or xargs is not read, so it passes.
-  const r=decide(c);if(/^(r\$|sh -c|echo \$)/.test(c))assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);else assert.equal(r,null,c);
+  const r=decide(c);assert.equal(r?.decision??'pass',ROOT_READ.has(c)?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
  }
  for(const c of ['find . -exec find {} -name x -print \\;','find /tmp -name -delete -print','echo $"m"','ls | xargs find -name x -print'])assert.equal(decide(c),null,c);
 });

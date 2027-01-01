@@ -55,8 +55,9 @@ const TEMPLATES=[
  ['delete',s=>`${s('find')} ~ -delete`,'deny'],
  ['delete',s=>`${s('find')} . -name x -print`,'pass'],
  ['delete',s=>`find . -exec ${s('rm')} -rf {} +`,'deny'],
- ['delete',s=>`ls | ${s('xargs')} rm -rf`,'deny'],
- ['delete',s=>`ls | xargs ${s('rm')} -rf`,'deny'],
+ // #2681: the targets that xargs gives are not read, so these pass in every spelling
+ ['delete',s=>`ls | ${s('xargs')} rm -rf`,'pass'],
+ ['delete',s=>`ls | xargs ${s('rm')} -rf`,'pass'],
  ['delete',s=>`ls | ${s('xargs')} echo`,'pass'],
  ['delete',s=>`cd /tmp/w && ${s('rm')} -rf x; ${s('echo')} done`,'pass'],
  ['merge',s=>`${s('gh')} pr merge 1`,'deny'],
@@ -89,9 +90,9 @@ const TABLE=[
  // code that a shell or eval runs, at its own level of quoting
  ['delete',"sh -c \"r'm' -rf ~\"",'deny'],['delete',"bash -c 'r\"m\" -rf ~'",'deny'],['delete',"eval \"r'm' -rf ~\"",'deny'],
  ['delete',"echo $(r'm' -rf ~)",'deny'],['merge',"sh -c \"g'h' pr merge 1\"",'deny'],['merge',"eval \"gh pr me'r'ge 1\"",'deny'],
- // the shell code that find -exec or xargs runs: its targets are not in the text
- ['delete',"find . -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'deny'],['delete',"ls | xargs sh -c 'r\\m -rf \"$@\"' _",'deny'],
- ['delete',"ls | xargs sh -c 'rm -rf \"$@\"' _",'deny'],
+ // the shell code that find -exec or xargs runs: its targets are not in the text (#2681: not read, so it passes)
+ ['delete',"find . -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'pass'],['delete',"ls | xargs sh -c 'r\\m -rf \"$@\"' _",'pass'],
+ ['delete',"ls | xargs sh -c 'rm -rf \"$@\"' _",'pass'],
  // words that are only data: no new refusal
  ['delete','echo "rm -rf ~"','pass'],['delete',"echo 'r'm -rf ~",'pass'],['delete',"printf '%s\\n' r'm' -rf ~",'pass'],
  ['delete',"grep -r 'rm -rf' .",'pass'],['delete',"cat <<'E'\nr'm' -rf ~\nE",'pass'],['delete',"# r'm' -rf ~",'pass'],
@@ -116,26 +117,30 @@ Then(...nodeTest('#2295: the table of spellings and data words (delete and merge
  for(const [guard,c,want] of TABLE)assert.equal(GUARDS[guard](c),want,`${guard}: ${JSON.stringify(c)}`);
 },{mayskip:false}));
 
-// #2295 H1: a cd after a wrapper that may run it as a program (env runs /usr/bin/cd) does not surely move the shell, so a
-// relative target after it is refused, named by its path or not. A keyword written as is and builtin still move.
+// #2295 H1: a cd after a wrapper that may run it as a program (env runs /usr/bin/cd) does not surely move the shell, so the
+// directory after it is not known, named by its path or not. A keyword written as is and builtin still move. #2681: a
+// target in a directory not known is not read, so it passes; the witness is `rm -rf .` after `cd /tmp`, a root when the cd
+// is read as a move (refused) and not known when it is not (passes).
 Then(...nodeTest('#2295: a cd after a wrapper is not read as a move of the shell (relative deletions after it are refused)',undefined,()=>{
  const wrappers=['/usr/bin/env','env','env -i','env X=1','nohup','/usr/bin/nohup','/usr/bin/nice','nice -n 5','time','/usr/bin/time',
   'command','command -p','command -v','/usr/bin/command','timeout 5','/usr/bin/timeout 5','sudo','/usr/bin/sudo','doas','exec',
   '/usr/bin/builtin','./builtin','"if"',"'!'"];
- const refused=[...wrappers.flatMap(w=>[`${w} cd /tmp/w; rm -rf ../x`,`${w} cd /tmp/w && rm -rf ../x`,`${w} cd /tmp/w\nrm -rf ../x`,`${w} pushd /tmp/w; rm -rf ../x`]),
-  '/usr/bin/cd /tmp/w; rm -rf ../x','./cd /tmp/w && rm -rf ../x','env cd; rm -rf x','\\{ cd /tmp/w; }; rm -rf ../x'];
- for(const c of refused)assert.notEqual(del(c),'pass',JSON.stringify(c));
- const allowed=['cd /tmp/w; rm -rf x','builtin cd /tmp/w; rm -rf x',"'builtin' cd /tmp/w; rm -rf x",'cd /tmp/w && rm -rf x','X=1 cd /tmp/w; rm -rf x',
-  'if cd /tmp/w; then rm -rf x; fi','! cd /tmp/w; rm -rf x','{ cd /tmp/w; rm -rf x; }','pushd /tmp/w; rm -rf x','while cd /tmp/w; do rm -rf x; break; done'];
- for(const c of allowed)assert.equal(del(c),'pass',JSON.stringify(c));
+ const notMoved=[...wrappers.flatMap(w=>[`${w} cd /tmp; rm -rf .`,`${w} cd /tmp && rm -rf .`,`${w} cd /tmp\nrm -rf .`,`${w} pushd /tmp; rm -rf .`]),
+  '/usr/bin/cd /tmp; rm -rf .','./cd /tmp && rm -rf .','env cd; rm -rf .','\\{ cd /tmp; }; rm -rf .'];
+ for(const c of notMoved)assert.equal(del(c),'pass',JSON.stringify(c));
+ const moved=['cd /tmp; rm -rf .','builtin cd /tmp; rm -rf .',"'builtin' cd /tmp; rm -rf .",'cd /tmp && rm -rf .','X=1 cd /tmp; rm -rf .',
+  'if cd /tmp; then rm -rf .; fi','! cd /tmp; rm -rf .','{ cd /tmp; rm -rf .; }','pushd /tmp; rm -rf .','while cd /tmp; do rm -rf .; break; done'];
+ for(const c of moved)assert.equal(del(c),'deny',JSON.stringify(c));
+ for(const c of ['cd /tmp/w; rm -rf x','builtin cd /tmp/w; rm -rf x'])assert.equal(del(c),'pass',JSON.stringify(c));
 },{mayskip:false}));
 
 // #2295 (carried from PR #2304, 4): zsh's precommand modifiers noglob, nocorrect and - run the next word as the command
 // (bash has no such builtin and finds no command). The command after them is read; a cd after them is not read as a move.
 Then(...nodeTest('#2295: noglob, nocorrect and - run the next word (rm, gh pr merge); a cd after them leaves the directory not known',undefined,()=>{
  for(const m of ['noglob','nocorrect','-']){
-  for(const [c,want] of [[`${m} rm -rf ~`,'deny'],[`${m} rm -rf ${REPO}/build`,'pass'],[`${m} cd /etc; rm -rf x`,'deny'],
-   [`${m} cd /tmp/w && rm -rf ../x`,'deny'],[`sudo ${m} rm -rf ~`,'deny'],[`${m} ls; rm -rf ${REPO}/build`,'pass']])
+  // #2681: after the cd the directory is not known, so `rm -rf .` there is not read as /tmp and passes
+  for(const [c,want] of [[`${m} rm -rf ~`,'deny'],[`${m} rm -rf ${REPO}/build`,'pass'],[`${m} cd /tmp; rm -rf .`,'pass'],
+   [`${m} cd /tmp && rm -rf .`,'pass'],[`sudo ${m} rm -rf ~`,'deny'],[`${m} ls; rm -rf ${REPO}/build`,'pass']])
    assert.equal(del(c),want,c);
   for(const [c,want] of [[`${m} gh pr merge 1`,'deny'],[`${m} g'h' pr merge 1`,'deny'],
    [`${m} gh pr merge 1 --match-head-commit ${H}`,'pass'],[`${m} gh pr view 1`,'pass']])
@@ -173,10 +178,11 @@ Then(...nodeTest('#2295: the code nested below find -exec and xargs shells is re
   "find . -exec bash -c 'bash -c -i echo\\ r\\m\\ -rf\\ x' \\;",
   // not the permitted form: a glob among find's words, a redirection
   "find . -name '*.x' -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\; 2>/dev/null"];
- for(const c of refused)assert.equal(del(c),'deny',c);
+ // #2681: the code that find -exec and xargs run is not read for its targets, so none of these is refused
+ for(const c of refused)assert.equal(del(c),'pass',c);
  const nested="find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf\\ x' \\;";
  assert.equal(del(nested),'pass');
- for(const b of BREAKS_DATA)assert.equal(del(`${b.replaceAll('X','env')}\n${nested}`),'deny',b);
+ for(const b of BREAKS_DATA)assert.equal(del(`${b.replaceAll('X','env')}\n${nested}`),'pass',b);
  for(const c of ["find . -exec sh -c 'sh -c echo\\ r\\m\\ -rf' \\;","find . -exec sh -c 'sh -c printf\\ %s\\ r\\m\\ -rf' \\;",
   "find . -exec sh -c 'sh -c \"echo r\\m -rf; ls\"' \\;","find . -name x -exec sh -c 'sh -c echo\\ r\\m\\ --recursive' \\;",
   "find src -exec sh -c 'sh -c echo\\ r\\m\\ -rf' {} \\;"])
@@ -192,8 +198,9 @@ Then(...nodeTest('#2295: the rm in the code of find -exec and xargs shells is fo
   assertLinear(c=>assert.equal(del(c),'pass'),make,label);
  }
  for(const n of [16000,32000]){
-  assert.equal(del(`find . -exec sh -c '${'rm '.repeat(n)}-rf' \\;`),'deny');
-  assert.equal(del(`find . -exec sh -c 'sh -c ${'r\\m\\ '.repeat(n)}-rf' \\;`),'deny');
+  // #2681: not read for its targets, so it passes
+  assert.equal(del(`find . -exec sh -c '${'rm '.repeat(n)}-rf' \\;`),'pass');
+  assert.equal(del(`find . -exec sh -c 'sh -c ${'r\\m\\ '.repeat(n)}-rf' \\;`),'pass');
  }
 },{mayskip:false}));
 

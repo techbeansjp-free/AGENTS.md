@@ -147,8 +147,8 @@ Then(...nodeTest('#2594: rule-graph-check fails when a kind, a decision or a way
  const fresh=async(g,s)=>compareBaseline((await runChecks(g,{root,guidance:s})).violations,baseline).new.map(v=>v.key);
  assert.deepEqual(await fresh(graph,src),[]);
  assert.ok(graph.writeGuidance.length===Object.keys(WRITE_GUIDANCE).length);
- // an entry removed from the graph
- assert.deepEqual(await fresh({...graph,writeGuidance:graph.writeGuidance.filter(w=>w.kind!=='delete.root')},src),['missing:delete.root']);
+ // an entry removed from the graph (#2681: delete.root is the delete guard's only kind, so its decision is left without one too)
+ assert.deepEqual(await fresh({...graph,writeGuidance:graph.writeGuidance.filter(w=>w.kind!=='delete.root')},src),['decider:deleteDecision','missing:delete.root']);
  // a kind of the graph that the module does not have
  assert.deepEqual(await fresh({...graph,writeGuidance:[...graph.writeGuidance,{kind:'x.y',code:'code:src/delete-guard.mjs#deleteDecision'}]},src),['orphan:x.y']);
  // a new decision of the hook

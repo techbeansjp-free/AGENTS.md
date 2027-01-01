@@ -95,13 +95,18 @@ test('#2681: the memory write refusal is opt-in (ASC_MEMORY_GUARD=1)',t=>{
  assert.deepEqual(kindsOf(memoryWriteDecision(input,{env:{ASC_MEMORY_GUARD:'1'}})),['memory.bash']);
 });
 
-test('#2681: a Host deny rule for git commit is applied to git -C <dir> commit (commit.rule)',t=>{
+test('#2681: a Host deny rule for git commit is applied to git -C <dir> commit and a launcher\'s git commit (commit.rule)',t=>{
  const d=tempDir('asc-2681-rule-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));
  const file=path.join(d,'settings.json');fs.writeFileSync(file,JSON.stringify({permissions:{deny:['Bash(git commit:*)']}}));
  const call=command=>({tool_name:'Bash',cwd:d,tool_input:{command}});
  assert.deepEqual(kindsOf(commitFormRuleDecision(call(`git -C ${d} commit -m x`),{commitRules:{files:[file]}})),['commit.rule']);
  assert.deepEqual(kindsOf(commitFormRuleDecision(call(`git -C ${d} add -A && git -C ${d} commit -m x`),{commitRules:{files:[file]}})),['commit.rule']);
  assert.equal(commitFormRuleDecision(call(`git -C ${d} status`),{commitRules:{files:[file]}}),null);
+ // a git commit started by a launcher read as written, without -C (the Host matches the command's start only)
+ for(const c of ['setsid git commit -m x','mise exec -- git commit -am x','flock /tmp/l git commit -m x'])
+  assert.deepEqual(kindsOf(commitFormRuleDecision(call(c),{commitRules:{files:[file]}})),['commit.rule'],c);
+ // a plain git commit is the Host's own to match; a launcher not read as written is not judged
+ for(const c of ['git commit -m x','uv run git commit -m x','setsid git status'])assert.equal(commitFormRuleDecision(call(c),{commitRules:{files:[file]}}),null,c);
  fs.writeFileSync(file,JSON.stringify({permissions:{deny:['Bash(rm:*)']}}));
  assert.equal(commitFormRuleDecision(call(`git -C ${d} commit -m x`),{commitRules:{files:[file]}}),null);
 });

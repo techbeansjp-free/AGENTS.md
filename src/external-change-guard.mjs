@@ -1552,6 +1552,53 @@ export function launchDirs(cw,k){
  }
  return out.map(d=>UNKNOWN_DIR.test(d)?'$':d);
 }
+// The start of the command that a launcher (LAUNCHERS) runs as it is written, where the shell is (for the Host's rules
+// for git commit, commit.rule: mise exec -- git commit is read as git commit), read from the same grammar, or null. Only the plain form of the
+// launchers in AS_WRITTEN is read: the launcher's name, its subcommand there, the tools of mise exec before --, and an
+// optional -- before the command. AS_WRITTEN is kept to the launchers whose run of the program named on PATH, in the
+// shell's directory, is needed and known; any other is not read (uv run, which may lock and sync the project and
+// write uv.lock before it runs the command; one that looks the name up as a task or script of
+// the project first: pixi run, pdm run, pipenv run, poetry run; runs a package of that name: uvx, pnpm dlx, pixi exec;
+// runs its words as shell code: ssh, bun exec; runs elsewhere or with an environment it loads: chroot, systemd-run,
+// op run), nor is any option of the launcher (it may load an environment from a file: uv run --env-file; move the
+// command: mise exec --cd; or take the next word), nor another word (uv tool run). What the project's own settings
+// files put on PATH or in the environment (mise.toml [env] and _.path) is not
+// read, as for a git without a launcher under direnv.
+// setsid and stdbuf only start the program in a new session or with other buffers, in the same directory and environment
+// flock only takes a lock before it starts the program in the same directory and environment: its options (all known,
+// none of them moves the command or loads an environment) and its lock file are read too
+const AS_WRITTEN=new Set(['mise exec','mise x','setsid','stdbuf','flock']);
+// The words before the command of an AS_WRITTEN launcher that takes operands (flock): its options, their values and spec.skip
+// operands; false where they are not exactly so
+const asWrittenOperands=(spec,before)=>{
+ let n=0;
+ for(let i=0;i<before.length;i++){
+  const w=before[i];
+  const e=w.indexOf('=');
+  if(spec.code?.test(e>0?w.slice(0,e):w))return false;
+  if(e>0){if(!spec.value?.test(w.slice(0,e)))return false;continue;}
+  if(spec.value?.test(w)){i++;continue;}
+  if(/^-[A-Za-z]+$/.test(w)&&[...w.slice(1)].some((c,j,a)=>j===a.length-1&&spec.value?.test(`-${c}`))){i++;continue;}
+  if(w.startsWith('-')){if(!spec.flag?.test(w))return false;continue;}
+  n++;
+ }
+ return n===spec.skip;
+};
+// For commit.rule: the package runners (runner:true, read by the delete guard only) are not its launchers.
+export const launcherNamed=n=>!!launcher(n);
+export function launchedCommand(cw){
+ const n=cw.length?base(cw[0]):'',spec=launcher(n);
+ if(!spec)return null;
+ const ls=launchStarts(cw);
+ if(!ls||ls.cut||ls.join||!ls.starts.length)return null;
+ const k=Math.min(...ls.starts),dashed=cw[k-1]==='--',before=cw.slice(1,dashed?k-1:k);
+ if(k<1||!ls.plain(dashed?k-1:k)||spec.tools&&!dashed||launchDirs(cw,k).length)return null;
+ if(spec.skip)return AS_WRITTEN.has(n)&&asWrittenOperands(spec,before)?k:null;
+ if(before.some(w=>w.startsWith('-')))return null;
+ const [sub,...rest]=spec.sub?before:[undefined,...before];
+ if(!AS_WRITTEN.has(spec.sub?`${n} ${sub}`:n))return null;
+ return rest.length&&!spec.tools?null:k;
+}
 function launchAt(cw,reps=[]){
  if(!cw.length)return [];
  const n=base(cw[0]),ls=launchStarts(cw,reps);

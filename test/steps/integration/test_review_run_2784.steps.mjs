@@ -82,9 +82,9 @@ Then(...nodeTest('#2784: a preCommitCommand that is not an argv stops, and one t
  const r=await runChain(chain(bad),bad.deps);
  assert.equal(r.exitCode,2,r.stdout);assert.deepEqual(r.ran,['review-run --pre-commit']);assert.equal(git(bad.repo,'rev-parse','HEAD'),head);
  assert.match(r.stdout,/preCommitCommandが、空でない文字列の配列（argv）でない。testしていない。commitしていない。/);assert.equal(bad.testRuns(),0);
- // Never run: the guard stops it before it starts (#2829: the guards only deny; a git operation chosen at run time, which
- // would be the harmless git status if it ran).
- for(const argv of [['sh','-c','echo status | xargs git']]){
+ // Never run: the guard stops it before it starts (#2829: the guards only deny). #2681: a gh pr merge without the HEAD,
+ // refused because the commands ASC starts run with the merge guard on (startedEnv); in the fixture gh is not a real call.
+ for(const argv of [['sh','-c','gh pr merge 1 --merge']]){
   const f=setup(t,{testCommand:true,light:{preCommitCommand:argv}});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);edit(f);
   const before=git(f.repo,'rev-parse','HEAD');
   const s=await runChain(chain(f),f.deps);

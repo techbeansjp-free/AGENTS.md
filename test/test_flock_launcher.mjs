@@ -9,6 +9,7 @@ process.env.ASC_MERGE_GUARD='1';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {deleteDecision} from '../src/delete-guard.mjs';
+import {launchedCommand,launcherNamed} from '../src/external-change-guard.mjs';
 import {mergeDecision} from '../src/merge-guard.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +22,16 @@ const merge=command=>mergeDecision({tool_name:'Bash',cwd:REPO,tool_input:{comman
 const FLOCKS=['flock /tmp/l','flock -w 5 /tmp/l','flock -nw 5 /tmp/l','flock -w5 /tmp/l','flock --timeout=5 /tmp/l','flock --wait 5 /tmp/l',
  'flock -E 3 /tmp/l','flock -E3 /tmp/l','flock --conflict-exit-code 3 /tmp/l','flock -s /tmp/l','flock -x -n /tmp/l','flock -o /tmp/l',
  'flock -F /tmp/l','flock --verbose /tmp/l','flock -u /tmp/l','flock /tmp/l --'];
+
+test('flock is a launcher of the shared table; launchedCommand reads its lock file and options as written (fails before the fix)',()=>{
+ assert.equal(launcherNamed('flock'),true);
+ for(const f of FLOCKS){const cw=`${f} git commit -m x`.split(' ');assert.equal(cw[launchedCommand(cw)],'git',f);}
+ // the second operand is the command (/tmp/m), not git
+ assert.equal(launchedCommand('flock /tmp/l /tmp/m git commit'.split(' ')),2);
+ // not read as written: an unknown option, -c (code), a value glued to --command, no command
+ for(const c of ['flock -Z /tmp/l git commit','flock /tmp/l -c git','flock --command=x /tmp/l git commit','flock 9'])
+  assert.equal(launchedCommand(c.split(' ')),null,c);
+});
 
 test('the delete guard judges a deletion behind flock as the deletion written alone, also in its -c code (fails before the fix)',()=>{
  for(const f of FLOCKS){

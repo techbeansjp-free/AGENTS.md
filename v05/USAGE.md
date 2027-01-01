@@ -1032,7 +1032,7 @@ repositoryの根で`.git`や親に一致し得る部分glob（`.gi?`・`.g*`・`
 
 ### 実行の時に決まるgh・gitの操作を読む
 
-この拒否は外した。以前の版は、`gh`・`git`の操作を選ぶ語（commandとsubcommandとその前のoption）が`xargs`・`parallel`・`find -exec`・`fd -x`の入力かコマンド置換で実行の時に決まる命令と、読み切れないcodeに多すぎる語を渡す命令・深すぎるwrapperの入れ子を拒否していたが、守った実例が無く書き直しの最大の原因だったので、この版では止めない（#2681）。`ASC_MERGE_GUARD=1`の時は、mergeの判定（[mergeの直前に期待HEADの拘束を確かめる](#mergeの直前に期待headの拘束を確かめる)）が、`gh pr merge`になり得る形（`echo pr | xargs -I{} gh {} merge 1`・`gh "$X" pr merge 1`等）を自分で拒否する。
+この拒否は外した。以前の版は、`gh`・`git`の操作を選ぶ語（commandとsubcommandとその前のoption）が`xargs`・`parallel`・`find -exec`・`fd -x`の入力かコマンド置換で実行の時に決まる命令と、読み切れないcodeに多すぎる語を渡す命令・深すぎるwrapperの入れ子を拒否していたが、守った実例が無く書き直しの最大の原因だったので、この版では止めない。`ASC_MERGE_GUARD=1`の時は、mergeの判定（[mergeの直前に期待HEADの拘束を確かめる](#mergeの直前に期待headの拘束を確かめる)）が、`gh pr merge`になり得る形（`echo pr | xargs -I{} gh {} merge 1`・`gh "$X" pr merge 1`等）を自分で拒否する。
 
 hookはこの読取りを、下のscriptとwrapperの中の判定に使う。`env`・`sudo`・`timeout`等の前置き、起動役（`mise exec --`・`uv run`・`setsid`等）、`bash -c`・`sh -c`・`eval`・shellへのhere-document・`$(…)`の中も読む。判定はcommandの字句を読み、network・別processを使わない。Monitorツールのcommandも、Bashのcommandとして同じに判定する。ASCが自分で起動する検証の命令（`review-run`・`host-session`の再確認・`local-check`）と起動時の確認のshimも同じ判定を使う。
 
@@ -1046,7 +1046,7 @@ hookはこの読取りを、下のscriptとwrapperの中の判定に使う。`en
 
 Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確認を求める。auto-memory（`<設定directory>/projects/<project>/memory/`）はその外にあり、WriteとEditの道具なら確認なしで書ける。Bashで書くと、memoryを更新するたびに利用者の確認が要る。
 
-利用者が`ASC_MEMORY_GUARD=1`（`on`・`true`・`yes`も可）を置いた時だけ、同じhookは、Bashのcommandがこのsessionのmemoryへ書くとき（heredoc・`echo >>`・`tee`・`sed -i`・`cp`・`mv`の宛先、`cd`の後の相対path、`~`と`$HOME`）、確認を求めずに拒否（`permissionDecision: "deny"`）する（既定では止めず、Hostの確認に任せる。#2681）。理由には「WriteかEditで書き直す」が入り、Agentは書き直して続ける。許可は返さず、権限も広げない。memoryの場所はhookの入力の`transcript_path`から求め、transcript・作業directory・そのmain checkoutのprojectのmemoryを対象にする（worktreeで始めたsessionのmemoryはrepositoryのprojectの下にある）。利用者の設定（`~/.claude/settings.json`）の`autoMemoryDirectory`で移したmemoryも対象にする。projectの設定（`.claude/settings.json`・`.claude/settings.local.json`）の値は読まない。repositoryが渡すfileで、拒否する場所を決めさせないためで、そこだけで移したmemoryはこれまでどおりHostが扱う。
+利用者が`ASC_MEMORY_GUARD=1`（`on`・`true`・`yes`も可）を置いた時だけ、同じhookは、Bashのcommandがこのsessionのmemoryへ書くとき（heredoc・`echo >>`・`tee`・`sed -i`・`cp`・`mv`の宛先、`cd`の後の相対path、`~`と`$HOME`）、確認を求めずに拒否（`permissionDecision: "deny"`）する（既定では止めず、Hostの確認に任せる）。理由には「WriteかEditで書き直す」が入り、Agentは書き直して続ける。許可は返さず、権限も広げない。memoryの場所はhookの入力の`transcript_path`から求め、transcript・作業directory・そのmain checkoutのprojectのmemoryを対象にする（worktreeで始めたsessionのmemoryはrepositoryのprojectの下にある）。利用者の設定（`~/.claude/settings.json`）の`autoMemoryDirectory`で移したmemoryも対象にする。projectの設定（`.claude/settings.json`・`.claude/settings.local.json`）の値は読まない。repositoryが渡すfileで、拒否する場所を決めさせないためで、そこだけで移したmemoryはこれまでどおりHostが扱う。
 
 次の場合は判定せず、これまでどおりHostが扱う：memoryを読むだけのcommand、他の場所への書込み、別のprojectのmemory、memoryのfileの削除（`rm`等）とmemoryからの移動（WriteとEditでは削除も移動もできない）、`transcript_path`が無い・相対・別の形（Codex）のとき、判定に失敗したとき。新しいsessionには、最初のcommandの前にSessionStartのhookが、ASCの書き方の一覧の1行として同じ書き方を届ける（[compaction後に現在地を差し込む](#compaction後に現在地を差し込む)の「書き方の一覧」）。拒否の理由と一覧の行は、同じ書き方の正本（`src/write-guidance.mjs`）を引く。
 
@@ -1077,7 +1077,7 @@ Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確�
 
 ### `gh api`でのrefの書換え・merge・repositoryの削除を止める（opt-in）
 
-利用者が`ASC_GH_WRITE_GUARD=1`（`on`・`true`・`yes`も可。置き場所は`ASC_MERGE_GUARD`と同じ）を置いた時だけ、同じhookは、GitHubのAPIを直接呼ぶ`gh api`と`gh repo sync --force`のうち、次のものを拒否（`permissionDecision: "deny"`）する（既定では止めず、Hostの権限とrepositoryの保護に任せる。#2681。mergeの経路は`ASC_MERGE_GUARD=1`の時、読めない形はどちらかを置いた時に拒否する。ASCが自分で起動する検証の命令（`review-run`の`--test-command`等）では、`ASC_GH_WRITE_GUARD=0`で外さない限り働く）。理由には通る書き方が入る。判定の表は1つのmodule（`src/gh-api-write.mjs`）にあり、命令の語（argv）だけを読む。「gh・gitの起動時の確認」の節のshimを入れていれば、shimも起動時の引数を同じ表で判定し、hookの読めないwrapperの中の呼出しも止める。
+利用者が`ASC_GH_WRITE_GUARD=1`（`on`・`true`・`yes`も可。置き場所は`ASC_MERGE_GUARD`と同じ）を置いた時だけ、同じhookは、GitHubのAPIを直接呼ぶ`gh api`と`gh repo sync --force`のうち、次のものを拒否（`permissionDecision: "deny"`）する（既定では止めず、Hostの権限とrepositoryの保護に任せる。mergeの経路は`ASC_MERGE_GUARD=1`の時、読めない形はどちらかを置いた時に拒否する。ASCが自分で起動する検証の命令（`review-run`の`--test-command`等）では、`ASC_GH_WRITE_GUARD=0`で外さない限り働く）。理由には通る書き方が入る。判定の表は1つのmodule（`src/gh-api-write.mjs`）にあり、命令の語（argv）だけを読む。「gh・gitの起動時の確認」の節のshimを入れていれば、shimも起動時の引数を同じ表で判定し、hookの読めないwrapperの中の呼出しも止める。
 
 - mergeの経路：RESTの`pulls/<番号>/merge`への書込み、GraphQLの`mergePullRequest`・`enablePullRequestAutoMerge`。合格した`merge-check`の記録と確認済みHEADを照合できないため、`ASC_MERGE_GUARD=1`の時に拒否する。ASCのmergeは`gh pr merge … --match-head-commit <完全SHA>`か、`merge-check`の`next`の`enqueuePullRequest`で行う（`enqueuePullRequest`は前の節のとおり記録と照合し、記録があれば通す）。既定ではこの項目だけ働かない（前の節の`gh pr merge`の拒否と`enqueuePullRequest`の記録の照合も同じく働かない）。
 - force：RESTの`git/refs/<ref>`の`force`（`-F force=false`と無い場合を除く。`-f force=…`の文字列もforceとみなす）、GraphQLの`updateRef`の`force: true`、`gh repo sync --force`。作業用のbranchでも拒否する（`git push --force`と同じ扱い）。

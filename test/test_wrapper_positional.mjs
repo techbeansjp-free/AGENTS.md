@@ -244,11 +244,11 @@ test('the readings of a forwarding command are bounded before they are made: a l
  assert.equal(large.length,0);
  assert.equal(decide(`bash es.sh x ${big}`,dir),null);
  // review 2681-002 M4: a script read that runs a linter on each of many long paths passes; the same words given to a
- // script not read are refused past the bounds
+ // script not read pass too (the refusal past the bounds, external.tails, is gone)
  put('lint.sh','#!/bin/bash\nwhile [ $# -gt 0 ]; do eslint "$1"; shift; done\n');
  const paths=Array.from({length:80},(_,i)=>`src/${'d'.repeat(90)}/f${i}.mjs`).join(' ');
  assert.equal(decide(`bash lint.sh ${paths}`,dir),null);
- assert.equal(decide(`cd "$D" && bash lint.sh ${paths}`,dir)?.decision,'deny');
+ assert.equal(decide(`cd "$D" && bash lint.sh ${paths}`,dir),null);
  // review 007 N1: lines that only read $1 do not use up the bound of a "$@" replaced exactly: gh "$@" after 31 of them is
  // still judged as gh pr merge 1, and cargo "$@" after them still passes
  const echoes=Array.from({length:31},()=>'echo "arg: $1"').join('\n');

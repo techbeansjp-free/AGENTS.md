@@ -3308,10 +3308,10 @@ test('segmentDiffText keeps every byte, stays within the limit, and cuts at a fi
  assert.deepEqual(segmentDiffText(text,1e6),[text]);
 });
 
-// #2313: the route-2 Reviewer launched with the model host-session recorded when it prepared the request is ASC's choice,
-// not the parent's: the model gate does not stop it. Another model, a prompt without the prepared request, and an older
-// record without agentModel are stopped as before (fail closed).
-test('#2313: the model gate lets the prepared asc-independent-reviewer with the recorded model through; fable, an unprepared prompt and an older record are stopped',async t=>{
+// #2313: host-session records the model of the route-2 Reviewer it prepares. #2681: no launch is refused by a model gate
+// any more (the model-selection rule is given as context with the first launch), so the prepared reviewer, another model,
+// an unprepared prompt, another subagent type and an older record all pass.
+test('#2313: host-session records the reviewer model; no subagent launch is refused by a model gate (#2681)',async t=>{
  const f=subagentFixture(t);f.install(f.primary);
  const prepared=await runHostSession(f.options),statusFile=path.join(f.options.outputDir,'status.json');
  assert.equal(JSON.parse(fs.readFileSync(statusFile,'utf8')).agentModel,'opus','the model the next step names is recorded');
@@ -3321,16 +3321,11 @@ test('#2313: the model gate lets the prepared asc-independent-reviewer with the 
  const stateDir=path.join(f.root,'gate-state');
  const launch=(model,prompt,sid,type='asc-independent-reviewer',tool='Agent')=>{const s=preToolUseWithDelivery({session_id:sid,cwd:f.primary,tool_name:tool,tool_input:{description:'r',prompt,subagent_type:type,model,run_in_background:false}},{stateDir,decision:{env:{}}});return s?JSON.parse(s).hookSpecificOutput:{};};
  const given=`${prepared.request} を読んで従う`;
- assert.equal(launch('opus',given,'p1').permissionDecision,undefined,'the recorded model: not stopped');
- assert.equal(launch('fable',given,'p2').permissionDecision,'deny','another model: stopped');
- assert.equal(launch('opus','自作の依頼を読んで従う','p3').permissionDecision,'deny','no prepared request: stopped');
- // (PR #2313 initial review part-04 M1) The prepared request and the recorded model with another subagent type: stopped;
- // the Task tool with the same input keeps each result.
- assert.equal(launch('opus',given,'p5','general-purpose').permissionDecision,'deny','another subagent_type: stopped');
- assert.equal(launch('opus',given,'p6','general-purpose','Task').permissionDecision,'deny','Task, another subagent_type: stopped');
- assert.equal(launch('opus',given,'p7','asc-independent-reviewer','Task').permissionDecision,undefined,'Task, the prepared reviewer: not stopped');
+ for(const [model,prompt,sid,type,tool] of [['opus',given,'p1'],['fable',given,'p2'],['opus','自作の依頼を読んで従う','p3'],['opus',given,'p5','general-purpose'],
+  ['opus',given,'p6','general-purpose','Task'],['opus',given,'p7','asc-independent-reviewer','Task']])
+  assert.equal(launch(model,prompt,sid,type,tool).permissionDecision,undefined,sid);
  const old=JSON.parse(fs.readFileSync(statusFile,'utf8'));delete old.agentModel;fs.writeFileSync(statusFile,JSON.stringify(old));
- assert.equal(launch('opus',given,'p4').permissionDecision,'deny','an older record without agentModel: stopped');
+ assert.equal(launch('opus',given,'p4').permissionDecision,undefined,'an older record without agentModel');
 });
 // #2493: an earlier question the decision owner decided (対象外 or 保留) in a PR comment went to every later review as an
 // unresolved question, and the Reviewer counted it as a Medium each time. The request now gives it as decided, read

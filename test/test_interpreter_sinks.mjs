@@ -1,5 +1,5 @@
-// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other gh rows only with ASC_GH_WRITE_GUARD=1 (both off by default).
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 /**
  * Interpreter code written in the Bash command (python3 -c, python3 - <<'EOF', node -e, a script written in the
  * command) is judged by what reaches the places that run something (the sinks: a process launch, an evaluation of
@@ -14,7 +14,7 @@ import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 
-const ENV={HOME:'/home/user',ASC_MERGE_GUARD:'1'};
+const ENV={HOME:'/home/user',ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'};
 const repo=(()=>{const d=tempDir('asc-sinks-');fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'draft.md'),'# PR\n\nbody\n');return d;})();
 const decide=(command,cwd=repo)=>{const d=toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:ENV});return d?`${d.decision}:${[...(d.kinds??[])].join('+')}`:'pass';};
 const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
@@ -217,13 +217,13 @@ test('the CodeRabbit forms on the merged HEAD: links where the interpreter runs,
  assert.equal(decide(`python3 -c "import urllib.request; urllib.request.urlopen(urllib.request.Request('https://e.com', None, {}, None, False, 'GET'))"`),'pass');
  assert.match(decide(`node -e "const note = 'terraform apply';\nrequire('fs').rmSync('/home', {\n  ['recursive']: true,\n  force: true\n});"`),/^deny:delete/);
 });
-test('review 013 M1: a code with a launch does not keep the launches and deletes of the codes after it from the other guards, and a launch past the bound is refused',()=>{
+test('review 013 M1: a code with a launch does not keep the launches and deletes of the codes after it from the other guards, and a launch past the bound passes unread',()=>{
  // the commands after a code with a launch are read too
  assert.match(decide(`python3 -c "import os; os.system('terraform apply')"; python3 -c "import shutil; shutil.rmtree('/home')"`),/^deny:delete/);
  assert.match(decide(`python3 -c "import os; os.system('terraform apply')"; python3 -c "import subprocess; subprocess.run(['gh','pr','merge','1'])"`),/^deny:merge/);
- // launches past the bound may hold a merge or a deletion that is not judged: refused
+ // #2681: launches past the bound are not read; an unread code is no longer refused (only explicit root deletes are)
  const many=Array.from({length:70},(_,i)=>`os.system('echo ${i}')`).join('; ');
- assert.match(decide(`python3 -c "import os; ${many}"`),/^deny:/);
+ assert.equal(decide(`python3 -c "import os; ${many}"`),'pass');
  // within the bound they pass as before
  const few=Array.from({length:5},(_,i)=>`os.system('echo ${i}')`).join('; ');
  assert.equal(decide(`python3 -c "import os; ${few}"`),'pass');

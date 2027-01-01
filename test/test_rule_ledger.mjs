@@ -68,8 +68,10 @@ const MUST_STAY_BLOCKS={
  'batch-answer-scope':'0ef93eacf99c5b05',
  'principle-parallel':'a0ba6a41a323048e',
  // #2179 (astra・Fable on #2313): the short merge and model-selection paragraphs that hold these boundaries.
+ // #2681: the model paragraph's hook parenthesis now says the rule comes with the first launch's result (no refusal); the
+ // three boundary sentences are unchanged.
  'merge-grant-explicit':'09132a14734ff93f','merge-not-inferred':'09132a14734ff93f','merge-grant-excludes-release':'09132a14734ff93f',
- 'fable-astra-explicit':'61d0a225fa2519e4','snapshot-explicit':'61d0a225fa2519e4','controller-explicit':'61d0a225fa2519e4',
+ 'fable-astra-explicit':'4f8547527fd716d8','snapshot-explicit':'4f8547527fd716d8','controller-explicit':'4f8547527fd716d8',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).
