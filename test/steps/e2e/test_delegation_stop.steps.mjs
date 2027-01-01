@@ -565,3 +565,43 @@ Then(...nodeTest('#2380: the reasons do not tell the Agent to end: it goes on wi
  assert.match(d.reason,/起票せず作業を続ける（無ければ終える）/);
  assert.match(d.reason,/同じ条件では再び示さない/);
 },{mayskip:false}));
+
+// #2778 (review 005 M1, L1): through reviewStopDecision (unreviewedHead: the base from reviewBase, the newest run), a
+// committed fix of the small-code tier after one first review with a Medium asks for no re-check, also after a clean
+// merge of the base; a merge Git does not reproduce (edited after the merge) or of a branch not on the base still blocks.
+Then(...nodeTest('#2778: the Stop hook takes the small-code fix and a clean base merge after it, and blocks an edited merge',undefined,t=>{
+ const CODE='lib/calc.mjs',RESULT=['## ASC findings','- M1 add ignores strings','```asc-findings',
+  JSON.stringify([{id:'M1',severity:'Medium',basis:'requirement',where:`${CODE}:1`,counterexample:"add('1',2) -> 3",expressible:'test',sameKind:[]}]),'```','ASC-REVIEW high=0 medium=1 low=0',''].join('\n');
+ const write=(dir,file,text,message)=>{fs.mkdirSync(path.dirname(path.join(dir,file)),{recursive:true});fs.writeFileSync(path.join(dir,file),text);f.g(dir,'add','.');f.g(dir,'commit','-qm',message);return f.g(dir,'rev-parse','HEAD');};
+ const f=reviewFixture(t),start=f.g(f.wt,'merge-base','main','HEAD');
+ const reviewed=write(f.wt,CODE,'export const add=(a,b)=>a+b;\n','add');
+ const identity={branch:'fix/1-x',gitDir:path.dirname(f.state),gitCommonDir:path.join(f.repo,'.git'),targetDirectory:f.wt};
+ evidence(path.join(f.state,'001','review'),reviewed,{verdict:{high:0,medium:1,low:0},result:RESULT,diff:{mergeBase:start},identity});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the reviewed HEAD');
+ const fixed=write(f.wt,CODE,'export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the committed small-code fix');
+ // (CodeRabbit on 682f6ccc2) A newer review record that cannot be read is not replaced by the older first review: it blocks.
+ const broken=path.join(f.state,'002','review');fs.mkdirSync(broken,{recursive:true});fs.writeFileSync(path.join(broken,'status.json'),'{');
+ assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','a newer unreadable review record');
+ fs.rmSync(path.join(f.state,'002'),{recursive:true,force:true});
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'the record removed: taken again');
+ // A clean merge of the base after the fix.
+ write(f.repo,'lib/other.mjs','export const other=1;\n','base moves');
+ f.g(f.wt,'merge','-q','--no-edit','main');
+ assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'a clean merge of the base');
+ // The same merge edited by hand (its tree differs from Git's automatic merge): a re-check is asked for.
+ fs.appendFileSync(path.join(f.wt,CODE),'export const sub=(a,b)=>a-b;\n');f.g(f.wt,'add','.');f.g(f.wt,'commit','-q','--amend','--no-edit');
+ assert.equal(f.g(f.wt,'rev-list','--parents','-n','1','HEAD').split(' ').length,3,'still a merge');
+ assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','an edited merge');
+ // A conflicting merge resolved by hand: blocks.
+ f.g(f.wt,'reset','-q','--hard',fixed);
+ write(f.repo,CODE,'export const add=(a,b)=>+a + +b;\n','base edits the same line');
+ const conflict=spawnSync('git',['-C',f.wt,'-c','user.name=t','-c','user.email=t@example.invalid','merge','-q','--no-edit','main'],{encoding:'utf8'});
+ assert.notEqual(conflict.status,0,'the merge conflicts');
+ fs.writeFileSync(path.join(f.wt,CODE),'export const add=(a,b)=>Number(a)+Number(b);\n');f.g(f.wt,'add','.');f.g(f.wt,'commit','-q','--no-edit');
+ assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','a conflicting merge resolved by hand');
+ // A merge of a branch that is not on the base: blocks.
+ f.g(f.wt,'reset','-q','--hard',fixed);f.g(f.wt,'checkout','-q','-b','side',reviewed);write(f.wt,'lib/side.mjs','export const s=1;\n','side');
+ f.g(f.wt,'checkout','-q','fix/1-x');f.g(f.wt,'merge','-q','--no-edit','side');
+ assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block','a merge of a branch not on the base');
+},{mayskip:false}));

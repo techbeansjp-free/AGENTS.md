@@ -47,7 +47,7 @@ test('base merge: lists without modes ask for the trees, and a path both sides c
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reproducedMerge,carried,patchParts} from '../src/base-merge.mjs';
-import {checkReviewed} from '../src/merge-check.mjs';
+import {checkReviewed,quickReviewed} from '../src/merge-check.mjs';
 import {remediationScope} from '../src/host-session.mjs';
 
 const ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.com',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.com'};
@@ -121,6 +121,23 @@ test('union merge (the reported case): A, B and C each add a row; each base merg
  expectClean(reproducedMerge(r.dir,sides(r)),'C after A and B');
  assert.equal(fs.readFileSync(path.join(r.dir,'history.md'),'utf8').split('\n').filter(line=>/^\| [ABC] \|$/.test(line)).length,3);
  if(supported)assert.equal(checkReviewed(gh,'o/r',r.sha('HEAD'),reviewedC,'main',r.dir).status,'pass');
+});
+
+// (CodeRabbit on 682f6ccc2) The small-code tier's walk (quickReviewed) takes a base merge the path lists refuse when Git
+// reproduces it in the local clone, as checkReviewed does, also with a fix commit after the merge.
+test('small-code: a base merge Git reproduces, followed by a fix commit, is taken with the local clone only',()=>{
+ const r=unionRepo();
+ const reviewedB=r.sha('B');mergeMain(r,'B');r.write('fix.txt','fix\n');const head=r.commit('fix');
+ const gh=ghFrom(r),tier=()=>({tier:'small-code',detail:'small-code at the PR HEAD'});
+ const without=quickReviewed(gh,'o/r',head,reviewedB,tier,1,'main');
+ assert.equal(without.pass,false);assert.match(without.detail,/is not a clean merge of main: both sides changed history\.md/);
+ const withGit=quickReviewed(gh,'o/r',head,reviewedB,tier,1,'main',r.dir);
+ if(supported)assert.equal(withGit.pass,true,withGit.detail);else assert.equal(withGit.pass,false);
+ // A merged parent not on the base is refused before Git is asked.
+ r.ok('checkout','-q','-b','side',reviewedB);r.write('side.txt','s\n');r.commit('side');
+ r.ok('checkout','-q','B');r.ok('merge','-q','--no-ff','--no-verify','side','-m','merge side');
+ const off=quickReviewed(gh,'o/r',r.sha('HEAD'),reviewedB,tier,1,'main',r.dir);
+ assert.equal(off.pass,false);assert.match(off.detail,/is not on main; it needs its re-check/);
 });
 
 test('control: the base changed another path, accepted by the path rule and by Git alike',()=>{

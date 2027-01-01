@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {settles,questionOpenAt,chainFindingList,sameRepositoryName} from './question-decisions.mjs';
-import {riskGate,deployReasons,isWorkflowFile,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED} from './risk-check.mjs';
+import {riskGate,deployReasons,isWorkflowFile,textFacts,countedFiles,CONFIG_FILE,parseLightConfig,PROTECTED,smallCodeLimits,isTestFile} from './risk-check.mjs';
 import {verifyLocalCheck} from './local-check.mjs';
 import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEvidence} from './review-run.mjs';
 import {chainVerification} from './review-record.mjs';
@@ -453,6 +453,49 @@ export function checkReviewed(gh,repo,head,reviewed,base,local=null){
  return item('reviewedHead','pass',`the PR HEAD is the reviewed HEAD ${reviewed} plus ${chain.length} clean merge(s) of ${base}; required checks are read on the PR HEAD; the semantic consistency of the merged base is still the Agent's check (merge-grant.md)`,{chain});
 }
 
+/** The small-code tier after one first review without High: commits after the reviewed HEAD need no re-check when the PR
+ * HEAD descends from it and the tier computed at the PR HEAD is still small-code. Every merge among them is a clean merge
+ * of the base (CodeRabbit on da9bdff20: also without a deploy on merge, as checkReviewed asks; a fix after a merge does not
+ * hide it). When the merge starts a deploy, the review must also have no Medium (its recorded count), and the other
+ * commits may only change test files. With the first review's Medium open (mediumOpen), at least one commit with one
+ * parent must change the tree of its parent (CodeRabbit on 9a282cccf: an empty commit is no fix). */
+export function quickReviewed(gh,repo,head,reviewed,smallTier,medium,base,local=null,mediumOpen=false){
+ const c=gh(['api',`repos/${repo}/compare/${reviewed}...${head}`]);
+ if(c.status!=='ahead'||c.merge_base_commit?.sha!==reviewed)return {pass:false,detail:`${head} does not descend from the reviewed HEAD ${reviewed} (compare ${c.status})`};
+ const t=smallTier();
+ if(t.tier!=='small-code')return {pass:false,detail:`not the small-code tier at the PR HEAD (${t.detail})`};
+ const deploy=t.deploy?`the merge starts a deploy (${t.deploy}), and `:'';
+ if(t.deploy&&medium!==0)return {pass:false,detail:`${t.detail}, and the merge starts a deploy (${t.deploy}): the first review must report medium=0 (it reports ${medium})`};
+ let fixed=false;
+ for(let sha=head,depth=0;sha!==reviewed;depth++){
+  if(depth>=MAX_BASE_MERGES*2)return {pass:false,detail:`the reviewed HEAD ${reviewed} is not reached within ${MAX_BASE_MERGES*2} commits from ${head}`};
+  const info=gh(['api',`repos/${repo}/commits/${sha}`]),parents=(info.parents??[]).map(p=>p.sha);
+  if(parents.length===2){
+   const onBase=gh(['api',`repos/${repo}/compare/${parents[1]}...${encodeURIComponent(base)}`]);
+   if(!['identical','ahead'].includes(onBase.status))return {pass:false,detail:`${deploy}${sha} after the review is not a clean merge of ${base}: its merged parent ${parents[1]} is not on ${base}; it needs its re-check`};
+   // (CodeRabbit on 682f6ccc2) As checkReviewed: a merge GitHub's path lists do not accept (or cannot list) is accepted
+   // when Git reproduces it in the local clone (reproducedMerge).
+   let unclean,listError=null;
+   try{unclean=cleanMerge(gh,repo,sha,parents[0],parents[1]);}catch(error){if(!local)throw error;listError=error;unclean=error.message;}
+   const git=unclean&&local?reproducedMerge(local,{merge:sha,pr:parents[0],base:parents[1]}):null;
+   if(listError&&!git?.clean)throw listError;
+   if(unclean&&!git?.clean)return {pass:false,detail:`${deploy}${sha} after the review is not a clean merge of ${base}: ${unclean}; it needs its re-check`};
+  }else if(parents.length===1){
+   // A tree that cannot be read is no change (the Medium keeps its fix asked for).
+   if(mediumOpen&&!fixed){const tree=info.commit?.tree?.sha,before=gh(['api',`repos/${repo}/commits/${parents[0]}`]).commit?.tree?.sha;fixed=Boolean(tree&&before&&tree!==before);}
+   if(t.deploy){
+    // (CodeRabbit on da9bdff20) compare lists at most 300 files and does not say it cut the list: 300 is unreadable.
+    const d=gh(['api',`repos/${repo}/compare/${parents[0]}...${sha}`]),files=Array.isArray(d.files)&&d.files.length<300?d.files:null;
+    const other=files===null?'(its files cannot be read, or reach the 300-file limit of compare)':files.flatMap(f=>[f.filename,...(f.previous_filename?[f.previous_filename]:[])]).find(p=>!isTestFile(p));
+    if(other||!files.length)return {pass:false,detail:`${deploy}${sha} after the review changes ${other??'no file'}, not test files only: it needs its re-check`};
+   }
+  }else return {pass:false,detail:`${sha} has ${parents.length} parents`};
+  sha=parents[0];
+ }
+ if(mediumOpen&&!fixed)return {pass:false,detail:`the first review's Medium finding(s) are open and no commit after the reviewed HEAD ${reviewed} changes a file (an empty commit is no fix): fix them and commit`};
+ return {pass:true,detail:`the PR HEAD ${head} adds commits to the reviewed HEAD ${reviewed} after one first review without High${t.deploy?' or Medium (the merge starts a deploy, and the commits change test files only or merge the base cleanly)':' (its merges are clean merges of the base)'}, and ${t.detail}: they need no re-check; required checks are read on the PR HEAD`};
+}
+
 /**
  * #2306: why the commits from the previous review's HEAD to the HEAD of a check of base merge resolutions are not only
  * merges of the base (first parent the PR side, second parent on the base), or not the merges its evidence records; else null.
@@ -639,12 +682,20 @@ function findingSettlement(chain,entries,settle){
  const list=[...settled.values()].map(f=>f.question?`${f.id} -> ${f.question} ${f.decision}`:`${f.id} ${f.decision} #${f.issue} (${FINDING_DECISION_LINE})`),held=[...settled.values()].filter(f=>f.decision==='保留');
  return {note:`${settled.size} High or Medium finding(s) settled by the decision owner's decisions: ${list.join('; ')}${held.length?`. ${held.length} of them 保留: the decision is still open, keep it in the PR and at the head of every report`:''}`,findings:[...settled.values()].map(({id,question,issue,decision,by,at,where})=>({id,question,...(issue?{issue}:{}),decision,by,at,where}))};
 }
-function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Map(),settle=null){
+function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=null,headRepo=repo,snapshots=new Map(),baseReviews=[],baseReviewSuffix=null,baseTip=null,mergedPrBranches=new Map(),settle=null,smallTier=null){
  const verify=settledFindings=>verifyEvidenceChain(entries,{allowOpenLast:true,relatedBranches:(target,branches)=>relatedReviewBranches(target,branches,snapshots),snapshots,settledFindings});
  let chain=verify(null);
  if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};
- const settlement=findingSettlement(chain,entries,settle);
- if(settlement.problem)return {evidence:item('reviewEvidence','fail',settlement.problem),reviewed:null};
+ // The small-code tier: one first review without High is the review (its Medium and Low are fixed without a re-check),
+ // when the tier merge-check computes at the PR HEAD from the base's config is small-code. Only where the Medium would stop.
+ // The counts are those the recorded status.json gives (its verdict line), never an Agent's statement.
+ const quick=chain.groups.length===1&&chain.groups[0].kind==='initial'&&chain.counts.high===0&&Number.isInteger(chain.counts.medium);
+ let settlement=findingSettlement(chain,entries,settle);
+ // Only the Medium of the first review, each identified, none given to a Reviewer as settled (else the problem stands).
+ const listed=quick&&chain.counts.medium>0?chainFindingList(chain.last.items,entries):null;
+ const plain=Boolean(listed)&&!listed.unread.length&&!listed.malformed.length&&!listed.findings.some(f=>f.given);
+ if(settlement.problem&&plain&&smallTier?.().tier==='small-code'&&!smallTier().deploy)settlement={quickMedium:true,note:`${chain.counts.medium} Medium finding(s) of the one first review without High need no re-check: ${smallTier().detail}`};
+ if(settlement.problem)return {evidence:item('reviewEvidence','fail',settlement.problem+(quick&&chain.counts.medium>0&&smallTier?smallTier().tier==='small-code'?`; ${smallTier().detail}, but the merge starts a deploy (${smallTier().deploy}), so a Medium needs its re-check`:`; not the small-code tier at the PR HEAD (${smallTier().detail})`:'')),reviewed:null};
  // #2510: with the open findings settled, a review that answered a question resolved confirms it as a review without High
  // or Medium does (the questions are read from this chain).
  if(settlement.findings?.length){chain=verify(new Set(settlement.findings.map(f=>f.id)));if(!chain.ok)return {evidence:item('reviewEvidence','fail',chain.reason),reviewed:null};}
@@ -708,7 +759,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
   }
  }
  const rounds=chain.groups.map(group=>`${group.kind}${group.round?` ${group.round}`:''} at ${group.targetHead.slice(0,12)}${group.parts>1?` (${group.parts} parts)`:''}`).join(' -> ');
- return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=${chain.counts.high} medium=${chain.counts.medium} low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${settlement.note?`\n${settlement.note}`:''}${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,...(settlement.findings?{settledFindings:settlement.findings}:{}),reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,settled:chain.settledQuestions,lastReview:chain.lastReview,paths:chain.paths};
+ return {evidence:item('reviewEvidence','pass',`${chain.groups.length} review(s): ${rounds}; the last reports high=${chain.counts.high} medium=${chain.counts.medium} low=${chain.counts.low} (record the Low findings, do not fix them in this PR)${settlement.note?`\n${settlement.note}`:''}${notes.map(note=>`\n${note}`).join('')}`,{chain:chain.groups,...(settlement.findings?{settledFindings:settlement.findings}:{}),reviewed:chain.reviewed,mergeBase,prBranch,repo:headRepo,statusSha256:entries.map(entry=>entry.statusSha256),low:chain.counts.low,...(baseCoverage?{baseReviews:baseCoverage.segments,...(baseCoverage.suffix?{baseReviewSuffix:baseCoverage.suffix}:{})}:{})}),reviewed:chain.reviewed,questions:chain.questions,settled:chain.settledQuestions,lastReview:chain.lastReview,paths:chain.paths,quick,quickMedium:chain.counts.medium,mediumOpen:Boolean(settlement.quickMedium)};
 }
 
 /**
@@ -918,9 +969,9 @@ export function distributionEvidenceProblem(entries,match=defaultDistributionMat
  }
  return null;
 }
-/** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
-function checkLight(gh,repo,head,base){
- const ref=`?ref=${encodeURIComponent(base)}`;
+/** The PR's changed files between its merge base and `head` as riskGate reads them (compare, Git tree modes, both texts),
+ * the texts read only when at most `readUpTo` files count against the limits. */
+function prFiles(gh,repo,head,base,readUpTo){
  // compare binds the file list to the --head SHA (pulls/{pr}/files could move under us). It lists at most 300 files;
  // per_page=100 and 100 or more files fail here, so a truncated list cannot make a change light.
  const cmp=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}?per_page=100`]);
@@ -930,11 +981,9 @@ function checkLight(gh,repo,head,base){
  // The compare API has no file mode. A change without changed lines is a mode-only change (not light); a small change
  // is read through Git tree modes at the HEAD and at the base (a Contents API type follows symlinks, so it cannot be used).
  const files=cmp.files.map(f=>{const patch=String(f.patch??''),ls=patch.split('\n');return {path:f.filename,status:GH_STATUS[f.status]??'other',additions:f.additions??0,deletions:f.deletions??0,binary:!f.patch&&(f.changes??0)>0,submodule:/^[+-]Subproject commit /m.test(patch),modeChange:(f.changes??0)===0,addedLines:ls.filter(l=>l.startsWith('+')).map(l=>l.slice(1)),removedLines:ls.filter(l=>l.startsWith('-')).map(l=>l.slice(1))};});
- const config=lightConfig(gh,repo,ref);
  // Beyond the effective maxFiles riskGate rejects anyway; up to it every file is checked, test files included (#2265:
  // they are not counted against maxFiles, so the count here is the one riskGate uses, never files.length).
- const maxFiles=Number.isInteger(config?.maxFiles)&&config.maxFiles>0?config.maxFiles:3;
- if(countedFiles(files).length<=maxFiles){
+ if(countedFiles(files).length<=readUpTo){
   const trees=new Map(),treeOf=rev=>{if(!trees.has(rev))trees.set(rev,gh(['api',`repos/${repo}/commits/${encodeURIComponent(rev)}`]).commit?.tree?.sha??null);return trees.get(rev);};
   for(const f of files.filter(f=>f.status!=='removed')){
    const at=treeMode(gh,repo,treeOf(head),f.path);
@@ -949,7 +998,26 @@ function checkLight(gh,repo,head,base){
    if(now===null||was===null)f.unreadable='file content is unreadable (over 1MB or empty response)';else Object.assign(f,textFacts(was,now)); // #2179: both texts (the authorization rules read them), as risk-check's localFiles gives them
   }
  }
- const gate=riskGate(files,config),reasons=[...gate.reasons];
+ return {cmp,files};
+}
+/** The tier of the PR at `head` (riskGate's tier, with the config read from the BASE branch: a PR cannot change its own
+ * tier). Any read that fails leaves the tier normal. */
+export function checkTier(gh,repo,head,base){
+ try{
+  const config=lightConfig(gh,repo,`?ref=${encodeURIComponent(base)}`),{cmp,files}=prFiles(gh,repo,head,base,smallCodeLimits(config).maxFiles);
+  // (CodeRabbit on da9bdff20) A docs change is taken as small-code only without a reason against the tier (smallCode:false,
+  // its limits): riskGate gives docs whatever tierReasons holds.
+  const gate=riskGate(files,config),tier=gate.tier==='docs'?gate.tierReasons.length?'normal':'small-code':gate.tier;
+  if(tier!=='small-code')return {tier,deploy:null,detail:`the tier at ${head} is normal: ${gate.tierReasons.slice(0,3).join('; ')}`};
+  // A deploy on merge keeps the tier; what merge-check takes after the review is narrower then (quickReviewed).
+  const deploy=gate.deployOnMerge?['deployOnMerge is true in light-path.json']:deployOnMergeReasons(gh,repo,base,cmp,false);
+  return {tier,deploy:deploy.length?deploy.slice(0,2).join('; '):null,detail:`the tier at ${head} is small-code (${gate.stats.nonTestFiles} non-test file(s), ${gate.stats.nonTestLines} non-test line(s))`};
+ }catch(error){return {tier:'normal',detail:`the tier at ${head} could not be read (${error.message.slice(0,200)})`};}
+}
+/** Why the merge of the PR may start a deploy: the base's workflows GitHub runs, read as risk-check reads them. `normalAnyway`: the
+ * change is normal anyway, so the paths of the merge's push are not read (a path filter then counts as matching). */
+function deployOnMergeReasons(gh,repo,base,cmp,normalAnyway){
+ const ref=`?ref=${encodeURIComponent(base)}`,reasons=[];
  const dir=contents(gh,`repos/${repo}/contents/.github/workflows${ref}`);
  if(Array.isArray(dir)){
   const entries=[];
@@ -959,8 +1027,17 @@ function checkLight(gh,repo,head,base){
    if(!w||typeof w.content!=='string'||!w.content)reasons.push(`${e.path}: unreadable at the base (treated as deploy on merge)`);else entries.push({name:e.path,text:decode(w)});
   }
   // The same judgement as risk-check (mergePushPaths there): the PR's base branch and the paths the merge's push changes.
-  reasons.push(...deployReasons(entries,{branches:[String(base).replace(/^refs\/heads\//,'')],paths:gate.reasons.length?[]:mergePushPaths(gh,repo,base,cmp)}));
+  reasons.push(...deployReasons(entries,{branches:[String(base).replace(/^refs\/heads\//,'')],paths:normalAnyway?[]:mergePushPaths(gh,repo,base,cmp)}));
  }
+ return reasons;
+}
+/** Light path: the risk gate over the PR files, with the config and workflows read from the BASE branch (a PR cannot enable itself). */
+function checkLight(gh,repo,head,base){
+ const ref=`?ref=${encodeURIComponent(base)}`;
+ const config=lightConfig(gh,repo,ref);
+ const {cmp,files}=prFiles(gh,repo,head,base,Number.isInteger(config?.maxFiles)&&config.maxFiles>0?config.maxFiles:3);
+ const gate=riskGate(files,config),reasons=[...gate.reasons];
+ reasons.push(...deployOnMergeReasons(gh,repo,base,cmp,gate.reasons.length>0));
  const list=files.map(f=>`${f.path} (+${f.additions}/-${f.deletions})`),extra={path:reasons.length?'normal':'light',reasons,stats:gate.stats,files:files.map(f=>f.path),fileStats:files.map(f=>({path:f.path,status:f.status,additions:f.additions,deletions:f.deletions}))};
  return reasons.length?item('lightPath','fail',`not eligible for the light path: ${reasons.join('; ')}`,extra):item('lightPath','pass',`light path: ${files.length} file(s) (${gate.stats.nonTestFiles} non-test) ${list.join(', ')}, ${gate.stats.nonTestLines} non-test line(s)${gate.stats.docsOnly?', docs only':''}; required checks must still pass on the PR HEAD`,extra);
 }
@@ -1469,9 +1546,11 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
   else if(distribution)items.push(attempt('distribution',()=>checkDistribution(gh,repo,head,base,localWorktree,matchDistribution)));
   else{
-   let evidence=null,questions=[],paths=[],chainEnd=null;
+   let evidence=null,questions=[],paths=[],chainEnd=null,quick=false,quickMedium=null,mediumOpen=false,tierRead=null;
+   // The tier at the PR HEAD, read once and only where a small-code PR would otherwise stop (no reads for any other PR).
+   const smallTier=()=>tierRead??=checkTier(gh,repo,head,base);
    if(reviewStatus){
-    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings)));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
+    try{({evidence,reviewed,questions=[],settled=[],paths=[],lastReview:chainEnd=null,quick=false,quickMedium=null,mediumOpen=false}=checkEvidence(gh,repo,head,base,reviewStatus,readOpen,branchName(prData.headRefName),headRepo??repo,snapshots,baseReviews,baseReviewSuffix,baseTip,mergedPrBranches,(byId,findings)=>questionDecisions(gh,repo,pr,prData,byId,findings),smallTier));}catch(error){evidence=item('reviewEvidence','unreadable',error.message);reviewed=null;}
     // #2843: a first review that left the paths matching the official release out is taken only when they still match.
     if(evidence?.status==='pass'){const problem=distributionEvidenceProblem(reviewStatus,matchDistribution);if(problem){evidence=item('reviewEvidence','fail',problem);reviewed=null;}}
     items.push(withTipNote(evidence));
@@ -1490,7 +1569,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
     :questionRecheck?nextQuestion:`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':lastReview.kind===DELTA_KIND?'a re-check of later commits':'a re-check'} without High or Medium, so the commits after it get a re-check of their diff alone, not a new first review: host-session ... --previous-review <the last review output-dir>, then merge-check with every status.json again (record a Low in the PR instead of fixing it)`;
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
    const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
-   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
+   if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);if(r.status==='pass'&&mediumOpen)return item('reviewedHead','fail',`the first review's Medium finding(s) are open and no commit after the reviewed HEAD ${reviewed} fixes them (${r.detail}): fix them and commit (the small-code tier takes the fix without a re-check)`);if(r.status==='fail'&&quick&&!r.unclean&&/ is not a merge; /.test(r.detail)){let q;try{q=quickReviewed(gh,repo,prData.headRefOid,reviewed,smallTier,quickMedium,base,reviewLocal(reviewStatus)??localWorktree,mediumOpen);}catch(error){q={pass:false,detail:`the small-code tier could not be read (${error.message.slice(0,200)})`};}if(q.pass)return item('reviewedHead','pass',q.detail,{chain:r.chain,smallCode:true});r.detail+=`; ${q.detail}`;}return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
    // The evidence could not be read (a read of GitHub that failed): the reviewed HEAD is not known, which is not a fault of the PR.
    else items.push(evidence&&kindOf(evidence)===UNDETERMINED?item('reviewedHead','fail',`no reviewed HEAD: the review evidence could not be read (${evidence.detail}); run the same merge-check again`,{kind:UNDETERMINED}):item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
    // #2179 C3: only a chain with questions adds this item and its reads; without one nothing changes.
