@@ -2380,6 +2380,43 @@ test('#2348 design escalation retains new and carried question guidance without 
  assert(beside.includes(`r0-${carried}-Q1`)&&!beside.includes(`r0-${zero.source}-Q1`),beside);
 });
 
+// #2862: host-session's line and review-run's next step agree on whether a fix needs a re-check: the small-code tier
+// (risk-check's, given as review-run passes it) × deploy on merge × verdict, on both routes (review-run's record, manual).
+test('remediationNote: the re-check need follows the small-code tier as review-run nextStep does (#2862)',async()=>{
+ const {nextStep}=await import('../src/review-run.mjs');
+ const dir=tempDir('asc-2862-');
+ try{
+  const w=path.join(dir,'w');fs.mkdirSync(w);assert.equal(spawnSync('git',['-C',w,'init','-q'],{encoding:'utf8'}).status,0);
+  const managed=path.join(w,'.git','asc-review','001','review'),manual=path.join(dir,'manual','review');
+  for(const d of [managed,manual])fs.mkdirSync(d,{recursive:true});
+  const verdicts={low:{high:0,medium:0,low:1},medium:{high:0,medium:1,low:0},high:{high:1,medium:0,low:0}};
+  const line=v=>`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}`;
+  for(const [tierName,tier] of [['normal',null],['small-code',{deploy:false}],['small-code deploy',{deploy:true}]])for(const [kind,v] of Object.entries(verdicts))for(const outputDir of [managed,manual]){
+   const review={kind:'initial',round:0,verdict:v};
+   const note=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir,promptFile:'/p.md',review,resultText:`x\n${line(v)}\n`},'/cli.mjs',()=>tier);
+   const step=nextStep({review},[],null,0,()=>tier);
+   const at=`${tierName} ${kind} ${outputDir===managed?'review-run':'manual'}: ${note}\n${step}`;
+   // review-run's words for "a fix needs no re-check" (Low: 直した場合も再確認は要らない; Medium: 再確認…はしない).
+   const stepFree=/直した場合も再確認は要らない|再確認（commitの後のreview-run）はしない/.test(step);
+   const noteFree=/直した場合も再確認は要らない|同じ検証を通してcommitする。再確認は要らない/.test(note);
+   assert.equal(noteFree,stepFree,at);
+   assert.equal(noteFree,tier!==null&&!tier.deploy&&kind!=='high',at);
+   // A deploy on merge: a Low fix of test files alone needs none, any other fix one (as nextStep and merge-check).
+   if(tier?.deploy&&kind==='low')assert(note.includes('試験のfileだけを直した場合は再確認は要らない')&&note.includes('試験のfile以外を直した場合はその後の再確認は必須'),at);
+   // review-run's record: the chain without the re-check after the commit (commitChain after:null), as nextStep's quick.
+   const free=`git -C ${shellArg(w)} commit -F '<commit messageのfile（worktreeの外）>'`;
+   if(noteFree&&outputDir===managed)assert(note.endsWith(free)||note.includes(`${free} ／ `),at);
+   // Without the tier (unreadable, or not small-code) the line is as before: the re-check after a fix.
+   if(tier===null&&kind==='low')assert(note.includes('その後の再確認は必須')||note.includes('再確認は必須'),at);
+  }
+  // A re-check (round 1) is no first review: the tier does not change its line.
+  const later=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir:manual,promptFile:'/p.md',review:{kind:'remediation',round:1,verdict:verdicts.medium},resultText:`x\n${line(verdicts.medium)}\n`},'/cli.mjs',()=>({deploy:false}));
+  assert(!later.includes('段はsmall-code')&&later.includes('再確認をする'),later);
+  // Without a tier given, host-session reads risk-check itself: a target it cannot read is not small-code (fail closed).
+  const own=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,targetHead:'0'.repeat(40),diff:{base:'main',coveredPathList:['x'],changedPaths:1},outputDir:manual,promptFile:'/p.md',review:{kind:'initial',round:0,verdict:verdicts.low},resultText:`x\n${line(verdicts.low)}\n`},'/cli.mjs');
+  assert(!own.includes('段はsmall-code')&&own.includes('その後の再確認は必須'),own);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 // #2179 (owner, 2026-12-11: the re-check is kept) and #2192: every High or Medium gets the re-check command until the
 // second re-check, after which any High or Medium stops the loop; Low only gets no line.
 test('remediationNote: the re-check command for any High or Medium at any round (#2865)',()=>{
