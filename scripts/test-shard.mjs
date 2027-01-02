@@ -8,6 +8,7 @@
  * `linux (engines floor)` on a job that needs every shard of its version and fails unless all passed, in pull_request
  * and merge_group alike (quality contract 50, #2568). */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -75,6 +76,9 @@ export function readWidths(root){
  * it still weighs the median recorded one. */
 export const cpuSeconds=(seconds,widths)=>Object.fromEntries(Object.entries(seconds).map(([file,s])=>[file,Number.isFinite(s)&&s>0?s*(widths[file]??1):s]));
 
+/** #2906: how many test files one shard runs at once: one per CPU. */
+export const shardConcurrency=(cpus=os.availableParallelism())=>Math.max(1,cpus);
+
 function main(argv){
  const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
  const {index,total}=parseShard(argv[0]);
@@ -88,7 +92,11 @@ function main(argv){
  // assign gives every shard a file; an empty list would make `node --test` run its default patterns, another set.
  if(files.length===0)throw new Error(`shard ${index}/${total} has no test file`);
  console.log(`shard ${index}/${total}: ${files.length} files: ${files.join(' ')}`);
- const r=spawnSync(process.execPath,['--test',...files],{cwd:root,stdio:'inherit'});
+ // #2906: node:test runs os.availableParallelism()-1 files at once by default, which leaves one of the runner's 4 vCPUs
+ // to the parent that only waits. The files mostly wait on the processes they start, so every CPU runs a file.
+ const concurrency=shardConcurrency();
+ console.log(`shard ${index}/${total}: node --test --test-concurrency=${concurrency}`);
+ const r=spawnSync(process.execPath,['--test',`--test-concurrency=${concurrency}`,...files],{cwd:root,stdio:'inherit'});
  if(r.error)throw r.error;
  if(r.signal)throw new Error(`node --test ended by ${r.signal}`);
  return r.status??1;
