@@ -66,8 +66,8 @@ Feature: test_resume_context
     Then fences by marker and length, indented code and HTML comments are not items, as GitHub shows the record
 
   @conditional-skip
-  Scenario: SCN-E2E-RESUME-CONTEXT-022 with a marked filing line the hook runs delegation-check itself: AUTHORIZED gives the action with the record commit and the query time, at startup, compact and clear
-    Then with a marked filing line the hook runs delegation-check itself: AUTHORIZED gives the action with the record commit and the query time, at startup, compact and clear
+  Scenario: SCN-E2E-RESUME-CONTEXT-022 with a marked filing line the hook runs delegation-check itself after compaction and /clear: AUTHORIZED gives the action with the record commit and the query time; a new session gets the instruction without network
+    Then with a marked filing line the hook runs delegation-check itself after compaction and /clear: AUTHORIZED gives the action with the record commit and the query time; a new session gets the instruction without network
 
   @conditional-skip
   Scenario: SCN-E2E-RESUME-CONTEXT-023 DENIED says in one line that the record does not authorize filing; ASC_RESUME_DELEGATION_CHECK=0 keeps the instruction without network

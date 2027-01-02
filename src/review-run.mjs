@@ -1875,8 +1875,8 @@ export function nextStep(status,questions=[],design=null,settled=0,smallCode=nul
  if(questions.length||v.question>0||carriedQuestionDebt(status.review).length){
   const confirmed=questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean);
   const low=v.low>0?`${closed?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed||round>=MAX_RECHECKS?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!closed?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
-  if(confirmed)return `次: 全質問に対象内の再確認記録がある。発行元の status SHA-256 とともに PR本文に処置を記録し、merge-checkで確認する。${low}`;
-  return `次: 証跡鎖の質問を確認し、発行元の status SHA-256 とともに PR本文（PRが無ければ報告）に処置を記録する。届かない仕様の質問は仮の決定で進め、決定を求めて止まらない（判断者の記録はmerge-checkの前に要る）。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。'}`;
+  if(confirmed)return `次: 全質問に対象内の再確認記録がある。merge-checkで確認する。${low}`;
+  return `次: 証跡鎖の質問を確認し、処置を決めて報告に書く。届かない仕様の質問は仮の決定で進め、決定を求めて止まらない（質問はmerge-checkを止めない）。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。'}`;
  }
  if(v.low>0&&closed)return '次: 残ったLowはこのPRで直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む（この後にcommitを足した場合は、同じ命令で足したcommitの差分だけを再確認する。再確認なしではmerge-checkが止める）。認可の過剰な許可の指摘だけは記録で残さず判断者へ報告する。';
  if(v.low>0&&quick)return `次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。ただし認可の過剰な許可の指摘は重要度の表記によらず直す。段はsmall-code${quick.deploy?'で、mergeで公開・反映される構成なので、試験のfile以外を直した場合は、編集と同じBashの末尾で '+COMMIT_CHAIN_SHAPE+' を実行する（再確認は必須。省くとmerge-checkが止める）。試験のfileだけを直した場合は再確認は要らない':'なので、直した場合も再確認は要らない（review-run --pre-commitの後にcommitする。merge-checkがPRのHEADで段を計算し直す）'}。`;
@@ -1888,10 +1888,10 @@ export function nextStep(status,questions=[],design=null,settled=0,smallCode=nul
 function questionReportLines(status,questions){
  const out=[],v=status.review.verdict;
  if(questions.some(q=>!q.askedBy.at(-1)?.clean)||(!questions.length&&(v.question>0||carriedQuestionDebt(status.review).length)))out.push(`未処置の質問${questionDispositionGuidance}`);
- for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置が必要（届かない仕様の質問は仮の決定で進める）'}。発行元 ${q.file}。PR本文に処置と asc-question-source ${q.id} ${q.source} を記録する。`);
+ for(const q of questions)out.push(`質問 ${q.id}: ${q.askedBy.at(-1)?.clean?'対象内の再確認済み':'処置が必要（届かない仕様の質問は仮の決定で進める）'}。発行元 ${q.file}（判断者の決定に添える行: asc-question-source ${q.id} ${q.source}）。`);
  if(!questions.length)for(const record of carriedQuestionDebt(status.review)){
   const texts=carriedQuestionTexts(record),shown=text=>text?`「${text.length>200?text.slice(0,200)+'…':text}」`:'（本文なし。result.txtまたはrequest.mdで確かめる）';
-  out.push(`引き継いだ質問: ${texts.map((text,i)=>`${carriedQuestionId(record.source,i+1)} ${shown(text)}`).join('、')}。中身から処置を決め、PR本文に処置とasc-question-sourceを記録する。`);
+  out.push(`引き継いだ質問: ${texts.map((text,i)=>`${carriedQuestionId(record.source,i+1)} ${shown(text)}`).join('、')}。中身から処置を決める。`);
  }
  return out;
 }
@@ -1939,9 +1939,9 @@ const chainEntries=run=>{try{return loadReviewStatus(chainStatusFiles(run));}cat
  */
 export function questionChoiceLines(pending,cmdWith,kind){
  const flags=flag=>pending.flatMap(id=>[flag,id]);
- return [`ASC review-run: 再確認の命令に、質問 ${pending.join('、')} の処置が無い。Reviewerを起動していない（${kind==='commit'?'testもcommitもしていない':'再確認の回数は使っていない'}）。質問ごとに到達を1回確かめ、その結果で次のどちらかを実行する（ASCは選ばない。処置なしの再確認は回数を使っても質問を確かめず、merge-checkが対象内の質問を止める）。`,
-  `ASC review-run: 届いた（対象内。Mediumとして是正し、PR本文に「asc-question <id> 対象内」）: ${cmdWith(flags('--in-scope-question'))(kind)}`,
-  `ASC review-run: 届かない（未確認。PR本文に「asc-question <id> 未確認 探した場所: <場所>」）: ${cmdWith(flags('--unreached-question'))(kind)}`];
+ return [`ASC review-run: 再確認の命令に、質問 ${pending.join('、')} の処置が無い。Reviewerを起動していない（${kind==='commit'?'testもcommitもしていない':'再確認の回数は使っていない'}）。質問ごとに到達を1回確かめ、その結果で次のどちらかを実行する（ASCは選ばない。処置なしの再確認は回数を使っても質問を確かめない）。`,
+  `ASC review-run: 届いた（対象内。Mediumとして是正する）: ${cmdWith(flags('--in-scope-question'))(kind)}`,
+  `ASC review-run: 届かない（未確認）: ${cmdWith(flags('--unreached-question'))(kind)}`];
 }
 /** #2471: the questions of the chain the next re-check must name (not carried, not confirmed, not named by this call). */
 const choiceQuestions=(questions,declared)=>questions.filter(q=>!q.carried&&!q.askedBy.at(-1)?.clean&&!declared.includes(q.id)).map(q=>q.id);
@@ -1976,7 +1976,7 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  const asked=choice.join('、');
  if(choice.length&&v.high+v.medium===0){
   const closed=Boolean(reviewTransitions({kind:status.review.kind,round,open:0}).recheck.refused);
-  out.push(`ASC review-run: 質問 ${asked} の到達を1回確かめ、処置で再確認の命令を選ぶ（ASCは選ばない）。届かない（未確認）なら${closed||!v.low?'再確認は要らない（PR本文に記録する）':'、Lowを直さなければ再確認は要らない（PR本文に記録する）'}。`,
+  out.push(`ASC review-run: 質問 ${asked} の到達を1回確かめ、処置で再確認の命令を選ぶ（ASCは選ばない）。届かない（未確認）なら${closed||!v.low?'再確認は要らない':'、Lowを直さなければ再確認は要らない'}。`,
    `ASC review-run: 届いた（対象内）質問を是正してcommitするなら: ${withFlag('--in-scope-question')('fix')}`,
    `ASC review-run: 届いた（対象内）質問が既に是正済みなら、同じHEADのまま: ${withFlag('--in-scope-question')('next')}`);
   if(!closed&&v.low)out.push(`ASC review-run: 届かない（未確認）質問を残してLowを直してcommitするなら: ${withFlag('--unreached-question')('fix')}`);
@@ -2957,7 +2957,7 @@ export async function runReviewRun(args,deps={}){
   // #2489: only clean merges of the base follow a chain with no High or Medium open: nothing to fix or re-check, so this
   // is no stop. merge-check accepts that chain for the merged HEAD; a chain with one open still stops below (fix it first).
   if(error?.code==='ASC_NOTHING_TO_RECHECK'&&recheck&&last&&openOf(last)===0&&!o.inScopeQuestions?.length){
-   stdout.push(`ASC review-run: 再確認は要らない（baseの衝突の無い取込みだけ）。Reviewerを起動していない。merge-checkは前のレビューの鎖をそのまま受け付ける（鎖が求めるPR本文の記録は今までどおり）。ただし、この鎖の初回がレビューしたHEADが別の変更でbaseに入っていれば（手元のrefからは判定しない。merge-checkがGitHubのmerge baseで判定する）、merge-checkは受け付けず、merge baseからの新しい初回を求める。そのときは同じ引数（${CHAIN_ONLY_OPTIONS.join('・')}は外す）に--restartを付けて実行する: ${cmd('restart')}`,
+   stdout.push(`ASC review-run: 再確認は要らない（baseの衝突の無い取込みだけ）。Reviewerを起動していない。merge-checkは前のレビューの鎖をそのまま受け付ける。ただし、この鎖の初回がレビューしたHEADが別の変更でbaseに入っていれば（手元のrefからは判定しない。merge-checkがGitHubのmerge baseで判定する）、merge-checkは受け付けず、merge baseからの新しい初回を求める。そのときは同じ引数（${CHAIN_ONLY_OPTIONS.join('・')}は外す）に--restartを付けて実行する: ${cmd('restart')}`,
     `次: merge-checkへ進む。merge-checkには --review-status ${chainStatusFiles(last).map(f=>shellArg(f)).join(' ')}`,
     'ASC review-run: merge-checkが取込みを衝突の無いものと読まなければ、GitHubとこのcloneの読みが違う（手元のbaseが古い等）。baseを更新して同じ命令を実行する。');
    return done(0);

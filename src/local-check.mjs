@@ -81,7 +81,9 @@ export function localCheck(worktree,{head,base,decide,reviewStatus=null,slot=nul
   // --pre-commit, or host-session's re-check gate: passedGateTest): that pass is the evidence, and the test is not run
   // again. The record says it was reused and from what; the log holds that line.
   // Not for a chain whose last verification was not a confirmed pass (the gate ran past its bound, no count line).
-  const reused=reuse&&(!fromChain||fromChain.confirmed)&&head===git(worktree,'rev-parse','HEAD')?passedGateTest(worktree,argv??fromChain.command):null;
+  // A <worktree> that is not a work tree at that HEAD (a bare clone, another commit) has no such pass: the test runs.
+  const atHead=()=>{try{return git(worktree,'rev-parse','HEAD')===head;}catch{return false;}};
+  const reused=reuse&&(!fromChain||fromChain.confirmed)&&atHead()?passedGateTest(worktree,argv??fromChain.command):null;
   if(reused&&reused.tree===git(dir,'rev-parse','HEAD^{tree}')){
    fs.writeFileSync(log,`local-check: reused the pass of ${reused.source} on tree ${reused.tree} at HEAD ${head}; the test was not run again\n`,{flag:'wx',mode:0o600});
    const record={schema:SCHEMA,head,base,command:argv??fromChain.command,...(fromChain?{source:CHAIN_SOURCE,chain:fromChain.chain}:{}),exitCode:0,signal:null,error:null,unchanged:true,timeoutMs,elapsedMs:0,
