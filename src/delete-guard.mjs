@@ -610,14 +610,30 @@ const known=r=>!!r&&!r.unknown;
 // nesting of runners stays linear in its words (it is not known to delete).
 const runDeletes=(cw,data)=>cw.length>0&&(removes(cw)||SHELL.test(name(cw[0]))&&shellDeletes(cw,data));
 // A find run by the action of a find is read to FIND_NEST levels (each level reads the next one a few times: without a
-// bound the reading grew exponentially with the nesting, review 015 M3). Below, the words are read as a launcher's not
-// read whole are (launchDeletes): one that names a deletion is taken as one that deletes, so a root written above it is
-// still judged.
+// bound the reading grew exponentially with the nesting, review 015 M3). Below, the words are read once, in a line
+// (deepDeletes): a deletion run there (-delete as an action, or rm, shx or a deletion tool run by an action or a runner,
+// or a shell whose code deletes) is taken as one that deletes, so a root written above it is still judged; a word that
+// only names one (find, -name rm, echo rm) is not (review 016 M4).
 const FIND_NEST=3,EXEC_ACTIONS=new Set(['-exec','-execdir','-ok','-okdir']);
+const DEEP_RUNNERS=new Set(['parallel','sem','xargs','sudo','doas','pkexec','env','nice','nohup','time','command','exec','timeout','setsid','flock']);
+function deepDeletes(cw,data){
+ let shell=false;
+ for(let j=1;j<cw.length;j++){
+  const w=cw[j],prev=cw[j-1].v;
+  // the value of a test (-name -delete, -name rm) is a pattern
+  if(skipOperands(cw,j-1)===j&&!EXEC_ACTIONS.has(prev))continue;
+  if(w.v==='-delete')return true;
+  if(!EXEC_ACTIONS.has(prev)&&!DEEP_RUNNERS.has(name(cw[j-1])))continue;
+  if(name(w)==='rm'||name(w)==='shx'||isTool(w))return true;
+  // the first shell run there is read (once: the reading stays linear in the words)
+  if(!shell&&SHELL.test(name(w))){shell=true;const end=cw.findIndex((x,k)=>k>j&&(x.v===';'||x.v==='+'));if(shellDeletes(cw.slice(j,end<0?cw.length:end),data))return true;}
+ }
+ return false;
+}
 let findNest=0;
 function deletion(cw,data=false){
  if(name(cw[0])!=='find')return readDeletion(cw,data);
- if(findNest>=FIND_NEST)return launchDeletes({unread:cw},true)?{hidden:true}:mayHold(HINT,cw.slice(1).map(a=>a.v).join(' '))?{hidden:true,unknown:true}:null;
+ if(findNest>=FIND_NEST)return deepDeletes(cw,data)?{hidden:true}:mayHold(HINT,cw.slice(1).map(a=>a.v).join(' '))?{hidden:true,unknown:true}:null;
  findNest++;
  try{return readDeletion(cw,data);}finally{findNest--;}
 }

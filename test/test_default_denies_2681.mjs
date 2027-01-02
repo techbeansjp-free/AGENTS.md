@@ -227,6 +227,16 @@ test('#2681: finds nested in the actions of finds are read in time linear in the
  for(const k of [1,2,5,30])assert.deepEqual(kinds(nested('/',k)),['delete.root'],nested('/',k));
  for(const k of [1,2,5,30])assert.equal(decide(nested('./build',k)),null,nested('./build',k));
  assertLinear(c=>assert.deepEqual(kinds(c),['delete.root']),n=>nested('/',n),'nested find',4000);
+ // review 016 M4: below the bound a word that only names a deletion (find, -name rm, echo rm) does not delete: a deep
+ // nesting that deletes nothing passes, from / and from the repository root; one that deletes is still refused from /
+ const deep=(start,k,end)=>`find ${start} ${`-exec find ${start==='/'?'/':'{}'} `.repeat(k)}${end} \\;`;
+ const repo=tempDir('asc-2681-deep-');fs.mkdirSync(path.join(repo,'.git'));
+ try{
+  for(const k of [5,6])for(const start of ['/','.'])for(const end of ['-print','-name rm -print','-exec echo rm {}'])
+   assert.equal(decide(deep(start,k,end),{},repo),null,deep(start,k,end));
+  assert.equal(decide(deep('.',5,'-exec rm -rf {}'),{},repo)?.decision,'deny');
+ }finally{fs.rmSync(repo,{recursive:true,force:true});}
+ for(const end of ['-delete','-exec parallel rm -rf ::: {}','-exec sh -c \'rm -rf "$1"\' _ {}','-exec sudo rm -rf {}'])assert.deepEqual(kinds(deep('/',5,end)),['delete.root'],deep('/',5,end));
 });
 
 test('#2681: the written-root reading of a form not read whole is linear in its words',()=>{
