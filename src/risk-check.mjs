@@ -59,12 +59,12 @@ const START_ONLY=new Set(['lock','member','grant']);
 // small-code, which keeps one independent review and CI: the code of an API, a route, an endpoint or a model is most of
 // a web backend (src/api/users.ts, routes/items.js, src/models/order.ts). What stays normal in them: a changed line naming
 // authorization (authz-line, as in any file but a test file: #2896) and the distinctive paths of PROTECTED (auth, login,
-// permission, schema, .sql,
-// prisma, db/, migrat, ...). The spec and wire files (openapi, swagger, .proto, graphql, public/) are not soft. #2882
-// (option D): no line or content heuristic for authentication, route registrations or ORM models is added here: lists
-// of them kept leaking (a multi-line route registration, an ORM model under api/), and the protected tier buys only the
-// re-check after Medium and Low fixes. The Reviewer's rubric makes removing or weakening an authentication or
-// authorization check High (review-evidence verdictSection), and the one initial review runs in both tiers.
+// permission, schema, .sql, prisma, db/, migrat, ...). The spec and wire files (openapi, swagger, .proto, graphql,
+// public/) are not soft. #2882 (option D): no line or content heuristic for authentication, route registrations or ORM
+// models is added here: lists of them kept leaking (a multi-line route registration, an ORM model under api/), and the
+// protected tier buys only the re-check after Medium and Low fixes. The Reviewer's rubric makes removing or weakening an
+// authentication or authorization check High (review-evidence verdictSection), and the one initial review runs in both
+// tiers.
 const SOFT=new Set(['api','route','endpoint','model']);
 // #2896: agent instruction files (AGENTS.md, skills/**, a one-sentence addition to a distributed reference included) are not
 // soft. What the protected tier buys is the re-check of the commits after the first review, and quickReviewed (merge-check)
@@ -252,9 +252,10 @@ const mergeBaseOf=(wt,base)=>mustIsolated(wt,['merge-base',base,'HEAD']).trim();
 
 /** The files changed between merge-base(base, HEAD) and HEAD (or `ref`, a commit or tree), with rename detection, binary
  * and submodule marks, and the text of each added or modified file at both sides (textFacts). `paths` limits the files
- * (a part of a split review reads its own paths only). */
-export function localFiles(worktree,base,ref='HEAD',{paths}={}){
- const mb=mergeBaseOf(worktree,base),files=new Map(),only=paths?['--',...paths.map(p=>`:(literal)${p}`)]:[];
+ * (a part of a split review reads its own paths only). `mergeBase` is merge-base(base, HEAD) when the caller has already
+ * read it (#2900: riskCheck reads it once for all its reads). */
+export function localFiles(worktree,base,ref='HEAD',{paths,mergeBase}={}){
+ const mb=mergeBase??mergeBaseOf(worktree,base),files=new Map(),only=paths?['--',...paths.map(p=>`:(literal)${p}`)]:[];
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
  const top=mustIsolated(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
  const ns=mustIsolated(worktree,['diff','--no-ext-diff','--no-color',DIFF_SUBMODULES,'-M','--name-status','-z',mb,ref,...only]).split('\0');
@@ -431,9 +432,9 @@ export function mergeTargetBranches(wt,base){
  * land elsewhere in the merge (the base moved or removed a changed file, or the directory of an added one, so Git's rename
  * detection can carry the change to a path the diff does not name).
  */
-export function mergePushPaths(wt,base,ref='HEAD'){
+export function mergePushPaths(wt,base,ref='HEAD',{mergeBase}={}){
  try{
-  const mb=mergeBaseOf(wt,base);
+  const mb=mergeBase??mergeBaseOf(wt,base);
   const paths=mustIsolated(wt,['diff','--no-ext-diff',DIFF_SUBMODULES,'--no-renames','--name-only','-z',mb,ref]).split('\0').filter(Boolean);
   if(!paths.length||paths.length>MAX_READ_FILES)return [];
   // HEAD's commits, and one more for the commit of a tree that is not committed yet.
@@ -448,8 +449,8 @@ export function mergePushPaths(wt,base,ref='HEAD'){
  }catch{return [];}
 }
 /** Reasons for the base's workflows that can run on this merge (into `base`, changing merge-base(base, HEAD)..`ref`) and
- * deploy; a workflow that cannot be read counts as a deploy (fail closed). */
-function localDeployWorkflows(wt,base,ref='HEAD'){
+ * deploy; a workflow that cannot be read counts as a deploy (fail closed). `mergeBase` as in localFiles. */
+function localDeployWorkflows(wt,base,ref='HEAD',{mergeBase}={}){
  const top=git(wt,['rev-parse','--show-toplevel']);
  if(!top.ok)return ['.github/workflows: repository top is unreadable (treated as deploy on merge)'];
  const cwd=top.out.trim(),l=git(cwd,['ls-tree','--full-name','-z',base,'--','.github/workflows/']);
@@ -461,7 +462,7 @@ function localDeployWorkflows(wt,base,ref='HEAD'){
  // #2727: all of them from one cat-file (a file it does not give is read alone, as before, so an unreadable one still counts).
  const texts=blobTexts(cwd,names.map(name=>`${base}:${name}`),{isolated:false});
  for(const name of names){const spec=`${base}:${name}`,t=texts.has(spec)?{ok:true,out:texts.get(spec)}:git(cwd,['show',spec]);if(t.ok)entries.push({name,text:t.out});else bad.push(`${name}: unreadable at the base (treated as deploy on merge)`);}
- return [...bad,...deployReasons(entries,{branches:mergeTargetBranches(cwd,base),paths:mergePushPaths(cwd,base,ref)})];
+ return [...bad,...deployReasons(entries,{branches:mergeTargetBranches(cwd,base),paths:mergePushPaths(cwd,base,ref,{mergeBase})})];
 }
 
 /** #2413: whether the change from merge-base(base, HEAD) to `ref` (a commit, or the tree review-run --pre-commit tests)
@@ -523,7 +524,9 @@ export function riskCheck(worktree,base,{distribution=null}={}){
   // and no authorization rules, and a resumed Agent took that for "no change" and went on to the review without them.
   const dirtyReasons=dirty?[`uncommitted changes (${dirty.count} ${dirty.count===1?'entry':'entries'}: ${dirty.listed.join(', ')}${dirty.count>dirty.listed.length?`, ${dirty.count-dirty.listed.length} more`:''}); commit before risk-check, then run it again (files and digest cover merge-base..HEAD only)`]:[];
   if(dirty){out.uncommitted=dirty;out.reasons.push(...dirtyReasons);}
-  const files=localFiles(worktree,base),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
+  // #2900: merge-base(base, HEAD) is read once here and given to every later read (it was computed 4 times a run).
+  const mergeBase=out.mergeBase;
+  const files=localFiles(worktree,base,'HEAD',{mergeBase}),cfg=localConfig(worktree,base),gate=riskGate(files,cfg);
   // #2161: the authorization rules for the implementer before the review; undefined (left out of the JSON) otherwise.
   // A dirty tree adds its uncommitted lines, so the rules reach a change that is not committed yet (over-inclusive).
   const unread=[];
@@ -535,7 +538,7 @@ export function riskCheck(worktree,base,{distribution=null}={}){
   // (deployOnMerge), as merge-check then takes less after the first review (isTestFile).
   if(!dirty)Object.assign(out,{tier:gate.tier,tierReasons:gate.tierReasons});else out.tierReasons=dirtyReasons;
   Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',DIFF_SUBMODULES,out.mergeBase,'HEAD'],true)).digest('hex')});
-  const deploy=localDeployWorkflows(worktree,base);out.reasons.push(...deploy);
+  const deploy=localDeployWorkflows(worktree,base,'HEAD',{mergeBase});out.reasons.push(...deploy);
   // A plain-document change the light path does not take here (a deploy on merge, a review record) still meets every
   // small-code condition: it is small-code, as merge-check's tier reads it.
   // (CodeRabbit on da9bdff20) Only without a reason against the tier (smallCode:false, its limits): else normal.
@@ -543,7 +546,7 @@ export function riskCheck(worktree,base,{distribution=null}={}){
   if(out.tier==='small-code')out.deployOnMerge=gate.deployOnMerge||deploy.length>0;
   // #2179: what the implementer recorded before writing (src/method-check.mjs): a record beside the decision, never a
   // reason (a reason would make the path normal). Committed changes only; left out when there is none to read.
-  if(!dirty)out.method=methodRecord(worktree,base)??undefined;
+  if(!dirty)out.method=methodRecord(worktree,base,{mergeBase})??undefined;
  }catch(error){out.reasons.push(error.message);out.tier='normal';out.tierReasons=[error.message];}
  out.path=out.reasons.length?'normal':'light';
  if(out.path==='normal'&&out.tier==='docs')out.tier='normal';

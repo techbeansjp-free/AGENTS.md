@@ -56,10 +56,11 @@ export function methodRecordOf(files){
 // (host-session drops them for the same reason).
 const gitEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_')));
 const git=(cwd,args)=>{const p=readGitOnce(cwd,args,{buffer:true},()=>spawnSync('git',args,{cwd,maxBuffer:64*1024*1024,env:gitEnv()}));if(p.error||p.status!==0)throw Error(`git ${args[0]} failed`);return p.stdout.toString('utf8');};
-/** The record of merge-base(base, HEAD)..HEAD of the worktree (committed changes only), or null when it cannot be read. */
-export function methodRecord(worktree,base){
+/** The record of merge-base(base, HEAD)..HEAD of the worktree (committed changes only), or null when it cannot be read.
+ * `mergeBase` is merge-base(base, HEAD) when the caller has already read it (#2900: risk-check's one read). */
+export function methodRecord(worktree,base,{mergeBase}={}){
  try{
-  const top=git(worktree,['rev-parse','--show-toplevel']).trim(),mb=git(top,['merge-base',base,'HEAD']).trim();
+  const top=git(worktree,['rev-parse','--show-toplevel']).trim(),mb=mergeBase??git(top,['merge-base',base,'HEAD']).trim();
   const files=[],nu=git(top,['diff','--no-ext-diff','--no-color',DIFF_SUBMODULES,'--no-renames','--numstat','-z',mb,'HEAD']).split('\0').filter(Boolean);
   for(const rec of nu){
    const [a,,...rest]=rec.split('\t'),p=rest.join('\t');
