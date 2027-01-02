@@ -238,12 +238,13 @@ export function resendRules(packageRoot){
 // #2594: after compaction or /clear the short list of the ways to write (writeGuidanceIndex of src/write-guidance.mjs)
 // comes again, after the state and before the rules (also with ASC_RESUME_RULES=0, which turns off the rules only); a new
 // session gets it from the SessionStart shell (Claude Code) or from the Codex hook adapter (src/codex-hook.mjs), not from
-// here, so it is not given twice. options.host: 'claude' (the default) gives the Claude Code lines too (the memory).
+// here, so it is not given twice. options.host: 'claude' (the default) gives the Claude Code lines too (the memory);
+// options.memory: false leaves out the memory line (#2889: Write and Edit stop for the approval in that memory too).
 export function resumeContext(directory,options={}){
  const text=stateText(directory,options),{source,env=process.env,packageRoot}=options;
  if(!text||(source!=='compact'&&source!=='clear'))return text;
  const rules=switchedOff(env.ASC_RESUME_RULES)?'':resendRules(packageRoot);
- return [text,writeGuidanceIndex({host:options.host}),rules].filter(Boolean).join('\n');
+ return [text,writeGuidanceIndex({host:options.host,memory:options.memory}),rules].filter(Boolean).join('\n');
 }
 function stateText(directory,{git=defaultGit,now=Date.now,deadline=DEADLINE,source,check}={}){
  const end=now()+deadline;

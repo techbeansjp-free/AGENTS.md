@@ -647,9 +647,10 @@ function sedFiles(args){
  }
  return {inPlace,files:script?files:files.slice(1)};
 }
-// {starts: [{dir, paths}], writes: [path|null], reads: [path], texts: ['commit'|'pr'|'issue'], cd} for one simple command.
-function analyse(cmd,depth,ctx){
- const writes=[],starts=[],texts=[],reads=[],lwrites=[];
+// The targets of the output redirections of one simple command (>, >>, >|, &>, &>>, <>, >& to a file), in order; analyse
+// puts them first in its writes, so readCommand({redirects:true}) can tell them apart.
+function redirectWrites(cmd){
+ const writes=[];
  for(const r of cmd.redirs){
   if(['>','>>','>|','&>','&>>','<>'].includes(r.op)&&r.target){
    if(r.target.v.startsWith('&')||(/^\d+$/.test(r.target.v)&&r.op==='>&'))continue;
@@ -658,6 +659,11 @@ function analyse(cmd,depth,ctx){
   }
   if(r.op==='>&'&&r.target&&!/^\d+$|^-$/.test(r.target.v)&&!DEVICE.test(r.target.v))writes.push(r.target.expand?{v:r.target.v,expand:true}:r.target.v);
  }
+ return writes;
+}
+// {starts: [{dir, paths}], writes: [path|null], reads: [path], texts: ['commit'|'pr'|'issue'], cd} for one simple command.
+function analyse(cmd,depth,ctx){
+ const writes=redirectWrites(cmd),starts=[],texts=[],reads=[],lwrites=[];
  const cw=commandWords(cmd.words);
  if(!cw.length)return {writes,starts,texts,reads,lwrites,cd:null};
  const name=base(cw[0]),args=cw.slice(1);
@@ -915,18 +921,21 @@ const HOME_VAR=/^(?:\$HOME(?!\w)|\$\{HOME\})(?=\/|$)/;
 const homeForm=v=>{const m=HOME_VAR.exec(v);if(!m)return null;const rest=v.slice(m[0].length);return /[$`]/.test(rest)?null:'~'+rest;};
 // {launch}: the launcher grammar of the external-change guard (see the head of this file); without it a launcher is read
 // like every other program.
-export function readCommand(command,{launch=null}={}){return readAt(command,0,{launch,budget:launchBudget()});}
+// {redirects}: true marks each write of an output redirection of the command as written (redirect: true; #2889, the
+// auto-memory guard: Claude Code lets a redirection into the auto memory through without a prompt, tee or sed -i not).
+export function readCommand(command,{launch=null,redirects=false}={}){return readAt(command,0,{launch,redirects,budget:launchBudget()});}
 function readAt(command,depth,ctx){
  const starts=[],writes=[],reads=[],texts=new Set();let cdBase='.';
  for(const cmd of simpleCommands(lex(String(command)))){
   const r=analyse(cmd,depth,ctx);
-  const write=(w,launched)=>{
-   const mark=launched?{launched:true}:{};
+  const redirected=ctx.redirects?redirectWrites(cmd).length:0;
+  const write=(w,launched,redirect=false)=>{
+   const mark={...launched?{launched:true}:{},...redirect?{redirect:true}:{}};
    const home=w!==null&&typeof w==='object'?homeForm(w.v):null;
    if(home===null&&(w===null||typeof w==='object')){writes.push({path:null,expand:w?.v??null,base:cdBase,...mark});return;}
    writes.push({path:home??w,base:cdBase,...mark});
   };
-  for(const w of r.writes)write(w,false);
+  r.writes.forEach((w,i)=>write(w,false,i<redirected));
   for(const w of r.lwrites)write(w,true);
   for(const s of r.starts)starts.push({...s,base:cdBase});
   if(cdBase!==null)for(const p of r.reads)reads.push({path:p,base:cdBase});

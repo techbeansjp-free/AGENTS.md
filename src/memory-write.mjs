@@ -1,14 +1,12 @@
-/** The Claude Code auto-memory and Bash. Claude Code asks the user before a Bash command writes outside the session's
- * working directories, and its auto-memory (<config>/projects/<project>/memory/) is outside them; its Write and Edit
- * tools are exempt for that directory. So a memory update written with Bash (a heredoc, echo >>, tee, sed -i, cp, mv)
- * stops for the user's approval each time, and the Agent is told the right way only after it is asked.
- * memoryWriteDecision refuses such a command with that guidance (never ask, never allow: the user is not involved and no
- * permission widens), and the memory line of the short list of the ways to write (GUIDANCE_GROUPS.memory of
- * src/write-guidance.mjs, printed by the SessionStart hook) tells it before the first command.
- * Derived from the hook input's transcript_path (<config>/projects/<project>/<session>.jsonl) and cwd: the memory of the
- * transcript's <project>, of the working directory's and of its main checkout's (a session started in a worktree has
- * its own <project> while Claude Code keeps the memory under the repository's), and the autoMemoryDirectory of the user's
- * settings; another project's memory is not judged.
+/** The Claude Code auto-memory and Bash. Claude Code asks the user before tee, sed -i, cp and the like write outside the
+ * session's working directories, and its auto-memory is outside them; where its Write and Edit tools (and a plain
+ * redirection) pass without a prompt for that directory (sessionMemoryDirs, #2889), such a memory update written with
+ * Bash stops for the user's approval each time. memoryWriteDecision refuses such a command with the guidance under
+ * ASC_MEMORY_GUARD=1 (never ask, never allow: the user is not involved and no permission widens); by default the guidance
+ * comes with the first result instead (memoryWriteGuidance), and the memory line of the short list of the ways to write
+ * (GUIDANCE_GROUPS.memory of src/write-guidance.mjs, printed by the SessionStart hook after compaction or /clear) tells it
+ * again. Where Write and Edit stop for the approval too, nothing is refused or guided: the rewrite would not take the
+ * approval away. Another project's memory is not judged.
  * Without an absolute transcript_path in that layout (Codex, a missing field, a
  * directory that cannot be read) nothing changes. A deletion (rm, unlink, shred, the source of mv) is left to the Host:
  * Write and Edit cannot delete, so the guidance would not hold. Reads only the command text and the directory's
@@ -50,25 +48,41 @@ function mainCheckout(dir){
   if(d===path.dirname(d))return null;
  }
 }
-/** The memory directories of this session's project (the transcript's, the working directory's and its main checkout's:
- * Claude Code keeps a worktree's memory under the repository's project), folded for comparison. */
+/** #2889: the memory directories of this session in which Claude Code's Write and Edit pass without a prompt, folded
+ * for comparison; [] elsewhere, where ASC neither refuses nor guides (a refusal there only adds a rewrite, and the Write
+ * that replaces the Bash command stops for the same approval). Measured on Claude Code 2.1.353 (PR of #2889):
+ * - autoMemoryDirectory (an absolute path or ~/…) in the user's settings moves the memory there, and Write and Edit pass
+ *   there (also under /tmp, which resolves to /private/tmp on macOS). The directories under projects/ are then not the
+ *   memory. The project's files (.claude/settings.json and a settings.local.json that may be committed) are not read: a
+ *   file the repository supplies must not decide which folders this hook refuses Bash writes to.
+ * - Otherwise the memory is <config>/projects/<project>/memory/: the transcript's <project>, the working directory's and
+ *   its main checkout's (a session started in a worktree keeps the memory under the repository's). The Host documents
+ *   the exemption for ~/.claude/projects/<project>/memory/ only (measured by pointing autoMemoryDirectory at that real
+ *   directory: Write and Edit passed; the default folder itself was not logged in on the measuring machine); with a CLAUDE_CONFIG_DIR whose projects/ is a link to
+ *   another folder, Write and Edit stopped for the approval (the path resolves outside the memory), and another config
+ *   folder with a real projects/ could not be measured. So only the default folder (<home>/.claude) counts, and only
+ *   when the memory path does not resolve elsewhere through a link. */
 export function sessionMemoryDirs(transcriptPath,cwd,home=os.homedir()){
  const projects=claudeProjectsDir(transcriptPath);
  if(!projects||typeof cwd!=='string'||!path.isAbsolute(cwd))return [];
- const names=new Set([path.basename(path.dirname(path.resolve(transcriptPath))),slug(cwd)]);
- const main=mainCheckout(cwd);if(main)names.add(slug(main));
- const roots=new Set([projects,real(projects)].filter(Boolean));
- const dirs=[...roots].flatMap(r=>[...names].map(n=>path.join(r,n,'memory')));
- // autoMemoryDirectory (an absolute path or ~/…) in the user's settings moves the memory there. The project's files
- // (.claude/settings.json and a settings.local.json that may be committed) are not read: a file the repository supplies
- // must not decide which folders this hook refuses Bash writes to. A memory moved only there is left to the Host.
  let v;try{v=JSON.parse(fs.readFileSync(path.join(path.dirname(projects),'settings.json'),'utf8'))?.autoMemoryDirectory;}catch{v=null;}
  if(typeof v==='string'){
   const d=v.startsWith('~/')?path.join(home,v.slice(2)):v;
-  if(path.isAbsolute(d)){dirs.push(path.resolve(d));const r=real(d);if(r)dirs.push(r);}
+  if(!path.isAbsolute(d))return [];
+  const r=real(d);
+  return [...new Set([path.resolve(d),...r?[r]:[]].map(fold))];
  }
- return [...new Set(dirs.map(fold))];
+ const config=path.join(home,'.claude');
+ if(fold(path.resolve(path.dirname(projects)))!==fold(config))return [];
+ const names=new Set([path.basename(path.dirname(path.resolve(transcriptPath))),slug(cwd)]);
+ const main=mainCheckout(cwd);if(main)names.add(slug(main));
+ // A link anywhere below the home directory (projects/, <project>/ or memory/ itself) moves the memory out of the exemption.
+ const base=real(home)??home;
+ const unlinked=d=>fold(resolved(d))===fold(path.join(base,path.relative(home,d)));
+ return [...new Set([...names].map(n=>path.join(config,'projects',n,'memory')).filter(unlinked).map(fold))];
 }
+/** #2889: whether Write and Edit pass without a prompt in this session's memory (the SessionStart memory line goes only there). */
+export const memoryWriteExempt=(transcriptPath,cwd,home=os.homedir())=>{try{return sessionMemoryDirs(transcriptPath,cwd,home).length>0;}catch{return false;}};
 const within=(p,dirs)=>{const f=fold(p);return dirs.some(d=>f===d||f.startsWith(d+path.sep));};
 // The nearest existing ancestor resolved through symlinks, with the rest appended (a link into the memory is the memory).
 function resolved(p){
@@ -128,7 +142,11 @@ function writesMemory(input,home){
  const dirs=sessionMemoryDirs(input.transcript_path,cwd,home);
  if(!dirs.length)return false;
  const inside=p=>within(p,dirs)||within(resolved(p),dirs);
- const hit=readCommand(command).writes.some(w=>{const p=absolute(w,cwd,home);return p!==null&&inside(p);});
+ // #2889: a redirection (>, >>, a heredoc) written in the command into the memory passed the Host without a prompt where
+ // Write and Edit do (measured in an autoMemoryDirectory and in a real ~/.claude/projects/<p>/memory/), so only the
+ // other writers (tee, sed -i, cp, …) are refused or guided. A redirection inside bash -c prompted: readCommand does not
+ // mark it, so it is guided.
+ const hit=readCommand(command,{redirects:true}).writes.some(w=>{if(w.redirect)return false;const p=absolute(w,cwd,home);return p!==null&&inside(p);});
  return hit&&!removesMemory(command,inside,cwd,home);
 }
 /** The PreToolUse decision on a Bash command that writes into this session's Claude Code memory: a deny with the

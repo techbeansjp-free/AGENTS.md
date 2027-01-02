@@ -5,4 +5,4 @@ ASCの書き方（hookが拒否する操作の通る書き方。詳しくは拒�
 - 別session・subagent：レビュー・協議は`host-session claude|codex …`で起動する。モデルを指定する起動は、モデル選択の規則に沿って選ぶ
 - merge：`merge-check`の合格の後、`gh pr merge <PR> --merge --match-head-commit <完全SHA>`と字句で書く（`--admin`なし）
 - commit：Hostの設定のdenyの規則（`git commit`等）は`git -C <wt> commit`にも当てはめる
-- Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要る。ASC_MEMORY_GUARD=1ならASCが拒否する）
+- Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashのtee・sed -i・cp等は利用者の承認が要る。ASC_MEMORY_GUARD=1ならASCが拒否する）
