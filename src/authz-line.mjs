@@ -30,33 +30,36 @@ export function authorizationHits(f){
  if(!lines.length)for(const t of [f.oldText,f.newText])if(typeof t==='string'&&(fileWord=authzEditWord(t))!==null)break;
  return {path:f.path,lines,fileWord};
 }
-/** #2882 (cause 3): the bindings of a one-line import or export-from, as `imported|local|specifier` strings, or null when the
- * line is not one this reads (a multi-line import, a require, a comment after it: they stay read as any other line).
+/** #2882 (cause 3): the bindings of a one-line import or export-from, as `kind|type|imported|local|specifier` strings, or
+ * null when the line is not one this reads (a multi-line import, a require, a comment after it: they are read as every
+ * other line is). kind is import, export or from (Python); type is type for a type-only binding (`import type {a}`,
+ * `{type a}`), else value, so turning an export into an import or a type import into a value import is a change.
  * ES: import d, {a as b, type c} from 's'; import * as n from 's'; export {a as b} from 's'; export * from 's'.
  * Python: from s import a, b as c. A line with no binding (import 's') is null. */
+const BINDING=/^(type\s+)?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
 function importBindings(line){
- let m=/^\s*(?:import|export)\s+(?:type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\2\s*;?\s*$/.exec(line),spec,parts=[];
+ let m=/^\s*(import|export)\s+(type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\4\s*;?\s*$/.exec(line),kind,spec,parts=[];
  if(m){
-  spec=m[3];let clause=m[1].trim();
+  kind=m[1];spec=m[5];const all=m[2]?'type':null;let clause=m[3].trim();
   const named=/\{([^{}]*)\}/.exec(clause);
-  if(named){for(const n of named[1].split(',').map(x=>x.trim().replace(/^type\s+/,'')).filter(Boolean)){const a=/^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(n);if(!a)return null;parts.push([a[1],a[2]??a[1]]);}clause=clause.replace(named[0],'');}
+  if(named){for(const n of named[1].split(',').map(x=>x.trim()).filter(Boolean)){const a=BINDING.exec(n);if(!a)return null;parts.push([all??(a[1]?'type':'value'),a[2],a[3]??a[2]]);}clause=clause.replace(named[0],'');}
   for(const piece of clause.split(',').map(x=>x.trim()).filter(Boolean)){
    const ns=/^\*(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(piece);
-   if(ns){parts.push(['*',ns[1]??'*']);continue;}
+   if(ns){parts.push([all??'value','*',ns[1]??'*']);continue;}
    if(!/^[A-Za-z_$][\w$]*$/.test(piece))return null;
-   parts.push(['default',piece]);
+   parts.push([all??'value','default',piece]);
   }
  }
  else if((m=/^\s*from\s+([\w.]+)\s+import\s+([\w\s,]+?)\s*$/.exec(line))){
-  spec=m[1];
-  for(const n of m[2].split(',').map(x=>x.trim()).filter(Boolean)){const a=/^(\w+)(?:\s+as\s+(\w+))?$/.exec(n);if(!a)return null;parts.push([a[1],a[2]??a[1]]);}
+  kind='from';spec=m[1];
+  for(const n of m[2].split(',').map(x=>x.trim()).filter(Boolean)){const a=/^(\w+)(?:\s+as\s+(\w+))?$/.exec(n);if(!a)return null;parts.push(['value',a[1],a[2]??a[1]]);}
  }
  else return null;
- return parts.length?parts.map(([i,l])=>`${i}|${l}|${spec}`):null;
+ return parts.length?parts.map(([t,i,l])=>`${kind}|${t}|${i}|${l}|${spec}`):null;
 }
 /** The changed import lines that only list again what the other side imports: each binding naming authorization (its
  * imported or local name, or its module specifier, names it by the wide set) is on the other side with the same imported
- * name, local name and specifier (#2881 added riskCheck to a line importing localAuthorizationHits). A newly imported
+ * statement kind, type, imported name, local name and specifier (#2881 added riskCheck to a line importing localAuthorizationHits). A newly imported
  * name, a renamed binding (`{x as isAdmin}` -> `{isAdmin}`, a default -> a named import) and a changed specifier
  * (`isAdmin` from './strict' -> './lax') still count. */
 function relistedImports(added,removed){
@@ -68,6 +71,19 @@ function relistedImports(added,removed){
   if(b.every(x=>x.split('|').every(part=>authzLineWord(part.replace(/[^A-Za-z0-9_]+/g,' '))===null)||other.has(x)))out.add(l);
  }
  return out;
+}
+/** #2882 (review H1): whether a changed line of an API, route, endpoint or model file may attach or check authentication,
+ * read wider than the authorization words (the path no longer keeps such a file normal, so the line has to): a session,
+ * a token, a cookie, a guard, a protect or a middleware (`if(!session)`, verifyToken, requireSession, protect), a 401 or
+ * 403, a decorator line (@login_required, @UseGuards, @PreAuthorize), and a line that registers a route or a middleware
+ * (router.get('/',anyName,list), app.use(x)), where a check of any name is attached. Comment lines are not read. */
+const AUTHN_WORDS=new Set(['session','sessions','token','tokens','cookie','cookies','jwt','bearer','passport','auth','authn','login','logged','protect','protected','guard','guards','middleware','middlewares','unauthorized','unauthenticated','forbidden','apikey','signed','verify','verified']);
+const ROUTE_REGISTRATION=/\b(?:app|router|route|routes|server|api|fastify|hono|r)\s*\.\s*(?:use|all|get|post|put|patch|delete|del|options|head|route|register|group|middleware)\s*\(/i;
+export function authenticationLine(l){
+ const code=String(l).replace(/\/\*.*?\*\//g,' ');
+ if(/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code)||!code.trim())return false;
+ if(/^\s*@[A-Za-z]/.test(code)||/\b40[13]\b/.test(code)||ROUTE_REGISTRATION.test(code))return true;
+ return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>words(id).some(w=>AUTHN_WORDS.has(w)));
 }
 /** Whether a changed file (not a document) has a changed line naming authorization (risk-check and authz-guidance). */
 export const changesAuthorization=f=>authorizationHits(f).lines.length>0;

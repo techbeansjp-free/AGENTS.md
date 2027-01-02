@@ -27,7 +27,7 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 
 - `small-code`になるのは、次をすべて満たす変更だけである。満たさなければ`normal`。
   - test以外の変更file 5以下・変更行100以下（baseの`light-path.json`の`smallCodeMaxFiles`・`smallCodeMaxLines`で変える）。
-  - 保護path（上の主な条件の保護pathに、hook・merge・削除に関わるpathを足したもの）に触れない。ただし、pathの語が`api`・`route`・`endpoint`・`model`であるだけのfile（`src/api/users.ts`・`routes/items.js`・`src/models/order.ts`）は入る。公開の形式のfile（openapi・swagger・`.proto`・graphql）は入らない。
+  - 保護path（上の主な条件の保護pathに、hook・merge・削除に関わるpathを足したもの）に触れない。ただし、pathの語が`api`・`route`・`endpoint`・`model`であるだけのfile（`src/api/users.ts`・`routes/items.js`・`src/models/order.ts`）は入る。公開の形式のfile（openapi・swagger・`.proto`・graphql）は入らない。これらのfileでも、認証を付ける・確かめるかもしれない行（session・token・401・403・decorator・routeやmiddlewareの登録）を変える変更と、ORMや永続化のlibraryを名指すmodelのfileは入らない。
   - dataのschemaを定義するfile（ORMのmodelやtableの定義）を変えない。
   - 削除・rename・binary・submodule・modeの変更・symlinkが無い。testの削除・skip化が無い。権限や認証（loginやpassword等）を名指す行を変えない。名前を並べ直しただけの1行のimportは、権限を名指す行に数えない。testを足す・変える変更は入る。
   - 設定が有効（`enabled`がfalseでない、`smallCode`がfalseでない、`reviewRequired`がtrueでない）。

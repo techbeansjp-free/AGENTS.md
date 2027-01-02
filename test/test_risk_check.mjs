@@ -843,6 +843,22 @@ test('#2882: authorization, authentication, secrets, billing, personal data, sch
   ['a TypeORM column under an unchanged decorator',[file('src/entities/order.ts',{addedLines:['  total: number;'],removedLines:[],oldText:'@Entity()\nclass Order {\n  @Column()\n}',newText:'@Entity()\nclass Order {\n  @Column()\n  total: number;\n}'})]],
   ['a SQLAlchemy model',[file('app/models/item.py',{addedLines:['    price = Column(Integer)'],removedLines:[]})]],
   ['a Drizzle table',[file('src/db.ts',{addedLines:["export const items=pgTable('items',{id:serial('id')});"],removedLines:[]})]],
+  // Review H1: authentication written with a session, a token, a status or a middleware of any name, in an API or route file.
+  ['Next.js route: a session check removed',[file('app/api/items/route.ts',{additions:0,deletions:1,addedLines:[],removedLines:['  if (!session) return new Response(null, { status: 401 });']})]],
+  ['routes: verifyToken changed',[code('routes/items.js',"router.get('/',verifyToken,list);")]],
+  ['src/api: a token check',[code('src/api/users.ts','  if(!token)return res.sendStatus(401);')]],
+  ['routes: requireSession removed',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['router.use(requireSession);']})]],
+  ['routes: a middleware of any name on a route',[code('routes/items.js',"router.delete('/:id',protectOwn,remove);")]],
+  ['routes: a 403 returned',[code('src/routes/posts.ts','  return res.status(403).end();')]],
+  ['an API decorator',[code('src/api/posts.controller.ts','  @UseGuards(JwtGuard)')]],
+  ['an API Python decorator',[code('app/api/views.py','@require_http_methods(["POST"])')]],
+  // Review M1: the statement kind and type-only are part of a binding.
+  ['an export-from turned into an import (a star export now gives the other isAdmin)',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './strict';"],removedLines:["export {isAdmin} from './strict';"]})]],
+  ['a type import turned into a value import',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './a';"],removedLines:["import type {isAdmin} from './a';"]})]],
+  ['a type binding turned into a value binding',[file('src/api/index.ts',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {type isAdmin,x} from './a';"]})]],
+  // Review M2: a model file naming an ORM, whatever schema form it uses.
+  ...[['models/user.go','type User struct {\n  gorm.Model\n  Name string\n}','  Age int'],['src/models/user.js',"const s=mongoose.Schema({\n});",'  age: Number,'],['app/models/hero.py','from sqlmodel import SQLModel\nclass Hero(SQLModel, table=True):\n    name: str','    age: int'],['app/models.py','from peewee import *\nclass User(Model):\n    name = CharField()','    age = IntegerField()'],['lib/app/models/user.ex','use Ecto.Schema\nschema "users" do\nend','    field :age, :integer'],['src/main/kotlin/models/Users.kt','import org.jetbrains.exposed.sql.Table\nobject Users : Table() {}','    val age = integer("age")'],['app/models/item.rb','class Item < ApplicationRecord\nend','  validates :name, presence: true']]
+   .map(([p,text,line])=>[`an ORM model ${p}`,[file(p,{addedLines:[line],removedLines:[],oldText:text,newText:text+'\n'+line})]]),
   ...['prisma/schema.prisma','db/migrations/001.sql','app/migrations/0002_nick.py','src/schema.ts','openapi.yaml','api/users.proto','schema.graphql','package.json','package-lock.json','yarn.lock','pnpm-lock.yaml','packages.lock.json','flake.lock','gradle.lockfile','go.sum','.github/workflows/ci.yml','Dockerfile','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md','skills/x/references/y.md','.cursor/rules/x.mdc','.claude/settings.json','.env.production']
    .map(p=>[`path ${p}`,[code(p,plain)]])
  ]){const r=riskGate(files,null);assert.equal(r.tier,'normal',`${name}: ${r.tierReasons.join(';')||'(no tier reason)'}`);}
