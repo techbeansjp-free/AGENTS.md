@@ -89,10 +89,10 @@ test('#2681: the gh api write refusals are opt-in (ASC_GH_WRITE_GUARD=1); the me
 
 test('#2681: the memory write refusal is opt-in (ASC_MEMORY_GUARD=1)',t=>{
  const d=tempDir('asc-2681-memory-');t.after(()=>fs.rmSync(d,{recursive:true,force:true}));
- const project=path.join(d,'projects','-w-repo');fs.mkdirSync(path.join(project,'memory'),{recursive:true});
- const input={tool_name:'Bash',cwd:'/w/repo',transcript_path:path.join(project,'s.jsonl'),tool_input:{command:`echo x >> ${path.join(project,'memory','a.md')}`}};
- assert.equal(memoryWriteDecision(input,{env:{}}),null);
- assert.deepEqual(kindsOf(memoryWriteDecision(input,{env:{ASC_MEMORY_GUARD:'1'}})),['memory.bash']);
+ const home=fs.realpathSync(d),project=path.join(home,'.claude','projects','-w-repo');fs.mkdirSync(path.join(project,'memory'),{recursive:true});
+ const input={tool_name:'Bash',cwd:'/w/repo',transcript_path:path.join(project,'s.jsonl'),tool_input:{command:`echo x | tee -a ${path.join(project,'memory','a.md')}`}};
+ assert.equal(memoryWriteDecision(input,{home,env:{}}),null);
+ assert.deepEqual(kindsOf(memoryWriteDecision(input,{home,env:{ASC_MEMORY_GUARD:'1'}})),['memory.bash']);
 });
 
 test('#2681: a Host deny rule for git commit is applied to git -C <dir> commit and a launcher\'s git commit (commit.rule)',t=>{

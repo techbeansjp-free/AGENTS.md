@@ -62,7 +62,7 @@ function examples(dir){
   'memory.bash':()=>{
    // a Claude Code transcript under <home>/.claude/projects/<project>/ and that project's memory
    const project=path.join(dir,'.claude','projects','-p'),memory=path.join(project,'memory');fs.mkdirSync(memory,{recursive:true});
-   return toolDecision({...bash(`echo x >> ${memory}/MEMORY.md`,dir),session_id:'s',transcript_path:path.join(project,'s.jsonl')},{env:ENV,home:dir});
+   return toolDecision({...bash(`echo x | tee -a ${memory}/MEMORY.md`,dir),session_id:'s',transcript_path:path.join(project,'s.jsonl')},{env:ENV,home:dir});
   },
  };
 }

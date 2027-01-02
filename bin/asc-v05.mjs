@@ -12,7 +12,7 @@ import {postMergeCheck} from '../src/post-merge-check.mjs';
 import {probePre,probePost} from '../src/probe.mjs';
 import {actionRules,rulesNote,entryOutput} from '../src/action-rules.mjs';
 import {resumeContext,hookDirectory,hookSource,readHookInput} from '../src/resume-context.mjs';
-import {claudeProjectsDir} from '../src/memory-write.mjs';
+import {claudeProjectsDir,memoryWriteExempt} from '../src/memory-write.mjs';
 import {delegationCheck,formatDelegationCheck,hookDelegationCheck} from '../src/delegation-check.mjs';
 import {runEditContextHook,forgetGiven} from '../src/edit-context.mjs';
 import {runNotifyHook} from '../src/notify.mjs';
@@ -431,8 +431,10 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
      // write with its Claude Code lines (the memory) after compaction or /clear. #2681: a new session does not get it
      // (about 509 tokens in every session; a deny reason carries the way to write what it refuses).
      let transcript;try{transcript=JSON.parse(input)?.transcript_path;}catch{transcript=undefined;}
-     const host=claudeProjectsDir(transcript)?'claude':'other';
-     const text=resumeContext(hookDirectory(input),{source:hookSource(input),deadline:Math.max(1000,10000-(Date.now()-started)),check,host});
+     // #2889: the memory line only where Write and Edit pass the memory without a prompt (elsewhere it adds no way out).
+     const host=claudeProjectsDir(transcript)?'claude':'other',directory=hookDirectory(input);
+     const memory=host==='claude'&&memoryWriteExempt(transcript,directory);
+     const text=resumeContext(directory,{source:hookSource(input),deadline:Math.max(1000,10000-(Date.now()-started)),check,host,memory});
      if(text)console.log(text);}
     catch(error){console.log(`ASC: 現在地を読めなかった（${String(error?.message??error).slice(0,200)}）。git worktree listとIssue・PRで確かめてから続ける。`);}
   } else if(command==='edit-context'&&args.length===1&&args[0]==='--hook'){

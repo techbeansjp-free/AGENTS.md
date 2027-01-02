@@ -1001,7 +1001,7 @@ Claude Codeは、Skillの一覧に予算を設け、超えると使用回数の�
 - 実行環境のsandbox：Hostのsandboxと、運用環境の通信の制限。
 - 操作される側の保護：GitHubのbranch保護・ruleset・merge queue、最小権限のtokenとIAM。
 
-ASCのhookは確認（`permissionDecision: "ask"`）を返さない。既定で拒否（`deny`）するのは、命令にそのまま書いた根（`/`・home・一時dirの根・repositoryの根・`.git`）の取り返しのつかない再帰削除と、利用者のHostの設定のdenyの規則（`git commit`等）に当たる`git -C <dir> add|commit`と起動役の後ろの`git commit`だけである（下の各節）。読み切れないだけの命令、値の分からない変数の削除の対象、操作を選ぶ語が実行の時に決まる`gh`・`git`の命令、commitの鎖の形は止めない（commitの鎖は推奨の形）。モデル選択の規則は、最初のサブエージェントの起動を止めずに、その結果と一緒に届ける。次は利用者が環境変数を置いた時だけ拒否する（opt-in）：`ASC_GH_WRITE_GUARD=1`で`gh api`でのrefのforceの書換え・既定のbranchの書換え・repositoryの削除、`ASC_MEMORY_GUARD=1`でmemoryへのBashの書込み。mergeは既定では止めない。利用者が`ASC_MERGE_GUARD=1`を置いた時だけ、`merge-check`を経ないmerge、期待HEADの無い`gh pr merge`、`gh api`でのmergeも拒否する（下の「mergeの直前に期待HEADの拘束を確かめる」）。安全判定に失敗した入力、上限（1 MiB）を超えた入力、読めない入力には何も返さず、Hostの判断に任せる。ただし、`ASC_MERGE_GUARD=1`の時は、そのうちのBashの命令で、読めた部分の文字にmergeの語（`gh`の後の`pr`と`merge`、`gh`の後の`api`と`merge`・`merges`、どこにあってもの`enqueuePullRequest`・`mergePullRequest`）がある場合は拒否する（`merge.unread`。語があるかだけを見て、命令の形は読まない。1 MiBを超える入力は語を探すためだけに8 MiBまで読み、その後ろは読まない）。この拒否もmergeの決まりの一部なので、`ASC_MERGE_GUARD=1`が無ければ行わず、何も返さない（`ASC_MERGE_EVIDENCE=0`では外れない）。
+ASCのhookは確認（`permissionDecision: "ask"`）を返さない。既定で拒否（`deny`）するのは、命令にそのまま書いた根（`/`・home・一時dirの根・repositoryの根・`.git`）の取り返しのつかない再帰削除と、利用者のHostの設定のdenyの規則（`git commit`等）に当たる`git -C <dir> add|commit`と起動役の後ろの`git commit`だけである（下の各節）。読み切れないだけの命令、値の分からない変数の削除の対象、操作を選ぶ語が実行の時に決まる`gh`・`git`の命令、commitの鎖の形は止めない（commitの鎖は推奨の形）。モデル選択の規則は、最初のサブエージェントの起動を止めずに、その結果と一緒に届ける。次は利用者が環境変数を置いた時だけ拒否する（opt-in）：`ASC_GH_WRITE_GUARD=1`で`gh api`でのrefのforceの書換え・既定のbranchの書換え・repositoryの削除、`ASC_MEMORY_GUARD=1`でmemoryへのBashの書込み（Write・Editなら確認なしで書ける場所への、リダイレクト以外の書込みだけ）。mergeは既定では止めない。利用者が`ASC_MERGE_GUARD=1`を置いた時だけ、`merge-check`を経ないmerge、期待HEADの無い`gh pr merge`、`gh api`でのmergeも拒否する（下の「mergeの直前に期待HEADの拘束を確かめる」）。安全判定に失敗した入力、上限（1 MiB）を超えた入力、読めない入力には何も返さず、Hostの判断に任せる。ただし、`ASC_MERGE_GUARD=1`の時は、そのうちのBashの命令で、読めた部分の文字にmergeの語（`gh`の後の`pr`と`merge`、`gh`の後の`api`と`merge`・`merges`、どこにあってもの`enqueuePullRequest`・`mergePullRequest`）がある場合は拒否する（`merge.unread`。語があるかだけを見て、命令の形は読まない。1 MiBを超える入力は語を探すためだけに8 MiBまで読み、その後ろは読まない）。この拒否もmergeの決まりの一部なので、`ASC_MERGE_GUARD=1`が無ければ行わず、何も返さない（`ASC_MERGE_EVIDENCE=0`では外れない）。
 
 Hostが確認を出さない設定（Claude Codeの`bypassPermissions`等）では、ASCはこれらの操作を止めない。止めたい操作は、[取り消せない操作を確認つきにする](#取り消せない操作を確認つきにする)のとおりHostの確認つき権限に書く。
 
@@ -1045,11 +1045,33 @@ hookはこの読取りを、下のscriptとwrapperの中の判定に使う。`en
 
 ### Claude Codeのmemoryへ書くBashを止める（opt-in）
 
-Claude Codeは、作業directoryの外へ書くBashのcommandに利用者の確認を求める。auto-memory（`<設定directory>/projects/<project>/memory/`）はその外にあり、WriteとEditの道具なら確認なしで書ける。Bashで書くと、memoryを更新するたびに利用者の確認が要る。
+Claude Codeは、file（作業directoryの外を含む）を書く前に利用者の確認を求める。auto memoryのfile（Markdown）は、Host（Claude Code）の文書で確認の対象から除かれている。実Host（Claude Code 2.1.353、`--permission-mode default`、allowの規則なし）で確かめた結果は次のとおり。
 
-利用者が`ASC_MEMORY_GUARD=1`（`on`・`true`・`yes`も可）を置いた時だけ、同じhookは、Bashのcommandがこのsessionのmemoryへ書くとき（heredoc・`echo >>`・`tee`・`sed -i`・`cp`・`mv`の宛先、`cd`の後の相対path、`~`と`$HOME`）、確認を求めずに拒否（`permissionDecision: "deny"`）する（既定では止めず、Hostの確認に任せる）。理由には「WriteかEditで書き直す」が入り、Agentは書き直して続ける。許可は返さず、権限も広げない。memoryの場所はhookの入力の`transcript_path`から求め、transcript・作業directory・そのmain checkoutのprojectのmemoryを対象にする（worktreeで始めたsessionのmemoryはrepositoryのprojectの下にある）。利用者の設定（`~/.claude/settings.json`）の`autoMemoryDirectory`で移したmemoryも対象にする。projectの設定（`.claude/settings.json`・`.claude/settings.local.json`）の値は読まない。repositoryが渡すfileで、拒否する場所を決めさせないためで、そこだけで移したmemoryはこれまでどおりHostが扱う。
+| memoryの場所 | Write・Edit | Bashのリダイレクト（`>`・heredoc） | Bashの`tee`・`sed -i`・`cp` |
+| :- | :- | :- | :- |
+| 利用者の設定の`autoMemoryDirectory`で移した実在のdirectory（`~/…`・`/tmp/…`・設定directoryの中） | 確認なし | 確認なし | 確認あり |
+| 設定directoryの`projects/`が別の設定directoryへのsymlink（`CLAUDE_CONFIG_DIR`の設定directoryから`~/.claude/projects`へ等） | 確認あり | 確認あり | 未測定 |
+| 既定の`~/.claude/projects/<project>/memory/`（symlinkなし） | 確認なし（Hostの文書。未測定） | 未測定 | 未測定 |
+| `CLAUDE_CONFIG_DIR`で移した設定directoryの、symlinkでない`projects/` | 未測定・文書に記載なし | 未測定 | 未測定 |
 
-次の場合は判定せず、これまでどおりHostが扱う：memoryを読むだけのcommand、他の場所への書込み、別のprojectのmemory、memoryのfileの削除（`rm`等）とmemoryからの移動（WriteとEditでは削除も移動もできない）、`transcript_path`が無い・相対・別の形（Codex）のとき、判定に失敗したとき。compaction・`/clear`の後には、SessionStartのhookが、ASCの書き方の一覧の1行として同じ書き方を届ける（[compaction後に現在地を差し込む](#compaction後に現在地を差し込む)の「書き方の一覧」。新しいsessionには届けない。既定では、memoryへ書く最初のBashの結果に同じ書き方をsessionごとに1回添え（止めない）、`ASC_MEMORY_GUARD=1`では拒否の理由が届ける）。拒否の理由と一覧の行は、同じ書き方の正本（`src/write-guidance.mjs`）を引く。
+worktreeで始めたsessionのmemoryは、repository（main checkout）のprojectの下にあり、確認の有無は上の表と同じだった。
+
+ASCは、Write・Editなら確認なしで書ける場所（利用者の設定の`autoMemoryDirectory`で移したmemory、またはsymlinkを通らない既定の`~/.claude/projects/<project>/memory/`）でだけ、Bashの`tee`・`sed -i`・`cp`・`mv`等でmemoryへ書く命令に書き方を示す。Write・Editでも確認が出る場所では、拒否も案内もしない（書き直しの往復が増えるだけで、確認は減らないため）。リダイレクト（`>`・`>>`・heredoc）はHostが確認なしで通すので、どちらの場所でも拒否も案内もしない。
+
+既定では止めず、memoryへ書く最初のBashの結果に、書き方をsessionごとに1回添える。利用者が`ASC_MEMORY_GUARD=1`（`on`・`true`・`yes`も可）を置いた時だけ、その命令を確認を求めずに拒否（`permissionDecision: "deny"`）する。理由には「WriteかEditで書き直す」が入り、Agentは書き直して続ける。許可は返さず、権限も広げず、利用者の設定に許可の規則を足さない。memoryの場所はhookの入力の`transcript_path`から求め、transcript・作業directory・そのmain checkoutのprojectのmemoryを対象にする。利用者の設定（`<設定directory>/settings.json`）に`autoMemoryDirectory`があれば、そのdirectoryだけを対象にする。projectの設定（`.claude/settings.json`・`.claude/settings.local.json`）の値は読まない。repositoryが渡すfileで、拒否する場所を決めさせないためで、そこだけで移したmemoryはこれまでどおりHostが扱う。
+
+次の場合は判定せず、これまでどおりHostが扱う：memoryを読むだけのcommand、他の場所への書込み、別のprojectのmemory、memoryのfileの削除（`rm`等）とmemoryからの移動（WriteとEditでは削除も移動もできない）、`transcript_path`が無い・相対・別の形（Codex）のとき、判定に失敗したとき。compaction・`/clear`の後には、SessionStartのhookが、ASCの書き方の一覧の1行として同じ書き方を届ける（Write・Editなら確認なしで書ける場所だけ。[compaction後に現在地を差し込む](#compaction後に現在地を差し込む)の「書き方の一覧」。新しいsessionには届けない）。拒否の理由と一覧の行は、同じ書き方の正本（`src/write-guidance.mjs`）を引く。
+
+#### memoryの更新で確認を出さない方法（Hostの設定）
+
+ASCは利用者の設定を変えない。Write・Editでもmemoryの更新のたびに確認が出るなら、利用者が次のどれかを選ぶ。
+
+- 設定directoryの`projects/`を、別の設定directoryへのsymlinkにしない（symlinkを通る書込みは、解決した先の`~/.claude`への書込みとして確認される）。
+- 利用者の設定（`<設定directory>/settings.json`）の`autoMemoryDirectory`に、symlinkを通らない実在のdirectoryを置く（上の表のとおり、Write・Editは確認なしで通った）。利用者の設定の値はすべてのprojectに効き、projectごとのdirectoryには分かれない。projectごとに分けるなら、そのprojectの`.claude/settings.local.json`に置く（Hostはworkspace trustの規則で読む。ASCのhookはこの値を読まず、拒否も案内もしない）。
+- 確認の画面で「Yes, and allow Claude to edit files in its ~/.claude folder for this session」が出れば、それを選ぶ（そのsessionの間だけ、`~/.claude`の編集を確認なしにする。Hostの文書にある選択肢で、symlinkを通る場合に出るかは未確認）。
+- 設定の`permissions.allow`の規則は、`.claude`のような守られたpathへの書込みを前もって許さない（Hostの文書）。この方法では確認は消えない。
+
+どれも選ばない環境では、memoryの更新のたびに確認が残る。
 
 ### 名前の無い別セッションの起動を止める
 
@@ -1120,7 +1142,7 @@ GETの読取り、GraphQLのquery（mutationでない文書）、上に無いmut
 
 matcherは`startup|compact|clear`である。新しいsession（`source`が`startup`。`claude -p`の各実行を含む）では、worktreeの一覧を出さず、委任の行だけを示す（起票の行が無ければ、記録があることも含めて委任の行は出さない）。新しいsessionでも記録が届くようにするためである（以前の`compact|clear`だけの登録では、新しいsessionに届かなかった）。新しいsessionでは、commandがまず`git cat-file -e`で既定branchの記録の有無だけを確かめ、記録があるときだけNodeを起動する。新しいsessionではネットワークに触れない（下の「hookが行う確認」は行わない）。測った中央値（macOS、負荷のある開発機、各15回）は、記録が無ければ約80 msで委任の文は0 B（この後に足した書き方の一覧は、今は新しいsessionに出さない）、例の記録があれば約0.6秒だった（多くはNodeとASCの読込み）。commandは入力をJSONの`"source":"startup"`（コロンの後の空白は1つまで可）で見分ける。他の値に`startup`があっても新しいsessionとはみなさない（見分け損ねてもNodeを起動するだけで、Node側が`source`を読む）。入力は`cat`で読む。Claude Codeは入力を書いた後にstdinを閉じる前提で、閉じないHostではhookの時間切れ（30秒）まで待ち、何も出さない。以前の版が足した`compact|clear`の項目が、採用の記録のまま一字も変わらずに1つだけ残っていれば、`project-assets`の差分表示はそれを`startup|compact|clear`の項目へ置き換える案（`resumeHook`の`options`、`upgrade: true`）を差分付きで示し、`--apply`が適用する。置換えの案が出ている間に`--no-resume-hook`を付けて`--apply`すると、置き換えず、採用の記録に辞退（`upgradeDeclined: true`）を足す。以後の通常の`--apply`は置換えを提案しない。項目は採用のまま残り、`uninstall`で取り除ける。項目を手で変えた場合や、2つ以上ある場合は変えない。`uninstall`は、置き換えの前後どちらの項目も取り除く。登録前に`node .agent-skill-chain/bin/asc.mjs resume-context "$PWD"`で表示を確かめられる。この登録を知らない古い版のASCで`--apply`すると、配布記録から採用の記録が消える。その後は足した項目も既存の登録として扱い、`uninstall`で取り除かない。`.claude/settings.local.json`の手書きの登録も`uninstall`で取り除かず、`retained`にも出ない。どちらも手で消す。
 
-**書き方の一覧**：`compact`・`clear`では、Nodeが現在地の文の後、入口の規則の前に、ASCのhookが拒否する操作の通る書き方の短い一覧（8行・約1.2 KB。Claude Codeの会話記録のsessionではmemoryの書き方の行を含む）を足す（`ASC_RESUME_RULES=0`で止まるのは入口の規則だけ）。一覧の文の正本は`src/write-guidance.mjs`で、拒否の理由も同じ文を引く。新しいsession（`startup`）には出さない。以前の版は新しいsessionにも出していたが、実Host（Claude Code 2.1.353、モデルclaude-opus-5-5）で新しいsessionの入力tokenを5,481から5,990へ509増やし（各2回で同じ値）、減る側は測っていなかった。拒否された操作の通る書き方は、その拒否の理由が示す。以前の版の、新しいsessionで`src/write-guidance-index.txt`を`cat`で出す項目は、採用の記録のまま一字も変わらずに残っていれば、`project-assets`が今の項目への置換えを差分付きで示し、`--apply`が適用する（置き換えるまではその項目が一覧を出す）。
+**書き方の一覧**：`compact`・`clear`では、Nodeが現在地の文の後、入口の規則の前に、ASCのhookが拒否する操作の通る書き方の短い一覧（8行・約1.2 KB。Claude Codeの会話記録のsessionでは、Write・Editならmemoryへ確認なしで書ける場合に、memoryの書き方の行を含む）を足す（`ASC_RESUME_RULES=0`で止まるのは入口の規則だけ）。一覧の文の正本は`src/write-guidance.mjs`で、拒否の理由も同じ文を引く。新しいsession（`startup`）には出さない。以前の版は新しいsessionにも出していたが、実Host（Claude Code 2.1.353、モデルclaude-opus-5-5）で新しいsessionの入力tokenを5,481から5,990へ509増やし（各2回で同じ値）、減る側は測っていなかった。拒否された操作の通る書き方は、その拒否の理由が示す。以前の版の、新しいsessionで`src/write-guidance-index.txt`を`cat`で出す項目は、採用の記録のまま一字も変わらずに残っていれば、`project-assets`が今の項目への置換えを差分付きで示し、`--apply`が適用する（置き換えるまではその項目が一覧を出す）。
 
 **入口の規則の再送**：`source`が`compact`か`clear`のときは、現在地の文の後に、入口（`skills/asc/SKILL.md`）の許可の境界のうち、差し込む契機になる操作が無いものを本文のまま再送する。「進め方の原則」の「許可されていない操作は推定しない」の項目と、「許可されたmerge」の最初の段落（mergeの許可は利用者が明示して与え、PR作成・CI成功等から推定しない）である。要約を許可と読み違えないためである。許可の段階の表とほかの規則は再送せず、所在を示す。本文が長くて再送できない2つの規則は、要点と所在を1行で添える（compactionで原文を確かめられない許可は要約で代えず既定の段階として扱うこと、merge許可はreleaseを含まないこと。要点の「」の中はSKILL.mdの文言で、食い違わないことを試験で確かめている）。大きさは約1.5 KBで、上限1,536 Bを試験で確かめている（現在地の文の4,000文字には含めない）。節が見つからない・上限を超える場合は何も足さない。新しいsession（`startup`）と、引数で呼ぶ`resume-context`には足さない。止めるには、Hostを起動する環境で`ASC_RESUME_RULES=0`（`off`・`false`・`no`も可）にする。
 

@@ -24,7 +24,7 @@ export const GUIDANCE_GROUPS=Object.freeze({
  session:'別session・subagent：レビュー・協議は`host-session claude|codex …`で起動する。モデルを指定する起動は、モデル選択の規則に沿って選ぶ',
  merge:'merge：`merge-check`の合格の後、`gh pr merge <PR> --merge --match-head-commit <完全SHA>`と字句で書く（`--admin`なし）',
  commit:'commit：Hostの設定のdenyの規則（`git commit`等）は`git -C <wt> commit`にも当てはめる',
- memory:'Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要る。ASC_MEMORY_GUARD=1ならASCが拒否する）',
+ memory:'Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashのtee・sed -i・cp等は利用者の承認が要る。ASC_MEMORY_GUARD=1ならASCが拒否する）',
 });
 /* The way out of a merge that merge-check refuses on a review item (REVIEW_ITEMS: the review evidence and its findings,
  * the open findings of the work, the unresolved review threads) that is not the Agent's: the owner, who
@@ -60,7 +60,7 @@ export const WRITE_GUIDANCE=Object.freeze({
  'merge.evidence':entry('merge','このrepositoryのcheckout（worktreeでもよい）で`merge-check <owner/repo> <PR> --head <完全HEAD> --base <マージ先> --review-status <status.json>...`（軽い道は`--light`）を実行し、exit 0を確かめてから'),
  'commit.rule':entry('commit','その規則のとおりに扱う（Agentは規則を変えず、denyならcommitしない）'),
  'check.failed':entry('unread','命令を短く単純にして（wrapper・入れ子を減らして）再実行する。Hostの確認が無い所（ASCが自分で起動する命令・shim）でだけ出る'),
- 'memory.bash':entry('memory','Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashで書くと利用者の承認が要るので、ASC_MEMORY_GUARD=1のときASCはその命令を拒否する。'),
+ 'memory.bash':entry('memory','Claude Codeのauto memoryのfileはWrite・Editの道具で書く。Bashのtee・sed -i・cp等で書くと利用者の承認が要るので、ASC_MEMORY_GUARD=1のときASCはその命令を拒否する。'),
 });
 
 /** The way of a kind (the text its reasons hold); throws for a kind that is not listed. */
@@ -89,8 +89,10 @@ export function guided(decision,kinds,reason,extra={}){
 export const kindsOf=d=>Array.isArray(d?.kinds)?d.kinds:[];
 
 /** The short list a session gets after compaction or /clear: the head and one line per group (at most 10 lines). host:
- * 'claude' (default; the text of src/write-guidance-index.txt) or another Host, which does not get the Claude Code lines. */
-export function writeGuidanceIndex({host='claude'}={}){
- const groups=Object.entries(GUIDANCE_GROUPS).filter(([g])=>host==='claude'||!CLAUDE_ONLY.has(g));
+ * 'claude' (default; the text of src/write-guidance-index.txt) or another Host, which does not get the Claude Code lines.
+ * memory (default true): false leaves out the memory line, which a Claude Code session gets only where Write and Edit pass
+ * without a prompt in its memory (#2889, memoryWriteExempt of src/memory-write.mjs). */
+export function writeGuidanceIndex({host='claude',memory=true}={}){
+ const groups=Object.entries(GUIDANCE_GROUPS).filter(([g])=>!CLAUDE_ONLY.has(g)||(host==='claude'&&memory));
  return [INDEX_HEAD,...groups.map(([,line])=>`- ${line}`)].join('\n');
 }
