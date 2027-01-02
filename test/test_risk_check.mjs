@@ -432,6 +432,22 @@ test('pilot: an authorization change is normal by path and by changed lines, a p
  assert(!has(riskGate([file('src/port.mjs',{addedLines:["if(!/^\\d+$/.test(s))throw new Error('bad port');"]})],CFG),/authorization/));
 });
 
+// #2896: PR #2894 was normal for a test table naming useAuth. A test file's line naming authorization keeps small-code
+// (the test area still keeps the docs path off); the same line outside the narrow test files still makes it normal.
+test('#2896: an authorization word in a test file keeps small-code; the same line elsewhere stays normal',()=>{
+ const line="  ['src/hooks/useAuth.ts','normal'],",plain=file('src/util.mjs',{addedLines:['export const two=2;']});
+ const t=riskGate([file('test/test_x.mjs',{addedLines:[line]}),plain],CFG);
+ assert.equal(t.tier,'small-code',t.tierReasons.join(';'));assert.equal(t.path,'normal');
+ assert(!has(t,/authorization/),t.reasons.join(';'));assert(has(t,/changes the test area/),t.reasons.join(';'));
+ for(const p of ['tests/a.py','src/__tests__/a.mjs','src/a.test.ts','pkg/a_test.go']){const r=riskGate([file(p,{addedLines:['  assert user.is_admin']}),plain],CFG);assert.equal(r.tier,'small-code',`${p}: ${r.tierReasons.join(';')}`);}
+ // Outside the narrow test files (a production file named like a test, a helper by name only) the line counts.
+ for(const p of ['src/doc.mjs','src/FooTest.java','src/setupTests.ts','src/conftest.py']){const r=riskGate([file(p,{addedLines:[line]})],CFG);assert.equal(r.tier,'normal',p);assert(r.tierReasons.some(x=>/authorization/.test(x)),p);}
+ // The other reasons of a test file still apply: a protected path, a skip, a removed declaration.
+ assert.equal(riskGate([file('src/auth/x.test.ts',{addedLines:[line]})],CFG).tier,'normal');
+ assert.equal(riskGate([file('test/test_x.mjs',{addedLines:["test.skip('isAdmin',()=>{});"]})],CFG).tier,'normal');
+ assert.equal(riskGate([file('test/test_x.mjs',{removedLines:["test('isAdmin',()=>{});"],additions:0,deletions:1})],CFG).tier,'normal');
+});
+
 test('review: authorization names in snake_case and camelCase compounds are seen; cancel/canvas and comments are not',()=>{
  for(const l of ['def can_edit(u,d): return u.id in d.editor_ids','return userIsAdmin||x;','if(!hasPermission(u))return false;','return doc.createdBy===user.id||user.isStaff;','const ok=checkRole(r);','x.userCanEdit=true;'])
   assert(has(riskGate([file('src/doc.mjs',{addedLines:[l]})],CFG),/authorization/),l);

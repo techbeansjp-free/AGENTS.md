@@ -58,13 +58,20 @@ const START_ONLY=new Set(['lock','member','grant']);
 // #2882 (cause 1): the words and patterns whose hit keeps a change off the docs light path (which has no review) but not off
 // small-code, which keeps one independent review and CI: the code of an API, a route, an endpoint or a model is most of
 // a web backend (src/api/users.ts, routes/items.js, src/models/order.ts). What stays normal in them: a changed line naming
-// authorization (authz-line, as in any file) and the distinctive paths of PROTECTED (auth, login, permission, schema, .sql,
+// authorization (authz-line, as in any file but a test file: #2896) and the distinctive paths of PROTECTED (auth, login,
+// permission, schema, .sql,
 // prisma, db/, migrat, ...). The spec and wire files (openapi, swagger, .proto, graphql, public/) are not soft. #2882
 // (option D): no line or content heuristic for authentication, route registrations or ORM models is added here: lists
 // of them kept leaking (a multi-line route registration, an ORM model under api/), and the protected tier buys only the
 // re-check after Medium and Low fixes. The Reviewer's rubric makes removing or weakening an authentication or
 // authorization check High (review-evidence verdictSection), and the one initial review runs in both tiers.
 const SOFT=new Set(['api','route','endpoint','model']);
+// #2896: agent instruction files (AGENTS.md, skills/**, a one-sentence addition to a distributed reference included) are not
+// soft. What the protected tier buys is the re-check of the commits after the first review, and quickReviewed (merge-check)
+// takes any such commit without a deploy; the first review's High (review-evidence verdictSection) names authentication,
+// authorization and schema checks, not an instruction sentence that weakens a review or a confirmation, and no line reading
+// tells such a sentence apart. Replay of the 200 merges to 7bed72e42: small-code 5 -> 8 with the test exemption (riskGate);
+// soft agent documents would add 3 more (PRs #2894, #2881, #2464, each a +1/-1 edit of a distributed reference).
 const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i'),...(p==='lock'?{words:lockfileMatcher}:WORDS.has(p)?{words:wordMatcher(p,START_ONLY.has(p),NOT_THE_WORD[p])}:{}),...(SOFT.has(p)?{soft:true}:{})}));
 export const PROTECTED=[
  ...rx('auth/permission/secret/billing/personal data','auth','login','session','permission','acl','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','access','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','member','visib','entitle','admin','sharing'),
@@ -194,7 +201,10 @@ export function riskGate(files,config){
   if(f.modeChange)both(`${f.path}: file mode change`);
   if(f.symlink)both(`${f.path}: symlink`);
   if(f.unreadable)both(`${f.path}: ${f.unreadable}`);
-  if(changesAuthorization(f))both(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
+  // #2896: a test file (the narrow isTest of the line limit) naming authorization words (useAuth, isAdmin in a test table)
+  // is not an authorization change: it is in the test area below, normal for the docs path, and small-code keeps the
+  // initial review that reads its expectations. authz-guidance still gives the Reviewer the rules for it.
+  if(!isTest(f.path)&&changesAuthorization(f))both(`${f.path}: changes a line naming authorization (roles, owners, permissions, access)`);
   if(!DOCS.test(f.path)&&((f.addedLines??[]).some(l=>SKIP.test(l))||(f.skipDelta??0)>0))both(`${f.path}: adds a test skip or disable marker`);
   if(isTestArea(f.path)){
    if((f.deletions||0)>(f.additions||0))both(`${f.path}: removes more test lines than it adds`);

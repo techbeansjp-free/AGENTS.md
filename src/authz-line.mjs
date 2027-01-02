@@ -2,7 +2,8 @@
  * sent with such a change). A module of its own, so neither imports the other in a cycle. */
 export const DOCS=/\.(md|mdx|txt|rst|adoc)$/i;
 // Authorization logic can live in any file (src/doc.mjs with canEdit): a changed line naming it makes the change normal
-// (#2116 pilot: an authorization change in src/access.mjs passed the path list). Over-inclusive on purpose.
+// (outside a test file since #2896: risk-check) (#2116 pilot: an authorization change in src/access.mjs passed the path
+// list). Over-inclusive on purpose.
 const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ownership','permission','permissions','perm','perms','role','roles','editor','editors','viewer','viewers','collaborator','collaborators','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorization','authorisation','privilege','privileges','access','policy','policies','grant','grants','granted','deny','denied','forbid','forbidden','allow','allowed','allowlist','tenant','tenants','staff','superuser','sudo','auth','principal','user','users','actor','account','permit','permits','permitted','privileged','accessible','accessed','administration','administrative','authorizer','authorizes','authorises','denies','denylist','blocklist','forbids','grantee','tenancy','superadmin','isadmin','userperms']);
 // Each identifier is split at _ - and camelCase, so is_admin, userIsAdmin, hasPermission and editor_ids are seen; a compound
 // starting with can (canEdit, can_delete) names a capability. Comment lines are not read.
