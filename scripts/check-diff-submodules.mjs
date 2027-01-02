@@ -10,8 +10,10 @@
  * does (one level of spread inside it is followed too). Fail closed: a literal that is not a git argument at all
  * (a set of command names, a key list) is a violation until it is on ALLOWED with its reason.
  *
- * ALLOWED entries name a file and a snippet of the argument list text (from the literal on). An entry that matches
- * no violation in a file that exists is stale and fails, so a fixed or removed site takes its entry with it.
+ * ALLOWED entries name a file, a snippet of the argument list text (from the literal on) and `count`, the number of
+ * sites it allows (1 when left out). An entry that matches another number of violations in a file that exists fails: a
+ * fixed or removed site takes its entry with it (none), and a later git diff whose text holds the same snippet is not
+ * allowed by an entry written for another site (more; #2864 review 003 L1).
  *
  * Not seen by this check: a git diff run through a shell string. src/ has none (#2864, checked with
  * `git grep -nE "git (diff|diff-tree)" -- src`: only messages and comments).
@@ -25,12 +27,12 @@ import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} fro
 const SUBCOMMAND=/(['"])(diff|diff-tree|diff-index|diff-files)\1/g;
 const FLAG='DIFF_SUBMODULES';
 
-/** The list of allowed sites: {file, snippet, reason}. */
+/** The list of allowed sites: {file, snippet, count?, reason}. */
 export const ALLOWED=[
  {file:'src/bash-writes.mjs',snippet:"'diff','grep','egrep'",reason:'not a git argument: the set of shell readers (the diff command)'},
  {file:'src/bash-writes.mjs',snippet:"'diff','source','.'",reason:'not a git argument: the set of shell commands with path operands'},
  {file:'src/exec-shim.mjs',snippet:"'diff','difftool','fetch'",reason:'not a git argument: the set of git builtin command names'},
- {file:'src/exec-shim.mjs',snippet:"'verify-commit','verify-tag','whatchanged']",reason:'not a git argument: diff-tree, diff-index and diff-files in the set of git builtin command names'},
+ {file:'src/exec-shim.mjs',snippet:"'verify-commit','verify-tag','whatchanged']",count:3,reason:'not a git argument: diff-tree, diff-index and diff-files in the set of git builtin command names'},
  {file:'src/review-evidence.mjs',snippet:"'diff')",reason:'not a git argument: the language of a Markdown code fence'},
  {file:'src/review-result.mjs',snippet:"'diff']",reason:'not a git argument: the key list of a review target'},
  {file:'src/probe.mjs',snippet:"'diff','--no-index'",reason:'--no-index: compares an untracked file with the null device, outside the index; no gitlink'},
@@ -109,15 +111,20 @@ function sources(root){
 
 /** {valid, errors}: a violation per list without DIFF_SUBMODULES and not on `allowed`, and a stale `allowed` entry. */
 export function checkDiffSubmodules(root,allowed=ALLOWED){
- const errors=[],used=new Set();
+ const errors=[],used=new Map();
  for(const file of sources(root)){
   for(const site of findMissing(fs.readFileSync(path.join(root,file),'utf8'))){
    const entry=allowed.find(item=>item.file===file&&site.text.includes(item.snippet));
-   if(entry)used.add(entry);
+   if(entry)used.set(entry,(used.get(entry)??0)+1);
    else errors.push(`${file}:${site.line}: git の差分の引数に ${FLAG} が無い（--ignore-submodules=untracked を付けるか、理由を付けて ALLOWED に載せる）: ${site.text.slice(0,160)}`);
   }
  }
- for(const entry of allowed)if(!used.has(entry)&&fs.existsSync(path.join(root,entry.file)))errors.push(`${entry.file}: ALLOWED の項目に当たる差分が無い（直したか消したなら項目も消す）: ${entry.snippet}`);
+ for(const entry of allowed){
+  const seen=used.get(entry)??0,want=entry.count??1;
+  if(seen===want||!fs.existsSync(path.join(root,entry.file)))continue;
+  errors.push(seen===0?`${entry.file}: ALLOWED の項目に当たる差分が無い（直したか消したなら項目も消す）: ${entry.snippet}`
+   :`${entry.file}: ALLOWED の項目が ${want} 件の差分のためのものなのに ${seen} 件に当たる（新しい差分に ${FLAG} を付けるか、その差分の項目を足す）: ${entry.snippet}`);
+ }
  return {valid:errors.length===0,errors};
 }
 

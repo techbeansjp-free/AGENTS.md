@@ -47,4 +47,9 @@ test('#2864 a non-git literal fails until allowed; an allowed entry that matches
  const stale=checkDiffSubmodules(root,[...allowed,{file:'src/a.mjs',snippet:"'diff','--raw'",reason:'fixed since'}]);
  assert.deepEqual(stale.errors,["src/a.mjs: ALLOWED の項目に当たる差分が無い（直したか消したなら項目も消す）: 'diff','--raw'"]);
  assert.deepEqual(checkDiffSubmodules(root,[...allowed,{file:'src/gone.mjs',snippet:'x',reason:'file elsewhere'}]).valid,true,'an entry of a file this root does not have is not judged');
+ // #2864 review 003 L1: an entry allows the number of sites it was written for, so a later git diff with the same text is found.
+ fs.appendFileSync(path.join(root,'src/a.mjs'),"git(['diff','--no-index',p,q]);\n");
+ assert.deepEqual(checkDiffSubmodules(root,allowed).errors,["src/a.mjs: ALLOWED の項目が 1 件の差分のためのものなのに 2 件に当たる（新しい差分に DIFF_SUBMODULES を付けるか、その差分の項目を足す）: 'diff','--no-index'"]);
+ assert.deepEqual(checkDiffSubmodules(root,[allowed[0],{...allowed[1],count:2}]),{valid:true,errors:[]});
+ assert.equal(checkDiffSubmodules(root,[allowed[0],{...allowed[1],count:3}]).valid,false,'fewer sites than count fails too');
 });
