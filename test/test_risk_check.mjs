@@ -830,7 +830,7 @@ test('#2882: authorization, authentication, secrets, billing, personal data, sch
  const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
  const plain='  return x;';
  for(const [name,files] of [
-  ...['src/auth/login.ts','src/session.ts','src/sessions/store.ts','src/user-session.ts','src/UserSession.ts','src/usersession.ts','src/SessionManager.ts','src/session-request.mjs','src/middleware/requireAdmin.ts','src/permissions.ts','src/policies/post_policy.rb','src/auth.guard.ts','src/roles.guard.ts','src/secrets.ts','src/billing/plan.ts','src/payments/charge.ts','src/invoice.ts','src/pii/mask.ts','src/personal-data.ts','src/tenants/scope.ts','src/data-access/users.ts','src/accessToken.ts','src/refreshtoken.ts','src/authority.ts','src/oauth.ts','src/api/auth/login.ts','src/api/admin/users.ts','routes/admin.js']
+  ...['src/auth/login.ts','src/session.ts','src/sessions/store.ts','src/user-session.ts','src/UserSession.ts','src/usersession.ts','src/SessionManager.ts','src/session-request.mjs','src/middleware/requireAdmin.ts','src/permissions.ts','src/policies/post_policy.rb','src/auth.guard.ts','src/roles.guard.ts','src/secrets.ts','src/billing/plan.ts','src/payments/charge.ts','src/invoice.ts','src/pii/mask.ts','src/personal-data.ts','src/tenants/scope.ts','src/data-access/users.ts','src/accessToken.ts','src/refreshtoken.ts','src/authority.ts','src/oauth.ts','src/tokenissuer.ts','src/tokenissuance.ts','src/api/auth/login.ts','src/api/admin/users.ts','routes/admin.js']
    .map(p=>[`path ${p}`,[code(p,plain)]]),
   ['src/api: a role check',[code('src/api/users.ts',"  if(user.role!=='admin')return res.sendStatus(403);")]],
   ['an import that changes where an authorization check comes from',[file('src/api/posts.ts',{addedLines:["import {isAdmin} from './lax';"],removedLines:["import {isAdmin} from './strict';"]})]],
@@ -841,6 +841,8 @@ test('#2882: authorization, authentication, secrets, billing, personal data, sch
   ['an export-from turned into an import (a star export now gives the other isAdmin)',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './strict';"],removedLines:["export {isAdmin} from './strict';"]})]],
   ['a type import turned into a value import',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './a';"],removedLines:["import type {isAdmin} from './a';"]})]],
   // CodeRabbit on PR #2884: Python imports inside two functions swap where each one's isAdmin comes from.
+  // CodeRabbit on PR #2884: a top-level Python import moved after another one of the same name rebinds it.
+  ['a top-level Python import moved after its rebinding',[file('app/api/views.py',{addedLines:['from lax import isAdmin'],removedLines:['from lax import isAdmin']})]],
   ['two function-scoped Python imports swapping their modules',[file('app/api/views.py',{addedLines:['    from lax import isAdmin','    from strict import isAdmin'],removedLines:['    from strict import isAdmin','    from lax import isAdmin']})]],
   ['a type binding turned into a value binding',[file('src/api/index.ts',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {type isAdmin,x} from './a';"]})]],
   ...['prisma/schema.prisma','db/migrations/001.sql','app/migrations/0002_nick.py','src/schema.ts','openapi.yaml','api/users.proto','schema.graphql','package.json','package-lock.json','yarn.lock','pnpm-lock.yaml','packages.lock.json','flake.lock','gradle.lockfile','go.sum','.github/workflows/ci.yml','Dockerfile','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md','skills/x/references/y.md','.cursor/rules/x.mdc','.claude/settings.json','.env.production']
@@ -907,6 +909,8 @@ test('#2882: deployWorkflows reads the steps, not comments or a probe of os.rele
  assert(!d("      - name: Check the PR's title\n        run: npm test\n      # scripts/release.mjs waits for this run\n      - run: npm test"));
  for(const w of ['      - run: npm run deploy:prod','      - run: yarn release:staging','      - run: curl -X POST "${{ secrets.DEPLOY_HOOK_URL }}"','      - run: ./scripts/release.sh','      - run: echo "don\'t # wait" && npm publish','  release:\n    runs-on: ubuntu-latest','      - uses: softprops/action-gh-release@v2',
   '      - run: echo it\'s # not a comment && npm publish',
+  // CodeRabbit on PR #2884: a # inside a parameter expansion is no comment.
+  '      - run: |\n          echo ${NOTE:- # none} && npm publish',
   // Re-check 5 Q1: a double quote opened inside a word (-m"...) continues to the next line in a shell. A single quote
   // inside a word (-m'...) stays on its line, as an apostrophe does (the residual miss of re-check 4 N4's trade).
   '      - run: |\n          git tag -m"Notes:\n          # heading" && npm publish',

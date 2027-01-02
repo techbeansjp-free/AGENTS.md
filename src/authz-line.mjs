@@ -64,10 +64,14 @@ function importBindings(line){
  * (`isAdmin` from './strict' -> './lax') still count. */
 function relistedImports(added,removed){
  const side=list=>(list??[]).map(l=>[l,importBindings(l)]),a=side(added),r=side(removed);
+ const addedSet=new Set((added??[]).map(l=>l.trim())),removedSet=new Set((removed??[]).map(l=>l.trim()));
+ const sameLine=l=>addedSet.has(l.trim())&&removedSet.has(l.trim());
  const all=entries=>new Set(entries.flatMap(([,b])=>b??[]));
  const aAll=all(a),rAll=all(r),out=new Set();
  for(const [entries,other] of [[a,rAll],[r,aAll]])for(const [l,b] of entries){
-  if(!b||authzLineWord(l)===null)continue;
+  // A line on both sides unchanged was moved: in Python a later import of the same name rebinds it, so the order decides
+  // which isAdmin is called (CodeRabbit on PR #2884). A moved line is read as any other line.
+  if(!b||authzLineWord(l)===null||sameLine(l))continue;
   if(b.every(x=>x.split('|').every(part=>authzLineWord(part.replace(/[^A-Za-z0-9_]+/g,' '))===null)||other.has(x)))out.add(l);
  }
  return out;

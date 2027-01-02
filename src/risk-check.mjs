@@ -34,13 +34,13 @@ const wordMatcher=(word,startOnly,except)=>{
 /** #2882: the path words that are not the protected word they start or end with (cause 1 of #2882). Each is pinned by
  * tests with the examples that stay protected. session: a launcher's session after a word that names no login (host-session,
  * exec-shim-session; user-session, usersession and SessionManager stay); access: accessibility (the a11y of a frontend;
- * data-access and accessToken stay); token: a tokenizer (of a CLI or a parser) and design tokens (of a frontend); auth: an
+ * data-access and accessToken stay); token: a tokenizer or tokenise (of a CLI or a parser; tokenissuer stays) and design tokens (of a frontend); auth: an
  * author (of a blog; authority and oauth stay). */
 const NON_LOGIN_SESSION=new Set(['host','shim','terminal','tmux','repl']);
 const NOT_THE_WORD={
  session:(w,prev)=>/^sessions?$/.test(w)&&NON_LOGIN_SESSION.has(prev),
  access:w=>w==='accessibility',
- token:(w,prev)=>/^tokeni[sz]/.test(w)||prev==='design'&&/^tokens?$/.test(w),
+ token:(w,prev)=>/^tokeni[sz](?:e|es|ed|er|ers|ing|ation)?$/.test(w)||prev==='design'&&/^tokens?$/.test(w),
  auth:w=>/^author(?:s|ed|ship)?$/.test(w)
 };
 /** #2882: lock names a lockfile only: a file name with a lock word and an extension that is not source code or a document

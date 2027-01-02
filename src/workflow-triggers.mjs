@@ -314,7 +314,7 @@ const LOCAL_CALL=/["']?\buses["']?\s*:\s*["']?\.\/(\.github\/workflows\/[^\s"'@#
  * line start, a space or one of `:=([{,$;|>&-`), stay open past their line (`git tag -m"Notes:` too: #2882 re-check 5
  * Q1): only the apostrophe inside a word (`name: Don't run on forks` in a plain YAML scalar) keeps just the rest of its
  * own line (as before), or every comment after it would be read (#2882 re-check 4 N4); a shell's `-m'Notes:` continued
- * to a `#` line is so missed, the accepted remainder. */
+ * to a `#` line is so missed, the accepted remainder. A `#` inside `${...}` is not a comment (CodeRabbit on PR #2884). */
 const QUOTE_OPENS_AFTER=/[\s:=([{,$;|>&-]/;
 function withoutComments(text){
  let q=null;
@@ -325,6 +325,8 @@ function withoutComments(text){
    const c=line[i];
    if(q){if(c==='\\'&&q==='"'){i++;continue;}if(c===q)q=null;continue;}
    if(c==='"'||c==="'"){q=c;carried=c==='"'||i===0||QUOTE_OPENS_AFTER.test(line[i-1]);}
+   // A shell parameter expansion (`${NOTE:- # none}`) holds a `#` that is no comment; it ends on its line.
+   else if(c==='$'&&line[i+1]==='{'){q='}';carried=false;i++;}
    else if(c==='#'&&i>0&&/\s/.test(line[i-1]))return line.slice(0,i);
   }
   if(!carried)q=null;
