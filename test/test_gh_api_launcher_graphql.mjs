@@ -218,7 +218,7 @@ test('item 2: the merge queue binding reads the same tokens',()=>{
 const EXIT=/ownerは、指摘の内容を読んだうえで、GitHubで自分でmergeできる[\s\S]*配布物[\s\S]*配布元のIssue/;
 test('item 3: a refusal on a review item names the owner\'s way out; other refusals do not',t=>{
  const merge=`gh pr merge 12 --merge --match-head-commit ${H}`;
- for(const unmet of [['openFindings'],['questions'],['reviewEvidence'],['threads'],['requiredChecks','questions']]){
+ for(const unmet of [['openFindings'],['reviewEvidence'],['threads'],['requiredChecks','threads']]){
   const root=repo(t);
   revokeFailed(['o/r','12','--head',H],{cwd:root,now:T0,outcome:{unmet,undetermined:[]}});
   const d=decide(root,merge);

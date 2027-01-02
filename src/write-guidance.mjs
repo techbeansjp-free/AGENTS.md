@@ -7,8 +7,8 @@
  *   (group). The hooks build every deny through guided(), which keeps the kind on the decision and
  *   puts the same how into its reason (it is appended when the reason does not hold it already), so the text is written
  *   once and cited where it applies.
- * - writeGuidanceIndex(): the short list (at most 10 lines) a new session gets before its first command (SessionStart:
- *   src/resume-context.mjs) and again after compaction or /clear. The full how comes with each refusal.
+ * - writeGuidanceIndex(): the short list (at most 10 lines) a session gets after compaction or /clear (SessionStart:
+ *   src/resume-context.mjs; #2681: not in a new session, where it cost about 509 tokens). The full how comes with each refusal.
  * - The hooks never ask: an operation that is dangerous outside ASC's own rules is left to the Host's permissions, its
  *   sandbox and the protection of what it changes. guided() refuses to build anything but a deny.
  * rules/asc-rule-graph.json lists the kinds with the code that decides them; scripts/rule-graph-check.mjs fails when a
@@ -27,13 +27,13 @@ export const GUIDANCE_GROUPS=Object.freeze({
  memory:'Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要るので、ASCは拒否する）',
 });
 /* The way out of a merge that merge-check refuses on a review item (REVIEW_ITEMS: the review evidence and its findings,
- * the open findings of the work, the questions, the unresolved review threads) that is not the Agent's: the owner, who
+ * the open findings of the work, the unresolved review threads) that is not the Agent's: the owner, who
  * read the finding, may merge on GitHub; a finding in the files ASC distributes, which the project does not change, is
  * reported to the distributor. The hook (src/merge-evidence.mjs) and merge-check (blocking.ownerExit) give the same
  * text. No exception lets the Agent merge: a quote of the owner that the Agent writes into a PR cannot be told from the
  * owner's own word. */
-export const REVIEW_ITEMS=Object.freeze(['reviewEvidence','openFindings','questions','threads']);
-export const REVIEW_EXIT='レビューの指摘（記録・質問・未解決のthreadを含む）が残る間、Agentはこの確認を外してmergeしない。ownerは、指摘の内容を読んだうえで、GitHubで自分でmergeできる（hookが止めるのはAgentの操作だけである）。指摘がASCの配布物（利用先が直さないfile）の中にあれば、その指摘を配布元のIssueへ報告する';
+export const REVIEW_ITEMS=Object.freeze(['reviewEvidence','openFindings','threads']);
+export const REVIEW_EXIT='レビューの指摘（記録・未解決のthreadを含む）が残る間、Agentはこの確認を外してmergeしない。ownerは、指摘の内容を読んだうえで、GitHubで自分でmergeできる（hookが止めるのはAgentの操作だけである）。指摘がASCの配布物（利用先が直さないfile）の中にあれば、その指摘を配布元のIssueへ報告する';
 // The lines that only a Claude Code session needs (Codex has no auto memory).
 const CLAUDE_ONLY=new Set(['memory']);
 const INDEX_HEAD='ASCの書き方（hookが拒否する操作の通る書き方。詳しくは拒否の理由に出る。hookは確認を求めない。危険な操作の確認はHostの権限が行う。許可は広げない）:';
@@ -98,7 +98,7 @@ export function guided(decision,kinds,reason,extra={}){
 /** The kinds a decision carries (none for a decision not made by guided). */
 export const kindsOf=d=>Array.isArray(d?.kinds)?d.kinds:[];
 
-/** The short list a session gets before its first command: the head and one line per group (at most 10 lines). host:
+/** The short list a session gets after compaction or /clear: the head and one line per group (at most 10 lines). host:
  * 'claude' (default; the text of src/write-guidance-index.txt) or another Host, which does not get the Claude Code lines. */
 export function writeGuidanceIndex({host='claude'}={}){
  const groups=Object.entries(GUIDANCE_GROUPS).filter(([g])=>host==='claude'||!CLAUDE_ONLY.has(g));

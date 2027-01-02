@@ -11,7 +11,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {memoryWriteDecision,claudeProjectsDir,MEMORY_WRITE_GUIDANCE} from '../src/memory-write.mjs';
 import {writeGuidanceIndex,GUIDANCE_GROUPS,howOf,kindsOf} from '../src/write-guidance.mjs';
 import {toolDecision,preToolUse} from '../src/edit-context.mjs';
-import {projectAssets,resumeHookEntry,previousResumeHookEntry,memoryResumeHookEntry,RESUME_HOOK_COMMAND,WRITE_GUIDANCE_INDEX_FILE,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {projectAssets,resumeHookEntry,writeGuidanceResumeHookEntry,memoryResumeHookEntry,RESUME_HOOK_COMMAND,WRITE_GUIDANCE_INDEX_FILE,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 // #2594: the memory line is a line of the short list of the ways to write (src/write-guidance.mjs).
 const MEMORY_LINE=`- ${GUIDANCE_GROUPS.memory}`;
 
@@ -99,7 +99,7 @@ test('the PreToolUse hook output is a deny with the guidance, and Write/Edit int
  for(const tool of ['Write','Edit'])assert.equal(toolDecision({session_id:'s',cwd:l.cwd,transcript_path:l.transcript,tool_name:tool,tool_input:{file_path:`${l.memory}/a.md`,content:'x'}}),null,tool);
 });
 
-test('the SessionStart hook tells a Claude Code session how to write the memory, before its first command',t=>{
+test('the SessionStart hook tells a Claude Code session how to write the memory after compaction or /clear, not at startup',t=>{
  const l=layout(t);
  const run=(input,env={})=>spawnSync(process.execPath,[cli,'resume-context','--hook'],{encoding:'utf8',cwd:l.home,input:JSON.stringify(input),env:{...process.env,ASC_WRITE_GUIDANCE_GIVEN:'',...env}});
  // #2594: after compaction or /clear the short list (with its memory line) comes from Node, once
@@ -108,13 +108,10 @@ test('the SessionStart hook tells a Claude Code session how to write the memory,
   assert.equal(r.status,0,r.stderr);
   assert.equal(r.stdout.split('\n').filter(x=>x===MEMORY_LINE).length,1,source);
  }
- // a new session gets it from the shell (below), which tells Node so: nothing here without a record
+ // #2681: a new session does not get it (about 509 tokens in every session; the deny reason carries the way to write),
+ // also from an entry that starts Node directly (an older or hand-written one): nothing here without a record
  const start={session_id:'s',hook_event_name:'SessionStart',source:'startup',cwd:l.home,transcript_path:l.transcript};
- assert.equal(run(start,{ASC_WRITE_GUIDANCE_GIVEN:'1'}).stdout,'');
- // an entry that starts Node directly at startup (an older or hand-written one) still gets the list, with its memory line
- const direct=run(start);
- assert.equal(direct.status,0,direct.stderr);
- assert.equal(direct.stdout,`${writeGuidanceIndex()}\n`);
+ for(const given of ['1','']){const r=run(start,{ASC_WRITE_GUIDANCE_GIVEN:given});assert.deepEqual([r.status,r.stdout],[0,''],r.stderr);}
  // Not for another layout (Codex) or without a transcript: the list without the Claude Code line.
  for(const transcript_path of [undefined,path.join(l.home,'.codex','sessions','r.jsonl')]){
   const r=run({session_id:'s',hook_event_name:'SessionStart',source:'compact',cwd:l.home,transcript_path});
@@ -124,13 +121,14 @@ test('the SessionStart hook tells a Claude Code session how to write the memory,
  assert.ok(howOf('memory.bash')===MEMORY_WRITE_GUIDANCE);
 });
 
-test('the registered SessionStart command prints the short list with the memory line at startup without a record, without starting Node',{skip:process.platform==='win32'},t=>{
+// #2681: a new session no longer gets the short list (about 509 tokens in every session): the registered command prints
+// nothing at startup without a record, also where the list file of the managed runtime is there.
+test('the registered SessionStart command prints nothing at startup without a record, without starting Node',{skip:process.platform==='win32'},t=>{
  const dir=fs.realpathSync(tempDir('asc-memory-cmd-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const file=path.join(dir,'.agent-skill-chain/managed-runtime',WRITE_GUIDANCE_INDEX_FILE);fs.mkdirSync(path.dirname(file),{recursive:true});
  fs.copyFileSync(fileURLToPath(new URL(`../${WRITE_GUIDANCE_INDEX_FILE}`,import.meta.url)),file);
  const r=spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input:JSON.stringify({hook_event_name:'SessionStart',source:'startup',cwd:dir}),encoding:'utf8',env:{PATH:'/usr/bin:/bin',CLAUDE_PROJECT_DIR:dir}});
- assert.deepEqual([r.status,r.stdout,r.stderr],[0,`${writeGuidanceIndex()}\n`,'']);
- assert.equal(r.stdout.split('\n').filter(x=>x===MEMORY_LINE).length,1);
+ assert.deepEqual([r.status,r.stdout,r.stderr],[0,'','']);
 });
 
 test('an adopted project holding a previous startup entry is offered the current entry in place',t=>{
@@ -145,8 +143,8 @@ test('an adopted project holding a previous startup entry is offered the current
  const opts=extra=>({packageRoot:pkg,registerClaudeSkill:true,noSpecHook:true,noResumeHook:false,noSecretHook:true,noNotifyHook:true,noDelegationStopHook:true,noPromptHook:true,...extra});
  projectAssets(work,opts({apply:true}));
  const settings=path.join(work,EDIT_HOOK_PATH);
- // #2594: the entry before the memory line and the entry with it (the releases between) are both offered the current one
- for(const prior of [previousResumeHookEntry,memoryResumeHookEntry]){
+ // #2594, #2681: the entry with the memory line and the entry with the short list (#2594 to #2681) are both offered the current one
+ for(const prior of [writeGuidanceResumeHookEntry,memoryResumeHookEntry]){
   const now=JSON.parse(fs.readFileSync(settings,'utf8')),k=now.hooks.SessionStart.findIndex(e=>JSON.stringify(e)===JSON.stringify(resumeHookEntry()));assert(k>=0);
   now.hooks.SessionStart[k]=prior();fs.writeFileSync(settings,JSON.stringify(now,null,2)+'\n');
   const plan=projectAssets(work,opts());
