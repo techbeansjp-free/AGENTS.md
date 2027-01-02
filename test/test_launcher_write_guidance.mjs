@@ -115,15 +115,17 @@ test('the decisions stay: a launched write into the memory is not newly refused;
  const cwd=path.join(home,'r'),mem=path.join(home,'.claude','projects',cwd.replace(/[^A-Za-z0-9]/g,'-'),'memory');
  fs.mkdirSync(mem,{recursive:true});fs.mkdirSync(cwd,{recursive:true});
  const input=command=>({session_id:'s',cwd,transcript_path:path.join(path.dirname(mem),'s.jsonl'),tool_name:'Bash',tool_input:{command}});
- assert.equal(memoryWriteDecision(input(`tee ${mem}/note.md`),{home})?.decision,'deny','the plain form is refused as before');
- assert.equal(memoryWriteDecision(input(`mise exec -- tee ${mem}/note.md`),{home}),null,'the launched form is not newly refused');
+ assert.equal(memoryWriteDecision(input(`tee ${mem}/note.md`),{home,env:{ASC_MEMORY_GUARD:"1"}})?.decision,"deny","the plain form is refused as before (opt-in ASC_MEMORY_GUARD=1)");
+ assert.equal(memoryWriteDecision(input(`tee ${mem}/note.md`),{home,env:{}}),null,"#2681: off by default");
+ assert.equal(memoryWriteDecision(input(`mise exec -- tee ${mem}/note.md`),{home,env:{ASC_MEMORY_GUARD:"1"}}),null,'the launched form is not newly refused');
  const decide=c=>toolDecision({session_id:'s',cwd:'/tmp/w',tool_name:'Bash',tool_input:{command:c}})?.decision??'pass';
  for(const c of ['mise exec -- rm -rf ./build','uv run touch ./x','setsid tee out','mise exec -- npm test','uv run pytest','mise exec --cd sub -- touch a','pnpm exec touch a'])assert.equal(decide(c),'pass',c);
 });
 
-test('a launched irreversible deletion and a launched merge without a grant are refused',()=>{
+test('a launched merge without a grant and a root deletion written directly are refused; a launched deletion is left to the Host (#2681)',()=>{
  const decide=c=>toolDecision({session_id:'s',cwd:'/tmp/w',tool_name:'Bash',tool_input:{command:c}})?.decision??'pass';
- for(const c of ['mise exec -- rm -rf /','uv run rm -rf ~','rm -rf /','mise exec -- gh pr merge 12 --merge'])assert.equal(decide(c),'deny',c);
+ for(const c of ['rm -rf /','mise exec -- gh pr merge 12 --merge'])assert.equal(decide(c),'deny',c);
+ for(const c of ['mise exec -- rm -rf /','uv run rm -rf ~'])assert.equal(decide(c),'pass',c);
 });
 
 test('without the launcher grammar the static reading reads a launcher like every other program, as before (#2694)',()=>{

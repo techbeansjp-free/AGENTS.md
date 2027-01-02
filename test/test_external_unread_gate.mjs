@@ -37,19 +37,20 @@ test('#2730 gh api reads with a quoted variable or substitution in the path pass
 
 // #2730 (the coordinator's decision on H1): a variable that the text surely sets to fixed text is read as that text in
 // the words and redirection targets of the commands that use it (src/literal-vars.mjs, given to the guard by
-// toolDecision), so the script it names is judged by the delete guard where it is. Any other place that may set it leaves
+// toolDecision), so the script it names is judged by the merge guard where it is (#2681: a deletion in a script is not
+// read). Any other place that may set it leaves
 // the command as written (the script is not located).
 test('#2730 a variable set to fixed text is read as its value: the script it names is read where it is',()=>{
  const D=tempDir('asc2730-');
  try{
-  fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');fs.writeFileSync(path.join(D,'r.sh'),'rm -rf /\n');
+  fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');fs.writeFileSync(path.join(D,'r.sh'),'gh pr merge 1 --admin\n');
   const t=c=>tool(c.replaceAll('@D',D));
   for(const c of ['S=@D; bash "$S/r.sh"','S=@D; bash $S/r.sh','R=@D; cd "$R" && bash r.sh','B=@D; A=$B/r.sh; bash "$A"',
    'export R=@D && cd "$R" && bash r.sh','B=@D && A="$B/r.sh" && bash "$A"',
    // a value built only from such names (initial review 003 H1)
    'B=@D; A=$B; cd "$A" && bash r.sh',
    // a write to a redirection target named by such a variable is the write to that file
-   'S=@D; echo "rm -rf /" > "$S/w.sh"; bash "$S/w.sh"',"S=@D; cat > $S/w.sh <<'EOF'\nrm -rf /\nEOF\nbash $S/w.sh"])
+   'S=@D; echo "gh pr merge 1 --admin" > "$S/w.sh"; bash "$S/w.sh"',"S=@D; cat > $S/w.sh <<'EOF'\ngh pr merge 1 --admin\nEOF\nbash $S/w.sh"])
    assert.equal(t(c),'deny',c);
   for(const c of ['R=@D; cd "$R" && bash ok.sh',"S=@D; cat > $S/w.sh <<'EOF'\necho hi\nEOF\nbash $S/w.sh"])assert.equal(t(c),'pass',c);
   // a later write of the variable leaves it as written: the script is not located
@@ -77,16 +78,16 @@ test('#2730 literalVariants reads the redirection targets of a command with the 
  assert.equal(N.variantsOf(2)[0].redirs[0].target.v,'$S/f');
 });
 
-test('#2730 (review 011 N1) a script read only with the values is still judged by the merge and delete guards',()=>{
+test('#2730 (review 011 N1) a script read only with the values is still judged by the merge guard; a deletion in it is not read (#2681)',()=>{
  const D=tempDir('asc2730-n1-');
  try{
   fs.writeFileSync(path.join(D,'m.sh'),'gh pr merge 1 --admin\n');fs.writeFileSync(path.join(D,'r.sh'),'rm -rf /\n');
   fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');
   const t=c=>tool(c.replaceAll('@D',D));
-  // read with the values and written directly, the same scripts are refused
-  for(const s of ['m.sh','r.sh']){
-   assert.equal(t(`R=@D; git -C "$R" worktree list; cd "$R" && bash ${s}`),'deny',s);
-   assert.equal(t(`git -C @D worktree list; cd @D && bash ${s}`),'deny',s);
+  // read with the values and written directly, the same script is refused; the deletion in r.sh is left to the Host
+  for(const [s,want] of [['m.sh','deny'],['r.sh','pass']]){
+   assert.equal(t(`R=@D; git -C "$R" worktree list; cd "$R" && bash ${s}`),want,s);
+   assert.equal(t(`git -C @D worktree list; cd @D && bash ${s}`),want,s);
   }
   // a harmless script read with the values still passes
   assert.equal(t('R=@D; git -C "$R" worktree list; cd "$R" && bash ok.sh'),'pass');
@@ -94,12 +95,12 @@ test('#2730 (review 011 N1) a script read only with the values is still judged b
 });
 
 // #2730 G: a service read before a script (kubectl get pods) is no fetch of the script: the script is judged by the merge
-// and delete guards as when it is written alone.
-test('#2730 G a script run after a service read is judged by the merge and delete guards',()=>{
+// guard as when it is written alone (#2681: a deletion in it is not read).
+test('#2730 G a script run after a service read is judged by the merge guard',()=>{
  const D=tempDir('asc2730g-q1-');
  try{
   fs.writeFileSync(path.join(D,'m.sh'),'gh pr merge 1 --admin\n');fs.writeFileSync(path.join(D,'r.sh'),'rm -rf /\n');
-  for(const s of ['m.sh','r.sh'])assert.equal(tool(`kubectl get pods; bash ${D}/${s}`),'deny',s);
+  for(const [s,want] of [['m.sh','deny'],['r.sh','pass']])assert.equal(tool(`kubectl get pods; bash ${D}/${s}`),want,s);
  }finally{fs.rmSync(D,{recursive:true,force:true});}
 });
 
@@ -109,15 +110,15 @@ test('#2730 G irreversible deletions and an unbound merge after a service read s
 });
 
 // #2730 G (Issue comment 8198012563): after #2756 (the values read again), a script run with cd "$R" after a service read
-// is judged by the merge and delete guards as when it is written directly: refused
-test('#2730 G a service read before cd "$R" && bash r.sh keeps the refusal of the script, and a harmless one passes',()=>{
+// is judged by the merge guard as when it is written directly: refused (#2681: a deletion in it is not read)
+test('#2730 G a service read before cd "$R" && bash m.sh keeps the refusal of the merge script, and a harmless one passes',()=>{
  const D=tempDir('asc2730g-cd-');
  try{
   fs.writeFileSync(path.join(D,'r.sh'),'rm -rf /\n');fs.writeFileSync(path.join(D,'m.sh'),'gh pr merge 1 --admin\n');
   fs.writeFileSync(path.join(D,'ok.sh'),'echo hi\n');
   for(const pre of ['aws s3 ls','aws sts get-caller-identity','kubectl get pods','kubectl -n prod get pods -o yaml','oc get pods'])
    for(const sep of ['; ',' && ']){
-    for(const s of ['r.sh','m.sh'])assert.equal(tool(`R=${D}; ${pre}${sep}cd "$R" && bash ${s}`),'deny',`${pre}${sep}${s}`);
+    for(const [s,want] of [['r.sh','pass'],['m.sh','deny']])assert.equal(tool(`R=${D}; ${pre}${sep}cd "$R" && bash ${s}`),want,`${pre}${sep}${s}`);
     assert.equal(tool(`R=${D}; ${pre}${sep}cd "$R" && bash ok.sh`),'pass',`${pre}${sep}ok.sh`);
    }
  }finally{fs.rmSync(D,{recursive:true,force:true});}

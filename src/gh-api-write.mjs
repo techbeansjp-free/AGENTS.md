@@ -397,7 +397,7 @@ function graphqlShape(docs,fields,names){
   }
   return defaults.size>1?{unread:true}:defaults.size?{value:[...defaults][0]}:{absent:true};
  };
- let found=null;
+ let found=null,merged=false;
  // merge is last: without ASC_MERGE_GUARD=1 the hook leaves out the merge row only, so a document that also forces a ref (or holds any
  // other row) must keep that row.
  const worse=r=>{const order=['repoDelete','force','default','refs','unread','merge'];if(found===null||order.indexOf(r)<order.indexOf(found))found=r;};
@@ -413,7 +413,7 @@ function graphqlShape(docs,fields,names){
   for(let k=0;k<toks.length;k++){
    const kind=isName(toks[k])?MUTATIONS.get(toks[k].text):undefined;
    if(kind===undefined||!fieldAt(toks,k,depth))continue;
-   if(['merge','repoDelete','refs'].includes(kind)){worse(kind);continue;}
+   if(['merge','repoDelete','refs'].includes(kind)){if(kind==='merge')merged=true;worse(kind);continue;}
    // The arguments: the tokens inside the parentheses after the name ((…) matched on punctuators), none without them.
    let from=k+1,to=k+1;
    if(isPunct(toks[k+1],'(')){
@@ -430,7 +430,9 @@ function graphqlShape(docs,fields,names){
    if(v.values.some(x=>isDefault(x,names)))worse('default');
   }
  }
- return found;
+ // CodeRabbit (#2869): a document that merges and also writes another row keeps the merge (merge: true), so the merge
+ // refusal does not hang on the switch of the other row
+ return found===null?null:{row:found,merge:merged&&found!=='merge'};
 }
 // The route of a REST endpoint: {route: 'refs'|'ref'|'merge'|'merges'|'root'|'other'|'unknown', ref?, refKnown?}.
 // text: the endpoint as written; expand: the shell may change it (a variable is read as a name or an id, see above).
@@ -535,11 +537,13 @@ export function ghWriteShape(cw,options){
  const what=`gh api ${method==='?'?'-X <読めないmethod>':`-X ${method}`} ${call.endpoint.text}`;
  // gh sends the query as written: a query read from a file (-F query=@f; -f query=@f is read so too, on the safe side),
  // the body from --input, or a field whose key or value is not read may be any mutation.
- const graphql=()=>{
-  if(call.input||call.unknown||keyUnread||read.some(f=>f.key==='query'&&!f.missing&&(f.value===null||f.value.startsWith('@'))))return 'unread';
+ // shape: {row, merge} of graphqlShape, or {row: 'unread'}; graphql(): its row alone
+ const shape=()=>{
+  if(call.input||call.unknown||keyUnread||read.some(f=>f.key==='query'&&!f.missing&&(f.value===null||f.value.startsWith('@'))))return {row:'unread'};
   return graphqlShape(read.filter(f=>f.key==='query'&&!f.missing).map(f=>f.value),read.filter(f=>f.key!=='query'),names);
  };
- if(!call.endpoint.expand&&GRAPHQL.test(call.endpoint.text)){const row=graphql();return row?{row,what:'gh api graphql'}:null;}
+ const graphql=()=>shape()?.row??null;
+ if(!call.endpoint.expand&&GRAPHQL.test(call.endpoint.text)){const g=shape();return g?{row:g.row,what:'gh api graphql',...g.merge?{merge:true}:{}}:null;}
  const body=key=>{
   if(call.input||keyUnread)return {unread:true};
   const given=read.filter(f=>f.key===key&&!f.missing);

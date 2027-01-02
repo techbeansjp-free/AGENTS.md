@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import path from 'node:path';
 import {codexToolHook,runCodexHook} from '../src/codex-hook.mjs';
-import {codexSameResponse,preToolUse} from '../src/edit-context.mjs';
+import {preToolUse} from '../src/edit-context.mjs';
 import {noticeState,pendingContent} from '../src/notice-delivery.mjs';
 
 const input={hook_event_name:'PreToolUse',tool_name:'Bash',cwd:'/project',tool_input:{command:'terraform apply'}};
@@ -115,20 +115,12 @@ test('notice recovery remains available when the host has no readable transcript
  fs.writeFileSync(file,pendingContent(request,'ASC rule'));
  assert.equal(noticeState(file,request,null),'pending');
  assert.equal(noticeState(file,{...request,tool_use_id:'call_2'},null),'unknown');
- assert.equal(codexSameResponse(null,'call_1','call_2'),false);
- assert.equal(codexSameResponse(null,'call_1','call_1'),true);
- const rollout=path.join(dir,'rollout.jsonl');
- const output=JSON.stringify({type:'response_item',payload:{type:'function_call_output',call_id:'call_1'}});
- fs.writeFileSync(rollout,output+'\n');
- assert.equal(codexSameResponse(rollout,'call_1','call_2'),true);
- fs.appendFileSync(rollout,JSON.stringify({type:'event_msg',payload:{type:'raw_response_completed'}})+'\n');
- assert.equal(codexSameResponse(rollout,'call_1','call_2'),false);
 });
 
 // #2380 D4: a Host without a transcript (Codex gives transcript_path null) cannot prove delivery. The advisory rules of
 // the prompt hook are then given once per session, not again on every prompt with the words.
 test('without a transcript the prompt rules are given once per session; with one, as before',async t=>{
- const {promptContext}=await import('../src/prompt-context.mjs');const {ruleGate}=await import('../src/merge-guard.mjs');const {onceGiven}=await import('../src/edit-context.mjs');
+ const {promptContext}=await import('../src/prompt-context.mjs');const {onceGiven}=await import('../src/edit-context.mjs');
  const dir=tempDir('asc-codex-once-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const stateDir=path.join(dir,'state'),prompt=n=>({asc_host:'codex',hook_event_name:'UserPromptSubmit',session_id:'codex-once',turn_id:`turn-${n}`,cwd:dir,transcript_path:null,prompt:`mergeまで許可します ${n}`});
  const given=[1,2,3].map(n=>promptContext(prompt(n),{stateDir,env:{}})).map(o=>o?JSON.parse(o).hookSpecificOutput.additionalContext:'');
@@ -143,14 +135,11 @@ test('without a transcript the prompt rules are given once per session; with one
  assert.equal(promptContext(prompt(9),{stateDir,env:{}}),'');
  // Another session is its own.
  assert.match(promptContext({...prompt(6),session_id:'codex-other'},{stateDir,env:{}}),/許可の段階と範囲/);
- // The safety gate does not take the marker as delivery (#2325): a launch naming a model without a record of delivery
- // is not refused for it (#2829: left to the Host). #2716: a merge is no longer gated (merge-check gives its rule).
+ // The marker is not taken as delivery (#2325). #2681: no launch and no merge is refused for a rule (ruleGate is gone).
  assert.match(promptContext({...prompt(10),prompt:'サブエージェントに委譲して'},{stateDir,env:{}}),/サブエージェントのモデル選択/);
  const launch={...prompt(7),hook_event_name:'PreToolUse',tool_use_id:'call_launch',tool_name:'Bash',tool_input:{command:'node bin/asc-v05.mjs host-session codex /w --model m --prompt-file p --output-dir o'}};
  assert.equal(onceGiven(launch,stateDir).state('model-selection'),'unknown');
- assert.equal(ruleGate(launch,{once:onceGiven(launch,stateDir),env:{}}),null);
- const merge={...launch,tool_use_id:'call_merge',tool_input:{command:'gh pr merge 1 --merge --match-head-commit '+'a'.repeat(40)}};
- assert.equal(ruleGate(merge,{once:onceGiven(merge,stateDir),env:{}}),null);
+ assert.equal(JSON.parse(preToolUse(launch,{stateDir,decision:{env:{}}})||'{}').hookSpecificOutput?.permissionDecision,undefined);
  // A Host with a transcript keeps #2325: a prompt rule with no record of delivery is given again.
  const file=path.join(dir,'transcript.jsonl');fs.writeFileSync(file,'');
  const claude=n=>({hook_event_name:'UserPromptSubmit',session_id:'claude-once',cwd:dir,transcript_path:file,prompt:`mergeまで許可します ${n}`});

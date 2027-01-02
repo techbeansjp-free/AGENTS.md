@@ -84,8 +84,8 @@ export const gitPath=(cwd,args)=>{const r=gitRun(cwd,args);return r.status===0?g
 /**
  * #2603: the record of `review-run <wt> --pre-commit` (PRE_COMMIT_FILE in the state directory) and the tree it is
  * compared with. review-run writes it (a pass with its tree, or a failure); the review-run after the commit takes the
- * tested test from it (preCommitTested of src/review-run.mjs), and the PreToolUse hook refuses a `git commit` of a tree
- * the record did not pass (commitRecordDecision of src/edit-context.mjs), which reads it here without loading review-run.
+ * tested test from it (preCommitTested of src/review-run.mjs). #2681: the PreToolUse hook no longer reads it (the
+ * refusal of a commit of a tree the record did not pass, commitRecordDecision, is gone: the chain is a recommendation).
  */
 export const PRE_COMMIT_FILE='pre-commit.json',PRE_COMMIT_SCHEMA='asc-review-pre-commit/v1';
 const OBJECT=/^[0-9a-f]{40,64}$/;
@@ -108,45 +108,6 @@ export function stagedTree(worktree,index,{stage=['-A'],timeout=120000,deadline=
  }catch{return null;}finally{if(dir)try{fs.rmSync(dir,{recursive:true,force:true});}catch{/* left in the temporary directory */}}
 }
 export const addAllTree=(worktree,index,options={})=>stagedTree(worktree,index,{...options,stage:['-A']});
-/** The trees of the commit forms (readCommitForm of src/edit-context.mjs): index, `-a`, `git add -A` before the commit. */
-const STAGES={index:[],tracked:['-u'],all:['-A']};
-/**
- * What the record says of the tree a commit in `worktree` would record now (`form`: 'index' for `git commit` and
- * `--amend`, 'tracked' for `git commit -a`, 'all' after a `git add -A` of the same worktree in the call, 'unknown'
- * for a form whose tree is not read: -p, --interactive, a pathspec, -i, -o, an option not listed; HEAD's tree only when
- * both the index and the whole working tree are HEAD's): 'passed' (the last check passed on this tree), 'unchanged' (the tree is HEAD's: a
- * message-only amend, or nothing to commit), or the reason it has no pass: 'failed' (the last check stopped), 'changed'
- * (it passed on another tree, or the form's tree cannot be told), 'missing' (no check recorded), or 'unreadable' (the
- * tree could not be read in time). `stateDir` is `<git-dir>/asc-review`, `index` the worktree's index file.
- * `budget` (ms): one deadline for every git call, so the hook ends inside its 10 s bound (editHookEntry of
- * src/project-assets.mjs: a hook over it lets the call run).
- */
-export function preCommitState({worktree,stateDir,index,form='index',budget=7000,clock=Date.now,spawn=spawnSync}){
- const deadline=clock()+budget;
- let record=null;
- try{record=JSON.parse(fs.readFileSync(path.join(stateDir,PRE_COMMIT_FILE),'utf8'));}catch{/* none, or not readable: missing */}
- if(record?.schema!==PRE_COMMIT_SCHEMA)record=null;
- // A form whose tree is not computed here is compared through the whole worktree: its HEAD's tree only.
- const tree=stagedTree(worktree,index,{stage:STAGES[form]??STAGES.all,deadline,clock,spawn});
- if(!tree)return 'unreadable';
- const left=deadline-clock();
- const head=left>0?spawn('git',['-C',worktree,'rev-parse','--verify','--quiet','HEAD^{tree}'],{encoding:'utf8',timeout:left,env:gitEnv()}):null;
- if(!head)return 'unreadable';
- // #2693 (review M1): a form whose tree is not computed (-p, --interactive, -i, a pathspec) records the index with some
- // of the working tree: it records HEAD's tree only when the index and the whole working tree are both HEAD's.
- if(head.status===0&&String(head.stdout).trim()===tree){
-  if(STAGES[form])return 'unchanged';
-  const own=stagedTree(worktree,index,{stage:STAGES.index,deadline,clock,spawn});
-  if(!own)return 'unreadable';
-  if(own===tree)return 'unchanged';
- }
- if(!STAGES[form])return 'changed';
- if(!record)return 'missing';
- // A record without a status is the pass of an earlier version (it was written only on a pass, with its test).
- const passed=record.status==='passed'||record.status===undefined&&record.plan&&record.x;
- if(!passed)return 'failed';
- return typeof record.tree==='string'&&OBJECT.test(record.tree)&&record.tree===tree?'passed':'changed';
-}
 /** `<git-dir>/asc-review` of the worktree (outside its tracked and untracked files), or null outside Git. */
 export function reviewStateDir(worktree){
  const result=gitRun(worktree,['rev-parse','--absolute-git-dir']);

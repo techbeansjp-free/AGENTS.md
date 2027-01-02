@@ -1,8 +1,8 @@
 ASCの書き方（hookが拒否する操作の通る書き方。詳しくは拒否の理由に出る。hookは確認を求めない。危険な操作の確認はHostの権限が行う。許可は広げない）:
 - 再帰削除：自分が作ったものの明示の絶対pathだけ（system・home・一時dirの根、repositoryの根・.gitは消さない）
-- 命令：読み切れないだけの命令は止めない。gh・gitのsubcommandは字句で直接書く（xargs・`$(…)`で埋めない）
+- 命令：読み切れないだけの命令は止めない
 - GitHubの書換え（`gh api`等）：refのforce・既定のbranchの書換え・repositoryの削除をせず、作業用のbranchへpushしてPRを作る
 - 別session・subagent：レビュー・協議は`host-session claude|codex …`で起動する。モデルを指定する起動は、モデル選択の規則に沿って選ぶ
 - merge：`merge-check`の合格の後、`gh pr merge <PR> --merge --match-head-commit <完全SHA>`と字句で書く（`--admin`なし）
-- commit：`review-run <wt> --pre-commit && git -C <wt> add -A && git -C <wt> commit -F <worktreeの外のfile> && review-run <wt>`
-- Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要るので、ASCは拒否する）
+- commit：Hostの設定のdenyの規則（`git commit`等）は`git -C <wt> commit`にも当てはめる
+- Claude Codeのmemory：auto memoryのfileはWrite・Editの道具で書く（Bashで書くと利用者の承認が要る。ASC_MEMORY_GUARD=1ならASCが拒否する）

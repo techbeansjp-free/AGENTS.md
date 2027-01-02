@@ -23,18 +23,13 @@ const ROOT=path.dirname(path.dirname(new URL(import.meta.url).pathname));
 const guard=await loadGuard(ROOT);
 const d=c=>decide(guard,{command:c,cwd:'/r/repo'}).decision;
 
-// #2640 (step 2): given a word of gh or git that chooses the operation, filled by the input of xargs, find or parallel or
-// by a command substitution, when the guard decides, then it refuses (it asked or passed on main); the data positions and
-// the values of the options before the operation decide as on main (OPERATION_ROWS: base and head); #2829: a row that
-// asked passes.
-test('#2640 step 2: a gh or git operation that the input or a substitution chooses is refused; data positions as before',()=>{
+// #2640 (step 2) refused a word of gh or git that chooses the operation at run time; #2681 (the coordinator's decision,
+// comment 8290078809): the external-change guard refuses nothing, so every row passes it (the merge guard, opt-in,
+// refuses a merge among them: test/test_merge_guard.mjs, OPERATION_ROWS merge).
+test('#2681: the external-change guard refuses no operation row (it only reads)',()=>{
  const wrong=[];
- for(const r of OPERATION_ROWS){const got=d(r.command);if(got!==r.head)wrong.push(`${got}, expected ${r.head}: ${r.command}`);}
+ for(const r of OPERATION_ROWS){const got=d(r.command);if(got!=='pass'||r.head!=='pass')wrong.push(`${got}, recorded ${r.head}: ${r.command}`);}
  assert.deepEqual(wrong,[]);
- // every row that moves goes to deny, or from an ask to a pass (#2829); the rows of data positions do not move
- assert.ok(OPERATION_ROWS.filter(r=>r.base!==r.head).every(r=>r.head==='deny'||r.base==='ask'&&r.head==='pass'));
- assert.ok(!OPERATION_ROWS.some(r=>r.head==='ask'));
- assert.ok(OPERATION_ROWS.filter(r=>r.base===r.head).length>=10);
 });
 
 test('the stubbed file system: every path an empty directory, .git only at the row cwd; the row is active only inside withFs',()=>{
@@ -138,7 +133,7 @@ test('the stub reaches node:fs however a module loads it or copies a function ou
   "import fs from 'fs';const {promises}=fs;","const p=require('fs').promises;","import fs from 'node:fs'; (("])
   assert.equal(stubReaches(src),false,src);
  const mods=localImports(path.join(ROOT,'src','external-change-guard.mjs')).map(f=>path.basename(f));
- for(const f of ['external-change-guard.mjs','bash-writes.mjs','write-guidance.mjs'])assert.ok(mods.includes(f),f);
+ for(const f of ['external-change-guard.mjs','bash-writes.mjs'])assert.ok(mods.includes(f),f);
  for(const f of mods)assert.equal(stubReaches(fs.readFileSync(path.join(ROOT,'src',f),'utf8')),true,f);
  const t=tempDir('asc-2640-');
  try{

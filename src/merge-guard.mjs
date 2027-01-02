@@ -43,7 +43,6 @@ import path from 'node:path';
 import {reviewChangesAuthorization,authorizationRemediationText} from './authz-guidance.mjs';
 import {ruleText} from './rule-delivery.mjs';
 import {entryOutput,actionRules} from './action-rules.mjs';
-import {validNoticeContext} from './notice-delivery.mjs';
 import {guided,howOf} from './write-guidance.mjs';
 import {VALUE_OPTION,ENQUEUE,GRAPHQL,apiWords,fieldOf,ghWriteShape,graphqlTokens,WRITE_ROWS,WRITE_KINDS as WRITE_KIND} from './gh-api-write.mjs';
 // #2671: a query read from a file (-F query=@<path>) is read as gh will send it, and xargs in replace mode is read.
@@ -79,6 +78,10 @@ const OFF=/^(?:0|off|false|no)$/i,ON=/^(?:1|on|true|yes)$/i;
 export const mergeGuardOff=(env=process.env)=>OFF.test(String((env??process.env).ASC_MERGE_GUARD??'').trim());
 /** Whether ASC_MERGE_GUARD turns the merge refusals on (default process.env): only 1, on, true, yes; off by default. */
 export const mergeGuardOn=(env=process.env)=>ON.test(String((env??process.env).ASC_MERGE_GUARD??'').trim());
+/** #2681: whether ASC_GH_WRITE_GUARD turns on the refusal of the gh writes of src/gh-api-write.mjs other than a merge
+ * (a forced ref, a default branch, a repository deletion): only 1, on, true, yes; off by default (the Host's permissions
+ * and the repository's protection decide). The merge row follows ASC_MERGE_GUARD. */
+export const ghWriteGuardOn=(env=process.env)=>ON.test(String((env??process.env).ASC_GH_WRITE_GUARD??'').trim());
 const FULL_ID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 // gh options that take the next word before or after the subcommands (written in src/gh-api-write.mjs).
 export {VALUE_OPTION};
@@ -369,7 +372,7 @@ function callReadings(cmd,code,top=code){
 }
 const flowHolds=(t,clue,first)=>first(t)||holds(GH,t,{left:1,text:4*t.length+1e5})&&holds(clue,t,{left:1,text:4*t.length+1e5});
 /* #2709: the code that a program running a string runs (flock -c, script -c, su -c, runuser -c, watch, trap), read with
- * the external-change guard's reading of them (runnerCode, the one the commit guard takes too), so that gh pr merge, gh
+ * the external-change guard's reading of them (runnerCode, the one the delete guard takes too), so that gh pr merge, gh
  * api and the merge queue in it are read as sh -c code is. Where it starts a shell on its input ([null]: su u, script),
  * the here-documents and here-strings of the command are that code, as sh reads them (shellCode of src/bash-writes.mjs);
  * an input not written in the command (a pipe, a file) is not read. Code whose command is named at run time is not read
@@ -770,13 +773,17 @@ export function writeCalls(command,depth=0,{cwd,count}={}){
  return ghVisit(command,depth,(cw,tokens,code,lead)=>ghWriteShape(cw,{shell:tokens.map(t=>shellOf(t,code)),lead,query}),WRITE_WORD,GH_WRITE,count).map(w=>w===DEEP?{row:'unread',what:'deep'}:w===CHOSEN?{row:'unread',what:'chosen'}:w);
 }
 /** The hook decision on a Bash command holding a gh call of the table of src/gh-api-write.mjs: a deny naming the first
- * one, or null. The merge kind is on only with ASC_MERGE_GUARD=1 (as the rest of the merge refusals); the others, like the shim's
- * rows, have no switch. enqueuePullRequest is left to mergeDecision and mergeEvidenceDecision. */
+ * one, or null. The merge kind is on only with ASC_MERGE_GUARD=1 (as the rest of the merge refusals); the others only with
+ * ASC_GH_WRITE_GUARD=1 (#2681; the exec-time shim keeps its own rows). enqueuePullRequest is left to mergeDecision and
+ * mergeEvidenceDecision. */
 export function ghWriteDecision(input,options={}){
+ const env=options.env??process.env,merge=mergeGuardOn(env),write=ghWriteGuardOn(env);
+ if(!merge&&!write)return null;
  const command=bash(input);
  if(command===null)return null;
- const off=!mergeGuardOn(options.env??process.env);
- const hits=writeCalls(command,0,{cwd:input.cwd}).filter(w=>!(off&&w.row==='merge'));
+ // a call not read (ghapi.unread) may be a merge as well as a write: kept with either switch on
+ // (a call that merges and also writes another row, merge: true, is a merge where only the merge guard is on: CodeRabbit)
+ const hits=writeCalls(command,0,{cwd:input.cwd}).map(w=>w.merge&&merge&&!write?{...w,row:'merge'}:w).filter(w=>w.row==='merge'?merge:w.row==='unread'||write);
  // a script file's code (options.script): a call that is not read does not hide a write read after it
  const hit=(options.script?hits.find(w=>w.row!=='unread'):undefined)??hits[0];
  if(!hit)return null;
@@ -1053,94 +1060,9 @@ export function modelGuidance(input,options={}){
  return giveRule('model-selection','サブエージェントの最初の起動（Agent・モデルを指定した`host-session`）の結果と一緒に、このsessionで1回だけ示す。以後の起動はこれに従い、この起動が沿っていなければ利用者へ報告する',options);
 }
 
-// --- #2179 (owner decision 2026-12-15): the rule before the call ---
-// The merge paragraph and the model-selection paragraph left the entry (SKILL.md keeps a pointer; worktree-create no
-// longer prints them). The guidance above reaches the model with the call's result: a first subagent launch that names
-// its model, in a session whose prompt held none of PROMPT_WORDS, ran before the model-selection rule arrived. So that
-// call is refused once, and the reason (which the model reads before anything runs) holds the whole rule; the marker is
-// the one the guidance and the prompt hook share, so the same call again runs and nothing is given twice. A session
-// already shown the rule (a prompt, a launch) is not refused. Missing identifiers or unavailable marker storage require
-// Host confirmation rather than repeated denial: the guidance with the result stays.
-// #2716: a first `gh pr merge` is no longer refused to give the merge rule. The merge it would precede cannot run
-// without merge-check only where the user turned that check on (ASC_MERGE_GUARD=1 without ASC_MERGE_EVIDENCE=0; by default the
-// entry's merge paragraph names merge-check, hooksRegistered of src/action-rules.mjs) (mergeEvidenceDecision of src/merge-evidence.mjs refuses a merge without a passed merge-check for
-// its HEAD, and mergeDecision one not bound to a HEAD), and merge-check prints the merge rule itself (src/action-rules.mjs
-// on stderr), so the refusal only cost a retry. grantGuidance still gives it with the first `gh pr` command's result.
-const GATE={
- 'model-selection':{moment:'モデルを指定したサブエージェントの起動（Agent・Taskの`model`、`host-session`の`--model`）の前に、このsessionで1回だけ示す',
-  lead:`ASC: このサブエージェントの起動は実行していない。モデル選択の規則をこのsessionでまだ示していないので、先に示す。次の${howOf('gate.model-selection')}（再実行はこの理由では止めない）。`},
-};
-/** The ids of the rules a call needs before it runs (#2716: only 'model-selection' is left; a list, so that a rule
- * shown earlier never lets a call past another one not shown yet: astra H1). */
-export function gatedRules(input,options={}){
- const command=bash(input),ids=[];
- // An Agent or Task launch that names its model (the moment a model is chosen). One that names none is not refused
- // (#2186: ordinary subagent launches are never stopped); the rule comes with its result as before (modelGuidance).
- // #2313: the route-2 Reviewer (asc-independent-reviewer) launched with the model host-session recorded when it prepared
- // the request the prompt names (status.json agentModel; options.preparedModel reads it) chose nothing: ASC chose it.
- // Any other model, an older record without it, or a record that cannot be read is gated as before.
- if(input?.tool_name==='Agent'||input?.tool_name==='Task'){
-  const t=input.tool_input,model=typeof t?.model==='string'?t.model.trim():'';
-  if(model&&!(t.subagent_type==='asc-independent-reviewer'&&typeof options.preparedModel==='function'&&options.preparedModel(t.prompt)===model))ids.push('model-selection');
- }
- else if(command!==null&&LAUNCH_HINT.test(command)&&anyCommand(command,modelNamedLaunch,0,true))ids.push('model-selection');
- return ids;
-}
-/** The first of gatedRules, or null. */
-export const gatedRule=(input,options={})=>gatedRules(input,options)[0]??null;
-// A call of the same response as the call that showed the rule runs before the model reads that result (Claude Code
-// runs the calls of one response one after another: x2179j, two Agent launches in one response, the second ran with
-// fable). It is refused too, with this short reason; the call of a later response runs.
-const SIBLING={
- 'model-selection':`ASC: このサブエージェントの起動は実行していない。モデル選択の規則（skills/asc/references/coordination.md#サブエージェントのモデル選択）を、同じ応答の別の呼出しの結果で示したところで、まだ読まれていない。次の応答で、その結果の${howOf('gate.model-selection')}（再実行は止めない）。`,
-};
-/** A deny ({decision, reason}) for the first call of a session that needs a rule not shown yet, or for a call of the same
- * response as that one, or null. options.once: onceGiven of src/edit-context.mjs (marking; source(id) is the tool_use_id
- * that set the marker); options.read: the block is already in the Context; options.sameResponse(toolUseId): whether
- * that call is in the same response as this one. */
-export function ruleGate(input,options={}){
- const once=options.once;
- const needed=gatedRules(input,options);
- if(!needed.length)return null;
- // without the identity of the call, the delivery of the rule cannot be confirmed: the call is left to the Host
- if(!validNoticeContext(input,{requireTool:true})||typeof once?.given!=='function')return null;
- // (astra H1) Each rule the call needs is judged on its own: a rule shown earlier does not let the call past another
- // that is not, and every rule not shown yet goes into the one refusal (the retry is then judged on what is left).
- const shown=[],siblings=[];
- for(const id of needed){
-  // #2325 (completion criterion 2): a marker alone does not let the call through. Delivered (the transcript shows the
-  // rule reached the model): runs, unless it is of the same response. Pending (the call that gave the rule is not over,
-  // or its records are not written yet): refused with the short reason, as a call of the same response. Lost (that
-  // call's hook was cancelled, its output never arrived): 'none', so the rule is given again here.
-  const st=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
-  // a rule whose delivery cannot be confirmed (unknown, or a marker with no source) does not stop the call: the Host decides
-  if(st==='unknown')continue;
-  if(st==='pending'){siblings.push(SIBLING[id]);continue;}
-  if(st==='delivered'){
-   const earlier=once.source?.(id);
-   if(earlier===null)continue;
-   if(earlier&&options.sameResponse?.(earlier)===true)siblings.push(SIBLING[id]);
-   continue;
-  }
-  const text=ruleText(id,{moment:GATE[id].moment,read:options.read,packageRoot:options.packageRoot});
-  // An exclusive marker may have been created by another hook since the initial read.
-  // The losing call must wait for the rule too, even if the marker is already readable as delivered.
-  const claim=once(id,text,{delivered:!text});
-  if(claim===null)continue;
-  if(!claim){
-   if(text){
-    const current=typeof once.state==='function'?once.state(id):once.given(id)?'delivered':'none';
-    if(current==='none')shown.push(`${GATE[id].lead}\n${text}`);
-    else if(current!=='unknown')siblings.push(SIBLING[id]);
-   }
-   continue;
-  }
-  // Other marker failures preserve the existing recovery behavior.
-  if(!text)continue;
-  shown.push(`${GATE[id].lead}\n${text}`);
- }
- return shown.length||siblings.length?guided('deny',needed.map(id=>`gate.${id}`),[...shown,...siblings].join('\n\n')):null;
-}
+// #2681 (the coordinator's decision, comment 8290078809): the refusal that gave the model-selection rule before the first
+// model-naming launch (ruleGate; #2179) is gone: it cost a retry. modelGuidance above gives the rule with that launch's
+// result, and the prompt hook gives it with a request that names delegation (src/prompt-context.mjs).
 
 // --- #2179: the entry rules of a worktree-create whose output is cut (guidance only, once per session or subagent) ---
 // worktree-create prints the entry rules on stderr after its JSON (entryOutput of src/action-rules.mjs). Real-host runs

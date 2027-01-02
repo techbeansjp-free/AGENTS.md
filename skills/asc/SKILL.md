@@ -53,4 +53,4 @@ mergeは利用者が明示した許可の範囲でだけ行い、PR作成・CI�
 
 ## サブエージェントのモデル選択
 
-ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する。親からの継承やAgent定義のモデルも選択に当たる。snapshot方式はユーザーが明示的に選ぶ場合だけ使用し、ownerがControllerによる自動実行を明示選択した場合だけ[Controllerの入口と再開](references/controller.md)を読む。サブエージェントを起動する前は[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude Codeでは、示していなければhookがモデルを指定した最初の起動を止めて示す）。
+ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する。親からの継承やAgent定義のモデルも選択に当たる。snapshot方式はユーザーが明示的に選ぶ場合だけ使用し、ownerがControllerによる自動実行を明示選択した場合だけ[Controllerの入口と再開](references/controller.md)を読む。サブエージェントを起動する前は[ASCでのモデル選択](references/coordination.md#サブエージェントのモデル選択)に従う（Claude Codeでは、示していなければhookが最初の起動の結果と一緒に示す）。

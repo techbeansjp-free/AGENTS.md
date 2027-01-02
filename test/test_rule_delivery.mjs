@@ -175,17 +175,18 @@ test('merge-check prints the merge rules also when its arguments are wrong',()=>
  assert(!after.stderr.includes(first));
 });
 
-test('the first subagent launch is refused once with the model rule; a refused merge is refused for its binding only',()=>{
+test('the first subagent launch gets the model rule as context, once; a refused merge is refused for its binding only',()=>{
  const stateDir=tmp(),model=blocks('model-selection')[0];
  const hook=input=>JSON.parse(preToolUse(input,{stateDir})||'{"hookSpecificOutput":{}}').hookSpecificOutput;
  const agent=sid=>({session_id:sid,tool_name:'Agent',tool_input:{description:'x',prompt:'y',subagent_type:'general-purpose',model:'opus'},cwd:'/w'});
- // #2179 (owner decision 2026-12-15): before the launch, in the reason of a refusal; the same launch then runs, with no rule.
+ // #2681: the rule is not a refusal; it comes with the first launch as context, and the next launch gets no rule.
  const first=hook(agent('m1'));
- assert.equal(first.permissionDecision,'deny');assert(first.permissionDecisionReason.includes(model));
+ assert.equal(first.permissionDecision,undefined);assert(first.additionalContext.includes(model));
  assert.equal(hook(agent('m1')).permissionDecision,undefined);assert.equal(context(preToolUse(agent('m1'),{stateDir})),'');
  // #2179: a host-session launch without --model chooses no model (ASC decides it): no rule, and the rule is not used up.
  assert.equal(context(preToolUse(bash("node bin/asc-v05.mjs host-session claude /w --name '1 x' --prompt-file p --output-dir o",'m2'),{stateDir})),'');
- assert(hook(bash("node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o",'m2')).permissionDecisionReason.includes(model));
+ const named=hook(bash("node bin/asc-v05.mjs host-session codex /w --name '1 x' --model m --prompt-file p --output-dir o",'m2'));
+ assert.equal(named.permissionDecision,undefined);assert(named.additionalContext.includes(model));
  // #2716: a gh pr merge without --match-head-commit is refused for its binding only (merge-check gives the merge rule,
  // and the merge guard requires its pass); the merge rule then comes with the first gh pr command, as context.
  const denied=hook(bash('gh pr merge 12 --merge','m3'));
