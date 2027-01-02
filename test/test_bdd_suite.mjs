@@ -4,7 +4,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {runAll} from '../scripts/bdd-run.mjs';
-import {staticReport} from '../scripts/bdd-check.mjs';
+import {staticReport,suiteFeatures,FEATURES_ENV} from '../scripts/bdd-check.mjs';
 import {directGit} from './helpers/direct-git.mjs';
 // #2901: git without the macOS xcrun shim (direct-git.mjs, #2421); each feature process (bdd-run.mjs) copies this PATH.
 directGit();
@@ -16,7 +16,10 @@ test('Gherkin suite: SCN IDs, layers, step files and the node:test drift ratchet
 });
 
 test('Gherkin suite: every scenario passes under cucumber-js',async t=>{
- const r=await runAll();
+ // #2921: scripts/affected-tests.mjs --run limits the run to the features a change reaches (ASC_BDD_FEATURES); CI does not set it.
+ const features=suiteFeatures();
+ if(process.env[FEATURES_ENV])t.diagnostic(`${FEATURES_ENV}: ${features.length} features only`);
+ const r=await runAll(features);
  for(const f of r.features)await t.test(f.feature,async t2=>{
   assert.ok(f.scenarios.length>0,`${f.feature}: no scenario ran (exit ${f.exitCode})\n${f.log.slice(-3000)}`);
   for(const s of f.scenarios)await t2.test(s.name,{skip:s.status==='SKIPPED'&&s.tags.includes('@conditional-skip')?'conditional skip':false},()=>{

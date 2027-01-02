@@ -29,6 +29,11 @@
  * - always: the test files the configuration lists (.agent-skill-chain/affected-tests.json, always: the ones that run the
  *   package as a user would), and the test files whose static reach is incomplete (a process started or a module loaded
  *   by a computed name, eval) and that have no usable run in the measurement, or whose body changed since it.
+ * #2921: the BDD suite (test/test_bdd_suite.mjs) runs only the features a change reaches: a feature changed, or whose step
+ * file (or a step file that imports it) the change reaches or changed, by the inverse of stepsFor (scripts/bdd-check.mjs),
+ * given to the suite by --run in ASC_BDD_FEATURES. The suite runs whole for any reason of its own (a line to it, an
+ * incomplete reach without a fresh run of it, a measured line of its run into code of no step file, a feature gone, every
+ * feature reached). A test file of the configuration's outside (run only by a CI workflow) that the change reaches is noted.
  * A changed unit is a function whose body differs from the base (or is new). A change outside the functions (the top
  * level: imports, constants, tables), a function removed, or a new file makes every unit of the file changed, the top
  * level included, whose importers the static edges reach.
@@ -36,7 +41,7 @@
  * It falls back to every test file (and says why) when it cannot narrow safely: a changed file that is not JavaScript
  * (documents, package.json, JSON, workflows), a test helper or fixture, a file of the selection itself (this file, the
  * code this file imports, through any number of files, the measure, the configuration of the selection and of the graph,
- * the file roles), a test file npm test does not run, an always entry that matches no test file, a changed path the graph does
+ * the file roles), a test file npm test does not run (a step file of a feature aside), an always or outside entry that matches no file, a changed path the graph does
  * not have (deleted, no role, not parsed); a measurement made at another commit than the base, with uncommitted
  * changes, or whose recorded body hash differs from a function of a file the change did not touch; a selection miss
  * recorded in the configuration (misses); and any failure to judge.
@@ -61,6 +66,7 @@ import {extractFile,resolveSource} from './fn-test-graph-extract.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {CONFIG_FILE as GRAPH_CONFIG_FILE,MISSED_FUNCTION,changedFiles,idOf,readConfig as readGraphConfig,readMeasurement,reach,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
 import {CODE,CONFIG_FILE as ROLES_FILE} from './file-graph-check.mjs';
+import {featuresByStep,FEATURES_ENV} from './bdd-check.mjs';
 import os from 'node:os';
 import {SLOTS_ENV,WAIT_ENV,slotNote,slotSettings,testSlotLease} from '../src/test-slots.mjs';
 
@@ -102,10 +108,11 @@ export function readConfig(root){
  let config;
  try{config=JSON.parse(fs.readFileSync(path.join(root,CONFIG_FILE),'utf8'));}catch(error){fail(`${CONFIG_FILE} を読めない（${error.code??error.message}）`);}
  if(!isObject(config)||config.schema!==CONFIG_SCHEMA)fail(`${CONFIG_FILE} の schema が ${CONFIG_SCHEMA} でない`);
- for(const key of Object.keys(config))if(!['#','schema','always','misses'].includes(key))fail(`${CONFIG_FILE} に定義の無い ${key} がある`);
+ for(const key of Object.keys(config))if(!['#','schema','always','outside','misses'].includes(key))fail(`${CONFIG_FILE} に定義の無い ${key} がある`);
  if(!Array.isArray(config.always)||!config.always.every(a=>isObject(a)&&typeof a.glob==='string'&&a.glob!==''&&typeof a.reason==='string'&&a.reason!==''))fail(`${CONFIG_FILE}: always は {glob, reason} の配列`);
+ if(config.outside!==undefined&&!(Array.isArray(config.outside)&&config.outside.every(a=>isObject(a)&&typeof a.glob==='string'&&a.glob!==''&&typeof a.reason==='string'&&a.reason!=='')))fail(`${CONFIG_FILE}: outside は {glob, reason} の配列`);
  if(!Array.isArray(config.misses)||!config.misses.every(m=>isObject(m)&&typeof m.file==='string'&&typeof m.commit==='string'&&typeof m.reason==='string'))fail(`${CONFIG_FILE}: misses は {file, commit, reason, ...} の配列`);
- return {always:config.always.map(a=>({...a,test:globMatcher(a.glob)})),misses:config.misses};
+ return {always:config.always.map(a=>({...a,test:globMatcher(a.glob)})),outside:(config.outside??[]).map(a=>({...a,test:globMatcher(a.glob)})),misses:config.misses};
 }
 
 /** The test files npm test runs: the globs of `node --test <globs>` in package.json, matched against the files. */
@@ -236,10 +243,10 @@ function checkMeasurement(record,graph,base,changed){
  */
 export function select(root,{measurement=null,env=process.env}={}){
  const started=performance.now();
- const result={all:[],selected:[],fallback:[],base:null,changed:[],measurement:measurement?{file:measurement}:null,notes:[]};
+ const result={all:[],selected:[],features:null,allFeatures:0,fallback:[],base:null,changed:[],measurement:measurement?{file:measurement}:null,notes:[]};
  const fallBack=reason=>{result.fallback.push(reason);};
  const finish=()=>{
-  if(result.fallback.length)result.selected=result.all.map(file=>({file,why:['全部の試験に倒した']}));
+  if(result.fallback.length){result.selected=result.all.map(file=>({file,why:['全部の試験に倒した']}));result.features=null;}
   result.seconds=Number(((performance.now()-started)/1000).toFixed(1));
   return result;
  };
@@ -256,19 +263,33 @@ export function select(root,{measurement=null,env=process.env}={}){
   const allSet=new Set(result.all);
   // An always entry that matches no test file of npm test (renamed, removed, misspelt) would drop that test silently.
   for(const a of config.always)if(!result.all.some(f=>a.test(f)))fallBack(`${CONFIG_FILE} の always の ${a.glob} に当たる試験の file が無い（改名・削除・書き誤り）。直すまで絞らない`);
+  for(const a of config.outside)if(!files.some(f=>a.test(f)))fallBack(`${CONFIG_FILE} の outside の ${a.glob} に当たる file が無い（改名・削除・書き誤り）。直すまで絞らない`);
+  const outside=file=>config.outside.find(a=>a.test(file));
+  // #2921: the features of the BDD suite and the step files each is loaded for (bdd-check.mjs stepsFor), when npm test runs the suite.
+  const bdd=allSet.has(BDD_SUITE)?featuresByStep(root):{steps:new Map(),features:[]};
+  result.allFeatures=bdd.features.length;
+  const featureSet=new Set(bdd.features),featureWhy=new Map(),suiteWhy=[],changedSteps=new Set();
+  const addFeature=(feature,reason)=>{if(!featureWhy.has(feature))featureWhy.set(feature,new Set());featureWhy.get(feature).add(reason);};
   const selector=selectorFiles(graph);
   const targets=new Set(),changedTests=new Set(),changedCode=[];
   for(const file of change.files){
    const role=graph.roleOf.get(file);
    if(selector.has(file)){fallBack(`選び方の道具かグラフの設定が変わった: ${file}`);continue;}
+   // #2921: a feature of the suite runs alone; one that is gone (or not read as a feature) runs the whole suite, whose static check sees it.
+   if(allSet.has(BDD_SUITE)&&/^test\/features\/[^/]+\/[^/]+\.feature$/.test(file)){
+    if(featureSet.has(file)&&fs.existsSync(path.join(root,file)))addFeature(file,'変わった feature');
+    else suiteWhy.push(`feature でなくなった ${file}（消えた・読めない）`);
+    continue;
+   }
    if(!CODE.test(file)){fallBack(`JS 以外の file が変わった: ${file}`);continue;}
    if(role==='test-helper'||role==='fixture'){fallBack(`試験の helper・fixture が変わった: ${file}`);continue;}
    if(!fs.existsSync(path.join(root,file))||!graph.recs.has(file)){fallBack(`グラフに無い path が変わった: ${file}（${fs.existsSync(path.join(root,file))?`役割 ${role??'無し'}`:'消えた'}）`);continue;}
    changedCode.push(file);
    if(role==='test'){
-    if(allSet.has(file))changedTests.add(file);
-    else fallBack(`npm test が流さない試験の file が変わった: ${file}`);
-    continue;
+    if(allSet.has(file)){changedTests.add(file);continue;}
+    // #2921: a step file of a feature: its features run, and its functions are changed units like any code.
+    if(!bdd.steps.has(file)){fallBack(`npm test が流さない試験の file が変わった: ${file}`);continue;}
+    changedSteps.add(file);
    }
    const units=changedUnits(root,graph,change.commit,file);
    if(units.whole)result.notes.push(`${file}: file の全部の点を変わったとした（${units.whole}）`);
@@ -300,6 +321,24 @@ export function select(root,{measurement=null,env=process.env}={}){
     else if(graph.roleOf.get(f)==='test'&&!unnamed.has(f))unnamed.set(f,[]);
    }
   }
+  // #2921: a step file the change reaches or changed runs its features (the inverse of stepsFor), and so does every step
+  // file that imports it (its definitions are registered by the import); a test file npm test runs that imports it is
+  // chosen. A file of the configuration's outside (run by a CI workflow, never by npm test) that the change only reaches
+  // is noted: every test file of npm test would not run it either. Any other stays unnamed (the measurement, or all).
+  const stepReason=f=>changedSteps.has(f)?`変わった step（${f}）`:`step に変更が届く（${f}）`;
+  for(const f of [...new Set([...unnamed.keys(),...changedSteps])]){
+   if(!bdd.steps.has(f)){
+    const o=outside(f);
+    if(o){result.notes.push(`${f}: npm test は流さない（${o.reason}）。変更が届いても全部の試験に倒さない`);unnamed.delete(f);}
+    continue;
+   }
+   unnamed.delete(f);
+   for(const g of importersOf(graph,[f])){
+    if(allSet.has(g))add(g,`${stepReason(f)}を import する`);
+    else if(bdd.steps.has(g))for(const feature of bdd.steps.get(g))addFeature(feature,stepReason(f));
+    else if(graph.roleOf.get(g)==='test'&&!unnamed.has(g))unnamed.set(g,[]);
+   }
+  }
   for(const k of graphConfig.known)if(k.check===MISSED_FUNCTION&&targets.has(k.node))for(const file of k.tests)add(file,`known の見落とし（${k.node}）`);
   for(const file of result.all)if(config.always.some(a=>a.test(file)))add(file,'always（integration・e2e）');
   // Measured: the runs of the measurement, when it describes the base.
@@ -312,7 +351,13 @@ export function select(root,{measurement=null,env=process.env}={}){
    const byId=new Map(graph.nodes.map(n=>[n.id,n]));
    for(const run of checked.runs){
     if(run.hash&&byId.get(run.test)?.props.hash===run.hash)fresh.add(run.file);
-    if(run.executed.some(([id])=>targets.has(id)))add(run.file,'実測の線');
+    const hit=run.executed.filter(([id])=>targets.has(id)).map(([id])=>id);
+    if(!hit.length)continue;
+    // #2921: the suite's run is of every feature at once; a unit it executed is put on features only when it is a unit
+    // of a step file (run by that step file's features), else the whole suite runs.
+    const stepOf=id=>{const file=fileOf.get(id)??/^[a-z-]+:([^#]+)/.exec(id)?.[1];return bdd.steps.has(file)?file:null;};
+    if(run.file===BDD_SUITE&&hit.every(stepOf)){for(const id of hit)for(const feature of bdd.steps.get(stepOf(id)))addFeature(feature,`実測の線（${stepOf(id)}）`);}
+    else add(run.file,'実測の線');
    }
    for(const [f] of unnamed){
     const runners=checked.runs.filter(run=>fresh.has(run.file)&&run.executed.some(([id])=>fileOf.get(id)===f||id.includes(`:${f}#`)));
@@ -324,6 +369,17 @@ export function select(root,{measurement=null,env=process.env}={}){
   if(unnamed.size){fallBack(`npm test が直接流さない試験の file（${[...unnamed.keys()].sort(compare).join('、')}）に変更が届き、それを流す試験の file が実測から分からない`);return finish();}
   // Always: a test whose static reach is incomplete, without a usable run of it as it is now.
   for(const file of incompleteTests(graph,allSet))if(!fresh.has(file))add(file,measurement?'spawn・動的 import（実測の線が無いか古い）':'spawn・動的 import（実測が無い）');
+  // #2921: the suite runs whole for any reason of its own (a static or measured line to it, an incomplete reach without a
+  // fresh run of it, a feature gone); else the features chosen, when they are not all of them.
+  for(const reason of suiteWhy)add(BDD_SUITE,reason);
+  if(featureWhy.size){
+   if(why.has(BDD_SUITE))result.notes.push(`選んだ feature ${featureWhy.size} 件は、${BDD_SUITE} の全体を流すので分けない（${[...why.get(BDD_SUITE)].sort(compare).join('、')}）`);
+   else if(featureWhy.size>=bdd.features.length)add(BDD_SUITE,'変更が全部の feature に届く');
+   else{
+    add(BDD_SUITE,`選んだ feature ${featureWhy.size} 件だけを流す`);
+    result.features=[...featureWhy].map(([feature,reasons])=>({feature,why:[...reasons].sort(compare)})).sort((a,b)=>compare(a.feature,b.feature));
+   }
+  }
   result.selected=[...why].map(([file,reasons])=>({file,why:[...reasons].sort(compare)})).sort((a,b)=>compare(a.file,b.file));
   result.targets=[...targets].sort(compare);
  }catch(error){
@@ -333,16 +389,18 @@ export function select(root,{measurement=null,env=process.env}={}){
 }
 
 /** The line every output carries. */
-export const countLine=result=>result.all.length&&result.selected.length===result.all.length?`選んだ ${result.all.length} 件 / 全 ${result.all.length} 件（全部）`:`選んだ ${result.selected.length} 件 / 全 ${result.all.length||'?'} 件、全部は未実行`;
+const whole=result=>result.all.length&&result.selected.length===result.all.length&&!result.features;
+const featureCount=result=>result.features?`、${BDD_SUITE} は feature ${result.features.length} 件 / 全 ${result.allFeatures} 件`:'';
+export const countLine=result=>whole(result)?`選んだ ${result.all.length} 件 / 全 ${result.all.length} 件（全部）`:`選んだ ${result.selected.length} 件 / 全 ${result.all.length||'?'} 件${featureCount(result)}、全部は未実行`;
 // #2599 (review L2): the first clause only when some test file was not chosen; the rest always.
-const notEvidence=result=>`${result.all.length&&result.selected.length===result.all.length?'':'この確認は全部の試験の合格ではない。'}review-run --pre-commit の --test-command には、選んだ file の一覧でなく、この命令（node scripts/affected-tests.mjs --run）を渡す。merge の前は CI が全部の試験を流す`;
+const notEvidence=result=>`${whole(result)?'':'この確認は全部の試験の合格ではない。'}review-run --pre-commit の --test-command には、選んだ file の一覧でなく、この命令（node scripts/affected-tests.mjs --run）を渡す。merge の前は CI が全部の試験を流す`;
 
 export function report(result){
  const lines=[];
  if(result.base)lines.push(`変更の base: ${result.base.commit}（${result.base.how}）、変わった file ${result.changed.length}`);
  lines.push(result.measurement?.commit?`実測: ${result.measurement.file}（commit ${result.measurement.commit}、${result.measurement.started}、使える run ${result.measurement.usable??'-'} / ${result.measurement.runs}）`:result.measurement?`実測: ${result.measurement.file}`:'実測: 無し（--measurement が無い。spawn・動的 import の試験は全部選ぶ）');
  if(result.fallback.length)lines.push('全部の試験に倒した:',...result.fallback.map(r=>`- ${r}`));
- else lines.push(...result.notes.map(n=>`- ${n}`),...result.selected.map(s=>`- ${s.file}（${s.why.join('、')}）`));
+ else lines.push(...result.notes.map(n=>`- ${n}`),...result.selected.map(s=>`- ${s.file}（${s.why.join('、')}）`),...(result.features??[]).map(s=>`  - ${s.feature}（${s.why.join('、')}）`));
  lines.push(`${countLine(result)}（選ぶのに ${result.seconds} 秒）`,notEvidence(result));
  return lines.join('\n')+'\n';
 }
@@ -353,7 +411,7 @@ export function report(result){
  * a failure line, the failing tests' list): a log that reports failures but names no file cannot be audited.
  */
 export function failedTestFiles(log){
- const files=new Set();
+ const files=new Set(),features=new Set();
  let failing=false;
  for(const raw of log.split(/\r?\n/)){
   const line=raw.replace(/\\/g,'/');
@@ -361,8 +419,11 @@ export function failedTestFiles(log){
   for(const m of line.matchAll(/test at (?:file:\/\/)?(?:\S*\/)?(test\/test_[^\s:/]+\.mjs):\d+(?::\d+)?/g))files.add(m[1]);
   const whole=/[✖]\s+(?:\S*\/)?(test\/test_[^\s/]+\.mjs)\b/.exec(line)??/^(?:.*\s)?not ok \d+ - (?:\S*\/)?(test\/test_[^\s/]+\.mjs)\b/.exec(line);
   if(whole)files.add(whole[1]);
+  // #2921: a feature of the BDD suite that failed (its subtest is named by the feature's path).
+  const feature=/(?:[✖]|(?:^|\s)not ok \d+ -)\s+(?:\S*\/)?(test\/features\/[^\s/]+\/[^\s/]+\.feature)\b/.exec(line);
+  if(feature)features.add(feature[1]);
  }
- return {files:[...files].sort(compare),failing};
+ return {files:[...files].sort(compare),features:[...features].sort(compare),failing};
 }
 
 /** audit: the failed test files against the selection of the same tree; the misses are written into the configuration. */
@@ -373,6 +434,12 @@ export function audit(root,{log,measurement=null,env=process.env,now=new Date()}
  const result=select(root,{measurement,env});
  const chosen=new Set(result.selected.map(s=>s.file));
  const misses=result.fallback.length?[]:failed.filter(f=>!chosen.has(f));
+ // #2921: with the suite narrowed to features, a failed suite is a miss unless the log names its failed features and each
+ // was chosen: a failure the log does not place may be in a feature the selection left out.
+ if(!result.fallback.length&&result.features&&failed.includes(BDD_SUITE)&&!misses.includes(BDD_SUITE)){
+  const picked=new Set(result.features.map(f=>f.feature));
+  if(!parsed.features.length||parsed.features.some(f=>!picked.has(f)))misses.push(BDD_SUITE);
+ }
  if(misses.length){
   const file=path.join(root,CONFIG_FILE);
   const config=JSON.parse(fs.readFileSync(file,'utf8'));
@@ -423,7 +490,7 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
  // selection becomes every file before anything is printed, so every line (and the JSON count) says all of them ran.
  if(o.run&&result.all.length&&!result.selected.length){
   result.notes.push(`選んだ試験が無いので、--run は全部の試験（${result.all.length} 件）を流す`);
-  result.selected=result.all.map(file=>({file,why:['選んだ試験が無い（--run は全部を流す）']}));
+  result.selected=result.all.map(file=>({file,why:['選んだ試験が無い（--run は全部を流す）']}));result.features=null;
  }
  if(o.json)stdout.write(JSON.stringify({...result,count:countLine(result)},null,1)+'\n');
  else stdout.write(report(result));
@@ -441,6 +508,9 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
  const t0=performance.now();
  // NODE_TEST_CONTEXT marks a process the test runner started: node --test under it reports to that runner, not here.
  const runEnv={...env,...lease.env()};delete runEnv.NODE_TEST_CONTEXT;
+ // #2921: the suite runs only the chosen features; a value the caller's environment carries never narrows a run of the whole suite.
+ delete runEnv[FEATURES_ENV];
+ if(result.features)runEnv[FEATURES_ENV]=JSON.stringify(result.features.map(f=>f.feature));
  const split=jobs?shareJobs(jobs,files.includes(BDD_SUITE)):null;
  if(split?.bdd)runEnv.ASC_BDD_CONCURRENCY=String(split.bdd);
  let p;
