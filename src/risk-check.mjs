@@ -129,9 +129,30 @@ export function textDeltas(oldText,newText){
  * keeps one initial independent review and CI but no re-check round unless that review has a High (merge-check reads it
  * again at the PR HEAD); normal is every other change. */
 export const TIERS=['docs','small-code','normal'];
+/** #2883: the frontend parts the words hook, remov and delet of SMALL_CODE_PROTECTED do not take off small-code. Each is a
+ * narrow shape, and every other hit stays (webhooks, git hooks, lefthook.yml, ASC's own hooks, merge-check, a service's
+ * removeUser). hook: a React hook module, `use` and an upper-case letter (case-sensitive: user.ts and useradd.sh are not),
+ * a js/ts/jsx/tsx extension, whose path has no other hook word once the directories named exactly hooks are left out
+ * (src/webhooks/hooks/useX.ts and useStripeWebhook.ts stay). remov, delet: a UI component, an upper-case basename of
+ * jsx/tsx/vue/svelte, with no such word in its directories (src/remove/RemoveButton.tsx stays). Fixed here, not read from
+ * the configuration, so a work branch cannot widen it. The rest of PROTECTED (auth, billing, guard, ...) still applies. */
+// The test beside such a part takes the same exception (CodeRabbit on PR #2894), so adding a test keeps the fix small-code:
+// a hook's test by its name (useCart.test.ts under hooks/). A component's test (RemoveItemButton.test.tsx, DeleteDialog.spec.ts
+// of a vue component) only with the component of its name in the same change, in its directory or the parent of its
+// __tests__ (review M1 of recheck 2: the name alone also names a service's test, src/services/DeleteAccount.test.ts).
+const REACT_HOOK=/^use[A-Z][A-Za-z0-9]*\.[jt]sx?$/,UI_COMPONENT=/^[A-Z][A-Za-z0-9]*\.(?:jsx|tsx|vue|svelte)$/,UI_COMPONENT_TEST=/^([A-Z][A-Za-z0-9]*)\.(?:test|spec)\.[jt]sx?$/;
+const TEST_SUFFIX=/\.(?:test|spec)(?=\.[jt]sx?$)/;
+const splitPath=p=>{const segs=String(p).split('/'),base=segs.pop();return {dirs:segs,base};};
+const componentInChange=(dirs,name,files)=>{const dir=(dirs.at(-1)==='__tests__'?dirs.slice(0,-1):dirs).join('/');return files.some(g=>{const c=splitPath(g.path);return c.dirs.join('/')===dir&&UI_COMPONENT.test(c.base)&&c.base.replace(/\.[^.]+$/,'')===name;});};
+const uiComponent=re=>(p,files)=>{const {dirs,base}=splitPath(p),t=UI_COMPONENT_TEST.exec(base);return (UI_COMPONENT.test(base)||!!t&&componentInChange(dirs,t[1],files))&&!re.test(dirs.join('/'));};
+const FRONTEND_PART={
+ hook:p=>{const {dirs,base}=splitPath(p);return REACT_HOOK.test(base.replace(TEST_SUFFIX,''))&&!/hook/i.test([...dirs.filter(d=>d!=='hooks'),base].join('/'));},
+ remov:uiComponent(/remov/i),
+ delet:uiComponent(/delet/i)
+};
 /** The paths small-code never takes beyond PROTECTED: hooks, merging and deletion (what decides what runs, merges or is
  * removed). Kept apart from PROTECTED, so the light path and the areas merge-check stops on are as before. */
-export const SMALL_CODE_PROTECTED=rx('hooks/merge/deletion','hook','merg','delet','remov','purge','destroy','wipe','trash','unlink','(^|[^a-z])rm([^a-z]|$)');
+export const SMALL_CODE_PROTECTED=rx('hooks/merge/deletion','hook','merg','delet','remov','purge','destroy','wipe','trash','unlink','(^|[^a-z])rm([^a-z]|$)').map(p=>{const f=FRONTEND_PART[p.pattern.source];return f?{...p,frontend:f}:p;});
 export const SMALL_CODE_LIMITS={maxFiles:5,maxLines:100};
 /** A deploy on merge (deployOnMerge:true, or a base workflow the merge starts) keeps the small-code tier, but merge-check
  * then takes less after the first review: no Medium in it, and after it only commits that change test files alone or clean
@@ -194,7 +215,7 @@ export function riskGate(files,config){
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;both(`${f.path}: protected path (config.protectedPaths)`);}
   else{
    if(soft){anyProtected=true;reasons.push(`${f.path}: protected path (${soft.category}; small-code keeps its independent review)`);}
-   const more=SMALL_CODE_PROTECTED.find(p=>p.pattern.test(f.path));if(more)tierReasons.push(`${f.path}: protected path for small-code (${more.category})`);
+   const more=SMALL_CODE_PROTECTED.find(p=>p.pattern.test(f.path)&&!p.frontend?.(f.path,files));if(more)tierReasons.push(`${f.path}: protected path for small-code (${more.category})`);
   }
  }
  // #2179 (design C): a light change is docs only (every file passed lightKind), so no testCommand is needed or run for it.

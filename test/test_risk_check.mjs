@@ -934,3 +934,54 @@ test('#2882: deployWorkflows reads the steps, not whole-line comments or a probe
   // CodeRabbit on PR #2884: a quoted string continued from the line before is not a comment.
   '      - run: |\n          echo "Notes:\n          # heading" && npm publish'])assert(d(w),w);
 });
+
+// #2883: the small-code words hook, remov and delet read a frontend part apart from what decides what runs or is removed.
+// A React hook module (use + an upper-case letter, js/ts, under a directory named exactly hooks) and a UI component (an
+// upper-case basename of jsx/tsx/vue/svelte, with no such word in its directories) are small-code; every other hit of the
+// words stays normal, and by the same reason (the small-code protection), not by another rule that would hide a loss.
+test('#2883: frontend hooks and remove or delete components are small-code; webhooks, git hooks and the guards of merging and deletion stay normal',()=>{
+ const code=(p,line)=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:['']});
+ for(const [p,line] of [
+  ['src/hooks/useCart.ts','  const total=items.reduce((n,i)=>n+i.price*i.qty,0);'],
+  ['src/hooks/useDebounce.js','  const [v,setV]=useState(value);'],
+  ['app/hooks/useWindowSize.tsx','  useEffect(()=>{onResize();},[]);'],
+  ['src/components/RemoveItemButton.tsx','  <button onClick={()=>onRemove(item.id)}>削除</button>'],
+  ['components/DeleteDialog.vue','  <p>{{ t("confirm") }}</p>'],
+  ['src/lib/RemovableTag.svelte','  <span class="tag">{label}</span>'],
+  ['src/components/cart/RemoveFromCart.jsx','  return <Icon name="x"/>;'],
+ ]){const r=riskGate([code(p,line)],null);assert.equal(r.tier,'small-code',`${p}: ${r.tierReasons.join(';')}`);}
+ // CodeRabbit on PR #2894: the fix with its test beside it (or under __tests__) stays small-code.
+ for(const files of [
+  ['src/hooks/useCart.ts','src/hooks/useCart.test.ts'],['src/hooks/useCart.ts','src/hooks/__tests__/useCart.test.tsx'],
+  ['src/components/RemoveItemButton.tsx','src/components/RemoveItemButton.test.tsx'],['components/DeleteDialog.vue','components/DeleteDialog.spec.ts'],
+  ['src/components/RemoveItemButton.tsx','src/components/__tests__/RemoveItemButton.test.tsx'],
+ ]){const r=riskGate(files.map(p=>code(p,'  const total=1;')),null);assert.equal(r.tier,'small-code',`${files}: ${r.tierReasons.join(';')}`);}
+ // The component of another name, or in another directory, does not bring a test in.
+ for(const files of [['src/components/Cart.tsx','src/components/RemoveItemButton.test.tsx'],['src/other/RemoveItemButton.tsx','src/components/RemoveItemButton.test.tsx'],['src/Remove.ts','src/Remove.test.ts']]){const r=riskGate(files.map(p=>code(p,'  const total=1;')),null);assert.equal(r.tier,'normal',String(files));assert.match(r.tierReasons.join(';'),/protected path for small-code \(hooks\/merge\/deletion\)/,String(files));}
+ const smallCode=/protected path for small-code \(hooks\/merge\/deletion\)/;
+ for(const p of [
+  // webhooks (no billing word in the path) and git hooks: the hook word is the only mark.
+  'src/webhooks/stripe.ts','src/webhooks/useStripe.ts','src/webhooks/hooks/useEvent.ts','src/hooks/useStripeWebhook.ts','src/components/WebhookList.tsx',
+  'scripts/hooks/pre-push.sh','githooks/pre-commit','lefthook.yml','hooks/pre-commit.js','src/githooks/useX.ts',
+  // a hook module that is not a React hook by its name (case matters: user, useradd) or by its extension
+  'src/hooks/pre.mjs','src/hooks/user.ts','src/hooks/useradd.sh','src/hooks/useCart.mjs','src/hooks/useCart.py','src/hooks/Foo.tsx',
+  // ASC's own hooks
+  'src/codex-hook.mjs','src/hook-trace.mjs',
+  // what decides merging or removal, and remove or delete code that is not a UI component
+  'src/merge-check.mjs','src/merge-evidence.mjs','src/post-merge-check.mjs','src/base-merge.mjs','src/remove-worktree.mjs','scripts/remove-stale.sh',
+  'src/services/removeUser.ts','src/api/deleteItem.ts','src/Remove.ts','src/components/removeButton.tsx',
+  // a component whose directory names removal, and the words this Issue leaves as they are
+  'src/remove/RemoveButton.tsx','src/delete/DeleteButton.tsx','src/components/MergeButton.tsx','src/components/PurgeCache.tsx',
+  // a React hook that removes or deletes (review Q1 of #2883: kept normal, the exception of remov and delet is for UI components only)
+  'src/hooks/useRemoveItem.ts','src/hooks/useDeleteTodo.ts','src/hooks/useRemoveItem.test.ts',
+  // the test of a part that is not one: a lower-case name, a webhook, a directory naming removal
+  'src/hooks/user.test.ts','src/webhooks/useStripe.test.ts','src/remove/RemoveButton.test.tsx','src/hooks/useCart.test.mjs',
+  // a component's test without its component in the change (review M1 of recheck 2: a service or class test by its name)
+  'src/Remove.test.ts','src/services/DeleteAccount.test.ts','src/git/RemoveWorktree.test.ts','src/components/RemoveItemButton.test.tsx',
+ ]){const r=riskGate([code(p,'  const x=1;')],null);assert.equal(r.tier,'normal',p);assert.match(r.tierReasons.join(';'),smallCode,p);}
+ // Another rule still wins over the exception: authorization, billing and the guards.
+ for(const [p,re] of [
+  ['src/hooks/useAuth.ts',/auth\/permission/],['src/hooks/usePayment.ts',/auth\/permission/],['components/RemoveMemberButton.tsx',/auth\/permission/],
+  ['src/delete-guard.mjs',/auth\/permission/],['src/merge-guard.mjs',/auth\/permission/],['.husky/pre-commit',/hooks\/permissions/],['.githooks/pre-push',/hooks\/permissions/],
+ ]){const r=riskGate([code(p,'  const x=1;')],null);assert.equal(r.tier,'normal',p);assert.match(r.tierReasons.join(';'),re,p);}
+});
