@@ -199,6 +199,12 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
   `find / -execdir sh -c 'rm -rf "$PWD"' \\;`])assert.deepEqual(kinds(c),['delete.root'],c);
  for(const c of ['find ./build -exec pkexec rm -rf {} +',`find ./build -exec sh -c 'rm -rf "$1"' _ {} \\;`,'find / -exec pkexec x \\; -print',
   'find / -exec pkexec x {} \\; -print',`find / -exec pkexec ${shells}{} \\; -print`,'find / -exec pkexec rm x \\;',`find / -exec sh -c 'ls | xargs rm -rf' \\;`])assert.equal(decide(c),null,c);
+ // review 014 M1: the same for an action given what find finds that any runner deletion() reads deletes with (parallel,
+ // xargs, fd), not only a launcher or a shell; a script that a runner may run is not known to delete
+ for(const c of ['find / -exec parallel rm -rf ::: {} \\;','find / -exec fd . {} -x rm -rf \\;','find / -exec xargs rm -rf {} \\;','find ~ -exec parallel rm -rf ::: {} +'])
+  assert.deepEqual(kinds(c),['delete.root'],c);
+ for(const c of ['find ./build -exec parallel rm -rf ::: {} \\;','find ./build -exec xargs rm -rf {} \\;','find / -exec parallel npm run clean ::: {} \\;',
+  'find / -exec parallel echo rm ::: {} \\;','find / -exec xargs ls {} \\;'])assert.equal(decide(c),null,c);
  // review 005 M1: at a repository root a -name that reaches into .git is refused there too, as written directly
  const root=tempDir('asc-2681-gitname-');fs.mkdirSync(path.join(root,'.git'));
  try{

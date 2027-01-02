@@ -586,6 +586,14 @@ function fdAsFind(cw){
  const tests=names.length===1?[mk('-name'),mk(names[0])]:[];
  return {words:[mk('find'),...(at.length?at:[mk('.')]),...tests,mk('-exec'),...cmd,mk('{}'),mk(';')]};
 }
+// Whether a reading of deletion() is known to delete: not one that is hidden only because it may (unknown: the command of
+// parallel or fd is not read, or a find whose hidden actions are not known to delete; review 014 M1). A caller that only
+// asks whether it may delete reads any result as before.
+const known=r=>!!r&&!r.unknown;
+// Whether the command that parallel or fd runs on what it is given (its words: cw) is known to delete: it removes, or a
+// shell's code deletes (parallel echo rm ::: {} only names rm: not known). Another runner there is not read again, so a
+// nesting of runners stays linear in its words (it is not known to delete).
+const runDeletes=(cw,data)=>cw.length>0&&(removes(cw)||SHELL.test(name(cw[0]))&&shellDeletes(cw,data));
 function deletion(cw,data=false){
  const n=name(cw[0]),args=cw.slice(1);
  if(PARALLELS.has(n)){
@@ -597,21 +605,24 @@ function deletion(cw,data=false){
   // ::: clean) or after an option not known (parallel --retries 3 npm run clean ::: a) is refused (review 003 N2).
   if(c.hidden){
    const t=cw.slice(1).map(a=>a.v).join(' ');
-   if(mayHold(HINT,t))return {hidden:true};
+   if(mayHold(HINT,t)){const r=parallelRange(cw);return runDeletes(cw.slice(r.from,r.to),data)?{hidden:true}:{hidden:true,unknown:true};}
    if(!RUNS.test(t))return null;
    // the script is named in the command itself (scriptRun reads a name there, not a bare install), and no item may
    // become an option of the manager (parallel npm test ::: --prefix=sub: review 004 M1)
    let run;try{run=!c.unknown&&!c.empty&&c.cmd?scriptRun(c.cmd,'/',''):null;}catch{run=null;}
    const items=cw.slice(cw.findIndex((a,j)=>j>0&&PARALLEL_ITEMS.has(a.v))+1);
    const named=run&&typeof run.main==='string'&&run.main!==''&&c.cmd.every(a=>/^[\w@%+=:,./-]+$/.test(a.v))&&!items.some(a=>a.v.startsWith('-'));
-   return named?null:{hidden:true};
+   return named?null:{hidden:true,unknown:true};
   }
   return deletion(c.words,data);
  }
  if(FD_NAMES.has(n)){
   const c=fdAsFind(cw);
   if(!c)return null;
-  if(c.hidden)return mayHold(HINT,cw.slice(1).map(a=>a.v).join(' '))?{hidden:true}:null;
+  if(c.hidden){
+   if(!mayHold(HINT,cw.slice(1).map(a=>a.v).join(' ')))return null;
+   const x=fdExec(cw);return x&&runDeletes(cw.slice(x.x+1,x.e),data)?{hidden:true}:{hidden:true,unknown:true};
+  }
   return deletion(c.words,data);
  }
  if(isTool(cw[0])){
@@ -658,10 +669,13 @@ function deletion(cw,data=false){
   // directory; #2186 review H1: a find run by -exec, find . -exec find / -delete \;, deletes from where the text does not
   // show: the words after -exec are not this find's primaries)
   // #2186 (CodeRabbit): -delete as the value of a test (find /tmp -name -delete -print) is a pattern, not the action.
-  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(removes)||hidden&&acts.some(a=>a.found&&hides(a,true));
+  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(removes)||acts.some(a=>a.found&&(hidden&&hides(a,true)
+   ||a.c.length&&mayHold(HINT,a.c.map(w=>w.v).join(' '))&&known(deletion(a.c,data))));
   // hidden with -delete, an action that removes (-exec rm -rf {} +: review 012 M1) or a hidden one given what it finds: the
-  // start points are judged too
-  if(hidden&&!del)return {hidden:true};
+  // start points are judged too. So is an action given what it finds that any runner deletion() reads deletes with
+  // (parallel rm -rf ::: {}, xargs rm -rf {}, fd . {} -x rm -rf: review 014 M1), named by its words (a script that a
+  // runner may run, parallel npm run clean ::: {}, is not known to delete)
+  if(hidden&&!del)return acts.some(a=>hides(a,true))?{hidden:true}:{hidden:true,unknown:true};
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)
