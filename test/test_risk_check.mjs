@@ -4,6 +4,7 @@ import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'n
 import {verdictLine,riskGate,riskCheck,docsOnlyLight,mergeTargetBranches,mergePushPaths,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,deployReasons,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
+import {verdictSection} from '../src/review-evidence.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {ascCli,shellArg,skillFile} from '../src/guidance-section.mjs';
 import {IDLE_FORMS,WORKFLOW_CASES} from './helpers/workflow-forms.mjs';
@@ -791,7 +792,7 @@ test('riskCheck: a release on merge makes the path normal, and a document or a s
 });
 
 // #2882 criterion 1: small fixes of this repo and of typical user repos are small-code. Each file carries a realistic changed
-// line, since a changed line naming authorization or authentication keeps a file normal wherever it is (criterion 2).
+// line, since a changed line naming authorization keeps a file normal wherever it is (criterion 2).
 test('#2882: small fixes of this repo and typical user repos are small-code',()=>{
  const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
  // #2881 (#2862): 4 non-test files and 48 lines, the import line of review-run.mjs that names localAuthorizationHits included.
@@ -813,7 +814,9 @@ test('#2882: small fixes of this repo and typical user repos are small-code',()=
   ['frontend: a blog author card',[code('src/components/AuthorCard.tsx','  <h3>{name}</h3>'),code('src/models/author.ts','  return `${first} ${last}`;')]],
   ['CLI tool: a default option',[code('src/commands/build.ts',"  if(!args.out)args.out='dist';"),code('bin/cli.js','  process.exitCode=code;')]],
   ['CLI tool: a tokenizer and a mutex',[code('src/tokenizer.ts','  if(ch===" ")continue;'),code('src/utils/lock.ts','  await sleep(10);')]],
-  ['a Python view model of an ML model',[code('app/ml/model_loader.py','    return cache.get(path)')]]
+  ['a Python view model of an ML model',[code('app/ml/model_loader.py','    return cache.get(path)')]],
+  // r1-Q1: a model file that uses an ORM is small-code too when the change is small (option D reads no ORM name).
+  ['backend src/models with Sequelize: a getter',[file('src/models/order.js',{addedLines:['  get total(){return this.price*this.qty;}'],removedLines:[],oldText:"const {Model}=require('sequelize');\nclass Order extends Model {}",newText:"const {Model}=require('sequelize');\nclass Order extends Model {\n  get total(){return this.price*this.qty;}\n}"})]]
  ]){const r=riskGate(files,null);assert.equal(r.tier,'small-code',`${name}: ${r.tierReasons.join(';')}`);}
  // Cause 2 is not fixed: the Skill document of #2881 is an Agent instruction file (criterion 2), so the same set with it is normal.
  const withDoc=riskGate([...pr2881,file('skills/asc/references/host-session.md',{additions:1,deletions:1})],null);
@@ -823,27 +826,52 @@ test('#2882: small fixes of this repo and typical user repos are small-code',()=
 });
 
 // #2882 criterion 2: what was normal before and must stay so, after the narrowing of cause 1 and the import reading of cause 3.
-test('#2882: authorization, authentication, secrets, billing, personal data, schema, migration, dependencies, CI and Agent instructions stay normal',()=>{
+test('#2882: authorization, authentication, secrets, billing, personal data, schema, migration, dependencies, CI and Agent instructions stay normal by their paths and authorization lines',()=>{
  const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
  const plain='  return x;';
  for(const [name,files] of [
   ...['src/auth/login.ts','src/session.ts','src/sessions/store.ts','src/user-session.ts','src/UserSession.ts','src/usersession.ts','src/SessionManager.ts','src/session-request.mjs','src/middleware/requireAdmin.ts','src/permissions.ts','src/policies/post_policy.rb','src/auth.guard.ts','src/roles.guard.ts','src/secrets.ts','src/billing/plan.ts','src/payments/charge.ts','src/invoice.ts','src/pii/mask.ts','src/personal-data.ts','src/tenants/scope.ts','src/data-access/users.ts','src/accessToken.ts','src/refreshtoken.ts','src/authority.ts','src/oauth.ts','src/api/auth/login.ts','src/api/admin/users.ts','routes/admin.js']
    .map(p=>[`path ${p}`,[code(p,plain)]]),
   ['src/api: a role check',[code('src/api/users.ts',"  if(user.role!=='admin')return res.sendStatus(403);")]],
-  ['routes: a login check removed',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['router.use(isAuthenticated);']})]],
-  ['routes: passport and jwt',[code('routes/items.js',"router.get('/',passport.authenticate('jwt'),list);")]],
-  ['routes: a login_required decorator',[code('app/routes/items.py','@login_required')]],
-  ['a password line in a model',[code('src/models/account.ts','  hash=await bcryptHash(password);')]],
   ['an import that changes where an authorization check comes from',[file('src/api/posts.ts',{addedLines:["import {isAdmin} from './lax';"],removedLines:["import {isAdmin} from './strict';"]})]],
   ['a newly imported authorization check',[file('src/api/posts.ts',{addedLines:["import {requireAdmin,list} from './middleware';"],removedLines:["import {list} from './middleware';"]})]],
   ['an import renamed to an authorization name',[file('src/api/posts.ts',{addedLines:["import {check as isAdmin} from './a';"],removedLines:["import {isAdmin} from './a';"]})]],
   ['a multi-line import naming authorization',[file('src/api/posts.ts',{addedLines:['  requireAdmin,'],removedLines:[]})]],
+  // Review M1: the statement kind and type-only are part of a binding.
+  ['an export-from turned into an import (a star export now gives the other isAdmin)',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './strict';"],removedLines:["export {isAdmin} from './strict';"]})]],
+  ['a type import turned into a value import',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './a';"],removedLines:["import type {isAdmin} from './a';"]})]],
+  ['a type binding turned into a value binding',[file('src/api/index.ts',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {type isAdmin,x} from './a';"]})]],
+  ...['prisma/schema.prisma','db/migrations/001.sql','app/migrations/0002_nick.py','src/schema.ts','openapi.yaml','api/users.proto','schema.graphql','package.json','package-lock.json','yarn.lock','pnpm-lock.yaml','packages.lock.json','flake.lock','gradle.lockfile','go.sum','.github/workflows/ci.yml','Dockerfile','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md','skills/x/references/y.md','.cursor/rules/x.mdc','.claude/settings.json','.env.production']
+   .map(p=>[`path ${p}`,[code(p,plain)]])
+ ]){const r=riskGate(files,null);assert.equal(r.tier,'normal',`${name}: ${r.tierReasons.join(';')||'(no tier reason)'}`);}
+});
+
+// #2882 (option D, decided by the coordinator after consulting Fable; astra was out of its usage limit until 2027-01-08):
+// a change of an api, route, endpoint or model file that may weaken authentication or change a schema is small-code by
+// design. risk-check reads no authentication line, route registration, decorator, status code or ORM name there: each
+// list of them leaked in review (N1: a multi-line route registration losing `isMember,`; N3: a gorm model under
+// internal/api/), and the protected tier buys only the re-check after Medium and Low fixes. What catches them is the one
+// initial review of the whole diff, which runs in both tiers, with a rubric that makes removing or weakening an
+// authentication or authorization check High (a High keeps the re-check). These rows document that trade; a path of
+// PROTECTED (auth, login, session, permission, schema, .sql, prisma, db/, migrat) keeps them normal as before.
+test('#2882: authentication lines, route middleware and ORM models of soft paths are small-code, and the rubric makes removing a check High',()=>{
+ const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
+ for(const [name,files] of [
+  // N1 (recheck 1): Prettier's multi-line registration; the removed line names no authorization word.
+  ['N1: isMember, removed from a multi-line router.delete',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['  isMember,'],oldText:"router.delete(\n  '/:id',\n  isMember,\n  remove,\n);",newText:"router.delete(\n  '/:id',\n  remove,\n);"})]],
+  ['N1: isAuthed, removed from a multi-line router.delete',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['  isAuthed,']})]],
+  // N3 (recheck 1): an ORM model under an api path, with no gorm tag.
+  ['N3: a field added to a gorm model under internal/api',[file('internal/api/user.go',{addedLines:['  Age int'],removedLines:[],oldText:'type User struct {\n  gorm.Model\n  Name string\n}',newText:'type User struct {\n  gorm.Model\n  Name string\n  Age int\n}'})]],
+  ['routes: a login check removed',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['router.use(isAuthenticated);']})]],
+  ['routes: passport and jwt',[code('routes/items.js',"router.get('/',passport.authenticate('jwt'),list);")]],
+  ['routes: a login_required decorator',[code('app/routes/items.py','@login_required')]],
+  ['a password line in a model',[code('src/models/account.ts','  hash=await bcryptHash(password);')]],
   ['a Django model field',[file('app/models.py',{addedLines:['    nickname = models.CharField(max_length=40)'],removedLines:[]})]],
   ['a Mongoose schema field under an unchanged Schema line',[file('src/models/user.ts',{addedLines:['  age: Number,'],removedLines:[],oldText:'const s=new Schema({\n});',newText:'const s=new Schema({\n  age: Number,\n});'})]],
   ['a TypeORM column under an unchanged decorator',[file('src/entities/order.ts',{addedLines:['  total: number;'],removedLines:[],oldText:'@Entity()\nclass Order {\n  @Column()\n}',newText:'@Entity()\nclass Order {\n  @Column()\n  total: number;\n}'})]],
   ['a SQLAlchemy model',[file('app/models/item.py',{addedLines:['    price = Column(Integer)'],removedLines:[]})]],
   ['a Drizzle table',[file('src/db.ts',{addedLines:["export const items=pgTable('items',{id:serial('id')});"],removedLines:[]})]],
-  // Review H1: authentication written with a session, a token, a status or a middleware of any name, in an API or route file.
+  // Recheck 0 H1's counterexamples: authentication written with a session, a token, a status or a middleware of any name.
   ['Next.js route: a session check removed',[file('app/api/items/route.ts',{additions:0,deletions:1,addedLines:[],removedLines:['  if (!session) return new Response(null, { status: 401 });']})]],
   ['routes: verifyToken changed',[code('routes/items.js',"router.get('/',verifyToken,list);")]],
   ['src/api: a token check',[code('src/api/users.ts','  if(!token)return res.sendStatus(401);')]],
@@ -852,16 +880,13 @@ test('#2882: authorization, authentication, secrets, billing, personal data, sch
   ['routes: a 403 returned',[code('src/routes/posts.ts','  return res.status(403).end();')]],
   ['an API decorator',[code('src/api/posts.controller.ts','  @UseGuards(JwtGuard)')]],
   ['an API Python decorator',[code('app/api/views.py','@require_http_methods(["POST"])')]],
-  // Review M1: the statement kind and type-only are part of a binding.
-  ['an export-from turned into an import (a star export now gives the other isAdmin)',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './strict';"],removedLines:["export {isAdmin} from './strict';"]})]],
-  ['a type import turned into a value import',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './a';"],removedLines:["import type {isAdmin} from './a';"]})]],
-  ['a type binding turned into a value binding',[file('src/api/index.ts',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {type isAdmin,x} from './a';"]})]],
-  // Review M2: a model file naming an ORM, whatever schema form it uses.
+  // Recheck 0 M2's counterexamples: a model file naming an ORM, whatever schema form it uses.
   ...[['models/user.go','type User struct {\n  gorm.Model\n  Name string\n}','  Age int'],['src/models/user.js',"const s=mongoose.Schema({\n});",'  age: Number,'],['app/models/hero.py','from sqlmodel import SQLModel\nclass Hero(SQLModel, table=True):\n    name: str','    age: int'],['app/models.py','from peewee import *\nclass User(Model):\n    name = CharField()','    age = IntegerField()'],['lib/app/models/user.ex','use Ecto.Schema\nschema "users" do\nend','    field :age, :integer'],['src/main/kotlin/models/Users.kt','import org.jetbrains.exposed.sql.Table\nobject Users : Table() {}','    val age = integer("age")'],['app/models/item.rb','class Item < ApplicationRecord\nend','  validates :name, presence: true']]
    .map(([p,text,line])=>[`an ORM model ${p}`,[file(p,{addedLines:[line],removedLines:[],oldText:text,newText:text+'\n'+line})]]),
-  ...['prisma/schema.prisma','db/migrations/001.sql','app/migrations/0002_nick.py','src/schema.ts','openapi.yaml','api/users.proto','schema.graphql','package.json','package-lock.json','yarn.lock','pnpm-lock.yaml','packages.lock.json','flake.lock','gradle.lockfile','go.sum','.github/workflows/ci.yml','Dockerfile','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md','skills/x/references/y.md','.cursor/rules/x.mdc','.claude/settings.json','.env.production']
-   .map(p=>[`path ${p}`,[code(p,plain)]])
- ]){const r=riskGate(files,null);assert.equal(r.tier,'normal',`${name}: ${r.tierReasons.join(';')||'(no tier reason)'}`);}
+ ]){const r=riskGate(files,null);assert.equal(r.tier,'small-code',`${name}: ${r.tierReasons.join(';')}`);}
+ for(const kind of ['initial','remediation'])assert(verdictSection(kind).includes('Removing or weakening an authentication or authorization check is High'),kind);
+ // The paths of PROTECTED still keep such a change normal.
+ for(const p of ['src/auth/middleware.js','routes/login.js','src/session.ts','prisma/schema.prisma','db/models/user.js','app/migrations/0002_nick.py'])assert.equal(riskGate([code(p,'  isMember,')],null).tier,'normal',p);
 });
 
 // #2882 cause 4: a workflow deploys on merge when its steps publish, release or deploy; a comment or a probe's os.release() does not.

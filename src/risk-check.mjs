@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import {riskAuthorization,diffFiles,authorizationFinding} from './authz-guidance.mjs';
-import {DOCS,changesAuthorization,authenticationLine} from './authz-line.mjs';
+import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,diffBlocksByPath,withStdinFile} from './source-limits.mjs';
@@ -58,19 +58,14 @@ const START_ONLY=new Set(['lock','member','grant']);
 // #2882 (cause 1): the words and patterns whose hit keeps a change off the docs light path (which has no review) but not off
 // small-code, which keeps one independent review and CI: the code of an API, a route, an endpoint or a model is most of
 // a web backend (src/api/users.ts, routes/items.js, src/models/order.ts). What stays normal in them: a changed line naming
-// authorization or authentication (authz-line), a file that defines a data schema (SCHEMA_TEXT), and the spec and wire
-// files (openapi, swagger, .proto, graphql, public/), which are not soft.
+// authorization (authz-line, as in any file) and the distinctive paths of PROTECTED (auth, login, permission, schema, .sql,
+// prisma, db/, migrat, ...). The spec and wire files (openapi, swagger, .proto, graphql, public/) are not soft. #2882
+// (option D): no line or content heuristic for authentication, route registrations or ORM models is added here: lists
+// of them kept leaking (a multi-line route registration, an ORM model under api/), and the protected tier buys only the
+// re-check after Medium and Low fixes. The Reviewer's rubric makes removing or weakening an authentication or
+// authorization check High (review-evidence verdictSection), and the one initial review runs in both tiers.
 const SOFT=new Set(['api','route','endpoint','model']);
 const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i'),...(p==='lock'?{words:lockfileMatcher}:WORDS.has(p)?{words:wordMatcher(p,START_ONLY.has(p),NOT_THE_WORD[p])}:{}),...(SOFT.has(p)?{soft:true}:{})}));
-/** #2882: the text of a file that defines a data schema (an ORM model or table), read over the whole file at both sides:
- * Django models.*Field, SQLAlchemy columns and table names, TypeORM and MikroORM decorators, Mongoose Schema,
- * Sequelize data types and define, Drizzle tables, GORM tags and Laravel Schema. Such a file stays normal wherever it is
- * (a field of src/models/user.py changes the table), so a model path can be small-code only when its file defines none. */
-/** #2882 (review M2): the ORMs and persistence libraries a model file may name (import, base class, call). A model path
- * whose file names one stays normal, so a schema form SCHEMA_TEXT does not list (gorm.Model with no tag, mongoose.Schema
- * without new, SQLModel, Peewee, Tortoise, Ecto, Exposed) still is. */
-export const ORM_TEXT=/\b(?:sequelize|mongoose|typeorm|prisma|drizzle|sqlalchemy|sqlmodel|peewee|tortoise|django\.db|gorm|ecto|org\.jetbrains\.exposed|hibernate|persistence|knex|objection|mikro-orm|mikroorm|typegoose|dynamoose|mongoengine|beanie|odmantic|ormar|pony\.orm|diesel|sea_orm|sqlx|activerecord|ApplicationRecord|ActiveRecord|EntityFrameworkCore|DbContext|DbSet|androidx\.room|SwiftData|CoreData|NSManagedObject|RealmObject|RealmSwift|io\.realm|objectbox|waterline|bookshelf|adonisjs\/lucid|eloquent|Illuminate|doctrine|ebean|jooq|ActiveModel|dataclass_json|pynamodb|redis_om|neomodel)\b/i;
-export const SCHEMA_TEXT=/\bmodels\.(?:Model|[A-Z]\w*Field|ForeignKey|OneToOneField|ManyToManyField)\b|\b(?:db\.)?Column\s*\(|\bmapped_column\s*\(|\b__tablename__\b|@(?:Entity|Column|PrimaryGeneratedColumn|PrimaryColumn|ManyToOne|OneToMany|ManyToMany|OneToOne|JoinColumn|Table)\b|\bnew\s+(?:mongoose\.)?Schema\s*\(|\bmongoose\.model\s*\(|\bDataTypes\.|\bsequelize\.define\s*\(|\b(?:pg|mysql|sqlite)Table\s*\(|gorm:["]|\bSchema::(?:create|table)\b/;
 export const PROTECTED=[
  ...rx('auth/permission/secret/billing/personal data','auth','login','session','permission','acl','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','access','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','member','visib','entitle','admin','sharing'),
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
@@ -198,16 +193,9 @@ export function riskGate(files,config){
   if(hit){anyProtected=true;both(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;both(`${f.path}: protected path (config.protectedPaths)`);}
   else{
-   if(soft){
-    anyProtected=true;reasons.push(`${f.path}: protected path (${soft.category}; small-code keeps its independent review)`);
-    // #2882 (review H1): the path no longer keeps it normal, so a changed line that may attach or check authentication does.
-    if(!DOCS.test(f.path)&&[...(f.addedLines??[]),...(f.removedLines??[])].some(authenticationLine))both(`${f.path}: changes a line that may check authentication (a session, a token, a 401 or 403, a decorator or a route's middleware) in an API, route or model file`);
-    // #2882 (review M2): a model file that names an ORM or a persistence library stays normal, whatever schema form it uses.
-    if(soft.category==='schema/migration/persistence'&&!DOCS.test(f.path)&&[f.oldText,f.newText].some(t=>typeof t==='string'&&ORM_TEXT.test(t)))both(`${f.path}: a model file naming an ORM or persistence library (schema/migration/persistence)`);
-   }
+   if(soft){anyProtected=true;reasons.push(`${f.path}: protected path (${soft.category}; small-code keeps its independent review)`);}
    const more=SMALL_CODE_PROTECTED.find(p=>p.pattern.test(f.path));if(more)tierReasons.push(`${f.path}: protected path for small-code (${more.category})`);
   }
-  if(!DOCS.test(f.path)&&!isTestArea(f.path)&&[f.oldText,f.newText].some(t=>typeof t==='string'&&SCHEMA_TEXT.test(t)))both(`${f.path}: defines a data schema (schema/migration/persistence)`);
  }
  // #2179 (design C): a light change is docs only (every file passed lightKind), so no testCommand is needed or run for it.
  const docsOnly=files.length>0&&!anyProtected&&files.every(f=>PLAIN_DOCS.test(f.path));

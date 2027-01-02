@@ -3,10 +3,7 @@
 export const DOCS=/\.(md|mdx|txt|rst|adoc)$/i;
 // Authorization logic can live in any file (src/doc.mjs with canEdit): a changed line naming it makes the change normal
 // (#2116 pilot: an authorization change in src/access.mjs passed the path list). Over-inclusive on purpose.
-const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ownership','permission','permissions','perm','perms','role','roles','editor','editors','viewer','viewers','collaborator','collaborators','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorization','authorisation','privilege','privileges','access','policy','policies','grant','grants','granted','deny','denied','forbid','forbidden','allow','allowed','allowlist','tenant','tenants','staff','superuser','sudo','auth','principal','user','users','actor','account','permit','permits','permitted','privileged','accessible','accessed','administration','administrative','authorizer','authorizes','authorises','denies','denylist','blocklist','forbids','grantee','tenancy','superadmin','isadmin','userperms',
- // #2882: authentication, once api, route, endpoint and model paths can be small-code (a login check removed from
- // routes/items.js must stay normal). Not token or session: usage tokens and host sessions are in most of ASC's own code.
- 'authenticate','authenticated','authenticates','authentication','authenticator','unauthenticated','login','logins','logout','logged','signin','signout','jwt','bearer','password','passwords','passwd','credential','credentials','secret','secrets','oauth','csrf']);
+const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ownership','permission','permissions','perm','perms','role','roles','editor','editors','viewer','viewers','collaborator','collaborators','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorization','authorisation','privilege','privileges','access','policy','policies','grant','grants','granted','deny','denied','forbid','forbidden','allow','allowed','allowlist','tenant','tenants','staff','superuser','sudo','auth','principal','user','users','actor','account','permit','permits','permitted','privileged','accessible','accessed','administration','administrative','authorizer','authorizes','authorises','denies','denylist','blocklist','forbids','grantee','tenancy','superadmin','isadmin','userperms']);
 // Each identifier is split at _ - and camelCase, so is_admin, userIsAdmin, hasPermission and editor_ids are seen; a compound
 // starting with can (canEdit, can_delete) names a capability. Comment lines are not read.
 const words=id=>id.replace(/([A-Z])(?=[A-Z][a-z])/g,'$1_').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
@@ -71,19 +68,6 @@ function relistedImports(added,removed){
   if(b.every(x=>x.split('|').every(part=>authzLineWord(part.replace(/[^A-Za-z0-9_]+/g,' '))===null)||other.has(x)))out.add(l);
  }
  return out;
-}
-/** #2882 (review H1): whether a changed line of an API, route, endpoint or model file may attach or check authentication,
- * read wider than the authorization words (the path no longer keeps such a file normal, so the line has to): a session,
- * a token, a cookie, a guard, a protect or a middleware (`if(!session)`, verifyToken, requireSession, protect), a 401 or
- * 403, a decorator line (@login_required, @UseGuards, @PreAuthorize), and a line that registers a route or a middleware
- * (router.get('/',anyName,list), app.use(x)), where a check of any name is attached. Comment lines are not read. */
-const AUTHN_WORDS=new Set(['session','sessions','token','tokens','cookie','cookies','jwt','bearer','passport','auth','authn','login','logged','protect','protected','guard','guards','middleware','middlewares','unauthorized','unauthenticated','forbidden','apikey','signed','verify','verified']);
-const ROUTE_REGISTRATION=/\b(?:app|router|route|routes|server|api|fastify|hono|r)\s*\.\s*(?:use|all|get|post|put|patch|delete|del|options|head|route|register|group|middleware)\s*\(/i;
-export function authenticationLine(l){
- const code=String(l).replace(/\/\*.*?\*\//g,' ');
- if(/^\s*(?:\/\/|#(?:\s|$)|\*(?:\s|$)|\/\*)/.test(code)||!code.trim())return false;
- if(/^\s*@[A-Za-z]/.test(code)||/\b40[13]\b/.test(code)||ROUTE_REGISTRATION.test(code))return true;
- return (code.match(/[A-Za-z][A-Za-z0-9_]*/g)??[]).some(id=>words(id).some(w=>AUTHN_WORDS.has(w)));
 }
 /** Whether a changed file (not a document) has a changed line naming authorization (risk-check and authz-guidance). */
 export const changesAuthorization=f=>authorizationHits(f).lines.length>0;

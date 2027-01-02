@@ -402,6 +402,17 @@ test('the severity text keeps security, data loss and boundaries at Medium and l
  }
 });
 
+// #2882 (option D): risk-check no longer keeps an api, route or model file normal by its authentication lines, route
+// registrations or ORM names, so every request (a first review and a re-check) names the removal or weakening of an
+// authentication or authorization check as High, a route's middleware argument and an ORM-level access scope included.
+test('#2882: the severity text makes removing or weakening an authentication or authorization check High',()=>{
+ for(const kind of ['initial','remediation']){
+  const text=verdictSection(kind),high=text.slice(text.indexOf('High: '),text.indexOf(' Medium: '));
+  assert(high.includes('Removing or weakening an authentication or authorization check is High'),kind);
+  for(const term of ['a middleware or guard','dropped from a route registration\'s arguments','a permission check','an ORM-level access scope'])assert(high.includes(term),`${kind}: ${term}`);
+ }
+});
+
 // A status.json is an object; a previous review needs its verdict line, a clean tracked tree, and (as a first review
 // in parts) to cover the whole change even when only one part is given.
 test('readReviewOutput refuses a JSON root that is not an object, and previousReviews refuses an unusable previous review',t=>{

@@ -79,7 +79,7 @@ const lineWith2=(out,re)=>{const l=out.split('\n').filter(x=>re.test(x)).at(-1);
 Then(...nodeTest('--pre-commit chain: the test runs once before the Host\'s commit, the commit holds the tested tree, then the review launches',undefined,async t=>{
  const f=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const before=git(f.repo,'rev-parse','HEAD');
- fs.writeFileSync(path.join(f.repo,'src/db/route.mjs'),'export const route=2;\n');fs.writeFileSync(path.join(f.repo,'src/api/new.mjs'),'export const n=1;\n');
+ fs.writeFileSync(path.join(f.repo,'src/db/route.mjs'),'export const route=2;\n');fs.writeFileSync(path.join(f.repo,'src/db/new.mjs'),'export const n=1;\n');
  const result=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps,{msg:'fix: route 2'});
  assert.equal(result.exitCode,0,result.stdout);
  assert.equal(git(f.repo,'rev-parse','HEAD~1'),before,'one commit on top of the old HEAD');
@@ -291,7 +291,7 @@ Then(...nodeTest('--pre-commit chain: a failing test or a test that changes the 
  const failed=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps);
  assert.equal(failed.exitCode,2,failed.stdout);assert.deepEqual(failed.ran,['review-run --pre-commit'],'the chain ended at the test');
  assert.equal(git(f.repo,'rev-parse','HEAD'),before,'no commit');
- assert.match(git(f.repo,'status','--porcelain'),/src\/api\/route\.mjs/,'the change stays uncommitted');
+ assert.match(git(f.repo,'status','--porcelain'),/src\/db\/route\.mjs/,'the change stays uncommitted');
  assert.match(failed.stdout,/が失敗した（exit 1）。commitしていない。Reviewerを起動していない。落ちたtest: ✖ add keeps strings \(1ms\)。直して同じ命令を実行する。log: /);assert.equal(failed.stdout.split('commitしていない').length,2,'said once');
  assert.equal(f.launches().length,0);
  const g=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);

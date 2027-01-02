@@ -27,9 +27,8 @@ node /absolute/package/bin/asc-v05.mjs risk-check /absolute/worktree --base <bas
 
 - `small-code`になるのは、次をすべて満たす変更だけである。満たさなければ`normal`。
   - test以外の変更file 5以下・変更行100以下（baseの`light-path.json`の`smallCodeMaxFiles`・`smallCodeMaxLines`で変える）。
-  - 保護path（上の主な条件の保護pathに、hook・merge・削除に関わるpathを足したもの）に触れない。ただし、pathの語が`api`・`route`・`endpoint`・`model`であるだけのfile（`src/api/users.ts`・`routes/items.js`・`src/models/order.ts`）は入る。公開の形式のfile（openapi・swagger・`.proto`・graphql）は入らない。これらのfileでも、認証を付ける・確かめるかもしれない行（session・token・401・403・decorator・routeやmiddlewareの登録）を変える変更と、ORMや永続化のlibraryを名指すmodelのfileは入らない。
-  - dataのschemaを定義するfile（ORMのmodelやtableの定義）を変えない。
-  - 削除・rename・binary・submodule・modeの変更・symlinkが無い。testの削除・skip化が無い。権限や認証（loginやpassword等）を名指す行を変えない。名前を並べ直しただけの1行のimportは、権限を名指す行に数えない。testを足す・変える変更は入る。
+  - 保護path（上の主な条件の保護pathに、hook・merge・削除に関わるpathを足したもの）に触れない。ただし、pathの語が`api`・`route`・`endpoint`・`model`であるだけのfile（`src/api/users.ts`・`routes/items.js`・`src/models/order.ts`）は入る。公開の形式のfile（openapi・swagger・`.proto`・graphql）は入らない。これらのfileの認証の行・routeのmiddleware・ORMのmodelは、行や内容では読み分けない。初回の独立レビューは段によらず差分の全体を見て、認証・認可の検査（middleware・guard・routeの登録の引数・decorator・権限の検査・ORMでのaccessの範囲）を外す・弱める変更をHighとする（Highがあれば再確認が要る）。
+  - 削除・rename・binary・submodule・modeの変更・symlinkが無い。testの削除・skip化が無い。権限を名指す行を変えない。名前を並べ直しただけの1行のimportは、権限を名指す行に数えない。testを足す・変える変更は入る。
   - 設定が有効（`enabled`がfalseでない、`smallCode`がfalseでない、`reviewRequired`がtrueでない）。
 - 段は、baseの設定と組込みの既定で決まる。設定のfileが無いrepoでも`small-code`が効く。Agentは段を上げる（通常の道で扱う）ことだけができる。
 - `small-code`の進め方：初回の独立レビューを1回行う。Highが1つも無ければ、MediumとLowは是正のcommitで直し、再確認をせずに、`review-run`が示す`--review-status`（分割レビューでは各partの`status.json`）で`merge-check`へ進める。Mediumは、レビューの結果の`asc-findings`の目録で識別できるものに限る（識別できなければ、`review-run`は再確認を案内し、`merge-check`も止める）。Highが1つでもあれば、今までどおり再確認が要る。是正をcommitしたHEADが`merge-check`の受け付ける形（レビューしたHEADの子孫でmergeを含まない、段が`small-code`、Mediumを識別できる。公開する構成ではMedium 0で試験のfileだけ）なら、配布するStop hookも再確認を求めない。Agentが自分で`review-run`を実行すれば再確認になる（段を上げるのは自由）。
