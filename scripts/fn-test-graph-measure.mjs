@@ -134,6 +134,8 @@ function runOne(root,file,{pattern=null,timeoutMs}){
   // on its own; an outer NODE_V8_COVERAGE is replaced by this run's directory.
   const env={...process.env,NODE_V8_COVERAGE:cov};
   delete env.NODE_TEST_CONTEXT;
+  // #2921: a measurement runs every feature of the BDD suite, whatever list of features the shell carries.
+  delete env.ASC_BDD_FEATURES;delete env.ASC_BDD_FEATURES_BY;
   const child=spawn(process.execPath,args,{cwd:root,env,stdio:'ignore',detached:process.platform!=='win32'});
   const timer=setTimeout(()=>{try{process.kill(-child.pid,'SIGKILL');}catch{/* gone */}},timeoutMs);
   child.on('close',(code,signal)=>{clearTimeout(timer);resolve({dir,cov,lcov,tap,code,signal,seconds:(performance.now()-started)/1000});});

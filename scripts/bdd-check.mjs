@@ -40,6 +40,42 @@ export function stepsFor(feature,root=ROOT){
  return [path.join(root,'test/steps',layer,`${stem}.steps.mjs`),...common.sort()];
 }
 
+/**
+ * #2921: the features each step file is loaded for, the inverse of stepsFor over every feature: {steps: Map(step file →
+ * [feature]), features: [feature]}, every path relative to root in `/` form. A step file stepsFor gives no feature (no
+ * own feature, not under test/steps/common) is not in the map: which process loads it is not known here.
+ */
+export function featuresByStep(root=ROOT){
+ const rel=p=>path.relative(root,p).split(path.sep).join('/');
+ const features=listFeatures(root),steps=new Map();
+ for(const feature of features)for(const step of stepsFor(feature,root)){
+  if(!fs.existsSync(step))continue;
+  const key=rel(step);
+  if(!steps.has(key))steps.set(key,[]);
+  steps.get(key).push(rel(feature));
+ }
+ return {steps,features:features.map(rel)};
+}
+
+/**
+ * #2921: the features a run of the suite is limited to. ASC_BDD_FEATURES is a JSON array of feature paths relative to
+ * root, honoured only with ASC_BDD_FEATURES_BY set to FEATURES_BY, as scripts/affected-tests.mjs --run sets both: a list
+ * left exported in a shell never narrows npm test or a measurement. Otherwise every feature. A value that is not such an
+ * array, or that names a path that is not a feature of the suite, throws: a narrowed run never runs fewer than it names.
+ */
+export const FEATURES_ENV='ASC_BDD_FEATURES',FEATURES_BY_ENV='ASC_BDD_FEATURES_BY',FEATURES_BY='affected-tests --run';
+export function suiteFeatures(env=process.env,root=ROOT){
+ const all=listFeatures(root),raw=env[FEATURES_ENV];
+ if(raw===undefined||raw===''||env[FEATURES_BY_ENV]!==FEATURES_BY)return all;
+ let names;
+ try{names=JSON.parse(raw);}catch{throw Error(`${FEATURES_ENV} is not JSON: ${raw.slice(0,200)}`);}
+ if(!Array.isArray(names)||!names.length||!names.every(n=>typeof n==='string'))throw Error(`${FEATURES_ENV} must be a non-empty JSON array of feature paths`);
+ const chosen=names.map(n=>path.resolve(root,n));
+ const unknown=chosen.filter(f=>!all.includes(f));
+ if(unknown.length)throw Error(`${FEATURES_ENV} names what is not a feature of test/features: ${unknown.map(f=>path.relative(root,f)).join(', ')}`);
+ return [...new Set(chosen)].sort();
+}
+
 /** The problems that fail the suite. */
 export function staticCheck(root=ROOT){return staticReport(root).problems;}
 
