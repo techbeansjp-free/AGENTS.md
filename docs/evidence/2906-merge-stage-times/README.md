@@ -103,6 +103,6 @@ ASC の CLI 自体の待ちは、1 件で 1 分に届きません。
   - ほかの shard は、秒 1 あたり約 0.4 秒で終わります（linux）。
   - 古い秒（2026-12-30）には 62 file の記録がありませんでした。これらは中央値 2.2 秒として分けられていました。
 - そこで次の 2 つをしました。
-  - 秒を run 53312899061 の linux の 3 shard の log から取り直しました。shard の log が挙げる file のうち、試験の名前を含む file が 1 つだけのときに、その file へ数えました。224 file 中 221 file が対象です。
+  - 秒を run 53312899061 の linux の 3 shard の log から取り直しました。shard の log が挙げる file のうち、試験の名前を含む file が 1 つだけのときに、その file へ数えました。224 file 中 221 file に数えられ、0.1 秒未満の file は 0.1 秒として載せました。残りの 3 file（test_review_base_question・test_review_corpus・test_review_run_2617）は、試験の名前がほかの file と重なるので数えられません。これらは中央値の重みで分けられます。
   - bdd の suite の shard と、ほかの shard が同じ時間になる width を計算し、1.7 にしました。見込みはどちらも約 280 秒です。
 - 1.7 にした後の実測は、PR #2907 に書きます。
