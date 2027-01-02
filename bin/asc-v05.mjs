@@ -382,11 +382,10 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // (CodeRabbit 5th on cddaf73c3) The verdict stays light when that record cannot be written; stderr says so and the way on.
     if(result.path==='light'&&!result.uncommitted&&result.head){
       // #2410: one judgement with its own captures, repeated (bounded) when a record it depends on changed while read.
-      const stateDir=reviewStateDir(args[0]),{open,questions,snapshots}=lightJudgement(args[0],{stateDir,head:result.head,base:result.mergeBase});
-      if(open||questions.length){
+      const stateDir=reviewStateDir(args[0]),{open,snapshots}=lightJudgement(args[0],{stateDir,head:result.head,base:result.mergeBase});
+      if(open){
         result.path='normal';
-        if(open)result.reasons.push(`このブランチの先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。`);
-        if(questions.length)result.reasons.push('先行レビューの質問がある。発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');
+        result.reasons.push(`このブランチの先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。`);
         result.review=reviewLaunch(args[0],args[2]);
       }else{
         result.rules=rulesNote('submit');saved=saveResult(result);

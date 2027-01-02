@@ -35,12 +35,12 @@ import {riskDistribution} from './distribution-match.mjs';
 import {isTestFile,riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
-import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {readOnlyGh,githubComRunner,settledQuestionDecisions,chainFindingList,designDecisionReference,DESIGN_DECISION_LINE,capped} from './question-decisions.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches} from './review-ledger.mjs';
+import {currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {distributedAssetDigests} from './project-assets.mjs';
 import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection,codeGraphUnconfirmed} from './code-graph-diff.mjs';
@@ -571,21 +571,14 @@ export function untrustedRuns(runs){
  return (owed?runs.slice(runs.indexOf(owed)+1):runs).filter(run=>run.state==='broken');
 }
 const RESTART_MARK='restart';
-/** A light verdict cannot stand in for question evidence from the actual branch and full review range. */
-export function reviewQuestionsAtHead(worktree,head,base,snapshots){
- const standalone=!snapshots;snapshots??=new Map();const branch=currentBranch(worktree,snapshots),associations=branch===null?detachedBranchesAt(worktree,head):[];
- if(branch===null)retainReviewInventory(snapshots,`question detached branches:${worktree}:${head}`,()=>JSON.stringify([...detachedBranchesAt(worktree,head)].sort()),JSON.stringify([...associations].sort()),{deferred:true});
- const records=questionRecordsInRange(worktree,head,base,reviewQuestionBranches(worktree,branch,associations,snapshots),{snapshots});
- verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return records;
-}
-/** #2410: the light path's judgement (what the branch still owes, and its questions), with its own captures: a record it
- * depends on that changed while it was read repeats the whole judgement with new captures (bounded), also where the
- * answer turned more cautious (owed, questions). The captures of the answer go on to recordLight. */
+/** #2410: the light path's judgement (what the branch still owes), with its own captures: a record it depends on that
+ * changed while it was read repeats the whole judgement with new captures (bounded), also where the answer turned more
+ * cautious (owed). The captures of the answer go on to recordLight. (#2876) Review questions do not stop it. */
 export function lightJudgement(worktree,{stateDir,head,base}){
  return retryOnConcurrentChange(()=>{
   const snapshots=new Map(),open=openChain(worktree,{stateDir,required:true,head,base,snapshots});
-  return {open,questions:reviewQuestionsAtHead(worktree,head,base,snapshots),snapshots};
- },{failed:({open,questions})=>Boolean(open)||questions.length>0});
+  return {open,snapshots};
+ },{failed:({open})=>Boolean(open)});
 }
 // Initial retries may carry only the completed parts of failed local attempts on this exact branch, HEAD and base.
 function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],history=runs}){
@@ -2303,9 +2296,6 @@ export async function runReviewRun(args,deps={}){
     const merged=(open.entries??[open]).every(one=>isAncestor(worktree,one.targetHead,chainBase));
     baseNote=`ASC review-run: 前の鎖の未解決（High ${open.high}、Medium ${open.medium}）はこのレビューが引き継いだ。${merged?`前の鎖がレビューしたHEADは、別の変更でこのレビューの起点（${chainBase.slice(0,9)}）に入っている。`:`前の鎖の起点からこのレビューの起点（${chainBase.slice(0,9)}）までは、Gitの履歴ではbaseの進行だけに見える。`}それがPRの実際のmerge baseかはmerge-checkだけがGitHubで確かめ、通ると前の鎖の記録を解決する（それまで記録は未解決のまま）。`;
    }
-   const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[],snapshots):branches;
-   const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches,{snapshots});
-   if(questionCoverageProblem(records,entries,evidence))return {problem:'先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。'};
    // (CodeRabbit on 2793ae7ac) A clean result of a chain that gave findings as settled: their decisions are read again.
    const findingDecisions=entries.some(entry=>entry.status?.review?.decidedFindings?.length)?chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries}):null;
    const lines=completedLines(run.status,{cmd,run,smallCode:smallCode(evidence,entries),...options,...(baseNote?{notes:[...(options?.notes??[]),baseNote]}:{}),questions:evidence.questions,cli,verified:{entries:evidence.last.items,files},findingDecisions,restartGuide:options?.restartGuide??restart});
@@ -2334,11 +2324,10 @@ export async function runReviewRun(args,deps={}){
  // #2843: every changed path matches the official release (risk-check's distribution): no Reviewer; merge-check
  // --distribution checks the match again and the required checks. Recorded as the light verdict is, for the Stop hook.
  if(!recheck&&r.distribution?.kind==='distribution-only'&&!forcedFull&&!initialRetry){
-  let open,questions,snapshots;
-  try{({open,questions,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
+  let open,snapshots;
+  try{({open,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   if(open){stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認する。${allowedRestart()}`);return stopped();}
-  if(questions.length){stdout.push('ASC review-run: 先行レビューの質問があるため、配布物だけの更新として提出できない。質問の発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');return stopped();}
   const saved=saveResult(r);
   try{if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved},snapshots)){verifyRetainedSplitSnapshots(snapshots);stderr.push(LIGHT_UNRECORDED(stateDir));}}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
@@ -2346,14 +2335,13 @@ export async function runReviewRun(args,deps={}){
   return done(0);
  }
  if(!recheck&&r.path==='light'&&!forcedFull&&!initialRetry){
-  let open,questions,snapshots;
-  try{({open,questions,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
+  let open,snapshots;
+  try{({open,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   if(open){
    stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認する。${allowedRestart()}`);
    return stopped();
   }
-  if(questions.length){stdout.push('ASC review-run: 先行レビューの質問があるためlightで提出できない。質問の発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');return stopped();}
   const saved=saveResult(r);
   // (CodeRabbit 5th on cddaf73c3) The verdict stays light; a record the Stop hook cannot read is said, with the way on.
   try{if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved},snapshots)){verifyRetainedSplitSnapshots(snapshots);stderr.push(LIGHT_UNRECORDED(stateDir));}}

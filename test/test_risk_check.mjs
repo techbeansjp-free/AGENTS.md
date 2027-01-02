@@ -618,14 +618,14 @@ test('risk-check CLI: an otherwise light change with open review findings return
  const decision=JSON.parse(result.stdout.slice(result.stdout.indexOf('\n')));
  assert.match(decision.reasons.join(' '),/Medium 1/);assert(decision.review.includes(REVIEW_REQUEST_BRIEF));
 }));
-test('#2301 M20: risk-check CLI cannot recommend light with relevant question evidence',()=>withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
+test('#2301 M20, #2876: risk-check CLI keeps light with relevant question evidence',()=>withRepo(enable(),r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{
  const head=r.git('rev-parse','HEAD').trim(),base=r.git('rev-parse','main').trim(),common=path.join(r.dir,'.git');r.git('branch','other');
  rememberQuestionHead(common,base,'b'.repeat(64),'feat',{count:1,result:'Base question',committedOnly:true});rememberQuestionHead(common,head,'c'.repeat(64),'other',{count:1,result:'Unrelated question',committedOnly:true});
  const check=()=>spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});
  const light=check();assert.equal(light.status,0,light.stderr+light.stdout);assert.match(light.stdout,/path=light/);
  const saved=/全結果のJSON: (.+)$/.exec(light.stdout.trimEnd())?.[1];if(saved)fs.rmSync(path.dirname(saved),{recursive:true,force:true});
  rememberQuestionHead(common,head,'a'.repeat(64),'feat',{count:1,result:'Relevant question',committedOnly:true});
- const stopped=check();assert.equal(stopped.status,2,stopped.stderr+stopped.stdout);assert.match(stopped.stdout,/path=normal/);const decision=JSON.parse(stopped.stdout.slice(stopped.stdout.indexOf('\n')));assert.match(decision.reasons.join(' '),/先行レビューの質問/);assert(decision.review.includes(REVIEW_REQUEST_BRIEF));
+ const kept=check();assert.equal(kept.status,0,kept.stderr+kept.stdout);assert.match(kept.stdout,/path=light/);
 }));
 test('risk-check CLI: a dirty tree makes line 1 say the result is not the decision (#2179)',()=>withRepo(enable({enabled:true,testCommand:['node','-e','0']}),r=>{r.put('src/util.mjs','a\n');r.commit('c');r.put('src/dirty.mjs','b\n');},r=>{
  const p=spawnSync(process.execPath,[cli,'risk-check',r.dir,'--base','main'],{encoding:'utf8'});assert.equal(p.status,2);

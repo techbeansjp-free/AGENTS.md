@@ -29,7 +29,7 @@ import {readHookInput,LATE_INPUT_WAIT_MS,defaultGit,markedFiling,checkedDelegati
 import {delegationCheck,HOOK_CHECK_LIMIT,HOOK_BUDGET,RECORD_PATH} from './delegation-check.mjs';
 import {switchedOff,switchedOn} from './external-change-guard.mjs';
 import {REVIEW_RUN_NAME,STATE_DIR,loadReviewStatus,entryProblem,reviewGroupProblem,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
-import {openChain,reviewQuestionsAtHead,smallCodeTaken,REVIEW_RUN_DEFAULT_BASE} from './review-run.mjs';
+import {openChain,smallCodeTaken,REVIEW_RUN_DEFAULT_BASE} from './review-run.mjs';
 import {ORIGIN_FILE,ORIGIN_SCHEMA,reviewBase} from './session-request.mjs';
 import {gitPathOutput,gitPathFile} from './source-limits.mjs';
 import {createHash} from 'node:crypto';
@@ -117,7 +117,7 @@ export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Dat
 //   - a completed review whose files pass entryProblem (`<NNN>/review`: one review, or all the parts of a review
 //     host-session split, which make one review together: reviewGroupProblem);
 //   - `light.json` for this HEAD, judged from the merge base of the recorded base or an earlier one, with no High or
-//     Medium left open by the newest review or relevant recorded questions (a light fix still owes its re-check);
+//     Medium left open by the newest review (a light fix still owes its re-check; a review question does not stop it);
 //   - `launch-failed.json` for this HEAD with a cause the parent cannot fix by running the command again.
 // (astra A-H7, B-H5, C-M3) The conversation is not read: words of the user's prompts (「レビューは省略しないでください」
 // was taken for a ban), "permission" in a failing test's name and a light line inside any tool result each exempted a
@@ -198,12 +198,12 @@ function unreviewedHead({worktree,stateDir,origin},git){
  const light=json(path.join(stateDir,REVIEW_STOP_FILES.light));
  if(light?.head===head&&SHA.test(light.mergeBase??'')){
   // The light verdict covers the work only when it was judged from where the work began (or before), and it does not
-  // close a High or Medium the newest review left open, or substitute for relevant question evidence.
+  // close a High or Medium the newest review left open. (#2876) Review questions do not stop it.
   const mb=git(worktree,['merge-base',base,'HEAD']),start=mb.error||mb.status!==0?null:mb.stdout.trim();
   const whole=start&&(light.mergeBase===start||git(worktree,['merge-base','--is-ancestor',light.mergeBase,start]).status===0);
   // Use the same durable obligations and resolution proofs as review-run. Incomplete or contradictory records
   // cannot be interpreted as no findings, while a valid successor can settle a previously incomplete review.
-  if(whole){try{if(!openChain(worktree,{stateDir,required:true,head,base:start})&&!reviewQuestionsAtHead(worktree,head,start).length)return null;}catch{/* unresolved or unreadable review evidence */}return head;}
+  if(whole){try{if(!openChain(worktree,{stateDir,required:true,head,base:start}))return null;}catch{/* unresolved or unreadable review evidence */}return head;}
  }
  const failed=json(path.join(stateDir,REVIEW_STOP_FILES.failed));
  if(failed?.head===head&&NO_PERMISSION.has(failed.cause))return null;

@@ -22,10 +22,10 @@ function fixture(t){
  return {repo,git,commit,record,map,tracks,base};
 }
 
-test('H2: question-only ancestor on an unmapped local topic cannot disappear when its PR branch has a different name',t=>{
+test('H2, #2876: a question-only ancestor on an unmapped local topic does not stop the mapping, and stays with its branch once mapped',t=>{
  const f=fixture(t);f.git('switch','-c','local-topic');
  const asked=f.commit('question review'),head=f.commit('later commit');f.record(asked,'local-topic','a');
- assert.throws(()=>f.map(head),error=>error.code==='ASC_CHAIN_UNREADABLE'&&error.message.includes('review questions'));
+ assert.deepEqual(f.map(head).branches,['published-topic']);
  assert.equal(questionRecordsInRange(f.repo,head,f.base,['local-topic']).length,1);
  f.tracks('published-topic',head);
  assert.deepEqual(f.map(head).branches,['local-topic']);
@@ -35,11 +35,11 @@ test('H2: question-only ancestor on an unmapped local topic cannot disappear whe
  assert.equal(questionRecordsInRange(f.repo,head,f.base,f.map(head).branches).length,0,'explicitly independent remote mapping excludes the other topic');
 });
 
-test('H2: unknown question ownership after an amend is refused while base and unrelated branch questions stay independent',t=>{
+test('H2, #2876: unknown question ownership after an amend does not stop the mapping, while base and unrelated branch questions stay independent',t=>{
  const f=fixture(t);f.git('switch','-c','local-topic');
  const previous=f.commit('old topic');f.record(previous,'local-topic','b');
  f.git('reset','--hard',f.base);const head=f.commit('rewritten topic');
- assert.throws(()=>f.map(head),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ assert.deepEqual(f.map(head).branches,['published-topic']);
  f.tracks('published-topic',head);
  f.git('switch','-c','unrelated',f.base);f.record(f.commit('unrelated question'),'unrelated','c');
  f.git('branch','base-topic',f.base);f.record(f.base,'base-topic','d');
@@ -47,10 +47,10 @@ test('H2: unknown question ownership after an amend is refused while base and un
  assert.deepEqual(questionRecordsInRange(f.repo,head,f.base,f.map(head).branches).map(record=>record.source),['b'.repeat(64)]);
 });
 
-test('H2: detached questions associated with an unmapped relevant local branch also require its PR mapping',t=>{
+test('H2, #2876: detached questions associated with an unmapped relevant local branch do not stop the mapping',t=>{
  const f=fixture(t);f.git('switch','-c','local-topic');const target=f.commit('detached review');
  f.record(target,null,'e',{detachedBranches:['local-topic']});const head=f.commit('later commit');
- assert.throws(()=>f.map(head),error=>error.code==='ASC_CHAIN_UNREADABLE'&&error.message.includes('review questions'));
+ assert.deepEqual(f.map(head).branches,['published-topic']);
  f.tracks('published-topic',head);
  assert.equal(questionRecordsInRange(f.repo,head,f.base,f.map(head).branches).length,1);
 });
@@ -118,18 +118,17 @@ rememberQuestionHead(common,head,'b'.repeat(64),'local-topic',{count:1,result:'Q
  assert.equal(questionRecordsInRange(f.repo,head,f.base,['local-topic']).find(record=>record.source==='b'.repeat(64)).result,'Q1 reach');
 });
 
-test('a new question after branch mapping invalidates its earlier snapshot and a write during reading is detected',t=>{
+test('a question write during reading is detected',t=>{
  const f=fixture(t);f.git('switch','-c','local-topic');const head=f.commit('question');f.tracks('published-topic',head);f.record(head,'local-topic','a');
- const mapping=f.map(head);f.record(head,'local-topic','b');
- assert.throws(()=>questionRecordsInRange(f.repo,head,f.base,mapping.branches,{expectedInventory:mapping.questionInventory}),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ f.record(head,'local-topic','b');
  const mapped=f.map(head);const read=fs.readFileSync;let published=false;
  t.mock.method(fs,'readFileSync',function(file,...args){if(!published&&String(file).endsWith(`${'a'.repeat(64)}.json`)){published=true;f.record(head,'local-topic','c');}return read.call(fs,file,...args);});
- assert.throws(()=>questionRecordsInRange(f.repo,head,f.base,mapped.branches,{expectedInventory:mapped.questionInventory}),error=>error.code==='ASC_CHAIN_UNREADABLE');
+ assert.throws(()=>questionRecordsInRange(f.repo,head,f.base,mapped.branches),error=>error.code==='ASC_CHAIN_UNREADABLE');
  assert.equal(published,true);assert.equal(questionRecordsInRange(f.repo,head,f.base,f.map(head).branches).length,3);
 });
 test('a completed question read retains the inventory and record bytes until final acceptance',t=>{
  const f=fixture(t);f.git('switch','-c','local-topic');const head=f.commit('question');f.tracks('published-topic',head);f.record(head,'local-topic','a');
- const capture=()=>{const snapshots=new Map(),mapped=prReviewBranches(f.repo,'o/r','published-topic',{head,base:f.base,snapshots});assert.equal(questionRecordsInRange(f.repo,head,f.base,mapped.branches,{expectedInventory:mapped.questionInventory,snapshots}).length,1);assert.doesNotThrow(()=>verifyRetainedSplitSnapshots(snapshots));return snapshots;};
+ const capture=()=>{const snapshots=new Map(),mapped=prReviewBranches(f.repo,'o/r','published-topic',{head,base:f.base,snapshots});assert.equal(questionRecordsInRange(f.repo,head,f.base,mapped.branches,{snapshots}).length,1);assert.doesNotThrow(()=>verifyRetainedSplitSnapshots(snapshots));return snapshots;};
  const snapshots=capture();f.record(head,'local-topic','b');assert.throws(()=>verifyRetainedSplitSnapshots(snapshots),/inventory changed during validation/);
  const common=path.join(f.repo,'.git','asc-review-open','question-evidence',head),newFile=path.join(common,`${'b'.repeat(64)}.json`);fs.unlinkSync(newFile);
  const stable=capture(),file=path.join(common,`${'a'.repeat(64)}.json`),original=fs.readFileSync(file);fs.appendFileSync(file,' ');

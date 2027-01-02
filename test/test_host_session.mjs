@@ -19,7 +19,7 @@ import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {setTimeout,clearTimeout} from 'node:timers';
 // The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
 const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
-import {questionCoverageProblem,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT,sameHeadRecheck} from '../src/review-evidence.mjs';
+import {carriedQuestionMatches,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT,sameHeadRecheck} from '../src/review-evidence.mjs';
 
 // #2254: a run inside a parent Codex sandbox inherits CODEX_SANDBOX, which changes the diagnosed cause; tests set it themselves.
 delete process.env.CODEX_SANDBOX;
@@ -1752,17 +1752,17 @@ test('#2834: a new first review starts on a branch whose earlier question result
  // Every question is a carried question of the chain; the one without an answer stays unconfirmed (merge-check stops on it).
  const chain=verifyEvidenceChain([entry],{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
  assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),carried.map((q,i)=>[`r0-${q.source}-Q1`,i<count-1?[true]:[]]));
- // merge-check's coverage of the ledger: the new form matches, as the whole result (before #2834) still does; a part with
+ // The carried records match the ledger: the new form matches, as the whole result (before #2834) still does; a part with
  // another hash, a part without its hash, or a changed part matches nothing.
  const records=questionRecordsInRange(f.target,entry.status.targetHead,entry.status.diff.mergeBase,[entry.status.branch]);
  assert.equal(records.length,count);
- const withCarried=list=>[{...entry,status:{...entry.status,review:{...entry.status.review,carriedQuestions:list}}}];
- assert.equal(questionCoverageProblem(records,withCarried(carried),chain),null);
+ const matched=list=>records.every(record=>list.some(q=>carriedQuestionMatches(q,record)));
+ assert(matched(carried));
  const whole=records.map(r=>({source:r.source,count:r.count??1,result:r.result,raisedAt:r.raisedAt??null}));
  assert(Buffer.byteLength(JSON.stringify(whole))>262144,'the reproduction is over the limit before #2834');
- assert.equal(questionCoverageProblem(records,withCarried(whole),chain),null);
+ assert(matched(whole));
  for(const bad of [{resultSha256:'0'.repeat(64)},{resultSha256:undefined},{result:carried[0].result.replace('reach','avoid')}])
-  assert.match(questionCoverageProblem(records,withCarried([{...carried[0],...bad},...carried.slice(1)]),chain),/An earlier review question is absent/);
+  assert(!matched([{...carried[0],...bad},...carried.slice(1)]));
 });
 test('#2834: under the request limit a carried result keeps its findings, so a question that names one keeps it',async t=>{
  const f=recheckFixture(t);

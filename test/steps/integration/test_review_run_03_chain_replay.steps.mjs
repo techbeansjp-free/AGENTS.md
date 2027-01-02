@@ -68,13 +68,13 @@ Then(...nodeTest('#2340 M2: completion and same-HEAD replay both refuse submissi
  assert.equal(result.exitCode,2,result.stdout);assert.match(result.stdout,/先行レビューに未解決の指摘/);assert.equal(result.stderr,'');assert.equal(openChain(f.repo)?.medium,1);
  const launches=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,2,replay.stdout);assert.match(replay.stdout,/先行レビューに未解決の指摘/);assert.equal(replay.stderr,'');assert.equal(f.launches().length,launches);
 },{mayskip:false}));
-Then(...nodeTest('#2301 M20: review-run refuses light guidance when external review questions are relevant',undefined,async t=>{
+Then(...nodeTest('#2301 M20, #2876: review-run keeps light guidance when review questions are relevant',undefined,async t=>{
  const {rememberQuestionHead}=await import('../../../src/review-ledger.mjs');const f=setup(t,{file:'docs/guide.md',text:'Guide\n'});fs.writeFileSync(f.requestFile,'原文');
  const head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD'),common=path.dirname(stateOf(f));git(f.repo,'branch','other');
  rememberQuestionHead(common,base,'b'.repeat(64),'feature',{count:1,result:'Base question',committedOnly:true});rememberQuestionHead(common,head,'c'.repeat(64),'other',{count:1,result:'Unrelated question',committedOnly:true});
  const light=await f.run([]);assert.equal(light.exitCode,0,light.stdout);assert.match(light.stdout,/path=light/);fs.rmSync(path.join(stateOf(f),LIGHT_FILE),{force:true});
  f.review('## ASC questions\nQ1 Relevant question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');assert.equal((await hostReview(f,f.repo,path.join(f.root,'outside-question'))).status,'completed');const launched=f.launches().length;
- const stopped=await f.run([]);assert.equal(stopped.exitCode,2,stopped.stdout);assert.match(stopped.stdout,/先行レビューの質問があるためlightで提出できない/);assert.equal(stopped.stderr,'');assert.equal(f.launches().length,launched);assert(!fs.existsSync(path.join(stateOf(f),LIGHT_FILE)));
+ const kept=await f.run([]);assert.equal(kept.exitCode,0,kept.stdout);assert.match(kept.stdout,/path=light/);assert.equal(f.launches().length,launched);assert(fs.existsSync(path.join(stateOf(f),LIGHT_FILE)));
 },{mayskip:false}));
 Then(...nodeTest('#2301 M20: single and split rechecks carry questions from the full PR scope, excluding its base',undefined,async t=>{
  const {rememberQuestionHead}=await import('../../../src/review-ledger.mjs');
@@ -99,7 +99,7 @@ Then(...nodeTest('completed question reporting remains visible when concurrent f
  for(const checked of [result,await f.run([])]){assert.equal(checked.exitCode,2);assert(checked.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.equal(checked.stderr,'');}
 },{mayskip:false}));
 
-Then(...nodeTest('#2301 M18: completion and replay stop on a concurrent question until its exact evidence is carried',undefined,async t=>{
+Then(...nodeTest('#2301 M18, #2876: completion and replay give the submission with a concurrent question, and a restart carries it',undefined,async t=>{
  const {questionRecordsInRange}=await import('../../../src/review-ledger.mjs');const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const args=['--request-file',f.requestFile],head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD');
  const first=await f.run(args);assert.equal(first.exitCode,0,first.stdout);assert.match(first.stderr,/Draft PR提出/);
@@ -112,8 +112,8 @@ Then(...nodeTest('#2301 M18: completion and replay stop on a concurrent question
  }});
  assert.equal(openChain(f.repo),null,'the concurrent review has a question but no High or Medium finding');
  assert(questionRecordsInRange(f.repo,head,base,['feature']).some(record=>record.source===source));
- assert.equal(result.exitCode,2,result.stdout);assert.match(result.stdout,/先行レビューの質問が今回の証跡鎖に含まれていない/);assert.equal(result.stderr,'');assert.doesNotMatch(result.stdout,/次: 指摘なし/);
- const launches=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,2,replay.stdout);assert.match(replay.stdout,/先行レビューの質問が今回の証跡鎖に含まれていない/);assert.equal(replay.stderr,'');assert.equal(f.launches().length,launches);
+ assert.equal(result.exitCode,0,result.stdout);assert.match(result.stderr,/Draft PR提出/);
+ const launches=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.match(replay.stderr,/Draft PR提出/);assert.equal(f.launches().length,launches);
  f.review(CLEAN);const carried=await f.run([...args,'--restart']);assert.equal(carried.exitCode,0,carried.stdout);assert(carried.stdout.includes(`asc-question-source r0-${source}-Q1 ${source}`));assert.equal(carried.stderr,'');assert.doesNotMatch(carried.stdout,/次: 指摘なし/);
  const after=f.launches().length,again=await f.run([]);assert.equal(again.exitCode,0,again.stdout);assert(again.stdout.includes(`asc-question-source r0-${source}-Q1 ${source}`));assert.equal(f.launches().length,after);
 },{mayskip:false}));
