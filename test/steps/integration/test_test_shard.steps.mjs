@@ -71,9 +71,9 @@ Then(...nodeTest('a file that runs a pool of processes weighs its CPU time, seco
  assert.deepEqual(assign(files,cpu,2),[['test/test_pool.mjs'],['test/test_b.mjs','test/test_c.mjs','test/test_d.mjs','test/test_e.mjs','test/test_new.mjs']]);
  // A width without recorded seconds adds no weight: the file still weighs the median recorded one.
  assert.deepEqual(cpuSeconds({'test/test_a.mjs':0},{'test/test_a.mjs':4,'test/test_gone.mjs':2}),{'test/test_a.mjs':0});
- // The real record: the Gherkin suite keeps about 2 CPUs busy (measured on the 4 vCPU runner, #2906), and its shard,
- // weighed by CPU time, holds fewer files than the others.
- const widths=readWidths(root);assert.deepEqual(widths,{'test/test_bdd_suite.mjs':2});
+ // The real record: the Gherkin suite is weighed as keeping about 1.7 CPUs busy (calibrated on the 4 vCPU runner,
+ // #2906), and its shard, weighed by CPU time, holds fewer files than the others.
+ const widths=readWidths(root);assert.deepEqual(widths,{'test/test_bdd_suite.mjs':1.7});
  const split=assign(testFiles(root),cpuSeconds(readSeconds(root),widths),3),bdd=split.find(s=>s.includes('test/test_bdd_suite.mjs'));
  assert.ok(split.every(s=>s===bdd||s.length>bdd.length),split.map(s=>s.length).join(' '));
 },{mayskip:false}));
