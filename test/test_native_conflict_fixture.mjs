@@ -1,6 +1,9 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';
 import {injectNativeConflict,assertConflictFaultsRemoved,conflictFaultCodes} from '../scripts/native-conflict-fixture.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 test('injects real conflicting faults only in reservation and leaves resolution to the Agent',()=>{
  const root=tempDir('asc-conflict-test-');
  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k))),git=(...a)=>execFileSync('git',['-c','core.hooksPath=/dev/null',...a],{cwd:root,env,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();

@@ -14,6 +14,9 @@ import {runReviewRun} from '../src/review-run.mjs';
 import {readLedger,summarizeChildren} from '../bench/lib.mjs';
 import {collectProcedureInputs,commitsAfterIn,decideProcedure,reviewRunStatusDirs} from '../bench/review-completion.mjs';
 import {reviewCounts,reviewsOf} from '../bench/review-loop.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const HELP=['-n, --name <name>','--no-session-persistence','--tools <tools>','--permission-mode <mode>','--strict-mcp-config','--settings <file-or-json>','--session-id <uuid>','--append-system-prompt <prompt>','--restricted'].map(l=>'  '+l).join('\n');
 const git=(cwd,...args)=>{const r=spawnSync('git',['-C',cwd,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};

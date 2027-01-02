@@ -6,6 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync,spawn} from 'node:child_process';import {pathToFileURL} from 'node:url';import {setTimeout,clearTimeout} from 'node:timers';
 import {inspectMigration} from '../migration_inspect.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 function fixture(t) {
  const root=tempDir('asc-migration-');

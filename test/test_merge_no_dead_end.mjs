@@ -24,6 +24,9 @@ import {mergeDecision} from '../src/merge-guard.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {world,runner,SHA} from './helpers/merge-world.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const H='0123456789abcdef0123456789abcdef01234567',ID='PR_kwDOAbc123';
 const helper=fileURLToPath(new URL('./helpers/merge-world.mjs',import.meta.url));

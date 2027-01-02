@@ -9,6 +9,9 @@ import {assertLinear} from './helpers/linear-time.mjs';
 import {riskGate,riskCheck,localFiles,docsOnlyLight,localAuthorizationPaths,textFacts} from '../src/risk-check.mjs';
 import {authorizationPaths} from '../src/authz-guidance.mjs';
 import {CASES} from './helpers/light-cases.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const CFG={enabled:true,testCommand:['node','-e','0']};
 
 function repo(base){

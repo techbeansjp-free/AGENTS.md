@@ -13,6 +13,9 @@ import {writeGuidanceIndex,GUIDANCE_GROUPS,howOf,kindsOf} from '../src/write-gui
 import {resumeContext} from '../src/resume-context.mjs';
 import {toolDecision,preToolUse} from '../src/edit-context.mjs';
 import {projectAssets,resumeHookEntry,writeGuidanceResumeHookEntry,memoryResumeHookEntry,RESUME_HOOK_COMMAND,WRITE_GUIDANCE_INDEX_FILE,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 // #2594: the memory line is a line of the short list of the ways to write (src/write-guidance.mjs).
 const MEMORY_LINE=`- ${GUIDANCE_GROUPS.memory}`;
 

@@ -19,6 +19,9 @@ import {parseTap,parseJestJson,parseJunit,selectOutcome,stackOrigin,runnerInvoca
 import {recheckSection} from '../src/review-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const W='/w';
 // Real reporter output (node 20 TAP, jest 29 and vitest 2 --json, pytest 9 --junitxml), with paths replaced by /w.

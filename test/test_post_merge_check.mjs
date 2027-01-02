@@ -2,6 +2,9 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {postMergeCheck,readOnlyGit,defaultGitRunner,parseStatus,parseWorktreeList} from '../src/post-merge-check.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 // #2003 K4: the post-merge cleanup check against real Git repositories. Each test changes one fact of a merged PR.
 const ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',

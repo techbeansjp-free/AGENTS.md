@@ -9,6 +9,9 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
 import {sessionOptions,runHostSession,claudeModelRank,reviewModelChoice,preparedNextStep} from '../src/host-session.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 delete process.env.CODEX_SANDBOX;
 

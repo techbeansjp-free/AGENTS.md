@@ -12,6 +12,9 @@ import {fileURLToPath} from 'node:url';
 import {toolDecision} from '../src/edit-context.mjs';
 import {guided,howOf,writeGuidanceIndex} from '../src/write-guidance.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const decide=c=>toolDecision({session_id:'s',cwd:'/r/repo',tool_name:'Bash',tool_input:{command:c}},{env:{HOME:'/home/user',ASC_MERGE_GUARD:'1'}});
 

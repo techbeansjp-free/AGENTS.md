@@ -26,6 +26,9 @@ import {CODE as FILE_CODE,PARSED as FILE_PARSED,RUNNABLE as FILE_RUNNABLE,TEST_S
 import {compareGraph,everyRunCheck,everyRunReport,measure,readLcov,updateRecord} from '../scripts/fn-test-graph-measure.mjs';
 import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const FILES={

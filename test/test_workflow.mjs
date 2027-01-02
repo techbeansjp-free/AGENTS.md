@@ -2,6 +2,9 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {publishSource,spawnPeer,waitForFile} from './helpers/peer-file.mjs';
 import {performance} from 'node:perf_hooks';
 import {parseReview,reviewSchema,unitCheckReviewSchema} from '../src/review-result.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const finding=message=>({location:'code.txt',condition:message,evidence:message,impact:'Fixture contract violated',action:message,counterevidence:'Fixture content directly violates the stated contract',severity:'P2',verification:'static-analysis',blocking:true});
 /** Real Git/verification with explicit Agent/provider test doubles. */
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {runWorkflow} from '../src/workflow.mjs';import {hash} from '../src/controller.mjs';

@@ -7,6 +7,9 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {reviewContextSection,contextRulePaths,hunkSpans,changedNames,referencedFiles,REVIEW_CONTEXT_LIMITS} from '../src/review-context.mjs';
 import {reviewDiff} from '../src/host-session.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 function git(cwd,...args){
  const result=spawnSync('git',['-c','user.name=ASC Test','-c','user.email=test@example.invalid','-c','core.hooksPath=/dev/null',...args],{cwd,encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}});

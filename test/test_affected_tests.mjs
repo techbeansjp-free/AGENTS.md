@@ -15,6 +15,9 @@ import {testSlotLease} from '../src/test-slots.mjs';
 import {defaultConcurrency} from '../scripts/bdd-run.mjs';
 import {staticGraph} from '../scripts/fn-test-graph.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const SCRIPT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../scripts/affected-tests.mjs');
 const CONFIG={schema:'affected-tests/v1',always:[{glob:'test/test_e2e_*.mjs',reason:'配布版を動かす'}],misses:[]};

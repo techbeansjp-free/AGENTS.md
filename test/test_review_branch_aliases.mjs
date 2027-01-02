@@ -6,6 +6,9 @@ import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {relatedReviewBranches,reviewWorktreeLocations} from '../src/review-ledger.mjs';
 import {verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 // #2462: Git writes a branch rename only into the reflog of the new local branch (and HEAD's, when it was checked out).
 // The aliases are read from the local branch reflogs and the HEAD reflogs of the main and linked worktrees, not from

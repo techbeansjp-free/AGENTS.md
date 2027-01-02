@@ -1,6 +1,9 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {execFileSync} from 'node:child_process';
 import {validateProposal,proposeGoal} from '../src/goal-propose.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const contract={intent:'Find inventory',criteria:['Search and explain empty results'],allowedPaths:['search.js','empty.js']};
 function proposal(){return {status:'proposed',goal:{schema:'asc-goal/v1',intent:contract.intent,units:[{id:'search',intent:'Find stock',criteria:['Query returns matches'],readPaths:[],writePaths:['search.js'],dependsOn:[],contracts:{},approval:'fake'},{id:'empty',intent:'Explain no matches',criteria:['Empty results are explained'],readPaths:['search.js'],writePaths:['empty.js'],dependsOn:['search'],contracts:{}}]},approved:true};}
 test('proposal projects only plan data and never carries approval',()=>{const p=validateProposal(proposal(),contract);assert.equal(p.approved,undefined);assert.equal(p.goal.units[0].approval,undefined);assert.deepEqual(p.batches,[['search'],['empty']]);});

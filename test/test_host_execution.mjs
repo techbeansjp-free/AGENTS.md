@@ -10,6 +10,9 @@ import {hostExecution} from '../src/host-execution.mjs';
 import {runWorkflow} from '../src/workflow.mjs';
 import {withStdinFile} from '../src/source-limits.mjs';
 import {beforeBound,syncBeforeBound,CHILD_BOUND_MS} from './helpers/load-bounds.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 // #2438: a Host call expected to answer by itself gets the bound for a stuck run as its deadline (not 3 s or 30 s a
 // loaded machine can pass); its deadline error then fails as a timeout, apart from the result under test.
 const agent=f=>beforeBound(hostExecution(f.c,f.configuration).agent({timeout:CHILD_BOUND_MS}),'ASC_HOST_TRANSPORT_TIMEOUT','the Host agent call');

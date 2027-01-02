@@ -8,6 +8,9 @@ import {createHash} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const record='.agent-skill-chain/distribution.json',asset='.agent-skill-chain/templates/specs/01_要求定義.md';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 function fixture(t,selection={registerSkill:true,registerClaudeSkill:true}){

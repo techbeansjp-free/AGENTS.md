@@ -17,6 +17,9 @@ import {guidanceOf} from '../src/guidance-section.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 // #2314: merge-check runs outside this repository, so it neither removes nor writes evidence in its shared Git directory.
 const MC_CLI=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 import {actionRules} from '../src/action-rules.mjs';

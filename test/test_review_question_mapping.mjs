@@ -9,6 +9,9 @@ import {publishSource,spawnPeer,waitForFile} from './helpers/peer-file.mjs';
 import {prReviewBranches,questionRecordsInRange,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 function fixture(t){
  const repo=tempDir('asc-question-mapping-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));

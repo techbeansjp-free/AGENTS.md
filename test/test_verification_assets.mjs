@@ -3,6 +3,9 @@ import {publishSource,spawnPeer,waitForFile,waitUntil} from './helpers/peer-file
 import {setTimeout} from 'node:timers';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';
 import {inspectAssets,AssetController} from '../src/verification-assets.mjs';import {hash} from '../src/controller.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const enabled=process.platform==='linux'&&process.env.ASC_TEST_ISOLATION!=='0';
 function fixture(t){
  const root=tempDir('asc-assets-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

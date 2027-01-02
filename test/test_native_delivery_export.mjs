@@ -1,5 +1,8 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync,spawnSync} from 'node:child_process';import {createHash} from 'node:crypto';import {fileURLToPath} from 'node:url';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const script=fileURLToPath(new URL('../scripts/export-native-delivery.mjs',import.meta.url));
 const hash=s=>createHash('sha256').update(s).digest('hex');
 test('complex export binds original intent and both CI runs without upgrading missing measurements',()=>{

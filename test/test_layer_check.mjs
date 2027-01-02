@@ -22,6 +22,9 @@ import {CheckError} from '../scripts/file-graph-check.mjs';
 import {LAYER_FILE,builtinName,check,labelFiles,layerCheck,readLayerConfig,text,uses} from '../scripts/layer-check.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const BASE={

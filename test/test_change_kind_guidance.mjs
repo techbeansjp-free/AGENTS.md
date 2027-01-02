@@ -16,6 +16,9 @@ import {editContext as rawEditContext,preToolUse as rawPreToolUse} from '../src/
 import {commandBody} from '../src/bash-writes.mjs';
 import {PROTECTED} from '../src/risk-check.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const editContext=deliveredNotice(rawEditContext,{object:true});
 const preToolUse=deliveredNotice(rawPreToolUse);
 const root=fileURLToPath(new URL('..',import.meta.url));

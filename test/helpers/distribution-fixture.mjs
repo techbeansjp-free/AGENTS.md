@@ -4,6 +4,9 @@
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {createHash} from 'node:crypto';import {fileURLToPath} from 'node:url';
 import {tempDir} from './temp-dir.mjs';
 import {projectAssets} from '../../src/project-assets.mjs';
+import {directGit} from './direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), for every test file that uses this fixture.
+directGit();
 export const REPO_ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..');
 const SMALL=['package.json','skills/asc/SKILL.md','skills/README.md','v05/USAGE.md','v05/MIGRATION_PLAN.md','v05/GOAL_EXECUTION.md','v05/OWNER_APPROVAL.md','README.md'];
 const IDENTITY={GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.com',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.com'};

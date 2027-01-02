@@ -4,6 +4,9 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import fs
 import {execFileSync,spawnSync} from 'node:child_process';
 import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitFailureReason,gitPathOutput,readGitOnce,oneGitReadPass} from '../src/source-limits.mjs';
 import {Controller} from '../src/controller.mjs';import {assertWorkLocation} from '../src/migration.mjs';import {commitCandidate} from '../src/candidate.mjs';import {createVerificationGit} from '../src/verification-git.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 test('failure reason tells a timeout, a buffer overflow, a spawn error, a signal and an exit status apart',()=>{
  assert.equal(LOCAL_GIT_TIMEOUT_MILLISECONDS,20000);

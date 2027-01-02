@@ -8,6 +8,9 @@ import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {reviewDiff,remediationScope} from '../src/host-session.mjs';
 import {localFiles,riskGate,mergePushPaths,changesTests} from '../src/risk-check.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const git=(cwd,...args)=>{const r=spawnSync('git',args,{cwd,encoding:'utf8'});assert.equal(r.status,0,`git ${args.join(' ')}: ${r.stderr}`);return r.stdout.trim();};
 const MODULE='vendor/lib',OLD='1'.repeat(40),NEW='2'.repeat(40),THIRD='3'.repeat(40);

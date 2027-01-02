@@ -11,6 +11,9 @@ import {generateKeyPairSync,sign} from 'node:crypto';
 import {Controller,safeName,hash} from '../src/controller.mjs';
 import {approvalBytes,keyFingerprint} from '../src/approval.mjs';
 import {SOURCE_BATCH_BYTES} from '../src/source-limits.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 function fixture(t,extra={}) {
  const root=tempDir('asc-node-controller-');

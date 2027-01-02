@@ -3,6 +3,9 @@ import {publishSource} from './helpers/peer-file.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync,spawnSync} from 'node:child_process';
 import {interruptSavedAttempt} from '../scripts/native-interrupted-attempt.mjs';
 import {workerCheckpointObserver} from '../scripts/native-worker-checkpoint.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 test('worker checkpoint requires distinct registered worktrees and rejects linked output',async t=>{
  const root=tempDir('asc-worker-checkpoint-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k)));

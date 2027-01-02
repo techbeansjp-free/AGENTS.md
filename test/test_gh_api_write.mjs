@@ -20,6 +20,9 @@ import {shimShape,shimVerdict} from '../src/exec-shim.mjs';
 import {writeEvidence} from '../src/merge-evidence.mjs';
 import {kindsOf} from '../src/write-guidance.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const H='0123456789abcdef0123456789abcdef01234567',ID='PR_kwDOtest7';
 const T0=Date.parse('2026-12-15T00:00:00Z');

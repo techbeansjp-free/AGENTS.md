@@ -7,6 +7,9 @@ import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {prReviewBranches,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 function fixture(t){
  const repo=tempDir('asc-base-question-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));

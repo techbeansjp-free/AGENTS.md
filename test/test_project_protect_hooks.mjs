@@ -19,6 +19,9 @@ import {setTimeout as pause} from 'node:timers/promises';
 import {projectAssets,uninstallProjectAssets,secretHookEntry,notifyHookEntry,delegationStopHookEntry,legacyDelegationStopHookEntry,SECRET_HOOK_COMMAND,EDIT_HOOK_PATH,CODEX_HOOK_PATH,CODEX_HOOK_COMMAND,codexSecretHookEntry,codexPromptHookEntry,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 import {detectSecrets,runSecretGuardHook,secretGuardOff} from '../src/secret-guard.mjs';
 import {notifyOff,runNotifyHook} from '../src/notify.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const GIT_ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
  GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};

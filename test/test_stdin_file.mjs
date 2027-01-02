@@ -4,6 +4,9 @@ import {kindOfStdin} from './helpers/stdin-kind.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {Controller} from '../src/controller.mjs';import {commitCandidate} from '../src/candidate.mjs';import {createWorktree} from '../src/migration.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 // #1682: a large spawnSync input was seen leaving a loaded macOS child blocked on its stdin pipe.
 // A hang is rare (thousands of calls), so no test reproduces it. The first test checks that each Git path returns the right

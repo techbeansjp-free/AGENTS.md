@@ -18,6 +18,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {projectAssets,editHookEntry,EDIT_HOOK_COMMAND,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 // Same isolation as test_project_edit_hook: no inherited GIT_*, no global or system config or hooks.
 const GIT_ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',

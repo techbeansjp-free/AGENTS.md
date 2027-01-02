@@ -5,6 +5,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {runAll} from '../scripts/bdd-run.mjs';
 import {staticReport} from '../scripts/bdd-check.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421); each feature process (bdd-run.mjs) copies this PATH.
+directGit();
 
 test('Gherkin suite: SCN IDs, layers, step files and the node:test drift ratchet are consistent',t=>{
  const r=staticReport();

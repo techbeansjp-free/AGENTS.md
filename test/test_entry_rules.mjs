@@ -19,6 +19,9 @@ import {entryRules,entryOutput,entrySkillNote,hooksRegistered,ENTRY_SECTIONS,ENT
 import {editHookEntry,promptHookEntry,readTriggerText,PROMPT_CANDIDATES} from '../src/project-assets.mjs';
 import {entryGuidance} from '../src/merge-guard.mjs';
 import {onceGiven,preToolUse as rawPreToolUse} from '../src/edit-context.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const preToolUse=deliveredNotice(rawPreToolUse);
 const root=fileURLToPath(new URL('..',import.meta.url));

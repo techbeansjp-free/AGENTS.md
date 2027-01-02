@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {baseMergeVerdict} from '../src/base-merge.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 // #2306: the one judgement of a base merge that host-session (launch) and merge-check (submission) share. The rows
 // are the partitions of "what each side did to a path since the merge base" and "what the merge holds there".

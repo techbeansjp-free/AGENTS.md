@@ -1,5 +1,8 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {execFileSync,spawnSync} from 'node:child_process';import {Github} from '../src/github.mjs';import {beforeBound,notAtBound,WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 // #2438: an observation expected to settle by itself gets the bound for a stuck run as its deadline (not 1 s a loaded
 // machine can pass); running into it fails as a timeout, apart from the result under test. timeout:0 tests the deadline.
 const observe=(provider,options)=>beforeBound(provider.observe(1,{...options,timeout:WAIT_BOUND_MS}),/deadline exceeded/,'a CI observation');

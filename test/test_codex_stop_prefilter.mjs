@@ -15,6 +15,9 @@ import {stopDecision,reviewStopDecision} from '../src/delegation-stop.mjs';
 import {recordOrigin} from '../src/review-run.mjs';
 import {switchedOff} from '../src/external-change-guard.mjs';
 import {runCodexHook,stopMayBlock,commonGitDir,FILING_CANDIDATE} from '../src/codex-hook.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const RECORD=['# 委任の記録','','付与者: owner／付与の日時: 2026-12-04T10:00:00+09:00／範囲: このrepository','',
  '- Issueの起票（聞かずに行う）: 作業中に見つけた、そのPRで直せない実在の不具合。'].join('\n');

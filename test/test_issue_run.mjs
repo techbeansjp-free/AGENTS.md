@@ -1,6 +1,9 @@
 import {tempDir} from './helpers/temp-dir.mjs';
 import {setTimeout} from 'node:timers';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {compileIssues,runIssues} from '../src/issue-run.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 function fixture(t){
  const root=tempDir('asc-issues-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const source=path.join(root,'source');fs.mkdirSync(source);
  const git=(...a)=>execFileSync('git',a,{cwd:source,encoding:'utf8',stdio:'pipe'}).trim();git('init','-q');git('config','user.name','Dummy');git('config','user.email','dummy@example.invalid');fs.writeFileSync(path.join(source,'seed'),'base');git('add','.');git('commit','-qm','base');

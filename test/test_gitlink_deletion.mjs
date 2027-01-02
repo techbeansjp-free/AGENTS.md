@@ -13,6 +13,9 @@ import {Controller,hash} from '../src/controller.mjs';
 import {reviewDiffBytes} from '../src/workflow.mjs';
 import {runGoal} from '../src/goal-run.mjs';
 import {verifyWorktree} from '../src/worktree-execution.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const MODULE='vendor/lib',OID='1'.repeat(40);
 const GITMODULES=`[submodule "lib"]\n\tpath = ${MODULE}\n\turl = ./lib\n\tignore = all\n`;

@@ -10,6 +10,9 @@ import zlib from 'node:zlib';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {checkPackageInventory} from '../scripts/check-package-inventory.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 // npm 10.5 (Node.js 20.12) prints the lifecycle banner ("> agent-skill-chain@… prepack") to stdout even with --json; newer npm does not.
 // Silence it where the JSON is parsed, so the listing is read the same way on every supported Node.js (#2029). Failures still exit non-zero.
 const QUIET='--loglevel=silent';

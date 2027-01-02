@@ -2,6 +2,9 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import crypto from 'node:crypto';import zlib from 'node:zlib';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {baselinePin,defaultCommand,parseArgs,parseSums,render,repoOfUrl,tarEntry} from '../docs/evidence/shared-harness/baseline-pin.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const script=fileURLToPath(new URL('../docs/evidence/shared-harness/baseline-pin.mjs',import.meta.url));
 // #2003 K3: the baseline pin against a real Git repository and a fake gh (API and release download) and Host CLI.
 // Each failing test changes one fact of a consistent world.

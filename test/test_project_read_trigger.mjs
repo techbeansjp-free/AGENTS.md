@@ -15,6 +15,9 @@ import {createHash} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {projectAssets,uninstallProjectAssets,readTriggerText} from '../src/project-assets.mjs';
 import {GIT_NULL_DEVICE} from '../src/source-limits.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const sha=(b)=>createHash('sha256').update(b).digest('hex');
 function fixture(t){

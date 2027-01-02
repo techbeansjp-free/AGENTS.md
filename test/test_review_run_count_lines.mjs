@@ -8,6 +8,9 @@ import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {runReviewRun,countLines,COUNT_LINE_FORMS,reviewRuns} from '../src/review-run.mjs';
 import {git,setup,INITIAL,RESOLVED_ALL,CLEAN,stateOf} from './helpers/review-run-fixtures.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const RECHECK_OPEN='## ASC findings\n- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")\nASC-REVIEW high=0 medium=1 low=0\n';
 /** A --test-command that prints `lines`, exits 0 and counts its runs. */

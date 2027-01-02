@@ -4,6 +4,9 @@ import fs from 'node:fs';import path from 'node:path';import {execFileSync} from
 import {startWorktree,verifyWorktree} from '../src/worktree-execution.mjs';
 import {projectAssets} from '../src/project-assets.mjs';
 import {projectLocation} from '../src/project-location.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 function directory(t){const root=tempDir('asc-nongit-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return root;}
 test('non-Git start is read-only and does not claim commit verification or delivery',t=>{
  const root=directory(t);fs.writeFileSync(path.join(root,'app.js'),'owner content');

@@ -22,6 +22,9 @@ import {editHookEntry} from '../src/project-assets.mjs';
 import {readCommand} from '../src/bash-writes.mjs';
 import {shellArg,ascCli} from '../src/guidance-section.mjs';
 import {deliveredNotice} from './helpers/delivered-notice.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const editContext=deliveredNotice(rawEditContext,{object:true});
 const preToolUse=deliveredNotice(rawPreToolUse);
 const root=fileURLToPath(new URL('..',import.meta.url));
