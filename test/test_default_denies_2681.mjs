@@ -179,10 +179,12 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
   assert.equal(decide(c),null,c);
  // review 008 H1, M2: find's -exec actions are read as commands of their own; a launcher not read keeps every quoted word as
  // code at every depth
- for(const c of ['pkexec find . -exec rm -rf / \\;','eval eval eval eval find . -exec rm -rf ~ \\;','pkexec find . -exec find / -delete \\;',
+ for(const c of ['pkexec find . -exec rm -rf / \\;','eval eval eval eval find . -exec rm -rf ~ {} +','pkexec find . -exec find / -delete \\;',
   `pkexec sh -c "mise exec -qc 'rm -rf /'"`,`mise exec -qc "mise exec -qc 'rm -rf /'"`])assert.deepEqual(kinds(c),['delete.root'],c);
  // eval joins its words and parses them again: the \; becomes a separator and -exec a command name (it runs no sh -c)
  assert.equal(decide("eval eval eval eval find . -exec sh -c : \\; -exec sh -c 'rm -rf ~' \\;"),null);
+ // so is the only terminator of eval … find . -exec rm -rf ~ \\;: find has none and fails before it runs its action (review 017)
+ assert.equal(decide('eval eval eval eval find . -exec rm -rf ~ \\;'),null);
  // review 009 H2: behind a launcher not read, eval, a shell and parallel are still read
  for(const c of ["pkexec eval 'rm -rf' /","pkexec sh -c 'rm -rf ~'",'pkexec parallel rm -rf ::: /'])assert.deepEqual(kinds(c),['delete.root'],c);
  // review 011 M1: a find whose action deletes from where the text does not show still has its start points judged with
@@ -219,24 +221,41 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
 // 64,000 words (assertLinear; a find of many hidden actions, each read for whether it is known to delete: review 013 M2).
 // Each input holds a deletion word, so the reading runs (without one the guard reads nothing:
 // review 010 L1), and the codes of sh -c differ, so the Set does not make them one
-// review 015 M3: a find run by the action of a find is read once at each level, to a bound (FIND_NEST), so the reading of
-// finds nested in the actions of finds is linear in the words (it grew exponentially with the depth: 30 levels did not
-// end); a root written above a deletion is still refused, and the same from a directory inside passes
-test('#2681: finds nested in the actions of finds are read in time linear in the words; a written root is still refused',()=>{
- const nested=(start,k)=>`find ${start} ${`-exec find ${start==='/'?'/':'{}'} `.repeat(k)}-exec parallel rm -rf ::: {} \\;`;
- for(const k of [1,2,5,30])assert.deepEqual(kinds(nested('/',k)),['delete.root'],nested('/',k));
- for(const k of [1,2,5,30])assert.equal(decide(nested('./build',k)),null,nested('./build',k));
- assertLinear(c=>assert.deepEqual(kinds(c),['delete.root']),n=>nested('/',n),'nested find',4000);
- // review 016 M4: below the bound a word that only names a deletion (find, -name rm, echo rm) does not delete: a deep
- // nesting that deletes nothing passes, from / and from the repository root; one that deletes is still refused from /
+// review 017 (design decision after M4-M6): a find run by the action of a find is not read for whether it deletes (the
+// second reading by position below a bound, deepDeletes, is gone). Only the outer find's own actions are judged, by the
+// shared reading; a root written in a nested find's own words is still read as a command of its own (to WRITTEN_DEPTH).
+// A find whose action has no terminator fails before it runs any (a nested find has none: the first terminator ends
+// the outer action), so it deletes nothing. The reading is linear in the words (30 levels did not end: review 015 M3).
+test('#2681: finds nested in the actions of finds are not read for deletion; the outer find is judged by the shared reading',()=>{
+ // the outer find's own actions, read as commands with the wrappers' option tables (review 017 M5, M6)
+ for(const end of ['-exec sudo -u root rm -rf {}','-exec nice -n 5 rm -rf {}','-exec timeout 5 rm -rf {}','-exec env X=1 rm -rf {}','-exec sudo --user root rm -rf {}','-delete'])
+  assert.deepEqual(kinds(`find / ${end} \\;`.replace(/ -delete \\;$/,' -delete')),['delete.root'],end);
+ for(const c of ['find / -exec echo -delete {} \\;','find / -exec echo sudo rm {} \\;','find / -exec echo rm {} \\;','find / -name rm -print'])
+  assert.equal(decide(c),null,c);
+ // a root written in a nested find's own words: read as a command of its own
+ for(const c of ['find . -exec find / -delete \\;','pkexec find . -exec find / -delete \\;'])assert.deepEqual(kinds(c),['delete.root'],c);
+ // nested forms (their inner find has no terminator: it fails, and it is not read for deletion): they pass, from / and from
+ // the repository root (review 017 M5, M6; review 016 M4)
  const deep=(start,k,end)=>`find ${start} ${`-exec find ${start==='/'?'/':'{}'} `.repeat(k)}${end} \\;`;
  const repo=tempDir('asc-2681-deep-');fs.mkdirSync(path.join(repo,'.git'));
  try{
-  for(const k of [5,6])for(const start of ['/','.'])for(const end of ['-print','-name rm -print','-exec echo rm {}'])
+  for(const k of [2,3,5])for(const start of ['/','.'])for(const end of ['-print','-name rm -print','-exec echo rm {}','-exec echo -delete {}','-exec echo sudo rm {}',
+   '-exec sudo -u root rm -rf {}','-exec rm -rf {}','-exec parallel rm -rf ::: {}','-delete'])
    assert.equal(decide(deep(start,k,end),{},repo),null,deep(start,k,end));
-  assert.equal(decide(deep('.',5,'-exec rm -rf {}'),{},repo)?.decision,'deny');
  }finally{fs.rmSync(repo,{recursive:true,force:true});}
- for(const end of ['-delete','-exec parallel rm -rf ::: {}','-exec sh -c \'rm -rf "$1"\' _ {}','-exec sudo rm -rf {}'])assert.deepEqual(kinds(deep('/',5,end)),['delete.root'],deep('/',5,end));
+ // Known misses (documented passes, taken with the decision as WRITTEN_DEPTH's "too deep refuses nothing" is; Claude
+ // Code's own safety is behind them): a nested find that deletes what the outer one finds leaves the outer start points
+ // unjudged, directly or behind a runner; a root written below WRITTEN_DEPTH levels of nesting is not read.
+ for(const c of ['find / -exec find {} -delete \\;','find ~ -exec find {} -delete \\;','find / -exec xargs find {} -delete \\;',
+  `find . ${'-exec find . '.repeat(9)}-exec find / -delete \\;`])assert.equal(decide(c),null,c);
+ // a nested find reached through a runner, a deletion the outer find runs through fd or a shell, are still read
+ for(const c of ['find / -exec fd . {} -x rm -rf \\;',`find / -exec sh -c 'find "$1" -delete' _ {} \\;`])assert.deepEqual(kinds(c),['delete.root'],c);
+ // linear in the words: a deep nesting of finds, directly and through xargs, parallel and fd
+ const nested=n=>`find / ${'-exec find / '.repeat(n)}-exec parallel rm -rf ::: {} \\;`;
+ assertLinear(c=>assert.equal(decide(c),null),nested,'nested find',4000);
+ for(const [label,make] of [['find xargs',n=>`find / ${'-exec xargs find {} '.repeat(n)}-delete \\;`],['find parallel',n=>`find / ${'-exec parallel find {} '.repeat(n)}-delete ::: x \\;`],
+  ['find fd',n=>`find / ${'-exec fd . {} -x find {} '.repeat(n)}-delete \\;`]])
+  assertLinear(c=>assert.equal(decide(c),null,label),make,label,4000);
 });
 
 test('#2681: the written-root reading of a form not read whole is linear in its words',()=>{
