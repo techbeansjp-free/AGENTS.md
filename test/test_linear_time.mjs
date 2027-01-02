@@ -3,7 +3,7 @@
 // this machine and it still took within the bound on a CI runner ("Missing expected exception", merge_group run
 // 53224090351), so whether the test failed depended on the runner. Here a run spends the milliseconds its input is to take
 // on the clock and the measure returns what the run spent: every run gives the same number on any machine. The real clock
-// (the CPU time of this process, the default) is still what the last test and every other caller of assertLinear use.
+// (the CPU time of this process, the default) is still what the last two tests and every other caller of assertLinear use.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertLinear,FLOOR,TIMES} from './helpers/linear-time.mjs';
@@ -58,6 +58,20 @@ test('#2875: FLOOR lets an input that takes almost no time pass at 16 times',()=
  // 0.2 ms and 3.2 ms: 16 times, but within 9*(0.2+5) = 46.8 ms, so the timer's noise on tiny inputs does not fail
  const f=sized(0.2,3.2);
  assertLinear(f.run,make,'tiny',N,{measure:f.measure});
+});
+
+// Spins the CPU for ms milliseconds of this process's CPU time.
+const spin=ms=>{const start=process.cpuUsage();while(true){const u=process.cpuUsage(start);if((u.user+u.system)/1000>=ms)return;}};
+
+test('#2875: the default measure is the CPU time of this process in milliseconds',()=>{
+ // The long input spins 100 ms of CPU time and the short one does nothing: on the real clock the long run takes at least
+ // 100 ms whatever the load (the measure starts before the spin), and the bound 9*(a+5) stays under 100 ms unless the
+ // best of 9 runs of nothing takes 6.1 ms of CPU. A measure in seconds (0.1) or one that returns 0 passes it instead.
+ const run=s=>{if(s.length===LONG)spin(100);};
+ let message='';
+ assert.throws(()=>assertLinear(run,make,'spin',N),e=>{message=e.message;return true;});
+ const [,long]=message.match(/ (\d+\.\d) ms \(linear/)??assert.fail(message);
+ assert.ok(Number(long)>=100&&Number(long)<100000,`the long run in ms: ${message}`);
 });
 
 test('#2344: a linear form passes assertLinear',()=>{
