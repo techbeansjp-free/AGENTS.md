@@ -11,9 +11,9 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {REVIEW_RUN_NAME,STATE_DIR,SPLIT_INDEX_FILE,entryProblem,identifiedQuestions,linkedReviewGroup,loadReviewStatus,mergeRetainedSnapshots,parseVerdict,previousReviewChainFiles,questionCountProblem,questionEvidenceProblem,readReviewSplitSnapshot,readSplitPlan,noteConcurrentChange,retainReviewInventory,retryOnConcurrentChange,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,transitionOf,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE,entryProblem,identifiedQuestions,linkedReviewGroup,loadReviewStatus,mergeRetainedSnapshots,parseVerdict,previousReviewChainFiles,questionCountProblem,questionEvidenceProblem,readReviewSplitSnapshot,readSplitPlan,noteConcurrentChange,retainReviewInventory,retryOnConcurrentChange,reviewGroupIdentityProblem,reviewGroupProblem,reviewTransitions,transitionOf,verifyEvidenceChain,verifyRetainedSplitSnapshots} from './review-evidence.mjs';
 import {DETACHED_LEDGER,currentBranch,detachedReviewRelevant,reviewWorktreeLocations,ledgerResolved,legacyResolved,legacyReviewClaim,prepareDetachedReviewQuestionClaim,prepareLegacyReviewClaim,publishDetachedReviewQuestionClaim,publishLegacyReviewClaim,readDetachedLedger,readLedger,relatedReviewBranches,reviewRetirementChain,shareJudgementReads,validDetachedBranches} from './review-ledger.mjs';
-import {gitPathOutput,readGitOnce,validBranchName} from './source-limits.mjs';
+import {gitPathFile,gitPathOutput,readGitOnce,validBranchName} from './source-limits.mjs';
 import {git as sessionGit,sessionLocation} from './session-location.mjs';
 
 // An incomplete split attempt may have left findings beyond the explicitly linked previous review.
@@ -147,6 +147,21 @@ export function preCommitState({worktree,stateDir,index,form='index',budget=7000
  if(!passed)return 'failed';
  return typeof record.tree==='string'&&OBJECT.test(record.tree)&&record.tree===tree?'passed':'changed';
 }
+/** #2885: `<git-dir>/asc-review` of the linked worktree `other` of the repository whose common directory is `common`, read
+ * from the pointers Git itself follows (`<other>/.git`: `gitdir: <admin>`; `<admin>/gitdir` back to that file;
+ * `<admin>/commondir` to `common`) without a Git child. Null when they do not say it so (a main worktree, a pointer that
+ * does not lead back, another repository, anything unreadable): the caller then asks Git (reviewStateDir). */
+export function linkedReviewStateDir(other,common){
+ if(typeof common!=='string'||!common)return null;
+ try{
+  const dotGit=path.join(other,'.git');
+  if(!fs.lstatSync(dotGit).isFile())return null;
+  const line=/^gitdir: (.+?)\r?\n?$/.exec(fs.readFileSync(dotGit,'utf8'));if(!line)return null;
+  const admin=path.resolve(other,line[1]),read=name=>path.resolve(admin,gitPathFile(fs.readFileSync(path.join(admin,name),'utf8')));
+  if(fs.realpathSync(read('gitdir'))!==fs.realpathSync(dotGit)||fs.realpathSync(read('commondir'))!==fs.realpathSync(common))return null;
+  return path.join(admin,STATE_DIR);
+ }catch{return null;}
+}
 /** `<git-dir>/asc-review` of the worktree (outside its tracked and untracked files), or null outside Git. */
 export function reviewStateDir(worktree){
  const result=gitRun(worktree,['rev-parse','--absolute-git-dir']);
@@ -172,7 +187,7 @@ export const readJson=file=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))
  * A directory that cannot be listed (other than a missing one) is an error, not "no review yet".
  */
 const RUN_NAME=REVIEW_RUN_NAME;
-export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null,context=''}={}){
+export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null,context='',branches=null}={}){
  const namesOf=()=>{
   try{return fs.readdirSync(stateDir).filter(n=>RUN_NAME.test(n)).sort((a,b)=>Number(a)-Number(b));}
   catch(error){if(error?.code==='ENOENT')return [];throw Error(`review-run: レビューの状態のdirectory ${stateDir} を読めない（${error?.code??error?.message}）。「レビューなし」とは扱わない。読めるようにしてから同じ命令を実行する`,{cause:error});}
@@ -189,12 +204,39 @@ export function reviewRuns(stateDir,snapshots=new Map(),{relevant=null,context='
  // (verifyRetainedSplitSnapshots at the outer boundary judges them again) still changes it. Its key is not the one of the
  // whole inventory, and names what decides relevance (context): one judgement may read the same record both ways
  // (merge-check reads every worktree of the PR branch whole, and each reads the others for what they owe).
- const judged=()=>namesOf().flatMap(name=>{const own=new Map(),run=judgeRun(path.join(stateDir,name),own);return run.state==='empty'||!relevant(run,own)?[]:[{name,run,own}];});
+ // #2885: a run whose own files all name one branch none of `branches` (another chain's review, also one still being
+ // written) is not judged at all: its files are not captured, so its writer neither stops nor repeats this judgement, and
+ // the judgement does not grow with the other work. One whose owner those files do not tell is judged as before.
+ const judged=()=>namesOf().flatMap(name=>{
+  const dir=path.join(stateDir,name);
+  if(Array.isArray(branches)&&otherBranchRun(dir,branches))return [];
+  const own=new Map(),run=judgeRun(dir,own);return run.state==='empty'||!relevant(run,own)?[]:[{name,run,own}];
+ });
  const identity=list=>JSON.stringify(list.map(({name,run})=>[name,run.state,run.statusHashes??null,(run.completedParts??[]).map(entry=>entry.statusSha256),run.problem??null]));
  const kept=judged();
  for(const {own} of kept)mergeRetainedSnapshots(snapshots,own);
  retainReviewInventory(snapshots,`review runs (relevant to ${context}):${stateDir}`,()=>identity(judged()),identity(kept),{deferred:true});
  return kept.map(({run})=>run);
+}
+/** #2885: whether every record file of the run `dir` (its review's status.json, split-plan.json and split.json, and each
+ * part's status.json) that is there names one and the same valid branch, and that branch is none of `branches`. A file
+ * that cannot be read or is not JSON, one that names no branch (an old record, a detached review) or another branch than
+ * the rest, or a run with no record file: false (the run is judged in full, as before). */
+export function otherBranchRun(dir,branches){
+ const root=path.join(dir,'review'),claims=new Set();
+ const claim=(file,{required=true}={})=>{
+  let text;try{text=fs.readFileSync(file,'utf8');}catch(error){return error?.code==='ENOENT'||error?.code==='ENOTDIR';}
+  let record;try{record=JSON.parse(text);}catch{return false;}
+  if(!record||typeof record!=='object')return false;
+  if(!('branch' in record))return !required;
+  if(!validBranchName(record.branch))return false;
+  claims.add(record.branch);return true;
+ };
+ let names;try{names=fs.readdirSync(root);}catch{return false;}
+ const files=[[path.join(root,'status.json')],[path.join(root,SPLIT_PLAN_FILE)],[path.join(root,SPLIT_INDEX_FILE),{required:false}],...names.filter(name=>PART_DIR.test(name)).map(name=>[path.join(root,name,'status.json')])];
+ for(const [file,options] of files)if(!claim(file,options))return false;
+ if(claims.size!==1)return false;
+ const [branch]=claims;return !branches.includes(branch);
 }
 /** One run directory judged as reviewRuns judges it (also the run this call just completed). */
 export function judgeRun(dir,snapshots=new Map()){
@@ -319,10 +361,13 @@ export const sha256Of=text=>createHash('sha256').update(text).digest('hex');
 export const usable=run=>run.state==='ok';
 export const openOf=run=>{const v=run?.status?.review?.verdict;return v?v.high+v.medium:0;};
 function verifiedLinks(runs,worktree,accepted=new Map()){
- const linked=new Set(),commonResult=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+ const linked=new Set(),rechecks=runs.filter(run=>usable(run)&&run.status.review.kind!=='initial');
+ // #2885: with no re-check there is no link to verify, so Git is not asked (a record of another work adds no Git child).
+ if(!rechecks.length)return linked;
+ const commonResult=gitRun(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
  if(commonResult.status!==0)throw chainStop('ASC_CHAIN_UNREADABLE','The Git common directory cannot be established for review retirement');
  const common=gitPathOutput(commonResult.stdout);
- for(const run of runs.filter(run=>usable(run)&&run.status.review.kind!=='initial')){
+ for(const run of rechecks){
   const snapshots=new Map(accepted);let entries;try{entries=loadReviewStatus(chainStatusFiles(run,snapshots),{snapshots});}catch{continue;}
   const chain=reviewRetirementChain(common,entries,worktree,snapshots);
   if(!chain)continue;
@@ -403,12 +448,14 @@ export function openChain(worktree,options={}){
  // an answer that owes something, given after a change was seen, is read again too.
  return retryOnConcurrentChange(()=>openChainOnce(worktree,{...options,snapshots:new Map()}),{failed:Boolean});
 }
-function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots,deferBoundary=false}){
+function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=false,branches,head=null,base=null,legacyOnly=false,legacyClaims=[],snapshots,deferBoundary=false,related=false}){
  if(!stateDir){if(required)throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${worktree} cannot be found (git rev-parse --absolute-git-dir failed), so whether an earlier review left High or Medium open is unknown. Run the same command again; if it fails again, report it to the decision maker`);return null;}
  let selected=branches,branchError;
- try{selected??=[currentBranch(worktree,snapshots)];selected=relatedReviewBranches(worktree,selected,snapshots);}catch(error){branchError=error;}
+ // #2885 `related`: `branches` are already the related branches of this repository, found by the same judgement (another
+ // branch's worktree read for what it owes): they are not found again for each worktree.
+ try{selected??=[currentBranch(worktree,snapshots)];if(!related||!Array.isArray(branches))selected=relatedReviewBranches(worktree,selected,snapshots);}catch(error){branchError=error;}
  // #2389: another worktree's record (legacyOnly) is read only for the runs this judgement depends on (reviewRuns).
- const allRuns=reviewRuns(stateDir,snapshots,legacyOnly?{relevant:(run,own)=>relevantReviewRun(worktree,run,selected,head,base,own),context:JSON.stringify([worktree,selected??null,head,base])}:undefined);
+ const allRuns=reviewRuns(stateDir,snapshots,legacyOnly?{relevant:(run,own)=>relevantReviewRun(worktree,run,selected,head,base,own),context:JSON.stringify([worktree,selected??null,head,base]),branches:branchError?null:selected}:undefined);
  const runs=legacyOnly?allRuns:allRuns.filter(run=>relevantReviewRun(worktree,run,selected,head,base,snapshots));
  // A broken record newer than the review in force may be the one that left a High or Medium open: not "nothing open".
  const settledRoots=settledTerminals(runs,path.dirname(stateDir),worktree,snapshots);
@@ -496,10 +543,15 @@ function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=fals
   const locations=output=>reviewWorktreeLocations(output,selected);
   retainReviewInventory(snapshots,`review worktrees:${worktree}:${JSON.stringify(selected?[...selected].sort():null)}`,()=>{const result=gitRun(worktree,['worktree','list','--porcelain','-z']);return result.status===0?locations(result.stdout):null;},locations(list.stdout),{deferred:true});
   const requestedHead=head??git(worktree,['rev-parse','--verify','HEAD']);
+  const commonDir=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
   for(const record of list.stdout.split('\0\0')){
    const location=record.split('\0')[0];
    if(!location.startsWith('worktree '))continue;
-   const other=location.slice('worktree '.length);let otherState=reviewStateDir(other),reader=other;
+   // #2610: a worktree of another branch removed meanwhile (`git worktree remove` of another session) is absent, not a
+   // stop; one still being removed or moved is a change read again (bounded). A detached one, or one of this chain's branches, stops.
+   const other=location.slice('worktree '.length),foreign=foreignBranchWorktree(record,selected)&&path.resolve(other)!==path.resolve(worktree);
+   // #2885: another branch's worktree is found from Git's own pointers (no Git child for each one); else Git is asked.
+   let otherState=(foreign?linkedReviewStateDir(other,commonDir):null)??reviewStateDir(other),reader=other;
    if(!otherState&&record.split('\0').some(line=>line.startsWith('prunable '))){
     const common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
     const locate=()=>{
@@ -513,15 +565,12 @@ function openChainOnce(worktree,{stateDir=reviewStateDir(worktree),required=fals
     };
     try{otherState=locate();if(otherState){retainReviewInventory(snapshots,`removed worktree administration:${other}`,locate,otherState,{deferred:true});reader=worktree;}}catch{/* an unverified administration path must not stand in for review evidence */}
    }
-   // #2610: a worktree of another branch removed meanwhile (`git worktree remove` of another session) is absent, not a
-   // stop; one still being removed or moved is a change read again (bounded). A detached one, or one of this chain's branches, stops.
-   const foreign=foreignBranchWorktree(record,selected)&&path.resolve(other)!==path.resolve(worktree);
    if(!otherState){
     if(foreign&&vanishedWorktree(worktree,other,record)==='gone')continue;
     throw chainStop('ASC_CHAIN_UNREADABLE',`the review record of ${other} cannot be found`);
    }
    if(otherState===stateDir)continue;
-   const legacy=foreign?readForeignWorktree(worktree,other,record,snapshots,own=>openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots:own}))
+   const legacy=foreign?readForeignWorktree(worktree,other,record,snapshots,own=>openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots:own,related:true}))
     :openChain(reader,{stateDir:otherState,required:true,branches:selected,head:requestedHead,base,legacyOnly:true,snapshots});
    if(legacy)ledger.push(...legacy.entries);
   }

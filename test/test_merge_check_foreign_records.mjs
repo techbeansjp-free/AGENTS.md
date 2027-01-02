@@ -1,0 +1,134 @@
+// #2885: merge-check of a PR reads only the review records of the PR's chain and those its judgement needs; a review of
+// another branch writing its record in another worktree meanwhile neither stops nor slows it.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {reviewStateDir} from '../src/review-run.mjs';
+import {gitPath,linkedReviewStateDir,otherBranchRun} from '../src/review-record.mjs';
+import {concurrentRetry,loadReviewStatus,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
+import {tempDir} from './helpers/temp-dir.mjs';
+import {openRecord} from '../src/merge-check.mjs';
+import {git,setup,splitSetup,INITIAL,CLEAN,SPLIT_LINES,hostReview,stateOf} from './helpers/review-run-fixtures.mjs';
+
+const countWaits=t=>{const waits=[];t.mock.method(concurrentRetry,'sleep',ms=>{waits.push(ms);});return waits;};
+
+/** feature owes a Medium; worktree `other` (branch other) holds a split review that is still running (no split.json yet). */
+async function runningSplitElsewhere(t){
+ const f=splitSetup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const own=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,own)).status,'completed');
+ const other=path.join(f.root,'other');git(f.repo,'worktree','add','-q','-b','other',other,'feature');
+ const first=path.join(reviewStateDir(other),'001','review');
+ assert.equal((await hostReview(f,other,first,'other 初回')).status,'completed');
+ // A re-check of it, split as well, whose parts are still being written: its split.json is not there yet.
+ for(const name of ['p','q','r','s','u'])fs.writeFileSync(path.join(other,'lib',`${name}.mjs`),SPLIT_LINES(name,60));
+ git(other,'add','.');git(other,'commit','-qm','fix');
+ f.review(CLEAN);const root=path.join(reviewStateDir(other),'002','review');
+ const done=await hostReview(f,other,root,'other 再確認',['--previous-review',first]);assert.equal(done.status,'completed',done.stopped);assert(done.split?.count>=2,'the other re-check was split');
+ fs.unlinkSync(path.join(root,SPLIT_INDEX_FILE));
+ return {f,own,other,root};
+}
+
+/** A read of a part's status.json of the other review (the `at`-th one on, at most `times` times) rewrites it first, as a
+ * running part publishes its progress (same content, other bytes). */
+function rewritingParts(t,root,{part=/part-\d{2}/,at=1,times=Infinity}={}){
+ const read=fs.readFileSync;let reads=0,writes=0;
+ t.mock.method(fs,'readFileSync',(file,...rest)=>{
+  const name=String(file);
+  if(name.startsWith(root+path.sep)&&name.endsWith(`${path.sep}status.json`)&&part.test(name)&&++reads>=at&&writes<times){
+   const record=JSON.parse(read.call(fs,file,'utf8'));
+   fs.writeFileSync(file,writes++%2?JSON.stringify(record,null,2)+'\n':JSON.stringify(record)+'\n');
+  }
+  return read.call(fs,file,...rest);
+ });
+ return ()=>writes;
+}
+
+// Before #2885 the first case stopped with the message of PR #2873 ("…/part-02/status.json: the retained review evidence
+// changed during validation"), the others with "has a record that cannot be trusted": the running re-check of another
+// branch (its parts not yet joined by split.json) was judged in full and read as a record whose owner cannot be told. Now
+// its part-02 is read too few times for the first writer to reach its 6th read: that case only shows the old stop is gone.
+test('#2885: given a split re-check of another branch writing its parts in another worktree, when merge-check reads the open findings of the PR branch, then it neither stops nor reads again',async t=>{
+ const {f,own,root}=await runningSplitElsewhere(t);
+ const statuses=loadReviewStatus([own]).map(entry=>entry.status),owed=openRecord([f.repo],statuses,[],{prBranch:'feature'})?.medium;
+ assert(owed>=1,'feature owes its Medium findings');
+ for(const writer of [{part:/part-02/,at:6,times:1},{part:/part-02/,at:2,times:1},{}]){
+  const waits=countWaits(t),writes=rewritingParts(t,root,writer);
+  const open=openRecord([f.repo],statuses,[],{prBranch:'feature'});
+  assert.equal(open?.medium,owed,'what feature owes is still found');
+  assert.deepEqual(waits,[],'an unrelated record is not a reason to read again');
+  if(writer.at!==6)assert(writes()>0,'the other review wrote its record during the judgement');
+  t.mock.restoreAll();
+ }
+});
+
+test('#2885: otherBranchRun skips a run only when every record file there names one valid branch none of the PR\'s; any other run is judged in full',t=>{
+ const dir=tempDir('asc-other-branch-run-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let n=0;
+ const run=files=>{
+  const root=path.join(dir,String(++n).padStart(3,'0'));fs.mkdirSync(path.join(root,'review'),{recursive:true});
+  for(const [name,text] of Object.entries(files)){const file=path.join(root,'review',name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,typeof text==='string'?text:JSON.stringify(text));}
+  return root;
+ };
+ const skip=(files,branches=['feature'])=>otherBranchRun(run(files),branches);
+ assert.equal(skip({'status.json':{branch:'other'}}),true,'a review of another branch');
+ assert.equal(skip({[SPLIT_PLAN_FILE]:{branch:'other'},'part-01/status.json':{branch:'other'},'part-02/result.txt':'x'}),true,'a split of another branch still being written');
+ assert.equal(skip({[SPLIT_PLAN_FILE]:{branch:'other'},'part-01/status.json':{branch:'other'},[SPLIT_INDEX_FILE]:{status:'completed'}}),true,'an index that names no branch adds no claim');
+ assert.equal(skip({'status.json':{branch:'feature'}}),false,'a review of the PR branch');
+ assert.equal(skip({'status.json':{branch:'other'}},['feature','other']),false,'a branch merged into the PR branch');
+ assert.equal(skip({'status.json':{schema:'old'}}),false,'an old record without a branch');
+ assert.equal(skip({'status.json':{branch:null,detachedBranches:[]}}),false,'a detached review');
+ assert.equal(skip({'status.json':{branch:'a..b'}}),false,'an invalid branch name');assert.equal(skip({'status.json':{branch:''}}),false,'an empty branch name');
+ assert.equal(skip({'status.json':'{"branch":"oth'}),false,'a record read cut off');
+ assert.equal(skip({[SPLIT_PLAN_FILE]:{branch:'other'},'part-01/status.json':{branch:'feature'}}),false,'records that name two branches');
+ assert.equal(skip({[SPLIT_PLAN_FILE]:{branch:'other'},'part-01/status.json':{schema:'old'}}),false,'a part that names no branch');
+ assert.equal(skip({'result.txt':'x'}),false,'no record file');
+ assert.equal(otherBranchRun(path.join(dir,'missing'),['feature']),false,'no review directory');
+ const unreadable=path.join(run({'status.json':{branch:'other'}}),'review','status.json');fs.chmodSync(unreadable,0);
+ try{if(process.getuid?.()!==0)assert.equal(otherBranchRun(path.dirname(path.dirname(unreadable)),['feature']),false,'a record that cannot be read');}
+ finally{fs.chmodSync(unreadable,0o600);}
+});
+
+test('#2885: linkedReviewStateDir finds a linked worktree\'s record as Git does, and answers null where the pointers do not say it so',t=>{
+ const dir=tempDir('asc-linked-state-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const repo=path.join(dir,'repo'),other=path.join(dir,'other'),second=path.join(dir,'second');
+ fs.mkdirSync(repo);git(repo,'init','-q','-b','main');git(repo,'-c','user.email=t@example.com','-c','user.name=t','commit','-q','--allow-empty','-m','base');
+ git(repo,'worktree','add','-q','-b','other',other);
+ const common=gitPath(repo,['rev-parse','--path-format=absolute','--git-common-dir']);
+ assert.equal(linkedReviewStateDir(other,common),reviewStateDir(other),'the same directory Git names');
+ assert.equal(linkedReviewStateDir(repo,common),null,'a main worktree (.git is a directory)');
+ fs.mkdirSync(second);git(second,'init','-q','-b','main');
+ assert.equal(linkedReviewStateDir(other,gitPath(second,['rev-parse','--path-format=absolute','--git-common-dir'])),null,'another repository');
+ assert.equal(linkedReviewStateDir(other,null),null,'no common directory');
+ const admin=path.dirname(reviewStateDir(other)),back=path.join(admin,'gitdir'),text=fs.readFileSync(back,'utf8');
+ fs.writeFileSync(back,path.join(dir,'elsewhere','.git')+'\n');
+ assert.equal(linkedReviewStateDir(other,common),null,'a pointer that does not lead back');
+ fs.writeFileSync(back,text);fs.writeFileSync(path.join(other,'.git'),'not a pointer\n');
+ assert.equal(linkedReviewStateDir(other,common),null,'a .git file that is not a pointer');
+});
+
+/** The Git children `run()` starts, counted by a `git` first on PATH that records each call and runs the real one. */
+function gitChildren(t,run){
+ const dir=tempDir('asc-git-count-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const count=path.join(dir,'count');
+ const git=spawnSync('sh',['-c','command -v git'],{encoding:'utf8'}).stdout.trim();
+ fs.writeFileSync(path.join(dir,'git'),`#!/bin/sh\necho x >> '${count}'\nexec '${git}' "$@"\n`,{mode:0o755});fs.writeFileSync(count,'');
+ const before=process.env.PATH;process.env.PATH=`${dir}${path.delimiter}${before}`;
+ try{const result=run();return {result,children:fs.readFileSync(count,'utf8').split('\n').filter(Boolean).length};}
+ finally{process.env.PATH=before;}
+}
+
+test('#2885: the Git children of merge-check\'s read of the PR branch\'s open findings do not grow with the worktrees of other branches',{skip:process.platform==='win32'},async t=>{
+ const judged=async others=>{
+  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+  const own=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,own)).status,'completed');
+  for(let i=0;i<others;i++)git(f.repo,'worktree','add','-q','-b',`w${i}`,path.join(f.root,`w${i}`),'main');
+  const statuses=loadReviewStatus([own]).map(entry=>entry.status);
+  return gitChildren(t,()=>openRecord([f.repo],statuses,[],{prBranch:'feature'}));
+ };
+ // One worktree against four: both add branches after the review (one more read of the branch list, not one per worktree).
+ const one=await judged(1),four=await judged(4);
+ assert.equal(one.result?.medium,1);assert.equal(four.result?.medium,1);
+ assert.equal(four.children,one.children,'no Git child for each worktree of another branch');
+});
