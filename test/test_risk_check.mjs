@@ -229,17 +229,28 @@ test('riskCheck: a base whose config cannot be read is not taken as absent (fail
  assert.deepEqual(localConfig(r.dir,'main'),{invalid:true});
 }));
 
-// #2919: localConfig reads the listing and then the blob it names (not `git show <base>:<file>`), and within one call
-// (oneGitInvocation) keeps only what an object id fixes: a branch that moves during the call is read where it is.
-test('#2919: localConfig gives what git show of the base file gives, and within one call a moved branch is read where it is',()=>withRepo(enable({enabled:false}),r=>{r.put('docs/a.md','a\n');r.commit('c');},r=>{
+// #2919: localConfig reads the listing and then the blob it names (not `git show <base>:<file>`). Within one call
+// (oneGitInvocation) a base name is resolved once, where the call first reads the configuration, so every read of the
+// call sees one configuration; the next call reads the name where it is then.
+test('#2919: localConfig gives what git show of the base file gives, reads one configuration within a call, and the moved branch in the next',()=>withRepo(enable({enabled:false}),r=>{r.put('docs/a.md','a\n');r.commit('c');},r=>{
  const first=r.git('rev-parse','main').trim(),CONFIG='.agent-skill-chain/light-path.json';
  assert.deepEqual(localConfig(r.dir,'main'),JSON.parse(r.git('show',`main:${CONFIG}`)),'old-new: the text git show printed');
  oneGitInvocation(()=>{
-  assert.deepEqual(localConfig(r.dir,'main'),{enabled:false});assert.deepEqual(localConfig(r.dir,first),{enabled:false});
+  assert.deepEqual(localConfig(r.dir,'main'),{enabled:false});
   r.git('checkout','-q','main');r.put(CONFIG,JSON.stringify({enabled:true,smallCode:false}));r.commit('moved');
-  assert.deepEqual(localConfig(r.dir,'main'),{enabled:true,smallCode:false},'the branch is read where it is now');
-  assert.deepEqual(localConfig(r.dir,first),{enabled:false},'a commit id keeps its file');
+  assert.deepEqual(localConfig(r.dir,'main'),{enabled:false},'the call keeps the configuration it first read');
+  assert.deepEqual(localConfig(r.dir,'no-such-ref'),{invalid:true},'a name that does not resolve is not taken as absent');
  });
+ assert.deepEqual(localConfig(r.dir,'main'),{enabled:true,smallCode:false},'outside a call the branch is read where it is');
+ assert.deepEqual(oneGitInvocation(()=>localConfig(r.dir,'main')),{enabled:true,smallCode:false},'the next call reads it where it is');
+ assert.deepEqual(oneGitInvocation(()=>localConfig(r.dir,first)),{enabled:false},'a commit id keeps its file');
+ // r0-Q1: a replaced blob is read as git show read it (replace objects apply, as before the change).
+ const blob=r.git('rev-parse',`main:${CONFIG}`).trim();
+ fs.writeFileSync(path.join(r.dir,'replaced.json'),'{"enabled":false,"maxFiles":1}');const other=r.git('hash-object','-w','replaced.json').trim();fs.rmSync(path.join(r.dir,'replaced.json'));
+ r.git('replace',blob,other);
+ assert.deepEqual(oneGitInvocation(()=>localConfig(r.dir,'main')),JSON.parse(r.git('show',`main:${CONFIG}`)));
+ assert.deepEqual(localConfig(r.dir,'main'),{enabled:false,maxFiles:1},'the replaced blob, as git show gives it');
+ r.git('replace','-d',blob);
  // A link at the config path: git show of it printed the link's target as text (not JSON), so both are invalid.
  if(process.platform!=='win32'){r.git('rm','-q',CONFIG);fs.mkdirSync(path.join(r.dir,'.agent-skill-chain'),{recursive:true});fs.symlinkSync('light.json',path.join(r.dir,CONFIG));r.commit('link');assert.deepEqual(localConfig(r.dir,'main'),{invalid:true});assert.equal(r.git('show',`main:${CONFIG}`),'light.json');}
 }));

@@ -6,7 +6,7 @@ import {riskAuthorization,diffFiles,authorizationFinding} from './authz-guidance
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
-import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,oneGitInvocation,diffBlocksByPath,withStdinFile,DIFF_SUBMODULES} from './source-limits.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,oneGitInvocation,pinnedInCall,diffBlocksByPath,withStdinFile,DIFF_SUBMODULES} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 import {deployWorkflows,deployReasons,isWorkflowFile} from './workflow-triggers.mjs';
 import {STOP_GRACE_MS,STOP_GRACE_MIN_MS,STOP_GRACE_MAX_MS} from './test-process-group.mjs';
@@ -338,6 +338,7 @@ export function localAuthorizationHits(worktree,base,paths,ref='HEAD'){
  try{const only=paths?new Set(paths):null;return localFiles(worktree,base,ref,{paths}).filter(f=>!only||only.has(f.path)).map(authorizationFinding).filter(Boolean).map(({path,by,word})=>({path,by,word}));}catch{return [];}
 }
 
+const realOrResolved=dir=>{try{return fs.realpathSync(dir);}catch{return path.resolve(dir);}};
 export function parseLightConfig(text){
  try{const c=JSON.parse(text);return c&&typeof c==='object'&&!Array.isArray(c)?c:{invalid:true};}catch{return {invalid:true};}
 }
@@ -346,9 +347,12 @@ export function parseLightConfig(text){
 export function localConfig(worktree,base){
  // Absence enables the light path, so it is read from the tree listing, never inferred from a failed read (fail closed).
  // #2919: the listing names the blob, and the text is read by that id (what `git show <base>:<file>` printed: a blob's
- // bytes without a textconv). `base` is read where it is each time; within one call (oneGitInvocation) the listing at a
- // commit id and the blob are read once.
- const l=git(worktree,['ls-tree','--full-tree',base,'--',CONFIG_FILE]);
+ // bytes without a textconv). Within one call (oneGitInvocation) the base's listing is read once, where the call first
+ // reads the configuration, and the blob once: every read of the call sees the same configuration, as host-session's
+ // diff resolves its base once at preparation. The next call reads the name where it is then. A failed listing is read
+ // again (and fails as before).
+ const list=()=>git(worktree,['ls-tree','-z','--full-tree',base,'--',CONFIG_FILE]);
+ const l=pinnedInCall(['config listing',realOrResolved(worktree),base],()=>{const r=list();return r.ok?r:undefined;})??list();
  if(!l.ok)return {invalid:true};
  if(!l.out.trim())return null;
  const entry=/^\d{6} (\S+) ([0-9a-f]{40}|[0-9a-f]{64})\t/.exec(l.out);

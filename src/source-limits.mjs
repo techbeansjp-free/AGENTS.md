@@ -47,11 +47,12 @@ export function gitPathFile(contents){return String(contents).replace(/\r?\n$/,'
    3. Anything read twice inside one synchronous read pass (oneGitReadPass): one judgement that reads the same state
       several times reads it once, as if it had been read at the start of the pass. No pass spans an await, so none spans
       a Host run, and nothing in a pass writes. A read that failed to run (timeout, buffer) is not kept.
-   4. #2919: what a full object id fixes, read again within one call of review-run, host-session or risk-check
-      (oneGitInvocation): the listing of paths in a tree (`ls-tree <id> -- <path>`) and a blob (`cat-file blob <id>`).
-      One review-run read the base's light-path.json 9 to 14 times, two Git children each. Only a successful answer is
-      kept, and only for that call (an object another process adds or removes later is seen by the next call). A name
-      (a branch, HEAD) is never in such a question, so a branch that moves during the call is still read where it is. */
+   4. #2919: a blob read by its full id (`cat-file blob <id>`) again within one call of review-run, host-session or
+      risk-check (oneGitInvocation). One review-run read the base's light-path.json 9 to 14 times, two Git children
+      each. Only a successful answer is kept, and only for that call: a blob another process adds, removes or replaces
+      (`git replace`, which this read still honours as `git show` did) during the call is seen by the next call. A name
+      is never in such a question; what a call keeps of a name is only where it first read the base's configuration
+      (pinnedInCall, in risk-check's localConfig). */
 const REPOSITORY_PATH_QUERIES=new Set([['rev-parse','--path-format=absolute','--git-common-dir'],['rev-parse','--absolute-git-dir'],['rev-parse','--show-toplevel'],['rev-parse','--show-prefix']].map(args=>args.join('\0')));
 const repositoryPaths=new Map();
 const OID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -65,18 +66,23 @@ function objectQuery(args,options){
   ||own.length===4&&own[0]==='rev-parse'&&own[1]==='--verify'&&own[2]==='--quiet'&&OID_COMMIT.test(own[3]);
 }
 const OID_TREE=/^(?:[0-9a-f]{40}|[0-9a-f]{64})\^\{tree\}$/,OID_COMMIT=/^(?:[0-9a-f]{40}|[0-9a-f]{64})\^\{commit\}$/;
-// #2919 (4 above): a tree's listing of literal paths, with the options that only shape the listing, or a blob by its id.
-const LS_TREE_OPTIONS=new Set(['--full-tree','--name-only','--full-name','-r','-d','-t','-z']);
+// #2919 (4 above): a blob by its id.
 function fixedObjectRead(args){
  const own=args[0]==='--no-replace-objects'?args.slice(1):args;
- if(own.length===3&&own[0]==='cat-file'&&own[1]==='blob')return OID.test(own[2]);
- if(own[0]!=='ls-tree')return false;
- const at=own.indexOf('--');
- return at>1&&OID.test(own[at-1])&&own.slice(1,at-1).every(option=>LS_TREE_OPTIONS.has(option));
+ return own.length===3&&own[0]==='cat-file'&&own[1]==='blob'&&OID.test(own[2]);
 }
 const invocation=new AsyncLocalStorage();
 /** Run `call` (a review-run, host-session or risk-check, sync or async) as one call for 4 above; a nested call joins it. */
 export function oneGitInvocation(call){return invocation.getStore()?call():invocation.run(new Map(),call);}
+/** Inside one call, the value `read()` gave the first time for `key` (kept only when it is not undefined); outside a
+ * call, undefined without reading. #2919: where a call reads the base's configuration (risk-check's localConfig), as
+ * host-session's diff resolves its base once at preparation. */
+export function pinnedInCall(key,read){
+ const store=invocation.getStore();if(!store)return undefined;
+ const at=JSON.stringify(['pinned',key]);if(store.has(at))return store.get(at);
+ const value=read();if(value!==undefined)store.set(at,value);
+ return value;
+}
 let readPass=null;
 const identity=stat=>`${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
 /** Whether `dir` is a Git directory as Git's discovery takes one: a HEAD Git accepts (a symbolic ref under refs/ or a full
