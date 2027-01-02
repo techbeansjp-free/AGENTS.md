@@ -131,8 +131,8 @@ Feature: test_review_run_02_recheck
   Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-043 CodeRabbit 3rd (review-run:980): a declared test host-session could not confirm is this run's verification, at the end and shown again
     Then CodeRabbit 3rd (review-run:980): a declared test host-session could not confirm is this run's verification, at the end and shown again
 
-  Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-044 M1: the stops at the limit, of --restart behind it and of a lost request name no route that is refused
-    Then M1: the stops at the limit, of --restart behind it and of a lost request name no route that is refused
+  Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-044 M1: after two re-checks a fix commit gets re-check 3 (#2865: no limit), and the stops of --restart with a Medium open and of a lost request name no route that is refused
+    Then M1: after two re-checks a fix commit gets re-check 3 (#2865: no limit), and the stops of --restart with a Medium open and of a lost request name no route that is refused
 
   Scenario: SCN-E2E-REVIEW-RUN-02-RECHECK-045 the way round the chain: a new first review in a worktree whose record has a Medium open takes it over, and merge-check takes only that or the chain
     Then the way round the chain: a new first review in a worktree whose record has a Medium open takes it over, and merge-check takes only that or the chain

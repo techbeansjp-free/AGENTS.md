@@ -31,8 +31,8 @@ Feature: test_delegation_stop
   Scenario: SCN-E2E-DELEGATION-STOP-009 review stop: a worktree whose admin gitdir is relative (worktree.useRelativePaths) is still found (CodeRabbit 2nd)
     Then review stop: a worktree whose admin gitdir is relative (worktree.useRelativePaths) is still found (CodeRabbit 2nd)
 
-  Scenario: SCN-E2E-DELEGATION-STOP-010 #2301 M2: Stop refuses a previously recorded light verdict after a relevant question-only review
-    Then #2301 M2: Stop refuses a previously recorded light verdict after a relevant question-only review
+  Scenario: SCN-E2E-DELEGATION-STOP-010 #2301 M2, #2876: Stop keeps a previously recorded light verdict after a relevant question-only review
+    Then #2301 M2, #2876: Stop keeps a previously recorded light verdict after a relevant question-only review
 
   Scenario: SCN-E2E-DELEGATION-STOP-011 review stop: a light verdict or a completed review of HEAD ends normally; one of an older HEAD, or a record that is not evidence, does not
     Then review stop: a light verdict or a completed review of HEAD ends normally; one of an older HEAD, or a record that is not evidence, does not

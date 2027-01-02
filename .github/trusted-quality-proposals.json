@@ -1378,6 +1378,35 @@
           "afterSha256": "031b4af5197ec30a926f48cf40e11a7dbc470048a21e4003b7a3c07c5dab1baa"
         }
       ]
+    },
+    {
+      "proposalId": "TQP-ASC-MACOS-PUSH-REUSE-001",
+      "status": "staged",
+      "fromVersion": 51,
+      "toVersion": 52,
+      "owner": "repository maintainer (owner request on 2027-01-02：「GitHub が macOS の実行機を割り当てられない — これ自体を解決できないの？」、「時間かかりすぎ！」。Issue #2859（小さな修正が遅い根本）に関わる)",
+      "rationale": "Issue #2859: mainへのpushのたびに、.github/workflows/native-verification.ymlのmacos jobがmacOS runnerを1台取り、PRのpull_requestのrunが同じ木ですでに流したmacOSの検査をもう一度流す。macOS runnerは取れにくく（2027-01-02に読んだ直近のattempt 1の19件のうち、10件は4分を超えて待ってからrunnerを得て（うち6件は約5分）、2件は約15〜16分待ってGitHubに取り消された。2027-01-01 22:03:48から22:12:53（UTC）の間は4件が待ち、1件も動いていなかった）、pushのrunはPRのrunと同じrunnerの待ち行列を取り合う。品質契約51（TQP-ASC-MERGE-QUEUE-REUSE-001、ci.ymlのmerge queueの使い回し）と同じ条件で、job reuse（pushだけ、ubuntu-24.04、checkoutしない、権限はcontents・actions・pull-requests・issuesのread）を足す。mainのcommit（GITHUB_SHA）が2つの親のmergeで、その木が2番目の親（PRのHEAD）の木と同じで、PRのHEADが1番目の親（列のbase）を含み（compareがaheadかidentical）、このcommitのnative-verification.ymlのmerge_groupのrunがどれも同じ列の枝gh-readonly-queue/<pushの枝>/pr-<N>-<1番目の親>を示し、PR <N>がそのHEADで同じrepositoryの枝からpushの枝へのPRで、その枝から出たPR（閉じたものを含む）がPR <N>だけで、PR <N>がbaseを変えたことが無く、その枝・そのHEAD・同じrepositoryのnative-verification.ymlのpull_requestのrunの最新（idが最大）がcompleted・successで、そのrunの今のattemptのmacos jobが1つだけでstepを流してsuccessのときだけreuse=trueを出す。そのときだけmacos jobはruns-onをubuntu-24.04にし、checkout・setup-node・Record actual platformをskipし（以後の検査のstepはsteps.node.outcomeでskipされる）、PRのrunのjobのURLをsummaryに書いて成功する。それ以外（mainが進んで木が違う、squash・直接のmergeで列のrunが無い、APIを読めない、そのPRのrunが無い・未完了・失敗、reuse jobの失敗・取消し・pull_requestでのskip）は今までどおりmacos-latestで全stepを流す。reuse jobは失敗しない（判定できなければreuse=false）。check名macos、job名、trigger、concurrency、timeout、各検査のstepの中身と条件、checkoutの数と参照（scripts/release.mjsが照合する1つ、PRのHEADに固定）、pull_requestのrunは変えない。scripts/release.mjsのmacosOnMainPassesと列の後のmacosの束縛は、pushのrunのmacos jobのsuccessをそのまま読むので、変えない。同じ木を同じworkflowで試した結果の再利用で、mainが進んだ場合（木が違う）はmacOSで流すので、品質検査の緩和ではない。残る影響：reuse job自体がrunnerを割り当てられずに取り消されると、macos jobはmacOSで流れるが、runの結論はfailureになりrerun-not-acquired.ymlが再実行する（今のpushのrunと同じ扱い）。bytesはtest/fixtures/native-verification-push-reuse/native-verification-52.ymlで、test/test_native_verification_push_reuse.mjsが判定の全分岐を偽のghで確かめる。同じ判定を持つci.ymlのjob reuse（品質契約51）では、枝のPRの一覧が空のとき、他のPRの数を0と読んで通っていた（#2872のCodeRabbitの指摘。直前のpulls/<N>の照合があるので実APIでは矛盾した応答に限られ、実際に起きるかは未確認）。ci.ymlはその比較の2行だけを、一覧がちょうどPR <N>だけのときに\"only\"を返し、それとだけ一致させる形に改め（test/fixtures/ci-merge-queue-reuse/ci-52.yml、51からの差は64・65行だけ）、native-verification.ymlも同じ形にする。このPRは登録だけで、適用は別のPRで行う。",
+      "rollback": "登録後、適用前は有効化しない。登録済みproposalは削除できず、qualityContractVersionの減少も受理されない。適用後に戻す場合は、job reuseとmacos jobのneeds・if・runs-onの式・stepのif、Reuseのstepを除く形へ戻し、ci.ymlはそのままにする新規proposalを次versionとして先行登録し、同じ二段階手順で前進させる。",
+      "targets": [
+        {
+          "kind": "file",
+          "name": ".github/workflows/native-verification.yml",
+          "beforeSha256": "4e3b0dd401ff25190d3d69c4e7ba04eea2d2339943607efebaddae591d9b8df9",
+          "afterSha256": "0af341677f2378ee73f6dd2badeaafced1ee3caef0767c687c7430c59582d61f"
+        },
+        {
+          "kind": "file",
+          "name": ".github/workflows/ci.yml",
+          "beforeSha256": "a5bcb1dc2e6fdc66039bc8f4094c1bb8bdf9fe7a33887f74fabaa9e10ff9e30f",
+          "afterSha256": "b816de980cfc0a89fbe6ee8d064f5b66ade6695b1d682948578da824bbfdd644"
+        },
+        {
+          "kind": "packageField",
+          "name": "agentSkillChain.qualityContractVersion",
+          "beforeSha256": "031b4af5197ec30a926f48cf40e11a7dbc470048a21e4003b7a3c07c5dab1baa",
+          "afterSha256": "41cfc0d1f2d127b04555b7246d84019b4d27710a3f3aff6e7764375b1e06e05d"
+        }
+      ]
     }
   ]
 }

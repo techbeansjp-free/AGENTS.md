@@ -15,6 +15,7 @@ const text=fs.readFileSync(new URL('fixtures/ci-merge-queue-reuse/ci-51.yml',imp
 const proposal=JSON.parse(fs.readFileSync(new URL('../.github/trusted-quality-proposals.json',import.meta.url),'utf8')).proposals.find(p=>p.proposalId==='TQP-ASC-MERGE-QUEUE-REUSE-001');
 const jobs={};
 for(const part of text.slice(text.indexOf('\njobs:\n')+7).split(/^(?= {2}[\w-]+:\n)/m)){const m=/^ {2}([\w-]+):\n/.exec(part);if(m)jobs[m[1]]=part;}
+const jobsOf=yml=>{const jobs={};for(const part of yml.slice(yml.indexOf('\njobs:\n')+7).split(/^(?= {2}[\w-]+:\n)/m)){const m=/^ {2}([\w-]+):\n/.exec(part);if(m)jobs[m[1]]=part;}return jobs;};
 const runOf=job=>/^ {8}run: \|\n((?: {10}.*\n)+)/m.exec(job)?.[1].split('\n').map(l=>l.slice(10)).join('\n');
 const bash=process.platform!=='win32'&&spawnSync('bash',['-c','command -v jq'],{encoding:'utf8'}).status===0;
 
@@ -57,7 +58,7 @@ const route={
  branchPulls:`repos/${repo}/pulls?state=all&head=o:${branch}&per_page=100`,events:`repos/${repo}/issues/7/events?per_page=100`,
  runs:`repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=100`,
 };
-function decide(t,routes,{headRef=queueRef,baseRef='refs/heads/main'}={}){
+function decide(t,routes,{headRef=queueRef,baseRef='refs/heads/main',script=runOf(jobs.reuse)}={}){
  const dir=tempDir('asc-ci-reuse-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const data=path.join(dir,'routes.json'),bin=path.join(dir,'bin'),out=path.join(dir,'out');
  fs.mkdirSync(bin);fs.writeFileSync(data,JSON.stringify(routes));fs.writeFileSync(out,'');
@@ -70,7 +71,7 @@ route=$2;shift 2
 jq -e --arg r "$route" 'has($r)' "$ROUTES" >/dev/null || { echo "HTTP 404" >&2; exit 1; }
 jq -r --arg r "$route" ".[\\$r]|$2" "$ROUTES"
 `,{mode:0o755});
- const r=spawnSync('bash',['--noprofile','--norc','-eo','pipefail','-c',runOf(jobs.reuse)],{env:{PATH:`${bin}${path.delimiter}${process.env.PATH}`,ROUTES:data,GITHUB_SHA:queue,GITHUB_REPOSITORY:repo,GITHUB_OUTPUT:out,HEAD_REF:headRef,BASE_REF:baseRef},encoding:'utf8'});
+ const r=spawnSync('bash',['--noprofile','--norc','-eo','pipefail','-c',script],{env:{PATH:`${bin}${path.delimiter}${process.env.PATH}`,ROUTES:data,GITHUB_SHA:queue,GITHUB_REPOSITORY:repo,GITHUB_OUTPUT:out,HEAD_REF:headRef,BASE_REF:baseRef},encoding:'utf8'});
  assert.equal(r.status,0,r.stderr);
  return {output:fs.readFileSync(out,'utf8'),log:r.stdout};
 }
@@ -137,4 +138,23 @@ test('the queue reuses the PR run only for the same tree with a successful newes
   assert.equal(decide(t,routes(),refs).output,'reuse=false\n',why);
  assert.equal(decide(t,routes(),{headRef:`gh-readonly-queue/main/pr-7-${base}`,baseRef:'main'}).output,'reuse=true\n','the ref names without refs/heads/');
  assert.equal(decide(t,routes({[route.compare]:{status:'identical'}})).output,'reuse=true\n','the PR HEAD is the queue base');
+});
+
+// #2859 (CodeRabbit on #2872): in the ci.yml of contract 51, an empty list of the PRs of the branch made "others" 0 and
+// passed. Contract 52 (TQP-ASC-MACOS-PUSH-REUSE-001) changes only that comparison; the list must name exactly the PR.
+const text52=fs.readFileSync(new URL('fixtures/ci-merge-queue-reuse/ci-52.yml',import.meta.url),'utf8');
+const proposal52=JSON.parse(fs.readFileSync(new URL('../.github/trusted-quality-proposals.json',import.meta.url),'utf8')).proposals.find(p=>p.proposalId==='TQP-ASC-MACOS-PUSH-REUSE-001');
+test('contract 52 changes only the comparison of the PRs of the branch, from the ci.yml of contract 51',()=>{
+ const target=proposal52?.targets.find(x=>x.name==='.github/workflows/ci.yml');assert.ok(target);
+ assert.equal(target.beforeSha256,createHash('sha256').update(text).digest('hex'));
+ assert.equal(target.afterSha256,createHash('sha256').update(text52).digest('hex'));
+ const a=text.split('\n'),b=text52.split('\n');assert.equal(a.length,b.length);
+ assert.deepEqual(a.flatMap((l,i)=>l===b[i]?[]:[i+1]),[64,65]);
+});
+test('contract 52 rejects an empty list of the PRs of the branch, which contract 51 accepted',{skip:!bash&&'needs bash and jq'},t=>{
+ const script=runOf(jobsOf(text52).reuse),empty=routes({[route.branchPulls]:[]});
+ assert.equal(decide(t,empty).output,'reuse=true\n','contract 51 (the defect)');
+ assert.equal(decide(t,empty,{script}).output,'reuse=false\n');
+ assert.equal(decide(t,routes(),{script}).output,'reuse=true\n');
+ for(const list of [[pull(),pull({number:8})],[pull({number:5})],[pull({base:{ref:'release'}})]])assert.equal(decide(t,routes({[route.branchPulls]:list}),{script}).output,'reuse=false\n');
 });

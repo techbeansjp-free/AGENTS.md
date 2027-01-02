@@ -19,7 +19,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
 import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
-import {REVIEW_RUN_NAME,STATE_DIR,reviewSchemaOk,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,questionCoverageProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,reviewSchemaOk,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {sameRepositoryName} from './question-decisions.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
@@ -283,7 +283,7 @@ function cleanReviewScope(commonDir,open,snapshots){
  // independently checked. In particular an actual initial scope may never disagree with the durable scope.
  const seen=new Set();
  for(let depth=0;group.length;depth++){
-  if(depth>=64||!sameReviewRepository(commonDir,group)||reviewGroupIdentityProblem(group))return false;
+  if(!sameReviewRepository(commonDir,group)||reviewGroupIdentityProblem(group))return false;
   // Only a terminal debt record with a previously established committed scope may use verified failed-question evidence.
   // All preceding groups and the successor used by merge-check still need completed evidence.
   if(group.some(entry=>{
@@ -421,8 +421,6 @@ function verifySuffixObligations(common,suffix,from,entries,chain,snapshots){
   const branches=relatedReviewBranches(common,[suffix.branch],snapshots);
   const open=[...readDetachedLedger(common,suffix.head,from,branches,snapshots),...readLedger(common,branches,{commonDir:common,snapshots})];
   if(carriedProblem(chain.initial.items,entries,open.length?{entries:open}:null,chain.groups,{verifiedBase:from}))throw baseReviewError('an earlier open finding of the suffix review branch is not covered by this chain');
-  const questions=questionRecordsInRange(common,suffix.head,from,branches,{snapshots});
-  if(questionCoverageProblem(questions,entries,chain))throw baseReviewError('an earlier question of the suffix review branch is not covered by this chain');
   verifyRetainedSplitSnapshots(snapshots,{includeDeferred:false});
  }finally{suffixObligationsInProgress.delete(key);}
 }
@@ -599,9 +597,8 @@ function questionInventory(common){
  const legacy=names(path.join(root,'question-heads')),targets=names(path.join(root,'question-evidence')).map(head=>[head,names(path.join(root,'question-evidence',head))]),claims=names(path.join(root,'question-claims'));
  return {legacy,targets,claims,identity:JSON.stringify([legacy,targets,claims])};
 }
-function questionLedger(common,expected=null,snapshots){
+function questionLedger(common,snapshots){
  const root=path.join(common,LEDGER_DIR),inventory=questionInventory(common),{legacy,targets,claims,identity}=inventory,records=[],seen=new Set();
- if(expected!==null&&identity!==expected)throw changedStop('The review question ledger changed while its branch ownership was being checked. Run the same command again');
  if(snapshots)retainReviewInventory(snapshots,`review questions:${common}`,()=>questionInventory(common).identity,identity);
  for(const head of legacy){const file=questionFile(common,head);if(!fs.lstatSync(file).isFile())throw stop('ASC_CHAIN_BROKEN','A legacy review question record is not a regular file');if(snapshots)readReviewEvidenceFile(file,snapshots);}
  for(const [target,names] of targets)for(const name of names){
@@ -658,20 +655,14 @@ function questionInBase(worktree,target,head,base,committedOnly=true){
 export function reviewQuestionBranches(worktree,branch,detachedBranches=[],snapshots){
  return branch===null?[...relatedReviewBranches(worktree,detachedBranches,snapshots),null]:relatedReviewBranches(worktree,[branch],snapshots);
 }
-/** Questions issued at any relevant PR commit remain subject to the gate, even after another review.
- * (#2399) baseTip is the current tip of the PR's merge target, which may be newer than the chain's merge base `base`
- * after the PR merged its target. A question whose record states it reviewed committed content only and whose HEAD that
- * tip contains is about the merged target, not this change. A legacy record, one without the committed scope, or a tip
- * Git does not have establishes nothing, and the question stays. */
-export function questionRecordsInRange(worktree,head,base,branches=[],{expectedInventory=null,baseTip=null,snapshots}={}){
+/** The questions issued at any relevant PR commit, even after another review: later reviews carry them (they stop nothing). */
+export function questionRecordsInRange(worktree,head,base,branches=[],{snapshots}={}){
  const standalone=!snapshots;snapshots??=new Map();
- const {legacy,records}=questionLedger(commonDirOf(worktree),expectedInventory,snapshots);
+ const {legacy,records}=questionLedger(commonDirOf(worktree),snapshots);
  const inside=(target,committedOnly=true)=>questionAncestor(worktree,target,head)&&!questionInBase(worktree,target,head,base,committedOnly);
- const inTip=record=>validHead(baseTip)&&questionInBase(worktree,record.head,head,baseTip,record.committedOnly===true);
  const selected=legacy.filter(target=>inside(target)).map(head=>({head,source:null}));
  for(const record of records){
   if(emptyQuestionRecord(record))continue;
-  if(inTip(record))continue;
   const owner=record.claimedBranch??record.branch;
   if(owner!==null&&branches.includes(owner)){
    // A named branch retains its questions across rebases, except reviews already contained by the base.
@@ -1314,13 +1305,13 @@ function commitIndexLookup(worktree,common,head,baseTip){
  * that tip, and no local branch of its owner reaches into this PR's range. A tip Git does not have, or a review of
  * uncommitted content, establishes nothing, and the record keeps stopping the PR. */
 // #2419: mergedPrBranch(name) is the caller's read (merge-check reads GitHub) of the merged PRs of that branch, each
-// {headSha, mergedAt}. A record (findings or question) of uncommitted content (or without committedOnly) whose HEAD is in the merge
+// {headSha, mergedAt}. A findings record of uncommitted content (or without committedOnly) whose HEAD is in the merge
 // target's tip no longer stops an unrelated PR after its local branch is gone when it belongs to such a PR: its HEAD is
 // in that PR's head and it was recorded before that PR merged (a later reuse of the name keeps stopping). No PR, a throw,
-// or a record without its time keeps the stop (fail closed). A review question uses its raisedAt (its record time).
+// or a record without its time keeps the stop (fail closed). (#2876) Review questions of another branch are not read here.
 // #2783: `mapped(branches)` sees this PR's branches before the other branches are judged, so a caller's refusal that
 // depends on them alone (a review branch that does not map to this PR) comes first, not after the long comparison.
-export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null,deferBoundary=false,mapped=null,commitIndex=true}={}){
+export function prReviewBranches(worktree,repo,prBranch,{head=null,baseTip=null,snapshots=new Map(),mergedPrBranch=null,deferBoundary=false,mapped=null,commitIndex=true}={}){
  const mapping=prReviewBranchMapping(worktree,repo,prBranch,snapshots);
  const {selected,localBranches,branches,explicit,matching,independent,target,destinations}=mapping;
  if(typeof mapped==='function')mapped([...selected]);
@@ -1379,7 +1370,7 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
  // (commitPatchFacts); a merge commit of the branch copied with
  // `cherry-pick -m` is compared by its change against each parent). A review of uncommitted content, or history Git cannot
  // compare or that is shallow, keeps the stop. Limit: a squash, or a copy edited while applied, changes the patch, so Git cannot tie it to
- // the branch and it is not seen (the same holds for review questions, which use the same patch comparison).
+ // the branch and it is not seen.
  const contains=(sha,tip)=>{const answer=gitRun(worktree,['--no-replace-objects','merge-base','--is-ancestor',sha,tip]).status;return answer===0?true:answer===1?false:null;};
  const UNREADABLE='Git cannot establish that this PR and its merge target do not contain its reviewed commits';
  // Only the commits outside the merge target are compared, on both sides: a copy that reached this PR through the target
@@ -1543,39 +1534,9 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
   const own=`:${JSON.stringify([name])}`,compared=new Map([...evidence].filter(([key])=>!(key.startsWith('review aliases:')&&key.endsWith(own))&&!UNSHARED.some(prefix=>key.startsWith(prefix))));
   try{verifyRetainedSplitSnapshots(compared,{pass});return true;}catch{return false;}
  };
- // A question-only review may leave no High/Medium ledger entry. Apply the same remote branch mapping to its
- // owner, and retain ambiguous questions on this PR's commits or its current local branch after a rewrite.
- const questions=questionLedger(common,null,snapshots);
- // A merge target tip Git does not have is left out (the question is compared with more commits, never fewer).
- const questionTargets=[base,baseTip].filter(sha=>validHead(sha)&&contains(sha,sha)===true);
- // Throws when the question of these owners (none of them this PR's) reaches this PR.
- const judgeQuestion=(record,owners,v)=>{
-  const unknown=owners.filter(name=>!independentBranch(name,v));
-  if(!unknown.length)return;
-  if(head&&record.committedOnly===true&&indexClears(unknown,[record.head],v))return;
-  if(head&&questionInBase(worktree,record.head,head,base,record.committedOnly!==false))return;
-  // Only a record that states its committed scope, or that belongs to a merged PR of its branch (#2419), can be shown to be
-  // merged; an older record without either keeps stopping.
-  if(mergedIntoTarget([[record.head,record.committedOnly===true,record.raisedAt]],unknown,v))return;
-  const relevant=!head||questionAncestor(worktree,record.head,head)||equivalentIn(record.head,head,questionTargets)!==false||unknown.some(name=>v.aliasesOf(name).filter(alias=>v.localBranches.includes(alias)).some(alias=>{
-   const tip=v.branchTip(alias);
-   return questionAncestor(worktree,tip,head)&&!questionInBase(worktree,tip,head,base);
-  }))||v.shallow();
-  if(relevant)throw stop('ASC_CHAIN_UNREADABLE',`A differently named local branch (${unknown.join(', ')}) has review questions and its mapping is unknown${head&&v.shallow()?` (${SHALLOW})`:''}; establish the Git branch mapping${unknown.filter(name=>prReadErrors.has(name)).map(name=>` (merged PRs of ${name} could not be read: ${prReadErrors.get(name)})`).join('')}`);
- };
- // The question records themselves are retained (their inventory, repository-wide); what excluded their owners is not.
- const questionOwners=record=>emptyQuestionRecord(record)?null:record.claimedBranch?[record.claimedBranch]:record.branch===null?record.detachedBranches??[]:[record.branch];
- const ownerBasis=new Map();
- if(lookup&&head&&questions.records.length&&!view.shallow())lookup.prefetch(indexPoints(questions.records));
- for(const record of questions.records){
-  // (CodeRabbit) A record with no question under the current rule is no question debt (#2378), as questionRecordsInRange skips it.
-  const owners=questionOwners(record);
-  if(!owners||owners.some(name=>selected.includes(name)))continue;
-  for(const name of owners)ownerBasis.set(name,ownerBasisOf(name,view));
-  judgeQuestion(record,owners,view);
- }
  // #2475: the final boundary asks again, from its own read of the branches (the same Git reads as the mapping's and the
- // aliases' keys, shared through its pass), whether another branch now reaches this PR, by its findings or its questions.
+ // aliases' keys, shared through its pass), whether another branch now reaches this PR by its findings. (#2876) Another
+ // branch's review questions do not stop this PR: only open High and Medium do.
  // A branch whose basis is as the scan read it is still excluded, at no Git read; only one whose records, aliases or rows
  // (upstream, push destination, tip) changed is judged again, as the scan judges it. A change that does not make it reach
  // this PR (another session's work) passes.
@@ -1597,17 +1558,13 @@ export function prReviewBranches(worktree,repo,prBranch,{head=null,base=null,bas
     judgeOther(name,open,now);
    });
   }
-  for(const record of questions.records){
-   const owners=questionOwners(record);
-   if(owners&&!owners.some(name=>fresh.selected.includes(name))&&owners.some(name=>ownerBasis.get(name)!==ownerBasisOf(name,now)))judged(owners.join(', '),()=>judgeQuestion(record,owners,now));
-  }
   return JSON.stringify(reaching);
  },'[]',{deferred:true});
- if(ledgerInventory(common,own)!==before||questionInventory(common).identity!==questions.identity)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
+ if(ledgerInventory(common,own)!==before)throw changedStop('The review ledger changed while branch ownership was being checked. Run the same command again');
  // A caller that compares the retained inventories at its own final boundary (deferBoundary: merge-check) reads the
  // deferred Git inventories once there, later than every read of this judgement; the files are compared here as before.
  try{verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!deferBoundary});}catch(error){throw stop('ASC_CHAIN_UNREADABLE',error.message);}
- return {branches:selected,localBranches,explicit:explicit.length>0,questionInventory:questions.identity};
+ return {branches:selected,localBranches,explicit:explicit.length>0};
 }
 
 /**

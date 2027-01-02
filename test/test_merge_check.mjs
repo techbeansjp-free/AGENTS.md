@@ -1470,7 +1470,8 @@ test('--review-status fails remaining High or Medium with the next step, a broke
  const remainingChain=reviewChain([{head:REVIEWED,high:1},{medium:1}]),remaining=withEvidence(evidenceWorld(),remainingChain);
  assert.equal(remaining.passed,false);assert(detail(remaining,'reviewEvidence').includes(`medium=1; fix all findings together, then run one re-check: host-session ... --previous-review ${shellArg(path.dirname(remainingChain[1].file))}`));
  const second=withEvidence(evidenceWorld(),reviewChain([{head:REVIEWED,high:1},{head:REVIEWED,high:1},{high:1}]));
- assert.match(detail(second,'reviewEvidence'),/two re-checks are done: stop and report the remaining findings to the decision owner/);
+ // #2865: no round limit: after two re-checks the next step is still the fix and one more re-check.
+ assert.match(detail(second,'reviewEvidence'),/fix all findings together, then run one re-check: host-session/);assert.doesNotMatch(detail(second,'reviewEvidence'),/re-checks are done|stop and report/);
  const chain=reviewChain([{head:REVIEWED,high:1},{low:1}]);
  assert.match(detail(withEvidence(evidenceWorld(),chain.slice(1)),'reviewEvidence'),/must start with the first full review/,'A re-check alone is not evidence');
  assert.match(detail(withEvidence(evidenceWorld(),[...chain].reverse()),'reviewEvidence'),/must start with the first full review/);
@@ -1494,12 +1495,12 @@ test('--review-status fails remaining High or Medium with the next step, a broke
   const blank=reviewChain([{head:REVIEWED,high:1},{low:0}]);blank[1].status.review.worktree=worktree;
   assert(detail(withEvidence(evidenceWorld(),blank),'reviewEvidence').includes(`${blank[1].file}: the review record has no working tree state`),JSON.stringify(worktree));
  }
- // A hand-written chain: a re-check of a HEAD that does not descend from the review before it, a third re-check, and a
- // re-check whose diff does not start at the previous review's HEAD.
+ // A hand-written chain: a re-check of a HEAD that does not descend from the review before it, a third re-check (taken:
+ // #2865 removed the round limit), and a re-check whose diff does not start at the previous review's HEAD.
  const apart=evidenceWorld();apart.compare[`${REVIEWED}...${HEAD}`]={status:'diverged',files:[],merge_base_commit:{sha:MB}};
  assert.match(detail(withEvidence(apart,reviewChain([{head:REVIEWED,high:1},{low:0}])),'reviewEvidence'),/does not descend from the review before it/);
  const third=reviewChain([{head:REVIEWED,high:1},{head:REVIEWED,high:1},{head:REVIEWED,high:1},{low:0}]);
- assert.match(detail(withEvidence(evidenceWorld(),third),'reviewEvidence'),/re-check 3 is beyond the 2 re-checks/);
+ {const r=withEvidence(evidenceWorld(),third);assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));}
  const skipped=reviewChain([{head:REVIEWED,high:1},{low:0,mergeBase:MB}]);
  assert.match(detail(withEvidence(evidenceWorld(),skipped),'reviewEvidence'),/does not start at the previous review's HEAD/);
  const legacyStatus=reviewChain([{head:REVIEWED}]);delete legacyStatus[0].status.review;
@@ -1562,7 +1563,8 @@ test('#2306: --review-status accepts a check of base merge resolutions after a c
  assert.match(evidence(found,[first,open]),/merge-resolution round 0\) reports high=0 medium=1; fix all findings together, then run one re-check/);
  const fixed=withEvidence(found,reviewChain([first,open,{follow:true,round:1,head:HEAD,mergeBase:MERGE}]));
  assert.equal(status(fixed,'reviewEvidence'),'pass',detail(fixed,'reviewEvidence'));assert.equal(fixed.items.find(i=>i.name==='reviewEvidence').reviewed,HEAD);
- assert.match(evidence(found,[first,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}]),/re-check 3 is beyond the 2 re-checks/);
+ found.compare[`${MERGE}...${MERGE}`]={status:'identical',files:[],merge_base_commit:{sha:MERGE}};
+ {const r=withEvidence(found,reviewChain([first,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}]));assert.equal(status(r,'reviewEvidence'),'pass',detail(r,'reviewEvidence'));} // #2865: re-check 3 is taken
  // A re-check after a check (or a re-check) that left no High or Medium is not one host-session runs.
  assert.match(evidence(found,[first,{...open,medium:0},{follow:true,round:1,head:HEAD,mergeBase:MERGE}]),/left no High or Medium, so no re-check of findings follows it/);
  assert.match(evidence(evidenceWorld(),[{head:REVIEWED,medium:1},{head:REVIEWED},{round:2}]),/left no High or Medium, so no re-check of findings follows it/);
@@ -1593,14 +1595,15 @@ test('#2411: --review-status accepts a re-check of later commits after a clean r
  assert.match(evidence([...closed,{...delta,previous:[{outputDir:'/o',statusSha256:'0'.repeat(64),targetHead:REVIEWED}]}]),/does not name the review given before it/);
  assert.match(evidence([...closed,{...delta,round:1}]),/is not round 0/);
  assert.match(evidence([{...delta,follow:false}]),/must start with the first full review/);
- // A High or Medium it finds goes through the re-check of its fix, within the limit.
+ // A High or Medium it finds goes through the re-check of its fix (no round limit, #2865).
  const found=later();found.commitInfo[MERGE]={parents:[{sha:REVIEWED}]};
  found.compare[`${REVIEWED}...${MERGE}`]={status:'ahead',files:[],merge_base_commit:{sha:REVIEWED}};found.compare[`${MERGE}...${HEAD}`]={status:'ahead',files:[],merge_base_commit:{sha:MERGE}};
  const open={...delta,head:MERGE,medium:1};
  assert.match(detail(withEvidence(found,reviewChain([...closed,open])),'reviewEvidence'),/delta round 0\) reports high=0 medium=1; fix all findings together, then run one re-check/);
  const fixed=withEvidence(found,reviewChain([...closed,open,{follow:true,round:1,head:HEAD,mergeBase:MERGE}]));
  assert.equal(fixed.passed,true,JSON.stringify(fixed.items.filter(i=>i.status==='fail')));
- assert.match(detail(withEvidence(found,reviewChain([...closed,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}])),'reviewEvidence'),/re-check 3 is beyond the 2 re-checks/);
+ found.compare[`${MERGE}...${MERGE}`]={status:'identical',files:[],merge_base_commit:{sha:MERGE}};
+ {const r=withEvidence(found,reviewChain([...closed,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:3,head:HEAD,mergeBase:MERGE}]));assert.equal(r.passed,true,JSON.stringify(r.items.filter(i=>i.status==='fail')));} // #2865: re-check 3 is taken
  // After two re-checks that left a High, no re-check of later commits passes over it.
  assert.match(detail(withEvidence(found,reviewChain([...closed,open,{follow:true,round:1,head:MERGE,mergeBase:MERGE,high:1},{follow:true,round:2,head:MERGE,mergeBase:MERGE,high:1},{...delta}])),'reviewEvidence'),/a re-check of later commits follows only a review without High or Medium/);
 });
@@ -2402,18 +2405,18 @@ test('CLI: reviewed and light paths revoke a merge record when retained review e
  const indexFile=path.join(splitRoot,'split.json');fs.writeFileSync(indexFile,JSON.stringify(index));
  const proof=loadReviewStatus([splitRoot]);assert(proof.every(entry=>!entry.error));recordLegacyResolution(common,source.statusSha256,proof,'resolved',source);assert.deepEqual(readLedger(root,['feature']),[]);
  const markerDir=path.join(common,'asc-review-open','resolved',sha256(source.statusSha256.join(' '))),markerFile=path.join(markerDir,fs.readdirSync(markerDir).find(name=>name.endsWith('.json')));
- const configFile=path.join(common,'config'),questionFile=path.join(common,'asc-review-open','question-heads',head),files=[indexFile,ledgerFile,markerFile,configFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
+ const configFile=path.join(common,'config'),files=[indexFile,ledgerFile,markerFile,configFile,...dirs.flatMap(dir=>['status.json','result.txt'].map(name=>path.join(dir,name)))];
  const original=new Map(files.map(file=>[file,fs.readFileSync(file)]));
- const save=()=>{for(const [file,bytes] of original)fs.writeFileSync(file,bytes);fs.rmSync(questionFile,{force:true});};
+ const save=()=>{for(const [file,bytes] of original)fs.writeFileSync(file,bytes);};
  const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseSha;w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:baseSha},files:w.prFiles};w.commitInfo[head]={commit:{tree:{sha:'THx'}}};w.commitInfo[baseSha]={commit:{tree:{sha:'TBx'}}};
  fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${baseSha}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});
  const preload=path.join(root,'publication.cjs'),evidenceDir=path.join(common,'asc-merge-check'),flag=path.join(root,'published');
- fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){const file=process.env.ASC_TEST_EVIDENCE;if(process.env.ASC_TEST_CHANGE==='replace')fs.appendFileSync(file,' ');else if(process.env.ASC_TEST_CHANGE==='mapping')fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('refs/heads/other','refs/heads/feature'));else if(process.env.ASC_TEST_CHANGE==='question'){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,path.basename(file)+'\\n');}else fs.unlinkSync(file);fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
+ fs.writeFileSync(preload,`const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync;fs.renameSync=(from,to)=>{const result=rename(from,to);if(path.dirname(to)===${JSON.stringify(evidenceDir)}){const file=process.env.ASC_TEST_EVIDENCE;if(process.env.ASC_TEST_CHANGE==='replace')fs.appendFileSync(file,' ');else if(process.env.ASC_TEST_CHANGE==='mapping')fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('refs/heads/other','refs/heads/feature'));else fs.unlinkSync(file);fs.writeFileSync(${JSON.stringify(flag)},'published');}return result;};require('node:module').syncBuiltinESMExports();`);
  const execute=(args,file=null,change='remove')=>spawnSync(process.execPath,[...(file?['--require',preload]:[]),cli,'merge-check',REPO,'7','--head',head,'--base','main',...args],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`,ASC_TEST_EVIDENCE:file??'',ASC_TEST_CHANGE:change},cwd:root});
  const hook=()=>toolDecision({session_id:'s',cwd:root,tool_name:'Bash',tool_input:{command:`gh pr merge 7 --repo o/r --merge --match-head-commit ${head}`}},{env:{ASC_MERGE_GUARD:'1'}});
  for(const args of [['--reviewed',head],['--light'],['--review-status',splitRoot]]){
   save();const stable=execute(args);assert.equal(stable.status,0,stable.stderr+stable.stdout);assert.equal(hook(),null);
-  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove'],[configFile,'mapping'],[questionFile,'question']]){
+  for(const [file,change] of [[indexFile,'remove'],[path.join(dirs[0],'status.json'),'replace'],[path.join(dirs[1],'result.txt'),'remove'],[ledgerFile,'remove'],[markerFile,'remove'],[configFile,'mapping']]){
    save();fs.rmSync(flag,{force:true});
    const receipts=()=>{const dir=path.join(evidenceDir,'review-settlements');return fs.existsSync(dir)?fs.readdirSync(dir).filter(name=>name.endsWith('.json')).sort():[];};const before=receipts();
    const changed=execute(args,file,change);assert.notEqual(changed.status,0,changed.stdout);assert(fs.existsSync(flag),'the receipt was published before the simulated evidence change');assert.match(changed.stderr,/changed during validation/);assert.equal(hook()?.decision,'deny');
@@ -2490,7 +2493,7 @@ test('CLI: a worktree of another branch removed while openFindings reads the wor
  assert.equal(status(checked,'openFindings'),'pass',detail(checked,'openFindings'));
 });
 
-// #2398 review M1: the --review-status path (openRecordContext) and the settlement after a pass read the same tip.
+// #2398 review M1: the --review-status path (openRecord) and the settlement after a pass read the same tip.
 test('CLI --review-status: a deleted branch\'s findings in the merge target tip neither stop the PR nor its settlement',{skip:process.platform==='win32'},t=>{
  const root=tempDir('asc-cli-merged-branch-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
@@ -2622,7 +2625,7 @@ test('CLI: an unpushed branch\'s open findings outside the PR stop neither path;
 
 // #2399: a question another branch left on a commit now in the merge target does not stop a PR that merged that target,
 // although the PR's review chain began at an older merge base (the --review-status path); a tip without it keeps the stop.
-test('CLI --review-status: another branch\'s question on a merge target commit does not stop a PR whose chain base is older',{skip:process.platform==='win32'},t=>{
+test('CLI --review-status: #2876 no review question record stops the PR, of another branch, detached, its own or on its own commit',{skip:process.platform==='win32'},t=>{
  const root=tempDir('asc-cli-base-question-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const git=(...args)=>{const p=spawnSync('git',['-C',root,...args],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
  git('init','-q','-b','main');git('config','user.name','test');git('config','user.email','test@example.invalid');git('config','commit.gpgsign','false');git('remote','add','origin',`https://github.com/${REPO}.git`);
@@ -2637,23 +2640,16 @@ test('CLI --review-status: another branch\'s question on a merge target commit d
  const shim=baseRefOid=>{const w=lightWorld([['docs/guide.md']],{enabled:true});w.pr.headRefOid=head;w.pr.baseRefOid=baseRefOid;w.branch={protected:true,protection:w.protection,commit:{sha:baseRefOid}};w.compare[`main...${head}`]={status:'ahead',merge_base_commit:{sha:chainBase},files:w.prFiles};
   fs.writeFileSync(path.join(root,'gh'),`#!${process.execPath}\nconst REPO='o/r',MB='${chainBase}',HEAD='${head}';const r=(${runner.toString()})(${JSON.stringify(w)})(process.argv.slice(2));process.stdout.write(r.stdout);process.stderr.write(r.stderr);process.exitCode=r.status;`,{mode:0o755});};
  const run=()=>spawnSync(process.execPath,[cli,'merge-check',REPO,'7','--head',head,'--base','main','--review-status',path.dirname(review.file)],{encoding:'utf8',env:{...process.env,PATH:`${root}${path.delimiter}${process.env.PATH}`},cwd:root});
- shim(tip);
- const passed=run();assert.equal(passed.status,0,passed.stderr+passed.stdout);
- assert.equal(status(JSON.parse(passed.stdout),'reviewEvidence'),'pass');
- for(const baseRefOid of [chainBase,MAIN]){
-  shim(baseRefOid);const refused=run();assert.equal(refused.status,2,refused.stderr+refused.stdout);
-  const r=JSON.parse(refused.stdout);assert.equal(status(r,'reviewEvidence'),'fail');assert.match(detail(r,'reviewEvidence'),/review questions and its mapping is unknown/);
- }
- // The questions this PR's records select (questionRecordsInRange) read the same tip: a detached review and one under
- // this PR's own name, both of main's commit, pass with the tip and stop with the chain base.
+ // #2876: no question record stops it, whichever tip the PR names: another branch's on main's commit, a detached one, one
+ // under this PR's own name, or one of another name on this PR's own commit (only open High and Medium stop it).
  rememberQuestionHead(common,tip,sha256('detached question'),null,{count:1,result:'Q1 detached?',committedOnly:true});
  rememberQuestionHead(common,tip,sha256('own question'),'feature',{count:1,result:'Q1 own?',committedOnly:true});
- shim(tip);const selected=run();assert.equal(selected.status,0,selected.stderr+selected.stdout);
- shim(chainBase);assert.equal(run().status,2);
- // A question of another name on this PR's own commit keeps stopping it even with the tip (criterion 2).
  rememberQuestionHead(common,head,sha256('in-range question'),'side-topic',{count:1,result:'Q1 here?',committedOnly:true});
- shim(tip);const kept=run();assert.equal(kept.status,2,kept.stderr+kept.stdout);
- assert.match(detail(JSON.parse(kept.stdout),'reviewEvidence'),/review questions and its mapping is unknown/);
+ git('branch','-q','side-topic',head);
+ for(const baseRefOid of [tip,chainBase,MAIN]){
+  shim(baseRefOid);const passed=run();assert.equal(passed.status,0,passed.stderr+passed.stdout);
+  assert.equal(status(JSON.parse(passed.stdout),'reviewEvidence'),'pass',baseRefOid);
+ }
 });
 
 // #2550: the merge-check run without --review-status (openFindings, --light and --reviewed) is not stopped by a question
@@ -2725,7 +2721,8 @@ test('CLI: only a passed merge-check leaves the evidence that lets the merge hoo
  const prRef=spawnSync('git',['-C',root,'update-ref',`refs/heads/${w.pr.headRefName}`,head],{encoding:'utf8'});assert.equal(prRef.status,0,prRef.stderr);
  const questionSource='a'.repeat(64),questionArgs=['--head',head,'--base','main','--light','--local-check',result.evidence];
  rememberQuestionHead(path.join(root,'.git'),head,questionSource,'other',{count:1,result:'Q1 reached?',committedOnly:true});
- for(const args of [full,questionArgs])assert.equal(status(JSON.parse(run(REPO,'7',...args).stdout),'openFindings'),'fail','an unmapped question-only branch cannot bypass the gate');
+ // #2876: an unmapped branch with only a question does not stop it (its open High or Medium would, below).
+ for(const args of [full,questionArgs])assert.equal(status(JSON.parse(run(REPO,'7',...args).stdout),'openFindings'),'pass','an unmapped question-only branch stops nothing');
  const independentQuestion=spawnSync('git',['-C',root,'update-ref','refs/remotes/origin/other',head],{encoding:'utf8'});assert.equal(independentQuestion.status,0,independentQuestion.stderr);
  const questionUpstream=spawnSync('git',['-C',root,'branch','--set-upstream-to=origin/other','other'],{encoding:'utf8'});assert.equal(questionUpstream.status,0,questionUpstream.stderr);
  for(const args of [full,questionArgs])assert.equal(status(JSON.parse(run(REPO,'7',...args).stdout),'openFindings'),'pass','an explicitly independent question stays out of this PR');
@@ -3045,14 +3042,11 @@ function anotherSuffixReview(f,result){
  const bytes=JSON.stringify(entry.status);fs.writeFileSync(entry.file,bytes);entry.statusSha256=sha256(bytes);fs.copyFileSync(f.patch,path.join(path.dirname(entry.file),'diff.patch'));return entry;
 }
 
-test('reviewed base suffix requires every saved question of its proof branch, including on retained reads',async t=>{
- const {settleVerifiedReview}=await import('../src/host-session.mjs'),f=await reviewedBaseSuffixFixture(t);
+test('#2876: reviewed base suffix is not stopped by a saved question of its proof branch or of another branch',async t=>{
+ const f=await reviewedBaseSuffixFixture(t);
  rememberQuestionHead(f.common,f.head,sha256('different branch fixture'),'unrelated-proof',{count:1,result:'Q1 Unrelated question',committedOnly:true});
- const result=f.check();assert.equal(result.passed,true,'a different named branch is not part of the proof branch');result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert(settleVerifiedReview(result,f.current));
  const later=anotherSuffixReview(f,'## ASC questions\nQ1 Later independent question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');suffixQuestion(f,later);
- assert.equal(f.check().passed,false,'an otherwise complete clean chain omits the later saved question');
- f.git('worktree','remove',f.proof);assert.equal(readLedger(f.repo,['feature']).length,1,'the retained settlement cannot hide the later question');
- fs.rmSync(later.file);assert.equal(readLedger(f.repo,['feature']).length,1,'the missing original question evidence cannot establish resolution');
+ const result=f.check();assert.equal(result.passed,true,'a question the submitted chain does not hold stops nothing; an open High or Medium does (next test)');
 });
 
 test('reviewed base suffix requires every open High or Medium of its proof branch',async t=>{
@@ -3096,17 +3090,9 @@ test('reviewed base suffix cannot close a High or Medium through a question-only
  const f=await suffixQuestionRecheck(t,{medium:1});assert.equal(f.check().passed,false);
 });
 
-test('reviewed base suffix rejects a question ledger publication during proof validation',async t=>{
+test('#2876: reviewed base suffix is not stopped by a question published while it is checked',async t=>{
  const f=await suffixQuestionRecheck(t),later=anotherSuffixReview(f,'## ASC questions\nQ1 Concurrent question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
- const originalFile=path.join(f.common,'asc-review-open','question-evidence',f.head,f.suffix.statusSha256+'.json');
- assert.equal(f.check().passed,true);
- const read=fs.readFileSync;let published=false;
- fs.readFileSync=(file,...args)=>{
-  const result=read(file,...args);
-  if(!published&&typeof file==='string'&&path.resolve(file)===path.resolve(originalFile)){published=true;suffixQuestion(f,later);}
-  return result;
- };
- try{assert.equal(f.check().passed,false);assert.equal(published,true);}finally{fs.readFileSync=read;}
+ assert.equal(f.check().passed,true);suffixQuestion(f,later);assert.equal(f.check().passed,true);
 });
 
 test('reviewed base suffix never substitutes a text review for binary or gitlink content',async t=>{

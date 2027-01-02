@@ -35,12 +35,12 @@ import {riskDistribution} from './distribution-match.mjs';
 import {isTestFile,riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
-import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,MAX_RECHECKS,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp,smallCodeQuick} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
-import {readOnlyGh,githubComRunner,settledQuestionDecisions,chainFindingList,designDecisionReference,DESIGN_DECISION_LINE,capped} from './question-decisions.mjs';
+import {readOnlyGh,githubComRunner,settledQuestionDecisions,chainFindingList,findingsIdentified,designDecisionReference,DESIGN_DECISION_LINE,capped} from './question-decisions.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
-import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches} from './review-ledger.mjs';
+import {currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
 import {distributedAssetDigests} from './project-assets.mjs';
 import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection,codeGraphUnconfirmed} from './code-graph-diff.mjs';
@@ -86,7 +86,7 @@ function invalidQuestionRetryHashes(runs,head,branch,restart){
 }
 
 export const REVIEW_RUN_DEFAULT_BASE='origin/main';
-export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--unreached-question <id>]... [--verification-only（同じHEADの再確認。検証だけで済む未解決の指摘に。回数に数える）] [--authorization-read（不要になった。受け付けて何もしない）] [--restart] [--host claude]';
+export const REVIEW_RUN_USAGE='Usage: review-run <worktree> [--pre-commit（commitの前のtestだけ。続けて git -C <worktree> add -A && git -C <worktree> commit -F <worktreeの外のfile> && review-run <worktree>）] [--base <ref>（既定 worktree-createのbase、無ければorigin/main）] [--request-file <元要求の原文のfile。省けばClaude Codeの会話の記録から取り込む>] [--issue <N>] [--uncertain <点・処置・根拠>]... [--test-command <cmd> | --no-test <理由>] [--name <名前>] [--timeout-ms <ms>] [--in-scope-question <id>]... [--unreached-question <id>]... [--verification-only（同じHEADの再確認。検証だけで済む未解決の指摘に）] [--authorization-read（不要になった。受け付けて何もしない）] [--restart] [--host claude]';
 // What a failing test at HEAD asks for: the fix, then the chain (the test before the Host's commit).
 const COMMIT_CHAIN_SHAPE="review-run <worktree> --pre-commit && git -C <worktree> add -A && git -C <worktree> commit -F '<commit messageのfile（worktreeの外）>' && review-run <worktree>";
 const FIX_AND_CHAIN=`直し、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（testが通ってからcommitする）`;
@@ -154,19 +154,12 @@ function runDesignEscalation(run){
   return designEscalationGroup(items);
  }catch{return null;}
 }
-// (astra・Fable on 970122229, M1) The way on that a stop names is one the next call takes: what follows a review is read
-// from the same table as the launch and merge-check (reviewTransitions), so a stop never names a refused re-check or --restart.
-const atLimit=run=>Boolean(run?.status?.review)&&reviewTransitions({kind:run.status.review.kind,round:run.status.review.round??0,open:openOf(run)}).recheck.refused==='limit'&&openOf(run)>0;
 // #2442: the way to a new first review the decision owner allowed names its output directory: the next run of this
 // worktree's record (approvedRestart), the only place review-run reads a chain from.
-// #2611 (4): the way on after the limit is --restart once the findings are fixed and committed (limitSelfRestart); the
-// host-session command stays for what it refuses.
-const SELF_RESTART_WAY=`判断者が上限の後の新しい初回を認めている場合（会話での利用者の発言。この命令は確かめない）は、残りを直してcommitし、同じ命令に${RESTART_FLAG}を付けて実行する。この命令は、是正のcommit・そのHEADでの鎖のtestの成功・設計の見直しでないこと・記録が壊れていないこと・前の同じ起動からの進展を確かめ、すべて満たせば未解決の指摘を引き継いで新しい初回を自分で起動する（判断者への新しい確認は要らない）`;
-const limitReport=restart=>`${MAX_RECHECKS}回の再確認を終えてもHigh・Mediumが残っている。残った指摘を判断者へ報告する（再確認はもう起動できない）。${SELF_RESTART_WAY}。条件を満たさない場合は、判断者が認めた場合だけ、host-sessionで変更の全体を新しい初回からレビューする（review.md。未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる）。${restart}`;
-const restartAdvice=(run,restart)=>!run||openOf(run)===0?`新しい初回のレビューからやり直すなら${RESTART_FLAG}を付ける（それまでの記録はmerge-checkに使わない）。`
- :atLimit(run)?limitReport(restart):'未解決のHigh・Mediumがある間は--restartを受け付けない。先に指摘を直して再確認する。';
+const restartAdvice=run=>!run||openOf(run)===0?`新しい初回のレビューからやり直すなら${RESTART_FLAG}を付ける（それまでの記録はmerge-checkに使わない）。`
+ :'未解決のHigh・Mediumがある間は--restartを受け付けない。先に指摘を直して再確認する。';
 // #2611: after a design escalation, the way to the new first review the decision owner allows once the design is chosen
-// is the same command (and request file) as after the re-check limit (approvedRestart): never a request written by hand.
+// is the command (and request file) of approvedRestart: never a request written by hand.
 // It launches nothing: review-run still refuses --restart and re-checks there (the owner's consent is not read here).
 // (#2611 (2)) --pre-commit runs and records the test there, and still stops with exit 2.
 export const escalationRestart=restart=>`ASC review-run: 判断者が設計の選択肢から1つを決め、その設計で直した後に限り、変更の全体を新しい初回からレビューする（未解決の指摘はその依頼に引き継がれ、merge-checkが確かめる）。この状態の--pre-commitは、testを実行して記録した後にexit 2で止まり、続くcommitとReviewerの起動はしない。直した変更は--pre-commitでtestしてからcommitし（testの記録は、testした作業treeの内容のcommitにだけ使われる）、次の命令でレビューする。新しい初回の後は、review-run（--pre-commitを含む）で続けられる。${restart}`;
@@ -181,13 +174,11 @@ const RESTART_PROMPT='<元要求と対象を書いた依頼file（worktreeの外
 const RESTART_SUFFIX=' 新しい初回 独立レビュー';
 // (CodeRabbit on e9b5a58e5) The request file is the one the review in force was asked with, when it is there: it holds the
 // original request and what the user said after it, as that review read them (the next re-check reads on from there).
-// `expectHead`: the HEAD whose verification review-run wrote into that request file (restartRequestText): host-session
-// reviews that HEAD only, on a clean tree, so the Reviewer never reads the results of another one.
-export function approvedRestart({cli,worktree,stateDir,history,base,stem,prompt=null,expectHead=null}){
+export function approvedRestart({cli,worktree,stateDir,history,base,stem,prompt=null}){
  const out=path.join(stateDir,runName(history),'review');
  // host-session takes a name of at most 200 characters: a long stem is cut before the suffix (CodeRabbit on 686238ae5).
  const cut=[...stem];while(cut.length&&cut.join('').length+RESTART_SUFFIX.length>200)cut.pop();
- return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。${prompt?`依頼fileは、review-runが今の鎖の依頼から書いたもの（元要求とその後の利用者の発話。前のHEADの対象・検証は除いた${expectHead?`。HEAD ${expectHead}で実行した鎖の検証の結果を加えた`:'。検証の結果は無い：上限の後に是正をcommitしたなら、--restartを外したreview-runがそのHEADで鎖の検証を実行し、結果を加えた依頼fileとこの命令を示す'}）を使う`:'今の鎖の依頼fileが無いので、review-runは依頼fileを書けない。依頼fileには元要求の原文と対象を書く（merge-checkは、review-runの記録の無い依頼として示す）'}: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${cut.join('')}${RESTART_SUFFIX}`)} --prompt-file ${shellArg(prompt??RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)}${expectHead?` --expect-head ${expectHead} --expect-clean`:''} && cat ${shellArg(path.join(out,'result.txt'))}`;
+ return `出力先はreview-runの記録の次の番号にする（review-runはこの記録の中だけを前回として読むので、その後の再確認・後のcommitの差分の再確認・baseの取込みの解消の確認をreview-runで続けられる。他の場所に置くとreview-runは見つけない）。${prompt?`依頼fileは、review-runが今の鎖の依頼から書いたもの（元要求とその後の利用者の発話。前のHEADの対象・検証は除いた）を使う`:'今の鎖の依頼fileが無いので、review-runは依頼fileを書けない。依頼fileには元要求の原文と対象を書く（merge-checkは、review-runの記録の無い依頼として示す）'}: node ${shellArg(cli)} host-session claude ${shellArg(worktree)} --name ${shellArg(`${cut.join('')}${RESTART_SUFFIX}`)} --prompt-file ${shellArg(prompt??RESTART_PROMPT)} --diff-base ${shellArg(base)} --output-dir ${shellArg(out)} && cat ${shellArg(path.join(out,'result.txt'))}`;
 }
 /**
  * #2442: the binding (the request and the test a chain is bound to) of the chain starting at runs[start]: {dir, runs}.
@@ -243,10 +234,9 @@ export function decisionsChainStart(history,at){
  * notes of each round). Taken again from such a request, it is the same (a restart of a restart).
  */
 export const RESTART_VERIFIED_HEADING='## 新しい初回の前の検証（ASCがこの呼出しの中で、鎖の検証の命令を実行した結果）';
-export function restartRequestText(text,verified=null){
- // The verification of the HEAD the new first review is asked about (`verified`: {head, lines}, the chain's commands run by
- // this call): the Reviewer reads results of that HEAD only. A restart of a restart leaves it out, as the older ones.
- if(verified)return `${restartRequestText(text)}\n${RESTART_VERIFIED_HEADING}\nHEAD ${verified.head}（host-sessionは--expect-headでこのHEADだけをレビューする）\n${verified.lines.map(line=>`- ${line}`).join('\n')}\n`;
+export function restartRequestText(text){
+ // (#2865) A request written before #2865 may hold RESTART_VERIFIED_HEADING (the verification of the start after the
+ // removed re-check limit): it is taken out below with the other sections of an earlier HEAD.
  // #2611 (1): the reference read from GitHub is not part of the request: it is read again for each new first review.
  // #2753: every such section (also one a re-check put after its notes) is taken out, up to review-run's next heading.
  text=withoutReference(text);
@@ -581,21 +571,14 @@ export function untrustedRuns(runs){
  return (owed?runs.slice(runs.indexOf(owed)+1):runs).filter(run=>run.state==='broken');
 }
 const RESTART_MARK='restart';
-/** A light verdict cannot stand in for question evidence from the actual branch and full review range. */
-export function reviewQuestionsAtHead(worktree,head,base,snapshots){
- const standalone=!snapshots;snapshots??=new Map();const branch=currentBranch(worktree,snapshots),associations=branch===null?detachedBranchesAt(worktree,head):[];
- if(branch===null)retainReviewInventory(snapshots,`question detached branches:${worktree}:${head}`,()=>JSON.stringify([...detachedBranchesAt(worktree,head)].sort()),JSON.stringify([...associations].sort()),{deferred:true});
- const records=questionRecordsInRange(worktree,head,base,reviewQuestionBranches(worktree,branch,associations,snapshots),{snapshots});
- verifyRetainedSplitSnapshots(snapshots,{includeDeferred:standalone});return records;
-}
-/** #2410: the light path's judgement (what the branch still owes, and its questions), with its own captures: a record it
- * depends on that changed while it was read repeats the whole judgement with new captures (bounded), also where the
- * answer turned more cautious (owed, questions). The captures of the answer go on to recordLight. */
+/** #2410: the light path's judgement (what the branch still owes), with its own captures: a record it depends on that
+ * changed while it was read repeats the whole judgement with new captures (bounded), also where the answer turned more
+ * cautious (owed). The captures of the answer go on to recordLight. (#2876) Review questions do not stop it. */
 export function lightJudgement(worktree,{stateDir,head,base}){
  return retryOnConcurrentChange(()=>{
   const snapshots=new Map(),open=openChain(worktree,{stateDir,required:true,head,base,snapshots});
-  return {open,questions:reviewQuestionsAtHead(worktree,head,base,snapshots),snapshots};
- },{failed:({open,questions})=>Boolean(open)||questions.length>0});
+  return {open,snapshots};
+ },{failed:({open})=>Boolean(open)});
 }
 // Initial retries may carry only the completed parts of failed local attempts on this exact branch, HEAD and base.
 function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],history=runs}){
@@ -638,10 +621,8 @@ function partialInitialRetry(runs,open,{head,base,branch,questionHashes=[],histo
  if(!bindings.some(b=>!b.chain)&&!open?.statusSha256.some(hash=>failedFindings.has(hash))||open&&!open.statusSha256.every(hash=>candidates.has(hash)||failedFindings.has(hash)))return null;
  return {head,base,branch,hashes:[...new Set(open?.statusSha256??[])],bindings};
 }
-export const SELF_RESTART_FILE='self-restart.json',SELF_RESTART_SCHEMA='asc-review-self-restart/v1';
 /**
- * The verification of a new first review that takes over a chain (the start after the re-check limit, limitSelfRestart,
- * or one over a failed re-check, partialInitialRetry): the one answer to both "is it declared" and "what runs", read by the
+ * The verification of a new first review that takes over a chain (one over a failed re-check, partialInitialRetry): the one answer to both "is it declared" and "what runs", read by the
  * conditions, the test before the commit and the run after it alike. As for every first review, only the base's
  * testCommand is a declaration: one the work branch adds (HEAD, or the tree before the commit) is read by the Reviewer in
  * the diff and run by the re-checks after it, and does not stand in for the chain's verification. Without the base's, the
@@ -662,92 +643,6 @@ export function takeoverTest(worktree,base,chainTest){
 export function takeoverReplacement(plan,o,worktree,decide){
  if(!plan?.command||typeof o.testCommand!=='string'||o.testCommand===plan.command)return null;
  return testCommandStop(plan.command,worktree,decide)?{from:plan.command,to:o.testCommand,why:'guard'}:null;
-}
-/**
- * #2611 (4): the new first review `--restart` starts itself after the re-check limit (the chain's last review `owed` left a
- * High or Medium open after MAX_RECHECKS re-checks). It is started only when facts review-run measures all hold; whether
- * the decision owner allowed a new first review is the user's word in the conversation, kept by the parent Agent (the CLI
- * proves no consent, as for a question decision written for the owner):
- * - limit: `owed` is at the limit with a High or Medium open;
- * - fix-commit: a commit after `owed`'s HEAD that is not of the base and changes files (a base merge, an empty commit or
- *   the same HEAD is no fix). Before the commit (--pre-commit) uncommitted changes stand for it; the call after the
- *   commit checks the commit;
- * - test: the chain was verified by a test (not --no-test) and its command runs at this HEAD before the launch (the
- *   caller refuses the launch when it fails or does not run);
- * - no-escalation: no review of the chain is a design escalation (a record that cannot be read refuses: records);
- * - records: no record of the chain is broken, and its links back are whole;
- * - progress: when the chain itself began with such a start, fewer High and Medium are open now than it carried (the
- *   same fix repeated without progress is refused; each start needs strictly fewer, so the starts end).
- * The request (the Issue and the request file, compared by digest) is the chain's, as its binding holds it.
- * Returns null (not after the limit), {refused: why}, or {retry, conditions, open, chainDir}: `retry` has the shape of
- * partialInitialRetry's answer (head, base, branch, hashes, bindings); `hashes` are filled in by the caller from openChain.
- */
-export function limitSelfRestart({worktree,runs,history,owed,chain,untrusted,baseRef,head,branch,o,decide}){
- if(!atLimit(owed))return null;
- const v=owed.status.review.verdict,refuse=why=>({refused:why}),conditions=[];
- conditions.push({id:'limit',detail:`${owed.outputDir}: 再確認${owed.status.review.round}回の後にHigh ${v.high}件・Medium ${v.medium}件が未解決`});
- // records: the chain's runs from its first review to `owed`, every one usable, with its links back whole.
- if(chain.broken||untrusted.length)return refuse(`使えないレビューの記録がある（${(chain.broken??untrusted.at(-1)).outputDir}）`);
- const at=runs.indexOf(owed),start=runs.slice(0,at+1).findLastIndex(run=>usable(run)&&run.status.review.kind==='initial');
- if(start<0)return refuse('この鎖の初回のレビューの記録が無い');
- const members=runs.slice(start,at+1);
- try{chainStatusFiles(owed);}catch(error){return refuse(`鎖の前のレビューへのつながりを照合できない（${oneLine(error.message,200)}）`);}
- let escalated=null;
- for(const run of members){
-  if(!usable(run))return refuse(`使えないレビューの記録がある（${run.outputDir}）`);
-  let items;try{items=loadReviewStatus([run.outputDir]);}catch(error){return refuse(`レビューの記録を読めない（${run.outputDir}: ${oneLine(error.message,200)}）`);}
-  const bad=items.find(entry=>entryProblem(entry));if(bad)return refuse(`レビューの記録が壊れている（${run.outputDir}: ${oneLine(entryProblem(bad),200)}）`);
-  if(run.status.review.kind==='remediation'&&designEscalationGroup(items)?.kind==='escalate')escalated??=run.outputDir;
- }
- conditions.push({id:'records',detail:`鎖の記録${members.length}件（${members.map(run=>path.basename(run.dir)).join('・')}）が読め、前回へのつながりも照合できた`});
- if(escalated)return refuse(`設計の見直しの鎖である（${escalated}）`);
- conditions.push({id:'no-escalation',detail:'鎖のどの再確認も設計の見直しではない'});
- // fix-commit
- const reviewed=owed.status.targetHead;
- if(!head||!reviewed||!isAncestor(worktree,reviewed,head))return refuse(`前回のレビューのHEAD（${reviewed}）の後に、是正のcommitが無い（今のHEADがその後に続いていない）`);
- const commits=(git(worktree,['rev-list','--no-merges',head,`^${reviewed}`,`^${baseRef}`])??'').split('\n').filter(Boolean);
- const fixes=commits.filter(c=>(git(worktree,['diff-tree','--no-commit-id','--name-only','-r',c])??'')!=='');
- const dirty=Boolean(o.preCommit)&&(git(worktree,['status','--porcelain'])??'')!=='';
- if(!fixes.length&&!dirty)return refuse(`前回のレビューのHEAD（${reviewed}）の後に、是正のcommitが無い（同じHEAD・空のcommit・baseの取込みだけは是正に数えない）`);
- conditions.push({id:'fix-commit',detail:fixes.length?`前回のレビューのHEAD ${reviewed} の後の是正のcommit ${fixes.length}件（${fixes.slice(0,5).map(c=>c.slice(0,12)).join('・')}${fixes.length>5?' ほか':''}）`:'commitの前の変更（commitの後の呼出しが是正のcommitを確かめる）'});
- // The chain's request and verification (its binding), as a re-check of it would take them.
- const bindingOf=chainBinding(history,history.indexOf(runs[start])),chainDir=bindingOf?.dir??null;
- const bound=chainDir?readJson(path.join(chainDir,BINDING_FILE)):null;
- if(bound?.schema!==BINDING_SCHEMA)return refuse('この鎖の元要求と検証の記録（binding.json）が無い。review-runで始めた鎖だけを自分で起動する');
- if(String(bound.issue??'')!==String(o.issue??''))return refuse(`元要求が鎖と違う（鎖: ${bound.issue?`Issue #${bound.issue}`:'Issueなし'}、今回: ${o.issue?`--issue ${o.issue}`:'--issueなし'}）`);
- let given=null;if(o.requestFile!==undefined)try{given=digest(fs.readFileSync(path.resolve(o.requestFile),'utf8'));}catch{given='unreadable';}
- if(given!==(bound.requestFile??null))return refuse(`元要求が鎖と違う（${o.requestFile!==undefined?`--request-file ${o.requestFile}は鎖の初回の依頼と内容が違う`:'鎖は--request-fileの依頼で始まった。同じfileを渡す'}）`);
- if(o.noTest!==undefined)return refuse('--no-testではそのHEADでtestを実行しない');
- if(bound.verification!=='run')return refuse('この鎖はtestで検証していない（--no-test等）。そのHEADでtestが通ったことを確かめられない');
- const adopted=chainTestOf(bound,[...(bindingOf.runs??[]),...members].filter(usable).map(run=>readJson(path.join(run.dir,VERIFIED_FILE))?.test));
- const plan=takeoverTest(worktree,baseRef,adopted);
- if(!plan)return refuse('この鎖の検証の命令が無い（baseのtestCommandの宣言も、記録した--test-commandも無い。作業のbranchだけの宣言は初回のレビューの検証にしない）');
- // A recorded command the guard of this ASC stops cannot run: the --test-command given takes its place, as for a re-check
- // (#2609 A), and the Reviewer reads both commands and the reason (takeoverReplacement). Any other command is refused.
- const replacing=Boolean(takeoverReplacement(plan,o,worktree,decide));
- if(plan.command&&o.testCommand!==undefined&&o.testCommand!==plan.command&&!replacing)return refuse(`鎖の検証の命令（${oneLine(plan.command,200)}）と違う--test-commandが渡された`);
- conditions.push({id:'test',detail:replacing?`鎖の検証の命令（${oneLine(plan.command,200)}）は今のASCのguardが止めるので、--test-commandの命令（${oneLine(o.testCommand,200)}）に差し替え、HEAD ${head} で起動の前に実行し、通った場合だけ起動する（差し替えた事実と新旧の命令は依頼に入る）`:`鎖の検証の命令（${plan.declared?'baseのtestCommandの宣言':oneLine(plan.command,200)}）をHEAD ${head} で起動の前に実行し、通った場合だけ起動する`});
- // progress: a chain that began with such a start must have fewer High and Medium open than that start carried. The
- // start is looked for back along the carried line: a first review that carried findings (another start that took over
- // a failed re-check, partialInitialRetry) continues the chain before it, so the count is not begun again there. A first
- // review that carried nothing ends the line.
- let before=null;
- for(let i=start;i>=0&&!before;i--){
-  const run=runs[i];
-  if(!usable(run)||run.status.review.kind!=='initial')continue;
-  if(fs.existsSync(path.join(run.dir,SELF_RESTART_FILE)))before=path.join(run.dir,SELF_RESTART_FILE);
-  else if(!(Array.isArray(run.status.review.carried?.statusSha256)&&run.status.review.carried.statusSha256.length))break;
- }
- if(before){
-  const prior=readJson(before),was=prior?.schema===SELF_RESTART_SCHEMA?Number(prior.open?.high)+Number(prior.open?.medium):NaN;
-  if(!Number.isSafeInteger(was))return refuse(`前の自分での起動の記録（${before}）を読めない`);
-  if(v.high+v.medium>=was)return refuse(`進展が無い（前の自分での起動はHigh・Medium ${was}件を引き継ぎ、今も${v.high+v.medium}件が未解決）`);
-  conditions.push({id:'progress',detail:`前の自分での起動（${before}）のHigh・Medium ${was}件から${v.high+v.medium}件に減った`});
- }else conditions.push({id:'progress',detail:'この鎖は自分での起動で始まっていない（初めての起動）'});
- const order=['limit','fix-commit','test','no-escalation','records','progress'];
- conditions.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
- return {conditions,open:{high:v.high,medium:v.medium},chainDir,members,
-  retry:{head,branch,hashes:[],bindings:[{binding:plan.command?{...bound,test:plan.command}:bound,requestFile:path.join(chainDir,'request.md'),chain:true}]}};
 }
 const RUN_TRIES=100;
 const nextRunNumber=runs=>runs.length?Number(path.basename(runs.at(-1).dir))+1:1;
@@ -1487,7 +1382,7 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  if(status===null)return stop('ASC review-run: worktreeの状態を読めない。testしていない。commitしていない。Reviewerを起動していない。');
  if(status===''){
   const v=last?.status.review.verdict;
-  if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。判断者の決定（質問への結び付けのasc-question-finding、または指摘への直接のasc-finding-decision）がある指摘だけが残るなら、--pre-commitとcommitを外して同じ命令を実行すると照合の結果を示す。直すコードが無く、検証だけで済む指摘（testを実行していない等）なら、--pre-commitとcommitを外し、--verification-onlyを付けて同じHEADで再確認する（再確認の回数に数える）。Reviewerを起動していない。`);
+  if(v&&v.high+v.medium>0&&last.status.targetHead===git(worktree,['rev-parse','HEAD']))return stop(`ASC review-run: commitする変更が無い。前回のレビュー（${last.outputDir}）のHigh ${v.high}件・Medium ${v.medium}件が未解決のまま、HEADも変わっていない。編集の命令が失敗していないか確かめ（\`;\`で続けた命令の失敗はこの命令を止めない）、直してから同じ命令を実行する。判断者の決定（質問への結び付けのasc-question-finding、または指摘への直接のasc-finding-decision）がある指摘だけが残るなら、--pre-commitとcommitを外して同じ命令を実行すると照合の結果を示す。直すコードが無く、検証だけで済む指摘（testを実行していない等）なら、--pre-commitとcommitを外し、--verification-onlyを付けて同じHEADで再確認する。Reviewerを起動していない。`);
   return stop(`ASC review-run: commitする変更が無い（続くgit commitは失敗する）ので、ここで止めた。HEADをそのままレビューするなら、commitせずに次を実行する: ${cmd('retry')}`);
  }
  const tree=worktreeTree(worktree);
@@ -1752,7 +1647,7 @@ export function findingLines(status,resultText,entries){
  return [`- 前回の指摘でresolved: ${r.resolved.length}件`,...r.open.map(l=>`- ${oneLine(l)}`)];
 }
 
-const roundLabel=review=>review.kind==='initial'?'初回':review.kind===DELTA_KIND?'後のcommitの差分の再確認':`再確認${review.round}/${MAX_RECHECKS}`;
+const roundLabel=review=>review.kind==='initial'?'初回':review.kind===DELTA_KIND?'後のcommitの差分の再確認':`再確認${review.round}`;
 /** The ids of the High and Medium findings left open (the catalogue's ids, a re-check line's leading id), or counts. */
 export function openIds(status,resultText){
  const v=status.review.verdict,counts=`High ${v.high}件・Medium ${v.medium}件`;
@@ -1816,8 +1711,7 @@ export function reviewRunCommands({cli,worktree,args}){
 export function mediumIdentified(evidence,entries){
  if(!evidence?.ok)return false;
  if(!(evidence.counts?.medium>0))return true;
- const list=chainFindingList(evidence.last.items,entries??[]);
- return !list.unread.length&&!list.malformed.length&&!list.findings.some(f=>f.given);
+ return findingsIdentified(chainFindingList(evidence.last.items,entries??[]));
 }
 /**
  * #2778 (review 004 M1): whether `head` is a fix merge-check takes after the chain's one first review without a re-check
@@ -1873,11 +1767,6 @@ export function smallCodeTaken(worktree,{entries,head,base,risk=()=>defaultRiskC
   return {reviewed,files:entries.map(entry=>entry.file).filter(Boolean),deploy};
  }catch{return null;}
 }
-/** The small-code tier of a first review with no High and no question (risk-check's tier, {deploy}), else null. */
-function smallCodeQuick(status,questions,settled,smallCode){
- const v=status.review.verdict;
- return !(status.review.round??0)&&status.review.kind==='initial'&&v.high===0&&!settled&&!questions.length&&!(v.question>0)&&!carriedQuestionDebt(status.review).length?smallCode?.()??null:null;
-}
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
 const retryLine=cmd=>`ASC review-run: 上の原因を直した後に、同じ引数（--restartを含む）でこの命令を実行する: ${cmd('retry')}`;
 /** The next step after a completed review (the rule of review.md「重要度別の是正と再レビュー」, as remediationNote). */
@@ -1893,16 +1782,15 @@ export function nextStep(status,questions=[],design=null,settled=0,smallCode=nul
  // High and no question, a Medium is fixed without a re-check, unless the merge starts a deploy (then a Medium is re-checked).
  const quick=smallCodeQuick(status,questions,settled,smallCode);
  if(hm>0&&quick&&!quick.deploy)return `次: 段はsmall-code。High は無い。Mediumと同じ種類の箇所も確認して直し、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する（認可の過剰な許可の指摘は重要度の表記によらず直す）${CLASS_FIX}。編集の後は最後の行の命令（test・git add・git commitだけ）を実行し、再確認（commitの後のreview-run）はしない。merge-checkには、下の行の --review-status（分割レビューでは各partのstatus.json）をそのまま渡す（merge-checkがPRのHEADで段を計算し直し、small-codeでなくなっていれば再確認を求める）。`;
- if(hm>0&&round>=MAX_RECHECKS)return `次: ${MAX_RECHECKS}回目の再確認でもHigh・Mediumが残った。残った指摘を判断者へ報告する（この命令はもう再確認を起動しない）。${SELF_RESTART_WAY}。`;
  if(hm>0){
   const what=round?'残ったHigh・Mediumを記録で残さず、挙げた箇所と同じ種類の箇所も確認して直し':'High・Mediumと同じ種類の箇所も確認して直し';
-  return `次: ${what}、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）${CLASS_FIX}（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（${round?`最後の`:'1回だけの'}再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
+  return `次: ${what}、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）${CLASS_FIX}（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない）（再確認になる。result.txtの「ASCの是正」のhost-sessionの命令は使わない。命令は最後の行）。`;
  }
  if(questions.length||v.question>0||carriedQuestionDebt(status.review).length){
   const confirmed=questions.length&&questions.every(q=>q.askedBy.at(-1)?.clean);
-  const low=v.low>0?`${closed?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed||round>=MAX_RECHECKS?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!closed?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
+  const low=v.low>0?`${closed?'認可の過剰な許可の指摘は判断者へ報告する。':'認可の過剰な許可の指摘は重要度の表記によらず直す。'}${confirmed?'それ以外のLowはPRに記録する。':'質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRに記録する。通常のLowだけなら再確認は不要。'}${!closed?`直した場合は、編集と同じBashの末尾で ${COMMIT_CHAIN_SHAPE} を実行する（再確認は必須）。`:''}`:'';
   if(confirmed)return `次: 全質問に対象内の再確認記録がある。merge-checkで確認する。${low}`;
-  return `次: 証跡鎖の質問を確認し、処置を決めて報告に書く。届かない仕様の質問は仮の決定で進め、決定を求めて止まらない（質問はmerge-checkを止めない）。${low}${round>=MAX_RECHECKS?'再確認の上限に達したため、対象内の質問が残れば判断者へ報告する。':'対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。'}`;
+  return `次: 証跡鎖の質問を確認し、処置を決めて報告に書く。届かない仕様の質問は仮の決定で進め、決定を求めて止まらない（質問はmerge-checkを止めない）。${low}対象内になった質問は Medium として是正し、変更した場合は test・commit を行い、既に是正済みなら同じHEADのまま、再確認の呼出しに --in-scope-question <id> を付ける。`;
  }
  if(v.low>0&&closed)return '次: 残ったLowはこのPRで直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む（この後にcommitを足した場合は、同じ命令で足したcommitの差分だけを再確認する。再確認なしではmerge-checkが止める）。認可の過剰な許可の指摘だけは記録で残さず判断者へ報告する。';
  if(v.low>0&&quick)return `次: Lowは直さず報告（PR）に残す。これ以上の検証・再実行は不要。報告へ進む。ただし認可の過剰な許可の指摘は重要度の表記によらず直す。段はsmall-code${quick.deploy?'で、mergeで公開・反映される構成なので、試験のfile以外を直した場合は、編集と同じBashの末尾で '+COMMIT_CHAIN_SHAPE+' を実行する（再確認は必須。省くとmerge-checkが止める）。試験のfileだけを直した場合は再確認は要らない':'なので、直した場合も再確認は要らない（review-run --pre-commitの後にcommitする。merge-checkがPRのHEADで段を計算し直す）'}。`;
@@ -1965,7 +1853,7 @@ const chainEntries=run=>{try{return loadReviewStatus(chainStatusFiles(run));}cat
  */
 export function questionChoiceLines(pending,cmdWith,kind){
  const flags=flag=>pending.flatMap(id=>[flag,id]);
- return [`ASC review-run: 再確認の命令に、質問 ${pending.join('、')} の処置が無い。Reviewerを起動していない（${kind==='commit'?'testもcommitもしていない':'再確認の回数は使っていない'}）。質問ごとに到達を1回確かめ、その結果で次のどちらかを実行する（ASCは選ばない。処置なしの再確認は回数を使っても質問を確かめない）。`,
+ return [`ASC review-run: 再確認の命令に、質問 ${pending.join('、')} の処置が無い。Reviewerを起動していない${kind==='commit'?'（testもcommitもしていない）':''}。質問ごとに到達を1回確かめ、その結果で次のどちらかを実行する（ASCは選ばない。処置なしの再確認は質問を確かめない）。`,
   `ASC review-run: 届いた（対象内。Mediumとして是正する）: ${cmdWith(flags('--in-scope-question'))(kind)}`,
   `ASC review-run: 届かない（未確認）: ${cmdWith(flags('--unreached-question'))(kind)}`];
 }
@@ -1995,7 +1883,7 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  // (CodeRabbit on 2793ae7ac) A finding given to a later Reviewer as settled whose decision is no longer in force is open
  // again: the next step is its fix and a new first review of the whole PR, not the report.
  out.push(revoked.length?'次: 決定済みとして後のReviewerに渡した指摘の決定が、今は有効でない。その指摘を直し、PR全体の新しい初回レビューで確かめる（最後の行）。':nextStep(status,questions,design,findingDecisions?settled.size:0,smallCode));
- const round=status.review.round??0,choice=cmdWith&&round<MAX_RECHECKS&&design?.kind!=='escalate'?choiceQuestions(questions,declared):[];
+ const round=status.review.round??0,choice=cmdWith&&design?.kind!=='escalate'?choiceQuestions(questions,declared):[];
  const withFlag=flag=>cmdWith(choice.flatMap(id=>[flag,id]));
  // #2471: a question-only result: the re-check of a reached question is the command with its id; an unreached one needs none.
  // Each line ends with its one command, as every printed command of review-run does.
@@ -2023,24 +1911,24 @@ export function completedLines(status,{cmd,run,again=false,notes=[],questions=[]
  if(v.high+v.medium>0&&allSettled)out.push('ASC review-run: 未解決のHigh・Mediumは、すべて判断者の決定に結び付いている。是正も再確認もしない。次の1つ: 上の--review-statusでmerge-checkを実行する');
  else if(v.high+v.medium>0){
   // (CodeRabbit on 01513982e) With some findings settled, only those bound to no decision are open (their full ids).
-  const ids=settled.size?unbound.join(', '):openIds(status,text),capped=(status.review.round??0)>=MAX_RECHECKS;
-  if(!capped&&design?.kind!=='escalate')out.push(disputeLine(cmd('dispute')));
+  const ids=settled.size?unbound.join(', '):openIds(status,text);
+  if(design?.kind!=='escalate')out.push(disputeLine(cmd('dispute')));
   // #2471: with a question of the chain still without a disposition, the one command is given for each choice, with its ids.
   // The small-code tier without a deploy on merge: the fix is committed without its re-check (merge-check takes it).
   // (CodeRabbit on da9bdff20) The command is built without the re-check (quick), never cut out of the chain's text.
   const quick=design?.kind!=='escalate'?smallCodeQuick(status,questions,settled.size,smallCode):null;
-  const fix=choice.length&&!capped&&design?.kind!=='escalate'?`質問 ${asked} の到達を1回確かめ、上の2行の命令のどちらかを実行する（ASCは選ばない）`:quick&&!quick.deploy?`是正してcommitし、再確認せずに上の --review-status でmerge-checkへ進む（段はsmall-code）: ${cmd('quick')}`:cmd('fix');
-  if(choice.length&&!capped&&design?.kind!=='escalate')out.push(`ASC review-run: 質問 ${asked} が届いた（対象内。Mediumとして是正に含める）なら: ${withFlag('--in-scope-question')('fix')}`,`ASC review-run: 質問 ${asked} が届かない（未確認）なら: ${withFlag('--unreached-question')('fix')}`);
+  const fix=choice.length&&design?.kind!=='escalate'?`質問 ${asked} の到達を1回確かめ、上の2行の命令のどちらかを実行する（ASCは選ばない）`:quick&&!quick.deploy?`是正してcommitし、再確認せずに上の --review-status でmerge-checkへ進む（段はsmall-code）: ${cmd('quick')}`:cmd('fix');
+  if(choice.length&&design?.kind!=='escalate')out.push(`ASC review-run: 質問 ${asked} が届いた（対象内。Mediumとして是正に含める）なら: ${withFlag('--in-scope-question')('fix')}`,`ASC review-run: 質問 ${asked} が届かない（未確認）なら: ${withFlag('--unreached-question')('fix')}`);
   if(design?.kind==='escalate'&&restartGuide)out.push(escalationRestart(restartGuide()));
-  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${design?.kind==='escalate'?'設計の見直しの選択肢を判断者へ報告する':capped?'残った指摘を判断者へ報告する（再確認はもう起動しない）':fix}`);
+  out.push(`ASC review-run: 未解決: ${ids}。完了ではない。次の1つ: ${design?.kind==='escalate'?'設計の見直しの選択肢を判断者へ報告する':fix}`);
  }
  // The earlier records stay open while the chain holds such a finding (host-session), so --restart is refused: the new
  // first review is the host-session command into this record (restartGuide, the same as review-run's stops name).
  if(revoked.length)out.push(`ASC review-run: 決定済みとして後のReviewerに渡した指摘 ${revoked.join('、')} の決定が、今のGitHubでは有効でない（取り消された、または結び付けが無くなった）。merge-checkはこの鎖を止める。完了ではない。次の1つ: その指摘を直してcommitし、PR全体の新しい初回レビューで確かめる（元の指摘を出したレビューを引き継ぐ。review.md「質問の処置」の4）。${restartGuide?restartGuide():'命令はhost-session --diff-base <base>（--previous-reviewなし）'}`);
  return out;
 }
-// The submission rules come only with a verdict that leaves no High or Medium open: a chain that reached the re-check limit
-// with one open goes to the decision maker, not to a PR (independent review L2).
+// The submission rules come only with a verdict that leaves no High or Medium open: a chain with one open is fixed and
+// re-checked, not submitted (independent review L2).
 // #2410: a record of the chain that changed while it was read repeats the check (bounded).
 const reviewChainOnce=run=>verifyEvidenceChain(loadReviewStatus(chainStatusFiles(run)),{allowOpenLast:true,relatedBranches:relatedReviewBranches});
 const reviewChain=run=>retryOnConcurrentChange(()=>reviewChainOnce(run),{failed:evidence=>!evidence.ok});
@@ -2133,23 +2021,22 @@ export async function runReviewRun(args,deps={}){
   return {text:issue.text,reference:referenceSection(readReference(since),readAt,{previous,issueLine:issue.line})};
  };
  const restartTexts=new Map();
- const restartPrompt=(owed=owedRun(runs),verified=null)=>{
+ const restartPrompt=(owed=owedRun(runs))=>{
   const file=owed?.status?.promptFile;if(typeof file!=='string'||!fs.existsSync(file))return null;
   try{
    const name=runName(history),out=path.join(stateDir,`restart-${name}.md`),at=readJson(path.join(owed.dir,SEEN_FILE))?.at;
    fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
    // Made once per call (the commands printed in one call name the same file).
-   const key=`${file}\0${verified?.head??''}\0${owed?.dir}`;
+   const key=`${file}\0${owed?.dir}`;
    if(!restartTexts.has(key)){
     const raw=fs.readFileSync(file,'utf8'),parts=readRequestParts(file),since=chainStartOf(owed);
     // #2753 (review 002 M3): from the parts review-run kept, never by cutting the request at its headings.
     if(parts){
      const readAt=new Date().toISOString(),fresh=refreshedIssueSection(parts,{read:number=>issueOf(worktree,number),readAt});
      const kept=`${fresh.original}${parts.prompts.length?`\n${parts.prompts.join('\n')}\n`:''}`;
-     const body=verified?`${kept}\n${RESTART_VERIFIED_HEADING}\nHEAD ${verified.head}（host-sessionは--expect-headでこのHEADだけをレビューする）\n${verified.lines.map(line=>`- ${line}`).join('\n')}\n`:kept;
-     const text=body+referenceSection(readReference(since),readAt,{previous:previousReference(raw),issueLine:fresh.line});
+     const text=kept+referenceSection(readReference(since),readAt,{previous:previousReference(raw),issueLine:fresh.line});
      restartTexts.set(key,{text,parts:{original:fresh.original,issue:fresh.issue,prompts:parts.prompts}});
-    }else{const made=refreshed(restartRequestText(raw,verified),since,raw,raw);restartTexts.set(key,{text:made.text+made.reference,parts:null});}
+    }else{const made=refreshed(restartRequestText(raw),since,raw,raw);restartTexts.set(key,{text:made.text+made.reference,parts:null});}
    }
    const {text,parts}=restartTexts.get(key);
    fs.writeFileSync(out,text,{mode:0o600});
@@ -2159,9 +2046,7 @@ export async function runReviewRun(args,deps={}){
    return out;
   }catch{return null;}
  };
- // `verified` ({head, lines}): the chain's verification this call ran at a HEAD after the review the limit stopped at
- // (the remediation committed after the last re-check), carried into the request of the new first review.
- const restart=(owed=owedRun(runs),verified=null)=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(owed,verified),expectHead:verified?.head??null,base:(originMerged&&owed?.status.review.base===recordedBase?originBase:owed?.status.review.base)??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
+ const restart=(owed=owedRun(runs))=>approvedRestart({cli,worktree,stateDir,history,prompt:restartPrompt(owed),base:(originMerged&&owed?.status.review.base===recordedBase?originBase:owed?.status.review.base)??originBase??o.base??REVIEW_RUN_DEFAULT_BASE,
   stem:strippedName(owed?.status.name)||o.name||(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,''))||'review'});
  const allowedRestart=()=>`判断者が許可した場合だけ、変更の全体を新しい初回からレビューして指摘を引き継ぐ。${restart()}`;
  // #2502: the new first review of a chain with nothing open that a re-check stop sends to a full review: this call with
@@ -2206,40 +2091,22 @@ export async function runReviewRun(args,deps={}){
  const retryHead=git(worktree,['rev-parse','--verify','HEAD']),retryBranch=currentBranch(worktree);
  const retryHashes=invalidQuestionRetryHashes(runs,retryHead,retryBranch,o.restart);
  const owed=o.restart?owedRun(runs):null;
- // #2611 (4): after the re-check limit, --restart starts the new first review itself when the facts hold (limitSelfRestart).
- let selfStart=null;
  if(owed){
   const v=owed.status.review.verdict;
   if(v.high+v.medium>0){
    if(runDesignEscalation(owed)?.kind==='escalate'){stdout.push(DESIGN_ESCALATION_REPORT,escalationRestart(restart(owed)));return done(2);}
-   const self=limitSelfRestart({worktree,runs,history,owed,chain,untrusted,baseRef:o.base??originBase??REVIEW_RUN_DEFAULT_BASE,head:retryHead,branch:retryBranch,o,decide:deps.toolDecision});
-   if(self?.retry)selfStart=self;
-  if(!selfStart){
-   if(self?.refused)stdout.push(`ASC review-run: 再確認の上限の後の新しい初回を自分で起動しない（${self.refused}）。`);
    stdout.push(chain.broken
     ?`ASC review-run: --restartを受け付けない。使える最後のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、その後の記録（${chain.broken.outputDir}）は使えない（${oneLine(chain.broken.problem,200)}）。新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。使えない記録を元に戻して、--restartなしで再確認する（戻せなければ、未解決の指摘と使えない記録を判断者へ報告する）: ${cmd('next')}`
-    :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。${atLimit(owed)?limitReport(restart()):`指摘を直し、--restartなしで再確認する: ${cmd('fix')}`}`,
-    `ASC review-run: 再確認の上限に達した等で直せない場合は、残った指摘を判断者へ報告する。この命令が未解決の指摘を引き継いで新しい初回を自分で起動するのは、再確認の上限の後に、是正のcommit・そのHEADでの鎖のtestの成功・設計の見直しでないこと・記録が壊れていないこと・前の同じ起動からの進展をすべて確かめた場合だけである。それ以外は、判断者の承認の有無によらず行わない（承認をこの命令から確かめられないため）。`);
+    :`ASC review-run: --restartを受け付けない。前回のレビュー（${owed.outputDir}）にHigh ${v.high}件・Medium ${v.medium}件が未解決で、新しい初回からやり直すと再確認の義務が消える。Reviewerを起動していない。指摘を直し、--restartなしで再確認する: ${cmd('fix')}`);
    return done(2);
-  }
   }
  }
  let initialRetry=null;
- // #2611 (4): the new first review started after the limit carries every open finding of the branch only when they are
- // all the chain's (a review of the branch recorded elsewhere stays the decision owner's, as for #2493's retry).
- const selfRetry=(open,head,mergeBase)=>{
-  const own=new Set(selfStart.members.flatMap(run=>run.statusHashes??[]));
-  return open&&open.statusSha256.length&&open.statusSha256.every(hash=>own.has(hash))?{...selfStart.retry,head,base:mergeBase,hashes:[...new Set(open.statusSha256)]}:null;
- };
- // The open findings of the branch are not this chain's alone, there are none in the shared record (a review elsewhere
- // settled them, or the record cannot say), or HEAD moved since the conditions were checked: nothing is started.
- const selfRetryStop=(open,moved=false)=>`ASC review-run: 再確認の上限の後の新しい初回を自分で起動しない（${moved?'条件を確かめた後にHEADが変わった':!open?'共有のレビュー記録に、引き継ぐ未解決のHigh・Mediumが無い（別の場所のレビューが解決した等。何も引き継がない新しい初回は、この道では起動しない）':'共有のレビュー記録に、この鎖の外の未解決のHigh・Mediumがある'}）。Reviewerを起動していない。${allowedRestart()}`;
  if(o.restart){
   try{
    const base=git(worktree,['merge-base',o.base??originBase??REVIEW_RUN_DEFAULT_BASE,'HEAD']);
    const open=openChain(worktree,{stateDir,required:true,head:retryHead,base});
-   initialRetry=selfStart?selfRetry(open,retryHead,base):!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:retryHead,base,branch:retryBranch,questionHashes:retryHashes,history});
-   if(selfStart&&!initialRetry){stdout.push(selfRetryStop(open));return done(2);}
+   initialRetry=!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:retryHead,base,branch:retryBranch,questionHashes:retryHashes,history});
    if(open&&!initialRetry){
     stdout.push(`ASC review-run: --restartを受け付けない。共有のレビュー記録に未解決のHigh・Mediumがある。${allowedRestart()}`);return done(2);
    }
@@ -2251,7 +2118,7 @@ export async function runReviewRun(args,deps={}){
  const stopped=()=>{if(o.restart)stdout.push(o.preCommit?`ASC review-run: 上の原因を直した後に、同じ引数（--restartを含む）でこの命令を実行する: ${cmd('commit')}`:retryLine(cmd));return done(2);};
  const lastBase=last?.status.review.base;
  if(o.base!==undefined&&last&&lastBase!==o.base){
-  stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）のbaseは${lastBase}で、--base ${o.base}と違う。Reviewerを起動していない。同じ鎖を続けるなら--baseを外す。${restartAdvice(last,restart())}`);
+  stdout.push(`ASC review-run: 前回のレビュー（${last.outputDir}）のbaseは${lastBase}で、--base ${o.base}と違う。Reviewerを起動していない。同じ鎖を続けるなら--baseを外す。${restartAdvice(last)}`);
   return done(2);
  }
  const recheck=Boolean(last);
@@ -2276,7 +2143,7 @@ export async function runReviewRun(args,deps={}){
   // (independent review L1) A question id the chain does not have stops here too, before the test and the commit.
   try{pending=undeclaredQuestionsOf([last.outputDir],{inScopeIds:o.inScopeQuestions??[],unreachedIds:o.unreachedQuestions??[]});}
   catch(error){if(error?.code==='ASC_QUESTION_ID'){stdout.push(`ASC review-run: ${oneLine(error.message,600)}。Reviewerを起動していない（testもcommitもしていない）。idを直して同じ命令を実行する。`);return done(2);}/* host-session reads the chain itself and names its problem */}
-  if(pending.length&&(!refused||refused==='closed'&&o.inScopeQuestions?.length&&round<MAX_RECHECKS)){stdout.push(...questionChoiceLines(pending,cmdWith,'commit'));return done(2);}
+  if(pending.length&&(!refused||refused==='closed'&&o.inScopeQuestions?.length)){stdout.push(...questionChoiceLines(pending,cmdWith,'commit'));return done(2);}
  }
  const chainStart=recheck?runs.findLastIndex(run=>usable(run)&&run.status.review.kind==='initial'):runs.length;
  // #2442: read in the whole record (history): the chain a new first review carried may be settled by it (activeReviewRuns).
@@ -2379,8 +2246,7 @@ export async function runReviewRun(args,deps={}){
  }
  if(!recheck){
   try{const open=openChain(worktree,{stateDir,required:true,head:r.head,base:r.mergeBase});
-   initialRetry=selfStart?(r.head===selfStart.retry.head?selfRetry(open,r.head,r.mergeBase):null):o.restart&&!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:r.head,base:r.mergeBase,branch:currentBranch(worktree),questionHashes:retryHashes,history});
-   if(selfStart&&!initialRetry){stdout.push(selfRetryStop(open,r.head!==selfStart.retry.head));return stopped();}
+   initialRetry=o.restart&&!open&&!retryHashes.length?null:partialInitialRetry(runs,open,{head:r.head,base:r.mergeBase,branch:currentBranch(worktree),questionHashes:retryHashes,history});
    if(open&&!initialRetry){
    stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある。Reviewerを起動していない。記録のある鎖を再確認する。${allowedRestart()}`);return stopped();
   }}catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
@@ -2424,9 +2290,6 @@ export async function runReviewRun(args,deps={}){
     const merged=(open.entries??[open]).every(one=>isAncestor(worktree,one.targetHead,chainBase));
     baseNote=`ASC review-run: 前の鎖の未解決（High ${open.high}、Medium ${open.medium}）はこのレビューが引き継いだ。${merged?`前の鎖がレビューしたHEADは、別の変更でこのレビューの起点（${chainBase.slice(0,9)}）に入っている。`:`前の鎖の起点からこのレビューの起点（${chainBase.slice(0,9)}）までは、Gitの履歴ではbaseの進行だけに見える。`}それがPRの実際のmerge baseかはmerge-checkだけがGitHubで確かめ、通ると前の鎖の記録を解決する（それまで記録は未解決のまま）。`;
    }
-   const questionBranches=branch===null?reviewQuestionBranches(worktree,branch,run.status.detachedBranches??[],snapshots):branches;
-   const records=questionRecordsInRange(worktree,r.head,evidence.initial.items[0].status.diff.mergeBase,questionBranches,{snapshots});
-   if(questionCoverageProblem(records,entries,evidence))return {problem:'先行レビューの質問が今回の証跡鎖に含まれていないため、提出案内を出さない。元の質問と処置を確認する。'};
    // (CodeRabbit on 2793ae7ac) A clean result of a chain that gave findings as settled: their decisions are read again.
    const findingDecisions=entries.some(entry=>entry.status?.review?.decidedFindings?.length)?chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries}):null;
    const lines=completedLines(run.status,{cmd,run,smallCode:smallCode(evidence,entries),...options,...(baseNote?{notes:[...(options?.notes??[]),baseNote]}:{}),questions:evidence.questions,cli,verified:{entries:evidence.last.items,files},findingDecisions,restartGuide:options?.restartGuide??restart});
@@ -2455,11 +2318,10 @@ export async function runReviewRun(args,deps={}){
  // #2843: every changed path matches the official release (risk-check's distribution): no Reviewer; merge-check
  // --distribution checks the match again and the required checks. Recorded as the light verdict is, for the Stop hook.
  if(!recheck&&r.distribution?.kind==='distribution-only'&&!forcedFull&&!initialRetry){
-  let open,questions,snapshots;
-  try{({open,questions,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
+  let open,snapshots;
+  try{({open,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   if(open){stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認する。${allowedRestart()}`);return stopped();}
-  if(questions.length){stdout.push('ASC review-run: 先行レビューの質問があるため、配布物だけの更新として提出できない。質問の発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');return stopped();}
   const saved=saveResult(r);
   try{if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved},snapshots)){verifyRetainedSplitSnapshots(snapshots);stderr.push(LIGHT_UNRECORDED(stateDir));}}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
@@ -2467,14 +2329,13 @@ export async function runReviewRun(args,deps={}){
   return done(0);
  }
  if(!recheck&&r.path==='light'&&!forcedFull&&!initialRetry){
-  let open,questions,snapshots;
-  try{({open,questions,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
+  let open,snapshots;
+  try{({open,snapshots}=lightJudgement(worktree,{stateDir,head:r.head,base:r.mergeBase}));}
   catch(error){stdout.push(`ASC review-run: ${error.message}`);return stopped();}
   if(open){
    stdout.push(`ASC review-run: 先行レビューに未解決の指摘がある（High ${open.high}、Medium ${open.medium}）。既存のレビューを再確認する。${allowedRestart()}`);
    return stopped();
   }
-  if(questions.length){stdout.push('ASC review-run: 先行レビューの質問があるためlightで提出できない。質問の発行元の証跡と処置を確認し、完全なレビュー証跡をmerge-checkへ渡す。');return stopped();}
   const saved=saveResult(r);
   // (CodeRabbit 5th on cddaf73c3) The verdict stays light; a record the Stop hook cannot read is said, with the way on.
   try{if(!saved||!recordLight(stateDir,{head:r.head,base,mergeBase:r.mergeBase,result:saved},snapshots)){verifyRetainedSplitSnapshots(snapshots);stderr.push(LIGHT_UNRECORDED(stateDir));}}
@@ -2819,10 +2680,6 @@ export async function runReviewRun(args,deps={}){
   const evidence=testEvidence(worktree,r.head,{base});
   if(evidence){stdout.push(`ASC review-run: この鎖は検証なしで始まったが、今のHEADにはtestがある（${evidence}）。検証せずに再確認しない。Reviewerを起動していない。testの命令を付けて実行する: ${cmd('next')} --test-command '<testの命令>'`);return done(2);}
  }
- // #2611 (4): the start after the limit needs the chain's test to have run and passed at this HEAD (not only "unrun").
- if(selfStart&&(!verification||verification.unrun)){
-  stdout.push(`ASC review-run: 再確認の上限の後の新しい初回を自分で起動しない（HEAD ${r.head} でtestが実行されていない: ${oneLine(verification?.unrunWhy??verification?.shown??'検証の結果が無い',200)}）。Reviewerを起動していない。${limitReport(restart())}`);return done(2);
- }
  // The command replaced (recheckTestCommand) when this re-check verified with the one given now: said to the parent, and
  // to the Reviewer in the request of the re-check (the verification's lines), as is the command adopted for the chain.
  // A new first review that goes on with the command a failed re-check replaced says the replacement too (that re-check's
@@ -2904,7 +2761,7 @@ export async function runReviewRun(args,deps={}){
  }
  if(!recheck){
   promptFile=path.join(runDir,'request.md');
-  const request=reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design,codeGraph})+(selfStart?referenceSection(readReference(chainStartOf(selfStart.members[0])),undefined,{previous:(()=>{try{return previousReference(fs.readFileSync(selfStart.members.at(-1).status.promptFile,'utf8'));}catch{return null;}})()}):'');
+  const request=reviewRequest({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel,worktree,base,mergeBase:r.mergeBase,head:r.head,reasons:r.reasons??[],verified:verification.request,uncertain:o.uncertain,design,codeGraph});
   fs.writeFileSync(promptFile,request,{flag:'wx',mode:0o600});
   // #2753 (review 002 M3): the parts the re-checks build their requests from.
   const section=originalRequestSection({original,added,issue,issueNumber,issueUnread,requestFile:originalLabel});
@@ -2912,13 +2769,6 @@ export async function runReviewRun(args,deps={}){
  }
  if(r.authorization&&!authorizationShown)fs.writeFileSync(path.join(runDir,AUTHZ_SHOWN_MARK),`${r.head}\n`,{mode:0o600});
  if(o.restart)fs.writeFileSync(path.join(runDir,RESTART_MARK),`${r.head}\n`,{flag:'wx',mode:0o600});
- // #2611 (4): what the start after the limit applied, before the launch (the next start of this chain reads it: progress).
- if(selfStart){
-  const conditions=selfStart.conditions.map(c=>c.id==='test'?{...c,detail:`${c.detail}。結果: ${oneLine(verification.request.join(' '),400)}`}:c.id==='fix-commit'&&c.detail.startsWith('commitの前')?{...c,detail:`HEAD ${r.head} の是正のcommit（commitの前の呼出しの後）`}:c);
-  const record={schema:SELF_RESTART_SCHEMA,at:new Date().toISOString(),head:r.head,base,mergeBase:r.mergeBase,branch:initialRetry.branch,chain:selfStart.members.at(-1).outputDir,open:selfStart.open,carried:initialRetry.hashes,conditions,test:verification.request};
-  fs.writeFileSync(path.join(runDir,SELF_RESTART_FILE),JSON.stringify(record)+'\n',{flag:'wx',mode:0o600});
-  stdout.push(`ASC review-run: 再確認の上限の後、次の条件をすべて確かめたので、未解決のHigh ${selfStart.open.high}件・Medium ${selfStart.open.medium}件を引き継いで新しい初回のレビューを自分で起動した（判断者の許可は会話での利用者の発言として親のAgentが守る。この命令は確かめない。記録: ${path.join(runDir,SELF_RESTART_FILE)}）: ${conditions.map(c=>`${c.id}: ${c.detail}`).join('／')}`);
- }
  const stem=o.name??(recheck?strippedName(last.status.name):(o.issue?`#${o.issue}`:path.basename(worktree).replace(/^\d{8}_\d{6}-/,'')))??'review';
  const name=`${stem||'review'} ${recheck?`再確認${(last.status.review.round??0)+1}`:'独立レビュー'}`;
  const hsArgs=['claude',worktree,'--name',name,'--prompt-file',promptFile,'--output-dir',outputDir,...(recheck?['--previous-review',last.outputDir]:['--diff-base',base,...(r.distribution?.kind==='mixed'?['--distribution']:[])]),...(o.timeout?['--timeout-ms',o.timeout]:[]),
@@ -2951,6 +2801,8 @@ export async function runReviewRun(args,deps={}){
   const options=sessionOptions(hsArgs);
   // #2442: this call made the run directory (newRunDir); a guided host-session claims its own (claimRunDirectory).
   options.runDirOwned=true;
+  // #2862: risk-check's tier of the reviewed HEAD, so host-session's line in result.txt says what nextStep says.
+  options.smallCodeTier=r.tier==='small-code'?{deploy:Boolean(r.deployOnMerge)}:null;
   options.refuseCarriedInitial=true;
   options.allowedRetryHashes=[...new Set([...retryHashes,...(initialRetry?.hashes??[])])];
   options.retryBranch=initialRetry?.branch??retryBranch;
@@ -2988,21 +2840,13 @@ export async function runReviewRun(args,deps={}){
    return done(0);
   }
   if(error?.code==='ASC_OPEN_FINDINGS'){stdout.push(`ASC review-run: 検証中に先行レビューの未解決指摘が増えたため、Reviewerを起動していない。既存の鎖を再確認する。${allowedRestart()}`);return done(2);}
-  const lv=last?.status.review.verdict,open=lv?lv.high+lv.medium:0,round=last?.status.review.round??0;
-  const transition=recheck?reviewTransitions({kind:last.status.review.kind,round,open}).recheck:null;
-  const reached=Boolean(o.inScopeQuestions?.length);
-  const limit=transition?.refused==='limit'||transition?.refused==='closed'&&reached&&round>=MAX_RECHECKS;
   stdout.push(`ASC review-run: ${recheck?'再確認':'独立レビュー'}のReviewerを起動していない（host-sessionが起動前に止めた）: ${oneLine(error.message,600)}`);
-  // The verification this call ran (the chain's command and any added one) at a HEAD after the capped review goes into the
-  // request of the new first review that the limit report names, so that review is not asked without any verification.
-  const verifiedHere=limit&&last&&verification&&!verification.unrun&&Array.isArray(verification.request)&&r.head!==last.status.targetHead?{head:r.head,lines:verification.request}:null;
-  stdout.push(limit?(reached&&open===0?'次: 再確認の上限に達したため、対象内となった質問を判断者へ報告する。':`次: ${limitReport(restart(undefined,verifiedHere))}`)
-   :'次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
-  if(!limit)stdout.push(retryLine(cmd));
+  stdout.push('次: 上の診断を直して同じ命令を実行する（testの失敗ならtestを通してcommitしてから）。直せなければ止めてmergeせず、診断をそのまま利用者へ伝える（自己確認・別Hostへの切替え・読取り制限の無い起動で代えない）。');
+  stdout.push(retryLine(cmd));
   // #2502: a re-check stop that sends the parent to a full review (host-session names the way on) gets the command of
   // it here: a new first review written into this record (review-run continues it), from the base of this call. Whether
   // the chain's first reviewed HEAD is in the base, merge-check tells with GitHub's merge base.
-  if(!limit&&recheck&&last&&String(error?.message).includes(HEAD_IN_BASE_LEAD))
+  if(recheck&&last&&String(error?.message).includes(HEAD_IN_BASE_LEAD))
    stdout.push(`ASC review-run: 全体のレビューが要る場合（この鎖の初回がレビューしたHEADが別の変更でbaseに入った場合を含む。merge-checkがGitHubのmerge baseで判定する）は、merge baseからの新しい初回が前の鎖の未解決の指摘を引き継ぐ。${openOf(last)>0?allowedRestart():''}`,
     ...(openOf(last)>0?[]:[`次: 新しい初回からレビューする: ${headInBaseRestart()}`]));
   return done(1);

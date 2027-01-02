@@ -19,7 +19,7 @@ import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {setTimeout,clearTimeout} from 'node:timers';
 // The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
 const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
-import {questionCoverageProblem,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT} from '../src/review-evidence.mjs';
+import {carriedQuestionMatches,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT,sameHeadRecheck} from '../src/review-evidence.mjs';
 
 // #2254: a run inside a parent Codex sandbox inherits CODEX_SANDBOX, which changes the diagnosed cause; tests set it themselves.
 delete process.env.CODEX_SANDBOX;
@@ -1343,9 +1343,9 @@ test('claude: a result with High/Medium carries the re-check line before its ver
  const text=fs.readFileSync(path.join(first.outputDir,'result.txt'),'utf8'),lines=text.trimEnd().split('\n');
  assert.equal(lines.at(-1),'ASC-REVIEW high=1 medium=0 low=1');assert.deepEqual(first.status.review.verdict,{high:1,medium:0,low:1});assert.equal(first.status.review.resultSha256,sha(text));
  const note=lines.at(-2),next=`${fs.realpathSync(first.outputDir)}-recheck1`;
- assert(note.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：')&&note.includes('High・Mediumを記録で残さず')&&note.includes('反例を列挙に足さず')&&note.includes('1回だけ再確認をする: node '),note);
+ assert(note.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：')&&note.includes('High・Mediumを記録で残さず')&&note.includes('反例を列挙に足さず')&&note.includes('再確認をする: node '),note);
  assert.equal(first.status.review.remediationNoteSha256,sha(note));
- assert.match(note,/testだけ.*probe pre .*同じ検証を通してcommit.*probe post .*1回だけ再確認/);
+ assert.match(note,/testだけ.*probe pre .*同じ検証を通してcommit.*probe post .*再確認をする/);
  // #2268: the order (the test uncommitted at pre) and the places of the same kind (a test with --where, or a reason).
  assert.match(note,/testだけを足し[^「]*--where[^「]*--not-applicable "\$id:<箇所>" --reason[^「]*commitせずに[^「]*「node [^」]+ probe pre /,note);
  assert(!note.includes('--diff-path'),note);
@@ -1402,7 +1402,7 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  const medium=await f.review('M1 rounding.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:f.branch});
  const mediumNote=fs.readFileSync(path.join(medium.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2);
  assert.match(mediumNote,/probe pre .*probe post /);
- assert(mediumNote.includes('1回だけ再確認をする: node ')&&mediumNote.includes(`--previous-review ${shellArg(fs.realpathSync(medium.outputDir))} `),mediumNote);
+ assert(mediumNote.includes('再確認をする: node ')&&mediumNote.includes(`--previous-review ${shellArg(fs.realpathSync(medium.outputDir))} `),mediumNote);
  // An asc-findings block just before the verdict line is not read or recorded; the note goes between its closing fence and the verdict.
  const inventory='## ASC findings\nM1 rounding.\n```asc-findings\n[{"id":"M1","severity":"Medium","basis":"requirement","where":"a.mjs:1","counterexample":"total(0.57) -> 57","expressible":"test"}]\n```\nASC-REVIEW high=0 medium=1 low=0\n';
  const listed=await f.review(inventory,{diffBase:f.branch});
@@ -1424,7 +1424,7 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  // Another file: the declared test (marker.test.mjs) still passes, so the re-check gate lets it run (#2179).
  f.commit('blank-fix.txt','BLANK FIX\n');
  const blankNext=await f.review('H1 resolved.\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[blank.outputDir]});
- assert(blankNext.sent.includes('H1\n')&&!blankNext.sent.includes('1回だけ再確認をする'),'ASC\'s line before a fence with a blank line is left out');
+ assert(blankNext.sent.includes('H1\n')&&!blankNext.sent.includes('再確認をする: node '),'ASC\'s line before a fence with a blank line is left out');
 });
 // #2179 review of this change: the other routes, the last round, a split first review, a long name, and a Reviewer line
 // that starts like ASC's line (only ASC's own line before the verdict is left out of the next request).
@@ -1448,11 +1448,12 @@ test('claude/codex: the re-check line per route and round; a Reviewer line like 
  const first=await f.review(`${own}\nH1 rounding.\nASC-REVIEW high=1 medium=0 low=0\n`,{diffBase:f.branch});
  f.commit('marker.txt','FIX 1\n');
  const second=await f.review('H1 still.\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[first.outputDir]});
- assert(second.sent.includes(own)&&second.sent.includes('H1 rounding.')&&!second.sent.includes('1回だけ再確認をする'),'Only ASC\'s own line is left out');
+ assert(second.sent.includes(own)&&second.sent.includes('H1 rounding.')&&!second.sent.includes('再確認をする: node '),'Only ASC\'s own line is left out');
  f.commit('marker.txt','FIX 2\n');
  const third=await f.review('H1 still.\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[second.outputDir]});
  assert.equal(third.status.review.round,2);
- assert.equal(noteOf(third.outputDir),`${mark}2回目の再確認でもHigh・Mediumが残った。是正をやめ、残った指摘を判断者へ報告する（再確認はもう起動できない）。`);
+ // #2865: no round limit: after the second re-check the line still names the fix and the next re-check.
+ {const note=noteOf(third.outputDir);assert(note.startsWith(mark)&&note.includes('--previous-review ')&&!note.includes('再確認はもう起動できない'),note);}
  assert.equal(third.status.review.resultSha256,sha(fs.readFileSync(path.join(third.outputDir,'result.txt'))));
  // A first review split with --diff-path names the other parts; a long name is cut to pass the 200-character limit.
  const g=recheckFixture(t);g.commit('a.txt','A\n');g.commit('b.txt','B\n');
@@ -1461,7 +1462,7 @@ test('claude/codex: the re-check line per route and round; a Reviewer line like 
  const splitNote=noteOf(split.outputDir);
  // #2247 review M2: a split part sees only its own verdict and diff, so even a plain Medium there names the re-check.
  const splitMedium=await g.review('M1.\nASC-REVIEW high=0 medium=1 low=0\n',{diffBase:g.branch,diffPaths:['a.txt']});
- assert(noteOf(splitMedium.outputDir).includes('1回だけ再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node '),noteOf(splitMedium.outputDir));
+ assert(noteOf(splitMedium.outputDir).includes('再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node '),noteOf(splitMedium.outputDir));
  // #2247 CodeRabbit: the split note comes before the command, which ends the line with the quoted result.txt path.
  assert(splitNote.includes('再確認をする（--diff-pathで分けた他の範囲の出力先も--previous-reviewで続けて渡す）: node ')&&/-recheck1\/result\.txt'?$/.test(splitNote),splitNote);
  const printed=/--name '([^']+)'/.exec(splitNote)[1];
@@ -1507,7 +1508,7 @@ test('claude: --previous-review sends the previous findings, the fix diff since 
  assert.deepEqual([fixedAgain.status.review.kind,fixedAgain.status.review.round],['remediation',1]);
  assert(fixedAgain.sent.includes('## ASC re-check after remediation'));
 });
-test('claude: a re-check after a Low-only first review runs once, and a third re-check is refused',async t=>{
+test('claude: a re-check after a Low-only first review runs once, and a third re-check follows the next fix (#2865: no round limit)',async t=>{
  const f=recheckFixture(t);
  const low=await f.review('L1 wording.\nASC-REVIEW high=0 medium=0 low=1\n',{diffBase:f.branch});
  f.commit('marker.txt','WORDING\n');
@@ -1516,7 +1517,8 @@ test('claude: a re-check after a Low-only first review runs once, and a third re
  let previous=await g.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:g.branch});
  for(const round of [1,2]){g.commit('marker.txt',`FIX ${round}\n`);previous=await g.review('H1 still\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[previous.outputDir]});assert.equal(previous.status.review.round,round);}
  g.commit('marker.txt','FIX 3\n');
- await assert.rejects(g.review('x\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[previous.outputDir]}),/2 re-checks have been run\. Stop and report/);
+ const third=await g.review('H1 resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[previous.outputDir]});
+ assert.equal(third.status.review.round,3);assert(third.sent.includes('This is re-check 3. ')&&!third.sent.includes('at most'));
 });
 // #2179 independent review M1: a question found reached (対象内) is given to the re-check by its id; the request asks the
 // Reviewer to confirm it as a previous Medium finding, status.json records it by the raising review's hash, and
@@ -1750,17 +1752,17 @@ test('#2834: a new first review starts on a branch whose earlier question result
  // Every question is a carried question of the chain; the one without an answer stays unconfirmed (merge-check stops on it).
  const chain=verifyEvidenceChain([entry],{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
  assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),carried.map((q,i)=>[`r0-${q.source}-Q1`,i<count-1?[true]:[]]));
- // merge-check's coverage of the ledger: the new form matches, as the whole result (before #2834) still does; a part with
+ // The carried records match the ledger: the new form matches, as the whole result (before #2834) still does; a part with
  // another hash, a part without its hash, or a changed part matches nothing.
  const records=questionRecordsInRange(f.target,entry.status.targetHead,entry.status.diff.mergeBase,[entry.status.branch]);
  assert.equal(records.length,count);
- const withCarried=list=>[{...entry,status:{...entry.status,review:{...entry.status.review,carriedQuestions:list}}}];
- assert.equal(questionCoverageProblem(records,withCarried(carried),chain),null);
+ const matched=list=>records.every(record=>list.some(q=>carriedQuestionMatches(q,record)));
+ assert(matched(carried));
  const whole=records.map(r=>({source:r.source,count:r.count??1,result:r.result,raisedAt:r.raisedAt??null}));
  assert(Buffer.byteLength(JSON.stringify(whole))>262144,'the reproduction is over the limit before #2834');
- assert.equal(questionCoverageProblem(records,withCarried(whole),chain),null);
+ assert(matched(whole));
  for(const bad of [{resultSha256:'0'.repeat(64)},{resultSha256:undefined},{result:carried[0].result.replace('reach','avoid')}])
-  assert.match(questionCoverageProblem(records,withCarried([{...carried[0],...bad},...carried.slice(1)]),chain),/An earlier review question is absent/);
+  assert(!matched([{...carried[0],...bad},...carried.slice(1)]));
 });
 test('#2834: under the request limit a carried result keeps its findings, so a question that names one keeps it',async t=>{
  const f=recheckFixture(t);
@@ -1928,7 +1930,7 @@ test('re-check gate: a failing declared test stops the re-check before any outpu
  const recheck={previousReviews:[first.outputDir],outputDir};
  const error=await runHostSession({...f.options,cwd:f.target,diffPaths:[],...recheck}).then(()=>null,e=>e);
  assert(error,'The re-check is refused');
- assert.equal(error.message,`ASC host-session: 再確認を起動していない。宣言されたtest（node check.mjs ${shellArg(f.log)}）がHEAD ${broken.slice(0,12)}で失敗した（exit 1。末尾：first line / marker is BROKEN）。是正を直し、testを通してcommitしてから、同じコマンドで再確認を起動する。再確認の回数は消費していない。`);
+ assert.equal(error.message,`ASC host-session: 再確認を起動していない。宣言されたtest（node check.mjs ${shellArg(f.log)}）がHEAD ${broken.slice(0,12)}で失敗した（exit 1。末尾：first line / marker is BROKEN）。是正を直し、testを通してcommitしてから、同じコマンドで再確認を起動する。`);
  assert.equal(f.runs(),1);assert.equal(f.launches(),launched,'The Host is not launched');
  assert.equal(fs.existsSync(outputDir),false,'No output directory, no status.json');
  // The CLI: exit 1, and the stop is the last line of stderr.
@@ -1982,7 +1984,7 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const runner=path.join(g.root,'no-such-runner'),gOut=path.join(g.root,'missing-recheck'),gRecheck={...g.options,cwd:g.target,diffPaths:[],previousReviews:[gFirst.outputDir],outputDir:gOut};
  g.commit('.agent-skill-chain/light-path.json',JSON.stringify({testCommand:[runner]}));errors.length=0;
  for(const platform of ['linux','darwin']){
-  await assert.rejects(captured(()=>runHostSession({...gRecheck,recheckTestPlatform:platform})),new RegExp(`^Error: ASC host-session: 再確認を起動していない。宣言されたtest（${shellArg(runner).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}）を起動できない（.*ENOENT.*）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。再確認の回数は消費していない。$`));
+  await assert.rejects(captured(()=>runHostSession({...gRecheck,recheckTestPlatform:platform})),new RegExp(`^Error: ASC host-session: 再確認を起動していない。宣言されたtest（${shellArg(runner).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}）を起動できない（.*ENOENT.*）。commandが見つからないか実行できない。依存の導入等で起動できるようにしてから、同じコマンドで再確認を起動する。$`));
   assert.equal(fs.existsSync(gOut),false,'No output directory, no status.json');
  }
  assert(!errors.some(line=>line.includes('宣言されたtest')),errors.join(''));
@@ -2000,7 +2002,7 @@ test('re-check gate: no declaration runs nothing; a timeout warns and launches; 
  const h=gateFixture(t);
  const hFirst=await h.review('H1.\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:h.branch});
  h.commit('mode.txt','tracked\n');
- await assert.rejects(h.review('x',{previousReviews:[hFirst.outputDir]}),/^Error: ASC host-session: 再確認を起動していない。宣言されたtest（node check\.mjs .*）の実行で追跡fileかHEADが変わった（marker\.txt）。.*再確認の回数は消費していない。$/);
+ await assert.rejects(h.review('x',{previousReviews:[hFirst.outputDir]}),/^Error: ASC host-session: 再確認を起動していない。宣言されたtest（node check\.mjs .*）の実行で追跡fileかHEADが変わった（marker\.txt）。.*同じコマンドで再確認を起動する。$/);
  assert.equal(fs.existsSync(path.join(h.root,'review-2')),false);
  git(h.target,'checkout','--','marker.txt');
  // A test that leaves an untracked file: the re-check runs with the diff and the counts taken after the run.
@@ -2016,7 +2018,7 @@ test('re-check gate: an unreadable declaration stops before any output; a file w
  const outputDir=path.join(f.root,'recheck'),recheck={...f.options,cwd:f.target,diffPaths:[],previousReviews:[first.outputDir],outputDir};
  for(const [text,reason] of [['{"testCommand":','JSONのobjectとして読めない'],['[]','JSONのobjectとして読めない'],['{"testCommand":"npm test"}','testCommandが空でない文字列の配列でない'],['{"testCommand":[]}','testCommandが空でない文字列の配列でない'],['{"testCommand":["node",42]}','testCommandが空でない文字列の配列でない']]){
   const head=f.commit(file,text);
-  await assert.rejects(runHostSession(recheck),{message:`ASC host-session: 再確認を起動していない。.agent-skill-chain/light-path.jsonをHEAD ${head.slice(0,12)}で読めない（${reason}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。再確認の回数は消費していない。`},text);
+  await assert.rejects(runHostSession(recheck),{message:`ASC host-session: 再確認を起動していない。.agent-skill-chain/light-path.jsonをHEAD ${head.slice(0,12)}で読めない（${reason}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。`},text);
   assert.equal(fs.existsSync(outputDir),false,text);
  }
  assert.equal(f.runs(),0);
@@ -2313,9 +2315,9 @@ test('probe guidance uses the reviewed commit, not the current HEAD or uncommitt
  const state={targetDirectory,targetHead:plainScript,review:{kind:'initial',round:0}};
  const medium={high:0,medium:1,low:0};
  assert.equal(probeWorktree(state,medium),f.target,'probe runs from the root even for a review of a subdirectory');
- // #2268: re-check 1 with a High or Medium left gets the steps too; after re-check 2 the loop stops (no steps).
+ // #2268: a re-check with a High or Medium left gets the steps too, at any round (#2865: no round limit).
  assert.equal(probeWorktree({...state,review:{kind:'remediation',round:1}},medium),f.target);
- assert.equal(probeWorktree({...state,review:{kind:'remediation',round:2}},medium),null);
+ assert.equal(probeWorktree({...state,review:{kind:'remediation',round:2}},medium),f.target);
  assert.equal(probeWorktree({...state,review:undefined},medium),null);
  // #2268 criterion 1: a check of base merge resolutions (#2306) is round 0 but not a first review: no steps.
  assert.equal(probeWorktree({...state,review:{kind:'merge-resolution',round:0}},medium),null);
@@ -2378,12 +2380,70 @@ test('#2348 design escalation retains new and carried question guidance without 
  assert(beside.includes(`r0-${carried}-Q1`)&&!beside.includes(`r0-${zero.source}-Q1`),beside);
 });
 
+// #2862: host-session's line and review-run's next step agree on whether a fix needs a re-check: the small-code tier
+// (risk-check's, given as review-run passes it) × deploy on merge × verdict, on both routes (review-run's record, manual).
+test('remediationNote: the re-check need follows the small-code tier as review-run nextStep does (#2862)',async()=>{
+ const {nextStep,mediumIdentified}=await import('../src/review-run.mjs');
+ const dir=tempDir('asc-2862-');
+ try{
+  const w=path.join(dir,'w');fs.mkdirSync(w);assert.equal(spawnSync('git',['-C',w,'init','-q'],{encoding:'utf8'}).status,0);
+  const managed=path.join(w,'.git','asc-review','001','review'),manual=path.join(dir,'manual','review');
+  for(const d of [managed,manual])fs.mkdirSync(d,{recursive:true});
+  const verdicts={low:{high:0,medium:0,low:1},medium:{high:0,medium:1,low:0},high:{high:1,medium:0,low:0}};
+  const line=v=>`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}`;
+  // The asc-findings catalogue of the result (as a Reviewer writes it), so each High or Medium is identified.
+  const found=v=>[...Array.from({length:v.high},(_,i)=>({id:`H${i+1}`,severity:'High'})),...Array.from({length:v.medium},(_,i)=>({id:`M${i+1}`,severity:'Medium'})),...Array.from({length:v.low},(_,i)=>({id:`L${i+1}`,severity:'Low'}))].map(f=>({...f,basis:'requirement',where:'a.mjs:1',counterexample:'x',expressible:'test',sameKind:[]}));
+  const result=v=>`x\n## ASC findings\n\`\`\`asc-findings\n${JSON.stringify(found(v))}\n\`\`\`\n${line(v)}\n`;
+  for(const [tierName,tier] of [['normal',null],['small-code',{deploy:false}],['small-code deploy',{deploy:true}]])for(const [kind,v] of Object.entries(verdicts))for(const outputDir of [managed,manual]){
+   const review={kind:'initial',round:0,verdict:v};
+   const note=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir,promptFile:'/p.md',review,resultText:result(v)},'/cli.mjs',()=>tier);
+   const step=nextStep({review},[],null,0,()=>tier);
+   const at=`${tierName} ${kind} ${outputDir===managed?'review-run':'manual'}: ${note}\n${step}`;
+   // review-run's words for "a fix needs no re-check" (Low: 直した場合も再確認は要らない; Medium: 再確認…はしない).
+   const stepFree=/直した場合も再確認は要らない|再確認（commitの後のreview-run）はしない/.test(step);
+   const noteFree=/直した場合も再確認は要らない|同じ検証を通してcommitする。再確認は要らない/.test(note);
+   assert.equal(noteFree,stepFree,at);
+   assert.equal(noteFree,tier!==null&&!tier.deploy&&kind!=='high',at);
+   // A deploy on merge: a Low fix of test files alone needs none, any other fix one (as nextStep and merge-check).
+   if(tier?.deploy&&kind==='low')assert(note.includes('試験のfileだけを直した場合は再確認は要らない')&&note.includes('試験のfile以外を直した場合はその後の再確認は必須'),at);
+   // review-run's record: the chain without the re-check after the commit (commitChain after:null), as nextStep's quick.
+   const free=`git -C ${shellArg(w)} commit -F '<commit messageのfile（worktreeの外）>'`;
+   if(noteFree&&outputDir===managed)assert(note.endsWith(free)||note.includes(`${free} ／ `),at);
+   // Without the tier (unreadable, or not small-code) the line is as before: the re-check after a fix.
+   if(tier===null&&kind==='low')assert(note.includes('その後の再確認は必須')||note.includes('再確認は必須'),at);
+  }
+  // (review M1) A Medium merge-check cannot read from the records (no catalogue, or a finding given as decided) keeps the
+  // re-check, as review-run's mediumIdentified gives no small-code tier for it (nextStep with no tier).
+  for(const [why,resultText,extra] of [['no catalogue',`x\n${line(verdicts.medium)}\n`,{}],['decided finding',result(verdicts.medium),{decidedFindings:[{id:`f-${'a'.repeat(64)}-M1`}]}]])for(const outputDir of [managed,manual]){
+   const review={kind:'initial',round:0,verdict:verdicts.medium,...extra};
+   const note=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir,promptFile:'/p.md',review,resultText},'/cli.mjs',()=>({deploy:false}));
+   // (re-check L1) review-run's tier for the same record: small-code only where its mediumIdentified reads the Medium.
+   const items=[{status:{outputDir,review},result:resultText}];
+   const step=nextStep({review},[],null,0,()=>mediumIdentified({ok:true,counts:verdicts.medium,last:{items}},items)?{deploy:false}:null);
+   assert(!note.includes('段はsmall-code')&&!/再確認は要らない/.test(note),`${why}: ${note}`);
+   assert(!/再確認（commitの後のreview-run）はしない/.test(step),step);
+  }
+  // (review M1, same kind) A split review's joined line reads its parts (findingItems): a part whose Medium is not in a
+  // readable catalogue keeps the re-check; every part read gives none.
+  const part=(v,text)=>({status:{outputDir:manual,review:{kind:'initial',round:0,verdict:v}},result:text});
+  const joined=items=>remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir:manual,promptFile:'/p.md',review:{kind:'initial',round:0,verdict:verdicts.medium},resultText:line(verdicts.medium),findingItems:items,split:{root:manual,index:0,count:2,name:'7',questionIds:[]}},'/cli.mjs',()=>({deploy:false}));
+  assert(joined([part(verdicts.medium,result(verdicts.medium)),part({high:0,medium:0,low:0},result({high:0,medium:0,low:0}))]).includes('再確認は要らない'));
+  const unread=joined([part(verdicts.medium,`x\n${line(verdicts.medium)}\n`),part({high:0,medium:0,low:0},result({high:0,medium:0,low:0}))]);
+  assert(!unread.includes('段はsmall-code')&&!unread.includes('再確認は要らない'),unread);
+  // A re-check (round 1) is no first review: the tier does not change its line.
+  const later=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir:manual,promptFile:'/p.md',review:{kind:'remediation',round:1,verdict:verdicts.medium},resultText:`x\n${line(verdicts.medium)}\n`},'/cli.mjs',()=>({deploy:false}));
+  assert(!later.includes('段はsmall-code')&&later.includes('再確認をする'),later);
+  // Without a tier given, host-session reads risk-check itself: a target it cannot read is not small-code (fail closed).
+  const own=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,targetHead:'0'.repeat(40),diff:{base:'main',coveredPathList:['x'],changedPaths:1},outputDir:manual,promptFile:'/p.md',review:{kind:'initial',round:0,verdict:verdicts.low},resultText:`x\n${line(verdicts.low)}\n`},'/cli.mjs');
+  assert(!own.includes('段はsmall-code')&&own.includes('その後の再確認は必須'),own);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 // #2179 (owner, 2026-12-11: the re-check is kept) and #2192: every High or Medium gets the re-check command until the
 // second re-check, after which any High or Medium stops the loop; Low only gets no line.
-test('remediationNote: the re-check command for any High or Medium; a stop after the second re-check',()=>{
+test('remediationNote: the re-check command for any High or Medium at any round (#2865)',()=>{
  const state=(round,verdict)=>({host:'claude',model:'opus',name:'7 独立レビュー',targetDirectory:'/w',outputDir:'/o/review',promptFile:'/p.md',review:{round},resultText:`x\n${Number(/question=(\d+)/.exec(verdict)?.[1]??0)?'## ASC questions\n'+Array.from({length:Number(/question=(\d+)/.exec(verdict)[1])},(_,i)=>`Q${i+1} fixture question`).join('\n')+'\n':''}${verdict}\n`});
  const M='ASC-REVIEW high=0 medium=1 low=0',H='ASC-REVIEW high=1 medium=0 low=0';
- for(const [round,verdict,want] of [[0,M,'command'],[0,H,'command'],[1,M,'command'],[1,H,'command'],[2,M,'stop'],[2,H,'stop']]){
+ for(const [round,verdict,want] of [[0,M,'command'],[0,H,'command'],[1,M,'command'],[1,H,'command'],[2,M,'command'],[2,H,'command'],[5,H,'command']]){
   const note=remediationNote(state(round,verdict),'/cli.mjs');
   const got=note.includes('判断者へ報告')?'stop':note.includes('--previous-review /o/review')?'command':'?';
   assert.equal(got,want,`${round} ${verdict}: ${note}`);
@@ -2406,7 +2466,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
    const other=at(round,verdict,manual);
    assert(other.includes(`${shellArg('/cli.mjs')} host-session claude ${q} `)&&other.includes(`--previous-review ${shellArg(manual)}`)&&!other.includes('review-run'),other);
   }
-  assert.match(at(2,M,path.join(w,'.git','asc-review','003','review')),/判断者へ報告/);
+  assert.doesNotMatch(at(2,M,path.join(w,'.git','asc-review','003','review')),/判断者へ報告/);
  }finally{fs.rmSync(rr,{recursive:true,force:true});}
  // #2179: Low only gets the line in the first review; Low only in a re-check and no finding get none.
  // #2179 review M2: without a diff ASC cannot tell whether authorization changed, so the line keeps the caveat (fail closed).
@@ -2444,29 +2504,36 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
   assert(!without.includes('asc-question')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);
   if(round===0&&verdict.includes('medium=0')){assert(with_.includes(questionNote(round,n))&&with_.includes('質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し')&&with_.includes('通常のLowだけなら再確認は不要'),with_);}
   else{
-   // #2471: before the second re-check the command is given for each disposition of this review's questions, with their ids.
+   // #2471: the command is given for each disposition of this review's questions, with their ids.
    const at=without.lastIndexOf(': node '),command=without.slice(at+2),ids=Array.from({length:n},(_,i)=>`r${round}-Q${i+1}`);
    const flagged=flag=>command.replace(' --prompt-file ',`${ids.map(id=>` ${flag} ${id}`).join('')} --prompt-file `);
    const choice=`質問${ids.join('、')}ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届いたら（対象内）: ${flagged('--in-scope-question')} ／ 届かなければ（未確認）: ${flagged('--unreached-question')}`;
-   const expected=(round<2?without.slice(0,at+2)+choice:without).replace(MARK,MARK+questionNote(round,n));
-   assert.equal(with_,expected,`${round} ${verdict}: the question words and, before the last re-check, each disposition are added`);
+   const expected=(without.slice(0,at+2)+choice).replace(MARK,MARK+questionNote(round,n));
+   assert.equal(with_,expected,`${round} ${verdict}: the question words and each disposition are added (#2865: at any round)`);
   }
   assert.equal(remediationNote(state(round,verdict.replace(/ question=\d+$/,' question=0')),'/cli.mjs'),without);
  }
  // Questions alone get the line too (merge-check stops on them): a first review with the re-check command for a question
  // found reachable; a re-check without High or Medium with no command, since host-session would refuse that re-check.
  const inherited=[{source:'a'.repeat(64),count:1,result:'Q1 Reach'}];
- for(const round of [1,2]){const st=state(round,'ASC-REVIEW high=0 medium=0 low=1 question=0');st.review.carriedQuestions=inherited;const note=remediationNote(st,'/cli.mjs');assert(note.includes('--in-scope-question <id>'),note);assert.equal(note.includes('再確認をもう起動できない'),round===2,note);if(round===1)assert(note.includes('最後の再確認をする'),note);}
+ for(const round of [1,2]){const st=state(round,'ASC-REVIEW high=0 medium=0 low=1 question=0');st.review.carriedQuestions=inherited;const note=remediationNote(st,'/cli.mjs');assert(note.includes('--in-scope-question <id>'),note);assert.equal(note.includes('再確認をもう起動できない'),false,note);assert(note.includes('再確認をする: ')&&!note.includes('最後の再確認'),note);} // #2865: no round limit
  const alone=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=0 question=2'),'/cli.mjs');
- assert(alone.startsWith(`${MARK}${questionNote(0,2)}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて1回だけ再確認をする: 質問r0-Q1、r0-Q2ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review --in-scope-question r0-Q1 --in-scope-question r0-Q2 --prompt-file ')&&alone.includes(' ／ 届かなければ（未確認）: node /cli.mjs host-session claude /w ')&&alone.includes('--previous-review /o/review --unreached-question r0-Q1 --unreached-question r0-Q2 --prompt-file ')&&!alone.includes('probe '),alone);
+ assert(alone.startsWith(`${MARK}${questionNote(0,2)}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする: 質問r0-Q1、r0-Q2ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届かなければ（未確認）の質問だけなら再確認は要らない（変えるものの無い同じHEADの再確認は起動できない）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&alone.includes('--previous-review /o/review --in-scope-question r0-Q1 --in-scope-question r0-Q2 --prompt-file ')&&!alone.includes('probe '),alone);
+ // CodeRabbit on #2868: with nothing to change, every re-check the line offers is one host-session runs at the same HEAD:
+ // no --unreached-question command (sameHeadRecheck refuses it, remediationScope: "Nothing was committed"), and the line
+ // ends with the in-scope command. With a Low, the unreached command is offered only for a committed Low fix.
+ assert(!alone.slice(alone.indexOf('ごとに到達で選ぶ')).includes('--unreached-question')&&/--in-scope-question r0-Q2 --prompt-file \S+ --output-dir \S+ && cat \S+$/.test(alone),alone);
+ assert.equal(sameHeadRecheck({open:0,inScope:0}),false);assert.equal(sameHeadRecheck({open:0,inScope:2}),true);
+ for(const round of [0,2]){const low=remediationNote(state(round,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');assert(low.includes(`届かなければ（未確認）の質問だけなら、Lowを直してcommitしない限り再確認は要らない（変えるものの無い同じHEADの再確認は起動できない）。届いたら（対象内）: node /cli.mjs`)&&low.includes(` ／ 届かない質問を残してLowを直してcommitしたなら（未確認）: node /cli.mjs host-session claude /w `)&&low.includes(`--unreached-question r${round}-Q1 --prompt-file`),low);}
  // #2179 independent review M1: a question of re-check 1 found reached gets the last re-check (host-session runs it with
- // --in-scope-question); after re-check 2 it goes to the decision owner.
+ // --in-scope-question) at any round (#2865).
  const mixed=remediationNote(state(0,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');
  assert(mixed.includes('認可の過剰な許可の指摘は重要度の表記によらず直す。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。'),mixed);
  assert(mixed.includes('既に是正済みなら同じHEADのまま'),mixed);
  const one=remediationNote(state(1,'ASC-REVIEW high=0 medium=0 low=1 question=1'),'/cli.mjs');
- assert(one.startsWith(`${MARK}${questionNote(1,1)}認可の過剰な許可は判断者へ報告する。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて最後の再確認をする: 質問r1-Q1ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --in-scope-question r1-Q1 --prompt-file')&&one.includes('--previous-review /o/review --unreached-question r1-Q1 --prompt-file'),one);
- assert.equal(remediationNote(state(2,'ASC-REVIEW high=0 medium=0 low=0 question=1'),'/cli.mjs'),`${MARK}${questionNote(2,1)}届いた質問は、再確認をもう起動できないため判断者へ報告する。`);
+ assert(one.startsWith(`${MARK}${questionNote(1,1)}認可の過剰な許可は判断者へ報告する。質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする: 質問r1-Q1ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届かなければ（未確認）の質問だけなら、Lowを直してcommitしない限り再確認は要らない（変えるものの無い同じHEADの再確認は起動できない）。届いたら（対象内）: node /cli.mjs host-session claude /w `)&&one.includes('--previous-review /o/review --in-scope-question r1-Q1 --prompt-file')&&one.includes('--previous-review /o/review --unreached-question r1-Q1 --prompt-file'),one);
+ const two=remediationNote(state(2,'ASC-REVIEW high=0 medium=0 low=0 question=1'),'/cli.mjs');
+ assert(two.startsWith(`${MARK}${questionNote(2,1)}`)&&two.includes('--in-scope-question r2-Q1')&&!two.includes('再確認をもう起動できない'),two);
  // The questions a re-check was asked about go to the next re-check again while High or Medium remain (merge-check accepts
  // only an asked re-check without them); after a clean one, none is carried.
  const asked=(round,verdict)=>{const review=state(round,verdict),counts=parseVerdict(verdict);const answer=counts.high+counts.medium?'unresolved (lib/a.mjs:1, fix remains)':'resolved';return {...review,resultText:`- r0-Q2: ${answer}\n${review.resultText}`,review:{round,inScopeQuestions:[{id:'r0-Q2',statusSha256:'a'.repeat(64),question:2}]}};};
@@ -2764,13 +2831,14 @@ test('route 1 stdout points to the re-check line of result.txt instead of repeat
  assert(line?.startsWith('ASCの是正')&&line.length>200,line);
  assert.deepEqual(out,[REMEDIATION_POINTER,hostSessionSummary(first.result)]);
  assert.equal(fs.readFileSync(path.join(first.outputDir,'result.txt'),'utf8').trimEnd().split('\n').at(-2),line);
- // The limit: the second re-check with Medium left says to report to the owner, in result.txt; stdout points to it.
+ // No limit (#2865): the third re-check with Medium left names the next re-check, in result.txt; stdout points to it.
  f.commit('b.txt','B\n');const second=await f.review('M1 still\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[first.outputDir]});
  f.commit('c.txt','C\n');const third=await f.review('M1 still\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[second.outputDir]});
  assert.equal(third.result.status,'completed',third.result.error);
- assert.match(addedRemediationNote(third.result),/判断者へ報告/);
+ assert.match(addedRemediationNote(third.result),/再確認をする: .*host-session claude .*--previous-review /);
+ assert.doesNotMatch(addedRemediationNote(third.result),/判断者へ報告/);
  assert.deepEqual(hostSessionOutput(third.result).split('\n'),[REMEDIATION_POINTER,hostSessionSummary(third.result)]);
- assert.match(REMEDIATION_POINTER,/上限なら判断者への報告/);
+ assert.doesNotMatch(REMEDIATION_POINTER,/上限/);
  // A failure keeps its cause, action and the not-done note; route 2's --complete keeps the whole line (stdout only).
  const failed={host:'claude',status:'failed',outputDir:'/o',failure:{cause:'unknown',action:'do x'}};
  assert.equal(hostSessionOutput(failed),`${failureLines(failed)}\n${hostSessionSummary(failed)}`);
@@ -2782,14 +2850,13 @@ test('route 1 stdout points to the re-check line of result.txt instead of repeat
 // Path A: the Low-only first review's line read 「直したら…再確認をする」 as optional. Path B: a re-check ending with Low
 // only had no line at all. The partition, one row per (round × verdict × authorization diff × route):
 //   round   verdict          line  key points                                                   stdout (route 1 | route 2 --complete)
-//   0       H+M>0            yes   fix all, 1回だけ再確認 + command                              pointer | the line
+//   0       H+M>0            yes   fix all, 再確認 + command                                     pointer | the line
 //   0       H+M=0, Low>0     yes   直さずPRへ記録して終える; 直すなら再確認は必須 + command;      pointer | the line
 //                                  authz caveat iff the diff changes authorization or is unknown
 //   0       all 0            no    -                                                            summary only
-//   1       H+M>0            yes   最後の再確認 + command                                        pointer | the line
-//   1, 2    H+M=0, Low>0     yes   直さずPRへ記録; 対象内の質問の例外・残り回数を案内;   pointer | the line
+//   1, 2    H+M>0            yes   再確認 + command (#2865: no round limit)                      pointer | the line
+//   1, 2    H+M=0, Low>0     yes   直さずPRへ記録; 対象内の質問の例外を案内;             pointer | the line
 //                                  no command; authz caveat always (a re-check's diff is the remediation diff only)
-//   2       H+M>0            yes   判断者へ報告 (limit)                                          pointer | the line
 //   1, 2    all 0            no    -                                                            summary only
 import {withRemediationNote} from '../src/host-session.mjs';
 import {withoutRemediationNote} from '../src/review-evidence.mjs';
@@ -2824,8 +2891,7 @@ test('remediationNote partition: round × verdict × authorization diff × route
    assert.deepEqual(out,[host==='claude-subagent'?note:REMEDIATION_POINTER,hostSessionSummary(state)],cell);
    const command=note.includes(' host-session ')&&note.includes('--previous-review ');
    if(kind==='hm'){
-    if(round===2)assert(note.includes('判断者へ報告')&&!command,cell);
-    else assert(command&&note.includes(round?'最後の再確認をする':'1回だけ再確認をする')&&note.includes('認可の過剰な許可の指摘は重要度の表記によらず直す'),cell);
+    assert(command&&note.includes('再確認をする')&&!/最後の再確認|1回だけ再確認|判断者へ報告/.test(note)&&note.includes('認可の過剰な許可の指摘は重要度の表記によらず直す'),cell);
     continue;
    }
    if(round===0){
@@ -2836,8 +2902,8 @@ test('remediationNote partition: round × verdict × authorization diff × route
     continue;
    }
    // Path B: record, add no commit, no command (#2411: a commit after it gets a re-check of its diff alone); the caveat stays (fail closed).
-   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。')&&note.includes('足したcommitの差分だけを再確認する（変更全体のやり直しは要らない。再確認なしではmerge-checkが止める）。')&&note.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる（再確認の回数は使わない）。'),cell);
-   assert.equal(note.includes('以前の質問が対象内となり是正が必要な場合は、同じ是正で小さく安全に直せるLowもまとめて直し、同じ検証を通してcommitする。既に是正済みなら同じHEADのまま、いずれの場合も--in-scope-question <id>を指定して残り回数で再確認する。'),round<2,cell);
+   assert(note.includes('再確認でHigh・Mediumは0。')&&note.includes('残ったLowはこのPRで直さずPRへ記録する。')&&note.includes('足したcommitの差分だけを再確認する（変更全体のやり直しは要らない。再確認なしではmerge-checkが止める）。')&&note.includes('baseの取込みで手で解消したものだけは、同じ--previous-review <この出力先>で解消だけを確認できる。'),cell);
+   assert.equal(note.includes('以前の質問が対象内となり是正が必要な場合は、同じ是正で小さく安全に直せるLowもまとめて直し、同じ検証を通してcommitする。既に是正済みなら同じHEADのまま、いずれの場合も--in-scope-question <id>を指定して再確認する。'),true,cell);
    assert.equal(note.includes('再確認はもう起動できない。'),false,cell);
    assert(!command&&!note.includes('再確認をする')&&!note.includes('2回目の再確認でもHigh・Mediumが残った'),cell);
    assert(note.includes(caveatB)&&!note.includes(caveatA),cell);
@@ -2872,7 +2938,7 @@ test('claude: a re-check ending with Low only carries the record-only line; a la
 // | 拒否: 未確認の呼出し元の追加 | "a hand resolution that adds its own file" (in the check); a plain commit after the merge: "another commit ... keep the refusal"; merge-check: "is not a merge of main" |
 // | 拒否: 証拠の欠落 | "after a first review without findings" (the chain without the check is broken); merge-check: "must start with the first full review", "records other merges" |
 // | 拒否: 別Issueの混入（base以外のbranchのmerge） | "another commit, another branch ... keep the refusal"; merge-check: "which is not on main" |
-// | 解消の確認でHigh・Medium → 是正と再確認（上限2回） | "a High or Medium from the check of base merge resolutions"; the table: test_review_evidence "reviewTransitions" |
+// | 解消の確認でHigh・Medium → 是正と再確認（回数の上限なし、#2865） | "a High or Medium from the check of base merge resolutions"; the table: test_review_evidence "reviewTransitions" |
 // | 両側が同じ変更（clean） | "a base merge where both sides made the same change"; test_base_merge rows |
 // #2306: a base merge resolved by hand after a review that left no High or Medium is not remediation. It gets a check of
 // its resolutions only (kind merge-resolution): the same --previous-review command, the diff limited to the resolved
@@ -2954,8 +3020,8 @@ test('#2306: the check of base merge resolutions runs after a closed chain and a
  const merged=conflictMerge(g);
  const late=await g.review(CLEAN,{previousReviews:[previous.outputDir]});
  assert.deepEqual([late.status.review.kind,late.status.review.round,late.status.targetHead],['merge-resolution',0,merged]);
- // Open findings are not passed over by a base merge: after two re-checks with a High left the loop still stops,
- // and after a first review with a High a merge alone is still re-check 1 of that review.
+ // Open findings are not passed over by a base merge: after two re-checks with a High left, a merge is re-check 3 of
+ // them (#2865: no round limit), and after a first review with a High a merge alone is still re-check 1 of that review.
  const h=recheckFixture(t);
  h.commit('shared.txt','PR VERSION\n','pr change');
  const open=await h.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{diffBase:h.branch});
@@ -2964,9 +3030,10 @@ test('#2306: the check of base merge resolutions runs after a closed chain and a
  assert.deepEqual([mixed.status.review.kind,mixed.status.review.round],['remediation',1]);
  h.commit('marker.txt','FIX 2\n');const second=await h.review('H1 still\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[mixed.outputDir]});
  conflictMerge(h,'BASE V2\n','PR AND BASE V2\n');
- await assert.rejects(h.review('x',{previousReviews:[second.outputDir]}),/2 re-checks have been run\. Stop and report/);
+ const third=await h.review('H1 resolved\nASC-REVIEW high=0 medium=0 low=0\n',{previousReviews:[second.outputDir]});
+ assert.deepEqual([third.status.review.kind,third.status.review.round],['remediation',3]);
 });
-test('#2306: a High or Medium from the check of base merge resolutions is fixed and re-checked like a first review, at most twice; Low only is recorded',async t=>{
+test('#2306: a High or Medium from the check of base merge resolutions is fixed and re-checked like a first review, with no round limit (#2865); Low only is recorded',async t=>{
  const f=recheckFixture(t);
  f.commit('shared.txt','PR VERSION\n','pr change');
  const first=await f.review(CLEAN,{diffBase:f.branch});
@@ -2975,7 +3042,7 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  assert.deepEqual([check.status.review.kind,check.status.review.round],['merge-resolution',0]);
  // The line before the verdict gives the re-check command, as after a first review; the limited paths are not a split review.
  const note=noteOfResult(check.outputDir);
- assert(note.startsWith('ASCの是正')&&note.includes('1回だけ再確認をする: node ')&&note.includes(`--previous-review ${shellArg(fs.realpathSync(check.outputDir))} `)&&!note.includes('--diff-pathで分けた'),note);
+ assert(note.startsWith('ASCの是正')&&note.includes('再確認をする: node ')&&note.includes(`--previous-review ${shellArg(fs.realpathSync(check.outputDir))} `)&&!note.includes('--diff-pathで分けた'),note);
  assert.match(verifyEvidenceChain(loadReviewStatus([first.outputDir,check.outputDir])).reason,/reports high=0 medium=1; fix all findings together, then run one re-check/);
  f.commit('shared.txt','PR AND BASE FIXED\n');
  const one=await f.review('M1 still\nASC-REVIEW high=0 medium=1 low=0\n',{previousReviews:[check.outputDir]});
@@ -2990,16 +3057,16 @@ test('#2306: a High or Medium from the check of base merge resolutions is fixed 
  const more=await f.review(CLEAN,{previousReviews:[two.outputDir]});
  assert.deepEqual([more.status.review.kind,more.status.review.round],['delta',0]);
  assert.equal(verifyEvidenceChain(loadReviewStatus([first.outputDir,check.outputDir,one.outputDir,two.outputDir,more.outputDir])).ok,true);
- // Two re-checks with a finding left: the loop stops, also in this part of the chain.
+ // Two re-checks with a finding left: the next fix gets re-check 3, also in this part of the chain (#2865).
  const g=recheckFixture(t);
  g.commit('shared.txt','PR VERSION\n','pr change');
  let previous=await g.review(CLEAN,{diffBase:g.branch});
  conflictMerge(g);
  previous=await g.review('H1\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[previous.outputDir]});
  for(const round of [1,2]){g.commit('marker.txt',`FIX ${round}\n`);previous=await g.review('H1 still\nASC-REVIEW high=1 medium=0 low=0\n',{previousReviews:[previous.outputDir]});assert.equal(previous.status.review.round,round);}
- assert(noteOfResult(previous.outputDir).includes('判断者へ報告'),noteOfResult(previous.outputDir));
+ assert(noteOfResult(previous.outputDir).includes('--previous-review '),noteOfResult(previous.outputDir));
  g.commit('marker.txt','FIX 3\n');
- await assert.rejects(g.review('x',{previousReviews:[previous.outputDir]}),/2 re-checks have been run\. Stop and report/);
+ {const third=await g.review(CLEAN,{previousReviews:[previous.outputDir]});assert.deepEqual([third.status.review.kind,third.status.review.round],['remediation',3]);}
  // Low only: recorded, no command (a fix after it gets a re-check of its diff alone, #2411).
  const l=recheckFixture(t);
  l.commit('shared.txt','PR VERSION\n','pr change');

@@ -7,9 +7,9 @@ import {restartOriginNote,restartRequestOrigin,testEvidence as defaultTestEviden
 import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {REVIEW_RUN_NAME,STATE_DIR,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,MAX_RECHECKS,resolveReviewLocation,questionCoverageProblem,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,STATE_DIR,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,resolveReviewLocation,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
 import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
-import {currentBranch,readLedger,readDetachedLedger,questionRecordsInRange,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
+import {currentBranch,readLedger,readDetachedLedger,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
 import {REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
@@ -519,9 +519,6 @@ function baseMergesOnly(gh,repo,group,before,base){
  * says it ran (status.targetDirectory, the same on every part). Throws the reason and the way on: the check is not skipped.
  */
 export function openRecord(targets,statuses=[],notes=[],options={}){
- return openRecordContext(targets,statuses,notes,options).open;
-}
-function openRecordContext(targets,statuses,notes,options){
  const distinct=[...new Set(targets)];
  if(!distinct.length||distinct.some(target=>typeof target!=='string'||!target)||distinct.length>1&&statuses.length!==targets.length)return failRecord(`the first review does not name one worktree (targetDirectory: ${JSON.stringify(distinct)}), so its record of earlier reviews cannot be checked`);
  const snapshots=options.snapshots??new Map();
@@ -531,7 +528,7 @@ function openRecordContext(targets,statuses,notes,options){
  const {target,stateDir}=locations[0],branches=[...new Set(locations.flatMap(location=>location.branches))];
  const deferBoundary=options.deferBoundary===true;
  const open=openChain(target,{stateDir,branches,head:options.prHead,base:options.prMergeBase,snapshots,deferBoundary});
- verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!deferBoundary});return {open,target,branches,questionInventory:locations[0].questionInventory};
+ verifyRetainedSplitSnapshots(snapshots,{includeDeferred:!deferBoundary});return open;
 }
 function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,prHead=null,prMergeBase=null,prBaseTip=null,mergedPrBranch=null,snapshots=new Map(),deferBoundary=false}={}){
  const location=resolveReviewLocation(target,{allowMissing:true});
@@ -572,7 +569,7 @@ function checkedReviewLocation(target,statuses,notes,{prBranch=null,repo=null,pr
   if(repo&&prBranch&&unmapped(mapped))return failRecord(UNMAPPED);
   const branches=(mapped.length?mapped:[...recorded,prBranch]).filter(branchName);
   if(!branches.length)return failRecord(UNKNOWN_BRANCH);
-  return {target,stateDir,common,branches,questionInventory:mapping?.questionInventory??null};
+  return {target,stateDir,common,branches};
  }
  catch(error){return failRecord(error.code?.startsWith('ASC_CHAIN_')?error.message:`the review record of ${target} cannot be read (${error.message}), so whether an earlier review left High or Medium open is unknown`);}
 }
@@ -706,14 +703,13 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // #2340 review 5 M2: a branch to check comes from the evidence (status.branch) or the PR (headRefName), as a non-empty
  // name; with neither, the branch's record cannot be read, so the evidence fails before it (fail closed).
  if(!branchName(prBranch))return {evidence:item('reviewEvidence','fail',UNKNOWN_BRANCH),reviewed:null};
- let open,openContext;const notes=[];
+ let open;const notes=[];
  // #2611: each new first review asked with a restart request of review-run's record says where that request came from.
  for(const entry of entries){const origin=restartRequestOrigin(entry.status);if(origin&&!notes.includes(restartOriginNote(origin)))notes.push(restartOriginNote(origin));}
  const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
  try{
   const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,prBaseTip:baseTip,repo:headRepo,mergedPrBranch:mergedPrBranchOf(gh,repo,headRepo,mergedPrBranches),snapshots,deferBoundary:true}];
-  if(readOpen===openRecord){openContext=openRecordContext(...args);open=openContext.open;}
-  else open=readOpen(...args);
+  open=readOpen(...args);
  }
  catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
 
@@ -738,13 +734,6 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  };
  const why=carriedProblem(chain.initial.items,entries,open,chain.groups,{verifiedBase:mergeBase,scopeContains});
  if(why)return {evidence:item('reviewEvidence','fail',why),reviewed:null};
- if(openContext){
-  try{
-   const records=questionRecordsInRange(openContext.target,head,mergeBase,openContext.branches,{expectedInventory:openContext.questionInventory,baseTip,snapshots});
-   const missing=questionCoverageProblem(records,entries,chain);
-   if(missing)return {evidence:item('reviewEvidence','fail',missing),reviewed:null};
-  }catch(error){return {evidence:item('reviewEvidence','fail',error.message),reviewed:null};}
- }
  // Each re-check reviewed a descendant of the review before it (host-session checks this when it runs; a status.json
  // written by hand is checked here against GitHub).
  for(const [index,group] of chain.groups.entries()){
@@ -1455,14 +1444,14 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
     items.push(attempt('reviewEvidence',()=>legacyEvidence(gh,repo,base)));
    }
    // With evidence, a commit after the last review is a remediation nobody re-checked: name the next step.
-   // A closed re-check can be followed by a reached question while a remediation round remains.
+   // A closed re-check can be followed by a re-check of a reached question.
    const lastReview=evidence?.chain?.at?.(-1);
-   const questionRecheck=Boolean(lastReview&&lastReview.round<MAX_RECHECKS&&questions.length>0);
+   const questionRecheck=Boolean(lastReview&&questions.length>0);
    const nextQuestion='; if this commit resolves a reached question, run host-session --previous-review <the last review output-dir> --in-scope-question <id> and pass the full review chain again';
    const after=!reviewStatus||!lastReview?'':lastReview.kind==='initial'?'; a commit after the last review needs one re-check with host-session --previous-review <the last review output-dir>, then merge-check with every status.json again'
     :questionRecheck?nextQuestion:`; the last review is ${lastReview.kind===MERGE_RESOLUTION_KIND?'a check of base merge resolutions':lastReview.kind===DELTA_KIND?'a re-check of later commits':'a re-check'} without High or Medium, so the commits after it get a re-check of their diff alone, not a new first review: host-session ... --previous-review <the last review output-dir>, then merge-check with every status.json again (record a Low in the PR instead of fixing it)`;
    // #2306: a base merge resolved by hand is not remediation: its resolutions are checked alone, also after a closed chain.
-   const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium, and without using a re-check round); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
+   const resolve=`; when only merges of ${base} follow the last review, host-session ... --previous-review <the last review output-dir> checks their resolutions alone (also after a re-check without High or Medium); then run merge-check with every status.json again. With any other commit after the last review ${questionRecheck?'the reached-question exception is available'+nextQuestion:'that command re-checks the diff of the commits after it'}`;
    if(reviewed)items.push(attempt('reviewedHead',()=>{const r=checkReviewed(gh,repo,prData.headRefOid,reviewed,base,reviewLocal(reviewStatus)??localWorktree);if(r.status==='pass'&&mediumOpen)return item('reviewedHead','fail',`the first review's Medium finding(s) are open and no commit after the reviewed HEAD ${reviewed} fixes them (${r.detail}): fix them and commit (the small-code tier takes the fix without a re-check)`);if(r.status==='fail'&&quick&&!r.unclean&&/ is not a merge; /.test(r.detail)){let q;try{q=quickReviewed(gh,repo,prData.headRefOid,reviewed,smallTier,quickMedium,base,reviewLocal(reviewStatus)??localWorktree,mediumOpen);}catch(error){q={pass:false,detail:`the small-code tier could not be read (${error.message.slice(0,200)})`};}if(q.pass)return item('reviewedHead','pass',q.detail,{chain:r.chain,smallCode:true});r.detail+=`; ${q.detail}`;}return r.status==='fail'?{...r,detail:r.detail+(r.unclean&&lastReview?resolve:after)+(r.gitNote??'')}:r;}));
    // The evidence could not be read (a read of GitHub that failed): the reviewed HEAD is not known, which is not a fault of the PR.
    else items.push(evidence&&kindOf(evidence)===UNDETERMINED?item('reviewedHead','fail',`no reviewed HEAD: the review evidence could not be read (${evidence.detail}); run the same merge-check again`,{kind:UNDETERMINED}):item('reviewedHead','fail','no reviewed HEAD: the review evidence did not pass'));
