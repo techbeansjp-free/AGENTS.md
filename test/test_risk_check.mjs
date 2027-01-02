@@ -8,6 +8,9 @@ import {verdictSection} from '../src/review-evidence.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {ascCli,shellArg,skillFile} from '../src/guidance-section.mjs';
 import {IDLE_FORMS,WORKFLOW_CASES} from './helpers/workflow-forms.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2897: git without the macOS xcrun shim (direct-git.mjs, #2421), as the review-run tests: the file makes about 3,900 git calls.
+directGit();
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 // #2179 (design C): riskGate is given the whole text of a changed file at both sides (for the authorization rules); here the changed lines stand for it.
 const file=(p,o={})=>{const f={path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o};return {oldText:(f.removedLines??[]).join('\n'),newText:f.addedLines.join('\n'),...f};};
