@@ -805,7 +805,7 @@ test('#2882: small fixes of this repo and typical user repos are small-code',()=
  ];
  for(const [name,files] of [
   ['#2881 without its Skill document (host-session is not a login session; a re-listed import is not an authorization change)',pr2881],
-  // An ES import moved as it is, or indented, binds the same names wherever it stands.
+  // An unindented ES import of a file that is one ES module, moved as it is, binds the same names wherever it stands.
   ['an ES import moved',[file('src/api/posts.ts',{addedLines:["import {isAdmin} from './strict';"],removedLines:["import {isAdmin} from './strict';"]})]],
   ['backend src/api: clamp a query limit',[code('src/api/users.ts','  const limit=Math.min(Number(req.query.limit)||20,100);')]],
   ['backend src/models: a total with no schema in the file',[code('src/models/order.ts','  return items.reduce((n,i)=>n+i.price*i.qty,0);')]],
