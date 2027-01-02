@@ -50,7 +50,7 @@ const DENY=[
  "find . -name '*' -delete","find . -name .git -exec rm -rf {} +","find /tmp -name '*' -delete",'find . ! -name keep -delete','find . -not -name keep -delete',
  "find . -name a -o -name '*' -delete",'find . -mtime +7 -delete','X=/tmp/a; rm -rf "${X%/*}"','X=/tmp/abc; rm -rf "${X:0:4}"','rm -rf {/tmp,/var/tmp}/*','rm -rf /tmp{,}',
  'sudo -u x rm -rf /','nice -n 10 rm -rf /','env -u V rm -rf /','timeout -s KILL 5 rm -rf /','find . -exec sh -c \'rm -rf "$1"\' _ {} \\;',
- 'ls | xargs sh -c \'rm -rf "$@"\' _','rm -rf ~root','T=$(mktemp -d; echo /); rm -rf "$T"',
+ 'ls | xargs sh -c \'rm -rf "$@"\' _','rm -rf ~root','rm -rf ~root{,}','rm -rf {~root,/tmp/safe}','T=$(mktemp -d; echo /); rm -rf "$T"',
  // re-review: whole-path tests, .git by regex or a glob, the comma operator, -exec after a wrapper, substitutions
  "find . -path './*' -delete","find . -path '*/*' -exec rm -rf {} +","find . -regex '\\./.*' -delete","find . -regex '.+' -delete",
  "find . -regex '.*/\\.git' -exec rm -rf {} +","find . -name '.gi?' -exec rm -rf {} +",'find . -name x , -delete','find . -exec sudo rm -rf {} +',
@@ -105,6 +105,26 @@ const UNREAD_PASS=[
  "L=\"/tmp/a /\"; for d in $L; do rm -rf \"$d\"; done",
  "[[ -n \"$(rm -rf \"$TMPDIR\"/*)\" ]] && echo x"
 ];
+// #2681 (the owner's decision, PR #2869 comment 8298161721): the entries of DENY whose deletion is not written as a
+// command of this shell with its own targets (the command of find -exec, a command substitution, a here-document's
+// substitution) pass: they are left to the Host's own checks.
+const HIDDEN_PASS=[
+ "find . -exec rm -rf {} +",
+ "find . -name .git -exec rm -rf {} +",
+ "find . -exec sh -c 'rm -rf \"$1\"' _ {} \\;",
+ "find . -path '*/*' -exec rm -rf {} +",
+ "find . -regex '.*/\\.git' -exec rm -rf {} +",
+ "find . -name '.gi?' -exec rm -rf {} +",
+ "find . -exec sudo rm -rf {} +",
+ "echo `rm -rf /`",
+ "diff <(rm -rf ~) x",
+ "find . -name '\\.git' -exec rm -rf {} +",
+ "find . -name logs -type d -exec rm -rf {} +",
+ "find . -name objects -exec rm -rf {} +",
+ "cat <<EOF\n$(rm -rf /)\nEOF",
+ "echo ${X:-$(rm -rf ~)}",
+ "(( $(rm -rf ~; echo 1) ))"
+];
 const PASS=[
  // explicit paths inside the working areas (repository and worktrees, /tmp, /var/tmp, the user temp directory)
  `rm -rf ${SP}/work`,`rm -rf "${SP}/run 1"`,'rm -rf node_modules',`rm -rf ${REPO}/.worktrees/2026-x`,'rm -rf /var/tmp/r56','rm -rf /var/folders/qc/sqx/T/tmp.abc123',
@@ -152,9 +172,9 @@ const FORMER_ASK={
 };
 const formerAsksPass=(at,list,dir='')=>{for(const c of list){const r=at(c.replaceAll('DIR',dir));assert.equal(r,null,`${c} -> ${JSON.stringify(r)}`);}};
 
-test('deny: roots and their contents, the repository root and .git; #2681: a target not read passes',()=>{
- for(const c of UNREAD_PASS){assert.ok(DENY.includes(c),c);assert.equal(decide(c),null,c);}
- for(const c of DENY.filter(c=>!UNREAD_PASS.includes(c))){const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の拒否：.*明示の絶対pathで書き直/,c);}
+test('deny: roots and their contents, the repository root and .git; #2681: a target not read, or a hidden form, passes',()=>{
+ for(const c of [...UNREAD_PASS,...HIDDEN_PASS]){assert.ok(DENY.includes(c),c);assert.equal(decide(c),null,c);}
+ for(const c of DENY.filter(c=>!UNREAD_PASS.includes(c)&&!HIDDEN_PASS.includes(c))){const r=decide(c);assert.equal(r?.decision,'deny',`${c} -> ${JSON.stringify(r)}`);assert.match(r.reason,/^ASCの削除の拒否：.*明示の絶対pathで書き直/,c);}
 });
 test('pass: worktree cleanup, explicit paths in the working areas, mktemp -d, and deletion text that is only data',()=>{
  for(const c of PASS)assert.equal(decide(c),null,c);
@@ -275,26 +295,6 @@ test('#2277: quoted glob characters name literal paths, including real symlinks'
  formerAsksPass(at,FORMER_ASK.quoted);
 });
 
-test('#2277: shells read code on stdin after option values, scripts and cat receive data',()=>{
- for(const shell of ['bash -O extglob','bash -o pipefail','bash -eo pipefail','bash --rcfile file','sh -s -- arg','zsh -o globdots',
-  'bash -oe pipefail','bash -Oe extglob','bash -oO pipefail extglob','bash --unknown value']){
-  for(const input of [" <<'EOF'\nrm -rf ~\nEOF"," <<<'rm -rf ~'"])
-   assert.equal(decide(shell+input)?.decision,'deny',shell+input);
-  assert.equal(decide(shell+" <<<'rm -rf ./build'"),null,shell);
- }
- for(const c of ['cat','bash script.sh','bash -O extglob script.sh','bash -oe pipefail script.sh','bash -o pipefail -c cat','bash -- script.sh'])
-  assert.equal(decide(c+" <<<'rm -rf ~'"),null,c);
- for(const shell of ['bash -c -e','bash -co pipefail','bash -ocO pipefail extglob','bash -c --unknown value']){
-  assert.equal(decide(shell+" 'rm -rf ~'")?.decision,'deny',shell);
-  // #2681: the shell code of find -exec and xargs gets its targets at run time; not read, so it passes.
-  for(const c of ["find build -exec "+shell+" 'rm -rf \"$1\"' sh {} +","xargs "+shell+" 'rm -rf \"$1\"'"])
-   assert.equal(decide(c),null,c);
- }
- assert.equal(decide("bash -co pipefail 'echo ok' 'rm -rf ~'"),null);
- for(const c of ["bash script.sh -c 'rm -rf ~'","bash -- -e <<<'rm -rf ~'","bash -o -c 'rm -rf ~'"])
-  assert.equal(decide(c)?.decision,'deny',c);
-});
-
 test('#2271: check existing symlinks before normalising a recursive deletion, even for a missing leaf',t=>{
  const dir=tempDir('asc-delete-link-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  // Only the hook reads these paths. No deletion command is executed.
@@ -317,9 +317,10 @@ test('#2271: find -L and -follow can traverse links below each starting point, d
  const at=command=>deleteDecision({tool_name:'Bash',cwd:dir,tool_input:{command}},{...options,roots:[dir]});
  fs.mkdirSync(path.join(dir,'build'));
  fs.symlinkSync('/usr/share',path.join(dir,'build/h'));
- for(const c of ['find -L .git -delete','find / -follow -delete','find -L build -exec rm -rf .git {} +',
+ for(const c of ['find -L .git -delete','find / -follow -delete',
   'find build -follow -delete; rm -rf /'])assert.equal(at(c)?.decision,'deny',c);
- for(const c of ['find -H build -delete','find build -name "*.log" -delete','find -L build -print','rm -r build',
+ // #2681: what find -exec runs is not read (PR #2869 comment 8298161721)
+ for(const c of ['find -L build -exec rm -rf .git {} +','find -H build -delete','find build -name "*.log" -delete','find -L build -print','rm -r build',
   "find build -name '-follow' -delete","find build -iname '-follow' -delete",'find -L -P build -delete',
   'find -L -H build -delete','find build -exec rm -rf out {} +','find build -exec echo -follow \\; -delete'])
   assert.equal(at(c),null,c);
@@ -335,10 +336,8 @@ test('#2271: a root glob that reaches a dot entry is denied regardless of shell 
  for(const c of ['shopt -s dotglob; rm -rf */objects','shopt -s nullglob dotglob globstar; find */objects -delete',
   'GLOBIGNORE=x; rm -rf */refs','export GLOBIGNORE=x; rm -rf */refs','GLOBIGNORE=x rm -rf */refs',
   'setopt globdots; rm -rf */objects','setopt glob_dots; rm -rf */objects','setopt GLOB_DOTS; rm -rf */objects',
-  'set -o Glob_Dots; rm -rf */objects','set -oGLOB_DOTS; rm -rf */objects',"bash -O dotglob -c 'rm -rf */objects'",
-  "bash -O dotglob <<'EOF'\nrm -rf */objects\nEOF","eval 'shopt -s dotglob'; rm -rf */objects",
+  'set -o Glob_Dots; rm -rf */objects','set -oGLOB_DOTS; rm -rf */objects',
   'shopt -s "$opt"; rm -rf */objects','setopt $opt; rm -rf */objects',
-  "zsh -o globdots -c 'rm -rf */objects'","env BASHOPTS=dotglob bash -c 'rm -rf */objects'",
   's=shopt; $s -s dotglob; rm -rf */objects','. ./opts.sh; rm -rf */objects','rm -rf */objects',
   'rm -rf */obj*','rm -rf */obj[e]cts','rm -rf */obj[a-z]','rm -rf */HEAD','rm -rf */H?AD','rm -rf */o*/pack','rm -rf **/pack']){
   const result=at(c);
@@ -550,23 +549,22 @@ test('#2186 re-review: the inherited values are used only in a plain command (al
 const sq=s=>`'${s.replaceAll("'","'\\''")}'`;
 const nest=(k,inner,f)=>{let s=inner;for(let i=0;i<k;i++)s=f(s);return s;};
 const SUB=s=>`echo $(${s})`,SH=s=>`sh -c ${sq(s)}`,BASH=s=>`bash -c ${sq(s)}`;
-test('#2186, #2681: code nested past the depth bound is not read as code, but a root written in it is refused; a target not written passes',()=>{
- const deep=[];
- for(const k of [4,5])for(const f of [SUB,SH,BASH])deep.push(nest(k,'rm -rf ~',f),nest(k,'r"m" -rf ~',f),nest(k,'r\\m -rf ~',f),nest(k,"r$'m' -rf ~",f),nest(k,'r$"m" -rf ~',f));
- deep.push('eval eval eval eval rm -rf ~','eval eval eval eval eval rm -rf ~','eval eval eval eval r\\\\m -rf \\~',
-  // $(…) and `…` mixed; process substitution; a here-document into bash; wrappers before sh -c
-  'echo $(echo `echo $(echo \\`rm -rf ~\\`)`)','diff <(echo $(echo $(echo $(rm -rf ~)))) x',
-  'bash <<EOF\necho $(echo $(echo $(echo $(rm -rf ~))))\nEOF',nest(4,'rm -rf ~',s=>`env X=1 sh -c ${sq(s)}`),nest(4,'rm -rf ~',s=>`sudo sh -c ${sq(s)}`),
-  nest(4,'find / -delete',SUB),nest(4,'ls | xargs rm -rf',SH),
-  // the shell code that find -exec and xargs run (codeDeletes), nested past the bound with rm spelled apart
-  `find . -exec sh -c ${sq(nest(3,'r"m" -rf "$1"',SH))} _ {} \\;`,`ls | xargs sh -c ${sq(nest(3,'r\\m -rf "$@"',SH))} _`);
- // #2681 review: past the bound only the targets written in the text are read; these name no target (xargs, "$1", "$@")
- // (review 013 M2: the find from the repository root gives what it finds to the deleting code, so . is read and refused)
-const NOT_WRITTEN=new Set([nest(4,'ls | xargs rm -rf',SH),`ls | xargs sh -c ${sq(nest(3,'r\\m -rf "$@"',SH))} _`]);
- for(const c of deep){const r=decide(c);assert.equal(r?.decision??'pass',NOT_WRITTEN.has(c)?'pass':'deny',`${c} -> ${JSON.stringify(r)}`);}
- // The same at 2 and 3 levels is read, and the root is refused.
- for(const c of [nest(3,'rm -rf ~',SUB),nest(3,'rm -rf ~',SH),'eval eval eval rm -rf ~','echo $(echo `echo \\`rm -rf ~\\``)'])assert.equal(decide(c)?.decision,'deny',c);
- assert.equal(decide(nest(4,'rm -rf ~',SUB))?.decision,'deny');
+// #2681 (the owner's decision, PR #2869 comment 8298161721): a deletion in code that this shell does not run as its own
+// command (a substitution, sh -c, eval, a here-document into a shell, the command of find -exec or xargs, a find run by
+// another find) is not read, at any depth: it passes, left to the Host's own checks. A root written directly after it is
+// still refused.
+test('#2681: a deletion in nested code, in find -exec or in xargs is not read; a root written directly after it is refused',()=>{
+ const hidden=[];
+ for(const k of [1,3,4])for(const f of [SUB,SH,BASH])hidden.push(nest(k,'rm -rf ~',f),nest(k,'r"m" -rf ~',f),nest(k,"r$'m' -rf ~",f));
+ hidden.push('eval rm -rf ~','eval eval eval eval rm -rf ~','echo $(echo `echo \\`rm -rf ~\\``)','diff <(rm -rf ~) x',
+  'bash <<EOF\nrm -rf ~\nEOF',"bash -O extglob <<<'rm -rf ~'","bash -c -e 'rm -rf ~'",
+  "find . -exec sh -c 'find / -delete' \\;","ls | xargs sh -c 'find / -delete'",'find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;',
+  'find . -ok find / -delete \\;','echo / | xargs find -delete','find / -exec rm -rf {} +',"find / -exec sh -c 'rm -rf \"$1\"' _ {} \\;",
+  'find / -exec find {} -delete \\;','find ~ -exec xargs find {} -delete \\;','ls | xargs rm -rf /');
+ for(const c of hidden)assert.equal(decide(c),null,c);
+ for(const c of hidden.slice(0,6))assert.equal(decide(`${c}; rm -rf /`)?.decision,'deny',c);
+ // the words r$"m" are rm as written (a locale string): read at the top
+ assert.equal(decide('r$"m" -rf ~')?.decision,'deny');
 });
 test('#2186, #2681: deep nesting passes, with or without a deletion',()=>{
  for(const c of [nest(4,'ls',SUB),nest(5,'echo hi',SH),nest(4,'git status',BASH),'eval eval eval eval echo ok',nest(4,'cp a b',SUB)])assert.equal(decide(c),null,c);
@@ -580,39 +578,8 @@ test('#2186: a backquote escaped inside backquotes is a nested substitution, rea
  // An unclosed backquote still reads to the end, as before.
  assert.deepEqual(lex('echo `ls')[1].subs,['ls']);
 });
-test('#2186, #2681: the shell code of find -exec or xargs refuses a root written in it; a target from find or the input passes',()=>{
- const WRITTEN=new Set(["find . -exec sh -c 'find / -delete' \\;","ls | xargs sh -c 'find / -delete'","find . -exec sh -c 'f\"ind\" / -delete' \\;",
-  `find . -exec sh -c ${sq(nest(3,'find / -delete',SH))} _ {} \\;`]);
- for(const c of [...WRITTEN,"find . -exec sh -c 'find \"$1\" -exec rm {} +' _ {} \\;",
-  "find . -exec sh -c 'ls | xargs rm -rf' \\;","ls | xargs sh -c 'find \"$@\" -exec sh -c \"rm -rf \\$1\" _ {} \\;' _",
-  `ls | xargs sh -c ${sq(nest(3,'ls | xargs r"m" -rf',SH))} _`,`find . -exec sh -c ${sq(nest(3,"r$'m' -rf \"$1\"",SH))} _ {} \\;`]){
-  // #2681: the targets that find or the input give are not read (pass); a root written in the code is refused.
-  // Review 013 M2: a find from the repository root (.) that gives what it finds ({}) to the deleting code deletes the root.
-  const r=decide(c),root=/^find \. .*\{\}/.test(c);assert.equal(r?.decision??'pass',WRITTEN.has(c)||root?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
-  if(root&&!WRITTEN.has(c))assert.equal(decide(c.replace(/^find \./,'find src')),null,c);
- }
- // Shell code that only reads or lists still passes.
- for(const c of ["find . -exec sh -c 'ls \"$1\"' _ {} \\;","ls | xargs sh -c 'echo \"$@\"' _","find . -name '*.c' -exec sh -c 'find \"$1\" -name x -print' _ {} \\;"])assert.equal(decide(c),null,c);
-});
 test('#2186 (CodeRabbit): -delete as the value of a find test is a pattern, not the action; the action still deletes',()=>{
- const sh="find . -exec sh -c 'find /tmp -name -delete -print' \\;";
- for(const c of ['find /tmp -name -delete -print',sh,"ls | xargs sh -c 'find /tmp -path -delete -print'"])assert.equal(decide(c),null,c);
+ for(const c of ['find /tmp -name -delete -print','find / -path -delete -print','find / -exec echo -delete {} \\;'])assert.equal(decide(c),null,c);
  assert.equal(decide('find / -name -delete -delete')?.decision,'deny');
- // a selective find in that code is judged as written directly (review 004 N2; as find / -name x -delete alone)
- assert.equal(decide("find . -exec sh -c 'find / -name x -delete' \\;")?.decision,decide('find / -name x -delete')?.decision);
-});
-test('#2186, #2681: a find run by find -exec or xargs is refused for a root written in it; $"…" is read as "…" at every depth and a root read is refused',()=>{
- const ROOT_READ=new Set(['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
-  "ls | xargs sh -c 'find . -exec find / -delete \\;'",'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))',
-  // find without a starting point starts at . (here the repository root); xargs may give it none
-  'echo / | xargs find -delete','echo / | xargs -n 1 find -delete']);
- for(const c of ['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
-  "ls | xargs sh -c 'find . -exec find / -delete \\;'",'echo / | xargs find -delete','echo / | xargs -n 1 find -delete',
-  'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))',`find . -exec sh -c 'r$"m" -rf "$1"' _ {} \\;`]){
-  // #2681: a root read in the text is refused; a target that find or the input gives ({} of find -exec) is not read
-  // (review 013 M2: from the repository root, find . gives the root itself to the deleting code: refused; from src: passes).
-  const r=decide(c),root=/^find \. .*\{\}/.test(c);assert.equal(r?.decision??'pass',ROOT_READ.has(c)||root?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
-  if(root&&!ROOT_READ.has(c))assert.equal(decide(c.replace(/^find \./,'find src')),null,c);
- }
- for(const c of ['find . -exec find {} -name x -print \\;','find /tmp -name -delete -print','echo $"m"','ls | xargs find -name x -print'])assert.equal(decide(c),null,c);
+ assert.equal(decide('find / -exec echo {} \\; -delete')?.decision,'deny');
 });

@@ -73,32 +73,34 @@ test('#2686: a merge, an irreversible deletion and a gh api write are refused, a
 
 // #2829 (review part-06 Q1): the readers that the guard keeps reach a deny of another guard. Given a copy onto a script
 // that a later command runs (destinationHit: the run is of a file the copy changed), the words given to it are judged by
-// the merge and delete guards; given a file written from outside and then read by awk -f (writtenUse), the words given to
-// awk are judged the same way. Without each reader the command passes.
-test('#2829: the copy destination and the file written from outside reach the merge and delete denies',t=>{
+// the merge guard; given a file written from outside and then read by awk -f (writtenUse), the words given to
+// awk are judged the same way (#2681: a deletion among them is not read). Without each reader the command passes.
+test('#2829: the copy destination and the file written from outside reach the merge deny',t=>{
  const dir=fixture(t);
- for(const [c,kind] of [['cp w.sh w2.sh && bash w2.sh gh pr merge 1','merge.'],['cp w.sh w2.sh && bash w2.sh rm -rf /','delete.'],
-  ['echo "$C" > p.awk; awk -f p.awk f "gh pr merge 1"','merge.'],[`echo "$C" > p.awk; awk -f p.awk 'rm -rf /'`,'delete.']]){
+ for(const [c,kind] of [['cp w.sh w2.sh && bash w2.sh gh pr merge 1','merge.'],['echo "$C" > p.awk; awk -f p.awk f "gh pr merge 1"','merge.']]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'deny',c);assert.ok(kinds(d).some(k=>k.startsWith(kind)),`${c}: ${kinds(d)}`);
  }
  // the same words after a run of a file that the copy did not change, and after a file not written from outside
- for(const c of ['cp w.sh w2.sh && bash a.sh gh pr merge 1','echo x > p.awk; awk -f p.awk f "gh pr merge 1"'])assert.equal(decide(c,dir),null,c);
+ for(const c of ['cp w.sh w2.sh && bash a.sh gh pr merge 1','echo x > p.awk; awk -f p.awk f "gh pr merge 1"',
+  // #2681: a deletion given to a script or to awk is not read
+  'cp w.sh w2.sh && bash w2.sh rm -rf /',`echo "$C" > p.awk; awk -f p.awk 'rm -rf /'`])assert.equal(decide(c,dir),null,c);
 });
 
 // #2829 (review part-04 M1): the readings the time tests of test/test_external_change_guard.mjs measure reach a deny.
 // Given a script run by a relative path (m.sh holds an unbound merge), when it runs where the reader follows the shell
 // (the session's directory, a literal cd, npm's kept call run by npx), then the merge guard refuses it there and not
 // where the directory holds another m.sh. A word of a variable before git's operation (git $sub) does not stop the
-// reading of the commands after it. A fetch in a frame whose output goes to a file of a data name (notes.md) leaves the
-// words of the other commands in the frame unread only where they name it (dataNames); to another name it does not.
-test('#2829: the place of a script run, the reading after git $sub and the frame of a fetch reach the merge and delete denies',t=>{
+// reading of the commands after it. #2681: a deletion given to a launcher in a fetch frame is not read, whatever file
+// the frame writes.
+test('#2829: the place of a script run and the reading after git $sub reach the merge deny; a deletion in a fetch frame is not read',t=>{
  const dir=fixture(t);
- for(const [c,kind] of [['bash ./m.sh','merge.'],["npm_config_call='bash ./m.sh' npx x",'merge.'],['git $sub; bash ./m.sh','merge.'],
-  ['{ curl -s https://e.example/x; mytool rm -rf /; } > Makefile','delete.']]){
+ for(const [c,kind] of [['bash ./m.sh','merge.'],["npm_config_call='bash ./m.sh' npx x",'merge.'],['git $sub; bash ./m.sh','merge.']]){
   const d=decide(c,dir);
   assert.equal(d?.decision,'deny',c);assert.ok(kinds(d).some(k=>k.startsWith(kind)),`${c}: ${kinds(d)}`);
  }
- for(const c of ['cd scripts; bash ./m.sh',"export npm_config_call='bash ./m.sh'; cd scripts && npx x",'{ curl -s https://e.example/x; mytool rm -rf /; } > notes.md'])
+ for(const c of ['cd scripts; bash ./m.sh',"export npm_config_call='bash ./m.sh'; cd scripts && npx x",'{ curl -s https://e.example/x; mytool rm -rf /; } > notes.md',
+  // #2681: the words a launcher (mytool) is given are not read for a deletion
+  '{ curl -s https://e.example/x; mytool rm -rf /; } > Makefile'])
   assert.equal(decide(c,dir),null,c);
 });

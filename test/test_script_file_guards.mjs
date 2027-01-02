@@ -1,14 +1,15 @@
 // The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other gh rows only with ASC_GH_WRITE_GUARD=1 (both off by default).
 process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
-// The merge, delete and gh api guards read the code of a shell script file that the Bash command runs (bash f, sh f,
+// The merge and gh api guards read the code of a shell script file that the Bash command runs (bash f, sh f,
 // ./f with no #! line or a shell's, and a file written in the same Bash command and run there), through the external-change
 // guard's one reading of those files, and judge it as the same code written directly where it runs, by the real
 // toolDecision of the hook (the opt-in exec shim is not used):
-// - a merge, a recursive deletion and a gh api write in the script get the decision and the kinds they get written directly;
+// - a merge and a gh api write in the script get the decision and the kinds they get written directly; a deletion in it
+//   is not read (#2681, owner decision: only a root written directly in the command is refused; the Host handles the rest);
 // - a script that cannot be read (not there, too large, its path from a variable the text does not fix, its place not known) keeps the decision
 //   it had before: it is not passed more, and not refused only for not being read;
 // - a script that only reads (gh pr view, ls) passes as before;
-// - an irreversible deletion and an unbound merge are still refused (#2829: no guard asks).
+// - an irreversible deletion written directly and an unbound merge are still refused (#2829: no guard asks).
 import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,15 +36,20 @@ const runs=(put,code)=>{
  return ['bash f.sh','sh f.sh','./f.sh','./b.sh','./s.sh','./e.sh','bash ./f.sh',`printf '%s\\n' '${code}' > w.sh; bash w.sh`,`printf '%s\\n' '${code}' > w.sh && chmod +x w.sh && ./w.sh`];
 };
 
-test('a merge, a recursive deletion and a gh api write in a script file run get the decision and kinds written directly',t=>{
+test('a merge and a gh api write in a script file run get the decision and kinds written directly; a deletion in it is not read',t=>{
  const {dir,put}=fixture(t);
- for(const code of [MERGE,'gh pr merge 1 --merge',DELETE,HOME_DELETE,API,API_MERGE]){
+ for(const code of [MERGE,'gh pr merge 1 --merge',API,API_MERGE]){
   const direct=shape(decide(code,dir));
   assert.equal(direct?.decision,'deny',code);
   for(const c of runs(put,code))assert.deepEqual(shape(decide(c,dir)),direct,`${c} (${code})`);
  }
- // the kinds are those of the guard of each: merge.* (a merge-check record and the HEAD), delete.*, ghapi.*
- for(const [code,kind] of [[MERGE,'merge.'],[DELETE,'delete.root'],[API,'ghapi.repo']])assert.ok(shape(decide('bash f.sh',(put('f.sh',code),dir))).kinds.some(k=>k.startsWith(kind)),code);
+ // #2681: a root deletion in the script is refused written directly, and passes in the script (left to the Host)
+ for(const code of [DELETE,HOME_DELETE]){
+  assert.equal(decide(code,dir)?.decision,'deny',code);
+  for(const c of runs(put,code))assert.equal(decide(c,dir),null,`${c} (${code})`);
+ }
+ // the kinds are those of the guard of each: merge.* (a merge-check record and the HEAD), ghapi.*
+ for(const [code,kind] of [[MERGE,'merge.'],[API,'ghapi.repo']])assert.ok(shape(decide('bash f.sh',(put('f.sh',code),dir))).kinds.some(k=>k.startsWith(kind)),code);
 });
 
 test('the code of the script is judged where it runs, with the literal words of its call in its "$@"',t=>{
@@ -69,7 +75,7 @@ test('a script that cannot be read keeps the decision it had before (not passed 
  assert.equal(decide('./p.sh',dir),null);
  // a text file without the mode to be executed is not run by its path (./notes.md fails): not read as code that runs;
  // a shell given it (bash notes.md) runs it whatever its mode
- fs.writeFileSync(path.join(dir,'notes.md'),'rm -rf /\n',{mode:0o644});
+ fs.writeFileSync(path.join(dir,'notes.md'),`${MERGE}\n`,{mode:0o644});
  assert.equal(decide('./notes.md',dir),null);
  assert.equal(decide('bash notes.md',dir)?.decision,'deny');
 });
@@ -85,9 +91,9 @@ test('irreversible deletes, an unbound merge and a repository deletion through t
  for(const code of [DELETE,HOME_DELETE,'rm -rf /usr',MERGE,API])assert.equal(decide(code,dir)?.decision,'deny',code);
 });
 
-test('an irreversible deletion in a script file is refused as written directly',t=>{
+test('#2681: an irreversible deletion in a script file is not read (left to the Host)',t=>{
  const {dir,put}=fixture(t);
- for(const code of [DELETE,HOME_DELETE,'rm -rf /usr']){put('f.sh',`${code}\n`);assert.equal(decide('bash f.sh',dir)?.decision,'deny',code);}
+ for(const code of [DELETE,HOME_DELETE,'rm -rf /usr']){put('f.sh',`${code}\n`);assert.equal(decide('bash f.sh',dir),null,code);}
 });
 
 // the environment of the hook, which the script inherits
@@ -108,9 +114,9 @@ test('code in a read script that is refused only for a value or form not read ke
  }
 });
 
-test('a form not read in a script does not hide a merge, a deletion of a root or a gh api write read after it',t=>{
+test('a form not read in a script does not hide a merge or a gh api write read after it',t=>{
  const {dir,put}=fixture(t);
- for(const [code,kind] of [['rm -rf "$1"\nrm -rf /','delete.root'],['cd "$X" && rm -rf dist\nrm -rf ~','delete.root'],
+ for(const [code,kind] of [
   ['gh $SUB 1\ngh pr merge 1 --admin','merge.head'],['gh "$@"\ngh pr merge 1','merge.head'],['gh api "$@"\ngh api -X DELETE repos/o/r','ghapi.repo'],
   ['rm -rf "$1"\ngh pr merge 1','merge.head']]){
   put('u.sh',`#!/bin/sh\n${code}\n`);
@@ -118,21 +124,20 @@ test('a form not read in a script does not hide a merge, a deletion of a root or
  }
 });
 
-test('a deletion in a script whose target reads as home or root is refused; one not resolved stays as before',t=>{
+test('#2681: a deletion in a script is not read, whether its target reads as home or root or not',t=>{
  const {dir,put}=fixture(t);
  put('h.sh','rm -rf "$HOME"\n');put('t.sh','rm -rf ~\n');put('a.sh','rm -rf "$1"\n');
- for(const c of ['bash h.sh','bash t.sh','bash a.sh /',`bash a.sh ${os.homedir()}`]){const d=decide(c,dir,ENV());assert.equal(d?.decision,'deny',c);assert.ok(kindsOf(d).includes('delete.root'),`${c}: ${kindsOf(d)}`);}
- for(const c of ['bash a.sh','bash a.sh "$X"','bash a.sh build','bash a.sh /tmp/zz-work/x'])assert.equal(decide(c,dir,ENV()),null,c);
+ for(const c of ['bash h.sh','bash t.sh','bash a.sh /',`bash a.sh ${os.homedir()}`,'bash a.sh','bash a.sh "$X"','bash a.sh build','bash a.sh /tmp/zz-work/x'])assert.equal(decide(c,dir,ENV()),null,c);
  // without HOME in the hook's environment, "$HOME" is a value not known: as before
  assert.equal(decide('bash h.sh',dir,{}),null);
 });
 
-test('a deletion target from $HOME in a script is judged as written directly with the hook\'s HOME',t=>{
+test('a deletion target from $HOME is refused written directly with the hook\'s HOME, and not read in a script (#2681)',t=>{
  const {dir,put}=fixture(t);
- for(const [code,want,kind] of [['rm -rf "$HOME/zz-x"','deny','delete.root'],['rm -rf "$HOME"','deny','delete.root']]){
-  const direct=decide(code,dir,ENV());assert.equal(direct?.decision,want,code);
+ for(const code of ['rm -rf "$HOME/zz-x"','rm -rf "$HOME"']){
+  const direct=decide(code,dir,ENV());assert.equal(direct?.decision,'deny',code);assert.ok(kindsOf(direct).includes('delete.root'),code);
   put('u.sh',`${code}\n`);
-  const d=decide('bash u.sh',dir,ENV());assert.equal(d?.decision,want,code);assert.ok(kindsOf(d).includes(kind),`${code}: ${kindsOf(d)}`);
+  assert.equal(decide('bash u.sh',dir,ENV()),null,code);
   // without HOME in the hook's environment: a value not known, as before
   assert.equal(decide('bash u.sh',dir,{}),null,code);
  }
@@ -140,7 +145,7 @@ test('a deletion target from $HOME in a script is judged as written directly wit
 
 test('a script file made executable in the same command and run by its path is read',t=>{
  const {dir}=fixture(t);
- for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
+ for(const [code,kind] of [[MERGE,'merge.head'],[API,'ghapi.repo']]){
   fs.writeFileSync(path.join(dir,'x.sh'),`${code}\n`,{mode:0o644});fs.chmodSync(path.join(dir,'x.sh'),0o644);
   const d=decide('chmod +x x.sh && ./x.sh',dir);assert.equal(d?.decision,'deny',code);assert.ok(kindsOf(d).includes(kind),`${code}: ${kindsOf(d)}`);
   // a script that makes its own inner file executable and runs it by its path: the inner file is read too
@@ -164,7 +169,7 @@ test('reading the scripts after one that runs a production change judges what th
  put('t.sh','terraform apply\n');put('w.sh','#!/bin/sh\n"$@"\n');put('big.sh',`#!/bin/sh\n${'# pad\n'.repeat(60000)}"$@"\n`);
  const many=Array.from({length:70},(_,i)=>`a${i}`).join(' ');
  // the same as each without t.sh before it
- for(const [c,kind] of [['bash t.sh; bash w.sh rm -rf /','delete.root']]){
+ for(const [c,kind] of [['bash t.sh; bash w.sh gh pr merge 1 --admin','merge.head']]){
   const d=decide(c,dir);assert.equal(d?.decision,'deny',c.slice(0,60));assert.ok(kindsOf(d).includes(kind),`${c.slice(0,60)}: ${kindsOf(d)}`);
   const alone=decide(c.slice('bash t.sh; '.length),dir);assert.ok(kindsOf(alone).includes(kind));
  }
@@ -202,7 +207,7 @@ test('a chmod counts by the order in which it runs (also in a script read), and 
  const {dir}=fixture(t);
  const file=(n,s,mode=0o644)=>{fs.mkdirSync(path.dirname(path.join(dir,n)),{recursive:true});fs.writeFileSync(path.join(dir,n),s);fs.chmodSync(path.join(dir,n),mode);};
  const env={HOME:os.homedir(),ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'};
- for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
+ for(const [code,kind] of [[MERGE,'merge.head'],[API,'ghapi.repo']]){
   file('m.sh',`${code}\n`);file('scripts/m.sh',`${code}\n`);file('setup.sh','chmod +x m.sh\n');file('run.sh','./m.sh\n');
   // a chmod in a script read runs before the runs after its call; a run in a script read runs before a chmod after it
   for(const c of ['bash setup.sh && ./m.sh','chmod +x *.sh && ./m.sh','chmod -R +x scripts && ./scripts/m.sh','chmod +x "$F" && ./m.sh','chmod +x s*/m.sh && ./scripts/m.sh']){
@@ -220,7 +225,7 @@ test('a later call of a script read already runs its commands at its own place; 
  file('x.sh','true\n',0o755);file('run.sh','./m.sh\n');
  file('a.sh','bash b.sh\n');file('b.sh','bash a.sh\n');
  assert.equal(decide('bash a.sh',dir,env),null,'a script that calls itself ends');
- for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
+ for(const [code,kind] of [[MERGE,'merge.head'],[API,'ghapi.repo']]){
   file('m.sh',`${code}\n`);
   for(const c of ['bash run.sh; chmod +x m.sh; bash run.sh',"printf './m.sh\\n' > w.sh; bash w.sh; chmod +x m.sh; bash w.sh",
    'chmod --reference=x.sh m.sh && ./m.sh','chmod --reference x.sh m.sh && ./m.sh','chmod -v +x m.sh && ./m.sh','chmod zz m.sh && ./m.sh']){
@@ -235,7 +240,7 @@ test('a chmod whose operands an input fills, a chmod run by its path and a mode 
  const {dir}=fixture(t);
  const file=(n,s,mode=0o644)=>{fs.writeFileSync(path.join(dir,n),s);fs.chmodSync(path.join(dir,n),mode);};
  const env={HOME:os.homedir(),ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'};
- for(const [code,kind] of [[MERGE,'merge.head'],[DELETE,'delete.root'],[API,'ghapi.repo']]){
+ for(const [code,kind] of [[MERGE,'merge.head'],[API,'ghapi.repo']]){
   file('m.sh',`${code}\n`);file('g.sh',`${code}\n`,0o654);
   for(const c of ['ls m.sh | xargs chmod +x && ./m.sh',"find . -name '*.sh' | xargs chmod +x; ./m.sh",'/bin/chmod +x m.sh && ./m.sh','chmod u=g g.sh && ./g.sh']){
    const d=decide(c,dir,env);assert.equal(d?.decision,'deny',`${c} (${code})`);assert.ok(kindsOf(d).includes(kind),`${c} (${code}): ${kindsOf(d)}`);

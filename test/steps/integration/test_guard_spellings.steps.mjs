@@ -54,7 +54,8 @@ const TEMPLATES=[
  ['delete',s=>`sudo ${s('rm')} -rf ~`,'deny'],
  ['delete',s=>`${s('find')} ~ -delete`,'deny'],
  ['delete',s=>`${s('find')} . -name x -print`,'pass'],
- ['delete',s=>`find . -exec ${s('rm')} -rf {} +`,'deny'],
+ // #2681 (PR #2869 comment 8298161721): the command of find -exec is not read, in every spelling
+ ['delete',s=>`find . -exec ${s('rm')} -rf {} +`,'pass'],
  // #2681: the targets that xargs gives are not read, so these pass in every spelling
  ['delete',s=>`ls | ${s('xargs')} rm -rf`,'pass'],
  ['delete',s=>`ls | xargs ${s('rm')} -rf`,'pass'],
@@ -87,12 +88,12 @@ const TABLE=[
  ['delete',"/bin/r'm' -rf ~",'deny'],['delete','/usr/bin/env rm -rf ~','deny'],['delete','/usr/bin/sudo rm -rf ~','deny'],
  ['delete',"/usr/bin/env r'm' -rf ~",'deny'],['delete','/usr/bin/nice -n 5 rm -rf ~','deny'],['merge',"/usr/bin/g'h' pr merge 1",'deny'],
  ['merge',"/usr/bin/env g'h' pr merge 1",'deny'],
- // code that a shell or eval runs, at its own level of quoting
- ['delete',"sh -c \"r'm' -rf ~\"",'deny'],['delete',"bash -c 'r\"m\" -rf ~'",'deny'],['delete',"eval \"r'm' -rf ~\"",'deny'],
- ['delete',"echo $(r'm' -rf ~)",'deny'],['merge',"sh -c \"g'h' pr merge 1\"",'deny'],['merge',"eval \"gh pr me'r'ge 1\"",'deny'],
- // the shell code that find -exec or xargs runs: its targets are not in the text (#2681: not read, so it passes; from the
- // repository root, find . gives the root itself to that code: refused, review 013 M2)
- ['delete',"find src -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'pass'],['delete',"find . -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'deny'],['delete',"ls | xargs sh -c 'r\\m -rf \"$@\"' _",'pass'],
+ // code that a shell or eval runs: the merge guard reads it at its own level of quoting; the delete guard does not
+ // read it (#2681, PR #2869 comment 8298161721)
+ ['delete',"sh -c \"r'm' -rf ~\"",'pass'],['delete',"bash -c 'r\"m\" -rf ~'",'pass'],['delete',"eval \"r'm' -rf ~\"",'pass'],
+ ['delete',"echo $(r'm' -rf ~)",'pass'],['merge',"sh -c \"g'h' pr merge 1\"",'deny'],['merge',"eval \"gh pr me'r'ge 1\"",'deny'],
+ // the shell code that find -exec or xargs runs is not read (#2681)
+ ['delete',"find src -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'pass'],['delete',"find . -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'pass'],['delete',"ls | xargs sh -c 'r\\m -rf \"$@\"' _",'pass'],
  ['delete',"ls | xargs sh -c 'rm -rf \"$@\"' _",'pass'],
  // words that are only data: no new refusal
  ['delete','echo "rm -rf ~"','pass'],['delete',"echo 'r'm -rf ~",'pass'],['delete',"printf '%s\\n' r'm' -rf ~",'pass'],

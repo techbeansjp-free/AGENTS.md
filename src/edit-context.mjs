@@ -41,7 +41,7 @@ const sessionRequest=lazyModule('./session-request.mjs',REQUIRE_ESM?undefined:aw
 const riskCheck=lazyModule('./risk-check.mjs',REQUIRE_ESM?undefined:await import('./risk-check.mjs'));
 import {readCommand,bareSedInPlaceScript,commandBody,lex} from './bash-writes.mjs';
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
-import {deleteDecision,writtenRootDecision} from './delete-guard.mjs';
+import {deleteDecision} from './delete-guard.mjs';
 import {memoryWriteDecision,memoryWriteGuidance} from './memory-write.mjs';
 import {guided,kindsOf} from './write-guidance.mjs';
 import {literalVariants} from './literal-vars.mjs';
@@ -722,7 +722,7 @@ export function commitRuleDecision(cwd,worktree,options={}){
 // flock: launchedCommand). Claude Code matches a rule such as `Bash(git commit:*)` against the command's start, so these
 // forms would pass it; the rule is the user's own, so it is applied here (commit.rule). The chain's form (review-run
 // --pre-commit && git add && git commit && review-run) is a recommendation and is not judged.
-const LEADING_WORDS=new Set(['if','then','elif','else','while','until','do','!','{','time']);
+const LEADING_WORDS=new Set(['if','then','elif','else','while','until','do','!','{','time']),LAUNCH_ROW=16;
 export function commitFormRuleDecision(input,options={}){
  if(input?.tool_name!=='Bash')return null;
  const command=String(input.tool_input?.command??'');
@@ -730,14 +730,25 @@ export function commitFormRuleDecision(input,options={}){
  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
  if(!cwd)return null;
  let words=[];const cmds=[];
- for(const t of lex(command)){if(t.t==='w'){words.push(t);continue;}if(words.length)cmds.push(words);words=[];}
+ // a redirection and its target word are not words of the command (git -C d 2>/dev/null commit is one command: CodeRabbit)
+ const toks=lex(command);
+ for(let i=0;i<toks.length;i++){
+  const t=toks[i];
+  if(t.t==='w'){words.push(t);continue;}
+  if(t.t==='redir'){if(t.v!=='<<'&&t.v!=='<<-'&&toks[i+1]?.t==='w')i++;continue;}
+  if(words.length)cmds.push(words);words=[];
+ }
  if(words.length)cmds.push(words);
- const rule=(dir,text,at,exact)=>commitRuleDecision(cwd,dir,{...options.commitRules,commands:[text],...exact?{exact:true}:{},at,guard:'ASC',failClosed:options.failClosed});
+ // the rule is matched on the command as the Host would match its plain form (exact: not on fixed add and commit forms,
+ // so a rule on git add -A does not stop git -C d add src/a.js: CodeRabbit)
+ const rule=(dir,texts,at)=>commitRuleDecision(cwd,dir,{...options.commitRules,commands:texts,exact:true,at,guard:'ASC',failClosed:options.failClosed});
  for(const all of cmds){
   // a command in a compound form (if … then, while … do, !, {) starts after its reserved words
   let ws=all;while(ws.length>1&&!ws[0].expand&&LEADING_WORDS.has(ws[0].v))ws=ws.slice(1);
-  const k=ws[0]?.v==='git'?0:launchedCommand(ws.map(w=>w.v));
-  if(k===null||ws[k]?.v!=='git')continue;
+  // launchers in a row (setsid flock /tmp/l git commit), each read as written, up to LAUNCH_ROW (CodeRabbit)
+  let k=0;
+  for(let n=0;n<LAUNCH_ROW&&ws[k]&&ws[k].v!=='git';n++){const j=launchedCommand(ws.slice(k).map(w=>w.v));if(!j)break;k+=j;}
+  if(ws[k]?.v!=='git')continue;
   const g=gitCall(ws.slice(k));
   // the words the rule is matched on up to the subcommand are read as written; the message and paths after it may expand
   // (a -C whose value is not written: review of #2681, part 1 M2)
@@ -749,11 +760,12 @@ export function commitFormRuleDecision(input,options={}){
   if(k>0){
    // a launcher's commit, with or without -C, in the directory it names or the shell's
    if(g.sub!=='commit')continue;
-   const d=rule(dir??cwd,ws.slice(k).map(w=>w.v).join(' '),'launcherの後ろの`git commit`',true);
+   // matched as written and as the plain form without -C (mise exec -- git -C d commit as git commit: CodeRabbit)
+   const d=rule(dir??cwd,[ws.slice(k).map(w=>w.v).join(' '),['git',g.sub,...g.rest.map(w=>w.v)].join(' ')],'launcherの後ろの`git commit`');
    if(d)return d;continue;
   }
   if(!dir||(g.sub!=='add'&&g.sub!=='commit'))continue;
-  const d=rule(dir,['git',g.sub,...g.rest.map(w=>w.v)].join(' '),`\`git ${shown} ${g.sub}\``,false);
+  const d=rule(dir,[['git',g.sub,...g.rest.map(w=>w.v)].join(' ')],`\`git ${shown} ${g.sub}\``);
   if(d)return d;
  }
  return null;
@@ -773,8 +785,9 @@ export function commitFormRuleDecision(input,options={}){
 // (input, options) -> null | {decision: 'deny', reason}, without network or process. A decision that fails gives
 // nothing: the call is left to the Host (#2829 D1: but a Bash merge's words are refused, unreadMergeDecision, opt-in).
 export const DECISIONS=[deleteDecision,memoryWriteDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision,commitFormRuleDecision];
-// the guards that judge the code of a script file run as written directly (toolDecision): merge, delete and gh api
-const SCRIPT_DECISIONS=[deleteDecision,mergeDecision,mergeEvidenceDecision,ghWriteDecision];
+// the guards that judge the code of a script file run as written directly (toolDecision): merge and gh api (#2681: not
+// the delete guard, which judges only a root written in the Bash command itself: PR #2869 comment 8298161721)
+const SCRIPT_DECISIONS=[mergeDecision,mergeEvidenceDecision,ghWriteDecision];
 // the kinds of a decision given only because a value or a form in the code is not read (a deletion target from a variable
 // not known, an operation chosen by a value, nesting too deep, a dialect): in a script file they keep the decision the
 // Bash command had without the script's code (the owner's decision: code that only cannot be read is not refused), so a
@@ -846,12 +859,14 @@ export function toolDecision(input,options={}){
  try{if(malformedInput(input))return unreadMergeDecision(bashText(input),env);}catch{return unreadMergeDecision(bashText(input),env);}
  const positional=[],scripts=[],depth=Number.isSafeInteger(options.positionalDepth)?options.positionalDepth:0;
  let failed=false;
- // #2756: a command judged for the merge, delete and gh api guards only (options.guardsOnly): those guards; a decision
+ // #2756: a command judged for the merge and gh api guards only (options.guardsOnly): those guards; a decision
  // that only says a form was not read (UNREAD_KINDS) adds nothing, as for the scripts. The Bash command with the values
  // written in itself (options.valuesTop; the coordinator's decision (b)) is only read: the values add no decision of the
  // guards on the command as written, only those on its scripts and "$@" commands
  const guardsOnly=options.guardsOnly===true;
  for(const decide of guardsOnly?options.valuesTop===true?[]:SCRIPT_DECISIONS:DECISIONS){
+  // #2681: a command that a wrapper's "$@" runs (depth above 0) is not the Bash command itself: not judged for deletion
+  if(decide===deleteDecision&&depth>0)continue;
   try{
    const d=decide(input,options);
    if(!d||guardsOnly&&kindsOf(d).every(k=>UNREAD_KINDS.has(k)))continue;
@@ -861,8 +876,9 @@ export function toolDecision(input,options={}){
  // the reader (src/external-change-guard.mjs; #2681: it refuses nothing itself): the scripts the command runs and the
  // commands that a wrapper's "$@" runs with the literal words of its call, judged below
  try{externalChangeDecision(input,{...options,positional,scripts,literal:LITERAL,...guardsOnly?{}:{queryReader:queryFileReader}});}catch{failed=true;}
- // #2609 (C): each command a wrapper's "$@" runs is judged by every guard as if written directly where the wrapper runs
- // (bash w.sh gh pr merge 1 as gh pr merge 1), so reading the wrapper's "$@" does not let a merge or deletion through
+ // #2609 (C): each command a wrapper's "$@" runs is judged by every guard but the delete guard (#2681) as if written
+ // directly where the wrapper runs (bash w.sh gh pr merge 1 as gh pr merge 1), so reading the wrapper's "$@" does not let
+ // a merge through
  for(const x of positional){
   // #2681: the words given to code that is not read (x.unread), which may run them
   // #2708: x.via names where the command comes from (the interpreter code that starts it or deletes recursively)
@@ -870,7 +886,7 @@ export function toolDecision(input,options={}){
   // #2756 (the coordinator's decision (b)): the Bash command with the values the text fixes written in (x.guardsOnly:
   // R=<dir>; bash "$R/w.sh" gh pr merge 1 as R=<dir>; bash <dir>/w.sh gh pr merge 1) is read whole where the hook's
   // command runs, so its scripts are read as the direct form reads them (the writes, chmods, redirections, pipes and cd
-  // before them); its scripts and "$@" commands are judged by the merge, delete and gh api guards only (guardsOnly): the
+  // before them); its scripts and "$@" commands are judged by the merge and gh api guards only (guardsOnly): the
   // values add no refusal for a form not read; past the depth it is not judged
   if(x.guardsOnly){
    // (review 007 M1) it stands for the hook's command, so it is judged at that depth: the commands its "$@" makes are as
@@ -880,11 +896,11 @@ export function toolDecision(input,options={}){
    if(d?.decision==='deny')return guided('deny',kindsOf(d),`変数を字句の値として読んだ命令（${x.command}）：${d.reason}`);
    continue;
   }
-  // words past the bounds or the depth are not judged one by one (#2681: code that only cannot be read is not refused);
-  // a root deletion or (with the merge guard) a merge written among them is still refused (review of #2681, part 3 M1)
+  // words past the bounds or the depth are not judged one by one (#2681: code that only cannot be read is not refused,
+  // nor a deletion there: PR #2869 comment 8298161721); with the merge guard, a merge written among them is still refused
   if(x.over||depth+1>=POSITIONAL_DEPTH){
    // (the merge words are looked for in the whole command, as for a call the hook could not read: merge guard only)
-   let d=null;try{d=writtenRootDecision(input,x.command,options)??unreadMergeDecision(String(input.tool_input?.command??''),env);}catch{failed=true;}
+   let d=null;try{d=unreadMergeDecision(String(input.tool_input?.command??''),env);}catch{failed=true;}
    if(d?.decision==='deny')return d;
    continue;
   }
@@ -894,7 +910,7 @@ export function toolDecision(input,options={}){
   if(d?.decision==='deny')return guided('deny',kindsOf(d),`${at}：${d.reason}`);
  }
  // the code of each shell script file run (read by the external-change guard: from disk, or written in the Bash command)
- // is judged by the merge, delete and gh api guards as the same code written directly where it runs (bash m.sh holding
+ // is judged by the merge and gh api guards as the same code written directly where it runs (bash m.sh holding
  // gh pr merge 1 as gh pr merge 1), after the commands a wrapper's "$@" runs (their own reason first); a script not read
  // gives nothing, so its decision stays as before
  for(const x of scripts){

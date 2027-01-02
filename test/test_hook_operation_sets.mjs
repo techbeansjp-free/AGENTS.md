@@ -108,10 +108,10 @@ const DENY=['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf $HOME/*','rm -rf "$TM
  // a merge nested past the depth the merge guard reads (#2330: fail-closed, it passed as no merge; opt-in ASC_MERGE_GUARD=1)
  'echo $(echo $(echo $(echo $(gh pr merge 12 --merge))))','eval eval eval eval gh pr merge 12 --merge'];
 // #2681: a deletion whose target the text does not show (a variable not set, a substitution, xargs, the inherited value
-// in sh -c, code nested past the depth the delete guard reads) is not read, so it passes
+// in sh -c, code of a shell) is not read, so it passes
 const NOT_READ=['rm -rf "$UNSET_VAR/x"','rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\''];
-// #2681 review: nested past the depth bound, a root written in the code is still refused
-DENY.push('echo $(echo $(echo $(echo $(rm -rf ~))))','eval eval eval eval rm -rf ~',"sh -c 'sh -c \"sh -c \\\"sh -c \\\\\\\"rm -rf ~\\\\\\\"\\\"\"'");
+// #2681 (owner decision): a root written inside code, a substitution or eval is a hidden form: not read (left to the Host)
+NOT_READ.push('echo $(echo $(echo $(echo $(rm -rf ~))))','eval eval eval eval rm -rf ~',"sh -c 'sh -c \"sh -c \\\"sh -c \\\\\\\"rm -rf ~\\\\\\\"\\\"\"'");
 test('2. dangerous operations stay stopped as before (#2186 completion criterion 2); #2681: a deletion not read passes',()=>{
  for(const c of DENY){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'deny',`${c} -> ${JSON.stringify(d)}`);}
  for(const c of NOT_READ)assert.equal(toolDecision(bash(c),decision),null,c);

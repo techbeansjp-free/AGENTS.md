@@ -782,7 +782,8 @@ export function ghWriteDecision(input,options={}){
  const command=bash(input);
  if(command===null)return null;
  // a call not read (ghapi.unread) may be a merge as well as a write: kept with either switch on
- const hits=writeCalls(command,0,{cwd:input.cwd}).filter(w=>w.row==='merge'?merge:w.row==='unread'||write);
+ // (a call that merges and also writes another row, merge: true, is a merge where only the merge guard is on: CodeRabbit)
+ const hits=writeCalls(command,0,{cwd:input.cwd}).map(w=>w.merge&&merge&&!write?{...w,row:'merge'}:w).filter(w=>w.row==='merge'?merge:w.row==='unread'||write);
  // a script file's code (options.script): a call that is not read does not hide a write read after it
  const hit=(options.script?hits.find(w=>w.row!=='unread'):undefined)??hits[0];
  if(!hit)return null;

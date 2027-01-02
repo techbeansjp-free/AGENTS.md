@@ -98,3 +98,12 @@ test('a command ASC starts itself (a test command) keeps the merge refusals by d
   assert.equal(startedCommandDecision('gh pr merge 12 --merge','/r/repo'),null);
  }finally{if(kept===undefined)delete process.env.ASC_MERGE_GUARD;else process.env.ASC_MERGE_GUARD=kept;}
 });
+
+// CodeRabbit (#2869): a mutation that merges and also forces a ref keeps the merge refusal with the merge guard alone, and
+// the force refusal with the gh api write guard alone
+test('a gh api graphql document that merges and forces a ref is refused by either guard on its own',()=>{
+ const both=`gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "PR_x"}) { clientMutationId } updateRef(input: {refId: "R", oid: "${H}", force: true}) { clientMutationId } }'`;
+ assert.equal(decide(both,{})?.decision,undefined);
+ assert.equal(decide(both,{ASC_MERGE_GUARD:'1'})?.decision,'deny');
+ assert.equal(decide(both,{ASC_GH_WRITE_GUARD:'1'})?.decision,'deny');
+});

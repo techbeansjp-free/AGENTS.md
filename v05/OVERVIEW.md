@@ -16,7 +16,7 @@ Claude Codeを登録すると、`--apply`は次も既定で加える。どれも
 
 | 加えるもの | 置き場所・契機 | 働き | 辞退 |
 | --- | --- | --- | --- |
-| `edit-context` | `PreToolUse`（`Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|Agent\|Task`） | 変更の直前に案内を示す。既定の拒否は根の再帰削除とHostのcommitのdeny規則の`git -C`形だけ（merge・gh api・memoryはopt-in）。確認は求めない | `--no-edit-hook` |
+| `edit-context` | `PreToolUse`（`Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|Agent\|Task`） | 変更の直前に案内を示す。既定の拒否は命令にそのまま書いた根の再帰削除と、Hostのcommitのdeny規則の`git -C`形・起動役の形だけ（merge・gh api・memoryはopt-in）。確認は求めない | `--no-edit-hook` |
 | `spec-check` | `PostToolUse`（`Edit\|Write\|MultiEdit`） | 仕様書の編集直後に点検（止めない） | `--no-spec-hook` |
 | `resume-context` | `SessionStart`（`startup\|compact\|clear`） | compaction・`/clear`後に現在地、起動時は委任の起票の行だけを示す（起動時はネットワークを使わない） | `--no-resume-hook` |
 | `secret-guard` | `UserPromptSubmit` | 秘密らしい文字列を含む入力を送信前に止める（完全ではない。貼った値は再発行する） | `--no-secret-guard-hook` |

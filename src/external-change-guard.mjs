@@ -382,8 +382,8 @@ function replacements(o,next,take){
  * of runners). Properties of the array: calls (with collect): the strings of -c/--call of npx, bunx and pnpx (#2253)
  * and an npm_config_call assignment before npm exec or npx, which run as shell code; runs: the first npx, pnpx or bunx
  * of each reading with the words after it as npm exec, pnpm dlx or bun x (review 2 M1), whose words are read like
- * theirs; cut: the readings were too many. stop: names read as the command, not as a wrapper (the delete guard reads
- * xargs and the package runners npx, bunx and pnpx itself: deletion, LAUNCHERS). */
+ * theirs; cut: the readings were too many. stop: names read as the command, not as a wrapper (a caller reads
+ * them itself). */
 export function commandReadings(words,collect=false,{stop}={}){
  const out=[],calls=new Set(),runs=new Map(),seen=new Set(),ids=new Map();
  Object.assign(out,{calls:[],runs:[],cut:false});
@@ -1356,13 +1356,13 @@ const MISE={sub:/^(?:exec|x)$/,tools:true,dir:/^(?:-C|--cd)$/,dirGlued:/^(?:--cd
 // aws-vault exec, which load an environment only) are read in the shell's directory. place 'root': the command runs under
 // another root, on another host or as another user, where an absolute path is not the same file either: chroot(8) and
 // nsenter(1) (another root or mount namespace), ssh(1) (another host), systemd-run(1) (a unit, in / by default), pkexec(1)
-// (polkit changes into the target user's home), firejail (a sandbox of its own filesystem view); the delete guard does not
-// read a deletion behind them. place 'cwd': on this host and root, in a directory that is not surely the shell's: the
+// (polkit changes into the target user's home), firejail (a sandbox of its own filesystem view); the write reading
+// (bash-writes) does not read a write behind them. place 'cwd': on this host and root, in a directory that is not surely the shell's: the
 // documentation does not say, or names the project or workspace root, and differs between versions (pnpm exec: "in scope
 // of a project"; pixi run: tasks run "from the Pixi workspace root"; hatch run, pdm run, rye run, devbox run, direnv exec
 // DIR, bun exec and bun x; yarn exec, dlx and x: Berry and classic differ, and yarn workspaces foreach exec runs in each
-// workspace; npm exec and npx: --prefix and -w/--workspaces move them), so the delete guard reads an absolute target as
-// written and refuses a relative one (the same rule for each of them, not a table of directories per version). runner:
+// workspace; npm exec and npx: --prefix and -w/--workspaces move them), so the write reading takes an absolute path as
+// written and a relative one as not static (the same rule for each of them, not a table of directories per version). runner:
 // npm, npx, bunx and pnpx, which the external-change guard reads with its own grammar of the package runners (RUNS_AS,
 // execCommand), so it does not read them here (launcher(n), launchStarts(cw, reps, {runners})).
 // npm exec and npx: the options that take a value (npm's definitions: -w/--workspace, -C/--prefix, --registry, --otp, --tag,
@@ -1406,14 +1406,11 @@ const LAUNCHERS=new Map([
 // The entry of LAUNCHERS for the program n, for this guard (runners: also npm, npx, bunx and pnpx, which it reads with its
 // own grammar of the package runners).
 const launcher=(n,runners=false)=>{const spec=LAUNCHERS.get(n);return spec&&(runners||!spec.runner)?spec:undefined;};
-// Where the launcher cw[0] (LAUNCHERS, runners included) runs its command, for the delete guard: {place: 'root', 'cwd' or
-// null (the shell's directory, or its directory option), label: its name and subcommand as a refusal names it (pnpm
-// exec)}; null for a program that is not a launcher.
+// Where the launcher cw[0] (LAUNCHERS, runners included) runs its command, for the write reading: {place: 'root', 'cwd' or
+// null (the shell's directory, or its directory option)}; null for a program that is not a launcher.
 export function launchPlace(cw){
- const n=base(cw[0]??''),spec=launcher(n,true);
- if(!spec)return null;
- const sub=spec.sub?cw.slice(1).find(w=>spec.sub.test(w)):undefined;
- return {place:spec.place??null,label:sub===undefined?n:`${n} ${sub}`};
+ const spec=launcher(base(cw[0]??''),true);
+ return spec?{place:spec.place??null}:null;
 }
 // The values of the options before cw[k] that the launcher cw[0] runs as shell code: those that codeOptions reads as shell
 // code (mise exec -c, doppler run --command) and the launcher's own code options (npm exec -c, --call).
@@ -1449,12 +1446,10 @@ export function launchReadings(rds){
  return true;
 }
 // The indexes in cw where a launcher (LAUNCHERS) may start its command: {starts, join, plain} (cut: too many; null: cw is
-// not a launcher, or its subcommand is not one that starts a command; plain(to): the words cw[1..to) are read whole). The
-// delete guard (src/delete-guard.mjs) reads a launcher with this grammar and launchDirs, not with a list of its own.
+// not a launcher, or its subcommand is not one that starts a command; plain(to): the words cw[1..to) are read whole).
 // reps: the replacement strings that an xargs before it fills with its input (commandReadings). runners: the package
-// runners too (launcher); one: whether the word cw[j] is surely one word as the shell gives it (the delete guard reads
-// the lexed word: a quoted "$D" or 'rm -rf x'), so that it is read whole as the value of an option ("$D" of mise exec --cd).
-export function launchStarts(cw,reps=[],{runners=false,one=()=>false}={}){
+// runners too (launcher).
+export function launchStarts(cw,reps=[],{runners=false}={}){
  // #2669: whether the words cw[1..to) are read whole: each one a literal (as the shell gives it as written: no expansion,
  // glob, brace or ~ that could become an option such as -c, or more words) and an operand, a known option with a literal
  // value, or --name=value of a known one (an option not known, or a bundle of letters, may take the next word)
@@ -1465,7 +1460,7 @@ export function launchStarts(cw,reps=[],{runners=false,one=()=>false}={}){
    const w=cw[j];
    if(!literal(w))return false;
    // a directory option (spec.dir: pnpm -C d, yarn --cwd d) takes a value too; the directory is read by launchDirs
-   if(spec.value?.test(w)||spec.dir?.test(w)){if(!(literal(cw[++j])||one(j))||j>=to)return false;continue;}
+   if(spec.value?.test(w)||spec.dir?.test(w)){if(!literal(cw[++j])||j>=to)return false;continue;}
    if(w.startsWith('-')&&!(spec.known||spec.flag?.test(w)||spec.dirGlued?.test(w)||w.includes('=')&&spec.value?.test(w.slice(0,w.indexOf('=')))))return false;
   }
   return true;
@@ -1584,7 +1579,7 @@ const asWrittenOperands=(spec,before)=>{
  }
  return n===spec.skip;
 };
-// For commit.rule: the package runners (runner:true, read by the delete guard only) are not its launchers.
+// For commit.rule: the package runners (runner:true, read by the write reading only) are not its launchers.
 export const launcherNamed=n=>!!launcher(n);
 export function launchedCommand(cw){
  const n=cw.length?base(cw[0]):'',spec=launcher(n);
@@ -1886,15 +1881,8 @@ function stringSource(n,cw){
  return g.operands.length>1?{code:words(cw,g.operands[1]),argv:true}:{stdin:true};
 }
 // #2693: the shell code that a program of STRING_RUNNERS runs from a string (flock -c, script -c, su -c, watch, trap),
-// for the merge and delete guards: [code], [null] where it runs a shell on its input (not read), [] where it runs none (flock f
+// for the merge guard: [code], [null] where it runs a shell on its input (not read), [] where it runs none (flock f
 // command: that command is a reading of launchReadings).
-export const runsString=n=>STRING_RUNNERS.has(base(n??''));
-// The index in cw of the command that such a program starts from its arguments (flock file command, BSD script file
-// command), or -1 (for the delete guard, which reads the command there as launchAt does).
-export function runnerArgv(cw){
- const n=cw.length?base(cw[0]):'',s=STRING_RUNNERS.has(n)?stringSource(n,cw):null;
- return s?.argv&&s.code.length?s.code[0].i:-1;
-}
 export function runnerCode(cw){
  const n=cw.length?base(cw[0]):'',s=STRING_RUNNERS.has(n)?stringSource(n,cw):null;
  // #2709: an option the table does not take exactly: [null] (not read), marked unread
@@ -4850,11 +4838,11 @@ export function expandPositional(t,args,made){
 // apply') passes; so does a local edit of a draft that writes it). codeSinks gives the reason it is not read, or null:
 // - a process started with literal words (literalLaunches: os.system('terraform apply'), subprocess.run(['gh', …])):
 //   each reading is decided as a Bash command (checkExternal), and given to the other guards (bound.positional: the
-//   merge and delete guards judge it as written directly); where a reading runs a shell or an interpreter on a script
+//   merge and gh write guards judge it as written directly); where a reading runs a shell or an interpreter on a script
 //   file, the code may hand it text it wrote;
 // - a literal string evaluated (exec('…'), eval("…"), new Function('…')): its text is read again as code of the kind;
 // - a network use (networkUse): a request other than a GET or HEAD written in the code, with data, or a socket;
-// - a recursive delete of a literal path (shutil.rmtree, fs.rmSync with recursive): given to the delete guard as rm -rf;
+// (#2681, owner decision: a recursive delete in the code, shutil.rmtree or fs.rmSync, is not read: left to the Host)
 // a value that reaches a sink is runsCode's (H3, as before). Code that does not tokenize is not read (#2681 item 5
 // does not refuse it).
 const EVALS=/^(?:eval|exec|execfile|Function|compileFunction|Script|createScript|compile|runInThisContext|runInNewContext|runInContext|evalFile|instance_eval|class_eval|module_eval|loadstring|load|dofile)$/;
@@ -4865,7 +4853,7 @@ function codeSinks(n,t,bound,dir,depth=0){
  const ctx={cwd:bound.cwd0,dir:typeof dir==='string'?dir:null};
  // #2708 (CodeRabbit): a process started in another directory (cwd='/other', os.chdir('/other')) is judged there; one
  // whose directory is a value is not known. Every command is handed before a reason is returned (a delete after a
- // network write is still judged by the delete guard), the first reason found is returned
+ // network write is still handed), the first reason found is returned
  const spans=[],launches=literalLaunches(kind,t,spans),dirs=codeLaunchDirs(toks,ctx.dir??ctx.cwd);
  let why=null;
  for(const c of launches){
@@ -4873,29 +4861,16 @@ function codeSinks(n,t,bound,dir,depth=0){
    // in another directory the command is read as one run after cd to it (a script it runs is found there)
    const cc=d===null?c:`cd ${sq(d)} && ${c}`;
    const x=checkExternal(cc,ctx,1,{left:READ_LIMIT});
-   // (CodeRabbit: the other commands and the deletes are handed too before the reason is returned)
+   // (CodeRabbit: the other commands are handed too before the reason is returned)
    if(x)why??=`processを起動する呼出しの字句の引数で読み切れない命令（${x}）を起動する`;
    if(!hand(bound,cc,dir))return `processを起動する呼出しが多く（${SINK_HANDS}個を超える）、他の判定へすべては渡さない`;
   }
  }
  const net=networkUse(kind,toks,t);
  if(net)why??=`外部へ書き込み得る通信（${net}）をする`;
- for(const p of recursiveDeletes(kind,toks)){
-  if(p===null){why??='再帰の削除の対象が値で決まり、作業場所の中と分からない';continue;}
-  // CodeRabbit: a relative path is deleted where the code changed to (os.chdir('/'); shutil.rmtree('home')); after a
-  // change to a directory given by a value it is not known
-  if(!path.isAbsolute(p)){const cd=codeLaunchDirs(toks,ctx.dir??ctx.cwd,true);if(cd.includes(null)){why??='作業場所を値で変えた後に、相対pathを再帰で削除する';continue;}for(const d of cd)if(!hand(bound,`rm -rf ${sq(path.resolve(d,p))}`,dir))return `再帰の削除が多く（${SINK_HANDS}個を超える）、削除の判定へすべては渡さない`;}
-  if(!hand(bound,`rm -rf ${sq(p)}`,dir))return `再帰の削除が多く（${SINK_HANDS}個を超える）、削除の判定へすべては渡さない`;
- }
  // the code evaluated by a literal (exec("…")) and the code interpolated into a string (f'{…}', `${…}`, "#{…}") are code
  // of their own: judged the same way, and not read past SINK_DEPTH
- // (CodeRabbit: the code evaluated after the outer code changes directory deletes there: os.chdir('/'); exec('…rmtree("home")'))
- const outerCd=codeLaunchDirs(toks,ctx.dir??ctx.cwd,true);
  for(const body of [...evaluatedLiterals(toks),...codeBodies(kind,toks)]){
-  if(outerCd.length){const bt=codeTokens(kind==='perl'?perlCode(body):body,kind);for(const p of bt?recursiveDeletes(kind,bt):[null]){
-   if(p===null||path.isAbsolute(p))continue;
-   if(outerCd.includes(null)){why??='作業場所を値で変えた後に評価する字句の文字列が、相対pathを再帰で削除する';continue;}
-   for(const d of outerCd)if(!hand(bound,`rm -rf ${sq(path.resolve(d,p))}`,dir))return `再帰の削除が多く（${SINK_HANDS}個を超える）、削除の判定へすべては渡さない`;}}
   if(depth>=SINK_DEPTH){why??='評価する字句の文字列・文字列へ補間するcodeが深く入れ子になり、読み切れない';break;}
   const r=codeSinks(n,body,bound,dir,depth+1);
   if(r){why??=`評価する字句の文字列・文字列へ補間するcodeが${r}`;continue;}
@@ -4905,7 +4880,7 @@ function codeSinks(n,t,bound,dir,depth=0){
 }
 // #2708 (CodeRabbit): the directories the code's processes start in: a literal cwd= or cwd: (relative to base) or a
 // literal chdir(…); null for one given by a value
-function codeLaunchDirs(toks,base,chdirOnly=false){
+function codeLaunchDirs(toks,base){
  const out=[];let cur=base??'/';
  // (CodeRabbit: a relative chdir in code with a loop or a function may run more than once: where it goes is not known)
  const again=toks.some(b=>b.k==='w'&&/^(?:for|while|until|loop|each|map|forEach|times|def|function|lambda|sub|proc)$/.test(b.v))||toks.some((b,y)=>arrowAt(toks,y));
@@ -4913,7 +4888,7 @@ function codeLaunchDirs(toks,base,chdirOnly=false){
   const a=toks[x];
   if(a.k!=='w')continue;
   let v;
-  if(!chdirOnly&&a.v==='cwd'&&toks[x-1]?.v!=='.'&&(toks[x+1]?.v===':'||toks[x+1]?.v==='='&&toks[x+2]?.v!=='='))v=x+2;
+  if(a.v==='cwd'&&toks[x-1]?.v!=='.'&&(toks[x+1]?.v===':'||toks[x+1]?.v==='='&&toks[x+2]?.v!=='='))v=x+2;
   else if(a.v==='chdir'&&toks[x+1]?.v==='(')v=x+2;
   else continue;
   const b=toks[v],end=toks[v+1]?.v;
@@ -5216,72 +5191,6 @@ function networkUse(kind,toks,t){
   }
  }
  return null;
-}
-// The literal paths of the recursive deletes in the code: python's shutil.rmtree('p'); node's rmSync, rm, rmdirSync and
-// rmdir with recursive (fs.rmSync('p',{recursive:true})). A path that is not a literal is given as null (and
-// the code is not read: a computed path is not known to be inside the work place). A process's delete is runsCode's.
-// CodeRabbit (two tiers): a delete function used other than by a call or a plain import (from shutil import rmtree as
-// rm, f=shutil.rmtree, map(rmtree,ps), {rmSync: del}) is not followed: null; options not read as a literal object
-// whose recursive is false or absent (a value, a spread, a quoted key, recursive:flag) are taken as recursive
-const DELETE_FNS=/^(?:rmtree|rmSync|rm|rmdirSync|rmdir)$/;
-function deleteOptions(toks,o,e){
- // the arguments after the first, at depth 0 of the call: none is not recursive
- let d=0,y=o+1;
- for(;y<e;y++){const v=toks[y].v;if(v==='('||v==='['||v==='{')d++;else if(v===')'||v===']'||v==='}')d--;else if(d===0&&v===',')break;}
- if(y>=e||y+1>=e)return false;
- const a=y+1;
- if(toks[a].v!=='{')return true;
- const c=callEnd(toks,a);
- if(c<0||c+1!==e&&toks[c+1]?.v!==','&&toks[c+1]?.v!==')')return true;
- let rec=false;d=0;
- for(let z=a+1;z<c;z++){
-  const v=toks[z].v;
-  // (CodeRabbit: a computed key, {['recursive']: true}, is not known: recursive)
-  if(v==='['&&!d&&(()=>{let q=z-1;while(toks[q]?.k==='nl')q--;return toks[q]?.v==='{'||toks[q]?.v===',';})())return true;
-  if(v==='('||v==='['||v==='{'){d++;continue;}
-  if(v===')'||v===']'||v==='}'){d--;continue;}
-  if(d)continue;
-  if(v==='...'||v==='.')return true;
-  const key=toks[z].k==='w'?v:litStr(toks[z])?toks[z].body:null;
-  if(key!=='recursive')continue;
-  if(toks[z+1]?.v!==':')return true;
-  const val=toks[z+2];
-  if(val?.v==='false'&&(toks[z+3]?.v===','||z+3===c)){rec=false;continue;}
-  rec=true;
- }
- return rec;
-}
-function recursiveDeletes(kind,toks){
- const out=[],js=JS_KINDS.has(kind);
- for(let x=0;x<toks.length;x++){
-  const a=toks[x];
-  if(a.k!=='w'||!DELETE_FNS.test(a.v))continue;
-  if(!(kind==='python'&&a.v==='rmtree'||js))continue;
-  if(toks[x+1]?.v!=='('){
-   // JS rm and rmdir are common words: a reference only after a dot or renamed in an import or a destructuring
-   const renamed=toks[x+1]?.v==='as'||toks[x+1]?.v===':'&&toks[x-1]?.v!=='?';
-   if(js&&/^(?:rm|rmdir)$/.test(a.v)&&toks[x-1]?.v!=='.'&&!renamed)continue;
-   // a plain import of the name (from shutil import rmtree; const {rmSync}=require('fs')): its calls are read above
-   if(!renamed&&/^(?:import|,|\{)$/.test(toks[x-1]?.v??'')&&(!toks[x+1]||toks[x+1].k==='nl'||/^(?:,|\}|;)$/.test(toks[x+1].v))){
-    let y=x-1;while(y>=0&&toks[y].k!=='nl'&&toks[y].v!==';')y--;
-    let z=x+1;while(z<toks.length&&toks[z].k!=='nl'&&toks[z].v!==';')z++;
-    const stmt=toks.slice(y+1,z);
-    if(stmt.some(b=>b.k==='w'&&(b.v==='import'||b.v==='require')))continue;
-   }
-   out.push(null);
-   continue;
-  }
-  const e=callEnd(toks,x+1);
-  if(e<0){out.push(null);continue;}
-  const recursive=kind==='python'||deleteOptions(toks,x+1,e);
-  if(!recursive)continue;
-  // #2708 (CodeRabbit, two tiers): literals joined by + are one path ('/tmp/' + 'build'); a path that is not wholly
-  // literal (a value, a literal joined to a value) is not known: null (the caller reads it as code not read)
-  let y=x+2,body=null;
-  if(plainStr(toks,y)){body=toks[y].body;y++;while(toks[y]?.v==='+'&&plainStr(toks,y+1)){body+=toks[y+1].body;y+=2;}}
-  out.push(body!==null&&(toks[y]?.v===','||y===e)?body:null);
- }
- return out;
 }
 const ENV_READ=/\bprocess\.env\b|\bos\.(?:environ|getenv)\b|\bgetenv\b|\bENV\s*\[|\$ENV\s*\{|\b(?:Deno|Bun)\.env\b|\bSys\.getenv\b/;
 function shapeAsks(n,cw,filled,at,stdin,texts){
