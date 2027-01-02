@@ -86,9 +86,12 @@ test('#2885: otherBranchRun skips a run only when every record file there names 
  assert.equal(skip({[SPLIT_PLAN_FILE]:{branch:'other'},'part-01/status.json':{schema:'old'}}),false,'a part that names no branch');
  assert.equal(skip({'result.txt':'x'}),false,'no record file');
  assert.equal(otherBranchRun(path.join(dir,'missing'),['feature']),false,'no review directory');
- const unreadable=path.join(run({'status.json':{branch:'other'}}),'review','status.json');fs.chmodSync(unreadable,0);
- try{if(process.getuid?.()!==0)assert.equal(otherBranchRun(path.dirname(path.dirname(unreadable)),['feature']),false,'a record that cannot be read');}
- finally{fs.chmodSync(unreadable,0o600);}
+ // A read refused (EACCES) is made by a mock, so it holds on every platform and user (chmod does not refuse a read on
+ // Windows, nor for root).
+ const unreadable=path.join(run({'status.json':{branch:'other'}}),'review','status.json'),read=fs.readFileSync;
+ t.mock.method(fs,'readFileSync',(file,...rest)=>{if(String(file)===unreadable)throw Object.assign(Error(`EACCES: permission denied, open '${unreadable}'`),{code:'EACCES'});return read.call(fs,file,...rest);});
+ assert.equal(otherBranchRun(path.dirname(path.dirname(unreadable)),['feature']),false,'a record that cannot be read');
+ t.mock.restoreAll();
 });
 
 test('#2885: linkedReviewStateDir finds a linked worktree\'s record as Git does, and answers null where the pointers do not say it so',t=>{
