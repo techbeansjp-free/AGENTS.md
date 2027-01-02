@@ -31,6 +31,10 @@ Then(...nodeTest('#2866: USAGE and host-session say the re-check runs the given 
  assert.doesNotMatch(help,/baseのlight-path.jsonのtestCommand、無ければ--test-commandのコマンド/);
  assert.match(help,/再確認に渡した--test-commandは、成功済みの鎖でもその回の検証として流し/);
  assert.doesNotMatch(host,/HEADの`testCommand`の宣言は再確認でも実行され/);
+ // Review 010 M1: the order of the verification: a given --test-command runs, in place of testCommand (src/review-run.mjs).
+ for(const doc of docs)assert.doesNotMatch(read(doc),/`testCommand`、無ければ`--test-command/,doc);
+ assert.match(host,/`--test-command <cmd>`を渡せばその命令が`testCommand`の宣言の代わりに走り/);
+ assert.match(usage,/検証（`--test-command`を渡せばその命令を`testCommand`の宣言の代わりに流し、無ければ`testCommand`。/);
  assert.doesNotMatch(host,/`testCommand`の宣言と違う`--test-command`、軽い道/);
  assert.match(host,/再確認が`--test-command`の命令でそのHEADを検証して通った場合は、HEADの`testCommand`の宣言を再確認の前に重ねて流さない/);
 },{mayskip:false}));
