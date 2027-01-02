@@ -902,7 +902,11 @@ test('#2882: deployWorkflows reads the steps, not comments or a probe of os.rele
  assert(!d('      - run: npm test # before the release'));
  assert(!d('      - run: |\n          // the release waits for it\n          node check.js'));
  assert(!d(`      - run: node -e "console.log({arch:process.arch,release:require('node:os').release()})"`));
+ // Re-check 4 N4: a quote inside a word (a plain scalar's apostrophe) keeps only its own line, so a later comment
+ // is still dropped.
+ assert(!d("      - name: Check the PR's title\n        run: npm test\n      # scripts/release.mjs waits for this run\n      - run: npm test"));
  for(const w of ['      - run: npm run deploy:prod','      - run: yarn release:staging','      - run: curl -X POST "${{ secrets.DEPLOY_HOOK_URL }}"','      - run: ./scripts/release.sh','      - run: echo "don\'t # wait" && npm publish','  release:\n    runs-on: ubuntu-latest','      - uses: softprops/action-gh-release@v2',
+  '      - run: echo it\'s # not a comment && npm publish',
   // CodeRabbit on PR #2884: a quoted string continued from the line before is not a comment.
   '      - run: |\n          echo "Notes:\n          # heading" && npm publish'])assert(d(w),w);
 });
