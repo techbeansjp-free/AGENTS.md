@@ -11,35 +11,38 @@ import {fileURLToPath} from 'node:url';
 export const GH_CALL_TIMEOUT_MS=60000,GH_MAX_BUFFER=64*1024*1024,DEFAULT_CONCURRENCY=8;
 const SELF=fileURLToPath(import.meta.url);
 
-export function parallelGh(calls,{env=process.env,concurrency=DEFAULT_CONCURRENCY,spawn=spawnSync,command='gh'}={}){
+export function parallelGh(calls,{env=process.env,concurrency=DEFAULT_CONCURRENCY,spawn=spawnSync,command='gh',maxBuffer=GH_MAX_BUFFER,timeoutMs=GH_CALL_TIMEOUT_MS}={}){
  if(!Array.isArray(calls)||!calls.length)return [];
  const rounds=Math.ceil(calls.length/concurrency);
- // Every round of calls may take up to its own timeout; a few seconds more for the child Node process itself.
- const p=spawn(process.execPath,[SELF],{input:JSON.stringify({calls,concurrency,command}),encoding:'utf8',env,timeout:rounds*GH_CALL_TIMEOUT_MS+10000,maxBuffer:calls.length*GH_MAX_BUFFER});
+ // Every round of calls may take up to its own timeout; a few seconds more for the child Node process itself. The answers
+ // come back as JSON, whose escapes can make them up to about twice their size.
+ const p=spawn(process.execPath,[SELF],{input:JSON.stringify({calls,concurrency,command,maxBuffer,timeoutMs}),encoding:'utf8',env,timeout:rounds*timeoutMs+10000,maxBuffer:2*calls.length*maxBuffer+1024*1024});
  if(p.error||p.status!==0)return null;
  let answers;try{answers=JSON.parse(p.stdout);}catch{return null;}
  if(!Array.isArray(answers)||answers.length!==calls.length)return null;
  return answers.map(a=>({status:a?.status??null,stdout:String(a?.stdout??''),stderr:String(a?.stderr??''),error:a?.error?Object.assign(Error(String(a.error)),{code:a.code}):undefined}));
 }
 
-function runOne(command,args){
+function runOne(command,args,{maxBuffer,timeoutMs}){
  return new Promise(resolve=>{
-  execFile(command,args,{encoding:'utf8',timeout:GH_CALL_TIMEOUT_MS,maxBuffer:GH_MAX_BUFFER},(error,stdout,stderr)=>{
-   // A call that exited with a status is an answer (spawnSync's status); one that could not start, was killed by its
-   // timeout or overflowed its buffer is an error, with the words spawnSync uses, so a retry reads the timeout as transient.
+  execFile(command,args,{encoding:'utf8',timeout:timeoutMs,maxBuffer},(error,stdout,stderr)=>{
+   // A call that exited with a status is an answer (spawnSync's status); one that could not start, overflowed its buffer
+   // or was killed by its timeout is an error, with the code spawnSync gives (ENOBUFS, ETIMEDOUT), so a retry reads only
+   // the timeout as transient. Node kills the child on an overflow too (killed), so the overflow is told apart first.
    if(!error)return resolve({status:0,stdout,stderr});
    if(typeof error.code==='number')return resolve({status:error.code,stdout,stderr});
-   const message=error.killed?`spawnSync ${command} ETIMEDOUT`:String(error.message);
-   resolve({status:null,stdout:stdout??'',stderr:stderr??'',error:message,code:error.killed?'ETIMEDOUT':error.code});
+   const code=error.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'ENOBUFS':error.killed?'ETIMEDOUT':error.code;
+   const message=['ENOBUFS','ETIMEDOUT'].includes(code)?`spawnSync ${command} ${code}`:String(error.message);
+   resolve({status:null,stdout:stdout??'',stderr:stderr??'',error:message,code});
   });
  });
 }
 
 async function main(){
  let input='';for await(const chunk of process.stdin)input+=chunk;
- const {calls,concurrency,command}=JSON.parse(input);
+ const {calls,concurrency,command,maxBuffer,timeoutMs}=JSON.parse(input);
  const answers=new Array(calls.length);let next=0;
- const worker=async()=>{while(next<calls.length){const i=next++;answers[i]=await runOne(command,calls[i]);}};
+ const worker=async()=>{while(next<calls.length){const i=next++;answers[i]=await runOne(command,calls[i],{maxBuffer,timeoutMs});}};
  await Promise.all(Array.from({length:Math.max(1,Math.min(concurrency,calls.length))},worker));
  process.stdout.write(JSON.stringify(answers));
 }

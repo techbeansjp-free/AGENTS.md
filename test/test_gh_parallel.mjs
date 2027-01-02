@@ -38,3 +38,9 @@ test('#2910: a call that cannot start is an error of that call; a batch that fai
  assert.equal(parallelGh([script('1'),script('1')],{spawn:()=>({status:0,stdout:'[{"status":0}]'})}),null,'a wrong count');
  assert.equal(parallelGh([script('1')],{spawn:()=>({status:1,stdout:'[]'})}),null);
 });
+
+test('#2910 (review L1): an answer over its buffer is ENOBUFS and a call over its timeout is ETIMEDOUT, as spawnSync names them',()=>{
+ const [big,slow]=parallelGh([script("process.stdout.write('x'.repeat(4096))"),script('setTimeout(()=>{},5000)')],{command:node,maxBuffer:1024,timeoutMs:300});
+ assert.equal(big.status,null);assert.equal(big.error?.code,'ENOBUFS');assert.match(big.error.message,/ENOBUFS/);
+ assert.equal(slow.status,null);assert.equal(slow.error?.code,'ETIMEDOUT');assert.match(slow.error.message,/ETIMEDOUT/);
+});

@@ -2,6 +2,8 @@
 // PR of the branch; anything not read, and every decision that is not a valid 対象外 or 保留, leaves the question undecided.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';
+import {tempDir} from './helpers/temp-dir.mjs';
 import {settledQuestionDecisions,githubComRunner,readOnlyGh} from '../src/question-decisions.mjs';
 
 const source='a'.repeat(64),id=`r0-${source}-Q1`,questions=[{id,source,raisedAt:'2026-12-01T00:00:00Z'}];
@@ -60,6 +62,21 @@ test('the github.com runner gives GH_HOST=github.com to every gh it starts',()=>
  run(['pr','view','7']);run(['api','repos/o/r']);
  assert.deepEqual(seen.map(s=>s.args),[['pr','view','7'],['api','--hostname','github.com','repos/o/r']]);
  assert.deepEqual(seen.map(s=>[s.env.GH_HOST,s.env.KEEP]),[['github.com','1'],['github.com','1']]);
+});
+
+// #2910 (review M1): the batch of the github.com runner starts real gh processes (a fake gh on PATH here) with the same
+// --hostname github.com and GH_HOST=github.com as one call, the caller's environment otherwise passed on, in order.
+test('#2910: the github.com runner batch names github.com in every gh it starts, as one call does',{skip:process.platform==='win32'},t=>{
+ const dir=tempDir('asc-gh-batch-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(dir,'gh'),`#!${process.execPath}\nprocess.stdout.write(JSON.stringify({argv:process.argv.slice(2),host:process.env.GH_HOST,keep:process.env.KEEP}));\n`,{mode:0o755});
+ const run=githubComRunner(spawnSync,{...process.env,PATH:`${dir}${path.delimiter}${process.env.PATH}`,GH_HOST:'ghe.example.com',KEEP:'1'});
+ assert.equal(typeof run.batch,'function');
+ const answers=run.batch([['api','repos/o/r/pulls/7'],['api','graphql','-f','query={viewer{login}}']]);
+ assert.deepEqual(answers.map(a=>[a.status,JSON.parse(a.stdout)]),[
+  [0,{argv:['api','--hostname','github.com','repos/o/r/pulls/7'],host:'github.com',keep:'1'}],
+  [0,{argv:['api','--hostname','github.com','graphql','-f','query={viewer{login}}'],host:'github.com',keep:'1'}]]);
+ // A runner given another spawn (a test's) has no batch: every call goes through that spawn.
+ assert.equal(githubComRunner(()=>({status:0,stdout:'{}',stderr:''})).batch,undefined);
 });
 
 // #2617: the parent's reasons for in-scope questions, read from the PR body (never from asc-question-decision lines).
