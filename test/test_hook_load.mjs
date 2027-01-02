@@ -180,3 +180,34 @@ test('the CLI entry loads only the modules of the command it runs, with the same
   for(const f of never??[])assert(!r.files.includes(f),`${name}: ${f} loaded`);
  }
 });
+
+// #2904: worktree-create, review-run, the Stop hook (delegation-stop) and a light risk-check read the review record through
+// src/review-run.mjs. It imports host-session where a review runs, and the install (project-assets) finds a project without
+// the controller and the migration, so none of them loads those (they read 58 to 60 files before). worktree-create makes
+// the worktree with the migration, which loads the controller: only the host-session stays out of it.
+test('worktree-create, review-run, the Stop hook and a light risk-check load neither the host-session nor the controller',{skip:typeof module.registerHooks!=='function'&&'needs module.registerHooks'},t=>{
+ const dir=tempDir('asc-record-load-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const repo=name=>{
+  const r=path.join(dir,name),git=(...a)=>{const p=spawnSync('git',['-C',r,...a],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);};
+  fs.mkdirSync(path.join(r,'src'),{recursive:true});git('init','-q','-b','main');fs.writeFileSync(path.join(r,'src/a.js'),'a\n');
+  git('add','-A');git('-c','user.email=t@t','-c','user.name=t','commit','-qm','init');return {r,git};
+ };
+ const made=repo('made'),plain=repo('plain'),docs=repo('docs');
+ // A docs-only commit on a branch: risk-check judges it light, and only then reads the record (bin/asc-v05.mjs).
+ docs.git('checkout','-qb','docs');fs.mkdirSync(path.join(docs.r,'docs'));fs.writeFileSync(path.join(docs.r,'docs/x.md'),'# x\n');
+ docs.git('add','-A');docs.git('-c','user.email=t@t','-c','user.name=t','commit','-qm','docs');
+ const stop=JSON.stringify({session_id:'cli-load',cwd:plain.r,hook_event_name:'Stop',stop_hook_active:false,transcript_path:path.join(dir,'none.jsonl')});
+ const host=['src/host-session.mjs','src/session-rpc.mjs','src/probe.mjs'],engine=['src/controller.mjs','src/migration.mjs','src/verification-resources.mjs'];
+ const rows=[
+  [['worktree-create',made.r,'none','refactor','load','main'],'',0,['src/migration.mjs','src/review-run.mjs'],host],
+  [['review-run','--bogus'],'',1,['src/review-run.mjs'],[...host,...engine]],
+  [['delegation-stop','--hook'],stop,0,['src/delegation-stop.mjs','src/review-run.mjs'],[...host,...engine]],
+  [['risk-check',docs.r,'--base','main'],'',0,['src/review-run.mjs'],[...host,...engine]],
+ ];
+ for(const [args,input,status,loads,never] of rows){
+  const name=args[0],r=cliLoads(args,input);
+  assert.equal(r.status,status,`${name}: ${r.stderr}`);
+  for(const f of loads)assert(r.files.includes(f),`${name}: ${f} not loaded`);
+  for(const f of never)assert(!r.files.includes(f),`${name}: ${f} loaded`);
+ }
+});

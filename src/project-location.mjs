@@ -1,7 +1,7 @@
 /** Permit an ordinary project directory without weakening existing Git boundaries. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {assertWorkLocation} from './migration.mjs';
+import {assertWorkLocation} from './migration-git.mjs';
 function exists(file){try{fs.lstatSync(file);return true;}catch(error){if(error.code==='ENOENT')return false;throw error;}}
 export function projectLocation(directory){
  const repo=fs.realpathSync.native(directory);

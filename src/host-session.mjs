@@ -27,7 +27,7 @@ import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons,quest
 import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
-import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings,PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA} from './review-record.mjs';
+import {runDirectory,STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings,PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA} from './review-record.mjs';
 import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine,smallCodeQuick} from './review-evidence.mjs';
 import {sameHeadRecheck,carriedQuestionRecord,carriedQuestionPart,CARRIED_MAX} from './review-evidence.mjs';
 import {distributionMatch,releaseCacheDir,distributionLine} from './distribution-match.mjs';
@@ -1872,8 +1872,8 @@ const GATE_TEST_FILE='recheck-test.json',GATE_TEST_SCHEMA='asc-recheck-test/v1';
 // #2866 (CodeRabbit on #2873): a local-check of a command that failed on a tree: no pass of it there is taken again.
 const GATE_FAILED_FILE='local-check-failed.json',GATE_FAILED_SCHEMA='asc-local-check-failed/v1';
 const cleanTree=root=>{try{return git(root,['status','--porcelain=v1','-z','--untracked-files=normal']).length===0?git(root,['rev-parse','HEAD^{tree}']).trim():null;}catch{return null;}};
-/** The real path of a directory a test ran in (a pass carries it: a relative command runs other tests elsewhere). */
-export const runDirectory=dir=>{try{return fs.realpathSync(dir);}catch{return null;}};
+// runDirectory is in review-record (#2904: review-run reads it without loading this module).
+export {runDirectory};
 const topDirectory=root=>{try{return runDirectory(gitPathOutput(git(root,['rev-parse','--show-toplevel'])));}catch{return null;}};
 // #2866: `by`, who ran it ('review-run': its verification at HEAD; none: the gate), named as the pass's source.
 // `tree`: the tree that was verified (review-run: its verification's HEAD); the record is kept only when the clean
