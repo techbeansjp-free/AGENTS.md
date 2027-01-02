@@ -643,14 +643,15 @@ function deletion(cw,data=false){
    return [{c:commandWords(args.slice(i+1,end>i?end:args.length),null,seen),seen}];
   });
   const execs=acts.map(a=>a.c).filter(c=>c.length),unread=acts.find(a=>a.seen.unread&&launchDeletes(a.seen));
-  if(unread)return {hidden:true};
-  if(acts.some(a=>a.seen.code?.some(c=>codeDeletes(c,1,data))))return {hidden:true};
-  // a launcher that moves the command (mise exec --cd d, pnpm exec) reads the paths that find gives in another directory
-  if(acts.some(a=>a.seen.dirs?.length&&a.c.length&&deletion(a.c,data)))return {hidden:true};
-  if(execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data)))return {hidden:true};
-  // #2186 (review H1): a find run by -exec (find . -exec find / -delete \;; the words after -exec are not this find's
-  // primaries) deletes from where the text does not show.
-  if(execs.some(c=>name(c[0])==='find'&&deletion(c,data)))return {hidden:true};
+  // an action that deletes from where the text does not show makes the find hidden; with -delete its start points are
+  // still judged as written (find / -exec pkexec rm x \; -delete: review 011 M1), so the reading goes on to them
+  const hidden=!!unread||acts.some(a=>a.seen.code?.some(c=>codeDeletes(c,1,data)))
+   ||acts.some(a=>a.seen.dirs?.length&&a.c.length&&deletion(a.c,data))||execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data))
+   ||execs.some(c=>name(c[0])==='find'&&deletion(c,data));
+  if(hidden&&!findActs(args).some(a=>a.v==='-delete'))return {hidden:true};
+  // (hidden: a launcher that moves the command, mise exec --cd d or pnpm exec, reads the paths that find gives in another
+  // directory; #2186 review H1: a find run by -exec, find . -exec find / -delete \;, deletes from where the text does not
+  // show: the words after -exec are not this find's primaries)
   // #2186 (CodeRabbit): -delete as the value of a test (find /tmp -name -delete -print) is a pattern, not the action.
   const del=findActs(args).some(a=>a.v==='-delete')||execs.some(removes);
   if(!del)return null;
@@ -677,7 +678,7 @@ function deletion(cw,data=false){
   const names=tests.flatMap((a,i)=>/^-i?name$/.test(a.v)&&tests[i+1]?[[a.v,tests[i+1].v]]:[]);
   // Paths that -exec rm deletes besides the found ones ({}).
   const extra=execs.filter(removes).flatMap(c=>{const r=[];for(const w of c.slice(name(c[0])==='shx'?c.findIndex((a,i)=>i>0&&a.v==='rm')+1:1)){if(w.v===';'||w.v==='+')break;if(!w.v.startsWith('-')&&!w.v.includes('{}'))r.push(w);}return r;});
-  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow};
+  return {targets:targets.length?targets:[{v:'.',expand:false}],selective,names,extra,follow,...hidden?{hidden:true}:{}};
  }
  if(n==='xargs'){
   const r=args.findIndex(a=>name(a)==='rm');

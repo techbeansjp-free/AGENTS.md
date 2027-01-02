@@ -113,6 +113,8 @@ test('#2681: with the memory guard off, the first Bash write into the memory get
  // a write elsewhere, and a read of the memory, get no note
  const other=JSON.parse(preToolUse({...bash(l,`cat ${l.memory}/MEMORY.md`),session_id:'s2'},options)||'{}').hookSpecificOutput??{};
  assert.ok(!other.additionalContext?.includes(MEMORY_WRITE_GUIDANCE),JSON.stringify(other));
+ const elsewhere=JSON.parse(preToolUse({...bash(l,`echo x >> ${path.join(l.home,'a.md')}`),session_id:'s3'},options)||'{}').hookSpecificOutput??{};
+ assert.ok(!elsewhere.additionalContext?.includes(MEMORY_WRITE_GUIDANCE),JSON.stringify(elsewhere));
 });
 
 test('the PreToolUse hook output is a deny with the guidance, and Write/Edit into the memory pass',t=>{
