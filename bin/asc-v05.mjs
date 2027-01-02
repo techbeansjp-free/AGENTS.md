@@ -1,29 +1,6 @@
 #!/usr/bin/env node
-import {saveJsonOutside,saveVerification} from '../src/verification-output.mjs';
-import {planDockerCleanup} from '../src/docker-cleanup-plan.mjs';
-import {localCheck} from '../src/local-check.mjs';
-import {mergeCheck} from '../src/merge-check.mjs';
-import {revokeEvidence,revokeFailed,writeEvidence,revokeReviewSettlement,rerunCommand} from '../src/merge-evidence.mjs';
-import {loadReviewStatus,verifyRetainedSplitSnapshots,retryOnConcurrentChange} from '../src/review-evidence.mjs';
-import {riskCheck,verdictLine,saveResult,reviewLaunch} from '../src/risk-check.mjs';
-import {riskDistribution} from '../src/distribution-match.mjs';
-import {runReviewRun,recordOrigin,requestCapture,reviewStateDir,recordLight,LIGHT_UNRECORDED,lightJudgement,COUNT_LINE_EXAMPLES} from '../src/review-run.mjs';
-import {postMergeCheck} from '../src/post-merge-check.mjs';
-import {probePre,probePost} from '../src/probe.mjs';
-import {actionRules,rulesNote,entryOutput} from '../src/action-rules.mjs';
-import {resumeContext,hookDirectory,hookSource,readHookInput} from '../src/resume-context.mjs';
-import {claudeProjectsDir,memoryWriteExempt} from '../src/memory-write.mjs';
-import {delegationCheck,formatDelegationCheck,hookDelegationCheck} from '../src/delegation-check.mjs';
-import {runEditContextHook,forgetGiven} from '../src/edit-context.mjs';
-import {runNotifyHook} from '../src/notify.mjs';
-import {runSecretGuardHook} from '../src/secret-guard.mjs';
-import {runDelegationStopHook} from '../src/delegation-stop.mjs';
-import {runPromptContextHook} from '../src/prompt-context.mjs';
-import {traceHookProcess} from '../src/hook-trace.mjs';
-import {checkSpecs,runSpecCheckHook} from '../src/spec-check.mjs';
-import {startWorktree,verifyWorktree,nextCommand,createdWithOrigin,guidanceView} from '../src/worktree-execution.mjs';
-import {projectAssets,uninstallProjectAssets} from '../src/project-assets.mjs';
-import {gitCommitGuard} from '../src/git-commit-guard.mjs';
+// #2845: each command loads its modules (dynamic import) where it runs, so a call reads only what that command needs
+// (a static import here made every call and hook read 92 files). Argument parsing and usage stay in this file.
 // project-assets flags: each once; --adopt-read-trigger takes one value, requires --apply and excludes --no-read-trigger.
 // merge-check flags: value flags once except the repeatable ones; --after-merge and --light have no value.
 function mergeCheckArgs(rest){
@@ -118,25 +95,10 @@ function projectAssetsArgs(rest){
  if(adopt!==null&&(!flags.includes('--apply')||flags.includes('--no-read-trigger')))return null;
  return Object.assign(flags,{adopt});
 }
-import {restartGoal} from '../src/goal-restart.mjs';
-import {runIssues} from '../src/issue-run.mjs';
 /** Linux distribution candidate. Unsupported operations stop; never invoke v0.4 implicitly. */
 import fs from 'node:fs';
-import {sessionOptions,runHostSession,preparedNextStep,hostSessionSummary,hostSessionOutput,failureLines,route2RecordLine,STOPPED_LAUNCH_NOTE,stoppedAfterStartNote,settleVerifiedReview} from '../src/host-session.mjs';
 import {fileURLToPath} from 'node:url';
-import {executionHost} from '../src/execution-host.mjs';
-import {probeNativeSandbox} from '../src/native-probe.mjs';
-import {inspectMigration} from '../migration_inspect.mjs';
-import {runAdaptive} from '../src/adaptive-run.mjs';
-import {proposeGoal} from '../src/goal-propose.mjs';
-import {runGoal} from '../src/goal-run.mjs';
-import {compileGoal} from '../src/goal-plan.mjs';
-import {runWorkflow} from '../src/workflow.mjs';
-import {prepareMigration,rollbackMigration,stageMigration,assertWorkLocation,createWorktree} from '../src/migration.mjs';
-import {Controller} from '../src/controller.mjs';
-import {inspectAssets} from '../src/verification-assets.mjs';
 import path from 'node:path';
-import {verifyApproval} from '../src/approval.mjs';
 // The output directory of a host-session that returned its status (an error after it is not "stopped before launch").
 let hostSessionOutputDir=null;
 // Whether stdout and stderr go to one file, pipe or terminal (`2>&1`; Claude Code's Bash tool gives both one file);
@@ -147,15 +109,17 @@ try {
   const snapshotCommands=['run','review','run-adaptive','run-goal','run-issues','restart-goal','goal-propose'];
   const args=[...rawArgs];
   // (#2380) ASC_HOOK_TRACE: one line per hook decision when turned on (src/hook-trace.mjs); off reads and writes nothing.
-  if(args.length===1&&args[0]==='--hook'&&['resume-context','edit-context','notify','secret-guard','delegation-stop','prompt-context','spec-check'].includes(command))traceHookProcess(command);
+  if(args.length===1&&args[0]==='--hook'&&['resume-context','edit-context','notify','secret-guard','delegation-stop','prompt-context','spec-check'].includes(command))(await import('../src/hook-trace.mjs')).traceHookProcess(command);
   // #2314: every merge-check first removes the evidence of the PRs and HEADs in its arguments (also when they do not
   // parse, exit 1); a check that fails (exit 2) or throws removes it again at its end, so a pass written by a run that
   // overlapped it does not outlive the later failure; only a pass writes it (below). src/merge-evidence.mjs.
-  if(command==='merge-check')revokeEvidence(args);
+  if(command==='merge-check')(await import('../src/merge-evidence.mjs')).revokeEvidence(args);
   if(snapshotCommands.includes(command)){
     if(args[0]!=='--snapshot')throw Error('Snapshot execution requires explicit --snapshot selection. Standard: start <project-directory>, then use the current AI Host and existing project tools.');
     args.shift();
   }
+  // The help of review-run names the count lines review-run recognizes (src/review-run.mjs), read only for that help.
+  const COUNT_LINE_EXAMPLES=command==='review-run'&&args.length===1&&['--help','-h'].includes(args[0])?(await import('../src/review-run.mjs')).COUNT_LINE_EXAMPLES:'';
   const nativeHelp={
     'host-session':'host-session <claude|codex> <project-directory> --name <内容> [--model <model>（codexは必須）] --prompt-file <file> [--output-dir <new-directory>] [--diff-base <base> [--diff-path <path>]... | (--previous-review <前回のoutput-dir>)... [--in-scope-question <id>]] [--executable <path>] [--rename-model <claude-model>] [--ephemeral] [--timeout-ms <ms>] [--expect-head <完全SHA>] [--expect-clean] [--claim-legacy-review <status.json SHA-256>]... [--json]\nhost-session claude-subagent <project-directory> --name <内容> --prompt-file <file> [--output-dir <new-directory>] [--diff-base <base> [--diff-path <path>]... | (--previous-review <前回のoutput-dir>)... [--in-scope-question <id>]] [--claim-legacy-review <status.json SHA-256>]... [--json]（Gitの対象では--diff-baseか--previous-review必須）\nhost-session claude-subagent --complete <output-dir> --agent-id <id> [--json]\nclaudeのReviewerのモデルはopusで、--modelは省けます。強い系統の別名（fable等）は通し、弱い・不明な--modelと版の付いたID（古い世代でありうる）はopusへ上げます。codexは--model必須です。claudeのReviewerはprompt cacheを、利用者がCLAUDE_CODE_PROMPT_CACHE_TTLを設定していればその値、無ければ5分のTTLで書きます。指定directoryをレビュー対象とし、Claude Codeは対象から、CodexはGitではrepository rootから命名して起動、成功後に済へ改名します。結果は改名とは別に保存。--diff-baseでbaseとの合流点からの差分（未commit・未追跡を含む）を依頼に付け、diff.patchとsha256をstatus.jsonに残します（256KiB超はclaude・codexでは自動で組に分けて並列に起動し、出力先のsplit.jsonに組を記録。--previous-review・merge-checkには出力先を1つ渡せば全組として照合し、判定は合算。claude-subagentは起動前に停止し--diff-pathで分割）。claude・claude-subagentではGitの対象に--diff-baseが必須です（--previous-reviewのときは不要）。Gitの対象では依頼の末尾に重要度の基準と判定行（ASC-REVIEW high=<n> medium=<n> low=<n> question=<n>）の指示を付け、初回では指摘ごとに同じ種類の別の箇所を挙げさせます。status.jsonのreviewに、初回か再確認か（kind・round）、前回のstatus.jsonのhash、result.txtのhash、判定、作業treeの清浄さを残し、完了時に差分と作業treeが起動時から変わっていればfailedにします。是正の後の再確認は--previous-review <前回の出力先>で行い、前回のHEADが今のHEADの祖先であることを確かめ、前回の指摘（result.txt）・前回のHEADからの是正差分（baseのmergeが挟まれば是正が触れたpathだけ）・範囲の規則を依頼に付けます。前回が再確認でHigh・Mediumが無い場合は、対象内となった質問を--in-scope-questionで渡す場合を除き、起動せずに止めます。この質問の再確認は、修正済みなら同一HEADでも実行できます。再確認の回数に上限はありません。差分が権限の判断を書いた行を変える場合と、risk-checkと同じくcommit済みの変更したfileの全文が認可を名指す場合（そのpathをstatus.jsonのauthorizationPathsに残す）は、review.mdの認可を変える差分の節を、該当した場所（pathと変更前−・変更後+の行の位置ときっかけの語。行は写さない。testでないfileを先に、上限20か所で省いた数を書く。fileの文字やpathの名前だけで当たったfileはその旨）と一緒に依頼に付けます。pathの名前が認可を表すコードのfile（src/access.mjs等）も、当たりとして足します。その差分の初回レビューを指摘ありで記録した結果（completed）には、最後のfield authorizationRemediationに、重要度の表記によらず過剰な許可を直す規則（review.mdの3つの段落）を付けます。claude-subagentはHostを起動せず（--model等は不要）、親セッションの場所と配布したClaude Codeサブエージェント定義を照合してrequest.mdを書き、status preparedでexit 0。サブエージェントの終了後に host-session claude-subagent --complete <output-dir> --agent-id <id> で、Claude Codeのサブエージェントの記録から応答をresult.txtへ写し、HEADと差分を照合してcompletedかfailedを記録します（completedでは、PRに残す経路2の記録をreview.mdから出します）。失敗はexit 2で、原因と対処をfailureに出します（経路2へ進める原因では、経路2を使わない場合の規則もreview.mdから添えます）。',
     start:'start <project-directory> [--path <changed-path>]...\n作業場所・規約参照を確認します（非Gitも可、Agent起動なし）。',
@@ -280,6 +244,7 @@ snapshot実行やworktree-verifyのowner入力ファイルは作業repoの外に
 必要環境・入力例・承認・検証資産の準備: ${fileURLToPath(new URL('../v05/USAGE.md',import.meta.url))}
 v0.5の実行入口です。使用版は--versionで確認してください。明示Host経路はOS名で拒否しません。標準経路は現在のHost権限を使います。snapshot経路は実行時の隔離検査が必須です。公開・merge・releaseの承認は別途必要です。`);
   } else if(command==='host-session'){
+    const {sessionOptions,runHostSession,preparedNextStep,hostSessionSummary,hostSessionOutput,failureLines,route2RecordLine}=await import('../src/host-session.mjs');
     // #2179: stdout is written out before the notes, so the summary stays the last line of `2>&1 | tail` too. Without
     // --json stdout is what the parent acts on (a failure's cause and action, the authorization remediation rules, for
     // the re-check line one line saying where it is in result.txt on route 1 and the line itself on route 2's
@@ -301,6 +266,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     if(options.json||stderrNotes||!sameOutput())console.error(hostSessionSummary(result));
     if(!['completed','prepared'].includes(result.status))process.exitCode=2;
   } else if(command==='review-run'&&!args.some(a=>a==='--help'||a==='-h')){
+    const {runReviewRun}=await import('../src/review-run.mjs');
     // #2179 (C1): risk-check, the request, host-session and the short result in one call (src/review-run.mjs). The rules
     // go to stderr first, so the summary line stays the last line of `2>&1`.
     process.stdout.on('error',()=>{});process.stderr.on('error',()=>{});
@@ -312,15 +278,18 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     await new Promise(done=>process.stdout.write(result.stdout+'\n',()=>done()));
     process.exitCode=result.exitCode;
   } else if(command==='start'&&args.length>=1){
+    const {startWorktree,guidanceView}=await import('../src/worktree-execution.mjs');
     const paths=[];for(let i=1;i<args.length;i+=2){if(args[i]!=='--path'||!args[i+1])throw Error('Expected --path <changed-path>');paths.push(args[i+1]);}
     // #2179: where the hook gives the sections, their place is printed as a fallback only (guidanceView).
     const start=startWorktree(args[0],paths);if(start.guidance)start.guidance=guidanceView(start.guidance);
     console.log(JSON.stringify(start,null,2));
   } else if(command==='worktree-verify'&&(args.length===3||(args.length===5&&args[3]==='--output'))){
+    const {verifyWorktree}=await import('../src/worktree-execution.mjs'),{saveVerification}=await import('../src/verification-output.mjs');
     const run=()=>verifyWorktree(...args.slice(0,3));
     const result=args.length===5?saveVerification(args[0],args[4],run):run();
     console.log(JSON.stringify(result,null,2));if(!result.passed)process.exitCode=2;
   } else if(command==='docker-cleanup-plan'&&args.length%2===1){
+    const {planDockerCleanup}=await import('../src/docker-cleanup-plan.mjs'),{saveJsonOutside}=await import('../src/verification-output.mjs');
     const options={};
     for(let i=1;i<args.length;i+=2){const key={'--project':'project','--label':'label','--output':'output'}[args[i]];if(!key||Object.hasOwn(options,key))throw Error('Expected docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>]');options[key]=args[i+1];}
     const run=()=>planDockerCleanup(args[0],{project:options.project,label:options.label});
@@ -339,10 +308,14 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const result=codeGraphGaps(args[1]);
     process.stdout.write(result.report);process.exitCode=result.exitCode;
   } else if(command==='local-check'&&localCheckArgs(args)){
+    const {localCheck}=await import('../src/local-check.mjs'),{loadReviewStatus}=await import('../src/review-evidence.mjs');
     const {worktree,head,base,reviewStatusPaths,fresh}=localCheckArgs(args);
     const result=localCheck(worktree,{head,base,reuse:!fresh,...(reviewStatusPaths?{reviewStatus:loadReviewStatus(reviewStatusPaths)}:{})});
     console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='merge-check'&&args.length>=2&&/^\d+$/.test(args[1])&&mergeCheckArgs(args.slice(2))){
+    const {actionRules,rulesNote}=await import('../src/action-rules.mjs'),{mergeCheck}=await import('../src/merge-check.mjs');
+    const {revokeFailed,writeEvidence,revokeReviewSettlement,rerunCommand}=await import('../src/merge-evidence.mjs');
+    const {loadReviewStatus,verifyRetainedSplitSnapshots,retryOnConcurrentChange}=await import('../src/review-evidence.mjs'),{settleVerifiedReview}=await import('../src/host-session.mjs');
     const {reviewStatusPaths,...parsed}=mergeCheckArgs(args.slice(2));
     // #2179: the rules of this moment, from the packaged references (stderr, first: on a pass, a failure and an error alike).
     // The JSON on one line, so a `2>&1 | head` or `| tail` of a few lines keeps both.
@@ -378,11 +351,15 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     }catch(error){revokeFailed(args,{outcome:outcomeOf({error:error.message,rerun})});revokeReviewSettlement(result);throw error;}
     result.rules=rulesNote(kind);console.log(JSON.stringify(result));if(!result.passed)process.exitCode=2;
   } else if(command==='risk-check'&&args.length===3&&!args[0].startsWith('-')&&args[1]==='--base'&&!args[2].startsWith('-')){
+    const {riskCheck,verdictLine,saveResult,reviewLaunch}=await import('../src/risk-check.mjs'),{riskDistribution}=await import('../src/distribution-match.mjs');
+    const {actionRules,rulesNote}=await import('../src/action-rules.mjs');
     const result=riskCheck(args[0],args[2],{distribution:riskDistribution});let saved=null;
     // #2179 (astra A-H7): a light verdict is recorded where the Stop hook reads it (as review-run does), so the hook
     // never has to take a line of the conversation for it.
     // (CodeRabbit 5th on cddaf73c3) The verdict stays light when that record cannot be written; stderr says so and the way on.
     if(result.path==='light'&&!result.uncommitted&&result.head){
+      // Loaded only for a light verdict, the one place it is used (it loads the review chain and the host-session).
+      const {reviewStateDir,recordLight,LIGHT_UNRECORDED,lightJudgement}=await import('../src/review-run.mjs');
       // #2410: one judgement with its own captures, repeated (bounded) when a record it depends on changed while read.
       const stateDir=reviewStateDir(args[0]),{open,snapshots}=lightJudgement(args[0],{stateDir,head:result.head,base:result.mergeBase});
       if(open){
@@ -407,13 +384,17 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const shown={...result};delete shown.worktree;delete shown.mergeBase;if(result.path==='light')delete shown.files;
     console.log(verdictLine(result,saved));if(!saved)console.log(JSON.stringify(shown));if(result.path!=='light')process.exitCode=2;
   } else if(command==='probe'&&['pre','post'].includes(args[0])&&args.length>=2&&!args[1].startsWith('-')&&probeArgs(args[0],args.slice(2))){
+    const {probePre,probePost}=await import('../src/probe.mjs');
     const options=probeArgs(args[0],args.slice(2));
     const result=args[0]==='pre'?await probePre(args[1],options.pairs,{review:options.reviews[0],output:options.outputs[0],timeoutMs:options.timeoutMs,notApplicable:options.notApplicable})
       :await probePost(args[1],{reviews:options.reviews,outputs:options.outputs,timeoutMs:options.timeoutMs});
     console.log(JSON.stringify(result,null,2));
   } else if(command==='post-merge-check'&&args.length>=1&&!args[0].startsWith('-')&&postMergeArgs(args.slice(1))){
+    const {postMergeCheck}=await import('../src/post-merge-check.mjs');
     const result=postMergeCheck({repo:args[0],...postMergeArgs(args.slice(1))});console.log(JSON.stringify(result,null,2));if(!result.passed)process.exitCode=2;
   } else if(command==='resume-context'&&args.length===1&&args[0]==='--hook'){
+    const {resumeContext,hookDirectory,hookSource,readHookInput}=await import('../src/resume-context.mjs'),{claudeProjectsDir,memoryWriteExempt}=await import('../src/memory-write.mjs');
+    const {hookDelegationCheck}=await import('../src/delegation-check.mjs'),{forgetGiven}=await import('../src/edit-context.mjs');
     // A hook must never block the Host session: report a sentence and exit 0 on any failure.
     const started=Date.now();
     // A new session (source startup) gets only the delegation lines read from the local refs, or no output at all; it
@@ -438,6 +419,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
      if(text)console.log(text);}
     catch(error){console.log(`ASC: 現在地を読めなかった（${String(error?.message??error).slice(0,200)}）。git worktree listとIssue・PRで確かめてから続ける。`);}
   } else if(command==='edit-context'&&args.length===1&&args[0]==='--hook'){
+    const {runEditContextHook}=await import('../src/edit-context.mjs');
     await runEditContextHook(process.stdin);
   } else if(command==='exec-shim'&&args.length===1&&args[0]==='--hook'){
     const {runExecShimHook}=await import('../src/exec-shim-session.mjs');await runExecShimHook(process.stdin);
@@ -445,36 +427,50 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const {codexShim}=await import('../src/exec-shim-session.mjs');const r=codexShim();
     console.log(JSON.stringify({schema:'asc-exec-shim-codex/v1',...r,notice:'Add the toml entry by hand to a Codex configuration only you use (the user configuration, or the .codex/config.toml of a trusted project that is not committed). Codex does not expand $PATH there: the PATH is copied now, so run this again after PATH changes.'},null,2));
   } else if(command==='notify'&&args.length===1&&args[0]==='--hook'){
+    const {runNotifyHook}=await import('../src/notify.mjs');
     await runNotifyHook(process.stdin);
   } else if(command==='secret-guard'&&args.length===1&&args[0]==='--hook'){
+    const {runSecretGuardHook}=await import('../src/secret-guard.mjs');
     await runSecretGuardHook(process.stdin);
   } else if(command==='delegation-stop'&&args.length===1&&args[0]==='--hook'){
+    const {runDelegationStopHook}=await import('../src/delegation-stop.mjs');
     await runDelegationStopHook(process.stdin);
   } else if(command==='prompt-context'&&args.length===1&&args[0]==='--hook'){
+    const {runPromptContextHook}=await import('../src/prompt-context.mjs');
     await runPromptContextHook(process.stdin);
   } else if(command==='delegation-check'&&args.length<=1&&!args[0]?.startsWith('-')){
+    const {delegationCheck,formatDelegationCheck}=await import('../src/delegation-check.mjs');
     // Exit 0 only for AUTHORIZED; DENIED and UNKNOWN exit 2 so a script cannot read them as permission.
     const result=delegationCheck(path.resolve(args[0]??process.cwd()));console.log(formatDelegationCheck(result));if(result.verdict!=='AUTHORIZED')process.exitCode=2;
   } else if(command==='resume-context'&&args.length<=1&&!args[0]?.startsWith('-')){
+    const {resumeContext}=await import('../src/resume-context.mjs');
     console.log(resumeContext(path.resolve(args[0]??process.cwd())));
   } else if(command==='spec-check'&&args.length===1&&args[0]==='--hook'){
+    const {runSpecCheckHook}=await import('../src/spec-check.mjs');
     await runSpecCheckHook(process.stdin);
   } else if(command==='spec-check'&&(args.length===1||(args.length===3&&args[1]==='--table'))){
+    const {checkSpecs}=await import('../src/spec-check.mjs');
     const result=checkSpecs(args[0],{table:args[2]});console.log(JSON.stringify(result,null,2));if(!result.passed)process.exitCode=2;
   } else if(command==='probe-native'&&args.length===1){
+    const {probeNativeSandbox}=await import('../src/native-probe.mjs');
     const result=await probeNativeSandbox(args[0]);console.log(JSON.stringify(result,null,2));if(!result.passed)process.exitCode=2;
   } else if(command==='git-commit-guard'&&(args.length===3||args.length===4&&args[3]==='--apply')&&args[1]==='--branch'){
+    const {gitCommitGuard}=await import('../src/git-commit-guard.mjs');
     const result=gitCommitGuard(args[0],{branch:args[2],apply:args[3]==='--apply'});console.log(JSON.stringify(result,null,2));if(!result.passed)process.exitCode=2;
   } else if(command==='project-assets'&&args.length>=1&&projectAssetsArgs(args.slice(1))){
+    const {projectAssets}=await import('../src/project-assets.mjs');
     const flags=projectAssetsArgs(args.slice(1));
     const result=projectAssets(args[0],{apply:flags.includes('--apply'),registerSkill:flags.includes('--register-skill'),registerClaudeSkill:flags.includes('--register-claude-skill'),adoptReadTrigger:flags.adopt,noReadTrigger:flags.includes('--no-read-trigger'),noEditHook:flags.includes('--no-edit-hook'),noSpecHook:flags.includes('--no-spec-hook'),noResumeHook:flags.includes('--no-resume-hook'),noSecretHook:flags.includes('--no-secret-guard-hook'),noNotifyHook:flags.includes('--no-notify-hook'),notifyHook:flags.includes('--notify-hook'),noDelegationStopHook:flags.includes('--no-delegation-stop-hook'),noPromptHook:flags.includes('--no-prompt-context-hook'),noExecShimHook:flags.includes('--no-exec-shim-hook'),execShimHook:flags.includes('--exec-shim-hook')});console.log(JSON.stringify(result,null,2));if(result.conflicts.length)process.exitCode=2;
   } else if(command==='uninstall'&&(args.length===1||(args.length===2&&args[1]==='--apply'))){
+    const {uninstallProjectAssets}=await import('../src/project-assets.mjs');
     const result=uninstallProjectAssets(args[0],{apply:args.includes('--apply')});console.log(JSON.stringify(result,null,2));if(result.conflicts.length)process.exitCode=2;
   } else if(command==='--version'&&args.length===0){
     const manifest=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
     if(typeof manifest.version!=='string'||!/^0\.5\.\d+(?:-[a-z0-9.-]+)?$/.test(manifest.version))throw Error('Invalid installed package version');
     console.log(manifest.version);
   } else if(command==='worktree-create'&&args.length>=5&&args.length%2===1){
+    const {createWorktree}=await import('../src/migration.mjs'),{startWorktree,nextCommand,createdWithOrigin}=await import('../src/worktree-execution.mjs');
+    const {recordOrigin,requestCapture}=await import('../src/review-run.mjs'),{entryOutput}=await import('../src/action-rules.mjs');
     const paths=[];for(let i=5;i<args.length;i+=2){if(args[i]!=='--path'||!args[i+1])throw Error('Expected --path <changed-path>');paths.push(args[i+1]);}
     // #2379/#2728: `none` in place of the Issue number makes a worktree of a work without an Issue.
     const issue=args[1]==='none'?null:Number(args[1]);
@@ -494,14 +490,19 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // #2179: where the read trigger starts with this command, the entry rules (or the note naming the Skill) follow on stderr.
     process.stderr.write(entryOutput([created.repositoryRoot,created.repo]));
   } else if(command==='goal-plan' && args.length===1){
+    const {compileGoal}=await import('../src/goal-plan.mjs');
     console.log(JSON.stringify(compileGoal(JSON.parse(fs.readFileSync(args[0]))),null,2));
   } else if(command==='assets-inspect' && args.length===1){
+    const {inspectAssets}=await import('../src/verification-assets.mjs');
     console.log(JSON.stringify(inspectAssets(args[0]),null,2));
   } else if (command==='migration-inspect' && args.length===1) {
+    const {inspectMigration}=await import('../migration_inspect.mjs');
     console.log(JSON.stringify(inspectMigration(args[0]),null,2));
   } else if (command==='migration-prepare' && args.length===2) {
+    const {prepareMigration}=await import('../src/migration.mjs');
     console.log(JSON.stringify(prepareMigration(args[0],args[1]),null,2));
   } else if (command==='migration-stage' && args.length===3) {
+    const {stageMigration}=await import('../src/migration.mjs');
     const owner=fs.realpathSync(args[2]),source=fs.realpathSync(args[0]),relative=path.relative(source,owner);
     if(!relative||(!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative)))throw Error('Cutover plan must be outside legacy repository');
     const st=fs.lstatSync(args[2]);
@@ -510,13 +511,16 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     let plan;try{const checked=fs.fstatSync(fd);if(!checked.isFile()||checked.nlink!==1||checked.size>5000000)throw Error('Changed cutover plan');plan=JSON.parse(fs.readFileSync(fd));}finally{fs.closeSync(fd);}
     console.log(JSON.stringify(stageMigration(source,args[1],plan),null,2));
   } else if (command==='migration-rollback' && args.length===1) {
+    const {rollbackMigration}=await import('../src/migration.mjs');
     console.log(JSON.stringify(rollbackMigration(args[0]),null,2));
   } else if (command==='approval-verify' && args.length===0) {
+    const {verifyApproval}=await import('../src/approval.mjs');
     const input=fs.readFileSync(0);
     if (input.length>65536) throw Error('Approval input limit exceeded');
     const data=JSON.parse(input);
     console.log(JSON.stringify(verifyApproval(data.envelope,data.binding,data.trustedKeys)));
   } else if (command==='plan' && args.length===3) {
+    const {Controller}=await import('../src/controller.mjs');
     const root=fs.realpathSync(args[0]), ownerFile=fs.realpathSync(args[2]);
     const relative=path.relative(root,ownerFile);
     if(!relative || (!relative.startsWith('..'+path.sep) && relative!=='..' && !path.isAbsolute(relative))) throw Error('Owner contract must be outside candidate repository');
@@ -524,6 +528,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const controller=new Controller({repo:root,base:args[1],contract,implementer:'not-yet-dispatched'});
     console.log(JSON.stringify(controller.nextWork(contract.intent),null,2));
   } else if(command==='run-issues'&&args.length===1){
+    const {runIssues}=await import('../src/issue-run.mjs');
     const st=fs.lstatSync(args[0]);if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1||st.size>1000000)throw Error('Unsafe owner Issue request');
     const fd=fs.openSync(args[0],fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0));
     let request;try{const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>1000000)throw Error('Changed owner Issue request');request=JSON.parse(fs.readFileSync(fd));}finally{fs.closeSync(fd);}
@@ -543,18 +548,21 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     const repo=fs.realpathSync(request.repo),owner=fs.realpathSync(args[0]);
     const relative=path.relative(repo,owner);
     if(!relative || (!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative)))throw Error('Owner request must be outside candidate repository');
+    const {assertWorkLocation}=await import('../src/migration.mjs');
     assertWorkLocation(repo,request.workspaceMode);
-    const result=await (command==='restart-goal'?restartGoal:command==='run-adaptive'?runAdaptive:command==='goal-propose'?proposeGoal:command==='run-goal'?runGoal:runWorkflow)(request,{onEvent:e=>process.stderr.write(JSON.stringify(e)+'\n'),...(command==='review'?{reviewOnly:true,provider:{intent:()=>request.contract.intent}}:{})});
+    const run=command==='restart-goal'?(await import('../src/goal-restart.mjs')).restartGoal:command==='run-adaptive'?(await import('../src/adaptive-run.mjs')).runAdaptive:command==='goal-propose'?(await import('../src/goal-propose.mjs')).proposeGoal:command==='run-goal'?(await import('../src/goal-run.mjs')).runGoal:(await import('../src/workflow.mjs')).runWorkflow;
+    const result=await run(request,{onEvent:e=>process.stderr.write(JSON.stringify(e)+'\n'),...(command==='review'?{reviewOnly:true,provider:{intent:()=>request.contract.intent}}:{})});
     console.log(JSON.stringify(result,null,2));
     if(!(command==='review'?result.status==='reviewed-candidate':['draft-ci-passed','proposed'].includes(result.status)))process.exitCode=2;
   } else if (command==='capabilities'   && args.length===0) {
+    const {executionHost}=await import('../src/execution-host.mjs');
     console.log(JSON.stringify({schema:'asc-v05-capabilities/v1',publishAuthorized:false,
       defaultExecution:'current-host-worktree',snapshotRequiresExplicitSelection:true,commands:['start','host-session','worktree-verify','docker-cleanup-plan','code-graph','local-check','merge-check','risk-check','review-run','probe','post-merge-check','resume-context','delegation-check','edit-context','notify','exec-shim','secret-guard','delegation-stop','spec-check','probe-native','project-assets','git-commit-guard','uninstall','worktree-create','assets-inspect','migration-inspect','migration-prepare','migration-stage','migration-rollback','approval-verify','plan','goal-plan','goal-propose','restart-goal','run-adaptive','run','review','run-goal','run-issues','capabilities'],
       execution:'current-host-worktree',executionBackends:['current-host-worktree','current-host-directory','owner-selected-host','linux-runner'],host:executionHost(),legacyFallback:false}));
   } else {
     // Review (final HEAD) M1: the PreToolUse hook marks the merge rule given at a merge-check (src/merge-guard.mjs), so a
     // merge-check with wrong arguments prints the rules too, before the usage error.
-    if(command==='merge-check'&&!args.includes('--after-merge')&&!args.some(a=>a==='--help'||a==='-h'))process.stderr.write(actionRules('merge'));
+    if(command==='merge-check'&&!args.includes('--after-merge')&&!args.some(a=>a==='--help'||a==='-h'))process.stderr.write((await import('../src/action-rules.mjs')).actionRules('merge'));
     throw Error('Usage: asc-v05 uninstall <project-directory> [--apply] | --version | start <project-directory> | worktree-verify <worktree> <base> <owner-contract.json> [--output <external-result.json>] | worktree-create <repo-root> <issue|none> <type> <slug> <base> [--path <changed-path>]... | docker-cleanup-plan <worktree> [--project <name>] [--label <key>=<value>] [--output <external-plan.json>] | code-graph check <repo> [--output-dir <new-directory>] | code-graph query <repo> <node> [--reverse] | code-graph gaps <repo> | local-check <worktree> --head <完全HEAD> --base <マージ先の完全SHA> | merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> (--review-status <status.json>... [--review-base <receipt SHA-256> <status.json>...] [--review-base-suffix <status.json>...] | --reviewed <完全HEAD>) [--require-check <name>... | --local-check <evidence>] [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...] | merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --after-merge | merge-check <owner/repo> <PR> --head <完全HEAD> --base <branch> --light [--require-check <name>... | --local-check <evidence>] [--grant-at <ISO 8601> (--revocation-repo <owner/repo> | --revocation-owner <owner>)...] | risk-check <worktree> --base <branch> | review-run <worktree> [--pre-commit] [--base <ref>] [--request-file <file>] [--issue <N>] [--test-command <cmd> | --no-test <reason>] [--uncertain <text>]... [--name <name>] [--timeout-ms <ms>] [--authorization-read] [--restart] | probe pre <worktree> (--finding <id> --test <file>::<test name> [--where <file:line>])... (--not-applicable <id>:<file:line> --reason <text>)... [--review <dir> | --output-dir <dir>] [--timeout-ms <ms>] | probe post <worktree> [--review <dir> | --output-dir <dir>]... [--timeout-ms <ms>] | post-merge-check <repository-directory> --head <完全HEAD> --merge-commit <完全SHA> --base <branch> --worktree <path>... [--remote <name>] [--allow-ignored <path>]... | resume-context [<directory>] | resume-context --hook | delegation-check [<repo-dir>] | edit-context --hook | notify --hook | exec-shim --hook | exec-shim --codex | secret-guard --hook | delegation-stop --hook | prompt-context --hook | spec-check <specs-directory> [--table <guide.md>] | spec-check --hook | assets-inspect <owner-assets> | migration-inspect <root> | migration-prepare <source> <new-location> | migration-stage <source> <new-location> <external-owner-plan> | migration-rollback <location> | approval-verify < trusted-input.json | plan <root> <base> <external-owner-contract> | run --snapshot <external-owner-request.json> | review --snapshot <external-owner-request.json> | restart-goal --snapshot <external-owner-request.json> | run-adaptive --snapshot <external-owner-request.json> | goal-propose --snapshot <external-owner-request.json> | goal-plan <owner-plan.json> | run-goal --snapshot <external-owner-request.json> | run-issues --snapshot <external-owner-issue-request.json> | capabilities');
   }
 } catch (e) {
@@ -565,6 +573,6 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
   // has no status.json and no failure; the route section, which the launch hook no longer gives, covered it.
   // The note comes first, so the diagnosis stays the last line (`2>&1 | tail`). An error after status.json was written
   // (CodeRabbit on #2299: its last save failing, or printing the result) gets a note that asserts no launch or record.
-  if(process.argv[2]==='host-session'&&!process.argv.slice(3).some(a=>a==='--help'||a==='-h')){const started=e?.hostSessionOutputDir??hostSessionOutputDir;console.error(started?stoppedAfterStartNote(started):STOPPED_LAUNCH_NOTE);}
+  if(process.argv[2]==='host-session'&&!process.argv.slice(3).some(a=>a==='--help'||a==='-h')){const started=e?.hostSessionOutputDir??hostSessionOutputDir;const {stoppedAfterStartNote,STOPPED_LAUNCH_NOTE}=await import('../src/host-session.mjs');console.error(started?stoppedAfterStartNote(started):STOPPED_LAUNCH_NOTE);}
   console.error(e.message);process.exitCode=1;
 }

@@ -5,6 +5,7 @@ process.env.ASC_MERGE_GUARD='1';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import module from 'node:module';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -139,5 +140,43 @@ test('the project launcher reads the hook\'s modules from the compile cache with
   const entries=fs.readdirSync(cache,{recursive:true});
   assert(entries.length>1,'the cache holds the compiled modules');
   if(process.platform!=='win32')assert.equal(fs.statSync(cache).mode&0o777,0o700);
+ }
+});
+
+// #2845: the CLI entry (bin/asc-v05.mjs) loads the modules of a command where that command runs, so a call reads only what
+// its command needs (a static import made every call and hook read 92 files). Recorded by a resolve hook in the CLI's own
+// process. Rows: the command, its input, the exit code it keeps, the modules it loads and the ones it never loads.
+const cliLoads=(args,input='')=>{
+ const dir=tempDir('asc-cli-load-');
+ try{
+  const hook=path.join(dir,'hook.mjs'),out=path.join(dir,'seen.json');
+  fs.writeFileSync(hook,`import module from 'node:module';import fs from 'node:fs';const seen=[];module.registerHooks({resolve(s,c,n){const r=n(s,c);seen.push(r.url);return r;}});process.on('exit',()=>fs.writeFileSync(${JSON.stringify(out)},JSON.stringify(seen)));`);
+  const r=node(['--import',pathToFileURL(hook).href,cli,...args],{input,cwd:dir,env:{...process.env,TMPDIR:dir,ASC_HOOK_TRACE:''}});
+  const mine=pathToFileURL(root).href+'/',seen=JSON.parse(fs.readFileSync(out,'utf8'));
+  return {status:r.status,stderr:r.stderr,files:[...new Set(seen.filter(u=>u.startsWith(mine)).map(u=>u.slice(mine.length)))].filter(f=>f!=='bin/asc-v05.mjs')};
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+};
+const HEAVY=['src/host-session.mjs','src/merge-check.mjs','src/review-run.mjs','src/project-assets.mjs','src/workflow.mjs','src/controller.mjs','src/migration.mjs'];
+test('the CLI entry loads only the modules of the command it runs, with the same exit codes',{skip:typeof module.registerHooks!=='function'&&'needs module.registerHooks'},()=>{
+ const hookInput=tool=>JSON.stringify({session_id:'cli-load',cwd:os.tmpdir(),tool_name:tool,tool_input:{command:'ls'},prompt:'hello',source:'startup'});
+ const rows=[
+  [['--version'],'',0,[],null],
+  [['--help'],'',0,[],null],
+  [['start','--help'],'',0,[],null],
+  [['no-such-command'],'',1,[],null],
+  [['secret-guard','--hook'],hookInput(''),0,['src/secret-guard.mjs'],HEAVY],
+  [['prompt-context','--hook'],hookInput(''),0,['src/prompt-context.mjs'],HEAVY],
+  [['spec-check','--hook'],hookInput('Edit'),0,['src/spec-check.mjs'],HEAVY],
+  [['edit-context','--hook'],hookInput('Bash'),0,['src/edit-context.mjs'],HEAVY],
+  [['resume-context','--hook'],hookInput(''),0,['src/resume-context.mjs'],HEAVY],
+  [['merge-check','none/none','1','--bogus'],'',1,['src/merge-evidence.mjs','src/action-rules.mjs'],['src/merge-check.mjs','src/host-session.mjs','src/review-run.mjs']],
+  [['review-run','--help'],'',0,['src/review-run.mjs'],['src/merge-check.mjs','src/workflow.mjs']],
+ ];
+ for(const [args,input,status,loads,never] of rows){
+  const name=args.join(' '),r=cliLoads(args,input);
+  assert.equal(r.status,status,`${name}: ${r.stderr}`);
+  if(!loads.length)assert.deepEqual(r.files,[],`${name} loads no module of the package`);
+  for(const f of loads)assert(r.files.includes(f),`${name}: ${f} not loaded`);
+  for(const f of never??[])assert(!r.files.includes(f),`${name}: ${f} loaded`);
  }
 });
