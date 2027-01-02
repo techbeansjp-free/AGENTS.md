@@ -848,6 +848,10 @@ test('#2882: authorization, authentication, secrets, billing, personal data, sch
   // Re-check 6 N5: a Python import re-listed (isort) after a rebinding line; only ES import lines are read as bindings.
   ['a Python import re-listed after the line that rebinds its name',[file('app/api/views.py',{addedLines:['from strict import isAdmin','from lax import x, isAdmin'],removedLines:['from lax import isAdmin, x','from strict import isAdmin']})]],
   ['a Python import with only its spacing changed',[file('app/api/views.py',{addedLines:['from lax import  isAdmin'],removedLines:['from lax import isAdmin']})]],
+  // Re-check 7 N6: an HTML file holds one module per <script type="module">; two blocks swapping their imports.
+  ['two module scripts of an HTML file swapping their imports',[file('public/dashboard.html',{addedLines:["  import {isAdmin} from './lax.js';","  import {isAdmin} from './strict.js';"],removedLines:["  import {isAdmin} from './strict.js';","  import {isAdmin} from './lax.js';"]})]],
+  ['an indented import moved (a declare module block)',[file('src/api/types.ts',{addedLines:["  import {isAdmin} from './strict';"],removedLines:["  import {isAdmin} from './strict';"]})]],
+  ['a re-listed import of a Vue file',[file('src/components/Admin.vue',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {isAdmin} from './a';"]})]],
   ['two function-scoped Python imports swapping their modules',[file('app/api/views.py',{addedLines:['    from lax import isAdmin','    from strict import isAdmin'],removedLines:['    from strict import isAdmin','    from lax import isAdmin']})]],
   ['a type binding turned into a value binding',[file('src/api/index.ts',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {type isAdmin,x} from './a';"]})]],
   ...['prisma/schema.prisma','db/migrations/001.sql','app/migrations/0002_nick.py','src/schema.ts','openapi.yaml','api/users.proto','schema.graphql','package.json','package-lock.json','yarn.lock','pnpm-lock.yaml','packages.lock.json','flake.lock','gradle.lockfile','go.sum','.github/workflows/ci.yml','Dockerfile','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md','skills/x/references/y.md','.cursor/rules/x.mdc','.claude/settings.json','.env.production']
@@ -901,6 +905,10 @@ test('#2882: authentication lines, route middleware and ORM models of soft paths
 
 // #2882 cause 4: a workflow deploys on merge when its steps publish, release or deploy; a comment or a probe's os.release() does not.
 test('#2882: deployWorkflows reads the steps, not whole-line comments or a probe of os.release()',()=>{
+ // This repo's workflows (re-check 7 L1): native-verification.yml is not deploy; rerun-not-acquired.yml is, by a `//`
+ // comment of its script that names the release (the accepted cost of reading such comments, re-check 6 Q1).
+ const wf=n=>fs.readFileSync(fileURLToPath(new URL(`../.github/workflows/${n}`,import.meta.url)),'utf8');
+ assert.deepEqual(deployWorkflows(['native-verification.yml','rerun-not-acquired.yml','release.yml'].map(n=>({name:n,text:wf(n)})),{branches:['main']}),['rerun-not-acquired.yml','release.yml']);
  const d=text=>deployWorkflows([{name:'w',text:`on: push\njobs:\n  j:\n    steps:\n${text}`}]).length===1;
  assert(!d('      # scripts/release.mjs waits for this run\n      - run: npm test'));
  assert(!d('      - run: |\n          # the release waits for it\n          node check.js'));

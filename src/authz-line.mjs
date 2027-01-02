@@ -20,7 +20,7 @@ const authzLineWord=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');if(/^\s*(?:\/\/
 export function authorizationHits(f){
  const lines=[];
  if(DOCS.test(f.path))return {path:f.path,lines,fileWord:null};
- const relisted=relistedImports(f.addedLines,f.removedLines);
+ const relisted=ONE_MODULE.test(f.path)?relistedImports(f.addedLines,f.removedLines):new Set();
  for(const [side,list,at,block] of [['+',f.addedLines,f.addedAt,f.addedBlock],['-',f.removedLines,f.removedAt,f.removedBlock]])
   (list??[]).forEach((l,i)=>{if(relisted.has(l))return;const word=authzLineWord(l);if(word!==null)lines.push({side,at:at?.[i],block:block?.[i],word});});
  let fileWord=null;
@@ -32,11 +32,15 @@ export function authorizationHits(f){
  * it: they count as every other changed line does). kind is import or export; type is type for a type-only binding
  * (`import type {a}`, `{type a}`), else value, so turning an export into an import or a type import into a value import
  * is a change. ES: import d, {a as b, type c} from 's'; import * as n from 's'; export {a as b} from 's'; export * from
- * 's'. A line with no binding (import 's') is null. Only ES is read: its bindings do not depend on the order or place of
- * the statements, while a Python import rebinds a name from where it runs (review 007 N5, CodeRabbit on PR #2884). */
+ * 's'. A line with no binding (import 's') is null. Only an unindented ES import of a file that is one ES module
+ * (ONE_MODULE) is read: there its bindings do not depend on the order or place of the statements. A Python import rebinds
+ * a name from where it runs (review 007 N5, CodeRabbit on PR #2884), an HTML, Vue or Svelte file holds one module per
+ * `<script>` and an indented import may be in one of them or in a TypeScript `declare module` (review 008 N6): those count
+ * as every other changed line does. */
+const ONE_MODULE=/\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/i;
 const BINDING=/^(type\s+)?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
 function importBindings(line){
- const m=/^\s*(import|export)\s+(type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\4\s*;?\s*$/.exec(line);
+ const m=/^(import|export)\s+(type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\4\s*;?\s*$/.exec(line);
  if(!m)return null;
  const kind=m[1],spec=m[5],all=m[2]?'type':null,parts=[];let clause=m[3].trim();
  const named=/\{([^{}]*)\}/.exec(clause);
