@@ -14,7 +14,7 @@ import {riskCheck} from '../src/risk-check.mjs';
 import {loadReviewStatus,verifyEvidenceChain,designEscalationOf,previousReviews,DESIGN_ESCALATION_HEADING} from '../src/review-evidence.mjs';
 import * as reviewRunModule from '../src/review-run.mjs';
 import {openChain,runReviewRun,reviewRunArgs,reviewStateDir,reviewRuns,findingLines,sessionTexts,sessionEntries,sessionRequest,originalCheck,countLines,recordOrigin,readOrigin,originBoundary,mentionsIssue,LIGHT_FILE,FAILED_FILE} from '../src/review-run.mjs';
-import {CLI,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,chainOf,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly} from './helpers/review-run-fixtures.mjs';
+import {mergeCheckEvidence,CLI,git,setup,catalogue,INITIAL,CLEAN,stdoutFindings,NO_GH,reviewStatusLists,chainOf,runChain,commandWords,OTHER,START,ADDED,recorded,RESOLVED_ALL,stateOf,statusFile,SPLIT_LINES,splitSetup,CARRY_SECTION,hostReview,fakeGh,startOnly} from './helpers/review-run-fixtures.mjs';
 
 
 test('the counts of a node:test run name the tests, passes and failures (also when none ran)',()=>{
@@ -66,7 +66,7 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.equal(result.stderr,'','the submission rules wait for the end of the chain');
 });
 
-test('HEAD unchanged: no launch, the last result again; a fix commit makes the next call a re-check of the previous output; the limit stops',async t=>{
+test('HEAD unchanged: no launch, the last result again; a fix commit makes the next call a re-check of the previous output; no round limit (#2865)',async t=>{
  const f=setup(t);f.review(INITIAL);fs.writeFileSync(f.requestFile,'原文');
  const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0);
  const again=await f.run([]);
@@ -84,30 +84,35 @@ test('HEAD unchanged: no launch, the last result again; a fix commit makes the n
  // the fixed HEAD. #2753: the first review's target and checks (an older HEAD's) are not carried.
  {const first=fs.readFileSync(path.join(stateDir,'001','request.md'),'utf8'),second=fs.readFileSync(status.promptFile,'utf8'),original=first.slice(0,first.indexOf('\n## 対象\nworktree: '));assert(second.startsWith(original));assert.doesNotMatch(second,/## risk-checkの判定/);assert.match(second.slice(original.length),/### 是正の後の検証（ASCがこの呼出しの中で実行した結果）\n- .*をASCがHEAD [0-9a-f]{40}で実行：成功/);}
  assert.match(f.launches()[1].args[f.launches()[1].args.indexOf('-n')+1],/^自動: repo 再確認1$/);
- assert.match(recheck.stdout,/^ASC-REVIEW high=0 medium=1 low=0（再確認1\/2）$/m);
+ assert.match(recheck.stdout,/^ASC-REVIEW high=0 medium=1 low=0（再確認1）$/m);
  assert.deepEqual(stdoutFindings(recheck.stdout),['- 前回の指摘でresolved: 1件','- M1 add ignores strings: unresolved (lib/calc.mjs:1, NaN for "x")']);
- assert.match(recheck.stdout,/次: 残ったHigh・Mediumを記録で残さず.*最後の再確認になる/);
+ assert.match(recheck.stdout,/次: 残ったHigh・Mediumを記録で残さず.*（再確認になる。/);assert.doesNotMatch(recheck.stdout,/最後の再確認|上限/);
  assert(reviewStatusLists(recheck.stdout).some(w=>w[0]?.endsWith('/001/review/status.json')&&w[1]?.endsWith('/002/review/status.json')),'the chain in order for merge-check');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||0;\n','fix M1 again');
  const second=await f.run([]);assert.equal(f.launches().length,3);assert.equal(second.exitCode,0);
- assert.match(second.stdout,/次: 2回目の再確認でもHigh・Mediumが残った。残った指摘を判断者へ報告する/);
- // #2611 (4): the way on after the limit is --restart after the fix commit, which checks its conditions itself.
- assert.match(second.stdout,/同じ命令に--restart（[^）]*）を付けて実行する/);
- // #2611 (4): the line names --restart as the way on after the fix commit (the decision owner allowing), but no command to
- // run now: nothing re-checks this HEAD again.
- assert(!second.stdout.split('\n').find(l=>l.startsWith('次: ')).includes('review-run'),'no command to run again');
- assert.equal(second.stdout.split('\n').at(-1),'ASC review-run: 未解決: M1。完了ではない。次の1つ: 残った指摘を判断者へ報告する（再確認はもう起動しない）');
- assert(!second.stdout.includes('成立しない'),'no dispute path after the last re-check');
- // #2179 review L2: with a Medium open at the limit nothing reads as "submit": no submission rules, also when HEAD is unchanged.
- assert.equal(second.stderr,'','no submission rules while a Medium is open at the limit');
+ // #2865: no round limit: after the second re-check the way on is the fix and the next re-check, never the decision owner.
+ assert.match(second.stdout,/^ASC-REVIEW high=0 medium=1 low=0（再確認2）$/m);
+ assert.match(second.stdout,/次: 残ったHigh・Mediumを記録で残さず/);assert.doesNotMatch(second.stdout,/判断者へ報告|上限|--restart/);
+ assert.match(second.stdout.split('\n').at(-1),/^ASC review-run: 未解決: M1。完了ではない。次の1つ: .*review-run/);
+ // #2179 review L2: with a Medium open nothing reads as "submit": no submission rules, also when HEAD is unchanged.
+ assert.equal(second.stderr,'','no submission rules while a Medium is open');
  const repeat=await f.run([]);assert.equal(f.launches().length,3);assert.match(repeat.stdout,/前回レビュー済み/);
  assert.equal(repeat.stderr,'','the same HEAD again: still no submission rules');
+ // A third re-check follows the next fix commit, and a fourth after it closes the chain; merge-check takes round 4.
  f.commit('lib/calc.mjs','export const add=(a,b)=>0;\n','one more');
- const capped=await f.run([]);
- assert.equal(f.launches().length,3,'host-session refuses a third re-check: nothing launched');assert.equal(capped.exitCode,1);
- assert.match(capped.stdout,/Reviewerを起動していない（host-sessionが起動前に止めた）: 2 re-checks have been run/);
- assert.match(capped.stdout,/次: 2回の再確認を終えてもHigh・Mediumが残っている。残った指摘を判断者へ報告する/);
- assert.equal(fs.existsSync(path.join(stateDir,'004')),false,'a run stopped before the launch leaves no run directory');
+ const third=await f.run([]);
+ assert.equal(third.exitCode,0,third.stdout);assert.equal(f.launches().length,4,'the third re-check is launched');
+ const round3=JSON.parse(fs.readFileSync(path.join(stateDir,'004','review','status.json'),'utf8'));
+ assert.equal(round3.review.kind,'remediation');assert.equal(round3.review.round,3);
+ assert.match(f.launches()[3].input,/This is re-check 3\. /);assert.doesNotMatch(f.launches()[3].input,/at most/);
+ assert.match(third.stdout,/^ASC-REVIEW high=0 medium=1 low=0（再確認3）$/m);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b)||NaN;\n','last fix');f.review(CLEAN);
+ const fourth=await f.run([]);
+ assert.equal(fourth.exitCode,0,fourth.stdout);assert.equal(f.launches().length,5);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(stateDir,'005','review','status.json'),'utf8')).review.round,4);
+ const files=reviewStatusLists(fourth.stdout).at(-1);assert.equal(files?.length,5,fourth.stdout);
+ const evidence=mergeCheckEvidence(f,{start:git(f.repo,'merge-base','main','HEAD'),files,headRefName:'feature'});
+ assert.equal(evidence?.status,'pass',JSON.stringify(evidence));
 });
 
 test('Low only, or no findings: report without fixing; the submission rules come with the end of the chain',async t=>{
@@ -259,9 +264,10 @@ test('#2301 M1: a failed prelaunch test preserves a second reached question and 
  const retry=stopped.stdout.split('\n').find(line=>/: node \S+ review-run /.test(line));assert(retry,stopped.stdout);assert(commandWords(retry).includes('r0-Q2'));
  f.failTests(false);f.review('## ASC findings\n- r0-Q2: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const good=await runReviewRun(commandWords(retry),f.deps);assert.equal(good.exitCode,0,good.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.equal(f.launches().length,before+1);assert.match(good.stdout,/質問 r0-Q2: 対象内の再確認済み/);
  f.commit('src/api/route.mjs','export const route=4;\n');
- const limit=await f.run(['--in-scope-question','r0-Q2']);assert.notEqual(limit.exitCode,0);assert.match(limit.stdout,/再確認の上限に達したため、対象内となった質問/);assert.equal(f.launches().length,before+1);
+ f.review('## ASC findings\n- r0-Q2: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');const more=await f.run(['--in-scope-question','r0-Q2']);assert.equal(more.exitCode,0,more.stdout);assert.doesNotMatch(more.stdout,/上限/);assert.equal(f.launches().length,before+2,'#2865: no round limit, the next re-check is launched');
  // #2411: without a question, the commit after the closed last re-check gets a re-check of its diff alone, not a refusal.
- f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n');const later=await f.run([]);assert.equal(later.exitCode,0,later.stdout);assert.doesNotMatch(later.stdout,/そのcommitを取り除く/);assert.equal(f.launches().length,before+2);
+ f.commit('src/api/route.mjs','export const route=5;\n');
+ f.review('ok\nASC-REVIEW high=0 medium=0 low=0\n');const later=await f.run([]);assert.equal(later.exitCode,0,later.stdout);assert.doesNotMatch(later.stdout,/そのcommitを取り除く/);assert.equal(f.launches().length,before+3);
  assert.equal(loadReviewStatus([reviewRuns(reviewStateDir(f.repo)).at(-1).outputDir])[0].status.review.kind,'delta');
 });
 test('#2301 M1: adding a test to close a question retains its question ID in the recovery command',async t=>{
@@ -319,7 +325,7 @@ test('#2348 convergence: legacy and invalid marker keep the ordinary re-check pa
  assert.equal(f.launches().length,3);
 });
 
-test('question guidance combines safe Low fixes only with needed remediation and retains the completion limit',()=>{
+test('question guidance combines safe Low fixes only with needed remediation at any round (#2865)',()=>{
  const status=round=>({review:{kind:round?'remediation':'initial',round,verdict:{high:0,medium:0,low:1,question:1}}});
  for(const round of [0,1]){
   const note=reviewRunModule.nextStep(status(round));
@@ -327,8 +333,9 @@ test('question guidance combines safe Low fixes only with needed remediation and
   assert.match(note,/既に是正済みなら同じHEADのまま/);
   assert.match(note,round?/認可の過剰な許可の指摘は判断者へ報告する/:/認可の過剰な許可の指摘は重要度の表記によらず直す/);
  }
- const final=reviewRunModule.nextStep(status(2));
- assert.match(final,/再確認の上限に達したため/);assert.doesNotMatch(final,/Lowもまとめて直し/);
+ // #2865: no round limit: the same guidance after the second re-check, and never a report for the limit.
+ const later=reviewRunModule.nextStep(status(2));
+ assert.match(later,/質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し/);assert.doesNotMatch(later,/上限/);
  const confirmed=reviewRunModule.nextStep(status(1),[{askedBy:[{clean:true}]}]);
  assert.match(confirmed,/全質問に対象内の再確認記録がある/);assert.doesNotMatch(confirmed,/Lowもまとめて直し/);
  // #2428: a carried record whose only question line is 0 件。 is no question; a real carried one still is.
@@ -371,7 +378,7 @@ test('an explicit reached question can be confirmed on the same HEAD without an 
  // A decision after the first answer requires a new review of the same question and unchanged HEAD.
  const again=await f.run(['--in-scope-question','r0-Q1']);assert.equal(again.exitCode,0,again.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head);assert.match(again.stdout,/質問 r0-Q1: 対象内の再確認済み/);assert.equal(f.launches().length,before+2);
  const lastReplay=await f.run([]);assert.equal(lastReplay.exitCode,0,lastReplay.stdout);assert.equal(f.launches().length,before+2);
- const limited=await f.run(['--in-scope-question','r0-Q1']);assert.notEqual(limited.exitCode,0,limited.stdout);assert.match(limited.stdout,/再確認の上限に達したため/);assert.equal(f.launches().length,before+2);
+ const third=await f.run(['--in-scope-question','r0-Q1']);assert.equal(third.exitCode,0,third.stdout);assert.doesNotMatch(third.stdout,/上限/);assert.equal(f.launches().length,before+3,'#2865: no round limit');
 });
 
 test('#2301 M11: a clean verdict without an asked question response retries the same predecessor without a new commit',async t=>{
@@ -585,7 +592,7 @@ test('--issue whose Issue cannot be read does not stop a review whose request is
  assert.equal(JSON.parse(fs.readFileSync(path.join(reviewStateDir(f.repo),'001','binding.json'),'utf8')).issue,'42');
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
  const again=await f.run(['--issue','42'],{...captured,...NO_GH});
- assert.equal(again.exitCode,0,again.stdout);assert.equal(f.launches().length,2);assert.match(again.stdout,/（再確認1\/2）$/m);
+ assert.equal(again.exitCode,0,again.stdout);assert.equal(f.launches().length,2);assert.match(again.stdout,/（再確認1）$/m);
  // An Issue without a body is not read either.
  const g=setup(t);g.review(INITIAL);
  const empty=await g.run(['--issue','42'],{...captured,ghIssue:()=>{throw Error('gh issue view 42 returned no body');}});
@@ -820,7 +827,7 @@ test('a re-check of code after the protected file is dropped: risk-check runs no
  const recheck=await f.run([]);
  assert.equal(recheck.exitCode,0,recheck.stdout);assert.equal(f.launches().length,2,'the passing test does not stop the re-check');
  assert(!recheck.stdout.includes('通らない'));
- assert.match(recheck.stdout,/^ASC-REVIEW high=0 medium=0 low=0（再確認1\/2）$/m);
+ assert.match(recheck.stdout,/^ASC-REVIEW high=0 medium=0 low=0（再確認1）$/m);
 });
 
 test('CodeRabbit 2nd (review-run:871, 878): an earlier prompt stands in for an unreadable Issue only when it names that Issue, and then it is in the request',async t=>{

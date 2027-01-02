@@ -12,6 +12,67 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
+  # merge queueでPRのCIの結果を使い回す（#2859）。列のcommit（GITHUB_SHA）の木が、PRのHEAD（列のmerge commitの2番目の親）の木と
+  # 同じで、PRのCIがそのHEADで成功していれば、列で試すものはPRのCIが試したものとちょうど同じなので、2つのshard jobを流さず、
+  # 必須checkのlinux・linux (engines floor)はその結果で成功にする。mainが進んで木が違えば、今までどおり全件を流す。
+  # PRのHEADが列のbase（1番目の親）を含むことも求める。mainは前へしか進まないので、PRのrunがmergeした当時のbaseもHEADに含まれ、
+  # そのrunの定義はHEADのci.yml（＝列のci.yml）になる。含まなければ、当時のbaseのci.ymlが今と違い得る（変更の後の取消し等）。
+  # pull_requestのrunが使うworkflowの定義は、PRのbaseとのmergeから来る。runの記録はどのPRが起こしたかを示さない
+  # （pull_requestsは同じHEADの開いたPRの一覧）ので、列に入れたPR（head_refのpr-<N>）の枝から出たPRが閉じたものを含めてPR <N>だけで、
+  # PR <N>のbaseが変えられたことが無く、その枝・そのHEAD・同じrepositoryのrunの最新が成功のときだけ使い回す。
+  # 枝に別のPRがあれば、そのPRがbaseを変える前に別の定義で流したrunと区別できないので、全件を流す。
+  # 読めない・形が違う・runが未完了や失敗など、どの場合もreuse=falseにして全件を流す（このjobは失敗しない）。
+  # checkoutはしない（scripts/release.mjsがci.ymlのcheckoutの数と、PRのHEADへの固定を照合する）。読むのは読み取りのAPIだけ。
+  # PRのCIが全件を流すことが前提。PRのCIで試験を絞るなら、この使い回しは外す。
+  reuse:
+    name: merge queue reuse of the PR run
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    outputs:
+      reuse: ${{ steps.decide.outputs.reuse }}
+    steps:
+      - name: Decide whether the PR run already tested this tree
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: |
+          decide() {
+            local repo=$GITHUB_REPOSITORY commit tree first head head_tree status number base branch others retargeted run
+            [[ "$HEAD_REF" =~ ^(refs/heads/)?gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]{40}$ ]] || { echo "not a merge queue ref: $HEAD_REF"; return 1; }
+            number=${BASH_REMATCH[2]}
+            [[ "$BASE_REF" =~ ^(refs/heads/)?([A-Za-z0-9._/-]+)$ ]] || { echo "not a branch: $BASE_REF"; return 1; }
+            base=${BASH_REMATCH[2]}
+            commit=$(gh api "repos/$repo/git/commits/$GITHUB_SHA" --jq 'select((.parents|length)==2)|.tree.sha+" "+.parents[0].sha+" "+.parents[1].sha') || return 1
+            read -r tree first head <<<"$commit"
+            [[ "$tree" =~ ^[0-9a-f]{40}$ && "$first" =~ ^[0-9a-f]{40}$ && "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "the queue commit is not a merge of two parents"; return 1; }
+            head_tree=$(gh api "repos/$repo/git/commits/$head" --jq .tree.sha) || return 1
+            [ "$tree" = "$head_tree" ] || { echo "main moved: tree $tree differs from the PR HEAD $head tree $head_tree"; return 1; }
+            status=$(gh api "repos/$repo/compare/$first...$head" --jq .status) || return 1
+            [ "$status" = ahead ] || [ "$status" = identical ] || { echo "the PR HEAD $head does not contain the queue base $first: $status"; return 1; }
+            # 列に入れたPRは、このHEADで、同じrepositoryの枝からbaseの枝へのPRである。
+            branch=$(gh api "repos/$repo/pulls/$number" --jq "select(.head.sha==\"$head\" and .head.repo.full_name==\"$repo\" and .base.ref==\"$base\")|.head.ref") || return 1
+            [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "PR #$number is not from a branch of $repo into $base at $head"; return 1; }
+            # その枝から出たPR（閉じたものを含む）はPR <N>だけである。その枝のpull_requestのrunは、どれもPR <N>が起こした。
+            others=$(gh api "repos/$repo/pulls?state=all&head=${repo%%/*}:$branch&per_page=100" --jq "if length==1 and .[0].number==$number and .[0].base.ref==\"$base\" then \"only\" else length end") || return 1
+            [ "$others" = only ] || { echo "the branch $branch has other PRs than #$number (or does not list it): $others"; return 1; }
+            # baseを変えたPRは、前のbaseとのmergeの定義で流れたrunを持ち得る。
+            retargeted=$(gh api "repos/$repo/issues/$number/events?per_page=100" --paginate --jq '.[]|select(.event=="base_ref_changed")|.id') || return 1
+            [ -z "$retargeted" ] || { echo "PR #$number changed its base"; return 1; }
+            run=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=100" --jq "[.workflow_runs[]|select(.head_sha==\"$head\" and .event==\"pull_request\" and .path==\".github/workflows/ci.yml\" and .head_repository.full_name==\"$repo\" and .head_branch==\"$branch\")]|max_by(.id)|select(.status==\"completed\" and .conclusion==\"success\")|.html_url") || return 1
+            [ -n "$run" ] || { echo "the newest pull_request run of ci.yml on $branch at $head is not a completed success"; return 1; }
+            echo "the tree $tree is the PR #$number HEAD $head tree, tested by $run"
+          }
+          if decide; then reuse=true; else reuse=false; fi
+          echo "reuse=$reuse"
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
   # npm testの全件を、Node.js 24とpackage.json engines.nodeの下限のそれぞれで3つのshardに分けて並列に流す（#2568）。
   # 分け方はscripts/test-shard.mjs：npm testと同じtest fileの一覧を、記録した所要（test-shard-weights.json）で均して分け、
   # どのfileもちょうど1つのshardで流す。記録の無いfile（後から足したfile）も中央値の重みでどれかのshardに入る。
@@ -20,6 +81,9 @@ jobs:
   # 下限を変えるときはfloor-shardsのnode-versionも変える。
   linux-shards:
     name: linux shard ${{ matrix.shard }}/3
+    needs: reuse
+    # reuseがskipped（pull_request）・失敗・取消しでも全件を流す。trueのときだけ流さない。
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -63,6 +127,9 @@ jobs:
         run: npm pack --dry-run --json
   floor-shards:
     name: linux (engines floor) shard ${{ matrix.shard }}/3
+    needs: reuse
+    # reuseがskipped（pull_request）・失敗・取消しでも全件を流す。trueのときだけ流さない。
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -105,7 +172,8 @@ jobs:
     # shardがrunnerを得られなかったとき、rerun-not-acquired.ymlはそのshardとこのjobを再実行する
     # （このjobの失敗は「<check名> shard」のjobの失敗から来たものとして数えない）。
     name: ${{ matrix.check }}
-    needs: [linux-shards, floor-shards]
+    # reuseがPRのrunの結果を使い回すと決めたとき（#2859）だけ、skippedのshardを成功として扱う。
+    needs: [reuse, linux-shards, floor-shards]
     if: always()
     strategy:
       fail-fast: false
@@ -122,8 +190,10 @@ jobs:
         env:
           CHECK: ${{ matrix.check }}
           RESULT: ${{ matrix.floor && needs.floor-shards.result || needs.linux-shards.result }}
+          REUSE: ${{ needs.reuse.result == 'success' && needs.reuse.outputs.reuse == 'true' }}
         run: |
-          echo "shards of $CHECK: $RESULT"
+          echo "shards of $CHECK: $RESULT (reuse of the PR run: $REUSE)"
+          if [ "$REUSE" = true ] && [ "$RESULT" = skipped ]; then exit 0; fi
           test "$RESULT" = success
   host-protocol:
     name: Host protocol (${{ matrix.os }})

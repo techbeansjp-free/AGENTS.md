@@ -103,7 +103,7 @@ test('host-session re-check gate: a declared testCommand the guards would refuse
  const log=path.join(tempDir('asc-started-log-'),'runs.log');t.after(()=>fs.rmSync(path.dirname(log),{recursive:true,force:true}));
  const {root,head}=repo(t,REFUSED_AFTER_EXIT(log));
  const error=await recheckTestGate({targetDirectory:root,targetHead:head}).then(()=>null,e=>e);
- assert(error,'the re-check is refused');assert.match(error.message,/ASCのguardが拒否する命令/);assert.match(error.message,/再確認の回数は消費していない/);
+ assert(error,'the re-check is refused');assert.match(error.message,/ASCのguardが拒否する命令/);assert.doesNotMatch(error.message,/回数/);
  assert.equal(runs(log),0,'no child process was started');
  const plain=repo(t,['node','-e',`require('fs').appendFileSync(${JSON.stringify(log)},'run\\n')`]);
  assert.equal((await recheckTestGate({targetDirectory:plain.root,targetHead:plain.head})).ran,true);

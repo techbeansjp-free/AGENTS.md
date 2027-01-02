@@ -24,7 +24,7 @@ test('one predicate decides a re-check of the same HEAD for host-session and rev
  assert.throws(()=>reviewRunArgs(['/w','--verification-only','--restart']),/do not give it with --restart/);
 });
 
-test('--verification-only re-checks the same HEAD, counts toward the limit, and a third is still refused',async t=>{
+test('--verification-only re-checks the same HEAD, and a third goes on too (#2865: no round limit)',async t=>{
  const f=started(t);f.review(INITIAL);
  await f.run(['--request-file',f.requestFile]);assert.equal(f.launches().length,1);
  const head=git(f.repo,'rev-parse','HEAD');
@@ -37,7 +37,7 @@ test('--verification-only re-checks the same HEAD, counts toward the limit, and 
  assert.match(request,/the parent changed no code and asks whether a verification alone settles the open findings/);
  assert.match(request,/是正の後の検証（ASCがこの呼出しの中で実行した結果）/,'the verification of this call goes to the Reviewer');
  const second=await f.run(['--verification-only']);assert.equal(f.launches().length,3,second.stdout);assert.equal(status(f,'003').review.round,2);
- const third=await f.run(['--verification-only']);assert.equal(f.launches().length,3,third.stdout);
+ const third=await f.run(['--verification-only']);assert.equal(f.launches().length,4,third.stdout);assert.equal(status(f,'004').review.round,3);
 });
 
 test('counterexample: --verification-only is refused after a commit, with nothing open, and on a changed tree',async t=>{

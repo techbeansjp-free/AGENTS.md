@@ -237,6 +237,9 @@ function mergeCheckEvidence(f,{start,files=null,headRefName='app'}){
  const runner=asked=>{const args=asked[0]==='api'&&asked[1]==='--hostname'?[asked[0],...asked.slice(3)]:asked;
   if(args[1]==='graphql'&&/pullRequest\(/.test(args[3]??'')&&!/commits\(first|reviews\(first/.test(args[3]))return ok({data:{repository:{pullRequest:{...pr,reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}});
   if(/^repos\/o\/r\/compare\/main\.\.\./.test(args[1]??''))return ok({status:'ahead',ahead_by:1,behind_by:0,files:[],merge_base_commit:{sha:start}});
+  // A chain of several reviews: each re-check's HEAD is compared with the review before it, answered from the local Git.
+  const heads=/^repos\/o\/r\/compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(args[1]??'');
+  if(heads){const mb=git(f.repo,'merge-base',heads[1],heads[2]);return ok({status:heads[1]===heads[2]?'identical':mb===heads[1]?'ahead':'diverged',files:[],merge_base_commit:{sha:mb}});}
   return {status:1,stdout:'',stderr:'HTTP 404'};};
  return mergeCheck({repo:'o/r',pr:7,head,base:'main',reviewStatus:loadStatus(list)},{runner,sleep:()=>{}}).items.find(i=>i.name==='reviewEvidence');
 }

@@ -1,6 +1,6 @@
 {
  "schema": "asc-rule-graph-baseline/v1",
- "about": "既知の違反（#2550のA1–A4・B1–B4・C1–C4と、#2551で見つかったX2。X1は判断者が局面ごとの上限を正としたので、#2554で外した（決定：#2550 issuecomment-8085204290「局面ごとでよい」。#2554の範囲への追加：#2554 issuecomment-8086440158））。checkとkeyで照合する。A1・A3は#2548で、A2は#2708で、A4は外部変更の確認の型を外した#2829で解消した。直したら該当行を消す（残すと、もう見つからない行としてcheckerが落ちる）。新しい違反は、ここに足す前に直すか判断者に報告する。",
+ "about": "既知の違反（#2550のA1–A4・B1–B4・C1–C4と、#2551で見つかったX2。X1は判断者が局面ごとの上限を正としたので、#2554で外した（決定：#2550 issuecomment-8085204290「局面ごとでよい」。#2554の範囲への追加：#2554 issuecomment-8086440158））。checkとkeyで照合する。A1・A3は#2548で、A2は#2708で、A4は外部変更の確認の型を外した#2829で、B2は再確認の回数の上限を外した#2865で解消した。直したら該当行を消す（残すと、もう見つからない行としてcheckerが落ちる）。新しい違反は、ここに足す前に直すか判断者に報告する。",
  "known": [
   {
    "label": "C1",
@@ -9,21 +9,15 @@
    "note": "「確かめたが変更は要らない」出口が無い（#2541）"
   },
   {
-   "label": "B2",
-   "check": "has-exit",
-   "key": "INV-table-exit:{\"kind\":\"remediation\",\"open\":true,\"round\":2}",
-   "note": "limitからの出口（判断者への報告→承認された新しい初回）が表の外にある"
-  },
-  {
-   "label": "B2",
-   "check": "has-exit",
-   "key": "INV-table-exit:{\"kind\":\"remediation\",\"open\":true,\"round\":3}",
-   "note": "limitからの出口（判断者への報告→承認された新しい初回）が表の外にある"
+   "label": "B1",
+   "check": "independent-of",
+   "key": "INV-evaluator:rc.T.recheck-closed|rc.X.in-scope-question",
+   "note": "--in-scope-questionの例外が3か所（起動・鎖の検証・review-record）にあり、台帳の部分の鎖の検査は例外の無い表を使う"
   },
   {
    "label": "B1",
    "check": "independent-of",
-   "key": "INV-evaluator:rc.T.recheck-closed|rc.X.in-scope-question",
+   "key": "INV-evaluator:rc.T.recheck-closed|rc.X.in-scope-question-more",
    "note": "--in-scope-questionの例外が3か所（起動・鎖の検証・review-record）にあり、台帳の部分の鎖の検査は例外の無い表を使う"
   },
   {
@@ -65,13 +59,13 @@
   {
    "label": "X3",
    "check": "independent-of",
-   "key": "INV-evaluator:rc.T.recheck-limit|rc.X.design-escalation",
+   "key": "INV-evaluator:rc.T.recheck-open|rc.X.design-escalation",
    "note": "設計の見直し（同じ種類の新しい反例）を読むのは起動（previousReviews）と鎖の検証（verifyEvidenceChain）だけで、review-record・台帳の部分の鎖の検査は読まない。実際に答えが変わるかは未確認"
   },
   {
    "label": "X3",
    "check": "independent-of",
-   "key": "INV-evaluator:rc.T.recheck-open|rc.X.design-escalation",
+   "key": "INV-evaluator:rc.T.recheck-open-more|rc.X.design-escalation",
    "note": "設計の見直し（同じ種類の新しい反例）を読むのは起動（previousReviews）と鎖の検証（verifyEvidenceChain）だけで、review-record・台帳の部分の鎖の検査は読まない。実際に答えが変わるかは未確認"
   },
   {
