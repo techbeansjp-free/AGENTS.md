@@ -3038,14 +3038,11 @@ function anotherSuffixReview(f,result){
  const bytes=JSON.stringify(entry.status);fs.writeFileSync(entry.file,bytes);entry.statusSha256=sha256(bytes);fs.copyFileSync(f.patch,path.join(path.dirname(entry.file),'diff.patch'));return entry;
 }
 
-test('reviewed base suffix requires every saved question of its proof branch, including on retained reads',async t=>{
- const {settleVerifiedReview}=await import('../src/host-session.mjs'),f=await reviewedBaseSuffixFixture(t);
+test('#2876: reviewed base suffix is not stopped by a saved question of its proof branch or of another branch',async t=>{
+ const f=await reviewedBaseSuffixFixture(t);
  rememberQuestionHead(f.common,f.head,sha256('different branch fixture'),'unrelated-proof',{count:1,result:'Q1 Unrelated question',committedOnly:true});
- const result=f.check();assert.equal(result.passed,true,'a different named branch is not part of the proof branch');result.mergeEvidence=writeEvidence(result,{cwd:f.repo,reviewStatus:f.current});assert(settleVerifiedReview(result,f.current));
  const later=anotherSuffixReview(f,'## ASC questions\nQ1 Later independent question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');suffixQuestion(f,later);
- assert.equal(f.check().passed,false,'an otherwise complete clean chain omits the later saved question');
- f.git('worktree','remove',f.proof);assert.equal(readLedger(f.repo,['feature']).length,1,'the retained settlement cannot hide the later question');
- fs.rmSync(later.file);assert.equal(readLedger(f.repo,['feature']).length,1,'the missing original question evidence cannot establish resolution');
+ const result=f.check();assert.equal(result.passed,true,'a question the submitted chain does not hold stops nothing; an open High or Medium does (next test)');
 });
 
 test('reviewed base suffix requires every open High or Medium of its proof branch',async t=>{
@@ -3089,17 +3086,9 @@ test('reviewed base suffix cannot close a High or Medium through a question-only
  const f=await suffixQuestionRecheck(t,{medium:1});assert.equal(f.check().passed,false);
 });
 
-test('reviewed base suffix rejects a question ledger publication during proof validation',async t=>{
+test('#2876: reviewed base suffix is not stopped by a question published while it is checked',async t=>{
  const f=await suffixQuestionRecheck(t),later=anotherSuffixReview(f,'## ASC questions\nQ1 Concurrent question\nASC-REVIEW high=0 medium=0 low=0 question=1\n');
- const originalFile=path.join(f.common,'asc-review-open','question-evidence',f.head,f.suffix.statusSha256+'.json');
- assert.equal(f.check().passed,true);
- const read=fs.readFileSync;let published=false;
- fs.readFileSync=(file,...args)=>{
-  const result=read(file,...args);
-  if(!published&&typeof file==='string'&&path.resolve(file)===path.resolve(originalFile)){published=true;suffixQuestion(f,later);}
-  return result;
- };
- try{assert.equal(f.check().passed,false);assert.equal(published,true);}finally{fs.readFileSync=read;}
+ assert.equal(f.check().passed,true);suffixQuestion(f,later);assert.equal(f.check().passed,true);
 });
 
 test('reviewed base suffix never substitutes a text review for binary or gitlink content',async t=>{
