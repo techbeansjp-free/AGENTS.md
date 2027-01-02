@@ -1,4 +1,4 @@
-import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {AsyncLocalStorage} from 'node:async_hooks';
 /* Git batch size is an I/O chunk, not a repository or individual file limit. */
 export const SOURCE_BATCH_BYTES=12_000_000;
 
@@ -46,7 +46,13 @@ export function gitPathFile(contents){return String(contents).replace(/\r?\n$/,'
       grafts cut that history, and another process may deepen it during a run, so there nothing is kept (cutHistory).
    3. Anything read twice inside one synchronous read pass (oneGitReadPass): one judgement that reads the same state
       several times reads it once, as if it had been read at the start of the pass. No pass spans an await, so none spans
-      a Host run, and nothing in a pass writes. A read that failed to run (timeout, buffer) is not kept. */
+      a Host run, and nothing in a pass writes. A read that failed to run (timeout, buffer) is not kept.
+   4. #2919: a blob read by its full id (`cat-file blob <id>`) again within one call of review-run, host-session or
+      risk-check (oneGitInvocation). One review-run read the base's light-path.json 9 to 14 times, two Git children
+      each. Only a successful answer is kept, and only for that call: a blob another process adds, removes or replaces
+      (`git replace`, which this read still honours as `git show` did) during the call is seen by the next call. A name
+      is never in such a question; what a call keeps of a name is only where it first read the base's configuration
+      (pinnedInCall, in risk-check's localConfig). */
 const REPOSITORY_PATH_QUERIES=new Set([['rev-parse','--path-format=absolute','--git-common-dir'],['rev-parse','--absolute-git-dir'],['rev-parse','--show-toplevel'],['rev-parse','--show-prefix']].map(args=>args.join('\0')));
 const repositoryPaths=new Map();
 const OID=/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -55,9 +61,28 @@ function objectQuery(args,options){
  if(options?.isolated!==true&&own===args)return false;
  return own[0]==='merge-base'&&(own.length===3&&OID.test(own[1])&&OID.test(own[2])||own.length===4&&own[1]==='--is-ancestor'&&OID.test(own[2])&&OID.test(own[3]))
   // #2504: a commit's tree is fixed by its id.
-  ||own.length===3&&own[0]==='rev-parse'&&own[1]==='--verify'&&OID_TREE.test(own[2]);
+  ||own.length===3&&own[0]==='rev-parse'&&own[1]==='--verify'&&OID_TREE.test(own[2])
+  // #2919: so is whether a commit id names a commit (host-session's diff asks it of the base it resolved before).
+  ||own.length===4&&own[0]==='rev-parse'&&own[1]==='--verify'&&own[2]==='--quiet'&&OID_COMMIT.test(own[3]);
 }
-const OID_TREE=/^(?:[0-9a-f]{40}|[0-9a-f]{64})\^\{tree\}$/;
+const OID_TREE=/^(?:[0-9a-f]{40}|[0-9a-f]{64})\^\{tree\}$/,OID_COMMIT=/^(?:[0-9a-f]{40}|[0-9a-f]{64})\^\{commit\}$/;
+// #2919 (4 above): a blob by its id.
+function fixedObjectRead(args){
+ const own=args[0]==='--no-replace-objects'?args.slice(1):args;
+ return own.length===3&&own[0]==='cat-file'&&own[1]==='blob'&&OID.test(own[2]);
+}
+const invocation=new AsyncLocalStorage();
+/** Run `call` (a review-run, host-session or risk-check, sync or async) as one call for 4 above; a nested call joins it. */
+export function oneGitInvocation(call){return invocation.getStore()?call():invocation.run(new Map(),call);}
+/** Inside one call, the value `read()` gave the first time for `key` (kept only when it is not undefined); outside a
+ * call, undefined without reading. #2919: where a call reads the base's configuration (risk-check's localConfig), as
+ * host-session's diff resolves its base once at preparation. */
+export function pinnedInCall(key,read){
+ const store=invocation.getStore();if(!store)return undefined;
+ const at=JSON.stringify(['pinned',key]);if(store.has(at))return store.get(at);
+ const value=read();if(value!==undefined)store.set(at,value);
+ return value;
+}
 let readPass=null;
 const identity=stat=>`${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
 /** Whether `dir` is a Git directory as Git's discovery takes one: a HEAD Git accepts (a symbolic ref under refs/ or a full
@@ -167,6 +192,14 @@ export function readGitOnce(cwd,args,options,run){
    if(!result.error&&(result.status===0||result.status===1&&args.includes('merge-base'))&&repositoryMark(cwd)===mark&&!cutHistory(mark))repositoryPaths.set(key,result);
    return result;
   }
+ }
+ const fixed=invocation.getStore();
+ if(fixed&&fixedObjectRead(args)){
+  const key=JSON.stringify([path.resolve(cwd),args,options]);
+  if(fixed.has(key))return fixed.get(key);
+  const result=run();
+  if(!result.error&&result.status===0)fixed.set(key,result);
+  return result;
  }
  if(!readPass)return run();
  const key=JSON.stringify([path.resolve(cwd),args,options]);

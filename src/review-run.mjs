@@ -42,7 +42,7 @@ import {originRepository} from './delegation-check.mjs';
 import {readOnlyGh,githubComRunner,settledQuestionDecisions,chainFindingList,findingsIdentified,designDecisionReference,DESIGN_DECISION_LINE,capped} from './question-decisions.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains} from './review-ledger.mjs';
-import {gitPathOutput,validBranchName,DIFF_SUBMODULES} from './source-limits.mjs';
+import {gitPathOutput,validBranchName,oneGitInvocation,DIFF_SUBMODULES} from './source-limits.mjs';
 import {distributedAssetDigests} from './project-assets.mjs';
 import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection,codeGraphUnconfirmed} from './code-graph-diff.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
@@ -839,8 +839,7 @@ export function countLines(log,{pattern=null,timeoutMs=COUNT_PATTERN_TIMEOUT_MS}
  * file cannot be read: the built-in forms alone, the stricter reading), {pattern}, or {stop} for a declaration that is not
  * a non-empty string, does not compile, or matches an empty line (it would take any output for a count).
  */
-export function declaredCountPattern(worktree,base){
- const c=localConfig(worktree,base);
+export function declaredCountPattern(worktree,base,c=localConfig(worktree,base)){
  if(!c||c.invalid||c.testCountPattern===undefined)return {};
  const p=c.testCountPattern,head='ASC review-run: baseの.agent-skill-chain/light-path.jsonのtestCountPatternが',tail='testしていない。Reviewerを起動していない。baseの宣言を直すか、宣言を消す。';
  if(typeof p!=='string'||!p)return {stop:`${head}空でない文字列でない。${tail}`};
@@ -968,10 +967,12 @@ export function runVerification({worktree,base,head,o,config=localConfig(worktre
  }
  // The declared argv is judged as a given command is (it too runs here and not through the Bash tool).
  {const refused=declared?testCommandStop(declared,worktree,decide):givenTestStop(o.testCommand,worktree,decide);if(refused)return {ok:false,message:refused};}
- const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return {ok:false,message:limit.stop};
- const grace=testStopGrace(localConfig(worktree,base));if(grace.stop)return {ok:false,message:grace.stop};
+ // #2919: the limit, the grace and the count line form are the base's, read once (`config` may be another's).
+ const atBase=localConfig(worktree,base);
+ const limit=testTimeout(atBase);if(limit.stop)return {ok:false,message:limit.stop};
+ const grace=testStopGrace(atBase);if(grace.stop)return {ok:false,message:grace.stop};
  // The count line form is the base's, whatever `config` is (a re-check passes none: it verifies with the chain's command).
- const counted=declaredCountPattern(worktree,base);if(counted.stop)return {ok:false,message:counted.stop};
+ const counted=declaredCountPattern(worktree,base,atBase);if(counted.stop)return {ok:false,message:counted.stop};
  const lease=slot??testSlotLease({label:worktree});
  let x;try{x=execTest({worktree,declared,command:o.testCommand,countPattern:counted.pattern,run,platform,recorded,timeoutMs:limit.ms,stopGraceMs:grace.ms,slot:lease});}finally{lease.release();}
  const failure=testFailure(x,FIX_AND_CHAIN);if(failure)return {ok:false,message:failure};
@@ -1402,9 +1403,10 @@ async function preCommitSteps({worktree,base,o,recheck,bound,last,decide,run,cmd
  // #2866: not in place of the command a re-check is given (it is that re-check's verification, taken after the commit).
  const quick=recheck&&typeof o.testCommand==='string'&&o.testCommand!==bound?.test?{}:preCommitCommandPlan(worktree,base);if(quick.stop)return stop(quick.stop);
  if(quick.argv){const refused=testCommandStop(quick.argv,worktree,decide);if(refused)return stop(refused.replace('light-path.jsonのtestCommandを','light-path.jsonのpreCommitCommandを').replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));}
- const limit=testTimeout(localConfig(worktree,base));if(limit.stop)return stop(limit.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
- const grace=testStopGrace(localConfig(worktree,base));if(grace.stop)return stop(grace.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
- const counted=declaredCountPattern(worktree,base);if(counted.stop)return stop(counted.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+ const atBase=localConfig(worktree,base);
+ const limit=testTimeout(atBase);if(limit.stop)return stop(limit.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+ const grace=testStopGrace(atBase);if(grace.stop)return stop(grace.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
+ const counted=declaredCountPattern(worktree,base,atBase);if(counted.stop)return stop(counted.stop.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
  // #2413: the declared tests of the rules every test file follows run first (they are few and fail fast).
  if(plan.conventions){
   const refused=testCommandStop(plan.conventions,worktree,decide);if(refused)return stop(refused.replace('Reviewerを起動していない。','commitしていない。Reviewerを起動していない。'));
@@ -1929,7 +1931,9 @@ const SEEN_FILE='request-seen.json';
 // was shown them too.
 const AUTHZ_SHOWN_MARK='authorization-shown',AUTHZ_READ_MARK='authorization-read';
 
-export async function runReviewRun(args,deps={}){
+// #2919: one call for the reads an object id fixes (oneGitInvocation); the host-session it launches joins it.
+export function runReviewRun(args,deps={}){return oneGitInvocation(()=>runReviewRunNow(args,deps));}
+async function runReviewRunNow(args,deps={}){
  const o=reviewRunArgs(args);
  const riskCheck=deps.riskCheck??defaultRiskCheck,issueOf=deps.ghIssue??ghIssue,repositoryOf=deps.worktreeRepository??worktreeRepository,cli=deps.cli??ascCli(),env=deps.env??process.env;
  const worktree=path.resolve(o.worktree),stdout=[],stderr=[];

@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitFailureReason,gitPathOutput,readGitOnce,oneGitReadPass} from '../src/source-limits.mjs';
+import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitFailureReason,gitPathOutput,readGitOnce,oneGitReadPass,oneGitInvocation,pinnedInCall} from '../src/source-limits.mjs';
 import {Controller} from '../src/controller.mjs';import {assertWorkLocation} from '../src/migration.mjs';import {commitCandidate} from '../src/candidate.mjs';import {createVerificationGit} from '../src/verification-git.mjs';
 import {directGit} from './helpers/direct-git.mjs';
 // #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
@@ -211,6 +211,38 @@ test('#2421: a question only full commit ids decide is asked once per repository
  n=0;assert.notEqual(ask(missing,{}).status,0);ask(missing,{});assert.equal(n,2,'a tree Git could not find is asked again');
  n=0;ask(['--no-replace-objects','rev-parse','--verify','HEAD^{tree}'],{});ask(['--no-replace-objects','rev-parse','--verify','HEAD^{tree}'],{});assert.equal(n,2,'HEAD is asked each time');
  n=0;ask(['rev-parse','--verify',`${b}^{tree}`],{});ask(['rev-parse','--verify',`${b}^{tree}`],{});assert.equal(n,2,'replace objects may apply: asked each time');
+});
+
+// #2919: one review-run read the base's light-path.json 9 to 14 times (a listing and a show each). Within one call
+// (oneGitInvocation) a blob read by its id is read once; a listing, a name, another form, a read that failed and the
+// next call read again. pinnedInCall keeps a value for the call only, and reads nothing outside a call. A commit id
+// names a commit once per repository.
+test('#2919: inside one call a blob is read once; a listing, a failure and another call read again',{skip:process.platform==='win32'},async t=>{
+ const {repo,git}=repository(t);
+ const head=git('rev-parse','HEAD'),blob=git('rev-parse','HEAD:code.txt');
+ let n=0;const ask=(args,options={})=>readGitOnce(repo,args,options,()=>(n++,spawnSync('git',args,{cwd:repo,encoding:'utf8'})));
+ const text=['cat-file','blob',blob];
+ n=0;ask(text);ask(text);assert.equal(n,2,'outside a call every read runs');
+ n=0;await oneGitInvocation(async()=>{
+  assert.equal(ask(text).stdout,'before');await null;assert.equal(ask(text).stdout,'before');oneGitInvocation(()=>ask(text));
+ });
+ assert.equal(n,1,'across an await, and in a nested call, it is read once');
+ n=0;oneGitInvocation(()=>ask(text));oneGitInvocation(()=>ask(text));assert.equal(n,2,'the next call reads again');
+ for(const [args,why] of [[['ls-tree','-z','--full-tree',head,'--','code.txt'],'a listing'],[['cat-file','blob','HEAD:code.txt'],'a name'],[['cat-file','blob','0'.repeat(40)],'a blob Git does not have'],[['cat-file','-p',blob],'another form']]){
+  n=0;oneGitInvocation(()=>{ask(args);ask(args);});assert.equal(n,2,`${why} is read each time`);
+ }
+ // A commit named by its id (host-session resolves the base once and asks again), kept as the tree of a commit id is.
+ const commit=['rev-parse','--verify','--quiet',`${head}^{commit}`];
+ n=0;ask(commit,{isolated:true});assert.equal(ask(commit,{isolated:true}).stdout.trim(),head);assert.equal(n,1,'a found commit is kept');
+ for(const [args,why] of [[['rev-parse','--verify','--quiet','HEAD^{commit}'],'HEAD'],[['rev-parse','--verify','--quiet',`${'0'.repeat(40)}^{commit}`],'a commit Git does not have']]){
+  n=0;ask(args,{isolated:true});ask(args,{isolated:true});assert.equal(n,2,`${why} is asked each time`);
+ }
+ n=0;ask(commit);ask(commit);assert.equal(n,2,'replace objects may apply: asked each time');
+ let reads=0;const pin=()=>pinnedInCall('k',()=>(reads++,'v'));
+ assert.equal(pin(),undefined);assert.equal(reads,0,'outside a call nothing is read');
+ oneGitInvocation(()=>{assert.equal(pin(),'v');assert.equal(pin(),'v');pinnedInCall('none',()=>(reads++,undefined));pinnedInCall('none',()=>(reads++,undefined));});
+ assert.equal(reads,3,'a value is read once a call; undefined is read again');
+ oneGitInvocation(()=>pin());assert.equal(reads,4,'the next call reads again');
 });
 
 // CodeRabbit on #2423: Git looks past a `.git` directory that is no Git directory, and core.worktree moves the top level

@@ -6,7 +6,7 @@ import {riskAuthorization,diffFiles,authorizationFinding} from './authz-guidance
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
-import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,diffBlocksByPath,withStdinFile,DIFF_SUBMODULES} from './source-limits.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,oneGitInvocation,pinnedInCall,diffBlocksByPath,withStdinFile,DIFF_SUBMODULES} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 import {deployWorkflows,deployReasons,isWorkflowFile} from './workflow-triggers.mjs';
 import {STOP_GRACE_MS,STOP_GRACE_MIN_MS,STOP_GRACE_MAX_MS} from './test-process-group.mjs';
@@ -338,6 +338,7 @@ export function localAuthorizationHits(worktree,base,paths,ref='HEAD'){
  try{const only=paths?new Set(paths):null;return localFiles(worktree,base,ref,{paths}).filter(f=>!only||only.has(f.path)).map(authorizationFinding).filter(Boolean).map(({path,by,word})=>({path,by,word}));}catch{return [];}
 }
 
+const realOrResolved=dir=>{try{return fs.realpathSync(dir);}catch{return path.resolve(dir);}};
 export function parseLightConfig(text){
  try{const c=JSON.parse(text);return c&&typeof c==='object'&&!Array.isArray(c)?c:{invalid:true};}catch{return {invalid:true};}
 }
@@ -345,10 +346,18 @@ export function parseLightConfig(text){
 /** The config at the BASE commit (never the working tree): null only when the base tree has no such file, {invalid:true} when unreadable. */
 export function localConfig(worktree,base){
  // Absence enables the light path, so it is read from the tree listing, never inferred from a failed read (fail closed).
- const l=git(worktree,['ls-tree','--full-tree','--name-only',base,'--',CONFIG_FILE]);
+ // #2919: the listing names the blob, and the text is read by that id (what `git show <base>:<file>` printed: a blob's
+ // bytes without a textconv). Within one call (oneGitInvocation) the base's listing is read once, where the call first
+ // reads the configuration, and the blob once: every read of the call sees the same configuration, as host-session's
+ // diff resolves its base once at preparation. The next call reads the name where it is then. A failed listing is read
+ // again (and fails as before).
+ const list=()=>git(worktree,['ls-tree','-z','--full-tree',base,'--',CONFIG_FILE]);
+ const l=pinnedInCall(['config listing',realOrResolved(worktree),base],()=>{const r=list();return r.ok?r:undefined;})??list();
  if(!l.ok)return {invalid:true};
  if(!l.out.trim())return null;
- const r=git(worktree,['show',`${base}:${CONFIG_FILE}`]);
+ const entry=/^\d{6} (\S+) ([0-9a-f]{40}|[0-9a-f]{64})\t/.exec(l.out);
+ if(entry?.[1]!=='blob')return {invalid:true};
+ const r=git(worktree,['cat-file','blob',entry[2]]);
  if(!r.ok)return {invalid:true};
  return parseLightConfig(r.out);
 }
@@ -514,7 +523,9 @@ function pendingFiles(worktree,unread){
 
 /** Gate over the local diff, plus the clean-tree and deploy-on-merge checks. #2179 (design C): only a docs-only change
  * is light, so risk-check runs no test (review-run runs the project's test before the review). */
-export function riskCheck(worktree,base,{distribution=null}={}){
+// #2919: one call for the reads an object id fixes (oneGitInvocation).
+export function riskCheck(worktree,base,options){return oneGitInvocation(()=>riskCheckNow(worktree,base,options));}
+function riskCheckNow(worktree,base,{distribution=null}={}){
  const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null,tier:'normal',tierReasons:[]};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);

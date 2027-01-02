@@ -8,7 +8,7 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput,oneGitReadPass,gitQuoted,DIFF_SUBMODULES} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,oneGitReadPass,oneGitInvocation,gitQuoted,DIFF_SUBMODULES} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
@@ -1808,13 +1808,14 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
  if(!root)throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（gitでworktreeの根を読めない）。gitで対象のworktreeを読めることを確かめてから、同じコマンドで再確認を起動する。`);
  if(config.invalid||!hasTestCommand(config))throw Error(`${RECHECK_STOP}.agent-skill-chain/light-path.jsonをHEAD ${targetHead.slice(0,12)}で読めない（${config.invalid?'JSONのobjectとして読めない':'testCommandが空でない文字列の配列でない'}）。宣言を直して（testを宣言しないならtestCommandを消して）commitしてから、同じコマンドで再確認を起動する。`);
  const shown=config.testCommand.map(x=>shellArg(x)).join(' ');
+ const atBase=base?localConfig(root,base):null;
  if(timeoutMs===undefined){
-  const limit=testTimeout(base?localConfig(root,base):null);
+  const limit=testTimeout(atBase);
   if(limit.stop)throw Error(`${RECHECK_STOP}${limit.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}`);
   timeoutMs=limit.ms;
  }
  // The grace after a stop is review-run's (the base's testStopGraceMs); without one a stop sends SIGKILL at once, as before.
- const grace=testStopGrace(base?localConfig(root,base):null);
+ const grace=testStopGrace(atBase);
  if(grace.stop)throw Error(`${RECHECK_STOP}${grace.stop.replace(/^ASC review-run: /,'').replace('testしていない。Reviewerを起動していない。','testしていない。')}`);
  const state=()=>{const lines=git(root,['status','--porcelain=v1','-z','--no-renames','--untracked-files=normal'],{maxBuffer:16*1024*1024}).split('\0').filter(Boolean);return {head:git(root,['rev-parse','HEAD']).trim(),tracked:lines.filter(line=>!line.startsWith('?? '))};};
  // The declared argv runs here and not through the Bash tool: the guards judge it first, and a deny stops before
@@ -1963,7 +1964,9 @@ async function claimRunDirectory(targetDirectory,outputDir,options){
  try{fs.mkdirSync(path.join(stateDir,run),{mode:0o700});}
  catch(error){if(error.code!=='EEXIST')throw error;throw Error(`The run directory ${path.join(stateDir,run)} of the worktree's review-run record already exists (another review took that number). Nothing was launched. Run review-run again: its guidance names the next number`,{cause:error});}
 }
-export async function runHostSession(options){
+// #2919: one call for the reads an object id fixes (oneGitInvocation).
+export function runHostSession(options){return oneGitInvocation(()=>runHostSessionNow(options));}
+async function runHostSessionNow(options){
  if(options.complete)return completeSubagentReview(options);
  // #2315: one part of a review host-session split (runSplitReview): its paths (or segment) and record are given.
  const part=options.splitPart??null;
