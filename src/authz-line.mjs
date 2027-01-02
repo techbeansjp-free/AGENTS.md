@@ -27,51 +27,39 @@ export function authorizationHits(f){
  if(!lines.length)for(const t of [f.oldText,f.newText])if(typeof t==='string'&&(fileWord=authzEditWord(t))!==null)break;
  return {path:f.path,lines,fileWord};
 }
-/** #2882 (cause 3): the bindings of a one-line import or export-from, as `kind|type|imported|local|specifier` strings, or
- * null when the line is not one this reads (a multi-line import, a require, a comment after it: they are read as every
- * other line is). kind is import, export or from (Python); type is type for a type-only binding (`import type {a}`,
- * `{type a}`), else value, so turning an export into an import or a type import into a value import is a change.
- * ES: import d, {a as b, type c} from 's'; import * as n from 's'; export {a as b} from 's'; export * from 's'.
- * Python: from s import a, b as c. A line with no binding (import 's') is null. An indented line is null (a Python
- * import inside a function binds only there: two functions swapping where isAdmin comes from keep the file's set of
- * bindings, CodeRabbit on PR #2884). */
+/** #2882 (cause 3): the bindings of a one-line ES import or export-from, as `kind|type|imported|local|specifier`
+ * strings, or null when the line is not one this reads (a multi-line import, a require, a Python import, a comment after
+ * it: they count as every other changed line does). kind is import or export; type is type for a type-only binding
+ * (`import type {a}`, `{type a}`), else value, so turning an export into an import or a type import into a value import
+ * is a change. ES: import d, {a as b, type c} from 's'; import * as n from 's'; export {a as b} from 's'; export * from
+ * 's'. A line with no binding (import 's') is null. Only ES is read: its bindings do not depend on the order or place of
+ * the statements, while a Python import rebinds a name from where it runs (review 007 N5, CodeRabbit on PR #2884). */
 const BINDING=/^(type\s+)?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
 function importBindings(line){
- if(/^\s/.test(line))return null;
- let m=/^(import|export)\s+(type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\4\s*;?\s*$/.exec(line),kind,spec,parts=[];
- if(m){
-  kind=m[1];spec=m[5];const all=m[2]?'type':null;let clause=m[3].trim();
-  const named=/\{([^{}]*)\}/.exec(clause);
-  if(named){for(const n of named[1].split(',').map(x=>x.trim()).filter(Boolean)){const a=BINDING.exec(n);if(!a)return null;parts.push([all??(a[1]?'type':'value'),a[2],a[3]??a[2]]);}clause=clause.replace(named[0],'');}
-  for(const piece of clause.split(',').map(x=>x.trim()).filter(Boolean)){
-   const ns=/^\*(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(piece);
-   if(ns){parts.push([all??'value','*',ns[1]??'*']);continue;}
-   if(!/^[A-Za-z_$][\w$]*$/.test(piece))return null;
-   parts.push([all??'value','default',piece]);
-  }
+ const m=/^\s*(import|export)\s+(type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\4\s*;?\s*$/.exec(line);
+ if(!m)return null;
+ const kind=m[1],spec=m[5],all=m[2]?'type':null,parts=[];let clause=m[3].trim();
+ const named=/\{([^{}]*)\}/.exec(clause);
+ if(named){for(const n of named[1].split(',').map(x=>x.trim()).filter(Boolean)){const a=BINDING.exec(n);if(!a)return null;parts.push([all??(a[1]?'type':'value'),a[2],a[3]??a[2]]);}clause=clause.replace(named[0],'');}
+ for(const piece of clause.split(',').map(x=>x.trim()).filter(Boolean)){
+  const ns=/^\*(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(piece);
+  if(ns){parts.push([all??'value','*',ns[1]??'*']);continue;}
+  if(!/^[A-Za-z_$][\w$]*$/.test(piece))return null;
+  parts.push([all??'value','default',piece]);
  }
- else if((m=/^from\s+([\w.]+)\s+import\s+([\w\s,]+?)\s*$/.exec(line))){
-  kind='from';spec=m[1];
-  for(const n of m[2].split(',').map(x=>x.trim()).filter(Boolean)){const a=/^(\w+)(?:\s+as\s+(\w+))?$/.exec(n);if(!a)return null;parts.push(['value',a[1],a[2]??a[1]]);}
- }
- else return null;
  return parts.length?parts.map(([t,i,l])=>`${kind}|${t}|${i}|${l}|${spec}`):null;
 }
-/** The changed import lines that only list again what the other side imports: each binding naming authorization (its
- * imported or local name, or its module specifier, names it by the wide set) is on the other side with the same imported
- * statement kind, type, imported name, local name and specifier (#2881 added riskCheck to a line importing localAuthorizationHits). A newly imported
- * name, a renamed binding (`{x as isAdmin}` -> `{isAdmin}`, a default -> a named import) and a changed specifier
- * (`isAdmin` from './strict' -> './lax') still count. */
+/** The changed ES import lines that only list again what the other side imports: each binding naming authorization (its
+ * imported or local name, or its module specifier, names it by the wide set) is on the other side with the same
+ * statement kind, type, imported name, local name and specifier (#2881 added riskCheck to a line importing
+ * localAuthorizationHits). A newly imported name, a renamed binding (`{x as isAdmin}` -> `{isAdmin}`, a default -> a
+ * named import) and a changed specifier (`isAdmin` from './strict' -> './lax') still count. */
 function relistedImports(added,removed){
  const side=list=>(list??[]).map(l=>[l,importBindings(l)]),a=side(added),r=side(removed);
- const addedSet=new Set((added??[]).map(l=>l.trim())),removedSet=new Set((removed??[]).map(l=>l.trim()));
- const sameLine=l=>addedSet.has(l.trim())&&removedSet.has(l.trim());
  const all=entries=>new Set(entries.flatMap(([,b])=>b??[]));
  const aAll=all(a),rAll=all(r),out=new Set();
  for(const [entries,other] of [[a,rAll],[r,aAll]])for(const [l,b] of entries){
-  // A line on both sides unchanged was moved: in Python a later import of the same name rebinds it, so the order decides
-  // which isAdmin is called (CodeRabbit on PR #2884). A moved line is read as any other line.
-  if(!b||authzLineWord(l)===null||sameLine(l))continue;
+  if(!b||authzLineWord(l)===null)continue;
   if(b.every(x=>x.split('|').every(part=>authzLineWord(part.replace(/[^A-Za-z0-9_]+/g,' '))===null)||other.has(x)))out.add(l);
  }
  return out;

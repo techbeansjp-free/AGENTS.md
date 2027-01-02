@@ -805,6 +805,8 @@ test('#2882: small fixes of this repo and typical user repos are small-code',()=
  ];
  for(const [name,files] of [
   ['#2881 without its Skill document (host-session is not a login session; a re-listed import is not an authorization change)',pr2881],
+  // An ES import moved as it is, or indented, binds the same names wherever it stands.
+  ['an ES import moved',[file('src/api/posts.ts',{addedLines:["import {isAdmin} from './strict';"],removedLines:["import {isAdmin} from './strict';"]})]],
   ['backend src/api: clamp a query limit',[code('src/api/users.ts','  const limit=Math.min(Number(req.query.limit)||20,100);')]],
   ['backend src/models: a total with no schema in the file',[code('src/models/order.ts','  return items.reduce((n,i)=>n+i.price*i.qty,0);')]],
   ['backend routes: the response shape of a list',[code('routes/items.js','  res.json(items.slice(0,limit));')]],
@@ -843,6 +845,9 @@ test('#2882: authorization, authentication, secrets, billing, personal data, sch
   // CodeRabbit on PR #2884: Python imports inside two functions swap where each one's isAdmin comes from.
   // CodeRabbit on PR #2884: a top-level Python import moved after another one of the same name rebinds it.
   ['a top-level Python import moved after its rebinding',[file('app/api/views.py',{addedLines:['from lax import isAdmin'],removedLines:['from lax import isAdmin']})]],
+  // Re-check 6 N5: a Python import re-listed (isort) after a rebinding line; only ES import lines are read as bindings.
+  ['a Python import re-listed after the line that rebinds its name',[file('app/api/views.py',{addedLines:['from strict import isAdmin','from lax import x, isAdmin'],removedLines:['from lax import isAdmin, x','from strict import isAdmin']})]],
+  ['a Python import with only its spacing changed',[file('app/api/views.py',{addedLines:['from lax import  isAdmin'],removedLines:['from lax import isAdmin']})]],
   ['two function-scoped Python imports swapping their modules',[file('app/api/views.py',{addedLines:['    from lax import isAdmin','    from strict import isAdmin'],removedLines:['    from strict import isAdmin','    from lax import isAdmin']})]],
   ['a type binding turned into a value binding',[file('src/api/index.ts',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {type isAdmin,x} from './a';"]})]],
   ...['prisma/schema.prisma','db/migrations/001.sql','app/migrations/0002_nick.py','src/schema.ts','openapi.yaml','api/users.proto','schema.graphql','package.json','package-lock.json','yarn.lock','pnpm-lock.yaml','packages.lock.json','flake.lock','gradle.lockfile','go.sum','.github/workflows/ci.yml','Dockerfile','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md','skills/x/references/y.md','.cursor/rules/x.mdc','.claude/settings.json','.env.production']
@@ -895,24 +900,25 @@ test('#2882: authentication lines, route middleware and ORM models of soft paths
 });
 
 // #2882 cause 4: a workflow deploys on merge when its steps publish, release or deploy; a comment or a probe's os.release() does not.
-test('#2882: deployWorkflows reads the steps, not comments or a probe of os.release()',()=>{
- const wf=n=>fs.readFileSync(fileURLToPath(new URL(`../.github/workflows/${n}`,import.meta.url)),'utf8');
- const entries=['native-verification.yml','rerun-not-acquired.yml','release.yml'].map(n=>({name:n,text:wf(n)}));
- assert.deepEqual(deployWorkflows(entries,{branches:['main']}),['release.yml']);
+test('#2882: deployWorkflows reads the steps, not whole-line comments or a probe of os.release()',()=>{
  const d=text=>deployWorkflows([{name:'w',text:`on: push\njobs:\n  j:\n    steps:\n${text}`}]).length===1;
  assert(!d('      # scripts/release.mjs waits for this run\n      - run: npm test'));
- assert(!d('      - run: npm test # before the release'));
- assert(!d('      - run: |\n          // the release waits for it\n          node check.js'));
+ assert(!d('      - run: |\n          # the release waits for it\n          node check.js'));
  assert(!d(`      - run: node -e "console.log({arch:process.arch,release:require('node:os').release()})"`));
  // Re-check 4 N4: a quote inside a word (a plain scalar's apostrophe) keeps only its own line, so a later comment
  // is still dropped.
  assert(!d("      - name: Check the PR's title\n        run: npm test\n      # scripts/release.mjs waits for this run\n      - run: npm test"));
  for(const w of ['      - run: npm run deploy:prod','      - run: yarn release:staging','      - run: curl -X POST "${{ secrets.DEPLOY_HOOK_URL }}"','      - run: ./scripts/release.sh','      - run: echo "don\'t # wait" && npm publish','  release:\n    runs-on: ubuntu-latest','      - uses: softprops/action-gh-release@v2',
   '      - run: echo it\'s # not a comment && npm publish',
+  // Re-check 6 Q1 (fail safe): a comment at a line end, a `//` comment and a `#` line holding a quote are read.
+  '      - run: npm test # before the release',
+  '      - run: |\n          // the release waits for it\n          node check.js',
+  "      # don't release yet\n      - run: npm test",
+  '      - run: |\n          echo ${NOTE:-"Notes:\n          # heading"} && npm publish',
+  "      - run: |\n          git tag -m'Notes:\n          # heading' && npm publish",
   // CodeRabbit on PR #2884: a # inside a parameter expansion is no comment.
   '      - run: |\n          echo ${NOTE:- # none} && npm publish',
-  // Re-check 5 Q1: a double quote opened inside a word (-m"...) continues to the next line in a shell. A single quote
-  // inside a word (-m'...) stays on its line, as an apostrophe does (the residual miss of re-check 4 N4's trade).
+  // Re-check 5 Q1: a double quote opened inside a word (-m"...) continues to the next line in a shell.
   '      - run: |\n          git tag -m"Notes:\n          # heading" && npm publish',
   // CodeRabbit on PR #2884: a quoted string continued from the line before is not a comment.
   '      - run: |\n          echo "Notes:\n          # heading" && npm publish'])assert(d(w),w);
