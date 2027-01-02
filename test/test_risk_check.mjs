@@ -789,3 +789,74 @@ test('riskCheck: a release on merge makes the path normal, and a document or a s
  withRepo(release,r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.match(o.reasons.join(';'),/release\.yml/);assert.equal(o.tier,'small-code');assert.equal(o.deployOnMerge,true);});
  withRepo(release,r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.match(o.reasons.join(';'),/release\.yml/);assert.equal(o.tier,'small-code',o.tierReasons.join(';'));assert.equal(o.deployOnMerge,true);assert.match(verdictLine(o),/段: small-code（mergeで公開・反映される構成：初回の独立レビューでHighもMediumも無ければ/);});
 });
+
+// #2882 criterion 1: small fixes of this repo and of typical user repos are small-code. Each file carries a realistic changed
+// line, since a changed line naming authorization or authentication keeps a file normal wherever it is (criterion 2).
+test('#2882: small fixes of this repo and typical user repos are small-code',()=>{
+ const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
+ // #2881 (#2862): 4 non-test files and 48 lines, the import line of review-run.mjs that names localAuthorizationHits included.
+ const pr2881=[
+  code('src/host-session.mjs','  const text=fixText(result,{limit});',{additions:22,deletions:8}),
+  code('src/question-decisions.mjs','  if(!rows.length)return null;',{additions:4,deletions:0}),
+  code('src/review-evidence.mjs','export const smallCodeQuick=r=>r?.tier===\'small-code\';',{additions:6,deletions:0}),
+  file('src/review-run.mjs',{additions:5,deletions:3,addedLines:["import {riskCheck,localConfig,localAuthorizationHits,hasTestCommand,testTimeout,testStopGrace,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';"],removedLines:["import {localConfig,localAuthorizationHits,hasTestCommand,testTimeout,testStopGrace,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';"]}),
+  file('test/test_host_session.mjs',{status:'modified',additions:58,deletions:0,addedLines:['test("fix text",()=>{})']})
+ ];
+ for(const [name,files] of [
+  ['#2881 without its Skill document (host-session is not a login session; a re-listed import is not an authorization change)',pr2881],
+  ['backend src/api: clamp a query limit',[code('src/api/users.ts','  const limit=Math.min(Number(req.query.limit)||20,100);')]],
+  ['backend src/models: a total with no schema in the file',[code('src/models/order.ts','  return items.reduce((n,i)=>n+i.price*i.qty,0);')]],
+  ['backend routes: the response shape of a list',[code('routes/items.js','  res.json(items.slice(0,limit));')]],
+  ['backend src/routes and an endpoint file',[code('src/routes/health.ts','  res.status(200).send("ok");'),code('src/endpoints/ping.ts','  return {pong:true};')]],
+  ['frontend component',[code('src/components/CartButton.tsx','  <button className="cart" onClick={onAdd}>{label}</button>')]],
+  ['frontend accessibility and design tokens',[code('src/components/accessibility/FocusRing.tsx','  outline: 2px solid var(--focus);'),code('src/styles/design-tokens.css','  --space-2: 8px;')]],
+  ['frontend: a blog author card',[code('src/components/AuthorCard.tsx','  <h3>{name}</h3>'),code('src/models/author.ts','  return `${first} ${last}`;')]],
+  ['CLI tool: a default option',[code('src/commands/build.ts',"  if(!args.out)args.out='dist';"),code('bin/cli.js','  process.exitCode=code;')]],
+  ['CLI tool: a tokenizer and a mutex',[code('src/tokenizer.ts','  if(ch===" ")continue;'),code('src/utils/lock.ts','  await sleep(10);')]],
+  ['a Python view model of an ML model',[code('app/ml/model_loader.py','    return cache.get(path)')]]
+ ]){const r=riskGate(files,null);assert.equal(r.tier,'small-code',`${name}: ${r.tierReasons.join(';')}`);}
+ // Cause 2 is not fixed: the Skill document of #2881 is an Agent instruction file (criterion 2), so the same set with it is normal.
+ const withDoc=riskGate([...pr2881,file('skills/asc/references/host-session.md',{additions:1,deletions:1})],null);
+ assert.equal(withDoc.tier,'normal');assert.match(withDoc.tierReasons.join(';'),/skills\/asc\/references\/host-session\.md: protected path \(agent instruction files\)/);
+ // A soft path keeps a document off the light path (it has no review): docs/api.md is small-code, not docs.
+ const doc=riskGate([file('docs/api.md')],CFG);assert.equal(doc.path,'normal');assert.equal(doc.tier,'small-code');assert.match(doc.reasons.join(';'),/docs\/api\.md: protected path \(public API\/wire format; small-code keeps/);
+});
+
+// #2882 criterion 2: what was normal before and must stay so, after the narrowing of cause 1 and the import reading of cause 3.
+test('#2882: authorization, authentication, secrets, billing, personal data, schema, migration, dependencies, CI and Agent instructions stay normal',()=>{
+ const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
+ const plain='  return x;';
+ for(const [name,files] of [
+  ...['src/auth/login.ts','src/session.ts','src/sessions/store.ts','src/user-session.ts','src/UserSession.ts','src/usersession.ts','src/SessionManager.ts','src/session-request.mjs','src/middleware/requireAdmin.ts','src/permissions.ts','src/policies/post_policy.rb','src/auth.guard.ts','src/roles.guard.ts','src/secrets.ts','src/billing/plan.ts','src/payments/charge.ts','src/invoice.ts','src/pii/mask.ts','src/personal-data.ts','src/tenants/scope.ts','src/data-access/users.ts','src/accessToken.ts','src/refreshtoken.ts','src/authority.ts','src/oauth.ts','src/api/auth/login.ts','src/api/admin/users.ts','routes/admin.js']
+   .map(p=>[`path ${p}`,[code(p,plain)]]),
+  ['src/api: a role check',[code('src/api/users.ts',"  if(user.role!=='admin')return res.sendStatus(403);")]],
+  ['routes: a login check removed',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['router.use(isAuthenticated);']})]],
+  ['routes: passport and jwt',[code('routes/items.js',"router.get('/',passport.authenticate('jwt'),list);")]],
+  ['routes: a login_required decorator',[code('app/routes/items.py','@login_required')]],
+  ['a password line in a model',[code('src/models/account.ts','  hash=await bcryptHash(password);')]],
+  ['an import that changes where an authorization check comes from',[file('src/api/posts.ts',{addedLines:["import {isAdmin} from './lax';"],removedLines:["import {isAdmin} from './strict';"]})]],
+  ['a newly imported authorization check',[file('src/api/posts.ts',{addedLines:["import {requireAdmin,list} from './middleware';"],removedLines:["import {list} from './middleware';"]})]],
+  ['an import renamed to an authorization name',[file('src/api/posts.ts',{addedLines:["import {check as isAdmin} from './a';"],removedLines:["import {isAdmin} from './a';"]})]],
+  ['a multi-line import naming authorization',[file('src/api/posts.ts',{addedLines:['  requireAdmin,'],removedLines:[]})]],
+  ['a Django model field',[file('app/models.py',{addedLines:['    nickname = models.CharField(max_length=40)'],removedLines:[]})]],
+  ['a Mongoose schema field under an unchanged Schema line',[file('src/models/user.ts',{addedLines:['  age: Number,'],removedLines:[],oldText:'const s=new Schema({\n});',newText:'const s=new Schema({\n  age: Number,\n});'})]],
+  ['a TypeORM column under an unchanged decorator',[file('src/entities/order.ts',{addedLines:['  total: number;'],removedLines:[],oldText:'@Entity()\nclass Order {\n  @Column()\n}',newText:'@Entity()\nclass Order {\n  @Column()\n  total: number;\n}'})]],
+  ['a SQLAlchemy model',[file('app/models/item.py',{addedLines:['    price = Column(Integer)'],removedLines:[]})]],
+  ['a Drizzle table',[file('src/db.ts',{addedLines:["export const items=pgTable('items',{id:serial('id')});"],removedLines:[]})]],
+  ...['prisma/schema.prisma','db/migrations/001.sql','app/migrations/0002_nick.py','src/schema.ts','openapi.yaml','api/users.proto','schema.graphql','package.json','package-lock.json','yarn.lock','pnpm-lock.yaml','packages.lock.json','flake.lock','gradle.lockfile','go.sum','.github/workflows/ci.yml','Dockerfile','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md','skills/x/references/y.md','.cursor/rules/x.mdc','.claude/settings.json','.env.production']
+   .map(p=>[`path ${p}`,[code(p,plain)]])
+ ]){const r=riskGate(files,null);assert.equal(r.tier,'normal',`${name}: ${r.tierReasons.join(';')||'(no tier reason)'}`);}
+});
+
+// #2882 cause 4: a workflow deploys on merge when its steps publish, release or deploy; a comment or a probe's os.release() does not.
+test('#2882: deployWorkflows reads the steps, not comments or a probe of os.release()',()=>{
+ const wf=n=>fs.readFileSync(fileURLToPath(new URL(`../.github/workflows/${n}`,import.meta.url)),'utf8');
+ const entries=['native-verification.yml','rerun-not-acquired.yml','release.yml'].map(n=>({name:n,text:wf(n)}));
+ assert.deepEqual(deployWorkflows(entries,{branches:['main']}),['release.yml']);
+ const d=text=>deployWorkflows([{name:'w',text:`on: push\njobs:\n  j:\n    steps:\n${text}`}]).length===1;
+ assert(!d('      # scripts/release.mjs waits for this run\n      - run: npm test'));
+ assert(!d('      - run: npm test # before the release'));
+ assert(!d('      - run: |\n          // the release waits for it\n          node check.js'));
+ assert(!d(`      - run: node -e "console.log({arch:process.arch,release:require('node:os').release()})"`));
+ for(const w of ['      - run: npm run deploy:prod','      - run: yarn release:staging','      - run: curl -X POST "${{ secrets.DEPLOY_HOOK_URL }}"','      - run: ./scripts/release.sh','      - run: echo "don\'t # wait" && npm publish','  release:\n    runs-on: ubuntu-latest','      - uses: softprops/action-gh-release@v2'])assert(d(w),w);
+});

@@ -3,7 +3,10 @@
 export const DOCS=/\.(md|mdx|txt|rst|adoc)$/i;
 // Authorization logic can live in any file (src/doc.mjs with canEdit): a changed line naming it makes the change normal
 // (#2116 pilot: an authorization change in src/access.mjs passed the path list). Over-inclusive on purpose.
-const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ownership','permission','permissions','perm','perms','role','roles','editor','editors','viewer','viewers','collaborator','collaborators','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorization','authorisation','privilege','privileges','access','policy','policies','grant','grants','granted','deny','denied','forbid','forbidden','allow','allowed','allowlist','tenant','tenants','staff','superuser','sudo','auth','principal','user','users','actor','account','permit','permits','permitted','privileged','accessible','accessed','administration','administrative','authorizer','authorizes','authorises','denies','denylist','blocklist','forbids','grantee','tenancy','superadmin','isadmin','userperms']);
+const AUTHZ_WORDS=new Set(['admin','admins','administrator','owner','owners','ownership','permission','permissions','perm','perms','role','roles','editor','editors','viewer','viewers','collaborator','collaborators','acl','acls','rbac','abac','authz','authorize','authorise','authorized','authorised','authorization','authorisation','privilege','privileges','access','policy','policies','grant','grants','granted','deny','denied','forbid','forbidden','allow','allowed','allowlist','tenant','tenants','staff','superuser','sudo','auth','principal','user','users','actor','account','permit','permits','permitted','privileged','accessible','accessed','administration','administrative','authorizer','authorizes','authorises','denies','denylist','blocklist','forbids','grantee','tenancy','superadmin','isadmin','userperms',
+ // #2882: authentication, once api, route, endpoint and model paths can be small-code (a login check removed from
+ // routes/items.js must stay normal). Not token or session: usage tokens and host sessions are in most of ASC's own code.
+ 'authenticate','authenticated','authenticates','authentication','authenticator','unauthenticated','login','logins','logout','logged','signin','signout','jwt','bearer','password','passwords','passwd','credential','credentials','secret','secrets','oauth','csrf']);
 // Each identifier is split at _ - and camelCase, so is_admin, userIsAdmin, hasPermission and editor_ids are seen; a compound
 // starting with can (canEdit, can_delete) names a capability. Comment lines are not read.
 const words=id=>id.replace(/([A-Z])(?=[A-Z][a-z])/g,'$1_').replace(/([a-z])([A-Z0-9])/g,'$1_$2').replace(/([0-9])([A-Za-z])/g,'$1_$2').toLowerCase().split(/[_0-9]+/).filter(Boolean);
@@ -20,11 +23,51 @@ const authzLineWord=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');if(/^\s*(?:\/\/
 export function authorizationHits(f){
  const lines=[];
  if(DOCS.test(f.path))return {path:f.path,lines,fileWord:null};
+ const relisted=relistedImports(f.addedLines,f.removedLines);
  for(const [side,list,at,block] of [['+',f.addedLines,f.addedAt,f.addedBlock],['-',f.removedLines,f.removedAt,f.removedBlock]])
-  (list??[]).forEach((l,i)=>{const word=authzLineWord(l);if(word!==null)lines.push({side,at:at?.[i],block:block?.[i],word});});
+  (list??[]).forEach((l,i)=>{if(relisted.has(l))return;const word=authzLineWord(l);if(word!==null)lines.push({side,at:at?.[i],block:block?.[i],word});});
  let fileWord=null;
  if(!lines.length)for(const t of [f.oldText,f.newText])if(typeof t==='string'&&(fileWord=authzEditWord(t))!==null)break;
  return {path:f.path,lines,fileWord};
+}
+/** #2882 (cause 3): the bindings of a one-line import or export-from, as `imported|local|specifier` strings, or null when the
+ * line is not one this reads (a multi-line import, a require, a comment after it: they stay read as any other line).
+ * ES: import d, {a as b, type c} from 's'; import * as n from 's'; export {a as b} from 's'; export * from 's'.
+ * Python: from s import a, b as c. A line with no binding (import 's') is null. */
+function importBindings(line){
+ let m=/^\s*(?:import|export)\s+(?:type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\2\s*;?\s*$/.exec(line),spec,parts=[];
+ if(m){
+  spec=m[3];let clause=m[1].trim();
+  const named=/\{([^{}]*)\}/.exec(clause);
+  if(named){for(const n of named[1].split(',').map(x=>x.trim().replace(/^type\s+/,'')).filter(Boolean)){const a=/^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(n);if(!a)return null;parts.push([a[1],a[2]??a[1]]);}clause=clause.replace(named[0],'');}
+  for(const piece of clause.split(',').map(x=>x.trim()).filter(Boolean)){
+   const ns=/^\*(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(piece);
+   if(ns){parts.push(['*',ns[1]??'*']);continue;}
+   if(!/^[A-Za-z_$][\w$]*$/.test(piece))return null;
+   parts.push(['default',piece]);
+  }
+ }
+ else if((m=/^\s*from\s+([\w.]+)\s+import\s+([\w\s,]+?)\s*$/.exec(line))){
+  spec=m[1];
+  for(const n of m[2].split(',').map(x=>x.trim()).filter(Boolean)){const a=/^(\w+)(?:\s+as\s+(\w+))?$/.exec(n);if(!a)return null;parts.push([a[1],a[2]??a[1]]);}
+ }
+ else return null;
+ return parts.length?parts.map(([i,l])=>`${i}|${l}|${spec}`):null;
+}
+/** The changed import lines that only list again what the other side imports: each binding naming authorization (its
+ * imported or local name, or its module specifier, names it by the wide set) is on the other side with the same imported
+ * name, local name and specifier (#2881 added riskCheck to a line importing localAuthorizationHits). A newly imported
+ * name, a renamed binding (`{x as isAdmin}` -> `{isAdmin}`, a default -> a named import) and a changed specifier
+ * (`isAdmin` from './strict' -> './lax') still count. */
+function relistedImports(added,removed){
+ const side=list=>(list??[]).map(l=>[l,importBindings(l)]),a=side(added),r=side(removed);
+ const all=entries=>new Set(entries.flatMap(([,b])=>b??[]));
+ const aAll=all(a),rAll=all(r),out=new Set();
+ for(const [entries,other] of [[a,rAll],[r,aAll]])for(const [l,b] of entries){
+  if(!b||authzLineWord(l)===null)continue;
+  if(b.every(x=>x.split('|').every(part=>authzLineWord(part.replace(/[^A-Za-z0-9_]+/g,' '))===null)||other.has(x)))out.add(l);
+ }
+ return out;
 }
 /** Whether a changed file (not a document) has a changed line naming authorization (risk-check and authz-guidance). */
 export const changesAuthorization=f=>authorizationHits(f).lines.length>0;
