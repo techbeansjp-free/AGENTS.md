@@ -8,6 +8,9 @@ import {verdictSection} from '../src/review-evidence.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {ascCli,shellArg,skillFile} from '../src/guidance-section.mjs';
 import {IDLE_FORMS,WORKFLOW_CASES} from './helpers/workflow-forms.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2897: git without the macOS xcrun shim (direct-git.mjs, #2421), as the review-run tests: the file makes about 3,900 git calls.
+directGit();
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 // #2179 (design C): riskGate is given the whole text of a changed file at both sides (for the authorization rules); here the changed lines stand for it.
 const file=(p,o={})=>{const f={path:p,status:'modified',additions:2,deletions:1,binary:false,submodule:false,addedLines:[],...o};return {oldText:(f.removedLines??[]).join('\n'),newText:f.addedLines.join('\n'),...f};};
@@ -155,7 +158,8 @@ test('deployWorkflows needs a push trigger and a deploy word',()=>{
 // Integration over a temporary git repository.
 function repo(){
  const dir=tempDir('asc-risk-'),git=(...a)=>{const p=spawnSync('git',a,{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout;};
- git('init','-q','-b','main');git('config','user.email','t@t');git('config','user.name','t');git('config','commit.gpgsign','false');
+ // #2897: the 3 settings are written to .git/config as `git config` writes them, without a Git child each (about 100 repositories).
+ git('init','-q','-b','main');fs.appendFileSync(path.join(dir,'.git','config'),'[user]\n\temail = t@t\n\tname = t\n[commit]\n\tgpgsign = false\n');
  const put=(p,t)=>{fs.mkdirSync(path.dirname(path.join(dir,p)),{recursive:true});fs.writeFileSync(path.join(dir,p),t);};
  return {dir,git,put,commit:m=>{git('add','-A');git('commit','-q','-m',m);}};
 }
