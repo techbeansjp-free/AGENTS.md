@@ -61,8 +61,8 @@ jobs:
             branch=$(gh api "repos/$repo/pulls/$number" --jq "select(.head.sha==\"$head\" and .head.repo.full_name==\"$repo\" and .base.ref==\"$base\")|.head.ref") || return 1
             [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "PR #$number is not from a branch of $repo into $base at $head"; return 1; }
             # その枝から出たPR（閉じたものを含む）はPR <N>だけである。その枝のpull_requestのrunは、どれもPR <N>が起こした。
-            others=$(gh api "repos/$repo/pulls?state=all&head=${repo%%/*}:$branch&per_page=100" --jq "if length==1 and .[0].number==$number and .[0].base.ref==\"$base\" then 0 else length end") || return 1
-            [ "$others" = 0 ] || { echo "the branch $branch has other PRs than #$number (or does not list it): $others"; return 1; }
+            others=$(gh api "repos/$repo/pulls?state=all&head=${repo%%/*}:$branch&per_page=100" --jq "if length==1 and .[0].number==$number and .[0].base.ref==\"$base\" then \"only\" else length end") || return 1
+            [ "$others" = only ] || { echo "the branch $branch has other PRs than #$number (or does not list it): $others"; return 1; }
             # baseを変えたPRは、前のbaseとのmergeの定義で流れたrunを持ち得る。
             retargeted=$(gh api "repos/$repo/issues/$number/events?per_page=100" --paginate --jq '.[]|select(.event=="base_ref_changed")|.id') || return 1
             [ -z "$retargeted" ] || { echo "PR #$number changed its base"; return 1; }
