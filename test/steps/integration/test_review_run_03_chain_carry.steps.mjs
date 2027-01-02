@@ -42,12 +42,18 @@ Then(...nodeTest('CodeRabbit 5th (asc-v05:289): a light verdict whose record can
 },{mayskip:true}));
 
 Then(...nodeTest('CodeRabbit 5th (host-session:877): a review started with --host claude keeps it in every command of the chain',undefined,async t=>{
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ // #2778: pinned to the normal tier (smallCode:false), whose fix is the chain with its re-check; the small-code fix below.
+ const f=setup(t,{light:{smallCode:false}});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const first=await f.run(['--request-file',f.requestFile,'--host','claude']);assert.equal(first.exitCode,0,first.stdout);
  const lines=first.stdout.split('\n'),fix=lines.at(-1),dispute=lines.find(l=>l.includes('成立しない'));
  for(const line of [fix,dispute]){const calls=chainOf(line).filter(p=>p.startsWith('node '));assert.equal(calls.length,2,line);for(const call of calls)assert(shellWords(call).includes('--host'),line);}
  const result=fs.readFileSync(path.join(stateOf(f),'001','review','result.txt'),'utf8'),note=result.split('\n').find(l=>l.startsWith('ASCの是正'));
  const calls=chainOf(note).filter(p=>p.startsWith('node '));assert.equal(calls.length,2,note);for(const call of calls)assert(call.includes(' --host claude'),note);
+ // #2778: the small-code fix (the commit without its re-check) keeps --host in its one review-run call too.
+ const q=setup(t);fs.writeFileSync(q.requestFile,'原文');q.review(INITIAL);
+ const quick=(await q.run(['--request-file',q.requestFile,'--host','claude'])).stdout.split('\n').at(-1);
+ assert.match(quick,/段はsmall-code/,quick);
+ const quickCalls=chainOf(quick).filter(p=>p.startsWith('node '));assert.equal(quickCalls.length,1,quick);assert(shellWords(quickCalls[0]).includes('--host'),quick);
  // Without --host the commands have none (inside Claude Code it is not needed).
  const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
  assert(!(await g.run(['--request-file',g.requestFile])).stdout.includes('--host'));

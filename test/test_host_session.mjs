@@ -2357,14 +2357,14 @@ test('#2348 design escalation retains new and carried question guidance without 
  const result=fs.readFileSync(path.join(second.outputDir,'result.txt'),'utf8');
  const note=result.split('\n').find(line=>line.startsWith('ASCの是正（host-sessionが追記。Reviewerの文ではない）：'));
  assert(note.includes(DESIGN_ESCALATION_REPORT),note);
- assert(note.includes('質問1件（r1-Q1）')&&note.includes('asc-question <id> 対象内')&&note.includes('asc-question <id> 未確認 探した場所: <場所>')&&note.includes('asc-question-source <id> <hash>'),note);
+ assert(note.includes('質問1件（r1-Q1）')&&note.includes('--in-scope-question <id>')&&note.includes('--unreached-question <id>')&&note.includes('質問はmerge-checkを止めず'),note);
  assert(!note.includes('--previous-review')&&!note.includes(' host-session ')&&!note.includes('probe '),note);
  assert(note.includes('承認された設計が決まるまでは')&&note.includes('是正と再確認の起動は待つ'),note);
  // The aggregate split path supplies its already evaluated design escalation, with its aggregated question IDs.
  const carried='a'.repeat(64),state={...second.status,designEscalation:{kind:'escalate'},review:{...second.status.review,carriedQuestions:[{source:carried,count:1,result:'Q1 earlier'}]},
   split:{index:0,root:second.outputDir,questionIds:['r1.1-Q1']},resultText:text};
  const combined=remediationNote(state,'/cli.mjs');
- assert(combined.includes(DESIGN_ESCALATION_REPORT)&&combined.includes(`引き継いだ質問 r0-${carried}-Q1 の処置とasc-question-source`)&&combined.includes('質問1件（r1.1-Q1）'),combined);
+ assert(combined.includes(DESIGN_ESCALATION_REPORT)&&combined.includes(`引き継いだ質問 r0-${carried}-Q1 の処置を決める`)&&combined.includes('質問1件（r1.1-Q1）'),combined);
  assert(!combined.includes('--previous-review')&&!combined.includes(' host-session ')&&!combined.includes('probe '),combined);
  const inheritedOnly=remediationNote({...state,resultText:text.replace('## ASC questions\nQ1 another caller\n','').replace(' question=1','')},'/cli.mjs');
  assert(inheritedOnly.includes('未処置の質問')&&inheritedOnly.includes(`r0-${carried}-Q1`)&&!inheritedOnly.includes('--previous-review'),inheritedOnly);
@@ -2438,7 +2438,7 @@ test('remediationNote: the re-check command for any High or Medium; a stop after
  // #2179 C3 items 3 and 4: with questions the line names their ids (r<round>-Q<n>), the one check of the reach and the two
  // PR records merge-check matches. Without questions (question=0 or the old form) the line is as before, to the character.
  const MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
- const questionNote=(round,n)=>`質問${n}件（r${round}-Q1${n>1?`〜Q${n}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。依頼に無い対象の仕様を問う質問は、依頼の文言どおりでほかの挙動を変えない既定で進め、その行の末尾に「仮の決定: <内容>」を足す（PRが無ければ報告に書く）。未確認は判断者の記録までmerge-checkが止める（baseのreview-evidence.jsonが未確認を認める場合を除く。allowUnconfirmedQuestionsがtrueでも、保護したpathは判断者の記録が要る）が、commit・PRの提出・報告は待たない（完了の判断・Issueのclose・mergeは記録を待つ）。その件数・id・仮の決定と変え方を判断者が決めるまで毎回の報告の先頭に書き、決定を求める問いで終えない。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。本文の<…>はbacktickで囲む（囲まないとHTMLとして読まれ、後ろの記録が読まれない）。`;
+ const questionNote=(round,n)=>`質問${n}件（r${round}-Q1${n>1?`〜Q${n}`:''}）は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含め再確認に--in-scope-question <id>を付け、届かなければ再確認に--unreached-question <id>を付ける（対象外とは決めない。依頼に無い対象の仕様を問う質問は、依頼の文言どおりでほかの挙動を変えない既定で進め、探した場所・仮の決定と変え方を報告に書き、決定を求める問いで終えない。質問はmerge-checkを止めず、PR本文への記録も要らない。review.md「質問の処置」）。`;
  for(const [round,verdict,n] of [[0,'ASC-REVIEW high=0 medium=1 low=1 question=2',2],[0,'ASC-REVIEW high=0 medium=0 low=1 question=1',1],[1,'ASC-REVIEW high=1 medium=0 low=0 question=1',1],[2,'ASC-REVIEW high=1 medium=0 low=0 question=1',1]]){
   const with_=remediationNote(state(round,verdict),'/cli.mjs'),without=remediationNote(state(round,verdict.replace(/ question=\d+$/,'')),'/cli.mjs');
   assert(!without.includes('asc-question')&&!/[\r\n]/.test(with_),`${round} ${verdict}: ${with_}`);

@@ -360,9 +360,9 @@ test('the entry and the question rule proceed on a spec question with a provisio
  assert.match(skill,/レビューの質問が依頼に無い対象の仕様を問うなら、依頼の文言どおりでほかの挙動を変えない既定を仮の決定として進め、報告では決めた内容と変え方を知らせ、決定を求めない（\[質問の処置\]\(references\/review\.md#質問の処置\)）。/);
  assert.match(skill,/判断を求め（レビューの質問は上の既定）/);
  const review=fs.readFileSync(path.join(root,'skills/asc/references/review.md'),'utf8');
- assert.match(review,/仮の決定: <内容>/);
+ assert.match(review,/仮の決定を報告に書く/);
  assert.match(review,/決定を求める問いで終えない/);
- // The completion, the Issue close and the merge still wait for the owner's record (SKILL.md, owner decisions).
- assert.match(review,/判断者の記録が要るのは`merge-check`の前で、commit・PRの提出・報告は待たない（完了の判断・Issueのclose・mergeは判断者の記録を待つ）/);
+ // #2550: a question blocks neither the PR nor merge-check; the owner's record is not awaited.
+ assert.match(review,/commit・PRの提出・mergeは判断者の記録を待たない/);
  assert.match(skill,/回答のない仮置きに依存する採否の結論・完了の判断・Issueのclose・mergeは、判断者が答えるまで行わない/);
 });

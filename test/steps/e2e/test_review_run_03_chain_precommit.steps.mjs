@@ -392,7 +392,8 @@ Then(...nodeTest('one form of the commit: every printed commit command is commit
 },{mayskip:false}));
 
 Then(...nodeTest('no refused route is printed: with a Medium open, no printed command carries --restart or --commit, and the fix is the chain',undefined,async t=>{
- const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ // #2778: pinned to the normal tier (smallCode:false); the small-code fix without a re-check is checked at the end.
+ const f=setup(t,{light:{smallCode:false}});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const outs=[(await f.run(['--request-file',f.requestFile])).stdout];
  // Nothing to commit (--pre-commit), another --base, and --restart itself: each stop with the Medium open.
  outs.push((await runReviewRun([f.repo,'--pre-commit'],{...f.deps,cwd:f.repo})).stdout);
@@ -405,6 +406,11 @@ Then(...nodeTest('no refused route is printed: with a Medium open, no printed co
   if(/git (?:-C \S+ )?commit/.test(printed))assert.match(printed,new RegExp(`^node ${W} review-run ${W}.* --pre-commit && git -C ${W} add -A && git -C ${W} commit -F '<commit messageのfile（worktreeの外）>' && node ${W} review-run `),line);
  }
  assert.match(outs[0].split('\n').at(-1),new RegExp(`次の1つ: node ${W} review-run ${W} --pre-commit && git -C ${W} add -A && git -C ${W} commit -F '<commit messageのfile（worktreeの外）>' && node ${W} review-run ${W}$`));
+  // #2778: the small-code tier (no config: on by default) prints the commitChain without its re-check, nothing refused.
+ const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
+ const quick=(await g.run(['--request-file',g.requestFile])).stdout.split('\n').at(-1);
+ assert.match(quick,new RegExp(`次の1つ: 是正してcommitし、再確認せずに上の --review-status でmerge-checkへ進む（段はsmall-code）: node ${W} review-run ${W} --pre-commit && git -C ${W} add -A && git -C ${W} commit -F '<commit messageのfile（worktreeの外）>'$`));
+ assert.doesNotMatch(quick,/--restart|--commit\b/);
 },{mayskip:false}));
 
 // --- CodeRabbit 5th on cddaf73c3 ---

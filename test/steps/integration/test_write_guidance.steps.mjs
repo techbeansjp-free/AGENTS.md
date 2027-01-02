@@ -106,29 +106,25 @@ Then(...nodeTest('#2594: the short list is at most 10 lines, names every group, 
  assert.ok(JSON.parse(fs.readFileSync(path.join(root,'src/runtime-files.json'),'utf8')).includes(WRITE_GUIDANCE_INDEX_FILE));
 },{mayskip:false}));
 
-Then(...nodeTest('#2594: a new session gets the short list from the SessionStart shell (Claude Code) and the Codex hook',{skip:process.platform==='win32'},async t=>{
+Then(...nodeTest('#2681: a new session gets no short list from the SessionStart shell (Claude Code) or the Codex hook',{skip:process.platform==='win32'},async t=>{
+ // #2594 printed it at startup (about 509 tokens in every new session, docs/evidence/2594-write-guidance); #2681 takes it
+ // out: a deny reason carries the way to write what it refuses. The distributed list file is still there (an adopted
+ // entry of #2594 not yet updated reads it), and the current command does not read it.
  const dir=tempDir('asc-write-guidance-start-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const file=path.join(dir,'.agent-skill-chain/managed-runtime',WRITE_GUIDANCE_INDEX_FILE);
  fs.mkdirSync(path.dirname(file),{recursive:true});fs.copyFileSync(path.join(root,WRITE_GUIDANCE_INDEX_FILE),file);
  const run=input=>spawnSync('/bin/sh',['-c',RESUME_HOOK_COMMAND],{input,encoding:'utf8',env:{...process.env,CLAUDE_PROJECT_DIR:dir}});
- const start=run(JSON.stringify({hook_event_name:'SessionStart',source:'startup',cwd:dir}));
- assert.deepEqual([start.status,start.stdout,start.stderr],[0,`${writeGuidanceIndex()}\n`,'']);
- // without the file (another layout, ASC_CLI) and without a delegation record nothing is printed and the hook still exits
- // 0 (with a record Node starts without ASC_WRITE_GUIDANCE_GIVEN and prints the list itself)
- fs.rmSync(file);
- assert.deepEqual([run('{"source": "startup"}').status,run('{"source": "startup"}').stdout],[0,'']);
- // the shell tells Node it printed the list, so Node (started when a delegation record exists) does not print it again
- assert.match(RESUME_HOOK_COMMAND,/2>\/dev\/null && export ASC_WRITE_GUIDANCE_GIVEN=1;/);
+ for(const input of [JSON.stringify({hook_event_name:'SessionStart',source:'startup',cwd:dir}),'{"source": "startup"}']){
+  const start=run(input);assert.deepEqual([start.status,start.stdout,start.stderr],[0,'',''],input);
+ }
+ assert.ok(!RESUME_HOOK_COMMAND.includes(WRITE_GUIDANCE_INDEX_FILE)&&!RESUME_HOOK_COMMAND.includes('ASC_WRITE_GUIDANCE_GIVEN'));
  let out='';const childEnv=[];
  const spawn=(args,options)=>{childEnv.push(options.env?.ASC_WRITE_GUIDANCE_GIVEN);return {status:0,stdout:''};};
- await runCodexHook('resume-context',(await import('node:stream')).Readable.from([Buffer.from(JSON.stringify({hook_event_name:'SessionStart',source:'startup',cwd:dir}))]),s=>{out+=s;},{spawn});
- assert.equal(out,`${writeGuidanceIndex({host:'codex'})}\n`);
- assert.deepEqual(childEnv,['1'],'the Codex adapter tells the child it printed the list');
- assert.ok(!out.includes(GUIDANCE_GROUPS.memory),'Codex has no Claude Code auto memory');
- out='';
- await runCodexHook('resume-context',(await import('node:stream')).Readable.from([Buffer.from(JSON.stringify({hook_event_name:'SessionStart',source:'compact',cwd:dir}))]),s=>{out+=s;},{spawn});
- assert.equal(out,'');
- assert.deepEqual(childEnv,['1',undefined],'after compaction the child prints it itself');
+ for(const source of ['startup','compact']){
+  await runCodexHook('resume-context',(await import('node:stream')).Readable.from([Buffer.from(JSON.stringify({hook_event_name:'SessionStart',source,cwd:dir}))]),s=>{out+=s;},{spawn});
+ }
+ assert.equal(out,'','the Codex adapter prints nothing itself');
+ assert.deepEqual(childEnv,[undefined,undefined],'and tells the child nothing');
 },{mayskip:true}));
 
 Then(...nodeTest('#2594: after compaction or /clear the short list comes again before the rules; a new session does not get it from resume-context',undefined,()=>{

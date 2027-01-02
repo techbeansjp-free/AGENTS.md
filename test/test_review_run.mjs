@@ -55,8 +55,10 @@ test('the first call runs risk-check and launches host-session claude with the s
  assert.match(lines[0],/^- M1 Medium lib\/calc\.mjs:1: add\('1',2\) -> 3 同じ種類: lib\/calc\.mjs:1（add\(1,'2'\) -> 3）$/);
  assert.match(lines[1],/^- L1 Low lib\/calc\.mjs:1: name add -> sum$/);
  const next=result.stdout.split('\n').find(l=>l.startsWith('次: '));
- assert.match(next,/High・Mediumと同じ種類の箇所も確認して直し、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
- assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '<commit messageのfile（worktreeの外）>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git -C commit)');
+ // No light-path.json and a small code change: the distributed default gives the small-code tier, so the Medium is fixed
+ // and committed without a re-check (the normal wording is checked with nextStep below).
+ assert.match(next,/^次: 段はsmall-code。High は無い。Mediumと同じ種類の箇所も確認して直し/);assert.match(next,/再確認（commitの後のreview-run）はしない/);
+ assert.equal(result.stdout.split('\n').at(-1),`ASC review-run: 未解決: M1。完了ではない。次の1つ: 是正してcommitし、再確認せずに上の --review-status でmerge-checkへ進む（段はsmall-code）: node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)} --pre-commit && git -C ${shellArg(f.repo)} add -A && git -C ${shellArg(f.repo)} commit -F '<commit messageのfile（worktreeの外）>'`,'the last line: what is open, not done, and the one command (the commit is the Host\'s git -C commit)');
  assert.match(result.stdout,/指摘が成立しないと判断したものは.*--uncertain '<id>: 成立しない。根拠: <test名と結果>'/,'the way to dispute a finding');
  assert(!result.stdout.includes('--previous-review'),'the parent never writes --previous-review');
  assert.match(result.stdout,/^ASC host-session: completed .*status=(?:"(?:[^"\\]|\\.)*?|\S+)\/001\/review\/status\.json"?$/m,'the summary line with status= (bench reads it)');
@@ -240,14 +242,13 @@ test('#2301 M11: real split interruption after authentic invalid question status
 test('#2301 M12: earlier questions remain visible when a later review has zero new questions and on same-HEAD replay',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review('## ASC questions\nQ1 Check reach\n## ASC findings\nM1 fix calculation\nASC-REVIEW high=0 medium=1 low=0 question=1\n');
  const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0);assert.match(first.stdout,/各1回だけ到達を確かめる/);
- const source=loadReviewStatus([statusFile(f,'001')])[0].statusSha256;
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n');f.review(CLEAN);
  // #2471: the re-check names r0-Q1 未確認 (its reach not found); the same-HEAD replay below needs no flag.
  const second=await f.run(['--unreached-question','r0-Q1']);assert.equal(second.exitCode,0,second.stdout);
  const before=f.launches().length,replay=await f.run([]);assert.equal(replay.exitCode,0,replay.stdout);assert.equal(f.launches().length,before);
- for(const result of [second,replay]){assert.match(result.stdout,/各1回だけ到達を確かめる/);assert.match(result.stdout,/asc-question <id> 未確認 探した場所/);assert.match(result.stdout,/毎回の報告の先頭/);assert.match(result.stdout,/質問 r0-Q1: 処置が必要（届かない仕様の質問は仮の決定で進める）/);
+ for(const result of [second,replay]){assert.match(result.stdout,/各1回だけ到達を確かめる/);assert.match(result.stdout,/--unreached-question <id>/);assert.match(result.stdout,/質問はmerge-checkを止めず/);assert.match(result.stdout,/質問 r0-Q1: 処置が必要（届かない仕様の質問は仮の決定で進める）/);
   // The guidance does not end the work on a question to the user: a provisional decision, reported with how to change it.
-  assert.match(result.stdout,/仮の決定: <内容>/);assert.match(result.stdout,/決定を求める問いで終えない/);assert.match(result.stdout,/commit・PRの提出・報告は待たない（完了の判断・Issueのclose・mergeは記録を待つ）/);assert(result.stdout.includes(`asc-question-source r0-Q1 ${source}`));assert.doesNotMatch(result.stdout,/次: 指摘なし|これ以上の検証・再実行は不要/);assert(!result.stderr.includes('merge-check'));}
+  assert.match(result.stdout,/仮の決定と変え方を報告に書き/);assert.match(result.stdout,/決定を求める問いで終えない/);assert.doesNotMatch(result.stdout,/PR本文に処置/);assert.match(result.stdout,/判断者の決定に添える行: asc-question-source r0-Q1 [0-9a-f]{64}/);assert.doesNotMatch(result.stdout,/次: 指摘なし|これ以上の検証・再実行は不要/);assert(!result.stderr.includes('merge-check'));}
 });
 test('#2301 M1: a failed prelaunch test preserves a second reached question and the exact retry command',async t=>{
  const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');
@@ -335,7 +336,7 @@ test('question guidance combines safe Low fixes only with needed remediation and
  const zero={source:'b'.repeat(64),count:1,result:'## ASC questions\n0 件。\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:null};
  const real={source:'c'.repeat(64),count:1,result:'## ASC questions\nDoes another caller reach this?\nASC-REVIEW high=0 medium=0 low=0 question=0\n',raisedAt:null};
  assert.equal(reviewRunModule.nextStep(carrying([zero])),reviewRunModule.nextStep(carrying([])));
- assert.match(reviewRunModule.nextStep(carrying([zero,real])),/証跡鎖の質問を確認し/);assert.match(reviewRunModule.nextStep(carrying([zero,real])),/PRが無ければ報告.*届かない仕様の質問は仮の決定で進め、決定を求めて止まらない/);
+ assert.match(reviewRunModule.nextStep(carrying([zero,real])),/証跡鎖の質問を確認し/);assert.match(reviewRunModule.nextStep(carrying([zero,real])),/報告に書く。届かない仕様の質問は仮の決定で進め、決定を求めて止まらない/);
 });
 
 // #2422: a review of round 0 that is not a first one (delta, merge-resolution) ends with Low only as a re-check does:
@@ -879,4 +880,114 @@ test('issueRefs and mentionsIssue tell the repository a reference names',()=>{
  assert.equal(mentionsIssue('#42 の件で',42,own),true);
  assert.equal(mentionsIssue('Own/Proj#42 の件で',42,own),true);
  assert.equal(mentionsIssue('own/proj#42 の件で',42,null),false,'a repository that cannot be compared is not this one');
+});
+
+// The small-code tier: after one first review without High, the next step asks for no re-check where merge-check takes
+// the commits (no deploy on merge: Medium and Low fixes; a deploy on merge: Low fixes of test files only).
+// (CodeRabbit on da9bdff20) The small-code fix without its re-check is only printed where merge-check can tell the Medium
+// (its asc-findings catalogue read): a Medium it cannot tell keeps the chain with the re-check.
+test('small-code: a first review whose Medium merge-check cannot identify keeps the fix with its re-check',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');
+ f.review('Checked the change.\n\n## ASC findings\n- M1 add ignores strings\nASC-REVIEW high=0 medium=1 low=0\n');
+ const r=await f.run(['--request-file',f.requestFile]);assert.equal(r.exitCode,0,r.stdout);
+ const last=r.stdout.split('\n').at(-1);
+ assert.doesNotMatch(r.stdout,/段はsmall-code/,r.stdout);
+ assert(last.endsWith(`commit -F '<commit messageのfile（worktreeの外）>' && node /pkg/bin/asc-v05.mjs review-run ${shellArg(f.repo)}`),last);
+ // The same review with its catalogue: the fix without the re-check (control).
+ const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);
+ assert.match((await g.run(['--request-file',g.requestFile])).stdout.split('\n').at(-1),/段はsmall-code/);
+});
+// (CodeRabbit on da9bdff20) The fix without its re-check is built from the chain's parts (commitChain), never cut out of
+// the chain's text: a worktree path with ` && ` in it stays quoted, and the command parses.
+test('small-code: the fix without its re-check keeps the quoting of a worktree path that holds &&',{skip:process.platform==='win32'&&'bash -n is checked on POSIX'},()=>{
+ const worktree='/tmp/a && b',cmd=reviewRunModule.reviewRunCommands({cli:'/pkg/bin/asc-v05.mjs',worktree,args:[worktree,'--host','claude']});
+ const quick=cmd('quick');
+ assert.equal(quick,`node /pkg/bin/asc-v05.mjs review-run '/tmp/a && b' --host claude --pre-commit && git -C '/tmp/a && b' add -A && git -C '/tmp/a && b' commit -F '<commit messageのfile（worktreeの外）>'`);
+ assert.equal(cmd('fix'),`${quick} && node /pkg/bin/asc-v05.mjs review-run '/tmp/a && b' --host claude`,'fix is quick and its re-check');
+ const parsed=spawnSync('bash',['-n','-c',quick],{encoding:'utf8'});assert.equal(parsed.status,0,parsed.stderr);
+});
+// #2778 (review 004 M1): after the small-code fix is committed, the Stop hook (smallCodeTaken over the newest run's
+// records, as unreviewedHead reads them) asks for no re-check where merge-check takes the HEAD; elsewhere it stays. A
+// review-run the Agent calls itself still re-checks (the Agent may raise the tier).
+test('small-code: the Stop hook asks for no re-check of the committed fix after one first review, and an explicit review-run still re-checks',async t=>{
+ const {reviewEvidence}=await import('../src/delegation-stop.mjs');
+ const taken=f=>{const ev=reviewEvidence(reviewStateDir(f.repo)),newest=ev.at(-1)?.run;return reviewRunModule.smallCodeTaken(f.repo,{entries:ev.filter(e=>e.run===newest),head:git(f.repo,'rev-parse','HEAD'),base:'main'});};
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await f.run(['--request-file',f.requestFile])).exitCode,0);
+ assert.equal(taken(f),null,'the reviewed HEAD itself: nothing after the review');
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');
+ assert(taken(f)?.reviewed,'the hook does not ask for a re-check');
+ f.review('## ASC findings\n- M1: resolved\n- L1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+ const r=await f.run([]);assert.equal(r.exitCode,0,r.stdout);assert.equal(f.launches().length,2,'an explicit review-run re-checks');
+ // A merge of a branch not on the base after the review, the normal tier (smallCode:false) and a deploy on merge with a Medium keep the re-check.
+ const m=setup(t);fs.writeFileSync(m.requestFile,'原文');m.review(INITIAL);await m.run(['--request-file',m.requestFile]);
+ git(m.repo,'checkout','-q','-b','side','HEAD~1');m.commit('lib/side.mjs','export const s=1;\n','side');git(m.repo,'checkout','-q','feature');git(m.repo,'merge','-q','--no-edit','side');
+ assert.equal(taken(m),null,'a merge of a branch not on the base after the review (a clean base merge: test_delegation_stop)');
+ for(const light of [{smallCode:false},{deployOnMerge:true}]){
+  const g=setup(t,{light});fs.writeFileSync(g.requestFile,'原文');g.review(INITIAL);await g.run(['--request-file',g.requestFile]);
+  g.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');
+  assert.equal(taken(g),null,JSON.stringify(light));
+  g.review('## ASC findings\n- M1: resolved\n- L1: resolved\nASC-REVIEW high=0 medium=0 low=0\n');
+  const again=await g.run([]);assert.equal(again.exitCode,0,again.stdout);assert.equal(g.launches().length,2,`${JSON.stringify(light)}: the re-check is launched`);
+ }
+});
+// (CodeRabbit nitpick on c8e7d918e) With a deploy on merge and a first review with no Medium (CLEAN), the commits after it
+// are read one by one: test-only commits are taken; a code commit, and a code change undone later (a total diff of test
+// files only), keep the re-check, as merge-check reads each commit.
+test('small-code: with a deploy on merge and no Medium, the Stop hook takes test-only commits and not a code change, even one undone later',async t=>{
+ const {reviewEvidence}=await import('../src/delegation-stop.mjs');
+ const taken=f=>{const ev=reviewEvidence(reviewStateDir(f.repo)),newest=ev.at(-1)?.run;return reviewRunModule.smallCodeTaken(f.repo,{entries:ev.filter(e=>e.run===newest),head:git(f.repo,'rev-parse','HEAD'),base:'main'});};
+ const fresh=async()=>{const g=setup(t,{light:{deployOnMerge:true}});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);return g;};
+ const only=await fresh();only.commit('test/calc.test.mjs','import test from "node:test";\ntest("add",()=>{});\n','test');
+ const ok=taken(only);assert(ok?.reviewed,'a test-only commit is taken');assert.equal(ok.deploy,true);
+ const code=await fresh();code.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','code');
+ assert.equal(taken(code),null,'a code commit keeps the re-check');
+ const undone=await fresh(),before=fs.readFileSync(path.join(undone.repo,'lib/calc.mjs'),'utf8');
+ undone.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','code');undone.commit('lib/calc.mjs',before,'undo');
+ undone.commit('test/calc.test.mjs','import test from "node:test";\ntest("add",()=>{});\n','test');
+ assert.equal(git(undone.repo,'diff','--name-only','HEAD~3','HEAD'),'test/calc.test.mjs','the total diff is test files only');
+ assert.equal(taken(undone),null,'a code change undone later keeps the re-check');
+});
+// (CodeRabbit on deb917559) Base merges only after the review: merge-check reads them as checkReviewed does (at most
+// MAX_BASE_MERGES merges), and a Medium with no fix commit is not taken there; the Stop hook takes no more.
+test('small-code: base merges only after the review are taken as merge-check takes them (no open Medium, at most 20 merges)',async t=>{
+ const {reviewEvidence}=await import('../src/delegation-stop.mjs');
+ const taken=f=>{const ev=reviewEvidence(reviewStateDir(f.repo)),newest=ev.at(-1)?.run;return reviewRunModule.smallCodeTaken(f.repo,{entries:ev.filter(e=>e.run===newest),head:git(f.repo,'rev-parse','HEAD'),base:'main'});};
+ let seq=0;const mergeBase=(f,n)=>{for(let k=0;k<n;k++){const i=seq++;git(f.repo,'checkout','-q','main');f.commit(`base/b${i}.txt`,`${i}\n`,`base ${i}`);git(f.repo,'checkout','-q','feature');git(f.repo,'merge','-q','--no-edit','main');}};
+ const fresh=async review=>{const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(review);assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);return g;};
+ const medium=await fresh(INITIAL);mergeBase(medium,1);
+ assert.equal(taken(medium),null,'a Medium left open with base merges only keeps the re-check');
+ const clean=await fresh(CLEAN);mergeBase(clean,1);
+ assert(taken(clean)?.reviewed,'no Medium and one clean base merge: taken');
+ mergeBase(clean,20);
+ assert.equal(taken(clean),null,'21 base merges: past the merges merge-check walks');
+});
+// (CodeRabbit on 9a282cccf) With a Medium left, an empty commit (git commit --allow-empty) is no fix: the Stop hook keeps
+// the re-check, as merge-check does; a commit that changes a file is taken.
+test('small-code: with a Medium left, the Stop hook does not take an empty commit as the fix',async t=>{
+ const {reviewEvidence}=await import('../src/delegation-stop.mjs');
+ const taken=f=>{const ev=reviewEvidence(reviewStateDir(f.repo)),newest=ev.at(-1)?.run;return reviewRunModule.smallCodeTaken(f.repo,{entries:ev.filter(e=>e.run===newest),head:git(f.repo,'rev-parse','HEAD'),base:'main'});};
+ const fresh=async review=>{const g=setup(t);fs.writeFileSync(g.requestFile,'原文');g.review(review);assert.equal((await g.run(['--request-file',g.requestFile])).exitCode,0);return g;};
+ const empty=await fresh(INITIAL);git(empty.repo,'commit','-q','--allow-empty','-m','empty');
+ assert.equal(taken(empty),null,'an empty commit keeps the re-check');
+ empty.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix M1');
+ assert(taken(empty)?.reviewed,'a commit that changes a file is taken');
+ const clean=await fresh(CLEAN);git(clean.repo,'commit','-q','--allow-empty','-m','empty');
+ assert(taken(clean)?.reviewed,'no Medium: an empty commit is taken as before');
+});
+test('nextStep: the small-code tier asks for no re-check where merge-check takes the commits',()=>{
+ const st=(verdict,kind='initial',round=0)=>({review:{kind,round,verdict:{high:0,medium:0,low:0,question:0,...verdict}}});
+ const small=()=>({deploy:false}),deploy=()=>({deploy:true});
+ const medium=reviewRunModule.nextStep(st({medium:1}),[],null,0,small);
+ assert.match(medium,/段はsmall-code/);assert.match(medium,/再確認（commitの後のreview-run）はしない/);assert.match(medium,/下の行の --review-status（分割レビューでは各partのstatus\.json）をそのまま渡す/);assert.doesNotMatch(medium,/初回のstatus\.jsonだけ|git -C/,'(CodeRabbit on da9bdff20) the line names the printed --review-status and the last line\'s command, no chain of its own');
+ // With a deploy on merge, a High, a question, or after a re-check, the guidance is that of before.
+ const before=s=>reviewRunModule.nextStep(s);
+ assert.match(before(st({medium:1})),/High・Mediumと同じ種類の箇所も確認して直し、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し（認可の過剰な許可の指摘は重要度の表記によらず直す）（列挙で入力を読み分ける判定の抜けは、反例を列挙に足さず、認識しない形を要求の安全側へ倒す等、その種類の入力全体を扱う形で直す）（到達の根拠がない同種の箇所は認可・security・データ消失・信頼境界を除き1回だけ確かめ、届かなければ理由を記録する）、編集と同じBashの末尾で（Edit等で編集したなら次の1回のBashで）最後の行の命令を実行する（test→git commit→再確認の順に走り、testが落ちればcommitしない/);
+ assert.equal(reviewRunModule.nextStep(st({medium:1}),[],null,0,deploy),before(st({medium:1})));
+ assert.equal(reviewRunModule.nextStep(st({high:1}),[],null,0,small),before(st({high:1})));
+ assert.equal(reviewRunModule.nextStep(st({medium:1,question:1}),[],null,0,small),before(st({medium:1,question:1})));
+ assert.equal(reviewRunModule.nextStep(st({medium:1},'remediation',1),[],null,0,small),before(st({medium:1},'remediation',1)));
+ assert.equal(reviewRunModule.nextStep(st({medium:1}),[],null,0,()=>null),before(st({medium:1})));
+ const low=reviewRunModule.nextStep(st({low:1}),[],null,0,small);assert.match(low,/直した場合も再確認は要らない/);
+ const lowDeploy=reviewRunModule.nextStep(st({low:1}),[],null,0,deploy);assert.match(lowDeploy,/試験のfileだけを直した場合は再確認は要らない/);assert.match(lowDeploy,/再確認は必須/);
 });
