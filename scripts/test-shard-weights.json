@@ -1,6 +1,6 @@
 {
  "#": "Node.js 24でのtest fileごとの所要秒（top-levelのtestの合計。名前でfileに結べなかったtestは数えず、0.1秒未満は0.1秒として載せる）。scripts/test-shard.mjsがCIのshardを均すためだけに読む。値が古い・無いfileは中央値の重みで分けるだけで、全fileを1回ずつ流すことは変わらない（偏りが増えるだけ）。計測：GitHub Actions ubuntu-24.04、PR #2907のlinux shard 1〜3のjobのlog（run 53312899061、2027-01-02T14:48Z開始、HEAD bea32389c）。shardのlogが挙げるfileの中で、testの名前を含むfileが1つだけのときにそのfileへ数えた（#2906）。",
- "#width": "fileが同時に使うCPUの数の目安（#2906）。記録の秒はそのfileの経過時間なので、中で複数のprocessを並べるfileは、その間ほかのfileとCPUを取り合う。shardは「秒×width」で分ける。test_bdd_suite.mjsは、scripts/bdd-run.mjsがcucumberを3本（ubuntu-24.04の4 vCPUでos.availableParallelism()-1）並べるが、待ちがあるので3本分のCPUは使わない。同じshardのほかのfileが重いほど、この file 自体も遅くなる（ほかのfileの秒が37秒で約240秒、320秒で約333秒）。この関係とほかのshardの速さ（1秒あたり約0.4秒）から、最も遅いshardが最も短くなる値として1.7を置いた。計測と計算はdocs/evidence/2906-merge-stage-times/README.md。載せないfileは1。",
+ "#width": "fileが同時に使うCPUの数の目安（#2906）。記録の秒はそのfileの経過時間なので、中で複数のprocessを並べるfileは、その間ほかのfileとCPUを取り合う。shardは「秒×width」で分ける。test_bdd_suite.mjsは、scripts/bdd-run.mjsがcucumberを3本（ubuntu-24.04の4 vCPUでos.availableParallelism()-1）並べるが、待ちがあるので3本分のCPUは使わない。同じshardのほかのfileが重いほど、この file 自体も遅くなる（ほかのfileの秒が37秒で約240秒、320秒で約333秒）。この関係とほかのshardの速さ（1秒あたり約0.4秒）から、bdd の shard とほかのshardがどちらも約280秒になる見込みの値として1.7を置いた。1.7にした後のCI（3回）では、bdd の shard は202〜255秒に縮んだが、最も遅いshardは前の中央値から縮んでいない（docs/evidence/2906-merge-stage-times/README.md）。載せないfileは1。",
  "width": {
   "test/test_bdd_suite.mjs": 1.7
  },

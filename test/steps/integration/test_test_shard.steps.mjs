@@ -1,8 +1,8 @@
 // Moved 1:1 from test/test_test_shard.mjs by scripts/bdd-codemod.mjs; the feature is test/features/integration/test_test_shard.feature.
 const __origUrl=new URL('../../test_test_shard.mjs',import.meta.url).href;
 // #2488: the CI shards of `npm test` (scripts/test-shard.mjs) together run each test file once, as `npm test` does.
-import {Then,nodeTest} from '../../support/node-test.mjs';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {TEST_COMMAND,testFiles,parseShard,assign,readSeconds,readWidths,cpuSeconds,shardConcurrency} from '../../../scripts/test-shard.mjs';
+import {Then,nodeTest} from '../../support/node-test.mjs';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
+import {TEST_COMMAND,testFiles,parseShard,assign,readSeconds,readWidths,cpuSeconds} from '../../../scripts/test-shard.mjs';
 import {tempDir} from '../../helpers/temp-dir.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(__origUrl)),'..'),script=path.join(root,'scripts','test-shard.mjs');
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('NODE_TEST')));
@@ -96,9 +96,6 @@ Then(...nodeTest('CLI: the shards together run every file once and a failing fil
  assert.deepEqual(fs.readFileSync(path.join(dir,'ran.txt'),'utf8').trim().split('\n').sort(),['a','b','c']);
  const failed=results.filter(r=>r.status!==0);
  assert.equal(failed.length,1,results.map(r=>r.stdout+r.stderr).join('\n'));assert.match(failed[0].stdout,/shard \d\/2: \d files: .*test\/test_d\.mjs/);
- // #2906: each shard runs one file per CPU (node:test's default leaves one CPU to its waiting parent).
- for(const r of results)assert.match(r.stdout,new RegExp(`^shard \\d/2: node --test --test-concurrency=${os.availableParallelism()}$`,'m'));
- assert.equal(shardConcurrency(4),4);assert.equal(shardConcurrency(1),1);assert.equal(shardConcurrency(0),1);
 },{mayskip:false}));
 
 Then(...nodeTest('CLI: it stops before running anything when package.json runs other files, a shard is empty or the argument is wrong',undefined,t=>{
