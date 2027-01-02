@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {verdictLine,riskGate,riskCheck,docsOnlyLight,mergeTargetBranches,mergePushPaths,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,deployReasons,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
-import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv,oneGitInvocation} from '../src/source-limits.mjs';
 import {recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {verdictSection} from '../src/review-evidence.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
@@ -227,6 +227,21 @@ test('riskCheck: a base whose config cannot be read is not taken as absent (fail
  const sub=path.join(r.dir,'docs');assert.deepEqual(localConfig(sub,'main'),{enabled:false});
  r.git('checkout','-q','main');r.git('rm','-q','.agent-skill-chain/light-path.json');r.put('.agent-skill-chain/light-path.json/x','{}');r.commit('dir');
  assert.deepEqual(localConfig(r.dir,'main'),{invalid:true});
+}));
+
+// #2919: localConfig reads the listing and then the blob it names (not `git show <base>:<file>`), and within one call
+// (oneGitInvocation) keeps only what an object id fixes: a branch that moves during the call is read where it is.
+test('#2919: localConfig gives what git show of the base file gives, and within one call a moved branch is read where it is',()=>withRepo(enable({enabled:false}),r=>{r.put('docs/a.md','a\n');r.commit('c');},r=>{
+ const first=r.git('rev-parse','main').trim(),CONFIG='.agent-skill-chain/light-path.json';
+ assert.deepEqual(localConfig(r.dir,'main'),JSON.parse(r.git('show',`main:${CONFIG}`)),'old-new: the text git show printed');
+ oneGitInvocation(()=>{
+  assert.deepEqual(localConfig(r.dir,'main'),{enabled:false});assert.deepEqual(localConfig(r.dir,first),{enabled:false});
+  r.git('checkout','-q','main');r.put(CONFIG,JSON.stringify({enabled:true,smallCode:false}));r.commit('moved');
+  assert.deepEqual(localConfig(r.dir,'main'),{enabled:true,smallCode:false},'the branch is read where it is now');
+  assert.deepEqual(localConfig(r.dir,first),{enabled:false},'a commit id keeps its file');
+ });
+ // A link at the config path: git show of it printed the link's target as text (not JSON), so both are invalid.
+ if(process.platform!=='win32'){r.git('rm','-q',CONFIG);fs.mkdirSync(path.join(r.dir,'.agent-skill-chain'),{recursive:true});fs.symlinkSync('light.json',path.join(r.dir,CONFIG));r.commit('link');assert.deepEqual(localConfig(r.dir,'main'),{invalid:true});assert.equal(r.git('show',`main:${CONFIG}`),'light.json');}
 }));
 
 test('riskCheck: invalid config, uncommitted changes and rename are normal; a testCommand is never run',()=>{

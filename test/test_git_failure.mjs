@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {writeNodeExecutable} from './helpers/node-executable.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitFailureReason,gitPathOutput,readGitOnce,oneGitReadPass} from '../src/source-limits.mjs';
+import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,gitFailureReason,gitPathOutput,readGitOnce,oneGitReadPass,oneGitInvocation} from '../src/source-limits.mjs';
 import {Controller} from '../src/controller.mjs';import {assertWorkLocation} from '../src/migration.mjs';import {commitCandidate} from '../src/candidate.mjs';import {createVerificationGit} from '../src/verification-git.mjs';
 import {directGit} from './helpers/direct-git.mjs';
 // #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
@@ -211,6 +211,33 @@ test('#2421: a question only full commit ids decide is asked once per repository
  n=0;assert.notEqual(ask(missing,{}).status,0);ask(missing,{});assert.equal(n,2,'a tree Git could not find is asked again');
  n=0;ask(['--no-replace-objects','rev-parse','--verify','HEAD^{tree}'],{});ask(['--no-replace-objects','rev-parse','--verify','HEAD^{tree}'],{});assert.equal(n,2,'HEAD is asked each time');
  n=0;ask(['rev-parse','--verify',`${b}^{tree}`],{});ask(['rev-parse','--verify',`${b}^{tree}`],{});assert.equal(n,2,'replace objects may apply: asked each time');
+});
+
+// #2919: one review-run read the base's light-path.json 9 to 14 times (a listing and a show each). Within one call
+// (oneGitInvocation) what an object id fixes is read once: a tree's listing of paths and a blob. A name, a listing with
+// another option, a read that failed and the next call read again; a commit id names a commit once per repository.
+test('#2919: inside one call a listing at an object id and a blob are read once; a name, a failure and another call read again',{skip:process.platform==='win32'},async t=>{
+ const {repo,git}=repository(t);
+ const head=git('rev-parse','HEAD'),blob=git('rev-parse','HEAD:code.txt');
+ let n=0;const ask=(args,options={})=>readGitOnce(repo,args,options,()=>(n++,spawnSync('git',args,{cwd:repo,encoding:'utf8'})));
+ const listing=['ls-tree','--full-tree','--name-only',head,'--','code.txt'],text=['cat-file','blob',blob];
+ n=0;ask(listing);ask(listing);ask(text);ask(text);assert.equal(n,4,'outside a call every read runs');
+ n=0;await oneGitInvocation(async()=>{
+  const first=ask(listing);await null;assert.equal(ask(listing).stdout,first.stdout);
+  assert.equal(ask(text).stdout,'before');oneGitInvocation(()=>ask(text));
+ });
+ assert.equal(n,2,'across an await, and in a nested call, each is read once');
+ n=0;oneGitInvocation(()=>ask(listing));oneGitInvocation(()=>ask(listing));assert.equal(n,2,'the next call reads again');
+ for(const [args,why] of [[['ls-tree','--full-tree','--name-only','HEAD','--','code.txt'],'a name'],[['ls-tree','--abbrev=7',head,'--','code.txt'],'another option'],[['cat-file','blob','0'.repeat(40)],'a blob Git does not have'],[['cat-file','-p',blob],'another form']]){
+  n=0;oneGitInvocation(()=>{ask(args);ask(args);});assert.equal(n,2,`${why} is read each time`);
+ }
+ // A commit named by its id (host-session resolves the base once and asks again), kept as the tree of a commit id is.
+ const commit=['rev-parse','--verify','--quiet',`${head}^{commit}`];
+ n=0;ask(commit,{isolated:true});assert.equal(ask(commit,{isolated:true}).stdout.trim(),head);assert.equal(n,1,'a found commit is kept');
+ for(const [args,why] of [[['rev-parse','--verify','--quiet','HEAD^{commit}'],'HEAD'],[['rev-parse','--verify','--quiet',`${'0'.repeat(40)}^{commit}`],'a commit Git does not have']]){
+  n=0;ask(args,{isolated:true});ask(args,{isolated:true});assert.equal(n,2,`${why} is asked each time`);
+ }
+ n=0;ask(commit);ask(commit);assert.equal(n,2,'replace objects may apply: asked each time');
 });
 
 // CodeRabbit on #2423: Git looks past a `.git` directory that is no Git directory, and core.worktree moves the top level

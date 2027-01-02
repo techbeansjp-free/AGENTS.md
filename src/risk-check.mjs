@@ -6,7 +6,7 @@ import {riskAuthorization,diffFiles,authorizationFinding} from './authz-guidance
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
-import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,diffBlocksByPath,withStdinFile,DIFF_SUBMODULES} from './source-limits.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,oneGitInvocation,diffBlocksByPath,withStdinFile,DIFF_SUBMODULES} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 import {deployWorkflows,deployReasons,isWorkflowFile} from './workflow-triggers.mjs';
 import {STOP_GRACE_MS,STOP_GRACE_MIN_MS,STOP_GRACE_MAX_MS} from './test-process-group.mjs';
@@ -345,10 +345,15 @@ export function parseLightConfig(text){
 /** The config at the BASE commit (never the working tree): null only when the base tree has no such file, {invalid:true} when unreadable. */
 export function localConfig(worktree,base){
  // Absence enables the light path, so it is read from the tree listing, never inferred from a failed read (fail closed).
- const l=git(worktree,['ls-tree','--full-tree','--name-only',base,'--',CONFIG_FILE]);
+ // #2919: the listing names the blob, and the text is read by that id (what `git show <base>:<file>` printed: a blob's
+ // bytes without a textconv). `base` is read where it is each time; within one call (oneGitInvocation) the listing at a
+ // commit id and the blob are read once.
+ const l=git(worktree,['ls-tree','--full-tree',base,'--',CONFIG_FILE]);
  if(!l.ok)return {invalid:true};
  if(!l.out.trim())return null;
- const r=git(worktree,['show',`${base}:${CONFIG_FILE}`]);
+ const entry=/^\d{6} (\S+) ([0-9a-f]{40}|[0-9a-f]{64})\t/.exec(l.out);
+ if(entry?.[1]!=='blob')return {invalid:true};
+ const r=git(worktree,['cat-file','blob',entry[2]]);
  if(!r.ok)return {invalid:true};
  return parseLightConfig(r.out);
 }
@@ -514,7 +519,9 @@ function pendingFiles(worktree,unread){
 
 /** Gate over the local diff, plus the clean-tree and deploy-on-merge checks. #2179 (design C): only a docs-only change
  * is light, so risk-check runs no test (review-run runs the project's test before the review). */
-export function riskCheck(worktree,base,{distribution=null}={}){
+// #2919: one call for the reads an object id fixes (oneGitInvocation).
+export function riskCheck(worktree,base,options){return oneGitInvocation(()=>riskCheckNow(worktree,base,options));}
+function riskCheckNow(worktree,base,{distribution=null}={}){
  const out={schema:'asc-risk-check/v1',worktree,base,mergeBase:null,head:null,path:'normal',review:undefined,uncommitted:undefined,authorization:undefined,config:null,reasons:[],stats:{files:0,nonTestFiles:0,nonTestLines:0,docsOnly:false},files:[],digest:null,tier:'normal',tierReasons:[]};
  try{
   out.head=must(worktree,['rev-parse','HEAD']).trim();out.mergeBase=mergeBaseOf(worktree,base);
