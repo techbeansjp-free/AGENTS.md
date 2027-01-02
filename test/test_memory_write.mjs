@@ -10,6 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {memoryWriteDecision,memoryWriteGuidance,memoryWriteExempt,claudeProjectsDir,MEMORY_WRITE_GUIDANCE} from '../src/memory-write.mjs';
 import {writeGuidanceIndex,GUIDANCE_GROUPS,howOf,kindsOf} from '../src/write-guidance.mjs';
+import {resumeContext} from '../src/resume-context.mjs';
 import {toolDecision,preToolUse} from '../src/edit-context.mjs';
 import {projectAssets,resumeHookEntry,writeGuidanceResumeHookEntry,memoryResumeHookEntry,RESUME_HOOK_COMMAND,WRITE_GUIDANCE_INDEX_FILE,EDIT_HOOK_PATH} from '../src/project-assets.mjs';
 // #2594: the memory line is a line of the short list of the ways to write (src/write-guidance.mjs).
@@ -188,6 +189,11 @@ test('the SessionStart hook tells a Claude Code session how to write the memory 
  const config=path.join(l.home,'.claude-other');fs.cpSync(path.join(l.home,'.claude'),config,{recursive:true});
  const other=run({session_id:'s',hook_event_name:'SessionStart',source:'compact',cwd:l.home,transcript_path:l.transcript.replace(path.join(l.home,'.claude'),config)});
  assert.equal(other.status,0,other.stderr);assert.ok(other.stdout.includes(writeGuidanceIndex({memory:false})));assert.ok(!other.stdout.includes(MEMORY_LINE));
+ // the same through resumeContext in this process: memory:false leaves the line out, the default keeps it
+ for(const [memory,has] of [[undefined,true],[true,true],[false,false]]){
+  const text=resumeContext(l.home,{source:'compact',host:'claude',memory,env:{ASC_RESUME_RULES:'0'}});
+  assert.equal(text.split('\n').includes(MEMORY_LINE),has,String(memory));
+ }
  assert.ok(writeGuidanceIndex().includes(MEMORY_LINE));assert.ok(GUIDANCE_GROUPS.memory.includes('Write・Edit'));
  assert.ok(howOf('memory.bash')===MEMORY_WRITE_GUIDANCE);
 });
