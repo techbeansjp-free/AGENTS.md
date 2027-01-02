@@ -29,11 +29,11 @@
  * - always: the test files the configuration lists (.agent-skill-chain/affected-tests.json, always: the ones that run the
  *   package as a user would), and the test files whose static reach is incomplete (a process started or a module loaded
  *   by a computed name, eval) and that have no usable run in the measurement, or whose body changed since it.
- * #2921: the BDD suite (test/test_bdd_suite.mjs) runs only the features a change reaches: a feature changed, or whose step
- * file (or a step file that imports it) the change reaches or changed, by the inverse of stepsFor (scripts/bdd-check.mjs),
- * given to the suite by --run in ASC_BDD_FEATURES. The suite runs whole for any reason of its own (a line to it, an
- * incomplete reach without a fresh run of it, a measured line of its run into code of no step file, a feature gone, every
- * feature reached). A test file of the configuration's outside (run only by a CI workflow) that the change reaches is noted.
+ * #2921: the BDD suite (test/test_bdd_suite.mjs) runs only the features whose step file (or a step file that imports it)
+ * the change reaches or changed, by the inverse of stepsFor (scripts/bdd-check.mjs), given to the suite by --run in
+ * ASC_BDD_FEATURES (with the marker ASC_BDD_FEATURES_BY). A changed feature file is data other tests read: every test
+ * file, as before. The suite runs whole for any reason of its own (a line to it, an incomplete reach without a fresh run
+ * of it, a measured line of its run into code of no step file, every feature reached). A test file of the configuration's outside (run only by a CI workflow) that the change reaches is noted.
  * A changed unit is a function whose body differs from the base (or is new). A change outside the functions (the top
  * level: imports, constants, tables), a function removed, or a new file makes every unit of the file changed, the top
  * level included, whose importers the static edges reach.
@@ -66,7 +66,7 @@ import {extractFile,resolveSource} from './fn-test-graph-extract.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {CONFIG_FILE as GRAPH_CONFIG_FILE,MISSED_FUNCTION,changedFiles,idOf,readConfig as readGraphConfig,readMeasurement,reach,staticGraph,trackedFiles,usableRun} from './fn-test-graph.mjs';
 import {CODE,CONFIG_FILE as ROLES_FILE} from './file-graph-check.mjs';
-import {featuresByStep,FEATURES_ENV} from './bdd-check.mjs';
+import {featuresByStep,FEATURES_BY,FEATURES_BY_ENV,FEATURES_ENV} from './bdd-check.mjs';
 import os from 'node:os';
 import {SLOTS_ENV,WAIT_ENV,slotNote,slotSettings,testSlotLease} from '../src/test-slots.mjs';
 
@@ -204,11 +204,17 @@ export function repositoryReaders(root,files,graph){
 /** Whether a reader reads a changed file. */
 const reads=(reader,file)=>reader.root||[...reader.paths].some(p=>file===p||file.startsWith(`${p}/`));
 /** Every file that imports one of the given files, through any number of files, the given files included. */
+const importBacks=new WeakMap();
 function importersOf(graph,start){
- const parsed=new Set(graph.recs.keys()),back=new Map();
- for(const rec of graph.recs.values()){
-  const sources=[...rec.imports.map(i=>i.source),...rec.stars,...[...rec.exports.values()].flatMap(e=>[e.import?.source,e.ns].filter(Boolean))];
-  for(const source of sources){const to=resolveSource(source,rec.file,parsed);if(!to)continue;if(!back.has(to))back.set(to,new Set());back.get(to).add(rec.file);}
+ // #2921: the reverse imports are built once per graph (the step files call this once each).
+ let back=importBacks.get(graph);
+ if(!back){
+  const parsed=new Set(graph.recs.keys());back=new Map();
+  for(const rec of graph.recs.values()){
+   const sources=[...rec.imports.map(i=>i.source),...rec.stars,...[...rec.exports.values()].flatMap(e=>[e.import?.source,e.ns].filter(Boolean))];
+   for(const source of sources){const to=resolveSource(source,rec.file,parsed);if(!to)continue;if(!back.has(to))back.set(to,new Set());back.get(to).add(rec.file);}
+  }
+  importBacks.set(graph,back);
  }
  const seen=new Set(start),queue=[...start];
  while(queue.length)for(const from of back.get(queue.pop())??[])if(!seen.has(from)){seen.add(from);queue.push(from);}
@@ -268,19 +274,14 @@ export function select(root,{measurement=null,env=process.env}={}){
   // #2921: the features of the BDD suite and the step files each is loaded for (bdd-check.mjs stepsFor), when npm test runs the suite.
   const bdd=allSet.has(BDD_SUITE)?featuresByStep(root):{steps:new Map(),features:[]};
   result.allFeatures=bdd.features.length;
-  const featureSet=new Set(bdd.features),featureWhy=new Map(),suiteWhy=[],changedSteps=new Set();
+  // A changed feature (.feature) is not narrowed: it is data other tests read (the graph of scenarios, the suite's lists), so it falls back as a file that is not JavaScript.
+  const featureWhy=new Map(),changedSteps=new Set();
   const addFeature=(feature,reason)=>{if(!featureWhy.has(feature))featureWhy.set(feature,new Set());featureWhy.get(feature).add(reason);};
   const selector=selectorFiles(graph);
   const targets=new Set(),changedTests=new Set(),changedCode=[];
   for(const file of change.files){
    const role=graph.roleOf.get(file);
    if(selector.has(file)){fallBack(`選び方の道具かグラフの設定が変わった: ${file}`);continue;}
-   // #2921: a feature of the suite runs alone; one that is gone (or not read as a feature) runs the whole suite, whose static check sees it.
-   if(allSet.has(BDD_SUITE)&&/^test\/features\/[^/]+\/[^/]+\.feature$/.test(file)){
-    if(featureSet.has(file)&&fs.existsSync(path.join(root,file)))addFeature(file,'変わった feature');
-    else suiteWhy.push(`feature でなくなった ${file}（消えた・読めない）`);
-    continue;
-   }
    if(!CODE.test(file)){fallBack(`JS 以外の file が変わった: ${file}`);continue;}
    if(role==='test-helper'||role==='fixture'){fallBack(`試験の helper・fixture が変わった: ${file}`);continue;}
    if(!fs.existsSync(path.join(root,file))||!graph.recs.has(file)){fallBack(`グラフに無い path が変わった: ${file}（${fs.existsSync(path.join(root,file))?`役割 ${role??'無し'}`:'消えた'}）`);continue;}
@@ -370,8 +371,7 @@ export function select(root,{measurement=null,env=process.env}={}){
   // Always: a test whose static reach is incomplete, without a usable run of it as it is now.
   for(const file of incompleteTests(graph,allSet))if(!fresh.has(file))add(file,measurement?'spawn・動的 import（実測の線が無いか古い）':'spawn・動的 import（実測が無い）');
   // #2921: the suite runs whole for any reason of its own (a static or measured line to it, an incomplete reach without a
-  // fresh run of it, a feature gone); else the features chosen, when they are not all of them.
-  for(const reason of suiteWhy)add(BDD_SUITE,reason);
+  // fresh run of it); else the features chosen, when they are not all of them.
   if(featureWhy.size){
    if(why.has(BDD_SUITE))result.notes.push(`選んだ feature ${featureWhy.size} 件は、${BDD_SUITE} の全体を流すので分けない（${[...why.get(BDD_SUITE)].sort(compare).join('、')}）`);
    else if(featureWhy.size>=bdd.features.length)add(BDD_SUITE,'変更が全部の feature に届く');
@@ -412,7 +412,7 @@ export function report(result){
  */
 export function failedTestFiles(log){
  const files=new Set(),features=new Set();
- let failing=false;
+ let failing=false,wholeSuiteOnly=false;
  for(const raw of log.split(/\r?\n/)){
   const line=raw.replace(/\\/g,'/');
   if(/(?:ℹ|#) fail [1-9]|✖ failing tests|(?:^|\s)not ok \d+/.test(line))failing=true;
@@ -422,8 +422,10 @@ export function failedTestFiles(log){
   // #2921: a feature of the BDD suite that failed (its subtest is named by the feature's path).
   const feature=/(?:[✖]|(?:^|\s)not ok \d+ -)\s+(?:\S*\/)?(test\/features\/[^\s/]+\/[^\s/]+\.feature)\b/.exec(line);
   if(feature)features.add(feature[1]);
+  // A problem only a run of every feature reports (bdd-run.mjs stepUsageProblems with wholeSuite).
+  if(/shared step definition used by no feature/.test(line))wholeSuiteOnly=true;
  }
- return {files:[...files].sort(compare),features:[...features].sort(compare),failing};
+ return {files:[...files].sort(compare),features:[...features].sort(compare),failing,wholeSuiteOnly};
 }
 
 /** audit: the failed test files against the selection of the same tree; the misses are written into the configuration. */
@@ -438,7 +440,7 @@ export function audit(root,{log,measurement=null,env=process.env,now=new Date()}
  // was chosen: a failure the log does not place may be in a feature the selection left out.
  if(!result.fallback.length&&result.features&&failed.includes(BDD_SUITE)&&!misses.includes(BDD_SUITE)){
   const picked=new Set(result.features.map(f=>f.feature));
-  if(!parsed.features.length||parsed.features.some(f=>!picked.has(f)))misses.push(BDD_SUITE);
+  if(!parsed.features.length||parsed.features.some(f=>!picked.has(f))||parsed.wholeSuiteOnly)misses.push(BDD_SUITE);
  }
  if(misses.length){
   const file=path.join(root,CONFIG_FILE);
@@ -510,7 +512,8 @@ export function main(argv,{stdout=process.stdout,stderr=process.stderr,env=proce
  const runEnv={...env,...lease.env()};delete runEnv.NODE_TEST_CONTEXT;
  // #2921: the suite runs only the chosen features; a value the caller's environment carries never narrows a run of the whole suite.
  delete runEnv[FEATURES_ENV];
- if(result.features)runEnv[FEATURES_ENV]=JSON.stringify(result.features.map(f=>f.feature));
+ delete runEnv[FEATURES_BY_ENV];
+ if(result.features){runEnv[FEATURES_ENV]=JSON.stringify(result.features.map(f=>f.feature));runEnv[FEATURES_BY_ENV]=FEATURES_BY;}
  const split=jobs?shareJobs(jobs,files.includes(BDD_SUITE)):null;
  if(split?.bdd)runEnv.ASC_BDD_CONCURRENCY=String(split.bdd);
  let p;

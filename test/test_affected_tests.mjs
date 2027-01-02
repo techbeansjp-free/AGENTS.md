@@ -13,7 +13,8 @@ import {fileURLToPath} from 'node:url';
 import {CONFIG_FILE,LOCAL_SLOTS,LOCAL_WAIT_MS,audit,countLine,failedTestFiles,localJobs,localSlotEnv,main,shareJobs,BDD_SUITE,npmTestFiles,readConfig,report,select} from '../scripts/affected-tests.mjs';
 import {testSlotLease} from '../src/test-slots.mjs';
 import {defaultConcurrency} from '../scripts/bdd-run.mjs';
-import {featuresByStep,suiteFeatures,FEATURES_ENV} from '../scripts/bdd-check.mjs';
+import {featuresByStep,suiteFeatures,FEATURES_BY,FEATURES_BY_ENV,FEATURES_ENV} from '../scripts/bdd-check.mjs';
+import {measure} from '../scripts/fn-test-graph-measure.mjs';
 import {staticGraph} from '../scripts/fn-test-graph.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {directGit} from './helpers/direct-git.mjs';
@@ -218,12 +219,12 @@ test('the failed test files of a node --test log: the place of a failed test, a 
   '✔ test/test_e2e_pack.mjs (5ms)',
   'ok 5 - test/test_e2e_pack.mjs',
  ].join('\n');
- assert.deepEqual(failedTestFiles(log),{files:['test/test_add.mjs','test/test_limit.mjs','test/test_over.mjs','test/test_spawn.mjs'],features:[],failing:true});
- assert.deepEqual(failedTestFiles('✔ all passed\nℹ fail 0\n'),{files:[],features:[],failing:false});
+ assert.deepEqual(failedTestFiles(log),{files:['test/test_add.mjs','test/test_limit.mjs','test/test_over.mjs','test/test_spawn.mjs'],features:[],failing:true,wholeSuiteOnly:false});
+ assert.deepEqual(failedTestFiles('✔ all passed\nℹ fail 0\n'),{files:[],features:[],failing:false,wholeSuiteOnly:false});
  // A Windows job writes \ in its paths.
  assert.deepEqual(failedTestFiles('test at D:\\a\\AGENTS.md\\AGENTS.md\\test\\test_host_execution.mjs:10:3\n').files,['test/test_host_execution.mjs']);
  // Failures reported, no file named: failing, with no file (audit refuses it).
- assert.deepEqual(failedTestFiles('ℹ tests 9\nℹ fail 3\n'),{files:[],features:[],failing:true});
+ assert.deepEqual(failedTestFiles('ℹ tests 9\nℹ fail 3\n'),{files:[],features:[],failing:true,wholeSuiteOnly:false});
 });
 
 test('audit: a test file CI failed that the selection did not choose is recorded as a miss, and then it stops narrowing',t=>{
@@ -496,7 +497,7 @@ const FEATURE=name=>`@unit\nFeature: ${name}\n  Scenario: SCN-UNIT-X-001 ${name}
 const BDD_FILES={...FILES,
  '.agent-skill-chain/file-roles.json':BDD_ROLES,
  // A suite whose reach is complete (it starts nothing): the features are narrowed without a measurement.
- [BDD_SUITE]:"import test from 'node:test';import fs from 'node:fs';\ntest('bdd',()=>{if(process.env.BDD_SEEN)fs.writeFileSync(process.env.BDD_SEEN,String(process.env.ASC_BDD_FEATURES??'unset'));});\n",
+ [BDD_SUITE]:"import test from 'node:test';import fs from 'node:fs';\ntest('bdd',()=>{if(process.env.BDD_SEEN)fs.writeFileSync(process.env.BDD_SEEN,String(process.env.ASC_BDD_FEATURES_BY?process.env.ASC_BDD_FEATURES??'unset':'unset'));});\n",
  'test/features/unit/f_add.feature':FEATURE('add'),
  'test/features/unit/f_sub.feature':FEATURE('sub'),
  'test/features/e2e/f_other.feature':FEATURE('other'),
@@ -508,7 +509,7 @@ const BDD_FILES={...FILES,
 const ALL_BDD=[...ALL,BDD_SUITE].sort();
 const featuresOf=r=>r.features?.map(f=>f.feature)??null;
 
-test('#2921: a step file the change reaches, a changed step file or feature: only their features run, inside the BDD suite',t=>{
+test('#2921: a step file the change reaches or a changed step file: only their features run, inside the BDD suite; a changed feature falls back as before',t=>{
  const {root,env}=repo(t,BDD_FILES);
  write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
  const r=select(root,{env});
@@ -519,20 +520,22 @@ test('#2921: a step file the change reaches, a changed step file or feature: onl
  assert.equal(r.allFeatures,3);
  assert.equal(countLine(r),`選んだ ${r.selected.length} 件 / 全 ${ALL_BDD.length} 件、${BDD_SUITE} は feature 2 件 / 全 3 件、全部は未実行`);
  assert.match(report(r),/ {2}- test\/features\/unit\/f_add\.feature（step に変更が届く/);
- // A changed step file (before: 「npm test が流さない試験の file が変わった」, every test file) and a changed feature (before: 「JS 以外」).
+ // A changed step file (before: 「npm test が流さない試験の file が変わった」, every test file).
  write(root,'src/a.mjs',FILES['src/a.mjs']);
  write(root,'test/steps/unit/f_sub.steps.mjs',BDD_FILES['test/steps/unit/f_sub.steps.mjs'].replace('sub(2,1)','sub(3,1)'));
- write(root,'test/features/e2e/f_other.feature',FEATURE('other').replace('Given it','Given it\n    Then so'));
  const s=select(root,{env});
  assert.deepEqual(s.fallback,[]);
- assert.deepEqual(s.features,[{feature:'test/features/e2e/f_other.feature',why:['変わった feature']},{feature:'test/features/unit/f_sub.feature',why:['変わった step（test/steps/unit/f_sub.steps.mjs）']}]);
+ assert.deepEqual(s.features,[{feature:'test/features/unit/f_sub.feature',why:['変わった step（test/steps/unit/f_sub.steps.mjs）']}]);
  assert(!chosen(s).includes('test/test_add.mjs'),'a step change reaches no node:test file here');
+ // A changed or removed feature is data other tests read (the graph of scenarios, the suite's lists): every test file, as before.
+ write(root,'test/features/e2e/f_other.feature',FEATURE('other').replace('Given it','Given it\n    Then so'));
+ assert.match(select(root,{env}).fallback.join(),/JS 以外の file が変わった: test\/features\/e2e\/f_other\.feature/);
+ fs.rmSync(path.join(root,'test/features/e2e/f_other.feature'));
+ assert.match(select(root,{env}).fallback.join(),/JS 以外の file が変わった: test\/features\/e2e\/f_other\.feature/);
 });
 
 test('#2921: what cannot be placed on some features runs the whole BDD suite, and a step file of no feature falls back as before',t=>{
  const whole=(r,reason)=>{assert.deepEqual(r.fallback,[]);assert.equal(r.features,null);assert(whyOf(r,BDD_SUITE).some(w=>reason.test(w)),whyOf(r,BDD_SUITE).join());};
- // A feature gone: the whole suite (its static check sees the step file left behind).
- {const {root,env}=repo(t,BDD_FILES);fs.rmSync(path.join(root,'test/features/e2e/f_other.feature'));whole(select(root,{env}),/feature でなくなった test\/features\/e2e\/f_other\.feature/);}
  // A shared step file (test/steps/common) is loaded for every feature.
  {const {root,env}=repo(t,{...BDD_FILES,'test/steps/common/c.steps.mjs':"import {sub} from '../../../src/a.mjs';\nexport const c=()=>sub(1,1);\n"});
   write(root,'test/steps/common/c.steps.mjs',"import {sub} from '../../../src/a.mjs';\nexport const c=()=>sub(2,1);\n");
@@ -606,7 +609,7 @@ test('#2921: --run gives the suite only the chosen features (ASC_BDD_FEATURES), 
  const {root,base}=repo(t,BDD_FILES);
  const seen=path.join(root,'..',`bdd-features-${path.basename(root)}.txt`);t.after(()=>fs.rmSync(seen,{force:true}));
  const slots=tempDir('asc-affected-slots-');t.after(()=>fs.rmSync(slots,{recursive:true,force:true}));
- const env={...process.env,ASC_FN_TEST_BASE:base,ASC_TEST_SLOT_DIR:slots,BDD_SEEN:seen,[FEATURES_ENV]:'["test/features/unit/f_sub.feature"]'};
+ const env={...process.env,ASC_FN_TEST_BASE:base,ASC_TEST_SLOT_DIR:slots,BDD_SEEN:seen,[FEATURES_ENV]:'["test/features/unit/f_sub.feature"]',[FEATURES_BY_ENV]:FEATURES_BY};
  delete env.NODE_TEST_CONTEXT;delete env.ASC_TEST_SLOT_HELD;delete env.ASC_TEST_SLOTS;
  write(root,'src/a.mjs',FILES['src/a.mjs'].replace('a+b','b+a'));
  const run=()=>spawnSync(process.execPath,[SCRIPT,'--root',root,'--run','--jobs','1'],{encoding:'utf8',env});
@@ -614,17 +617,21 @@ test('#2921: --run gives the suite only the chosen features (ASC_BDD_FEATURES), 
  assert.equal(r.status,0,r.stdout+r.stderr);
  assert.deepEqual(JSON.parse(fs.readFileSync(seen,'utf8')),['test/features/e2e/f_other.feature','test/features/unit/f_add.feature']);
  assert.match(r.stdout,/test\/test_bdd_suite\.mjs は feature 2 件 \/ 全 3 件、全部は未実行（流すのに/);
- // The whole suite chosen: the caller's value is removed.
- write(root,'test/features/e2e/f_other.feature','');fs.rmSync(path.join(root,'test/features/e2e/f_other.feature'));
+ // The whole suite chosen (its runner changed): the caller's value is removed.
+ write(root,BDD_SUITE,BDD_FILES[BDD_SUITE]+'// changed\n');
  assert.equal(run().status,0);
  assert.equal(fs.readFileSync(seen,'utf8'),'unset');
- // The suite's reading: unset is every feature; a list is those; anything else throws, so a narrowed run never runs fewer.
+ // The suite's reading: unset is every feature; a list is those, only with the marker --run sets (a list left exported in
+ // a shell never narrows npm test); anything else throws, so a narrowed run never runs fewer.
  const {root:r2}=repo(t,BDD_FILES);
- const abs=f=>path.join(r2,f);
- assert.deepEqual(suiteFeatures({},r2),['test/features/e2e/f_other.feature','test/features/unit/f_add.feature','test/features/unit/f_sub.feature'].map(abs));
- assert.deepEqual(suiteFeatures({[FEATURES_ENV]:'["test/features/unit/f_sub.feature","./test/features/unit/f_sub.feature"]'},r2),[abs('test/features/unit/f_sub.feature')]);
+ const abs=f=>path.join(r2,f),every=['test/features/e2e/f_other.feature','test/features/unit/f_add.feature','test/features/unit/f_sub.feature'].map(abs);
+ const by={[FEATURES_BY_ENV]:FEATURES_BY};
+ assert.deepEqual(suiteFeatures({},r2),every);
+ assert.deepEqual(suiteFeatures({[FEATURES_ENV]:'["test/features/unit/f_sub.feature"]'},r2),every,'a list without the marker');
+ assert.deepEqual(suiteFeatures({[FEATURES_ENV]:'["test/features/unit/f_sub.feature"]',[FEATURES_BY_ENV]:'other'},r2),every,'another marker');
+ assert.deepEqual(suiteFeatures({...by,[FEATURES_ENV]:'["test/features/unit/f_sub.feature","./test/features/unit/f_sub.feature"]'},r2),[abs('test/features/unit/f_sub.feature')]);
  for(const [v,m] of [['x',/is not JSON/],['[]',/non-empty JSON array/],['{"a":1}',/non-empty JSON array/],['[1]',/non-empty JSON array/],['["test/features/unit/gone.feature"]',/not a feature of test\/features: test\/features\/unit\/gone\.feature/],['["src/a.mjs"]',/not a feature/]])
-  assert.throws(()=>suiteFeatures({[FEATURES_ENV]:v},r2),m,v);
+  assert.throws(()=>suiteFeatures({...by,[FEATURES_ENV]:v},r2),m,v);
  assert.deepEqual(featuresByStep(r2).steps.get('test/steps/unit/f_add.steps.mjs'),['test/features/unit/f_add.feature']);
 });
 
@@ -640,4 +647,20 @@ test('#2921: audit of a selection narrowed to features: a failed feature the sel
  assert.deepEqual(audit(root,{env,log:'test at /w/test/test_bdd_suite.mjs:20:1\nℹ fail 1\n'}).misses,[BDD_SUITE],'the failed feature is not placed');
  write(root,CONFIG_FILE,JSON.stringify(CONFIG));
  assert.deepEqual(audit(root,{env,log:suiteFail('test/features/unit/f_sub.feature')}).misses,[BDD_SUITE],'a feature left out failed');
+ // A problem only a run of every feature reports, beside a chosen feature that failed: the narrowed run could not see it.
+ write(root,CONFIG_FILE,JSON.stringify(CONFIG));
+ const shared=suiteFail('test/features/unit/f_add.feature')+'  shared step definition used by no feature: test/steps/common/c.steps.mjs:1: x\n';
+ assert.equal(failedTestFiles(shared).wholeSuiteOnly,true);
+ assert.deepEqual(audit(root,{env,log:shared}).misses,[BDD_SUITE]);
+});
+
+test('#2921: a measurement runs every feature, whatever list of features the shell carries',async t=>{
+ const seen=path.join(tempDir('asc-affected-measure-'),'seen.txt');t.after(()=>fs.rmSync(path.dirname(seen),{recursive:true,force:true}));
+ const {root}=repo(t,{...FILES,'test/test_env.mjs':`import test from 'node:test';import fs from 'node:fs';\ntest('env',()=>{fs.writeFileSync(${JSON.stringify(seen)},String(process.env.ASC_BDD_FEATURES??'unset')+' '+String(process.env.ASC_BDD_FEATURES_BY??'unset'));});\n`});
+ const saved=[process.env[FEATURES_ENV],process.env[FEATURES_BY_ENV]];
+ process.env[FEATURES_ENV]='["test/features/unit/x.feature"]';process.env[FEATURES_BY_ENV]=FEATURES_BY;
+ t.after(()=>{for(const [k,v] of [[FEATURES_ENV,saved[0]],[FEATURES_BY_ENV,saved[1]]]){if(v===undefined)delete process.env[k];else process.env[k]=v;}});
+ const record=await measure(root,{files:['test/test_env.mjs'],jobs:1,timeoutSeconds:120});
+ assert.equal(record.runs[0].exit,0);
+ assert.equal(fs.readFileSync(seen,'utf8'),'unset unset');
 });
