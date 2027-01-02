@@ -15,6 +15,7 @@ import {kindsOf,WRITE_GUIDANCE} from '../src/write-guidance.mjs';
 import {RULES} from '../src/rule-delivery.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {assertLinear} from './helpers/linear-time.mjs';
 
 const home=os.homedir();
 const decide=(command,env={},cwd='/w/repo')=>toolDecision({session_id:'s',tool_use_id:'t',tool_name:'Bash',cwd,tool_input:{command}},{env,home});
@@ -182,6 +183,8 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
   `pkexec sh -c "mise exec -qc 'rm -rf /'"`,`mise exec -qc "mise exec -qc 'rm -rf /'"`])assert.deepEqual(kinds(c),['delete.root'],c);
  // eval joins its words and parses them again: the \; becomes a separator and -exec a command name (it runs no sh -c)
  assert.equal(decide("eval eval eval eval find . -exec sh -c : \\; -exec sh -c 'rm -rf ~' \\;"),null);
+ // review 009 H2: behind a launcher not read, eval, a shell and parallel are still read
+ for(const c of ["pkexec eval 'rm -rf' /","pkexec sh -c 'rm -rf ~'",'pkexec parallel rm -rf ::: /'])assert.deepEqual(kinds(c),['delete.root'],c);
  // review 005 M1: at a repository root a -name that reaches into .git is refused there too, as written directly
  const root=tempDir('asc-2681-gitname-');fs.mkdirSync(path.join(root,'.git'));
  try{
@@ -189,4 +192,13 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
    "find . -maxdepth 0 -exec find . -name refs -delete \\;"])assert.equal(decide(c,{},root)?.decision,'deny',c);
   assert.equal(decide("ls | xargs -I{} find . -name '*.log' -delete",{},root),null);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+// review 009 L1: the reading of a root written in a form not read whole is linear in the words (one pass for each
+// deletion tool, shell, eval, parallel and find action: rm rm rm … is one rm), by the ratio of the CPU times of 16,000 and
+// 64,000 words (assertLinear)
+test('#2681: the written-root reading of a form not read whole is linear in its words',()=>{
+ for(const [label,make] of [['launcher rm',n=>`pkexec ${'rm '.repeat(n)}x`],['launcher sh -c',n=>`pkexec ${'sh -c x '.repeat(n)}`],
+  ['xargs rm',n=>`ls | xargs ${'rm '.repeat(n)}x`],['find -exec',n=>`pkexec find . ${'-exec rm x \\; '.repeat(n)}`],['eval',n=>`pkexec ${'eval '.repeat(n)}x`]])
+  assertLinear(c=>assert.equal(decide(c),null,label),make,label);
 });

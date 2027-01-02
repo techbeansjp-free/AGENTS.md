@@ -475,8 +475,9 @@ function launchDeletes(seen){
 // value of a test), or j for a primary without them. Without a terminator find fails, so nothing is skipped.
 function skipOperands(args,j){
  if(['-exec','-execdir','-ok','-okdir'].includes(args[j].v)){
-  const end=args.findIndex((a,k)=>k>j&&(a.v===';'||a.v==='+'&&args[k-1].v==='{}'));
-  return end>=0?end:j;
+  // from j on only, so a find of many actions is read in time linear in its words
+  for(let k=j+1;k<args.length;k++)if(args[k].v===';'||args[k].v==='+'&&args[k-1].v==='{}')return k;
+  return j;
  }
  if(args[j].v==='-fprintf')return j+2;
  if(/^-(?:i?(?:name|path|wholename|regex|lname)|[ac]?newer|newer[A-Za-z]{2}|printf|fprint0?|fls|samefile)$/.test(args[j].v))return j+1;
@@ -1184,7 +1185,7 @@ function writtenRoot(words,redirs,ctx,depth=0,opts={}){
    }
   }
   // a launcher not read whole (opts.all): every quoted word may be code, at every depth (review 006 M2)
-  if(opts.all){if(/\s/.test(w.v))codes.push(w.v,...(/^-[^=\s]*=/.test(w.v)?[w.v.slice(w.v.indexOf('=')+1)]:[]));continue;}
+  if(opts.all&&/\s/.test(w.v))codes.push(w.v,...(/^-[^=\s]*=/.test(w.v)?[w.v.slice(w.v.indexOf('=')+1)]:[]));
   if(code0)continue;
   if(SHELL.test(n)){code0=true;codes.push(...shellCode(words.slice(i).map(x=>x.v)));}
   else if(n==='eval'){code0=true;codes.push(words.slice(i+1).map(x=>x.v).join(' '));}
@@ -1192,7 +1193,8 @@ function writtenRoot(words,redirs,ctx,depth=0,opts={}){
  }
  const shell=words.some(w=>SHELL.test(name(w)));
  for(const r of redirs??[])codes.push(...r.target?.subs??[],...shell&&r.heredoc!==undefined?[r.heredoc]:[]);
- for(const code of codes){const r=writtenRootIn(code,ctx,depth+1,{all:opts.all});if(r)return r;}
+ // each code once (a quoted word is also the code of the shell before it)
+ for(const code of new Set(codes)){const r=writtenRootIn(code,ctx,depth+1,{all:opts.all});if(r)return r;}
  return null;
 }
 // the commands of code read for a root written in them; a literal absolute cd fixes the directory of the later ones
