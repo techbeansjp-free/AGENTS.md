@@ -9,6 +9,7 @@
     "src/authz-line.mjs",
     "src/bash-writes.mjs",
     "src/code-graph-checks.mjs",
+    "src/content-hash.mjs",
     "src/gh-api-write.mjs",
     "src/literal-vars.mjs",
     "src/code-graph-ontology.mjs",
@@ -45,6 +46,7 @@
     "src/host-masked-paths.mjs",
     "src/host-process.mjs",
     "src/host-sandbox-guidance.mjs",
+    "src/migration-git.mjs",
     "src/native-probe.mjs",
     "src/notice-delivery.mjs",
     "src/proc-stat.mjs",
@@ -392,6 +394,7 @@
     "src/project-context.mjs",
     "src/project-location.mjs",
     "src/migration.mjs",
+    "src/migration-git.mjs",
     "migration_inspect.mjs",
     "src/worktree-execution.mjs",
     "src/spec-check.mjs",
@@ -402,6 +405,7 @@
    "means": "複数の領域が使う Git・gh・OS の共通部品",
    "files": [
     "src/source-limits.mjs",
+    "src/content-hash.mjs",
     "src/github.mjs",
     "src/proc-stat.mjs",
     "src/clean-checkout.mjs"

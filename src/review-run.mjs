@@ -34,7 +34,8 @@ import {testSlotLease,slotNote} from './test-slots.mjs';
 import {riskDistribution} from './distribution-match.mjs';
 import {isTestFile,riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
-import {sessionOptions,recordGateTest,runDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
+// #2904: host-session (and what only it loads) is imported where runReviewRun goes on to a review, not by the commands that
+// read only the record (worktree-create, risk-check, the Stop hook) nor by a review-run that stops before its review.
 import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp,smallCodeQuick} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -45,7 +46,7 @@ import {gitPathOutput,validBranchName,DIFF_SUBMODULES} from './source-limits.mjs
 import {distributedAssetDigests} from './project-assets.mjs';
 import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection,codeGraphUnconfirmed} from './code-graph-diff.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
-import {PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA,addAllTree,BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
+import {runDirectory,PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA,addAllTree,BINDING_FILE,BINDING_SCHEMA,VERIFIED_FILE,chainTestOf,STATE_DIR,chainStatusFiles,chainStop,git,gitPath,gitRun,invalidQuestionEvidence,isAncestor,judgeRun,openChain,openOf,plainFailure,readJson,relevantReviewRun,reviewRuns,reviewStateDir,settledTerminals,sha256Of,splitRetryIdentity,twinProblem,twinRechecks,usable} from './review-record.mjs';
 import {CAPTURED,MIN_TEXT,ORIGIN_FILE,ORIGIN_LOG,ORIGIN_SCHEMA,SESSION_ID,additionParts,clip,digest,flat,issueRefs,norm,originBoundary,readOrigin,reviewBase,sentences,sessionEntries,nextStartOf,promptCount,recheckLeftLine,recheckScope,RESTORED_HEADING,sessionOrigins,sessionRequest,worktreeMaker,DELEGATION_HINT} from './session-request.mjs';
 import {sameHeadRecheck} from './review-evidence.mjs';
 import {reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
@@ -1835,7 +1836,8 @@ export function questionChoiceLines(pending,cmdWith,kind){
 }
 /** #2471: the questions of the chain the next re-check must name (not carried, not confirmed, not named by this call). */
 const choiceQuestions=(questions,declared)=>questions.filter(q=>!q.carried&&!q.askedBy.at(-1)?.clean&&!declared.includes(q.id)).map(q=>q.id);
-export function completedLines(status,{cmd,run,again=false,notes=[],questions=[],cli=ascCli(),verified=null,cmdWith=null,declared=[],findingDecisions=null,restartGuide=null,smallCode=null}){
+export function completedLines(status,{hostSession,cmd,run,again=false,notes=[],questions=[],cli=ascCli(),verified=null,cmdWith=null,declared=[],findingDecisions=null,restartGuide=null,smallCode=null}){
+ const {hostSessionSummary,probeNotApplicableGuidance}=hostSession;
  const v=status.review?.verdict,out=[];
  if(again)out.push(`ASC review-run: HEAD ${String(status.targetHead).slice(0,12)}は前回レビュー済み。Reviewerを起動していない。前回の結果:`);
  if(!v){
@@ -1929,7 +1931,7 @@ const AUTHZ_SHOWN_MARK='authorization-shown',AUTHZ_READ_MARK='authorization-read
 
 export async function runReviewRun(args,deps={}){
  const o=reviewRunArgs(args);
- const riskCheck=deps.riskCheck??defaultRiskCheck,runHostSession=deps.runHostSession??defaultRunHostSession,issueOf=deps.ghIssue??ghIssue,repositoryOf=deps.worktreeRepository??worktreeRepository,cli=deps.cli??ascCli(),env=deps.env??process.env;
+ const riskCheck=deps.riskCheck??defaultRiskCheck,issueOf=deps.ghIssue??ghIssue,repositoryOf=deps.worktreeRepository??worktreeRepository,cli=deps.cli??ascCli(),env=deps.env??process.env;
  const worktree=path.resolve(o.worktree),stdout=[],stderr=[];
  const done=exitCode=>({stdout:stdout.filter(Boolean).join('\n'),stderr:stderr.filter(Boolean).join(''),exitCode});
  const stateDir=reviewStateDir(worktree);
@@ -1951,6 +1953,9 @@ export async function runReviewRun(args,deps={}){
    `ASC review-run: 利用者がReviewerにClaude Codeを選んでいる場合だけ、--host claudeを付ける: ${cmd('host')}`);
   return done(2);
  }
+ // #2904: host-session is read here, where the call goes on to its review, and not by the stops before it.
+ const hostSession=await import('./host-session.mjs'),{sessionOptions,recordGateTest,failureLines,hostSessionSummary,stoppedAfterStartNote}=hostSession;
+ const runHostSession=deps.runHostSession??hostSession.runHostSession;
  // #2410: the history and the runs in force are one judgement with its own captures: a record it depends on that changed
  // while it was read repeats it with new captures (bounded), also where a changed record left a run untrusted.
  // A history that cannot be read (the state directory cannot be listed) throws out of the call as before; only the
@@ -2269,7 +2274,7 @@ export async function runReviewRun(args,deps={}){
    }
    // (CodeRabbit on 2793ae7ac) A clean result of a chain that gave findings as settled: their decisions are read again.
    const findingDecisions=entries.some(entry=>entry.status?.review?.decidedFindings?.length)?chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries}):null;
-   const lines=completedLines(run.status,{cmd,run,smallCode:smallCode(evidence,entries),...options,...(baseNote?{notes:[...(options?.notes??[]),baseNote]}:{}),questions:evidence.questions,cli,verified:{entries:evidence.last.items,files},findingDecisions,restartGuide:options?.restartGuide??restart});
+   const lines=completedLines(run.status,{hostSession,cmd,run,smallCode:smallCode(evidence,entries),...options,...(baseNote?{notes:[...(options?.notes??[]),baseNote]}:{}),questions:evidence.questions,cli,verified:{entries:evidence.last.items,files},findingDecisions,restartGuide:options?.restartGuide??restart});
    verifyRetainedSplitSnapshots(snapshots);return {lines,approved:!findingDecisions?.revoked.length&&submittable(run.status,evidence)};
   }catch(error){return {problem:error.message};}
  };
@@ -2288,7 +2293,7 @@ export async function runReviewRun(args,deps={}){
   const options={cmd:nextCmd,cmdWith:extra=>reviewRunCommands({cli,worktree,args:[...nextArgs,...extra]}),declared:[...(o.inScopeQuestions??[]),...remembered,...(o.unreachedQuestions??[])],again:true,notes:runNotes(last)},submission=noOpenFindings(last.status)?submissionLines(last,options):null;
   if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(last.status,evidence.questions));return stopped();}
   const lastEntries=submission?null:chainEntries(last),lastDecisions=submission?null:chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:lastEntries});
-  stdout.push(...(submission?.lines??completedLines(last.status,{run:last,...options,questions:decidedQuestions(lastEntries,evidence,lastDecisions),cli,findingDecisions:lastDecisions,restartGuide:restart,smallCode:smallCode(evidence,lastEntries??chainEntries(last))})));
+  stdout.push(...(submission?.lines??completedLines(last.status,{hostSession,run:last,...options,questions:decidedQuestions(lastEntries,evidence,lastDecisions),cli,findingDecisions:lastDecisions,restartGuide:restart,smallCode:smallCode(evidence,lastEntries??chainEntries(last))})));
   if(submission?.approved)stderr.push(actionRules('reviewed'));
   return done(0);
  }
@@ -2859,7 +2864,7 @@ export async function runReviewRun(args,deps={}){
  const options={notes:notesOf(verified),cmdWith,declared:[...(o.inScopeQuestions??[]),...(o.unreachedQuestions??[])],restartGuide:restartAfterRun},submission=noOpenFindings(run.status)?submissionLines(run,options):null;
  if(submission?.problem){stdout.push(`ASC review-run: ${submission.problem}`,...questionReportLines(run.status,evidence?.questions??[]));return done(2);}
  const runEntries=!submission&&run.status.targetHead===r.head?chainEntries(run):null,runDecisions=runEntries?chainFindingDecisions(worktree,evidence,{gh:deps.gh,entries:runEntries}):null;
- stdout.push(...(submission?.lines??completedLines(run.status,{cmd,run,...options,questions:decidedQuestions(runEntries,evidence,runDecisions),cli,findingDecisions:runDecisions,restartGuide:restartAfterRun,smallCode:smallCode(evidence,runEntries??chainEntries(run))})));
+ stdout.push(...(submission?.lines??completedLines(run.status,{hostSession,cmd,run,...options,questions:decidedQuestions(runEntries,evidence,runDecisions),cli,findingDecisions:runDecisions,restartGuide:restartAfterRun,smallCode:smallCode(evidence,runEntries??chainEntries(run))})));
  if(submission?.approved)stderr.push(actionRules('reviewed'));
  return done(run.status.review?.verdict?0:2);
 }

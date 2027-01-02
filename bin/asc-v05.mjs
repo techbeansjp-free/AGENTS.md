@@ -358,7 +358,7 @@ v0.5の実行入口です。使用版は--versionで確認してください。�
     // never has to take a line of the conversation for it.
     // (CodeRabbit 5th on cddaf73c3) The verdict stays light when that record cannot be written; stderr says so and the way on.
     if(result.path==='light'&&!result.uncommitted&&result.head){
-      // Loaded only for a light verdict, the one place it is used (it loads the review chain and the host-session).
+      // Loaded only for a light verdict, the one place it is used (it loads the review chain; #2904: not the host-session).
       const {reviewStateDir,recordLight,LIGHT_UNRECORDED,lightJudgement}=await import('../src/review-run.mjs');
       // #2410: one judgement with its own captures, repeated (bounded) when a record it depends on changed while read.
       const stateDir=reviewStateDir(args[0]),{open,snapshots}=lightJudgement(args[0],{stateDir,head:result.head,base:result.mergeBase});

@@ -5,7 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {TextDecoder} from 'node:util';
-import {hash,safeName} from './controller.mjs';
+import {hash,safeName} from './content-hash.mjs';
 import {projectLocation} from './project-location.mjs';
 import {hostSandboxGuidance} from './host-sandbox-guidance.mjs';
 import {LOCAL_GIT_TIMEOUT_MILLISECONDS,gitFailureMessage,GIT_NULL_DEVICE} from './source-limits.mjs';
@@ -98,7 +98,9 @@ const hostChange=name=>hostEntry.test(name)?{kind:'host-entry',host:hostEntry.ex
 // The values the text of a Bash command fixes for its variables, for the gh guards, src/literal-vars.mjs: 391 (same reserve).
 // #2807: Node's compile cache for the hooks run in the launcher, src/compile-cache.mjs, and the names of the review-run
 // record the edit-time hook reads without loading review-evidence, src/review-names.mjs: 393 (same reserve).
-const maxAssets=393;
+// #2904: the hash and path check the install reads without the controller, src/content-hash.mjs, and the Git runner and
+// work-location check projectLocation reads without the migration, src/migration-git.mjs: 395 (same reserve).
+const maxAssets=395;
 // Rollback to an earlier release (#2166). Each record carries assetLimit, the bound of the release that wrote it. A
 // record over this release's bound is read only when that field says a release with a larger bound wrote it, and only up
 // to rollbackAssetLimit, a fixed ceiling far above any bound so far: broken or huge records are still refused. The

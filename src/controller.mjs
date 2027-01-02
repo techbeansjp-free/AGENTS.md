@@ -7,27 +7,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
-import {createHash,randomBytes} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
 import {verifyApproval} from './approval.mjs';
+import {hash,digest,safeName} from './content-hash.mjs';
 
-export const hash = data => createHash('sha256').update(data).digest('hex');
-function canonical(v) {
-  if (Array.isArray(v)) return v.map(canonical);
-  if (v && typeof v==='object') return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));
-  return v;
-}
-export const digest = value => hash(JSON.stringify(canonical(value)));
+// #2904: hash, digest and safeName are in ./content-hash.mjs (the install reads them without this module).
+export {hash,digest,safeName};
 function frozen(value) {
   const copy=structuredClone(value);
   const visit=v=>{if(v && typeof v==='object'){Object.values(v).forEach(visit);Object.freeze(v);}return v;};
   return visit(copy);
 }
 function demand(ok,message) {if(!ok) throw Error(message);}
-export function safeName(name) {
-  demand(typeof name==='string' && name && !name.includes('\\') && !name.includes(':') &&
-    !name.includes('\0') && !path.isAbsolute(name) && name.split('/').every(p=>p && p!=='.' && p!=='..' && p.toLowerCase()!=='.git' && !/[. ]$/.test(p) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p)), 'Unsafe source path');
-}
 export class Controller {
   #hostVerification; #generation=0; #deliveryActive=false; #tests; #review; #approval; #trustedKeys; #events=[]; #submission;
   constructor({repo,base,contract,implementer, trustedKeys=[]}) {

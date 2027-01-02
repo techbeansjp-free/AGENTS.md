@@ -149,12 +149,12 @@ test('the project launcher reads the hook\'s modules from the compile cache with
 // #2845: the CLI entry (bin/asc-v05.mjs) loads the modules of a command where that command runs, so a call reads only what
 // its command needs (a static import made every call and hook read 92 files). Recorded by a resolve hook in the CLI's own
 // process. Rows: the command, its input, the exit code it keeps, the modules it loads and the ones it never loads.
-const cliLoads=(args,input='')=>{
+const cliLoads=(args,input='',env={})=>{
  const dir=tempDir('asc-cli-load-');
  try{
   const hook=path.join(dir,'hook.mjs'),out=path.join(dir,'seen.json');
   fs.writeFileSync(hook,`import module from 'node:module';import fs from 'node:fs';const seen=[];module.registerHooks({resolve(s,c,n){const r=n(s,c);seen.push(r.url);return r;}});process.on('exit',()=>fs.writeFileSync(${JSON.stringify(out)},JSON.stringify(seen)));`);
-  const r=node(['--import',pathToFileURL(hook).href,cli,...args],{input,cwd:dir,env:{...process.env,TMPDIR:dir,ASC_HOOK_TRACE:''}});
+  const r=node(['--import',pathToFileURL(hook).href,cli,...args],{input,cwd:dir,env:{...process.env,TMPDIR:dir,ASC_HOOK_TRACE:'',...env}});
   const mine=pathToFileURL(root).href+'/',seen=JSON.parse(fs.readFileSync(out,'utf8'));
   return {status:r.status,stderr:r.stderr,files:[...new Set(seen.filter(u=>u.startsWith(mine)).map(u=>u.slice(mine.length)))].filter(f=>f!=='bin/asc-v05.mjs')};
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
@@ -181,5 +181,40 @@ test('the CLI entry loads only the modules of the command it runs, with the same
   if(!loads.length)assert.deepEqual(r.files,[],`${name} loads no module of the package`);
   for(const f of loads)assert(r.files.includes(f),`${name}: ${f} not loaded`);
   for(const f of never??[])assert(!r.files.includes(f),`${name}: ${f} loaded`);
+ }
+});
+
+// #2904: worktree-create, review-run, the Stop hook (delegation-stop) and a light risk-check read the review record through
+// src/review-run.mjs. It imports host-session where runReviewRun goes on to a review, and the install (project-assets) finds
+// a project without the controller and the migration, so none of the calls below loads those (they read 58 to 60 files
+// before). worktree-create makes the worktree with the migration, which loads the controller: only the host-session stays
+// out of it. Rows: the command, its input and environment, the exit code it keeps, the modules it loads and never loads.
+test('worktree-create, review-run before its review, the Stop hook and a light risk-check load neither the host-session nor the controller',{skip:typeof module.registerHooks!=='function'&&'needs module.registerHooks'},t=>{
+ const dir=tempDir('asc-record-load-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const repo=name=>{
+  const r=path.join(dir,name),git=(...a)=>{const p=spawnSync('git',['-C',r,...a],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);};
+  fs.mkdirSync(path.join(r,'src'),{recursive:true});git('init','-q','-b','main');fs.writeFileSync(path.join(r,'src/a.js'),'a\n');
+  git('add','-A');git('-c','user.email=t@t','-c','user.name=t','commit','-qm','init');return {r,git};
+ };
+ const made=repo('made'),plain=repo('plain'),docs=repo('docs');
+ // A docs-only commit on a branch: risk-check judges it light, and only then reads the record (bin/asc-v05.mjs).
+ docs.git('checkout','-qb','docs');fs.mkdirSync(path.join(docs.r,'docs'));fs.writeFileSync(path.join(docs.r,'docs/x.md'),'# x\n');
+ docs.git('add','-A');docs.git('-c','user.email=t@t','-c','user.name=t','commit','-qm','docs');
+ const stop=JSON.stringify({session_id:'cli-load',cwd:plain.r,hook_event_name:'Stop',stop_hook_active:false,transcript_path:path.join(dir,'none.jsonl')});
+ const host=['src/host-session.mjs','src/session-rpc.mjs','src/probe.mjs'],engine=['src/controller.mjs','src/migration.mjs','src/verification-resources.mjs'];
+ const rows=[
+  [['worktree-create',made.r,'none','refactor','load','main'],'',0,['src/migration.mjs','src/review-run.mjs'],host],
+  [['review-run','--bogus'],'',1,['src/review-run.mjs'],[...host,...engine]],
+  // Outside Claude Code review-run stops before its review (exit 2), as with a target that is not a Git worktree.
+  [['review-run',plain.r],'',2,['src/review-run.mjs'],[...host,...engine],{CLAUDECODE:''}],
+  [['review-run',dir],'',1,['src/review-run.mjs'],[...host,...engine]],
+  [['delegation-stop','--hook'],stop,0,['src/delegation-stop.mjs','src/review-run.mjs'],[...host,...engine]],
+  [['risk-check',docs.r,'--base','main'],'',0,['src/review-run.mjs'],[...host,...engine]],
+ ];
+ for(const [args,input,status,loads,never,env] of rows){
+  const name=args.slice(0,2).join(' '),r=cliLoads(args,input,env);
+  assert.equal(r.status,status,`${name}: ${r.stderr}`);
+  for(const f of loads)assert(r.files.includes(f),`${name}: ${f} not loaded`);
+  for(const f of never)assert(!r.files.includes(f),`${name}: ${f} loaded`);
  }
 });

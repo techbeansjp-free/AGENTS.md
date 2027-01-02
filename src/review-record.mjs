@@ -123,6 +123,8 @@ export function linkedReviewStateDir(other,common){
   return path.join(admin,STATE_DIR);
  }catch{return null;}
 }
+/** The real path of a directory a test ran in (a pass carries it: a relative command runs other tests elsewhere). */
+export const runDirectory=dir=>{try{return fs.realpathSync(dir);}catch{return null;}};
 /** `<git-dir>/asc-review` of the worktree (outside its tracked and untracked files), or null outside Git. */
 export function reviewStateDir(worktree){
  const result=gitRun(worktree,['rev-parse','--absolute-git-dir']);
