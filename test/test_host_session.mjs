@@ -2383,7 +2383,7 @@ test('#2348 design escalation retains new and carried question guidance without 
 // #2862: host-session's line and review-run's next step agree on whether a fix needs a re-check: the small-code tier
 // (risk-check's, given as review-run passes it) × deploy on merge × verdict, on both routes (review-run's record, manual).
 test('remediationNote: the re-check need follows the small-code tier as review-run nextStep does (#2862)',async()=>{
- const {nextStep}=await import('../src/review-run.mjs');
+ const {nextStep,mediumIdentified}=await import('../src/review-run.mjs');
  const dir=tempDir('asc-2862-');
  try{
   const w=path.join(dir,'w');fs.mkdirSync(w);assert.equal(spawnSync('git',['-C',w,'init','-q'],{encoding:'utf8'}).status,0);
@@ -2417,7 +2417,9 @@ test('remediationNote: the re-check need follows the small-code tier as review-r
   for(const [why,resultText,extra] of [['no catalogue',`x\n${line(verdicts.medium)}\n`,{}],['decided finding',result(verdicts.medium),{decidedFindings:[{id:`f-${'a'.repeat(64)}-M1`}]}]])for(const outputDir of [managed,manual]){
    const review={kind:'initial',round:0,verdict:verdicts.medium,...extra};
    const note=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir,promptFile:'/p.md',review,resultText},'/cli.mjs',()=>({deploy:false}));
-   const step=nextStep({review},[],null,0,()=>null);
+   // (re-check L1) review-run's tier for the same record: small-code only where its mediumIdentified reads the Medium.
+   const items=[{status:{outputDir,review},result:resultText}];
+   const step=nextStep({review},[],null,0,()=>mediumIdentified({ok:true,counts:verdicts.medium,last:{items}},items)?{deploy:false}:null);
    assert(!note.includes('段はsmall-code')&&!/再確認は要らない/.test(note),`${why}: ${note}`);
    assert(!/再確認（commitの後のreview-run）はしない/.test(step),step);
   }
