@@ -18,7 +18,8 @@ const decide=(command,cwd=REPO)=>deleteDecision({tool_name:'Bash',cwd,tool_input
 // #2681: the commands below were refused only because a target is not read (the launcher's words not read whole, a
 // directory not known, another root or host, a variable not assigned: delete.rewrite, each replayed against main
 // f3f541394). A target that is not read is not refused any more, so each of them passes; every other deny stays. A root
-// written in the words of such a form is still refused (review of #2681: pkexec rm -rf /), so those are not in this list.
+// written in the words of such a form is still refused (review of #2681: pkexec rm -rf /), so those are not in this list,
+// nor is a find from the repository root whose action removes what it finds (find . -exec pnpm exec rm -rf {} +, review 012).
 const NOT_READ=new Set([
  "alone: rm -rf \"$DIR\"",
  "bun --cwd pkg x rm -rf dist",
@@ -59,8 +60,6 @@ const NOT_READ=new Set([
  "direnv exec . rm -rf .git",
  "direnv exec . rm -rf build/../dist",
  "direnv exec . rm -rf coverage",
- "find . -exec mise exec --cd /x -- rm -rf {} +",
- "find . -exec pnpm exec rm -rf {} +",
  "find dist -exec uv run --directory /tmp/w rm -rf {} \\;",
  "firejail find dist -name \"*.map\" -delete",
  "firejail rm -rf \"$DIR\"",

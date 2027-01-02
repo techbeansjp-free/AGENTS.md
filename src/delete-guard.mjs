@@ -643,17 +643,18 @@ function deletion(cw,data=false){
    return [{c:commandWords(args.slice(i+1,end>i?end:args.length),null,seen),seen}];
   });
   const execs=acts.map(a=>a.c).filter(c=>c.length),unread=acts.find(a=>a.seen.unread&&launchDeletes(a.seen));
-  // an action that deletes from where the text does not show makes the find hidden; with -delete its start points are
+  // an action that deletes from where the text does not show makes the find hidden; with -delete (or an action that removes) its start points are
   // still judged as written (find / -exec pkexec rm x \; -delete: review 011 M1), so the reading goes on to them
   const hidden=!!unread||acts.some(a=>a.seen.code?.some(c=>codeDeletes(c,1,data)))
    ||acts.some(a=>a.seen.dirs?.length&&a.c.length&&deletion(a.c,data))||execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data))
    ||execs.some(c=>name(c[0])==='find'&&deletion(c,data));
-  if(hidden&&!findActs(args).some(a=>a.v==='-delete'))return {hidden:true};
   // (hidden: a launcher that moves the command, mise exec --cd d or pnpm exec, reads the paths that find gives in another
   // directory; #2186 review H1: a find run by -exec, find . -exec find / -delete \;, deletes from where the text does not
   // show: the words after -exec are not this find's primaries)
   // #2186 (CodeRabbit): -delete as the value of a test (find /tmp -name -delete -print) is a pattern, not the action.
   const del=findActs(args).some(a=>a.v==='-delete')||execs.some(removes);
+  // hidden with -delete or an action that removes (-exec rm -rf {} +): the start points are judged too (review 012 M1)
+  if(hidden&&!del)return {hidden:true};
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
   // (-path, -regex and an all-entries -name are not selective: their start is judged whole, .git included.)

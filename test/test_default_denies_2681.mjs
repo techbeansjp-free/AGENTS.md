@@ -188,9 +188,10 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
  // review 011 M1: a find whose action deletes from where the text does not show still has its start points judged with
  // -delete (as find / -delete is); without -delete, or from a directory inside, it passes
  const shells='sh -c x '.repeat(9);
- for(const c of ['find / -exec pkexec rm x \\; -delete',`find ~ -exec sh -c 'rm "$1"' _ {} \\; -delete`,`find / -exec pkexec ${shells}\\; -delete`,`find ~ -exec pkexec ${shells}\\; -delete`])
+ for(const c of ['find / -exec pkexec rm x \\; -delete',`find ~ -exec sh -c 'rm "$1"' _ {} \\; -delete`,`find / -exec pkexec ${shells}\\; -delete`,`find ~ -exec pkexec ${shells}\\; -delete`,
+  'find / -exec pkexec rm x \\; -exec rm -rf {} +',`find ~ -exec sh -c 'rm "$1"' _ {} \\; -exec rm -r {} \\;`])
   assert.deepEqual(kinds(c),['delete.root'],c);
- for(const c of ['find ./build -exec pkexec rm x \\; -delete',`find / -exec pkexec ${shells}\\; -print`])assert.equal(decide(c),null,c);
+ for(const c of ['find ./build -exec pkexec rm x \\; -delete','find ./build -exec pkexec rm x \\; -exec rm -rf {} +',`find / -exec pkexec ${shells}\\; -print`])assert.equal(decide(c),null,c);
  // review 005 M1: at a repository root a -name that reaches into .git is refused there too, as written directly
  const root=tempDir('asc-2681-gitname-');fs.mkdirSync(path.join(root,'.git'));
  try{
