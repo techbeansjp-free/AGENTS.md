@@ -2,7 +2,7 @@
 const __origUrl=new URL('../../test_test_shard.mjs',import.meta.url).href;
 // #2488: the CI shards of `npm test` (scripts/test-shard.mjs) together run each test file once, as `npm test` does.
 import {Then,nodeTest} from '../../support/node-test.mjs';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {TEST_COMMAND,testFiles,parseShard,assign,readSeconds} from '../../../scripts/test-shard.mjs';
+import {TEST_COMMAND,testFiles,parseShard,assign,readSeconds,readWidths,cpuSeconds} from '../../../scripts/test-shard.mjs';
 import {tempDir} from '../../helpers/temp-dir.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(__origUrl)),'..'),script=path.join(root,'scripts','test-shard.mjs');
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('NODE_TEST')));
@@ -59,6 +59,25 @@ Then(...nodeTest('the shard argument is <index>/<total> with the index within th
  for(const bad of ['0/3','4/3','3','1/0','a/b','1/3/1',' 1/3','',undefined])assert.throws(()=>parseShard(bad),/<index>\/<total>/,String(bad));
 },{mayskip:false}));
 
+// #2906: test_bdd_suite.mjs runs cucumber-js in a pool, so its elapsed seconds understate the CPU it takes from the
+// other files of its shard. Weighed by seconds alone, its shard got as many other files as the others and ran longest.
+Then(...nodeTest('a file that runs a pool of processes weighs its CPU time, seconds times its width',undefined,()=>{
+ const seconds={'test/test_pool.mjs':30,'test/test_b.mjs':20,'test/test_c.mjs':20,'test/test_d.mjs':10,'test/test_e.mjs':10};
+ const files=[...Object.keys(seconds),'test/test_new.mjs'];
+ // By elapsed seconds the pool file gets a companion; by CPU time (30 × 3) it runs alone.
+ assert.deepEqual(assign(files,seconds,2),[['test/test_e.mjs','test/test_new.mjs','test/test_pool.mjs'],['test/test_b.mjs','test/test_c.mjs','test/test_d.mjs']]);
+ const cpu=cpuSeconds(seconds,{'test/test_pool.mjs':3});
+ assert.deepEqual(cpu,{...seconds,'test/test_pool.mjs':90});
+ assert.deepEqual(assign(files,cpu,2),[['test/test_pool.mjs'],['test/test_b.mjs','test/test_c.mjs','test/test_d.mjs','test/test_e.mjs','test/test_new.mjs']]);
+ // A width without recorded seconds adds no weight: the file still weighs the median recorded one.
+ assert.deepEqual(cpuSeconds({'test/test_a.mjs':0},{'test/test_a.mjs':4,'test/test_gone.mjs':2}),{'test/test_a.mjs':0});
+ // The real record: the Gherkin suite runs its pool of 3 on the 4 vCPU runner it was measured on, and its shard,
+ // weighed by CPU time, holds fewer files than the others.
+ const widths=readWidths(root);assert.deepEqual(widths,{'test/test_bdd_suite.mjs':3});
+ const split=assign(testFiles(root),cpuSeconds(readSeconds(root),widths),3),bdd=split.find(s=>s.includes('test/test_bdd_suite.mjs'));
+ assert.ok(split.every(s=>s===bdd||s.length>bdd.length),split.map(s=>s.length).join(' '));
+},{mayskip:false}));
+
 // The real process: a copy of the script in a project of its own runs only its shard and reports the shard's exit.
 function project(t,{testCommand=TEST_COMMAND,files={}}={}){
  const dir=tempDir('asc-test-shard-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -88,6 +107,27 @@ Then(...nodeTest('CLI: it stops before running anything when package.json runs o
  const huge=one.run('1/100000000');assert.equal(huge.status,2);assert.match(huge.stderr,/100000000 shards for 1 test files/);
  for(const args of [[],['3/2'],['1/1','extra']]){const r=one.run(args);assert.equal(r.status,2,String(args));}
  for(const p of [other.dir,one.dir])assert.equal(fs.existsSync(path.join(p,'ran.txt')),false);
+},{mayskip:false}));
+
+Then(...nodeTest('CLI: a width that is not a whole number of at least 1 stops the split before running anything, and a valid one splits by CPU time',undefined,t=>{
+ for(const width of [0,1.5,-1,'3',null,[2]]){
+  const p=project(t,{files:{'test_a.mjs':passing('a'),'test_b.mjs':passing('b')}});
+  fs.writeFileSync(path.join(p.dir,'scripts','test-shard-weights.json'),JSON.stringify({seconds:{'test/test_a.mjs':1},width:Array.isArray(width)||width===null?width:{'test/test_a.mjs':width}}));
+  const r=p.run('1/2');assert.equal(r.status,2,JSON.stringify(width));assert.match(r.stderr,/width/,JSON.stringify(width));
+  assert.equal(fs.existsSync(path.join(p.dir,'ran.txt')),false,JSON.stringify(width));
+ }
+ // The script splits by CPU time: by seconds alone shard 1 would hold test_a and test_d.
+ const files={'test_a.mjs':passing('a'),'test_b.mjs':passing('b'),'test_c.mjs':passing('c'),'test_d.mjs':passing('d')};
+ const seconds={'test/test_a.mjs':30,'test/test_b.mjs':20,'test/test_c.mjs':20,'test/test_d.mjs':10};
+ assert.deepEqual(assign(Object.keys(seconds),seconds,2)[0],['test/test_a.mjs','test/test_d.mjs']);
+ const pool=project(t,{files});
+ fs.writeFileSync(path.join(pool.dir,'scripts','test-shard-weights.json'),JSON.stringify({seconds,width:{'test/test_a.mjs':3}}));
+ const first=pool.run('1/2');assert.equal(first.status,0,first.stdout+first.stderr);
+ assert.match(first.stdout,/^shard 1\/2: 1 files: test\/test_a\.mjs$/m);
+ // No width at all is a width of 1 for every file.
+ const plain=project(t,{files});
+ fs.writeFileSync(path.join(plain.dir,'scripts','test-shard-weights.json'),JSON.stringify({seconds}));
+ const r=plain.run('1/2');assert.equal(r.status,0,r.stdout+r.stderr);assert.match(r.stdout,/^shard 1\/2: 2 files: test\/test_a\.mjs test\/test_d\.mjs$/m);
 },{mayskip:false}));
 
 // #2568: .github/workflows/ci.yml runs the shards. The jobs are read from the text (the repository has no YAML parser).

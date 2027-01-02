@@ -29,6 +29,12 @@ Feature: test_test_shard
   Scenario: SCN-INT-TEST-SHARD-009 CLI: it stops before running anything when package.json runs other files, a shard is empty or the argument is wrong
     Then CLI: it stops before running anything when package.json runs other files, a shard is empty or the argument is wrong
 
+  Scenario: SCN-INT-TEST-SHARD-012 a file that runs a pool of processes weighs its CPU time, seconds times its width
+    Then a file that runs a pool of processes weighs its CPU time, seconds times its width
+
+  Scenario: SCN-INT-TEST-SHARD-013 CLI: a width that is not a whole number of at least 1 stops the split before running anything, and a valid one splits by CPU time
+    Then CLI: a width that is not a whole number of at least 1 stops the split before running anything, and a valid one splits by CPU time
+
   @REQ-CI-001
   Scenario: SCN-INT-TEST-SHARD-010 CI runs every shard of each Node.js version, as many as it passes to the script
     Then CI runs every shard of each Node.js version, as many as it passes to the script

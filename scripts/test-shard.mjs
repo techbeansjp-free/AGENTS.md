@@ -1,7 +1,8 @@
 /** CI only (run `node scripts/test-shard.mjs <index>/<total>`): runs one of <total> shards of `npm test` (#2488).
  * Every shard reads the same list of test files, the one `npm test` runs, and splits it the same way, so the shards
  * together run each file exactly once. Only the split uses the recorded times (test-shard-weights.json): stale or
- * missing times make the shards uneven, never drop or repeat a file. Not itself distributed.
+ * missing times make the shards uneven, never drop or repeat a file. A file that runs a pool of processes weighs its
+ * CPU time, seconds × width (#2906). Not itself distributed.
  * .github/workflows/ci.yml runs `node scripts/test-shard.mjs <shard>/3` in 3 jobs per Node.js version (24 and the
  * engines floor), lint and `npm pack --dry-run` once, and keeps the required check names `linux` and
  * `linux (engines floor)` on a job that needs every shard of its version and fails unless all passed, in pull_request
@@ -45,13 +46,33 @@ export function assign(files,seconds,total){
  return shards.map(s=>s.files.sort());
 }
 
-export function readSeconds(root){
+const readWeights=root=>{
  const file=path.join(root,'scripts','test-shard-weights.json');
- if(!fs.existsSync(file))return {};
- const value=JSON.parse(fs.readFileSync(file,'utf8'))?.seconds;
+ return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):null;
+};
+export function readSeconds(root){
+ const weights=readWeights(root);
+ if(weights===null)return {};
+ const value=weights?.seconds;
  if(value===null||typeof value!=='object'||Array.isArray(value))throw new Error('test-shard-weights.json has no seconds object');
  return value;
 }
+
+/** #2906: how many processes each file runs at once (`width`; a file not listed runs 1). The recorded seconds are a
+ * file's elapsed time, so a file that runs a pool of processes (test_bdd_suite.mjs runs cucumber-js in parallel) uses
+ * that many CPUs for them: the split weighs it by its CPU time, seconds × width, or its shard gets as many other files
+ * as the others and runs longest. A width that is not a whole number of at least 1 stops the split. */
+export function readWidths(root){
+ const value=readWeights(root)?.width;
+ if(value===undefined)return {};
+ if(value===null||typeof value!=='object'||Array.isArray(value))throw new Error('test-shard-weights.json width is not an object');
+ for(const [file,width] of Object.entries(value))if(!Number.isSafeInteger(width)||width<1)throw new Error(`test-shard-weights.json width of ${file} is not a whole number of at least 1: ${JSON.stringify(width)}`);
+ return value;
+}
+
+/** The weight the split uses: the recorded seconds times the width (#2906). A file without seconds stays without, so
+ * it still weighs the median recorded one. */
+export const cpuSeconds=(seconds,widths)=>Object.fromEntries(Object.entries(seconds).map(([file,s])=>[file,Number.isFinite(s)&&s>0?s*(widths[file]??1):s]));
 
 function main(argv){
  const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -59,7 +80,7 @@ function main(argv){
  if(argv.length!==1)throw new Error('takes only <index>/<total>');
  const command=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'))?.scripts?.test;
  if(command!==TEST_COMMAND)throw new Error(`package.json scripts.test is ${JSON.stringify(command)}, not ${JSON.stringify(TEST_COMMAND)}: change scripts/test-shard.mjs with it`);
- const all=testFiles(root),shards=assign(all,readSeconds(root),total),files=shards[index-1];
+ const all=testFiles(root),shards=assign(all,cpuSeconds(readSeconds(root),readWidths(root)),total),files=shards[index-1];
  // Each job computes the whole split and runs only its part, so it checks the whole: every file in exactly one shard.
  const placed=shards.flat();
  if(placed.length!==all.length||new Set(placed).size!==all.length||!all.every(f=>placed.includes(f)))throw new Error(`the ${total} shards do not hold each of the ${all.length} test files exactly once`);
