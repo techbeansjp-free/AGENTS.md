@@ -196,9 +196,10 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
 
 // review 009 L1: the reading of a root written in a form not read whole is linear in the words (one pass for each
 // deletion tool, shell, eval, parallel and find action: rm rm rm … is one rm), by the ratio of the CPU times of 16,000 and
-// 64,000 words (assertLinear)
+// 64,000 words (assertLinear). Each input holds a deletion word, so the reading runs (without one the guard reads nothing:
+// review 010 L1), and the codes of sh -c differ, so the Set does not make them one
 test('#2681: the written-root reading of a form not read whole is linear in its words',()=>{
- for(const [label,make] of [['launcher rm',n=>`pkexec ${'rm '.repeat(n)}x`],['launcher sh -c',n=>`pkexec ${'sh -c x '.repeat(n)}`],
-  ['xargs rm',n=>`ls | xargs ${'rm '.repeat(n)}x`],['find -exec',n=>`pkexec find . ${'-exec rm x \\; '.repeat(n)}`],['eval',n=>`pkexec ${'eval '.repeat(n)}x`]])
+ for(const [label,make] of [['launcher rm',n=>`pkexec ${'rm '.repeat(n)}x`],['launcher sh -c',n=>`pkexec ${Array.from({length:n},(_,i)=>`sh -c "rm x${i}"`).join(' ')}`],
+  ['xargs rm',n=>`ls | xargs ${'rm '.repeat(n)}x`],['find -exec',n=>`pkexec find . ${'-exec rm x \\; '.repeat(n)}`],['eval',n=>`pkexec ${'eval '.repeat(n)}rm x`]])
   assertLinear(c=>assert.equal(decide(c),null,label),make,label);
 });

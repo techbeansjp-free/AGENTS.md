@@ -467,9 +467,14 @@ const oneWord=w=>!!w&&Array.isArray(w.globs)&&Array.isArray(w.exps)&&w.globs.len
 // 'rm -rf /'; which option takes code is not known for such a launcher, so every word is read so: a quoted message that
 // holds a recursive deletion, git commit -m "drop rm -rf old", is refused too); the code that a shell or eval among
 // them runs (sh -c 'rm -rf x'); and the words of a launcher that joins them as code (ssh h 'rm -rf x').
+// The rest of the words after a shell or eval is read as code for the first LAUNCH_CODE_READS of them; past those the
+// command is taken as one that deletes (read then only for a root written in it), so the reading stays linear in the
+// words (each read is of the whole rest: pkexec sh -c "rm x0" sh -c "rm x1" … was quadratic, review 010 L1).
+const LAUNCH_CODE_READS=8;
 function launchDeletes(seen){
  const ws=seen.unread,code=i=>codeDeletes(ws.slice(i).map(w=>w.v).join(' '),1,false);
- return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs|shx)$/.test(name(w))||isTool(w)||codeDeletes(w.v,1,false)||(SHELL.test(name(w))||name(w)==='eval')&&code(i)))||seen.unreadJoin===true&&code(1);
+ let reads=0;
+ return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs|shx)$/.test(name(w))||isTool(w)||codeDeletes(w.v,1,false)||(SHELL.test(name(w))||name(w)==='eval')&&(++reads>LAUNCH_CODE_READS||code(i))))||seen.unreadJoin===true&&code(1);
 }
 // The index of the last word that the find primary at j takes as its operands (its -exec command to the terminator, the
 // value of a test), or j for a primary without them. Without a terminator find fails, so nothing is skipped.
