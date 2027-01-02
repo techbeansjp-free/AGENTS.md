@@ -58,7 +58,8 @@ const START_ONLY=new Set(['lock','member','grant']);
 // #2882 (cause 1): the words and patterns whose hit keeps a change off the docs light path (which has no review) but not off
 // small-code, which keeps one independent review and CI: the code of an API, a route, an endpoint or a model is most of
 // a web backend (src/api/users.ts, routes/items.js, src/models/order.ts). What stays normal in them: a changed line naming
-// authorization (authz-line, as in any file) and the distinctive paths of PROTECTED (auth, login, permission, schema, .sql,
+// authorization (authz-line, as in any file but a test file: #2896) and the distinctive paths of PROTECTED (auth, login,
+// permission, schema, .sql,
 // prisma, db/, migrat, ...). The spec and wire files (openapi, swagger, .proto, graphql, public/) are not soft. #2882
 // (option D): no line or content heuristic for authentication, route registrations or ORM models is added here: lists
 // of them kept leaking (a multi-line route registration, an ORM model under api/), and the protected tier buys only the
