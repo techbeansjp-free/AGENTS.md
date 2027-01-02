@@ -6,7 +6,7 @@ import {riskAuthorization,diffFiles,authorizationFinding} from './authz-guidance
 import {DOCS,changesAuthorization} from './authz-line.mjs';
 import path from 'node:path';
 import {skillFile,ascCli,shellArg,TEST_PATH} from './guidance-section.mjs';
-import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,diffBlocksByPath,withStdinFile} from './source-limits.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,diffBlocksByPath,withStdinFile,DIFF_SUBMODULES} from './source-limits.mjs';
 import {methodRecord,methodLine} from './method-check.mjs';
 import {deployWorkflows,deployReasons,isWorkflowFile} from './workflow-triggers.mjs';
 import {STOP_GRACE_MS,STOP_GRACE_MIN_MS,STOP_GRACE_MAX_MS} from './test-process-group.mjs';
@@ -226,12 +226,12 @@ export function localFiles(worktree,base,ref='HEAD',{paths}={}){
  const mb=mergeBaseOf(worktree,base),files=new Map(),only=paths?['--',...paths.map(p=>`:(literal)${p}`)]:[];
  // Paths are repo-root relative: run every command from the top, also when the worktree is a subdirectory.
  const top=mustIsolated(worktree,['rev-parse','--show-toplevel']).trim();worktree=top;
- const ns=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','-M','--name-status','-z',mb,ref,...only]).split('\0');
+ const ns=mustIsolated(worktree,['diff','--no-ext-diff','--no-color',DIFF_SUBMODULES,'-M','--name-status','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<ns.length&&ns[i];){
   const s=ns[i++][0],a=ns[i++],b=/[RC]/.test(s)?ns[i++]:a;
   files.set(b,{path:b,status:{A:'added',M:'modified',D:'removed',R:'renamed',C:'copied'}[s]??'other',additions:0,deletions:0,binary:false,submodule:false,modeChange:false,symlink:false,addedLines:[],removedLines:[]});
  }
- const nu=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','-M','--numstat','-z',mb,ref,...only]).split('\0');
+ const nu=mustIsolated(worktree,['diff','--no-ext-diff','--no-color',DIFF_SUBMODULES,'-M','--numstat','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<nu.length&&nu[i];){
   const rec=nu[i++],t1=rec.indexOf('\t'),t2=rec.indexOf('\t',t1+1),a=rec.slice(0,t1),d=rec.slice(t1+1,t2),p=rec.slice(t2+1);let path=p;
   if(p==='')path=(i++,nu[i++]);
@@ -239,7 +239,7 @@ export function localFiles(worktree,base,ref='HEAD',{paths}={}){
   if(a==='-'||d==='-')f.binary=true;else{f.additions=Number(a);f.deletions=Number(d);}
  }
  // --no-renames keeps every raw record at 2 -z fields (a rename is already normal through its status).
- const raw=mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-renames','--raw','-z',mb,ref,...only]).split('\0');
+ const raw=mustIsolated(worktree,['diff','--no-ext-diff','--no-color',DIFF_SUBMODULES,'--no-renames','--raw','-z',mb,ref,...only]).split('\0');
  for(let i=0;i<raw.length&&raw[i];i+=2){
   const m=/^:(\d+) (\d+) /.exec(raw[i]),f=files.get(raw[i+1]);if(!m||!f)continue;
   if(m[1]==='160000'||m[2]==='160000')f.submodule=true;
@@ -403,7 +403,7 @@ export function mergeTargetBranches(wt,base){
 export function mergePushPaths(wt,base,ref='HEAD'){
  try{
   const mb=mergeBaseOf(wt,base);
-  const paths=mustIsolated(wt,['diff','--no-ext-diff','--no-renames','--name-only','-z',mb,ref]).split('\0').filter(Boolean);
+  const paths=mustIsolated(wt,['diff','--no-ext-diff',DIFF_SUBMODULES,'--no-renames','--name-only','-z',mb,ref]).split('\0').filter(Boolean);
   if(!paths.length||paths.length>MAX_READ_FILES)return [];
   // HEAD's commits, and one more for the commit of a tree that is not committed yet.
   if(Number(mustIsolated(wt,['rev-list','--count',`${mb}..HEAD`]).trim())>=1000)return [];
@@ -439,7 +439,7 @@ function localDeployWorkflows(wt,base,ref='HEAD'){
  * A diff that cannot be read throws. */
 export function changesTests(worktree,base,ref){
  const top=mustIsolated(worktree,['rev-parse','--show-toplevel']).trim();
- return mustIsolated(top,['diff','--no-ext-diff','--no-renames','--name-only','-z',mergeBaseOf(top,base),ref]).split('\0').some(p=>p&&(isTest(p)||isTestArea(p)));
+ return mustIsolated(top,['diff','--no-ext-diff',DIFF_SUBMODULES,'--no-renames','--name-only','-z',mergeBaseOf(top,base),ref]).split('\0').some(p=>p&&(isTest(p)||isTestArea(p)));
 }
 
 const MAX_LISTED=10,MAX_READ_FILES=200,MAX_READ_BYTES=1024*1024;
@@ -503,7 +503,7 @@ export function riskCheck(worktree,base,{distribution=null}={}){
   // The tier: a dirty tree is normal (the tier is of the committed change). A deploy on merge keeps small-code and is named
   // (deployOnMerge), as merge-check then takes less after the first review (isTestFile).
   if(!dirty)Object.assign(out,{tier:gate.tier,tierReasons:gate.tierReasons});else out.tierReasons=dirtyReasons;
-  Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',out.mergeBase,'HEAD'],true)).digest('hex')});
+  Object.assign(out,{reasons:[...out.reasons,...gate.reasons],stats:gate.stats,files:files.map(f=>f.path),digest:createHash('sha256').update(must(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',DIFF_SUBMODULES,out.mergeBase,'HEAD'],true)).digest('hex')});
   const deploy=localDeployWorkflows(worktree,base);out.reasons.push(...deploy);
   // A plain-document change the light path does not take here (a deploy on merge, a review record) still meets every
   // small-code condition: it is small-code, as merge-check's tier reads it.

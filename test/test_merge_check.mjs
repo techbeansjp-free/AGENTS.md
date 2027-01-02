@@ -3096,8 +3096,10 @@ test('#2876: reviewed base suffix is not stopped by a question published while i
 });
 
 test('reviewed base suffix never substitutes a text review for binary or gitlink content',async t=>{
- for(const options of [{binary:true},{gitlink:true}]){
-  const f=await reviewedBaseSuffixFixture(t,options);
+ // #2864: also where the repository's diff.ignoreSubmodules would drop the gitlink from the diff.
+ for(const options of [{binary:true},{gitlink:true},{gitlink:true,ignoreSubmodules:true}]){
+  const {ignoreSubmodules,...fixture}=options,f=await reviewedBaseSuffixFixture(t,fixture);
+  if(ignoreSubmodules)f.git('config','diff.ignoreSubmodules','all');
   const result=f.check();assert.equal(result.passed,false,JSON.stringify(options));assert.match(detail(result,'reviewEvidence'),/binary or submodule changes/);assert.equal(readLedger(f.repo,['feature']).length,1);
  }
 });

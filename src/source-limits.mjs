@@ -8,6 +8,13 @@ export const SOURCE_BATCH_BYTES=12_000_000;
 export const LOCAL_GIT_TIMEOUT_MILLISECONDS=20000;
 /* Null device for Git config, hooks and attributes paths given to local Git children (#1711). */
 export const GIT_NULL_DEVICE=process.platform==='win32'?'NUL':'/dev/null';
+/** #2864: how every diff that gives or decides the change under review shows a submodule: as Git does with no setting
+ * (a new gitlink commit, and `-dirty` for changed tracked files inside), whatever diff.ignoreSubmodules or
+ * submodule.<name>.ignore (.git/config or .gitmodules) says. Only an option on the command line overrides both; `-c
+ * diff.ignoreSubmodules=none` does not override submodule.<name>.ignore (measured with Git 2.50). `untracked` and not
+ * `none`: with no setting Git does not mark a submodule whose only change is untracked files, which the parent cannot
+ * commit, so a repository without the settings gets the same diff as before. */
+export const DIFF_SUBMODULES='--ignore-submodules=untracked';
 /** Git without inherited routing/config overrides, hooks, global or system attributes or config, or the user's home:
  * the leading options and the environment. Repository-local configuration and .gitattributes still apply. Shared by
  * host-session (the review diff) and risk-check (localFiles), so both read the same change the same way (#2179). */
