@@ -17,18 +17,18 @@ import {reviewContextSection,contextRulePaths} from './review-context.mjs';
 import {ascInstallScope,EDIT_HOOK_PATH} from './project-assets.mjs';
 import {probeNotApplicable,runOnce} from './probe.mjs';
 import {testSlotLease,slotNote} from './test-slots.mjs';
-import {localConfig,localAuthorizationHits,hasTestCommand,testTimeout,testStopGrace,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
+import {riskCheck,localConfig,localAuthorizationHits,hasTestCommand,testTimeout,testStopGrace,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';
 import {methodReviewSection} from './method-check.mjs';
 import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-assets.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch,ledgerRecordsHolding} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons,questionOpenAt,chainFindingList} from './question-decisions.mjs';
+import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons,questionOpenAt,chainFindingList,findingsIdentified} from './question-decisions.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
 import {STATE_DIR as REVIEW_STATE_DIR,reviewStateDir,openChain,additionalBranchFindings,PRE_COMMIT_FILE,PRE_COMMIT_SCHEMA} from './review-record.mjs';
-import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,publishRecord,fenceOf,previousReviews,recheckSection,carriedSection,mergeResolutionSection,deltaSection,startsPhase,MERGE_RESOLUTION_KIND,DELTA_KIND,verdictSection,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,reviewRecord,completeReviewRecord,parseVerdict,remediationNoteSlots,sha256,REMEDIATION_NOTE_MARK,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,loadReviewStatus,entryProblem,reviewGroupProblem,reviewGroupIdentityProblem,carriedScopeMatches,questionIdsForDiff,QUESTION_ID,reviewQuestionProblem,questionOccurrences,questionDispositionGuidance,carriedQuestionId,reviewTimestamp,linkedReviewGroup,previousReviewChainFiles,SPLIT_PLAN_FILE,SPLIT_PLAN_SCHEMA,verifyEvidenceChain,verifyRetainedSplitSnapshots,carriedQuestionsSection,carriedQuestionAnswerEntries,identifiedQuestions,decidedQuestionsSection,decidedFindingsSection,openFindingsOf,FINDING_FULL_ID,findingFullId,carriedQuestionDebt,normalizedNoQuestionResult,designEscalationOf,designEscalationGroup,designEscalationLine,headInBaseWay,questionIssueDetail,questionIssueLine,smallCodeQuick} from './review-evidence.mjs';
 import {sameHeadRecheck,carriedQuestionRecord,carriedQuestionPart,CARRIED_MAX} from './review-evidence.mjs';
 import {distributionMatch,releaseCacheDir,distributionLine} from './distribution-match.mjs';
 
@@ -1146,7 +1146,13 @@ const questionDetailLine=failure=>{
  return `${detail.part?`組${detail.part}: `:''}${questionIssueLine(detail)}\n`;
 };
 const QUESTION_RETRY_NOTE='結果の質問件数または再確認を求めた質問への処置行が不整合で、このレビューは再確認にもmerge-checkにも使えない。是正やcommitの前に、新しい--output-dirで同じレビューをやり直す。';
-export function remediationNote(state,cli=ascCli()){
+/** #2862: risk-check's tier at the reviewed HEAD ({deploy} for small-code, else null; unreadable: null, fail closed). */
+function smallCodeTierAt(targetDirectory,targetHead,base){
+ if(!targetHead||!base)return null;
+ try{const r=riskCheck(targetDirectory,base);return r.head===targetHead&&r.tier==='small-code'?{deploy:Boolean(r.deployOnMerge)}:null;}catch{return null;}
+}
+/** `smallCode`: the tier a caller already read (review-run's risk-check, as options.smallCodeTier), else risk-check here. */
+export function remediationNote(state,cli=ascCli(),smallCode=()=>smallCodeTierAt(state.targetDirectory,state.targetHead,state.diff?.base)){
  const review=state.review,verdict=parseVerdict(state.resultText);
  // #2179 (v0.5.408 bench, A:T3-3): after a Low-only first review the output said nothing of the re-check, and the parent
  // fixed a Low and ended without one. review.md: recorded by default; a fix gets one re-check.
@@ -1227,10 +1233,24 @@ export function remediationNote(state,cli=ascCli()){
  const rule=(review.round?`残ったHigh・Mediumを記録で残さず直し（${caveat}）${CLASS_FIX}`:`High・Mediumを記録で残さず、挙げられた同じ種類の箇所（到達の根拠が無いものは、認可・security・データ消失・信頼境界を除き、質問と同じに1回確かめ、届かなければ直さず記録）も含めてすべて直し（${caveat}）${CLASS_FIX}`)+
   '、同じ是正で小さく安全に直せるLowもまとめて直し、追加の設計判断や大きな変更が必要なLowはPRに記録し';
  const viaReviewRun=state.branch!==null&&state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
+ // #2862: the small-code tier (review-run's nextStep and merge-check's quickReviewed): after a first review without High
+ // or question, a fix needs no re-check, unless the merge starts a deploy (then only a fix of test files alone, with no Medium).
+ // (#2862 review M1) A Medium is taken so only where merge-check reads it from the records, as review-run's mediumIdentified:
+ // this review's result (a split review: its parts, state.findingItems), else the line keeps the re-check.
+ const items=state.findingItems??[{status:{outputDir:state.outputDir,review:{...review,verdict}},result:state.resultText}];
+ const identified=()=>!verdict.medium||findingsIdentified(chainFindingList(items,items));
+ const quick=!hasQuestions&&!reached&&!choose.length?smallCodeQuick({review:{...review,verdict}},[],0,()=>identified()?smallCode():null):null;
+ const recheckFree=viaReviewRun?commitChain(cli,state.targetDirectory,{args:' --host claude',after:null}):null;
+ const quickLow=recheck=>quick.deploy?`段はsmall-codeで、mergeで公開・反映される構成なので、試験のfileだけを直した場合は再確認は要らない${recheckFree?`（${recheckFree}）`:''}。試験のfile以外を直した場合はその後の再確認は必須（省くとmerge-checkが止める）: ${recheck}`:`段はsmall-codeなので、直した場合も再確認は要らない（同じ検証を通してcommitし、merge-checkへ進む。merge-checkがPRのHEADで段を計算し直し、small-codeでなくなっていれば再確認を求める）${recheckFree?`: ${recheckFree}`:`。merge-checkが再確認を求めた場合: ${recheck}`}`;
+ const lowHead=`${head}Lowだけ。${caveat}。それ以外は直さずPRへ記録して終える（再確認は不要）。`;
+ // The same-kind places left unfixed are recorded as in the other Medium lines (probe pre --not-applicable), as review-run prints.
+ const quickMedium=recheck=>`${head}${probeNotApplicableGuidance({...state,review:{...review,verdict}},cli)}段はsmall-code。Highは無い。${rule}、同じ検証を通してcommitする。再確認は要らない（merge-checkがPRのHEADで段を計算し直し、このレビューのMediumを記録から読めないかsmall-codeでなくなっていれば再確認を求める${viaReviewRun?'。review-runの出力の「次:」の行が再確認を求めればそれに従う':''}）${recheckFree?`: ${recheckFree} ／ 再確認を求められた場合: ${recheck}`:`。再確認を求められた場合: ${recheck}`}`;
  if(viaReviewRun&&!hasQuestions&&!reached&&!choose.length){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
   const rr=commitChain(cli,state.targetDirectory,{args:' --host claude'});
+  if(lowOnly&&quick)return `${lowHead}${quickLow(rr)}`;
   if(lowOnly)return `${head}${hasQuestions?'通常の':''}Lowだけ。${'認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は'}直さずPRへ記録して終える（再確認は不要）。直すなら編集と同じBashの末尾で（test→git commit→再確認の順に走る。再確認は必須）: ${rr}`;
+  if(quick&&!quick.deploy)return quickMedium(rr);
   return `${head}${probeNotApplicableGuidance({...state,review:{...review,verdict}},cli)}${rule}、編集と同じBashの末尾で（test→git commit→再確認の順に走り、testが落ちればcommitしない。testを先に別に走らせない。再確認になる）: ${rr}`;
  }
  const commandWith=flags=>`node ${q(cli)} host-session ${state.host} ${q(state.targetDirectory)} --name ${q(name)}${modelOption}${carried} --previous-review ${q(own)}${reached}${flags} --prompt-file ${q(state.promptFile??'<元要求・対象を書いた依頼file>')} --output-dir ${q(next)}${subagent?'':` && cat ${q(next+'/result.txt')}`}`;
@@ -1268,6 +1288,8 @@ export function remediationNote(state,cli=ascCli()){
   return `${head}${branchNote}${questionLow}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする${splitNote('--previous-review')}: ${questionCommand}`;
  }
  // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.
+ if(lowOnly&&quick)return `${lowHead}${quickLow(command)}`;
+ if(quick&&!quick.deploy)return quickMedium(command);
  if(lowOnly)return `${head}Lowだけ。認可の過剰な許可の指摘は重要度の表記によらず直す。それ以外は直さずPRへ記録して終える（再確認は不要）。直すなら${branchNote}同じ検証を通してcommitし、その後の再確認は必須（省くとそのcommitは未レビューで手順は未完了、merge-checkが止める）${splitNote('--previous-review')}: ${command}`;
  // The split note comes before the command, so the command ends the line and pastes as is (#2247 CodeRabbit).
  return `${head}${branchNote}${pre}${reasons}${rule}、同じ検証を通してcommitしてから、${post}再確認をする${splitNote('--previous-review')}: ${command}`;
@@ -1280,9 +1302,9 @@ function noQuestionCompatible(text,state){
  state.review.noQuestionNormalized=normalized.record;return normalized.text;
 }
 /** The result with the note just before the verdict line, only where the verdict still parses the same. */
-export function withRemediationNote(text,state,cli=ascCli()){
+export function withRemediationNote(text,state,cli=ascCli(),smallCode=undefined){
  // A note only: the review stays completed, and why no line was added goes to stderr.
- let note=null;try{note=remediationNote({...state,resultText:text},cli);}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
+ let note=null;try{note=remediationNote({...state,resultText:text},cli,...(smallCode?[smallCode]:[]));}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
  if(!note)return text;
  const lines=text.split('\n'),verdict=JSON.stringify(parseVerdict(text));
  for(const index of remediationNoteSlots(lines)){
@@ -2238,7 +2260,7 @@ export async function runHostSession(options){
   if(!subagent)assertTreeUnchanged({targetDirectory,targetHead,diff:state.diff,review:state.review});
   // The verdict line and the result hash; the subagent route records them when its response is copied (--complete).
   if(!subagent){
-   const resultFile=path.join(outputDir,'result.txt'),response=fs.readFileSync(resultFile,'utf8'),resultText=withRemediationNote(noQuestionCompatible(response,state),state);
+   const resultFile=path.join(outputDir,'result.txt'),response=fs.readFileSync(resultFile,'utf8'),resultText=withRemediationNote(noQuestionCompatible(response,state),state,ascCli(),options.smallCodeTier!==undefined?()=>options.smallCodeTier:undefined);
    if(resultText!==response)publishFile(resultFile,resultText);
    completeReviewRecord(state.review,resultText,state.diff);
   }
@@ -2352,7 +2374,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   const line=`ASC-REVIEW high=${verdict.high} medium=${verdict.medium} low=${verdict.low}${verdict.question===undefined?'':` question=${verdict.question}`}`;
   const ids=verdicts.flatMap((part,index)=>questionIdsForDiff(first.review.round,part.question??0,{...first.diff,split:{...first.diff.split,index:index+1}},index+1,first.review.questionPhase));
   const designEscalation=completed?designEscalationGroup(states.map((status,index)=>({status,result:read(path.join(outputDir,names[index]))}))):null;
-  let note=null;try{note=remediationNote({...first,review:{...first.review,verdict},outputDir,parts,diff:null,resultText:line,designEscalation,split:{root:outputDir,index:0,count,name:options.name,questionIds:ids}});}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
+  let note=null;try{note=remediationNote({...first,review:{...first.review,verdict},outputDir,parts,diff:null,resultText:line,designEscalation,findingItems:states.map((status,index)=>({status,result:read(path.join(outputDir,names[index]))})),split:{root:outputDir,index:0,count,name:options.name,questionIds:ids}},ascCli(),options.smallCodeTier!==undefined?()=>options.smallCodeTier:()=>smallCodeTierAt(targetDirectory,targetHead,diffBase));}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
   if(note){text+=`\n${note}\n`;state.review.remediationNoteSha256=sha256(note);}
   text+=`\n${line}\n`;
  }

@@ -35,10 +35,10 @@ import {riskDistribution} from './distribution-match.mjs';
 import {isTestFile,riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
 import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
-import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp} from './review-evidence.mjs';
+import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp,smallCodeQuick} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
-import {readOnlyGh,githubComRunner,settledQuestionDecisions,chainFindingList,designDecisionReference,DESIGN_DECISION_LINE,capped} from './question-decisions.mjs';
+import {readOnlyGh,githubComRunner,settledQuestionDecisions,chainFindingList,findingsIdentified,designDecisionReference,DESIGN_DECISION_LINE,capped} from './question-decisions.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
@@ -1711,8 +1711,7 @@ export function reviewRunCommands({cli,worktree,args}){
 export function mediumIdentified(evidence,entries){
  if(!evidence?.ok)return false;
  if(!(evidence.counts?.medium>0))return true;
- const list=chainFindingList(evidence.last.items,entries??[]);
- return !list.unread.length&&!list.malformed.length&&!list.findings.some(f=>f.given);
+ return findingsIdentified(chainFindingList(evidence.last.items,entries??[]));
 }
 /**
  * #2778 (review 004 M1): whether `head` is a fix merge-check takes after the chain's one first review without a re-check
@@ -1767,11 +1766,6 @@ export function smallCodeTaken(worktree,{entries,head,base,risk=()=>defaultRiskC
   }
   return {reviewed,files:entries.map(entry=>entry.file).filter(Boolean),deploy};
  }catch{return null;}
-}
-/** The small-code tier of a first review with no High and no question (risk-check's tier, {deploy}), else null. */
-function smallCodeQuick(status,questions,settled,smallCode){
- const v=status.review.verdict;
- return !(status.review.round??0)&&status.review.kind==='initial'&&v.high===0&&!settled&&!questions.length&&!(v.question>0)&&!carriedQuestionDebt(status.review).length?smallCode?.()??null:null;
 }
 /** The line after a call that did not complete a review: this call again, so a --restart is not lost (review L1). */
 const retryLine=cmd=>`ASC review-run: 上の原因を直した後に、同じ引数（--restartを含む）でこの命令を実行する: ${cmd('retry')}`;
@@ -2807,6 +2801,8 @@ export async function runReviewRun(args,deps={}){
   const options=sessionOptions(hsArgs);
   // #2442: this call made the run directory (newRunDir); a guided host-session claims its own (claimRunDirectory).
   options.runDirOwned=true;
+  // #2862: risk-check's tier of the reviewed HEAD, so host-session's line in result.txt says what nextStep says.
+  options.smallCodeTier=r.tier==='small-code'?{deploy:Boolean(r.deployOnMerge)}:null;
   options.refuseCarriedInitial=true;
   options.allowedRetryHashes=[...new Set([...retryHashes,...(initialRetry?.hashes??[])])];
   options.retryBranch=initialRetry?.branch??retryBranch;

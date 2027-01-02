@@ -238,6 +238,12 @@ export function reviewGroupProblem(group,options={}){
  return null;
 }
 /** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
+/** #2778/#2862: the small-code tier of a first review with no High and no question (`smallCode()`: risk-check's tier,
+ * {deploy}, or null), else null. The one condition review-run's next step and host-session's line in result.txt use. */
+export function smallCodeQuick(status,questions,settled,smallCode){
+ const v=status.review.verdict;
+ return !(status.review.round??0)&&status.review.kind==='initial'&&v.high===0&&!settled&&!questions.length&&!(v.question>0)&&!carriedQuestionDebt(status.review).length?smallCode?.()??null:null;
+}
 export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
 /**
  * The heading line under which a Reviewer writes its findings. A re-check gets the whole previous
