@@ -102,7 +102,7 @@ test('#2419 table: a record of uncommitted content of a merged PR branch is judg
  const pr=(headSha=f.merged,mergedAt=LATER)=>()=>[{headSha,mergedAt}];
  assert.throws(()=>f.map(f.head,f.base,f.tip),named,'no merge confirmation: stops and names the branch');
  assert.throws(()=>f.map(f.head,f.base,f.tip,()=>[]),named,'no merged PR: stops');
- assert.throws(()=>f.map(f.head,f.base,f.tip,()=>{throw Error('gh failed');}),error=>named(error)&&error.message.includes('gh failed'),'the PRs cannot be read: a question still stops nothing');
+ assert.throws(()=>f.map(f.head,f.base,f.tip,()=>{throw Error('gh failed');}),error=>named(error)&&error.message.includes('gh failed'),'the PRs cannot be read: stops and says why');
  assert.throws(()=>f.map(f.head,f.base,f.base,pr()),named,'the reviewed HEAD is not in the merge target: stops');
  assert.throws(()=>f.map(f.head,f.base,f.tip,pr(f.merged,EARLIER)),named,'recorded after the PR merged (the name was reused): stops');
  assert.throws(()=>f.map(f.head,f.base,f.tip,pr(f.base)),named,'the merged PR head does not contain the reviewed HEAD: stops');
@@ -122,7 +122,7 @@ test('#2419: a confirmed merged PR does not excuse uncommitted records in this P
  assert.throws(()=>f.map(head,f.base,f.tip,()=>[{headSha:inRange,mergedAt:LATER}]),error=>f.unknown('open findings')(error)&&error.message.includes('(side-topic)'));
 });
 
-test('#2419: review questions of uncommitted content of a merged PR branch use the confirmed merged PR and their time',t=>{
+test('#2419, #2876: review questions of uncommitted content of a merged PR branch stop nothing, whatever its merged PRs say',t=>{
  const f=fixture(t);
  f.question('merged-topic',f.merged,{committedOnly:false});f.git('branch','-q','-D','merged-topic');
  f.git('merge','-q','--no-ff','-m','update from main','main');const head=f.git('rev-parse','HEAD');
