@@ -336,3 +336,17 @@ test('empty blob inventories bound batch headers as well as content bytes',t=>{
  const header=`${'0'.repeat(64)} blob ${SOURCE_BATCH_BYTES}\n`.length+1;
  assert(limit*header+SOURCE_BATCH_BYTES<16*1024*1024);
 });
+// #2864 (review M1, M2): under diff.ignoreSubmodules or submodule.<name>.ignore a plain git diff hides a gitlink, and
+// the Controller's diffs now show it too (DIFF_SUBMODULES). Before any of them, the Controller reads the tree (blobs, not a
+// diff) and refuses a gitlink, so a candidate with one reaches neither the allowedPaths check nor the review diff.
+test('#2864 the Controller refuses a submodule change whatever the repository\'s submodule ignore settings say',t=>{
+ for(const setting of ['diff','gitmodules']){
+  const {root,git,c}=fixture(t);
+  if(setting==='diff')git('config','diff.ignoreSubmodules','all');
+  else fs.writeFileSync(path.join(root,'.gitmodules'),'[submodule "lib"]\n\tpath = vendor/lib\n\turl = ./lib\n\tignore = all\n');
+  fs.mkdirSync(path.join(root,'vendor/lib'),{recursive:true});fs.writeFileSync(path.join(root,'code.txt'),'after');git('add','code.txt');
+  git('update-index','--add','--cacheinfo',`160000,${'1'.repeat(40)},vendor/lib`);git('commit','-qm','candidate with a submodule');
+  assert.equal(git('diff','--name-only',c.base,'HEAD'),'code.txt',`${setting}: a plain git diff hides the submodule`);
+  assert.throws(()=>c.target(),/Unsupported source type at "vendor\/lib" \(mode 160000, commit\)/,setting);
+ }
+});

@@ -4,7 +4,7 @@ import {createExecutionBudget} from './execution-budget.mjs';
 import {runUnitThread} from './unit-thread.mjs';
 import {importUnitCandidate,candidateMatchesContract} from './unit-candidate.mjs';
 import {authorityCommandValidator} from './authority-command.mjs';
-import {withStdinFile} from './source-limits.mjs';
+import {withStdinFile,DIFF_SUBMODULES} from './source-limits.mjs';
 /** Bounded owner-supplied Goal execution. No imported approval/review receipts. */
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {compileGoal} from './goal-plan.mjs';import {AssetController} from './verification-assets.mjs';import {hash,digest,safeName} from './controller.mjs';
@@ -172,7 +172,7 @@ export async function runGoal(input,{agent=runAgent,provider,onEvent=()=>{},exec
     // Result was produced in this invocation. Reobserve exact Git bytes; never consume a saved receipt.
     const uc=new AssetController({...spec,repo,base:before.head,implementer:'unit-observation'});
     const current=uc.git('rev-parse','HEAD').toString().trim();demand(current===result.target.head,'Unit HEAD changed after review');
-    const blobs=uc.blobs(current),changed=uc.git('diff','--no-ext-diff','--no-textconv','--name-only','-z',before.head,current).toString().split('\0').filter(Boolean);
+    const blobs=uc.blobs(current),changed=uc.git('diff','--no-ext-diff','--no-textconv',DIFF_SUBMODULES,'--name-only','-z',before.head,current).toString().split('\0').filter(Boolean);
     demand(changed.length&&changed.every(name=>units.get(id).writePaths.includes(name)),'Unit integration scope mismatch');
     for(const name of changed){if(blobs.has(name))merged.set(name,blobs.get(name));else merged.delete(name);}
    }
