@@ -1243,7 +1243,8 @@ export function remediationNote(state,cli=ascCli(),smallCode=()=>smallCodeTierAt
  const recheckFree=viaReviewRun?commitChain(cli,state.targetDirectory,{args:' --host claude',after:null}):null;
  const quickLow=recheck=>quick.deploy?`段はsmall-codeで、mergeで公開・反映される構成なので、試験のfileだけを直した場合は再確認は要らない${recheckFree?`（${recheckFree}）`:''}。試験のfile以外を直した場合はその後の再確認は必須（省くとmerge-checkが止める）: ${recheck}`:`段はsmall-codeなので、直した場合も再確認は要らない（同じ検証を通してcommitし、merge-checkへ進む。merge-checkがPRのHEADで段を計算し直し、small-codeでなくなっていれば再確認を求める）${recheckFree?`: ${recheckFree}`:`。merge-checkが再確認を求めた場合: ${recheck}`}`;
  const lowHead=`${head}Lowだけ。${caveat}。それ以外は直さずPRへ記録して終える（再確認は不要）。`;
- const quickMedium=recheck=>`${head}段はsmall-code。Highは無い。${rule}、同じ検証を通してcommitする。再確認は要らない（merge-checkがPRのHEADで段を計算し直し、このレビューのMediumを記録から読めないかsmall-codeでなくなっていれば再確認を求める${viaReviewRun?'。review-runの出力の「次:」の行が再確認を求めればそれに従う':''}）${recheckFree?`: ${recheckFree} ／ 再確認を求められた場合: ${recheck}`:`。再確認を求められた場合: ${recheck}`}`;
+ // The same-kind places left unfixed are recorded as in the other Medium lines (probe pre --not-applicable), as review-run prints.
+ const quickMedium=recheck=>`${head}${probeNotApplicableGuidance({...state,review:{...review,verdict}},cli)}段はsmall-code。Highは無い。${rule}、同じ検証を通してcommitする。再確認は要らない（merge-checkがPRのHEADで段を計算し直し、このレビューのMediumを記録から読めないかsmall-codeでなくなっていれば再確認を求める${viaReviewRun?'。review-runの出力の「次:」の行が再確認を求めればそれに従う':''}）${recheckFree?`: ${recheckFree} ／ 再確認を求められた場合: ${recheck}`:`。再確認を求められた場合: ${recheck}`}`;
  if(viaReviewRun&&!hasQuestions&&!reached&&!choose.length){
   // (CodeRabbit 5th on cddaf73c3) Both calls of the chain: outside Claude Code the --pre-commit call asks for it as well.
   const rr=commitChain(cli,state.targetDirectory,{args:' --host claude'});
