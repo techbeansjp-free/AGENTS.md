@@ -954,7 +954,10 @@ test('#2883: frontend hooks and remove or delete components are small-code; webh
  for(const files of [
   ['src/hooks/useCart.ts','src/hooks/useCart.test.ts'],['src/hooks/useCart.ts','src/hooks/__tests__/useCart.test.tsx'],
   ['src/components/RemoveItemButton.tsx','src/components/RemoveItemButton.test.tsx'],['components/DeleteDialog.vue','components/DeleteDialog.spec.ts'],
+  ['src/components/RemoveItemButton.tsx','src/components/__tests__/RemoveItemButton.test.tsx'],
  ]){const r=riskGate(files.map(p=>code(p,'  const total=1;')),null);assert.equal(r.tier,'small-code',`${files}: ${r.tierReasons.join(';')}`);}
+ // The component of another name, or in another directory, does not bring a test in.
+ for(const files of [['src/components/Cart.tsx','src/components/RemoveItemButton.test.tsx'],['src/other/RemoveItemButton.tsx','src/components/RemoveItemButton.test.tsx'],['src/Remove.ts','src/Remove.test.ts']]){const r=riskGate(files.map(p=>code(p,'  const total=1;')),null);assert.equal(r.tier,'normal',String(files));assert.match(r.tierReasons.join(';'),/protected path for small-code \(hooks\/merge\/deletion\)/,String(files));}
  const smallCode=/protected path for small-code \(hooks\/merge\/deletion\)/;
  for(const p of [
   // webhooks (no billing word in the path) and git hooks: the hook word is the only mark.
@@ -973,6 +976,8 @@ test('#2883: frontend hooks and remove or delete components are small-code; webh
   'src/hooks/useRemoveItem.ts','src/hooks/useDeleteTodo.ts','src/hooks/useRemoveItem.test.ts',
   // the test of a part that is not one: a lower-case name, a webhook, a directory naming removal
   'src/hooks/user.test.ts','src/webhooks/useStripe.test.ts','src/remove/RemoveButton.test.tsx','src/hooks/useCart.test.mjs',
+  // a component's test without its component in the change (review M1 of recheck 2: a service or class test by its name)
+  'src/Remove.test.ts','src/services/DeleteAccount.test.ts','src/git/RemoveWorktree.test.ts','src/components/RemoveItemButton.test.tsx',
  ]){const r=riskGate([code(p,'  const x=1;')],null);assert.equal(r.tier,'normal',p);assert.match(r.tierReasons.join(';'),smallCode,p);}
  // Another rule still wins over the exception: authorization, billing and the guards.
  for(const [p,re] of [
