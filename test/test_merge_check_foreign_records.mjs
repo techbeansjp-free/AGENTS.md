@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {performance} from 'node:perf_hooks';
 import {spawnSync} from 'node:child_process';
 import {reviewStateDir} from '../src/review-run.mjs';
 import {gitPath,linkedReviewStateDir,otherBranchRun} from '../src/review-record.mjs';
@@ -119,16 +120,39 @@ function gitChildren(t,run){
  finally{process.env.PATH=before;}
 }
 
-test('#2885: the Git children of merge-check\'s read of the PR branch\'s open findings do not grow with the worktrees of other branches',{skip:process.platform==='win32'},async t=>{
- const judged=async others=>{
-  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
-  const own=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,own)).status,'completed');
-  for(let i=0;i<others;i++)git(f.repo,'worktree','add','-q','-b',`w${i}`,path.join(f.root,`w${i}`),'main');
-  const statuses=loadReviewStatus([own]).map(entry=>entry.status);
-  return gitChildren(t,()=>openRecord([f.repo],statuses,[],{prBranch:'feature'}));
- };
- // One worktree against four: both add branches after the review (one more read of the branch list, not one per worktree).
- const one=await judged(1),four=await judged(4);
- assert.equal(one.result?.medium,1);assert.equal(four.result?.medium,1);
- assert.equal(four.children,one.children,'no Git child for each worktree of another branch');
+/** `others` worktrees of branches of their own, each holding a completed review (a real one, made in the first and copied
+ * with its branch) and a split review still running (its plan and a running part, no split.json). */
+async function otherWorktrees(t,others){
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const own=path.join(stateOf(f),'001','review');assert.equal((await hostReview(f,f.repo,own)).status,'completed');
+ git(f.repo,'branch','after-review');
+ let completed=null;
+ for(let i=0;i<others;i++){
+  const dir=path.join(f.root,`w${i}`),branch=`w${i}`;git(f.repo,'worktree','add','-q','-b',branch,dir,'main');
+  const state=reviewStateDir(dir),review=path.join(state,'001','review');
+  if(!completed){assert.equal((await hostReview(f,dir,review,'w0 初回')).status,'completed');completed=review;}
+  else{
+   fs.cpSync(completed,review,{recursive:true});
+   const file=path.join(review,'status.json');fs.writeFileSync(file,JSON.stringify({...JSON.parse(fs.readFileSync(file,'utf8')),branch,targetDirectory:dir,outputDir:review})+'\n');
+  }
+  const running=path.join(state,'002','review');fs.mkdirSync(path.join(running,'part-01'),{recursive:true});
+  fs.writeFileSync(path.join(running,SPLIT_PLAN_FILE),JSON.stringify({schema:'asc-review-split-plan/v1',branch,outputDir:running})+'\n');
+  fs.writeFileSync(path.join(running,'part-01','status.json'),JSON.stringify({schema:'asc-host-session/v1',status:'running',branch})+'\n');
+ }
+ return {f,statuses:loadReviewStatus([own]).map(entry=>entry.status),states:Array.from({length:others},(_,i)=>reviewStateDir(path.join(f.root,`w${i}`)))};
+}
+
+test('#2885: with 15 worktrees of other branches (each a completed review and a running split), merge-check\'s read of the PR branch\'s open findings starts no more Git children and judges none of their runs',{skip:process.platform==='win32'},async t=>{
+ const measured={};
+ for(const others of [0,15]){
+  const {f,statuses,states}=await otherWorktrees(t,others),read=fs.readFileSync,judged=[];
+  // A run judged in full has its result.txt read; one skipped has only its record files' branch read.
+  t.mock.method(fs,'readFileSync',(file,...rest)=>{if(path.basename(String(file))==='result.txt'&&states.some(state=>String(file).startsWith(state+path.sep)))judged.push(String(file));return read.call(fs,file,...rest);});
+  const started=performance.now(),{result,children}=gitChildren(t,()=>openRecord([f.repo],statuses,[],{prBranch:'feature'}));
+  measured[others]={ms:Math.round(performance.now()-started),children};
+  t.mock.restoreAll();
+  assert.equal(result?.medium,1,'what feature owes is found');assert.deepEqual(judged,[],'no run of another branch is judged');
+ }
+ t.diagnostic(`openRecord: ${JSON.stringify(measured)}`);
+ assert.equal(measured[15].children,measured[0].children,'no Git child for each worktree of another branch');
 });
