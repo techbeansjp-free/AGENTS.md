@@ -8,7 +8,7 @@ import {chainVerification} from './review-record.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {REVIEW_RUN_NAME,STATE_DIR,verifyEvidenceChain,carriedProblem,MERGE_RESOLUTION_KIND,DELTA_KIND,unfencedLines,resolveReviewLocation,reviewLocationProblem,verifyRetainedSplitSnapshots,retainReviewInventory,findingQuestion,openLastProblem,identifiedQuestions,headInBaseWay} from './review-evidence.mjs';
-import {foreignBranchWorktree,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
+import {foreignBranchWorktree,gitPath,linkedReviewStateDir,openChain,readForeignWorktree,reviewStateDir} from './review-record.mjs';
 import {currentBranch,readLedger,readDetachedLedger,validBranchName,prReviewBranches,relatedReviewBranches,reviewWorktreeLocations,commonDirOf,loadBaseReviewCoverage,reviewScopeContains,reviewRetirementChain,matchesPrReviewBranch} from './review-ledger.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {shellArg} from './guidance-section.mjs';
@@ -612,14 +612,20 @@ function checkOpenWithoutReview(worktree,repo,head,prBranch,mergeBase,snapshots,
  const locations=output=>reviewWorktreeLocations(output,branches);
  retainReviewInventory(snapshots,`review worktrees:${worktree}:${JSON.stringify([...branches].sort())}`,()=>{const output=read(['worktree','list','--porcelain','-z']);return output===null?null:locations(output);},locations(list),{deferred:true});
  // #2550: a question does not stop merge-check; only open High or Medium findings do.
- const open=[];
+ const open=[],common=gitPath(worktree,['rev-parse','--path-format=absolute','--git-common-dir']);
+ // #2885: the related branches every worktree of this repository finds (one common directory: one answer), found once for
+ // the worktrees of other branches; if that fails, each read finds them itself and stops as before.
+ let related;const relatedOnce=()=>{if(related===undefined){try{related=relatedReviewBranches(worktree,branches,snapshots);}catch{related=null;}}return related;};
  for(const record of list.split('\0\0')){
   const [name,...details]=record.split('\0');
   if(!name.startsWith('worktree '))continue;
   const branch=details.find(value=>value.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
   // #2610: a worktree of another branch removed meanwhile is absent; this PR's branches and detached ones still stop.
-  const other=name.slice('worktree '.length),read=own=>openChain(other,{required:true,branches,head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots:own,deferBoundary:true});
-  const owes=foreignBranchWorktree(record,branches)&&path.resolve(other)!==path.resolve(worktree)?readForeignWorktree(worktree,other,record,snapshots,read):read(snapshots);
+  // #2885: another branch's worktree is found from Git's own pointers (no Git child for each one); else Git is asked.
+  const other=name.slice('worktree '.length),foreign=foreignBranchWorktree(record,branches)&&path.resolve(other)!==path.resolve(worktree);
+  const stateDir=(foreign?linkedReviewStateDir(other,common):null)??undefined,known=foreign?relatedOnce():null;
+  const read=own=>openChain(other,{stateDir,required:true,branches:known??branches,related:Boolean(known),head,base:mergeBase,legacyOnly:!branches.includes(branch),snapshots:own,deferBoundary:true});
+  const owes=foreign?readForeignWorktree(worktree,other,record,snapshots,read):read(snapshots);
   if(owes)open.push(owes);
  }
  open.push(...readDetachedLedger(worktree,head,mergeBase,branches,snapshots),...readLedger(worktree,branches,{snapshots}));
