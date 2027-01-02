@@ -182,10 +182,12 @@ function expand(w,vars,ctx){
  if(/(?:^|[^$])\{[^{}]*(?:,|\.\.)[^{}]*\}/.test(text)){
   const values=braceWords(text);
   if(!values)return {unknown:`brace展開 ${text} を使う`};
-  // another user's home in a value (~root{,}, {~root,/tmp/x}) is judged as that word alone (CodeRabbit)
-  const other=values.find(v=>/^~[^/]/.test(v));
-  if(other)return expand({v:other,expand:false},vars,ctx);
-  return {values:values.map(v=>tilde(v,ctx)),brace:true};
+  // each value is judged: another user's home itself in one (~root{,}, {~root,/tmp/x}) is refused as that home
+  // (CodeRabbit); a value below another home ({~root/x,/}) is not read, and the other values still are (review 019 N1)
+  const home=values.find(v=>/^~[A-Za-z_][\w.-]*\/?$/.test(v));
+  if(home)return {otherHome:home,unknown:`他の利用者のhome ${home} を使う`};
+  const rest=values.filter(v=>!/^~[^/]/.test(v));
+  return rest.length?{values:rest.map(v=>tilde(v,ctx)),brace:true}:{unknown:`他の利用者のhomeの下 ${text} を使う`};
  }
  // another user's home itself (~root, ~u/) is a home wherever it is; a path below it stays not read
  if(/^~[^/]/.test(text))return /^~[A-Za-z_][\w.-]*\/?$/.test(text)?{otherHome:text,unknown:`他の利用者のhome ${text} を使う`}:{unknown:`他の利用者のhome ${text.split('/')[0]} を使う`};

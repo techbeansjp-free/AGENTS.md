@@ -50,7 +50,9 @@ const DENY=[
  "find . -name '*' -delete","find . -name .git -exec rm -rf {} +","find /tmp -name '*' -delete",'find . ! -name keep -delete','find . -not -name keep -delete',
  "find . -name a -o -name '*' -delete",'find . -mtime +7 -delete','X=/tmp/a; rm -rf "${X%/*}"','X=/tmp/abc; rm -rf "${X:0:4}"','rm -rf {/tmp,/var/tmp}/*','rm -rf /tmp{,}',
  'sudo -u x rm -rf /','nice -n 10 rm -rf /','env -u V rm -rf /','timeout -s KILL 5 rm -rf /','find . -exec sh -c \'rm -rf "$1"\' _ {} \\;',
- 'ls | xargs sh -c \'rm -rf "$@"\' _','rm -rf ~root','rm -rf ~root{,}','rm -rf {~root,/tmp/safe}','T=$(mktemp -d; echo /); rm -rf "$T"',
+ 'ls | xargs sh -c \'rm -rf "$@"\' _','rm -rf ~root','rm -rf ~root{,}','rm -rf {~root,/tmp/safe}',
+ // review 019 N1: a root in a brace is judged also next to a value below another user's home
+ 'rm -rf {~root/x,/}','rm -rf {/,~u/a}','find {~root/x,/} -delete','T=$(mktemp -d; echo /); rm -rf "$T"',
  // re-review: whole-path tests, .git by regex or a glob, the comma operator, -exec after a wrapper, substitutions
  "find . -path './*' -delete","find . -path '*/*' -exec rm -rf {} +","find . -regex '\\./.*' -delete","find . -regex '.+' -delete",
  "find . -regex '.*/\\.git' -exec rm -rf {} +","find . -name '.gi?' -exec rm -rf {} +",'find . -name x , -delete','find . -exec sudo rm -rf {} +',
@@ -128,7 +130,7 @@ const HIDDEN_PASS=[
 const PASS=[
  // explicit paths inside the working areas (repository and worktrees, /tmp, /var/tmp, the user temp directory)
  `rm -rf ${SP}/work`,`rm -rf "${SP}/run 1"`,'rm -rf node_modules',`rm -rf ${REPO}/.worktrees/2026-x`,'rm -rf /var/tmp/r56','rm -rf /var/folders/qc/sqx/T/tmp.abc123',
- 'rm -rf /tmp/asc-2075-*','rm -rf build/*','rm -rf /tmp/build.$$','cd /tmp/w && rm -rf out','cd sub; rm -rf dist','find dist -name "*.map" -delete','find . -name "*.pyc" -delete',
+ 'rm -rf /tmp/asc-2075-*','rm -rf build/*','rm -rf {~root/x,./build}','rm -rf /tmp/build.$$','cd /tmp/w && rm -rf out','cd sub; rm -rf dist','find dist -name "*.map" -delete','find . -name "*.pyc" -delete',
  // variables assigned in the same command: a literal path, mktemp -d, a loop over literal paths
  'T=$(mktemp -d); trap "rm -rf $T" EXIT; rm -rf "$T"','T=`mktemp -d`; rm -rf $T',`D=${SP}/a; rm -rf "$D"`,'export TMPDIR=/private/var/tmp/asc-2056/tmp; rm -rf "$TMPDIR"',
  `for d in ${SP}/a ${SP}/b; do rm -rf "$d"; done`,'B=/tmp/w; rm -rf "$B/out" "${B}/log"','cd "$D"; cd /tmp/w && rm -rf out','(cd /tmp/w && rm -rf out) && rm -rf dist',
