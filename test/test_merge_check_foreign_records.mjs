@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {spawnSync} from 'node:child_process';
-import {reviewStateDir} from '../src/review-run.mjs';
+import {openChain,reviewStateDir} from '../src/review-run.mjs';
 import {gitPath,linkedReviewStateDir,otherBranchRun} from '../src/review-record.mjs';
 import {concurrentRetry,loadReviewStatus,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
@@ -155,4 +155,33 @@ test('#2885: with 15 worktrees of other branches (each a completed review and a 
  }
  t.diagnostic(`openRecord: ${JSON.stringify(measured)}`);
  assert.equal(measured[15].children,measured[0].children,'no Git child for each worktree of another branch');
+});
+
+test('#2885: a run in another worktree that names a branch of this chain is still judged in full, so its record rewritten during the judgement is read again (and one that keeps changing still stops)',async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
+ const other=path.join(f.root,'other');git(f.repo,'worktree','add','-q','-b','other',other,'main');
+ fs.mkdirSync(path.join(other,'lib'),{recursive:true});fs.writeFileSync(path.join(other,'lib','other.mjs'),'export const other=1;\n');
+ git(other,'add','.');git(other,'commit','-qm','other');
+ const otherState=reviewStateDir(other),status=path.join(otherState,'001','review','status.json');
+ assert.equal((await hostReview(f,other,path.dirname(status),'other 初回')).status,'completed');
+ // `other` is one of this chain's branches (a branch merged into it): its worktree's runs are what the chain owes.
+ const rewrite=times=>{
+  const read=fs.readdirSync;let reads=0,writes=0;
+  t.mock.method(fs,'readdirSync',(dir,...rest)=>{
+   if(String(dir)===otherState&&reads++>0&&writes<times){
+    // The same record in other bytes than it has now (a writer publishing it again).
+    const text=fs.readFileSync(status,'utf8'),record=JSON.parse(text),compact=JSON.stringify(record)+'\n';
+    fs.writeFileSync(status,text===compact?JSON.stringify(record,null,2)+'\n':compact);writes++;
+   }
+   return read(dir,...rest);
+  });
+  return ()=>writes;
+ };
+ let waits=countWaits(t),writes=rewrite(1);
+ assert(openChain(f.repo,{required:true,branches:['feature','other']})?.medium>=2,'what feature and other owe');
+ assert.equal(writes(),1);assert(waits.length>=1,'the change to a record of this chain is read again');
+ t.mock.restoreAll();waits=countWaits(t);rewrite(Infinity);
+ assert.throws(()=>openChain(f.repo,{required:true,branches:['feature','other']}),/changed during validation/);
+ assert.equal(waits.length,3,'each bounded wait once, then the stop');
 });
