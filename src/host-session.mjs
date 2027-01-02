@@ -1178,7 +1178,7 @@ export function remediationNote(state,cli=ascCli()){
  const ids=asked?questionIdsForDiff(review.round,asked,state.diff,split?'<再確認に渡す順>':null,review.questionPhase):[];
  const questionLabel=state.split?.questionIds?.join('、')??`${ids[0]}${asked>1?`〜Q${asked}`:''}`;
  const question=asked?`質問${asked}件（${questionLabel}）${questionDispositionGuidance}`:'';
- const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置とasc-question-sourceをPR本文に記録する。`).join('')+(inherited.length&&review.kind==='initial'&&!mergeCheck?'この初回のレビューが引き継いだ質問に「resolved」と答え、High・Mediumが0なら、その質問は対象内でも再確認なしに確認済みと数える（#2416。merge-checkが答えを照合する）。':'');
+ const inheritedNote=(inherited.length&&!asked?`未処置の質問${questionDispositionGuidance}`:'')+inherited.map(record=>`引き継いだ質問 ${Array.from({length:record.count},(_,i)=>carriedQuestionId(record.source,i+1)).join('、')} の処置を決める。`).join('')+(inherited.length&&review.kind==='initial'&&!mergeCheck?'この初回のレビューが引き継いだ質問に「resolved」と答え、High・Mediumが0なら、その質問は対象内でも再確認なしに確認済みと数える（#2416。merge-checkが答えを照合する）。':'');
  // Keep the question records required by merge-check, but the design decision takes precedence over launching another review.
  if(design?.kind==='escalate')return `${REMEDIATION_NOTE_MARK}${designEscalationLine(design)}${hasQuestions?` ${inheritedNote}${question}承認された設計が決まるまでは、質問の到達の確認と記録を進め、是正と再確認の起動は待つ。`:''}`;
  if(!found&&!lowOnly&&!hasQuestions&&!lastLow)return `${REMEDIATION_NOTE_MARK}${inheritedNote}`;
@@ -1262,9 +1262,9 @@ export function remediationNote(state,cli=ascCli()){
  if(!found&&hasQuestions){
   const questionLow=verdict.low>0?`${lowOnly?'認可の過剰な許可の指摘は重要度の表記によらず直す。':'認可の過剰な許可は判断者へ報告する。'}質問の是正が必要なら、同じ是正で小さく安全に直せるLowもまとめて直し、それ以外のLowはPRへ記録する。通常のLowだけなら再確認は不要。`:'';
   // CodeRabbit on #2868: an unreached question alone changes nothing, and host-session refuses a re-check of the same HEAD
-  // without an in-scope question (remediationScope), so the unreached route is the PR record; its re-check command is
+  // without an in-scope question (remediationScope), so the unreached route needs no re-check; its re-check command is
   // offered only after a committed Low fix (as review-run's question lines say). The line still ends with a command.
-  const questionCommand=choose.length?`質問${choose.join('、')}ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届かなければ（未確認）は${verdict.low>0?'、Lowを直してcommitしなければ':''}再確認は要らない（PR本文に記録する）。届いたら（対象内）: ${commandWith(flagsOf('--in-scope-question'))}${verdict.low>0?` ／ 届かない質問を残してLowを直してcommitしたなら（未確認）: ${commandWith(flagsOf('--unreached-question'))}`:''}`:command;
+  const questionCommand=choose.length?`質問${choose.join('、')}ごとに到達で選ぶ（ASCは選ばない。処置の無い再確認は起動前に止まる）。届かなければ（未確認）の質問だけなら${verdict.low>0?'、Lowを直してcommitしない限り':''}再確認は要らない（変えるものの無い同じHEADの再確認は起動できない）。届いたら（対象内）: ${commandWith(flagsOf('--in-scope-question'))}${verdict.low>0?` ／ 届かない質問を残してLowを直してcommitしたなら（未確認）: ${commandWith(flagsOf('--unreached-question'))}`:''}`:command;
   return `${head}${branchNote}${questionLow}是正で変更した場合は同じ検証を通してcommitし、届いた質問が既に是正済みなら同じHEADのまま、対象内の質問には--in-scope-question <id>を付けて再確認をする${splitNote('--previous-review')}: ${questionCommand}`;
  }
  // #2179 (path A): 2 of 4 parents read 「直したら…再確認をする」 as optional and skipped it: the duty and its outcome come first.

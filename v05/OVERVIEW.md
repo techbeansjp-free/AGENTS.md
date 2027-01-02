@@ -18,18 +18,17 @@ Claude Codeを登録すると、`--apply`は次も既定で加える。どれも
 | --- | --- | --- | --- |
 | `edit-context` | `PreToolUse`（`Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|Agent\|Task`） | 変更の直前に案内を示す。取り消せない再帰削除と、ASCの作業の決まり（merge・commit・memoryへの書込み等）に反する操作を拒否する。確認は求めない。規則を未提示のsessionの最初のモデル指定の起動は1回拒否し規則を示す | `--no-edit-hook` |
 | `spec-check` | `PostToolUse`（`Edit\|Write\|MultiEdit`） | 仕様書の編集直後に点検（止めない） | `--no-spec-hook` |
-| `resume-context` | `SessionStart`（`startup\|compact\|clear`） | compaction・`/clear`後に現在地、起動時は委任の起票の行だけを示す | `--no-resume-hook` |
+| `resume-context` | `SessionStart`（`startup\|compact\|clear`） | compaction・`/clear`後に現在地、起動時は委任の起票の行だけを示す（起動時はネットワークを使わない） | `--no-resume-hook` |
 | `secret-guard` | `UserPromptSubmit` | 秘密らしい文字列を含む入力を送信前に止める（完全ではない。貼った値は再発行する） | `--no-secret-guard-hook` |
-| `delegation-stop` | `Stop` | 委任済みの起票を利用者に委ねる応答と、未レビューのcommitを残す応答に1回案内を出す | `--no-delegation-stop-hook` |
 | `prompt-context` | `UserPromptSubmit` | merge・許可・委譲の語を含む入力に、その規則を添える | `--no-prompt-context-hook` |
 | ASCを読む契機 | `CLAUDE.md`末尾の塊 | 該当する依頼でSkill本文を読ませる | `--no-read-trigger` |
 
-一部は`env`（個人だけなら`.claude/settings.local.json`）の`ASC_SECRET_GUARD=0`（秘密の検査）、`ASC_DELEGATION_STOP=0`・`ASC_REVIEW_STOP=0`（応答の終わりの案内。Claudeは`ASC_STOP_BLOCK=1`で止める。`codex exec`は案内を表示せず既定で止め、`=0`では止めず案内も見えない）、`ASC_PROMPT_CONTEXT=0`（規則の添付）、`ASC_NOTIFY=0`（通知）で外せる。`ASC_MERGE_GUARD=1`でmergeも止める。案内と再帰削除の判定、モデル指定の起動の拒否は残る。
+一部は`env`（個人だけなら`.claude/settings.local.json`）の`ASC_SECRET_GUARD=0`（秘密の検査）、`ASC_PROMPT_CONTEXT=0`（規則の添付）、`ASC_NOTIFY=0`（通知）で外せる。`ASC_MERGE_GUARD=1`でmergeも止める。案内と再帰削除の判定、モデル指定の起動の拒否は残る。
 
-採用後に外すには、Host設定の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体は`uninstall <dir>`で確かめ、`--apply`で管理資産・Host入口と、採用を記録したhook（既定の6つのhookと通知・shimのうち）を取り除く。形が1つでも違えばhookは全部残し、消し方を示す。利用者のfile、`CLAUDE.md`の塊、手で書いた項目は残す。
+採用後に外すには、Host設定の項目か`CLAUDE.md`の塊を手で消す（再提案されない）。全体は`uninstall <dir>`で確かめ、`--apply`で管理資産・Host入口と、採用を記録したhook（既定の5つのhookと通知・shimのうち）を取り除く。形が1つでも違えばhookは全部残し、消し方を示す。利用者のfile、`CLAUDE.md`の塊、手で書いた項目は残す。
 
 既定で入らないもの：`notify`（確認待ち・入力待ちのOS通知。`--notify-hook`で加える）、`exec-shim`（gh・git起動時。`--exec-shim-hook`）、Hostの許可設定（`permissions`。利用者が書く。[例](USAGE.md#取り消せない操作を確認つきにする)）。
-Slackへは`notify`と個人の環境変数`ASC_NOTIFY_SLACK_WEBHOOK`（秘密のURL。fileに書かない）で送る。Codexは`.codex/hooks.json`（信頼承認要）。
+Slackへは`notify`と個人の環境変数`ASC_NOTIFY_SLACK_WEBHOOK`（秘密のURL。fileに書かない）で送る。Codexは`.codex/hooks.json`（信頼承認要）。以前の版が足した`Stop`の項目（`delegation-stop`）は廃止し、未編集なら`--apply`で取り除く。
 
 ## 利用者が決めること
 

@@ -385,7 +385,7 @@ export const QUESTIONS_HEADING='## ASC questions';
 // The answer line of a reached question is read in its exact form (questionResponseProblem): a reason after resolved, text
 // after the bracket, marks around the id or a range of lines make it malformed, and the review unusable.
 const ANSWER_FORM='Write each such answer line alone and exactly in that form: nothing after resolved or after the closing bracket, no marks around the id, and one line number in <file:line>.';
-export const questionDispositionGuidance='は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含めPR本文に「asc-question <id> 対象内」と書き再確認に--in-scope-question <id>を付け、届かなければ「asc-question <id> 未確認 探した場所: <場所>」と書く（対象外とは決めない。依頼に無い対象の仕様を問う質問は、依頼の文言どおりでほかの挙動を変えない既定で進め、その行の末尾に「仮の決定: <内容>」を足す（PRが無ければ報告に書く）。未確認は判断者の記録までmerge-checkが止める（baseのreview-evidence.jsonが未確認を認める場合を除く。allowUnconfirmedQuestionsがtrueでも、保護したpathは判断者の記録が要る）が、commit・PRの提出・報告は待たない（完了の判断・Issueのclose・mergeは記録を待つ）。その件数・id・仮の決定と変え方を判断者が決めるまで毎回の報告の先頭に書き、決定を求める問いで終えない。review.md「質問の処置」）。各質問の発行元status.jsonのSHA-256をPR本文に「asc-question-source <id> <hash>」として記録する。本文の<…>はbacktickで囲む（囲まないとHTMLとして読まれ、後ろの記録が読まれない）。';
+export const questionDispositionGuidance='は直さず、各1回だけ到達を確かめる（要求の文・Issue・Reviewerが見ていない呼出し元）。届けばMediumとして是正に含め再確認に--in-scope-question <id>を付け、届かなければ再確認に--unreached-question <id>を付ける（対象外とは決めない。依頼に無い対象の仕様を問う質問は、依頼の文言どおりでほかの挙動を変えない既定で進め、探した場所・仮の決定と変え方を報告に書き、決定を求める問いで終えない。質問はmerge-checkを止めず、PR本文への記録も要らない。review.md「質問の処置」）。';
 /** #2179 independent review M3: a first review taken with --diff-path that covers only part of the change (its ids carry the part). */
 export const partialDiff=diff=>Boolean(diff)&&Array.isArray(diff.coveredPathList)&&Number.isSafeInteger(diff.changedPaths)&&diff.coveredPathList.length<diff.changedPaths;
 /**
@@ -645,13 +645,8 @@ function questionLines(text,why=null,examples=null){
 export function questionRecordLines(text){return questionLines(text).filter(item=>item.record).map(item=>item.line);}
 // The raw start of a PR-body record (asc-question / asc-question-source); the decision line belongs to PR comments.
 const RECORD_MARK=/^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?asc-question(?:-source)?(?![\w-])/;
-/** Lines outside code and block quotes that look like question records but are not read as records, with the reason.
- * They stay unread (a record hidden from the rendered body must not count); merge-check names them instead (#2401). */
-export function hiddenQuestionRecords(text){const why=new Map();questionLines(text,why);return [...why.values()];}
 // #2471: a record mark that code wraps (`asc-question …`) or that follows blanks: the start of an example line.
 const EXAMPLE_MARK=/^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)?(?:\*\*|__)?`*\s*asc-question(?:-source)?(?![\w-])/;
-/** #2471: lines outside fenced code that look like a PR-body record but are code (inline or indented), with the reason. */
-export function exampleQuestionRecords(text){const examples=new Map();questionLines(text,null,examples);return [...examples.values()];}
 /** GitHub and host-session both produce UTC timestamps. Reject impossible calendar dates and non-string input. */
 export function reviewTimestamp(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return NaN;
@@ -1379,7 +1374,7 @@ export function completeReviewRecord(record,resultText,diff=null){
  // A part of a split first review cannot know its place among the parts (partOrder), so it records the form (M3).
  const asked=record.verdict?.question??0,round=Number.isInteger(record.round)?record.round:0;
  if(asked>0)record.questions={count:asked,...(!diff?.split&&!round&&partialDiff(diff)?{idForm:`r0.<part>-Q1..Q${asked}`}:{ids:questionIdsForDiff(round,asked,diff,null,record.questionPhase)}),
-  open:`Each question needs its record in the PR body before the change is reported ready: "asc-question <id> 対象内" (and the re-check gets --in-scope-question <id>) or "asc-question <id> 未確認 探した場所: <places>" (review.md 質問の処置). merge-check fails on a missing record, on an 未確認 the decision owner has not decided, and on a 対象内 no re-check confirmed.`};
+  open:`Check once whether each question is reached: a reached one is fixed as a Medium and the re-check gets --in-scope-question <id>; an unreached one gets --unreached-question <id> and is reported with the places searched (review.md 質問の処置). merge-check needs no record of the questions.`};
  else delete record.questions;
  const mismatch=questionCountProblem(resultText,record.verdict);
  if(mismatch){record.questionCount=mismatch;process.stderr.write(`ASC WARNING: ${mismatch}.\n`);}
@@ -1487,7 +1482,7 @@ export function undeclaredQuestionsOf(dirs,options){
 }
 /** #2471: the stop before a re-check launch when undeclaredQuestions names any; code ASC_QUESTION_UNDECLARED, ids in `pending`. */
 function undeclaredQuestionError(pending){
- return Object.assign(Error(`#2471: this re-check names no disposition for question(s) ${pending.join(', ')} of its chain, so it would spend a round without confirming them and merge-check would refuse a 対象内 one later. Nothing was launched. Add to the same command, for each: --in-scope-question <id> when its reach was found (fix it as a Medium; PR body "asc-question <id> 対象内") or --unreached-question <id> when it was not (PR body "asc-question <id> 未確認 探した場所: <places>")`),{code:'ASC_QUESTION_UNDECLARED',pending});
+ return Object.assign(Error(`#2471: this re-check names no disposition for question(s) ${pending.join(', ')} of its chain, so it would spend a round without confirming them. Nothing was launched. Add to the same command, for each: --in-scope-question <id> when its reach was found (fix it as a Medium) or --unreached-question <id> when it was not (no PR body record is needed)`),{code:'ASC_QUESTION_UNDECLARED',pending});
 }
 
 /**

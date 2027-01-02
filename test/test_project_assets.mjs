@@ -1055,7 +1055,8 @@ test('Codex hooks are previewed, registered, reused and removed without touching
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.work,file))).hooks.Stop.length,1);
  assert(projectAssets(f.work,{...opts,apply:true}).applied);
  const installed=JSON.parse(fs.readFileSync(path.join(f.work,file))),hooks=installed.hooks;
- assert.equal(hooks.Stop.length,2);
+ // #2681: the Stop entry is retired; only the owner's stays.
+ assert.equal(hooks.Stop.length,1);
  assert.equal(hooks.PreToolUse.length,1);
  assert.equal(hooks.UserPromptSubmit.length,2);
  assert.equal(projectAssets(f.work,{...opts,apply:true}).recordChanged,false);
