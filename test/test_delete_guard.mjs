@@ -52,7 +52,7 @@ const DENY=[
  'sudo -u x rm -rf /','nice -n 10 rm -rf /','env -u V rm -rf /','timeout -s KILL 5 rm -rf /','find . -exec sh -c \'rm -rf "$1"\' _ {} \\;',
  'ls | xargs sh -c \'rm -rf "$@"\' _','rm -rf ~root','rm -rf ~root{,}','rm -rf {~root,/tmp/safe}',
  // review 019 N1: a root in a brace is judged also next to a value below another user's home
- 'rm -rf {~root/x,/}','rm -rf {/,~u/a}','find {~root/x,/} -delete','T=$(mktemp -d; echo /); rm -rf "$T"',
+ 'rm -rf {~root/x,/}','rm -rf {/,~u/a}','find {~root/x,/} -delete','rm -rf {~root/keep,~root}','T=$(mktemp -d; echo /); rm -rf "$T"',
  // re-review: whole-path tests, .git by regex or a glob, the comma operator, -exec after a wrapper, substitutions
  "find . -path './*' -delete","find . -path '*/*' -exec rm -rf {} +","find . -regex '\\./.*' -delete","find . -regex '.+' -delete",
  "find . -regex '.*/\\.git' -exec rm -rf {} +","find . -name '.gi?' -exec rm -rf {} +",'find . -name x , -delete','find . -exec sudo rm -rf {} +',
