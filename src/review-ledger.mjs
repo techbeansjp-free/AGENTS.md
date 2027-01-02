@@ -283,7 +283,7 @@ function cleanReviewScope(commonDir,open,snapshots){
  // independently checked. In particular an actual initial scope may never disagree with the durable scope.
  const seen=new Set();
  for(let depth=0;group.length;depth++){
-  if(depth>=64||!sameReviewRepository(commonDir,group)||reviewGroupIdentityProblem(group))return false;
+  if(!sameReviewRepository(commonDir,group)||reviewGroupIdentityProblem(group))return false;
   // Only a terminal debt record with a previously established committed scope may use verified failed-question evidence.
   // All preceding groups and the successor used by merge-check still need completed evidence.
   if(group.some(entry=>{

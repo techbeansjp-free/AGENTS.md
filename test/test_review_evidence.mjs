@@ -6,12 +6,12 @@ import {execFileSync} from 'node:child_process';
 import {execFileBounded} from './helpers/load-bounds.mjs';
 import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
+import {QUESTION_ID,previousReviewChainFiles,reviewGroupProblem,reviewGroupIdentityProblem,entryProblem,verifyEvidenceChain,validDetachedBranches,resolveReviewLocation,linkedReviewGroup,readRetainedSplitIndex} from '../src/review-evidence.mjs';
 import {reviewRecord,completeReviewRecord,parseVerdict,verdictSection,recheckSection,readReviewOutput,loadReviewStatus,previousReviews,undeclaredQuestions,sha256,withoutRemediationNote,questionIds,listedQuestions,questionOccurrences,questionCountProblem,emptyQuestionRecord,normalizedNoQuestionResult,carriedQuestionTexts,questionResponseProblem,missingQuestionAnswers,questionFillPrompt,fillQuestionAnswers,questionRecordLines,unfencedLines,questionIssueDetail,reviewQuestionProblem,REMEDIATION_NOTE_MARK,reviewTransitions,MERGE_RESOLUTION_KIND,DELTA_KIND} from '../src/review-evidence.mjs';
 
 // #2306 (astra M2): one table of what may follow a review, used by the launch (previousReviews) and by the evidence
 // (verifyEvidenceChain). Rows: the kind and round of the review just done and the High and Medium it left.
-test('reviewTransitions: a re-check follows open findings up to the limit or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none',()=>{
+test('reviewTransitions: a re-check follows open findings at any round or a first review; the check of base merge resolutions and the re-check of later commits follow any review that left none',()=>{
  const R=(kind,round)=>({kind:'remediation',round:round+1}),M={kind:MERGE_RESOLUTION_KIND,round:0},D={kind:DELTA_KIND,round:0},O={refused:'open'};
  const rows=[
   // kind, round, open -> recheck, mergeResolution, delta (#2411: the commits after a review that left none)
@@ -20,11 +20,13 @@ test('reviewTransitions: a re-check follows open findings up to the limit or a f
   ['remediation',1,0,{refused:'closed'},M,D],         // a closed chain: no re-check of findings; later commits get their diff checked
   ['remediation',1,1,R('remediation',1),O,O],
   ['remediation',2,0,{refused:'closed'},M,D],         // after two re-checks too
-  ['remediation',2,1,{refused:'limit'},O,O],          // the loop stops at MAX_RECHECKS, also for later commits
+  ['remediation',2,1,R('remediation',2),O,O],         // #2865: no round limit, a third re-check follows
+  ['remediation',7,1,R('remediation',7),O,O],         // and any later one
+  ['remediation',7,0,{refused:'closed'},M,D],
   [MERGE_RESOLUTION_KIND,0,0,{refused:'closed'},M,D], // a check that left none
   [MERGE_RESOLUTION_KIND,0,1,R(MERGE_RESOLUTION_KIND,0),O,O], // its findings are fixed like a first review's
   [DELTA_KIND,0,0,{refused:'closed'},M,D],            // a re-check of later commits that left none
-  [DELTA_KIND,0,1,R(DELTA_KIND,0),O,O],               // its findings are fixed like a first review's, at most twice
+  [DELTA_KIND,0,1,R(DELTA_KIND,0),O,O],               // its findings are fixed like a first review's
  ];
  for(const [kind,round,open,recheck,mergeResolution,delta] of rows)assert.deepEqual(reviewTransitions({kind,round,open}),{recheck,mergeResolution,delta},`${kind} ${round} open=${open}`);
 });
@@ -349,7 +351,7 @@ test('the request sections: the same kind is asked only first, and a re-check fe
  assert(verdictSection('remediation').includes('Do not repeat a previous question; list and count only new ones.')&&!verdictSection('initial').includes('previous question'));
  assert.deepEqual(questionIds(0,2),['r0-Q1','r0-Q2']);assert.deepEqual(questionIds(1,1),['r1-Q1']);assert.deepEqual(questionIds(0,1,2),['r0.2-Q1']);assert.deepEqual(questionIds(2,0),[]);
  const section=recheckSection({round:1,previous:[{outputDir:'/o',targetHead:'a'.repeat(40),result:'H1 ```inner```\nASC-REVIEW high=1 medium=0 low=0\n'}],mergeNote:null});
- assert.match(section,/re-check 1 of 2 at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
+ assert.match(section,/This is re-check 1\. /);assert.doesNotMatch(section,/at most/);assert.match(section,/````text\n### \/o\nH1 ```inner```/);
 });
 // #2179 (owner: quality is not lowered for cost): which way the severity text tips each kind of finding. "keep": named
 // inside the one "Always at least Medium and never a Question" sentence, so neither a missing reach nor an unknown one
@@ -1196,4 +1198,34 @@ test('#2834: carriedQuestionText keeps the questions part only when it reads as 
   assert.equal(carriedQuestionMatches({...carried,...bad},record),false,JSON.stringify(Object.keys(bad)));
  const none={source:record.source,count:1,raisedAt:null};
  assert.equal(carriedQuestionMatches(carriedQuestionRecord(none),none),true);
+});
+
+test('#2865: a question id of any re-check round is read (no round limit; rounds past 99 too)',()=>{
+ for(const id of ['r0-Q1','r99-Q2','r100-Q1','r1234.5-Q3',`r150-${'a'.repeat(64)}-Q1`])assert.match(id,QUESTION_ID,id);
+ assert.doesNotMatch('r12345-Q1',QUESTION_ID);
+});
+
+test('#2865: a chain of more than 65 generations is read to its first review; a repeated status.json still stops it',t=>{
+ const root=tempDir('asc-long-chain-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const write=(name,status,result)=>{const dir=path.join(root,name);fs.mkdirSync(dir);const bytes=JSON.stringify(status);fs.writeFileSync(path.join(dir,'status.json'),bytes);fs.writeFileSync(path.join(dir,'result.txt'),result);return {dir:fs.realpathSync(dir),sha:sha256(bytes)};};
+ const status=(result,review={})=>({schema:'asc-host-session/v1',status:'completed',targetHead:'a'.repeat(40),diff:{paths:[],changedPaths:2,changedPathsSha256:sha256('a\0b'),coveredPathList:['a','b']},
+  review:{schema:'asc-review-evidence/v1',kind:'initial',round:0,base:'main',previous:[],worktree:{tracked:0,untracked:0},verdict:parseVerdict(result),resultSha256:sha256(result),...review}});
+ const first='## ASC questions\nQ1 a\n## ASC findings\n- M1 c\nASC-REVIEW high=0 medium=1 low=0 question=1\n';
+ let last=write('r0',status(first),first);
+ // 70 re-checks, each leaving the Medium open: the chain is 71 generations (the old walk stopped at 64).
+ const GENERATIONS=71;
+ for(let round=1;round<GENERATIONS;round++){
+  const result='- M1 c: unresolved (a:1, still)\nASC-REVIEW high=0 medium=1 low=0\n';
+  const recheck=status(result,{kind:'remediation',round,previous:[{outputDir:last.dir,statusSha256:last.sha,targetHead:'a'.repeat(40)}]});
+  recheck.diff.mergeBase='a'.repeat(40);
+  last=write(`r${round}`,recheck,result);
+ }
+ const back=previousReviews([last.dir],{unreachedIds:['r0-Q1']});
+ assert.equal(back.round,GENERATIONS,'the next re-check is round 71');
+ assert.throws(()=>previousReviews([last.dir]),/no disposition for question\(s\) r0-Q1 /,'the first review\'s question is found 70 generations back');
+ const files=previousReviewChainFiles([last.dir]);
+ assert.equal(files.length,GENERATIONS);assert.equal(files[0],path.join(root,'r0','status.json'));assert.equal(files.at(-1),path.join(last.dir,'status.json'));
+ // A status.json named twice is still refused as a duplicate, at any length.
+ fs.symlinkSync(last.dir,path.join(root,'again'));
+ assert.throws(()=>previousReviewChainFiles([last.dir,path.join(root,'again')]),/The review chain repeats a status\.json \(a duplicate or cycle\)/);
 });

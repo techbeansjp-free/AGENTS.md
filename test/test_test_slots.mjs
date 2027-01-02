@@ -340,7 +340,7 @@ test("host-session's re-check gate runs the declared test inside a slot, and pas
  fs.rmSync(out);
  // #2784: the pass above is recorded for this tree and would be taken; without it the gate runs the test again.
  fs.rmSync(path.join(reviewStateDir(r.dir),'recheck-test.json'));
- await assert.rejects(recheckTestGate({targetDirectory:r.dir,targetHead:r.head,decide:()=>null,slot:pastWait(t)}),/再確認を起動していない。宣言されたtest（.*）を始めていない。試験の枠を0分1秒待っても取れなかった.*再確認の回数は消費していない。/);
+ await assert.rejects(recheckTestGate({targetDirectory:r.dir,targetHead:r.head,decide:()=>null,slot:pastWait(t)}),/再確認を起動していない。宣言されたtest（.*）を始めていない。試験の枠を0分1秒待っても取れなかった/);
  assert.equal(fs.existsSync(out),false,'the test did not run');
 });
 

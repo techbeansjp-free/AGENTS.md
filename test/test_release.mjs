@@ -184,7 +184,9 @@ test('native-verification.yml skips macos in the merge queue and runs it on pull
  const on=/^on:\n((?: .*\n|\s*\n)+?)(?=\S)/m.exec(text)?.[1]??'';
  assert.match(on,/^ {2}pull_request:$/m);assert.match(on,/^ {2}merge_group:\n {4}types: \[checks_requested\]$/m);
  assert.match(on,/^ {2}push:\n {4}branches: \[main\]$/m);
- assert.match(text,/^ {2}macos:\n {4}name: macos\n(?: {4}#.*\n)* {4}if: github\.event_name != 'merge_group'\n {4}runs-on: macos-latest$/m);
+ // #2859 (quality contract 52): on the push, macos needs reuse and leaves macOS only when the PR run tested the same tree;
+ // !cancelled() keeps it running when reuse is skipped (pull_request) or failed.
+ assert.match(text,/^ {2}macos:\n {4}name: macos\n(?: {4}#.*\n)* {4}needs: reuse\n(?: {4}#.*\n)* {4}if: \$\{\{ !cancelled\(\) && github\.event_name != 'merge_group' \}\}\n {4}runs-on: \$\{\{ needs\.reuse\.outputs\.reuse == 'true' && 'ubuntu-24\.04' \|\| 'macos-latest' \}\}$/m);
  // A step-level skip would leave the job, and its runner, in the queue.
  assert.equal((text.match(/merge_group'/g)??[]).length,1);
 });

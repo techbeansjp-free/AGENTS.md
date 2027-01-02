@@ -61,7 +61,7 @@ test('re-check gate: a declaration on the work branch only does not lengthen the
 test('re-check gate: a declared value out of range stops before the test, as review-run does',async t=>{
  const {root,head}=repo(t,{testTimeoutMs:5});
  const c=clock();
- await assert.rejects(()=>recheckTestGate({targetDirectory:root,targetHead:head,base:'main',bound:c.bound}),/^Error: ASC host-session: 再確認を起動していない。.*testTimeoutMs（5）.*再確認の回数は消費していない。$/s);
+ await assert.rejects(()=>recheckTestGate({targetDirectory:root,targetHead:head,base:'main',bound:c.bound}),/^Error: ASC host-session: 再確認を起動していない。.*testTimeoutMs（5）/s);
  assert.deepEqual(c.seen,[],'nothing ran');
 });
 
