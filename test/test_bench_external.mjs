@@ -8,6 +8,9 @@ import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/be
 import {spawnBounded, TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {waitSource} from './helpers/peer-file.mjs';
 import {STANDARD_SCHEMA, benchHashes, compareStandardConditions} from '../bench/lib.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 // #2183 未公開課題（standard --tasks-dir）。課題の中身を公開しないため、testの中で中身の無い合成の課題を作って使う。
 const BENCH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bench');
