@@ -950,6 +950,11 @@ test('#2883: frontend hooks and remove or delete components are small-code; webh
   ['src/lib/RemovableTag.svelte','  <span class="tag">{label}</span>'],
   ['src/components/cart/RemoveFromCart.jsx','  return <Icon name="x"/>;'],
  ]){const r=riskGate([code(p,line)],null);assert.equal(r.tier,'small-code',`${p}: ${r.tierReasons.join(';')}`);}
+ // CodeRabbit on PR #2894: the fix with its test beside it (or under __tests__) stays small-code.
+ for(const files of [
+  ['src/hooks/useCart.ts','src/hooks/useCart.test.ts'],['src/hooks/useCart.ts','src/hooks/__tests__/useCart.test.tsx'],
+  ['src/components/RemoveItemButton.tsx','src/components/RemoveItemButton.test.tsx'],['components/DeleteDialog.vue','components/DeleteDialog.spec.ts'],
+ ]){const r=riskGate(files.map(p=>code(p,'  const total=1;')),null);assert.equal(r.tier,'small-code',`${files}: ${r.tierReasons.join(';')}`);}
  const smallCode=/protected path for small-code \(hooks\/merge\/deletion\)/;
  for(const p of [
   // webhooks (no billing word in the path) and git hooks: the hook word is the only mark.
@@ -965,7 +970,9 @@ test('#2883: frontend hooks and remove or delete components are small-code; webh
   // a component whose directory names removal, and the words this Issue leaves as they are
   'src/remove/RemoveButton.tsx','src/delete/DeleteButton.tsx','src/components/MergeButton.tsx','src/components/PurgeCache.tsx',
   // a React hook that removes or deletes (review Q1 of #2883: kept normal, the exception of remov and delet is for UI components only)
-  'src/hooks/useRemoveItem.ts','src/hooks/useDeleteTodo.ts',
+  'src/hooks/useRemoveItem.ts','src/hooks/useDeleteTodo.ts','src/hooks/useRemoveItem.test.ts',
+  // the test of a part that is not one: a lower-case name, a webhook, a directory naming removal
+  'src/hooks/user.test.ts','src/webhooks/useStripe.test.ts','src/remove/RemoveButton.test.tsx','src/hooks/useCart.test.mjs',
  ]){const r=riskGate([code(p,'  const x=1;')],null);assert.equal(r.tier,'normal',p);assert.match(r.tierReasons.join(';'),smallCode,p);}
  // Another rule still wins over the exception: authorization, billing and the guards.
  for(const [p,re] of [

@@ -136,11 +136,14 @@ export const TIERS=['docs','small-code','normal'];
  * (src/webhooks/hooks/useX.ts and useStripeWebhook.ts stay). remov, delet: a UI component, an upper-case basename of
  * jsx/tsx/vue/svelte, with no such word in its directories (src/remove/RemoveButton.tsx stays). Fixed here, not read from
  * the configuration, so a work branch cannot widen it. The rest of PROTECTED (auth, billing, guard, ...) still applies. */
-const REACT_HOOK=/^use[A-Z][A-Za-z0-9]*\.[jt]sx?$/,UI_COMPONENT=/^[A-Z][A-Za-z0-9]*\.(?:jsx|tsx|vue|svelte)$/;
+// The test beside such a part (useCart.test.ts, RemoveItemButton.test.tsx, DeleteDialog.spec.ts of a vue component: a
+// test of js/ts) takes the same exception (CodeRabbit on PR #2894), so adding a test keeps the fix small-code.
+const REACT_HOOK=/^use[A-Z][A-Za-z0-9]*\.[jt]sx?$/,UI_COMPONENT=/^[A-Z][A-Za-z0-9]*\.(?:jsx|tsx|vue|svelte)$/,UI_COMPONENT_TEST=/^[A-Z][A-Za-z0-9]*\.(?:test|spec)\.[jt]sx?$/;
+const TEST_SUFFIX=/\.(?:test|spec)(?=\.[jt]sx?$)/;
 const splitPath=p=>{const segs=String(p).split('/'),base=segs.pop();return {dirs:segs,base};};
-const uiComponent=re=>p=>{const {dirs,base}=splitPath(p);return UI_COMPONENT.test(base)&&!re.test(dirs.join('/'));};
+const uiComponent=re=>p=>{const {dirs,base}=splitPath(p);return (UI_COMPONENT.test(base)||UI_COMPONENT_TEST.test(base))&&!re.test(dirs.join('/'));};
 const FRONTEND_PART={
- hook:p=>{const {dirs,base}=splitPath(p);return REACT_HOOK.test(base)&&!/hook/i.test([...dirs.filter(d=>d!=='hooks'),base].join('/'));},
+ hook:p=>{const {dirs,base}=splitPath(p);return REACT_HOOK.test(base.replace(TEST_SUFFIX,''))&&!/hook/i.test([...dirs.filter(d=>d!=='hooks'),base].join('/'));},
  remov:uiComponent(/remov/i),
  delet:uiComponent(/delet/i)
 };
