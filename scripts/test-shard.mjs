@@ -58,15 +58,16 @@ export function readSeconds(root){
  return value;
 }
 
-/** #2906: how many processes each file runs at once (`width`; a file not listed runs 1). The recorded seconds are a
- * file's elapsed time, so a file that runs a pool of processes (test_bdd_suite.mjs runs cucumber-js in parallel) uses
- * that many CPUs for them: the split weighs it by its CPU time, seconds × width, or its shard gets as many other files
- * as the others and runs longest. A width that is not a whole number of at least 1 stops the split. */
+/** #2906: about how many CPUs each file keeps busy (`width`; a file not listed keeps 1). The recorded seconds are a
+ * file's elapsed time, so a file that runs a pool of processes (test_bdd_suite.mjs runs cucumber-js in parallel) takes
+ * more CPU from the other files of its shard than its seconds say: the split weighs it by seconds × width, or its
+ * shard gets as many other files as the others and runs longest. A width that is not a finite number of at least 1
+ * stops the split. */
 export function readWidths(root){
  const value=readWeights(root)?.width;
  if(value===undefined)return {};
  if(value===null||typeof value!=='object'||Array.isArray(value))throw new Error('test-shard-weights.json width is not an object');
- for(const [file,width] of Object.entries(value))if(!Number.isSafeInteger(width)||width<1)throw new Error(`test-shard-weights.json width of ${file} is not a whole number of at least 1: ${JSON.stringify(width)}`);
+ for(const [file,width] of Object.entries(value))if(typeof width!=='number'||!Number.isFinite(width)||width<1)throw new Error(`test-shard-weights.json width of ${file} is not a finite number of at least 1: ${JSON.stringify(width)}`);
  return value;
 }
 

@@ -71,9 +71,9 @@ Then(...nodeTest('a file that runs a pool of processes weighs its CPU time, seco
  assert.deepEqual(assign(files,cpu,2),[['test/test_pool.mjs'],['test/test_b.mjs','test/test_c.mjs','test/test_d.mjs','test/test_e.mjs','test/test_new.mjs']]);
  // A width without recorded seconds adds no weight: the file still weighs the median recorded one.
  assert.deepEqual(cpuSeconds({'test/test_a.mjs':0},{'test/test_a.mjs':4,'test/test_gone.mjs':2}),{'test/test_a.mjs':0});
- // The real record: the Gherkin suite runs its pool of 3 on the 4 vCPU runner it was measured on, and its shard,
+ // The real record: the Gherkin suite keeps about 2 CPUs busy (measured on the 4 vCPU runner, #2906), and its shard,
  // weighed by CPU time, holds fewer files than the others.
- const widths=readWidths(root);assert.deepEqual(widths,{'test/test_bdd_suite.mjs':3});
+ const widths=readWidths(root);assert.deepEqual(widths,{'test/test_bdd_suite.mjs':2});
  const split=assign(testFiles(root),cpuSeconds(readSeconds(root),widths),3),bdd=split.find(s=>s.includes('test/test_bdd_suite.mjs'));
  assert.ok(split.every(s=>s===bdd||s.length>bdd.length),split.map(s=>s.length).join(' '));
 },{mayskip:false}));
@@ -109,8 +109,8 @@ Then(...nodeTest('CLI: it stops before running anything when package.json runs o
  for(const p of [other.dir,one.dir])assert.equal(fs.existsSync(path.join(p,'ran.txt')),false);
 },{mayskip:false}));
 
-Then(...nodeTest('CLI: a width that is not a whole number of at least 1 stops the split before running anything, and a valid one splits by CPU time',undefined,t=>{
- for(const width of [0,1.5,-1,'3',null,[2]]){
+Then(...nodeTest('CLI: a width that is not a finite number of at least 1 stops the split before running anything, and a valid one splits by CPU time',undefined,t=>{
+ for(const width of [0,0.5,-1,'3',true,null,[2]]){
   const p=project(t,{files:{'test_a.mjs':passing('a'),'test_b.mjs':passing('b')}});
   fs.writeFileSync(path.join(p.dir,'scripts','test-shard-weights.json'),JSON.stringify({seconds:{'test/test_a.mjs':1},width:Array.isArray(width)||width===null?width:{'test/test_a.mjs':width}}));
   const r=p.run('1/2');assert.equal(r.status,2,JSON.stringify(width));assert.match(r.stderr,/width/,JSON.stringify(width));

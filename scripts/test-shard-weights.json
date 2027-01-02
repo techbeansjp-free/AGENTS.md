@@ -1,8 +1,8 @@
 {
  "#": "Node.js 24でのtest fileごとの所要秒（top-levelのtestの合計。名前でfileに結べなかったtestは数えず、合計が0のfileは載せない）。scripts/test-shard.mjsがCIのshardを均すためだけに読む。値が古い・無いfileは中央値の重みで分けるだけで、全fileを1回ずつ流すことは変わらない（偏りが増えるだけ）。計測：GitHub Actions ubuntu-24.04、linux jobのnpm testの全件（2026-12-30T00:38Z開始、#2781で取得したlog）。",
- "#width": "fileが同時に動かすprocessの数（#2906）。記録の秒はそのfileの経過時間なので、中で複数のprocessを並べるfileは、CPUをその数だけ使う。shardはCPUの量で均すので、秒にこの数を掛けて分ける。test_bdd_suite.mjsは、scripts/bdd-run.mjsがcucumberをos.availableParallelism()-1本並べる（計測したubuntu-24.04の4 vCPUで3本）。載せないfileは1。",
+ "#width": "fileが同時に使うCPUの数の目安（#2906）。記録の秒はそのfileの経過時間なので、中で複数のprocessを並べるfileは、その間ほかのfileとCPUを取り合う。shardは「秒×width」で分ける。test_bdd_suite.mjsは、scripts/bdd-run.mjsがcucumberを3本（ubuntu-24.04の4 vCPUでos.availableParallelism()-1）並べるが、待ちがあるので3本分のCPUは使わない。3にした実測（run 53311207804）では、この file の shard が238秒、ほかのshardが408秒と326秒になり、逆に偏った。2の実測はPR #2907に書く。載せないfileは1。",
  "width": {
-  "test/test_bdd_suite.mjs": 3
+  "test/test_bdd_suite.mjs": 2
  },
  "seconds": {
   "test/test_affected_tests.mjs": 3.5,
