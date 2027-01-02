@@ -9,7 +9,7 @@
 | シナリオ | `test/features/<unit\|integration\|e2e>/<元のfile名の語幹>.feature`（先頭に`@<層>`の印） |
 | stepの定義 | `test/steps/<層>/<語幹>.steps.mjs`（featureと1対1）。複数のfeatureで共有するstepは`test/steps/common/*.steps.mjs` |
 | node:testの書き方を受ける薄い包み | `test/support/node-test.mjs`（`t.after`・`t.mock`・`t.skip`・`t.test`・`t.plan`等） |
-| 実行 | `node scripts/bdd-run.mjs [feature…]`（featureごとに1 process、並列。scenarioの数が並列の1枠の分（流すscenarioの数÷並列数）を超えるfeatureは、scenarioを順にk個（scenarioの数÷1枠の分の切上げ）のprocessへ振り分けて流す（#2908）） |
+| 実行 | `node scripts/bdd-run.mjs [feature…]`（featureごとに1 process、並列。scenarioの数が並列の1枠の分（流すscenarioの数÷並列数）を超えるfeatureは、scenarioを順にk個（scenarioの数÷1枠の分の切上げ）のprocessへ振り分けて流す。Background・Rule・Scenario Outlineのあるfeatureは分けない（#2908）） |
 | 静的な検査 | `node scripts/bdd-check.mjs` |
 | 変換 | `node scripts/bdd-codemod.mjs convert <test/test_x.mjs>` |
 | 変換と、減っていないことの証明 | `node scripts/bdd-proof.mjs <test/test_x.mjs…> --report <file>` |

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Given,When,Then,After} from '@cucumber/cucumber';
-import {verdict,unusedStepDefinitions,stepUsageProblems,scenarioResults,scenarioLines,runUnits,mergeRuns} from '../../../scripts/bdd-run.mjs';
+import {verdict,unusedStepDefinitions,stepUsageProblems,scenarioResults,scenarioLines,runUnits,mergeRuns,runAll} from '../../../scripts/bdd-run.mjs';
 import {nodeTest} from '../../support/node-test.mjs';
 import {plan,apply,layerOf,HELPER_DEPTH} from '../../../scripts/bdd-codemod.mjs';
 import {staticReport} from '../../../scripts/bdd-check.mjs';
@@ -259,4 +259,13 @@ Then('the first non-zero exit of a part is the merged exit',function(){
  assert.equal(mergeRuns(this.parts)[0].exitCode,1);
  assert.equal(mergeRuns(this.parts.map(p=>({...p,exitCode:0})))[0].exitCode,0);
  assert.deepEqual(mergeRuns([this.parts[0]])[0],{...this.parts[0],processes:1});
+ // Two whole runs of one feature (no lines) merge without failing (review 001 M2); runAll runs a feature named twice once.
+ const whole=this.parts.map(p=>({...p,lines:null}));
+ assert.match(mergeRuns(whole)[0].log,/^\[test\/features\/unit\/f\.feature\]\na/);
+});
+Then('a feature named twice runs once',async function(){
+ const f=path.join(ROOT,'test/features/unit/test_docs_2866.feature');
+ const r=await runAll([f,path.relative(process.cwd(),f)],{concurrency:1});
+ assert.deepEqual(r.features.map(x=>[x.feature,x.processes]),[['test/features/unit/test_docs_2866.feature',1]]);
+ assert.ok(r.total>0);assert.deepEqual(r.problems.filter(p=>p.startsWith('test/features/unit/test_docs_2866')),[]);
 });

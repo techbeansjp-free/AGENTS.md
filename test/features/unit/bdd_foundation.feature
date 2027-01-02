@@ -194,3 +194,4 @@ Feature: bdd_foundation
     Then the merged run has every scenario in the feature's order with the result of the part that ran it
     And a scenario no part ran is not executed, and a step definition used by any part is used
     And the first non-zero exit of a part is the merged exit
+    And a feature named twice runs once

@@ -122,7 +122,7 @@ export function mergeRuns(runs){
   const failed=parts.find(p=>p.exitCode!==0);
   return {feature:parts[0].feature,own:parts[0].own,exitCode:failed?failed.exitCode:0,ms:parts.reduce((n,p)=>n+p.ms,0),processes:parts.length,
    scenarios:[...order.keys()].map(k=>ran.get(k)??order.get(k)),usage:[...usage.values()],
-   log:parts.map(p=>`[${p.feature}:${p.lines.join(':')}]\n${p.log.slice(-Math.floor(20000/parts.length))}`).join('\n')};
+   log:parts.map(p=>`[${p.feature}${p.lines?`:${p.lines.join(':')}`:''}]\n${p.log.slice(-Math.floor(20000/parts.length))}`).join('\n')};
  });
 }
 
@@ -155,7 +155,8 @@ export async function runAll(features=listFeatures(),{concurrency=defaultConcurr
  // #2908: git without the macOS xcrun shim (direct-git.mjs, #2421) in every feature process, also when this script is run
  // directly (test_bdd_suite.mjs sets it for itself; a step file that imports no fixture got the shim before).
  const env={...process.env};delete env.NODE_TEST_CONTEXT;directGit(env);
- const units=runUnits(features,concurrency);
+ // A feature named twice (a and ./a) runs once: two whole runs of it would be merged as parts of one (review 001 M2).
+ const units=runUnits([...new Set(features.map(f=>path.resolve(f)))],concurrency);
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-bdd-'));
  const runs=[];let next=0;
  const worker=async()=>{while(next<units.length){const u=units[next++];runs.push(await runFeature(u,dir,env));}};
