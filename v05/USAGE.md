@@ -1054,7 +1054,7 @@ Claude Codeは、file（作業directoryの外を含む）を書く前に利用�
 | 既定の場所と同じ`~/.claude/projects/<project>/memory/`（symlinkなし。`autoMemoryDirectory`でその実在のdirectoryを指して測定） | 確認なし | 確認なし | 確認あり（`tee`） |
 | `CLAUDE_CONFIG_DIR`で移した設定directoryの、symlinkでない`projects/` | 未測定・文書に記載なし | 未測定 | 未測定 |
 
-既定の設定（`~/.claude`、`autoMemoryDirectory`なし）そのものは、測った環境で`~/.claude`にloginしていないため測っていない（Hostの文書は確認なしとする）。worktreeで始めたsessionのmemoryは、repository（main checkout）のprojectの下にあり、確認の有無は上の表と同じだった。`bash -c '… >> <memory>/…'`のように別のshellの中に書いたリダイレクトは、どの場所でも確認が出た（`autoMemoryDirectory`の場所で測定）。
+既定の設定（`~/.claude`、`autoMemoryDirectory`なし）そのものは、測った環境で`~/.claude`にloginしていないため測っていない（Hostの文書は確認なしとする）。worktreeで始めたsessionのmemoryは、repository（main checkout）のprojectの下にあり、確認の有無は上の表と同じだった。`bash -c '… >> <memory>/…'`のように別のshellの中に書いたリダイレクトは、測った`autoMemoryDirectory`の場所で確認が出た。
 
 ASCは、Write・Editなら確認なしで書ける場所（利用者の設定の`autoMemoryDirectory`で移したmemory、またはsymlinkを通らない既定の`~/.claude/projects/<project>/memory/`）でだけ、Bashの`tee`・`sed -i`・`cp`・`mv`等でmemoryへ書く命令に書き方を示す。Write・Editでも確認が出る場所では、拒否も案内もしない（書き直しの往復が増えるだけで、確認は減らないため）。命令にそのまま書いたリダイレクト（`>`・`>>`・heredoc）は、その場所でHostが確認なしで通したので、拒否も案内もしない（`bash -c`の中のリダイレクトは確認が出たので案内する）。
 
