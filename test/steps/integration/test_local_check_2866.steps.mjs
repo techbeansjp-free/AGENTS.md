@@ -120,6 +120,6 @@ Then(...nodeTest('#2866: the review after the commit takes a --pre-commit pass o
  assert.ok(tested(),'the same directory');
  fs.writeFileSync(file,JSON.stringify({...record,dir:fs.realpathSync(path.join(f.repo,'lib'))}));
  assert.equal(tested(),null,'run in lib/');
- const {dir:_dir,...old}=record;fs.writeFileSync(file,JSON.stringify(old));
+ const old={...record};delete old.dir;fs.writeFileSync(file,JSON.stringify(old));
  assert.equal(tested(),null,'a record that names no directory');
 },{mayskip:false}));
