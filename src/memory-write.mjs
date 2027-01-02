@@ -57,7 +57,8 @@ function mainCheckout(dir){
  *   file the repository supplies must not decide which folders this hook refuses Bash writes to.
  * - Otherwise the memory is <config>/projects/<project>/memory/: the transcript's <project>, the working directory's and
  *   its main checkout's (a session started in a worktree keeps the memory under the repository's). The Host documents
- *   the exemption for ~/.claude/projects/<project>/memory/ only; with a CLAUDE_CONFIG_DIR whose projects/ is a link to
+ *   the exemption for ~/.claude/projects/<project>/memory/ only (measured by pointing autoMemoryDirectory at that real
+ *   directory: Write and Edit passed; the default folder itself was not logged in on the measuring machine); with a CLAUDE_CONFIG_DIR whose projects/ is a link to
  *   another folder, Write and Edit stopped for the approval (the path resolves outside the memory), and another config
  *   folder with a real projects/ could not be measured. So only the default folder (<home>/.claude) counts, and only
  *   when the memory path does not resolve elsewhere through a link. */
@@ -141,8 +142,10 @@ function writesMemory(input,home){
  const dirs=sessionMemoryDirs(input.transcript_path,cwd,home);
  if(!dirs.length)return false;
  const inside=p=>within(p,dirs)||within(resolved(p),dirs);
- // #2889: a redirection (>, >>, a heredoc) into the memory passes the Host without a prompt where Write and Edit do, so
- // only the other writers (tee, sed -i, cp, …) are refused or guided.
+ // #2889: a redirection (>, >>, a heredoc) written in the command into the memory passed the Host without a prompt where
+ // Write and Edit do (measured in an autoMemoryDirectory and in a real ~/.claude/projects/<p>/memory/), so only the
+ // other writers (tee, sed -i, cp, …) are refused or guided. A redirection inside bash -c prompted: readCommand does not
+ // mark it, so it is guided.
  const hit=readCommand(command,{redirects:true}).writes.some(w=>{if(w.redirect)return false;const p=absolute(w,cwd,home);return p!==null&&inside(p);});
  return hit&&!removesMemory(command,inside,cwd,home);
 }

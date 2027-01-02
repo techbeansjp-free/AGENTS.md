@@ -1051,12 +1051,12 @@ Claude Codeは、file（作業directoryの外を含む）を書く前に利用�
 | :- | :- | :- | :- |
 | 利用者の設定の`autoMemoryDirectory`で移した実在のdirectory（`~/…`・`/tmp/…`・設定directoryの中） | 確認なし | 確認なし | 確認あり |
 | 設定directoryの`projects/`が別の設定directoryへのsymlink（`CLAUDE_CONFIG_DIR`の設定directoryから`~/.claude/projects`へ等） | 確認あり | 確認あり | 未測定 |
-| 既定の`~/.claude/projects/<project>/memory/`（symlinkなし） | 確認なし（Hostの文書。未測定） | 未測定 | 未測定 |
+| 既定の場所と同じ`~/.claude/projects/<project>/memory/`（symlinkなし。`autoMemoryDirectory`でその実在のdirectoryを指して測定） | 確認なし | 確認なし | 確認あり（`tee`） |
 | `CLAUDE_CONFIG_DIR`で移した設定directoryの、symlinkでない`projects/` | 未測定・文書に記載なし | 未測定 | 未測定 |
 
-worktreeで始めたsessionのmemoryは、repository（main checkout）のprojectの下にあり、確認の有無は上の表と同じだった。
+既定の設定（`~/.claude`、`autoMemoryDirectory`なし）そのものは、測った環境で`~/.claude`にloginしていないため測っていない（Hostの文書は確認なしとする）。worktreeで始めたsessionのmemoryは、repository（main checkout）のprojectの下にあり、確認の有無は上の表と同じだった。`bash -c '… >> <memory>/…'`のように別のshellの中に書いたリダイレクトは、どの場所でも確認が出た（`autoMemoryDirectory`の場所で測定）。
 
-ASCは、Write・Editなら確認なしで書ける場所（利用者の設定の`autoMemoryDirectory`で移したmemory、またはsymlinkを通らない既定の`~/.claude/projects/<project>/memory/`）でだけ、Bashの`tee`・`sed -i`・`cp`・`mv`等でmemoryへ書く命令に書き方を示す。Write・Editでも確認が出る場所では、拒否も案内もしない（書き直しの往復が増えるだけで、確認は減らないため）。リダイレクト（`>`・`>>`・heredoc）はHostが確認なしで通すので、どちらの場所でも拒否も案内もしない。
+ASCは、Write・Editなら確認なしで書ける場所（利用者の設定の`autoMemoryDirectory`で移したmemory、またはsymlinkを通らない既定の`~/.claude/projects/<project>/memory/`）でだけ、Bashの`tee`・`sed -i`・`cp`・`mv`等でmemoryへ書く命令に書き方を示す。Write・Editでも確認が出る場所では、拒否も案内もしない（書き直しの往復が増えるだけで、確認は減らないため）。命令にそのまま書いたリダイレクト（`>`・`>>`・heredoc）は、その場所でHostが確認なしで通したので、拒否も案内もしない（`bash -c`の中のリダイレクトは確認が出たので案内する）。
 
 既定では止めず、memoryへ書く最初のBashの結果に、書き方をsessionごとに1回添える。利用者が`ASC_MEMORY_GUARD=1`（`on`・`true`・`yes`も可）を置いた時だけ、その命令を確認を求めずに拒否（`permissionDecision: "deny"`）する。理由には「WriteかEditで書き直す」が入り、Agentは書き直して続ける。許可は返さず、権限も広げず、利用者の設定に許可の規則を足さない。memoryの場所はhookの入力の`transcript_path`から求め、transcript・作業directory・そのmain checkoutのprojectのmemoryを対象にする。利用者の設定（`<設定directory>/settings.json`）に`autoMemoryDirectory`があれば、そのdirectoryだけを対象にする。projectの設定（`.claude/settings.json`・`.claude/settings.local.json`）の値は読まない。repositoryが渡すfileで、拒否する場所を決めさせないためで、そこだけで移したmemoryはこれまでどおりHostが扱う。
 

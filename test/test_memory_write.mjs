@@ -59,18 +59,23 @@ test('Bash writes into a memory directory are refused with the Write/Edit guidan
 });
 
 // #2889: a redirection (>, >>, a heredoc) into the memory passed Claude Code 2.1.353 without a prompt where Write and
-// Edit pass (measured: printf >, cat > <<EOF), so refusing it would only add a rewrite: neither refused nor guided.
+// Edit pass (measured: printf >, echo >>, cat > <<EOF; in an autoMemoryDirectory and a real ~/.claude/projects/<p>/memory/), so refusing it would only add a rewrite: neither refused nor guided.
 test('#2889: a redirection into the memory is neither refused nor guided (the Host lets it through)',t=>{
  const l=layout(t),M=l.memory;
  for(const command of [`cat > ${M}/note.md <<'EOF'\nx\nEOF`,`echo '- [x](x.md) — y' >> ${M}/MEMORY.md`,`cd ${M} && echo x > note.md`,`echo x > ~/.claude/projects/${path.basename(path.dirname(M))}/memory/note.md`,`(echo x >> ${M}/MEMORY.md)`]){
   assert.equal(memoryWriteDecision(bash(l,command),{home:l.home,env:ON}),null,command);
   assert.equal(memoryWriteGuidance(bash(l,command),{home:l.home,env:{}}),'',command);
  }
+ // a redirection inside bash -c prompted on the Host (measured): it is still guided
+ const inner=`bash -c 'echo x >> ${M}/MEMORY.md'`;
+ assert.equal(memoryWriteDecision(bash(l,inner),{home:l.home,env:ON})?.decision,'deny',inner);
+ assert.equal(memoryWriteGuidance(bash(l,inner),{home:l.home,env:{}}),MEMORY_WRITE_GUIDANCE,inner);
 });
 
 // #2889: where Write and Edit stop for the approval too, a refusal adds a rewrite and takes no approval away, and the
 // guidance names a way that is not quieter: neither is given. Measured: a CLAUDE_CONFIG_DIR whose projects/ is a link.
-// A config folder other than ~/.claude is not documented as exempt and could not be measured with a real projects/.
+// A config folder other than ~/.claude with a real projects/ is not documented as exempt and could not be measured (not
+// logged in): nothing is given there either (fewer denies).
 test('#2889: no refusal and no guidance where Write and Edit into the memory are not exempt',t=>{
  const l=layout(t);
  // the default folder with projects/ a link to another folder
