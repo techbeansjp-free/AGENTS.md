@@ -16,9 +16,9 @@ import {REVIEW_ITEMS,REVIEW_EXIT} from './write-guidance.mjs';
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {gitPathOutput,readGitOnce} from './source-limits.mjs';
 import {distributionMatch as defaultDistributionMatch,releaseCacheDir,distributionLine,pathSetSha256} from './distribution-match.mjs';
-import {defaultGhRunner,githubComGh,readOnlyGh,pages,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,questionDecisions,settledFindings} from './question-decisions.mjs';
+import {defaultGhRunner,githubComGh,readOnlyGh,readOnlyCall,pages,pageRoute,OWNER,QUESTION_DECISION_LINE,QUESTION_SOURCE_LINE,FINDING_QUESTION_LINE,FINDING_DECISION_LINE,questionDecisions,settledFindings} from './question-decisions.mjs';
 
-export {defaultGhRunner,githubComGh,readOnlyGh};
+export {defaultGhRunner,githubComGh,readOnlyGh,readOnlyCall};
 
 /**
  * Read-only merge check (#2003 K1; skills/asc/references/merge-grant.md「許可されたmergeの直前」, post-merge.md).
@@ -67,6 +67,32 @@ function prQuery(owner,name,number,threadsAfter){
  return `{repository(owner:${ghq(owner)},name:${ghq(name)}){autoMergeAllowed,pullRequest(number:${number}){id,number,state,isDraft,merged,mergedAt,headRefOid,headRefName,headRepository{nameWithOwner},baseRefName,baseRefOid,mergeStateStatus,mergeable,reviewDecision,isMergeQueueEnabled,isInMergeQueue,mergeQueueEntry{state,position,enqueuedAt,headCommit{oid}},autoMergeRequest{enabledAt},mergeCommit{oid},body,comments{totalCount},commits{totalCount},closingIssuesReferences(first:100){totalCount,nodes{number,repository{nameWithOwner}}},reviewThreads(first:100${after}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,isResolved}}}}}`;
 }
 
+/**
+ * #2910: the routes read both where they are judged and where merge-check reads them ahead (readAhead), from one place,
+ * so a read made ahead is the same call the judgement asks for.
+ */
+const route={
+ pr:(repo,number)=>{const [owner,name]=repo.split('/');return ['api','graphql','-f',`query=${prQuery(owner,name,number,null)}`];},
+ rules:(repo,base)=>`repos/${repo}/rules/branches/${encodeURIComponent(base)}`,
+ branch:(repo,base)=>`repos/${repo}/branches/${encodeURIComponent(base)}`,
+ checkRuns:(repo,sha)=>`repos/${repo}/commits/${sha}/check-runs`,
+ status:(repo,sha)=>`repos/${repo}/commits/${sha}/status`,
+ fromBase:(repo,base,sha)=>`repos/${repo}/compare/${encodeURIComponent(base)}...${sha}`,
+ between:(repo,from,to)=>`repos/${repo}/compare/${from}...${to}`,
+ prCommits:(repo,number)=>`repos/${repo}/pulls/${number}/commits`,
+ issue:(repo,number)=>`repos/${repo}/issues/${number}`,
+ issueComments:(repo,number)=>`repos/${repo}/issues/${number}/comments`,
+ pull:(repo,number)=>`repos/${repo}/pulls/${number}`,
+ pullComments:(repo,number)=>`repos/${repo}/pulls/${number}/comments`,
+ reviews:(repo,number,after)=>{const [owner,name]=repo.split('/');return `{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){reviews(first:100${after?`,after:${ghq(after)}`:''}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,body,createdAt,submittedAt,updatedAt,lastEditedAt}}}}}`;},
+ revocationSearch:(scope,since)=>`search/issues?q=${encodeURIComponent(`"${REVOKED}" ${scope.kind==='repo'?`repo:${scope.value}`:`user:${scope.value}`} updated:>=${since}`)}&sort=created&order=asc`,
+};
+const firstPage=r=>['api',pageRoute(r,1)];
+/** The first reads of readThread for one Issue or PR (a PR also has its pull, review comments and reviews). */
+const threadReads=(repo,number,pull)=>[['api',route.issue(repo,number)],firstPage(route.issueComments(repo,number)),...(pull?[['api',route.pull(repo,number)],firstPage(route.pullComments(repo,number)),['api','graphql','-f',`query=${route.reviews(repo,number,null)}`]]:[])];
+/** Ask the runner to read these calls ahead when it can (gh.readAhead, set by mergeCheck); otherwise nothing happens. */
+const readAhead=(gh,calls)=>gh.readAhead?.(calls);
+
 function readPr(gh,repo,number){
  const [owner,name]=repo.split('/');
  let first=null;
@@ -90,11 +116,11 @@ function baseRules(gh,repo,base,extra){
  // A plan that cannot have rulesets has none: read as an empty list, only when the first page already answers so
  // (a failure after rules were read is not a plan limit). The branch summary is still read and still required below.
  let allRules,planLimited=false,read=0;
- try{allRules=pages(args=>{const d=gh(args);read++;return d;},`repos/${repo}/rules/branches/${encodeURIComponent(base)}`,d=>d);}
+ try{allRules=pages(args=>{const d=gh(args);read++;return d;},route.rules(repo,base),d=>d);}
  catch(error){if(read||!planUnavailable(error))throw error;allRules=[];planLimited=true;}
  const rules=allRules.filter(r=>r?.type==='required_status_checks');
  const fromRules=rules.flatMap(r=>r.parameters?.required_status_checks??[]).map(c=>({context:c.context,integrationId:c.integration_id??null,source:'ruleset'}));
- const branch=gh(['api',`repos/${repo}/branches/${encodeURIComponent(base)}`]);
+ const branch=gh(['api',route.branch(repo,base)]);
  if(branch.protected===true&&!branch.protection)throw Error(`${base} is protected but its protection could not be read`);
  const classic=branch.protection?.required_status_checks??{};
  // The branch summary has no strict flag; read it from the protection endpoint. That endpoint needs admin rights,
@@ -199,7 +225,7 @@ function checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightIt
 const APP_SLUG=/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?$/;
 function commitStatuses(gh,repo,sha){
  let combined,listed;const apps=new Map();
- const all=()=>combined??=pages(gh,`repos/${repo}/commits/${sha}/status`,d=>d.statuses,d=>d.total_count);
+ const all=()=>combined??=pages(gh,route.status(repo,sha),d=>d.statuses,d=>d.total_count);
  const list=()=>listed??=pages(gh,`repos/${repo}/commits/${sha}/statuses`,d=>d);
  const appId=slug=>{
   if(!apps.has(slug)){let found;try{const id=gh(['api',`apps/${slug}`])?.id;found=Number.isSafeInteger(id)&&id>0?{id}:{error:'its answer has no app id'};}catch(error){found={error:error.message};}apps.set(slug,found);}
@@ -268,7 +294,7 @@ function producersOf(gh,repo,head){
 function checkRequired(gh,repo,head,base,rules,localCheck,prData,chain=null,lightItem=null,distributed=null){
  const required=rules.contexts;
  if(!required.length)return checkNoRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem,distributed);
- const runs=pages(gh,`repos/${repo}/commits/${head}/check-runs`,d=>d.check_runs,d=>d.total_count);
+ const runs=pages(gh,route.checkRuns(repo,head),d=>d.check_runs,d=>d.total_count);
  const statusOf=commitStatuses(gh,repo,head),producers=producersOf(gh,repo,head);
  const results=required.map(req=>{
   const candidates=runs.filter(r=>r.name===req.context&&(r.head_sha===undefined||r.head_sha===head)&&(req.integrationId===null||r.app?.id===req.integrationId));
@@ -712,7 +738,10 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  let open;const notes=[];
  // #2611: each new first review asked with a restart request of review-run's record says where that request came from.
  for(const entry of entries){const origin=restartRequestOrigin(entry.status);if(origin&&!notes.includes(restartOriginNote(origin)))notes.push(restartOriginNote(origin));}
- const initialHead=chain.initial.targetHead,mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${initialHead}`]).merge_base_commit?.sha;
+ const initialHead=chain.initial.targetHead;
+ // #2910: the compares this judgement reads (the first review's merge base, then each review against the one before it).
+ readAhead(gh,[['api',route.fromBase(repo,base,initialHead)],...chain.groups.slice(1).map((group,index)=>['api',route.between(repo,chain.groups[index].targetHead,group.targetHead)])]);
+ const mergeBase=gh(['api',route.fromBase(repo,base,initialHead)]).merge_base_commit?.sha;
  try{
   const args=[entries.map(entry=>entry.status.targetDirectory),entries.map(entry=>entry.status),notes,{prBranch,prHead:head,prMergeBase:mergeBase??null,prBaseTip:baseTip,repo:headRepo,mergedPrBranch:mergedPrBranchOf(gh,repo,headRepo,mergedPrBranches),snapshots,deferBoundary:true}];
   open=readOpen(...args);
@@ -744,7 +773,7 @@ function checkEvidence(gh,repo,head,base,entries,readOpen=openRecord,prBranch=nu
  // written by hand is checked here against GitHub).
  for(const [index,group] of chain.groups.entries()){
   if(!index)continue;
-  const before=chain.groups[index-1].targetHead,compared=gh(['api',`repos/${repo}/compare/${before}...${group.targetHead}`]);
+  const before=chain.groups[index-1].targetHead,compared=gh(['api',route.between(repo,before,group.targetHead)]);
   if(!['ahead','identical'].includes(compared.status)||compared.merge_base_commit?.sha!==before)return {evidence:item('reviewEvidence','fail',`re-check ${group.round} at ${group.targetHead} does not descend from the review before it at ${before} (compare ${compared.status}); pass the reviews of this PR in order`),reviewed:null};
   // #2306: a check of base merge resolutions saw only the resolved paths, so every commit between the two HEADs must be
   // a merge of the base (host-session checks this in Git when it runs; here it is read from GitHub).
@@ -940,15 +969,14 @@ function previousDay(iso){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-1);r
 
 /** Read an Issue or PR body and every comment (issue comments; for a PR also review comments and review bodies). */
 function readThread(gh,repo,number){
- const issue=gh(['api',`repos/${repo}/issues/${number}`]);
+ const issue=gh(['api',route.issue(repo,number)]);
  const entries=[{where:`#${number} body`,text:issue.body,at:[issue.created_at,issue.updated_at]}];
- for(const c of pages(gh,`repos/${repo}/issues/${number}/comments`,d=>d,issue.comments))entries.push({where:`#${number} comment ${c.id}`,text:c.body,at:[c.created_at,c.updated_at]});
+ for(const c of pages(gh,route.issueComments(repo,number),d=>d,issue.comments))entries.push({where:`#${number} comment ${c.id}`,text:c.body,at:[c.created_at,c.updated_at]});
  if(issue.pull_request){
-  const pull=gh(['api',`repos/${repo}/pulls/${number}`]);
-  for(const c of pages(gh,`repos/${repo}/pulls/${number}/comments`,d=>d,pull.review_comments))entries.push({where:`#${number} review comment ${c.id}`,text:c.body,at:[c.created_at,c.updated_at]});
+  const pull=gh(['api',route.pull(repo,number)]);
+  for(const c of pages(gh,route.pullComments(repo,number),d=>d,pull.review_comments))entries.push({where:`#${number} review comment ${c.id}`,text:c.body,at:[c.created_at,c.updated_at]});
   // REST reviews carry no edit time; GraphQL gives updatedAt and lastEditedAt so an edit after the grant is seen.
-  const [owner,name]=repo.split('/');
-  const reviews=connection(gh,after=>`{repository(owner:${ghq(owner)},name:${ghq(name)}){pullRequest(number:${number}){reviews(first:100${after?`,after:${ghq(after)}`:''}){totalCount,pageInfo{hasNextPage,endCursor},nodes{id,body,createdAt,submittedAt,updatedAt,lastEditedAt}}}}}`,d=>d?.data?.repository?.pullRequest?.reviews);
+  const reviews=connection(gh,after=>route.reviews(repo,number,after),d=>d?.data?.repository?.pullRequest?.reviews);
   for(const r of reviews)entries.push({where:`#${number} review ${r.id}`,text:r.body,at:[r.createdAt,r.submittedAt,r.updatedAt,r.lastEditedAt]});
  }
  return entries;
@@ -981,17 +1009,19 @@ function readSearch(gh,route,label){
 
 function checkRevocation(gh,repo,pr,grantAt,scopes){
  const since=previousDay(grantAt),grant=Date.parse(grantAt),targets=new Map([[`${repo}#${pr}`,{repo,number:pr}]]);
+ // #2910: the searches and the PR's own thread, together, when the revocation is judged (not earlier).
+ readAhead(gh,[...scopes.map(scope=>firstPage(route.revocationSearch(scope,since))),...threadReads(repo,pr,true)]);
  for(const scope of scopes){
-  const q=`"${REVOKED}" ${scope.kind==='repo'?`repo:${scope.value}`:`user:${scope.value}`} updated:>=${since}`;
   // Sorted by creation time so pages keep their order; readSearch also detects a set that changes while read.
-  const route=`search/issues?q=${encodeURIComponent(q)}&sort=created&order=asc`;
-  const items=readSearch(gh,route,`${scope.kind} ${scope.value}`);
+  const items=readSearch(gh,route.revocationSearch(scope,since),`${scope.kind} ${scope.value}`);
   for(const found of items){
    const r=/repos\/([^/]+\/[^/]+)$/.exec(found.repository_url??'')?.[1];
    if(!r||!REPO.test(r))throw Error(`search result #${found.number} has no repository`);
-   targets.set(`${r}#${found.number}`,{repo:r,number:found.number});
+   if(!targets.has(`${r}#${found.number}`))targets.set(`${r}#${found.number}`,{repo:r,number:found.number,pull:Boolean(found.pull_request)});
   }
  }
+ // #2910: the first reads of every thread, ahead (the PR itself is a pull request; a search result says whether it is one).
+ readAhead(gh,[...targets.values()].flatMap(t=>threadReads(t.repo,t.number,t.number===pr&&t.repo===repo||t.pull)));
  const hits=[];
  for(const {repo:r,number} of targets.values()){
   for(const entry of readThread(gh,r,number)){
@@ -1018,7 +1048,7 @@ function prCommits(gh,repo,number,pr,afterMerge=false){
  // GraphQL commits.totalCount is the PR's true count above 250 (it equals REST pulls/{n} commits; checked on public PRs of 314 and 388 commits).
  const count=pr.commits?.totalCount;
  if(!(Number.isInteger(count)&&count>=PR_COMMITS_LIMIT)){
-  const commits=pages(gh,`repos/${repo}/pulls/${number}/commits`,d=>d);
+  const commits=pages(gh,route.prCommits(repo,number),d=>d);
   if(commits.length<PR_COMMITS_LIMIT)return commits;
  }
  if(!Number.isInteger(count))throw Error(`the PR lists ${PR_COMMITS_LIMIT} or more commits and its commit count could not be read`);
@@ -1346,6 +1376,9 @@ function verdictOf(items,passed){
   reason:`ASC could not determine ${undetermined.join(', ')} (each item's detail says what it read), and found no condition unmet: the PR is held, not failed. Run the same merge-check again (hold.rerun, when the CLI ran it); a person's approval does not make it pass. The person may turn off only the merge hook's check of a passed merge-check (ASC_MERGE_EVIDENCE=0 in the Host settings); the HEAD binding (--match-head-commit) and the --admin confirmation stay`}}:{})};
 }
 
+/** #2910: how many calls were read ahead, how many of those no read of the check used, and how many failed and were read
+ * again by the check (omitted when none was read ahead). */
+const aheadCounts=(read,left)=>read.calls?{ghAhead:read.calls,ghUnused:left.size+read.dropped,...(read.failed?{ghAheadFailed:read.failed}:{})}:{};
 /** #2831: a check that ran this long before its verdict makes its GitHub reads again before its pass is bound (confirmRead). */
 export const CONFIRM_AFTER_MS=5*60*1000;
 export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null,testEvidence=defaultTestEvidence,confirmAfterMs=CONFIRM_AFTER_MS,matchDistribution=defaultDistributionMatch}={}){
@@ -1369,24 +1402,47 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  if(grantAt!==null&&!scopes.length)throw Error('--grant-at needs the recorded scope: --revocation-repo <owner/repo> or --revocation-owner <owner>');
  if(grantAt===null&&scopes.length)throw Error('--revocation-repo/--revocation-owner need --grant-at');
  for(const s of scopes)if(!(s.kind==='repo'?REPO:OWNER).test(s.value))throw Error(`Invalid revocation scope ${s.value}`);
- const counter={calls:0},readGh=readOnlyGh(retrying(runner,sleep,counter),counter),items=[],mergedPrBranches=new Map();
+ // #2910: a runner with `batch` reads several calls at once (githubComGh does, src/gh-parallel.mjs). The calls the check is
+ // known to make are read ahead together (readAhead, only those readOnlyCall accepts), and each answer read ahead is used
+ // once, by the first read of the same call; any other read (a second read of a call, confirmRead's, a retry) asks the
+ // runner as before. A batch that fails as a whole reads nothing ahead, and a failed answer is not kept. An answer nobody
+ // used is counted (ghUnused).
+ const ahead=new Map(),aheadRead={calls:0,failed:0,dropped:0};
+ const held=args=>{const key=JSON.stringify(args);if(!ahead.has(key))return runner(args);const answer=ahead.get(key);ahead.delete(key);return answer;};
+ const counter={calls:0},readGh=readOnlyGh(retrying(held,sleep,counter),counter),items=[],mergedPrBranches=new Map();
  // #2831: every answer of every GitHub read of this check (a failed read too, by its message), so that a long check can
  // read all of them again before its pass is bound to that later read (confirmRead). (CodeRabbit) A read answered in two
  // ways within the check (an item may have used the earlier one), or answered otherwise again, keeps the first time.
  const ghReads=new Map(),answerOf=args=>{try{const data=readGh(args);return [JSON.stringify({ok:data}),null,data];}catch(error){return [JSON.stringify({error:String(error?.message??error)}),error];}};
  const gh=args=>{const key=JSON.stringify(args),[answer,error,data]=answerOf(args);if(!ghReads.has(key))ghReads.set(key,new Set());ghReads.get(key).add(answer);if(error)throw error;return data;};
+ gh.readAhead=calls=>{
+  if(typeof runner.batch!=='function')return;
+  const keys=[...new Set(calls.filter(readOnlyCall).map(args=>JSON.stringify(args)))].filter(key=>!ahead.has(key)&&!ghReads.has(key));
+  if(!keys.length)return;
+  let answers;try{answers=runner.batch(keys.map(key=>JSON.parse(key)));}catch{answers=null;}
+  if(!Array.isArray(answers)||answers.length!==keys.length)return;
+  // Only answers that succeeded are kept: a failed one (a blip or a rate limit that hit the whole batch) is read again
+  // by the check itself, so it does not spend the retry budget of the check.
+  keys.forEach((key,index)=>{const answer=answers[index];if(answer&&!answer.error&&answer.status===0)ahead.set(key,answer);else aheadRead.failed++;});aheadRead.calls+=keys.length;
+ };
  const confirmRead=()=>[...ghReads].every(([key,answers])=>answers.size===1&&answerOf(JSON.parse(key))[0]===[...answers][0]);
  // #2437: before the first read of this check, so a pass bound to it is ordered against a failure by when each read.
  // Date.now, the clock the merge evidence is written and judged by (src/merge-evidence.mjs).
  let readStartedAt=new Date(Date.now()).toISOString();
  let prData,judgedTip=null;
+ // #2910: the reads every check before a merge makes, whatever it finds, from its arguments alone (after readStartedAt).
+ // The revocation is not among them: it is read where it is judged, as late as before (checkRevocation reads it ahead).
+ const firstReads=()=>[route.pr(repo,pr),firstPage(route.rules(repo,base)),['api',route.branch(repo,base)],firstPage(route.checkRuns(repo,head)),firstPage(route.status(repo,head)),['api',route.fromBase(repo,base,head)],firstPage(route.prCommits(repo,pr))];
+ if(!afterMerge)readAhead(gh,firstReads());
  try{
   prData=readPr(gh,repo,pr);
-  if(prData.mergeStateStatus==='UNKNOWN'&&!afterMerge){sleep(3000);prData=readPr(gh,repo,pr);}
+  // (CodeRabbit) The PR read again after the wait is judged with what GitHub says after it too: the answers read ahead
+  // before the wait are dropped (counted as unused) and read ahead again.
+  if(prData.mergeStateStatus==='UNKNOWN'&&!afterMerge){sleep(3000);aheadRead.dropped+=ahead.size;ahead.clear();readAhead(gh,firstReads());prData=readPr(gh,repo,pr);}
   if(!afterMerge&&typeof prData.body!=='string')throw Error('The PR body is missing or invalid');
  }catch(error){
   items.push(item('pullRequest','unreadable',error.message));
-  return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,passed:false,items,...(afterMerge?{}:verdictOf(items,false)),ghCalls:counter.calls,observedAt:new Date().toISOString(),authority:'Not a merge permission.'};
+  return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,passed:false,items,...(afterMerge?{}:verdictOf(items,false)),ghCalls:counter.calls,...aheadCounts(aheadRead,ahead),observedAt:new Date().toISOString(),authority:'Not a merge permission.'};
  }
  items.push(prData.headRefOid===head?item('head','pass',`PR HEAD is ${head}`):item('head','fail',`PR HEAD is ${prData.headRefOid}, expected ${head}`));
  items.push(prData.baseRefName===base?item('base','pass',`PR base is ${base}`):item('base','fail',`PR base is ${prData.baseRefName}, expected ${base}`));
@@ -1432,7 +1488,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    :queue===true&&ms==='BLOCKED'?item('mergeState','unreadable','mergeStateStatus BLOCKED on a base that requires a merge queue; decided after the base rules are read')
    :item('mergeState',ms==='UNKNOWN'?'unreadable':'fail',`mergeStateStatus ${ms}`,hint));
   if(!reviewStatus&&localWorktree)items.push(withTipNote(attempt('openFindings',()=>{
-   const mergeBase=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]).merge_base_commit?.sha??null;
+   const mergeBase=gh(['api',route.fromBase(repo,base,head)]).merge_base_commit?.sha??null;
    return checkOpenWithoutReview(localWorktree,headRepo??repo,head,branchName(prData.headRefName),mergeBase,snapshots,baseTip,mergedPrBranchOf(gh,repo,headRepo??repo,mergedPrBranches));
   })));
   if(light)items.push(attempt('lightPath',()=>checkLight(gh,repo,head,base)));
@@ -1475,7 +1531,7 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
    const distributed=distribution?{item:items.find(entry=>entry.name==='distribution')??null,local:localWorktree,testEvidence}:null;
    items.push(noted(requiredChecksItem(gh,repo,pr,head,rules,prData,queue,()=>checkRequired(gh,repo,head,base,rules,localCheck,prData,chain,lightItem,distributed))));
    // Under a strict base the merged tree must be the tested PR HEAD tree (scripts/release.mjs reuses that result).
-   items.push(attempt('upToDate',()=>{const c=gh(['api',`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);const ok=['ahead','identical'].includes(c.status);
+   items.push(attempt('upToDate',()=>{const c=gh(['api',route.fromBase(repo,base,head)]);const ok=['ahead','identical'].includes(c.status);
     if(ok)return item('upToDate','pass',`${head} contains ${base}`);
     // strict null: the branch protection's strict could not be read (it needs admin rights); GitHub's BEHIND says it is required.
     const required=rules.strict===null?ms==='BEHIND':rules.strict;
@@ -1508,6 +1564,6 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  const observedAt=new Date(Date.now()).toISOString();
  // #2488: a script that merged through a merge queue tells waiting (pending: read again, bounded) from a failure (stop).
  const pending=!passed&&items.some(i=>i.status==='pending')&&items.every(i=>['pass','info','not-applicable','pending'].includes(i.status));
- return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,...(judgedTip?{baseTip:judgedTip}:{}),read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(afterMerge?{}:verdictOf(items,passed)),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,observedAt,
+ return {schema:'asc-merge-check/v1',mode:afterMerge?'after-merge':'before-merge',repo,pr,head,base,...(afterMerge?{}:{baseSha:prData.baseRefOid??null,...(judgedTip?{baseTip:judgedTip}:{}),read:{startedAt:readStartedAt,finishedAt:observedAt,content:readContent(repo,pr,head,prData,items)}}),pending,...(afterMerge?{}:verdictOf(items,passed)),...(mergedPrBranches.size?{mergedPrBranches:[...mergedPrBranches].sort(([a],[b])=>a<b?-1:a>b?1:0).flatMap(([branch,prs])=>prs.map(pr=>({branch,...pr})))}:{}),passed,items,ghCalls:counter.calls,...aheadCounts(aheadRead,ahead),observedAt,
   authority:'Not a merge permission. The Agent still checks the grant and its scope in the conversation, the completion criteria and the findings, then merges with --match-head-commit.'};
 }

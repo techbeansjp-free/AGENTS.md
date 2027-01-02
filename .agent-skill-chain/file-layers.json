@@ -35,6 +35,7 @@
    "means": "外部の操作：Git・gh・process・file・network・OS の事実を読み書きする部品。業務の手順を持たない",
    "files": [
     "src/agent-lifecycle-supervisor.mjs",
+    "src/gh-parallel.mjs",
     "src/agent-lifecycle.mjs",
     "src/agent-network-preflight.mjs",
     "src/codex-runtime.mjs",
@@ -408,7 +409,8 @@
     "src/content-hash.mjs",
     "src/github.mjs",
     "src/proc-stat.mjs",
-    "src/clean-checkout.mjs"
+    "src/clean-checkout.mjs",
+    "src/gh-parallel.mjs"
    ]
   },
   "cli": {

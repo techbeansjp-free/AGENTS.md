@@ -82,6 +82,7 @@
   "src/resume-context.mjs",
   "src/provider-failure.mjs",
   "src/question-decisions.mjs",
+  "src/gh-parallel.mjs",
   "src/review-result.mjs",
   "src/review-evidence.mjs",
   "src/base-merge.mjs",

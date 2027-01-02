@@ -1,4 +1,5 @@
 import {spawnSync} from 'node:child_process';
+import {parallelGh} from './gh-parallel.mjs';
 import {questionRecordLines,reviewTimestamp,quotedShownLines,findingQuestion,carriedQuestionId,QUESTION_ID,openFindingsDetail,findingFullId,FINDING_FULL_ID,reviewEndedAt,overPermissionIds,overPermissionMarked} from './review-evidence.mjs';
 
 /**
@@ -159,18 +160,29 @@ export function defaultGhRunner(args,spawn=spawnSync,env=undefined){
 // --hostname; the other commands have no such flag and read GH_HOST, so the child is given GH_HOST=github.com too.
 // The flag is added after readOnlyGh has checked the call, so the read-only check is unchanged.
 export const GITHUB_HOST='github.com';
-export const githubComRunner=(spawn=spawnSync,env=process.env)=>args=>defaultGhRunner(args[0]==='api'?['api','--hostname',GITHUB_HOST,...args.slice(1)]:args,spawn,{...env,GH_HOST:GITHUB_HOST});
+const onGithubCom=args=>args[0]==='api'?['api','--hostname',GITHUB_HOST,...args.slice(1)]:args;
+// #2910: `batch` reads several calls at once (src/gh-parallel.mjs), with the same host flag and GH_HOST as one call; null
+// when the batch failed as a whole. merge-check gives it only calls readOnlyCall accepts. A runner given another spawn
+// (a test's) has no batch, so every call goes through that spawn.
+export const githubComRunner=(spawn=spawnSync,env=process.env)=>Object.assign(args=>defaultGhRunner(onGithubCom(args),spawn,{...env,GH_HOST:GITHUB_HOST}),
+ spawn===spawnSync?{batch:calls=>parallelGh(calls.map(onGithubCom),{env:{...env,GH_HOST:GITHUB_HOST}})}:{});
 /** The runner merge-check uses when none is given: one value, so the check can tell it from a test's runner. */
 export const githubComGh=githubComRunner();
 
+/** A GraphQL query of the one form readOnlyGh accepts, or a GET of a repos/search route (or apps/<slug>). */
+export function readOnlyCall(args){
+ if(!Array.isArray(args)||!args.every(a=>typeof a==='string')||args[0]!=='api')return false;
+ const graphql=args[1]==='graphql'&&args.length===4&&args[2]==='-f'&&/^query=\{/.test(args[3])&&!/\b(?:mutation|subscription)\b/.test(args[3].replace(/"(?:[^"\\]|\\.)*"/g,'""'));
+ // apps/<slug>: the public description of one GitHub App (its id), read to name the app that issued a commit status.
+ const get=args.length===2&&(/^(?:repos|search)\//.test(args[1])||/^apps\/[A-Za-z0-9-]+$/.test(args[1]));
+ return graphql||get;
+}
 /** Only GET routes (no -f/-F/-X, which would turn `gh api` into a write) and GraphQL queries reach the runner. */
 export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
  return args=>{
   if(!Array.isArray(args)||!args.every(a=>typeof a==='string')||args[0]!=='api')throw Error('gh arguments must be an api call');
-  const graphql=args[1]==='graphql'&&args.length===4&&args[2]==='-f'&&/^query=\{/.test(args[3])&&!/\b(?:mutation|subscription)\b/.test(args[3].replace(/"(?:[^"\\]|\\.)*"/g,'""'));
-  // apps/<slug>: the public description of one GitHub App (its id), read to name the app that issued a commit status.
-  const get=args.length===2&&(/^(?:repos|search)\//.test(args[1])||/^apps\/[A-Za-z0-9-]+$/.test(args[1]));
-  if(!graphql&&!get)throw Error(`gh call is not read-only: ${args.slice(0,3).join(' ')}`);
+  if(!readOnlyCall(args))throw Error(`gh call is not read-only: ${args.slice(0,3).join(' ')}`);
+  const graphql=args[1]==='graphql';
   counter.calls++;
   const p=runner(args);
   if(p.error)throw Error(`gh is unavailable for ${args[1]}: ${p.error.message}`);
@@ -181,11 +193,13 @@ export function readOnlyGh(runner=defaultGhRunner,counter={calls:0}){
  };
 }
 
+/** The route of one REST page that pages() reads (the key merge-check reads it ahead by, #2910). */
+export const pageRoute=(route,page)=>`${route}${route.includes('?')?'&':'?'}per_page=100&page=${page}`;
 /** Read every REST page; `total` (when known) must match what was read. */
 export function pages(gh,route,pick,total){
  const out=[];let expected=typeof total==='function'?null:total;
  for(let page=1;page<=50;page++){
-  const data=gh(['api',`${route}${route.includes('?')?'&':'?'}per_page=100&page=${page}`]);
+  const data=gh(['api',pageRoute(route,page)]);
   const rows=pick(data);if(!Array.isArray(rows))throw Error(`${route.split('?')[0]} returned no list`);
   if(typeof total==='function')expected=total(data);
   out.push(...rows);

@@ -2,7 +2,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {REVIEW_EXIT} from '../src/write-guidance.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {mergeCheck,kindOf,UNMET,UNDETERMINED,readOnlyGh,revocationLines,closingReferences,bodyReferences,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
+import {mergeCheck,kindOf,UNMET,UNDETERMINED,readOnlyGh,readOnlyCall,revocationLines,closingReferences,bodyReferences,openRecord,AUTO_MERGE_GRACE_MS} from '../src/merge-check.mjs';
 import {loadReviewStatus,parseVerdict,sha256,verifyEvidenceChain,linkedReviewGroup,readReviewSplitSnapshot,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {readReviewSettlement,writeEvidence} from '../src/merge-evidence.mjs';
 import {UNFILTERED} from '../src/action-rules.mjs';
@@ -3898,4 +3898,74 @@ test('small-code: a docs change with smallCode:false or over the small-code limi
   assert.equal(status(r,'reviewedHead'),'fail',name);assert.match(detail(r,'reviewedHead'),/not the small-code tier at the PR HEAD \(the tier at .* is normal/,`${name}: ${detail(r,'reviewedHead')}`);
  }
  assert.equal(status(withEvidence(smallWorld(docs),reviewChain([{head:REVIEWED}])),'reviewedHead'),'pass','the default (control)');
+});
+
+// #2910: a runner with `batch` (githubComGh's reads several calls at once, src/gh-parallel.mjs) gets the reads the check
+// is known to make ahead, together. The verdict and every item are the ones of the same check read one call at a time,
+// each answer read ahead is used once (by the first read of its call; a second read asks GitHub again), a batch gets only
+// read-only calls, and a batch that fails as a whole or an answer that fails for a moment changes nothing.
+test('#2910: reading ahead in batches gives the same items as one read at a time, and uses each answer read ahead once',()=>{
+ const revoke={grantAt:GRANT,scopes:[{kind:'repo',value:REPO}]};
+ const other=w=>{w.search=[{number:9,repository_url:`https://api.github.com/repos/${REPO}`,pull_request:{},created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];w.issues[9]={body:'x',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z',comments:1,pull_request:{}};w.comments[9]=[{id:3,body:'asc-merge-grant-revoked',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];};
+ const chain=reviewChain([{head:REVIEWED,high:1,low:1},{low:2}]);
+ const cases=[
+  ['a ready PR',world,{}],
+  ['a ready PR with the grant checked',world,revoke],
+  ['an unresolved thread',()=>{const w=world();w.threads=[{id:'t1',isResolved:false}];return w;},revoke],
+  ['a revocation in another PR found by the search',()=>{const w=world();other(w);return w;},revoke],
+  ['a failed required check',()=>{const w=world();w.runs[0]={...w.runs[0],conclusion:'failure'};return w;},{}],
+  ['the merge state read again after UNKNOWN',()=>{const w=world();let n=0;const pr=w.pr;Object.defineProperty(w,'pr',{get:()=>({...pr,mergeStateStatus:n++?'CLEAN':'UNKNOWN'})});return w;},{}],
+  ['a review chain',evidenceWorld,{reviewed:null,reviewStatus:chain}],
+  ['a review chain with the grant checked',evidenceWorld,{reviewed:null,reviewStatus:chain,...revoke}],
+ ];
+ const strip=r=>({...r,observedAt:null,read:r.read?{...r.read,startedAt:null,finishedAt:null}:r.read,ghCalls:null,ghAhead:null,ghUnused:null,ghAheadFailed:null});
+ for(const [why,make,options] of cases){
+  const one=mergeCheck({...base,...options},{runner:runner(make()),sleep:()=>{}});
+  const log=[],batches=[],inner=runner(make(),log);
+  const batched=Object.assign(args=>inner(args),{batch:calls=>{batches.push(calls);for(const args of calls)assert(readOnlyCall(args),`${why}: a batch gets read-only calls only: ${args.join(' ')}`);return calls.map(inner);}});
+  const ahead=mergeCheck({...base,...options},{runner:batched,sleep:()=>{}});
+  assert.deepEqual(strip(ahead),strip(one),why);
+  assert(batches.length>=1&&ahead.ghAhead>0,`${why}: reads were made ahead`);
+  assert.equal(ahead.ghAhead,batches.flat().length,why);
+  // Every read the check made is either an answer read ahead or a read of its own, and no call was read ahead twice.
+  assert.equal(log.length,ahead.ghAhead+(ahead.ghCalls-(ahead.ghAhead-ahead.ghUnused)),why);
+  assert.equal(new Set(batches.flat().map(args=>JSON.stringify(args))).size,batches.flat().length,why);
+  assert.equal(ahead.ghCalls,one.ghCalls,`${why}: the judgement reads the same calls`);
+  assert(ahead.ghUnused<=2,`${why}: few reads ahead go unused (${ahead.ghUnused})`);
+ }
+ // The merge state UNKNOWN, then CLEAN: the second read of the PR asks GitHub again, not the answer read ahead.
+ {const w=world();let reads=0;const inner=runner(w);const isPr=args=>args[1]==='graphql'&&args[3].includes('reviewThreads');
+  const r=mergeCheck({...base},{runner:Object.assign(args=>{if(isPr(args))reads++;const a=inner(args);return isPr(args)&&reads===1?{...a,stdout:a.stdout.replace('"CLEAN"','"UNKNOWN"')}:a;},{batch:calls=>calls.map(args=>{if(isPr(args))reads++;const a=inner(args);return isPr(args)?{...a,stdout:a.stdout.replace('"CLEAN"','"UNKNOWN"')}:a;})}),sleep:()=>{}});
+  assert.equal(status(r,'mergeState'),'pass',JSON.stringify(r.items));assert.equal(reads,2,'read ahead once, then once more after the wait');}
+ // A batch that fails as a whole (null) reads nothing ahead; an answer read ahead that failed for a moment is read again.
+ for(const [why,batch] of [['a failed batch',()=>null],['a thrown batch',()=>{throw Error('x');}],['a short batch',calls=>calls.slice(1).map(runner(world()))]]){
+  const r=mergeCheck({...base,...revoke},{runner:Object.assign(runner(world()),{batch}),sleep:()=>{}});
+  assert.equal(r.passed,true,`${why}: ${JSON.stringify(r.items)}`);assert.equal(r.ghAhead,undefined,why);
+ }
+ {const inner=runner(world());let live=0;
+  const r=mergeCheck({...base,...revoke},{runner:Object.assign(args=>{live++;return inner(args);},{batch:calls=>calls.map(args=>args[1].includes('/check-runs')?{status:1,stdout:'',stderr:'HTTP 502'}:inner(args))}),sleep:()=>{}});
+  assert.equal(status(r,'requiredChecks'),'pass',JSON.stringify(r.items));assert(live>=1,'the failed answer was read again');}
+ // A blip that fails every call of a batch (HTTP 502 or a rate limit): the check reads them itself and passes, without
+ // spending its retry budget on them (RETRY_BUDGET is 4, fewer than the calls of the batch); nothing was retried.
+ for(const stderr of ['HTTP 502','secondary rate limit']){
+  const inner=runner(world());const waits=[];
+  const r=mergeCheck({...base,...revoke},{runner:Object.assign(inner,{batch:calls=>calls.map(()=>({status:1,stdout:'',stderr}))}),sleep:ms=>waits.push(ms)});
+  assert.equal(r.passed,true,`${stderr}: ${JSON.stringify(r.items)}`);assert.deepEqual(waits,[],stderr);
+  assert(r.ghAheadFailed>4,`${stderr}: more failed than the retry budget (${r.ghAheadFailed})`);assert.equal(r.ghUnused,0,stderr);
+ }
+ // (CodeRabbit) The merge state UNKNOWN and a check failing before the wait, CLEAN and the check passing after it: the check
+ // after the wait is judged as GitHub answers after the wait, as one read at a time does (the answers read before are dropped).
+ {const make=()=>{const w=world();w.pr.mergeStateStatus='UNKNOWN';w.runs[0]={...w.runs[0],conclusion:'failure'};return w;};
+  const settle=w=>()=>{w.pr.mergeStateStatus='CLEAN';w.runs[0]={...w.runs[0],conclusion:'success'};};
+  const w1=make(),one=mergeCheck({...base},{runner:runner(w1),sleep:settle(w1)});
+  const w2=make(),inner=runner(w2),ahead=mergeCheck({...base},{runner:Object.assign(inner,{batch:calls=>calls.map(inner)}),sleep:settle(w2)});
+  assert.equal(one.passed,true,JSON.stringify(one.items));assert.equal(ahead.passed,true,JSON.stringify(ahead.items));
+  assert.deepEqual(strip(ahead),strip(one));assert(ahead.ghUnused>0,'the answers before the wait were dropped');}
+ // (CodeRabbit) The revocation is read when it is judged, after the other items, not at the start: a revocation posted
+ // while the check reads the review evidence setting (a read of its own, after the first batch) is seen.
+ {const w=world(),order=[];const inner=runner(w);
+  const note=args=>{order.push(args[1]);if(String(args[1]).includes('/contents/.agent-skill-chain/review-evidence.json')){w.comments[7]=[{id:1,body:'asc-merge-grant-revoked',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];w.issues[7].comments=1;}return inner(args);};
+  const r=mergeCheck({...base,...revoke},{runner:Object.assign(args=>note(args),{batch:calls=>calls.map(note)}),sleep:()=>{}});
+  assert.equal(status(r,'revocation'),'fail',JSON.stringify(r.items.find(i=>i.name==='revocation')));
+  assert(order.findIndex(a=>a.startsWith('search/'))>order.findIndex(a=>a.includes('review-evidence.json')),'searched after the review evidence setting was read');}
 });
