@@ -219,6 +219,16 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
 // 64,000 words (assertLinear; a find of many hidden actions, each read for whether it is known to delete: review 013 M2).
 // Each input holds a deletion word, so the reading runs (without one the guard reads nothing:
 // review 010 L1), and the codes of sh -c differ, so the Set does not make them one
+// review 015 M3: a find run by the action of a find is read once at each level, to a bound (FIND_NEST), so the reading of
+// finds nested in the actions of finds is linear in the words (it grew exponentially with the depth: 30 levels did not
+// end); a root written above a deletion is still refused, and the same from a directory inside passes
+test('#2681: finds nested in the actions of finds are read in time linear in the words; a written root is still refused',()=>{
+ const nested=(start,k)=>`find ${start} ${`-exec find ${start==='/'?'/':'{}'} `.repeat(k)}-exec parallel rm -rf ::: {} \\;`;
+ for(const k of [1,2,5,30])assert.deepEqual(kinds(nested('/',k)),['delete.root'],nested('/',k));
+ for(const k of [1,2,5,30])assert.equal(decide(nested('./build',k)),null,nested('./build',k));
+ assertLinear(c=>assert.deepEqual(kinds(c),['delete.root']),n=>nested('/',n),'nested find',4000);
+});
+
 test('#2681: the written-root reading of a form not read whole is linear in its words',()=>{
  for(const [label,make] of [['launcher rm',n=>`pkexec ${'rm '.repeat(n)}x`],['launcher sh -c',n=>`pkexec ${Array.from({length:n},(_,i)=>`sh -c "rm x${i}"`).join(' ')}`],
   ['xargs rm',n=>`ls | xargs ${'rm '.repeat(n)}x`],['find -exec',n=>`pkexec find . ${'-exec rm x \\; '.repeat(n)}`],['find hidden',n=>`find ./b ${'-exec pkexec rm x \\; '.repeat(n)}`],['eval',n=>`pkexec ${'eval '.repeat(n)}rm x`]])

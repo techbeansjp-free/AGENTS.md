@@ -480,16 +480,31 @@ function launchDeletes(seen,known=false){
 }
 // The index of the last word that the find primary at j takes as its operands (its -exec command to the terminator, the
 // value of a test), or j for a primary without them. Without a terminator find fails, so nothing is skipped.
+// The terminator after each index is found once for the words (a pass from the end, kept for that array): a find whose
+// actions have no terminator, as a find run by another find's action has not (its terminator ends the outer action), was
+// scanned to the end at each action, quadratic in its words (review 015 M3).
+const TERMINATORS=new WeakMap();
+function nextTerminator(args,k){
+ let t=TERMINATORS.get(args);
+ if(!t){
+  t=new Int32Array(args.length+1).fill(-1);
+  for(let x=args.length-1;x>=0;x--)t[x]=args[x].v===';'||args[x].v==='+'&&x>0&&args[x-1].v==='{}'?x:t[x+1];
+  TERMINATORS.set(args,t);
+ }
+ return k<args.length?t[k]:-1;
+}
 function skipOperands(args,j){
  if(['-exec','-execdir','-ok','-okdir'].includes(args[j].v)){
-  // from j on only, so a find of many actions is read in time linear in its words
-  for(let k=j+1;k<args.length;k++)if(args[k].v===';'||args[k].v==='+'&&args[k-1].v==='{}')return k;
-  return j;
+  const k=nextTerminator(args,j+1);
+  return k<0?j:k;
  }
  if(args[j].v==='-fprintf')return j+2;
  if(/^-(?:i?(?:name|path|wholename|regex|lname)|[ac]?newer|newer[A-Za-z]{2}|printf|fprint0?|fls|samefile)$/.test(args[j].v))return j+1;
  return j;
 }
+// The actions of find that run a command (-exec, -execdir, -ok, -okdir: their index and the index of their terminator),
+// only find's own: the words of an action (a find that it runs, with its own actions) are not this find's (review 015 M3).
+function findExecs(args){const out=[];for(let j=0;j<args.length;j++){const n=skipOperands(args,j);if(EXEC_ACTIONS.has(args[j].v))out.push({i:j,end:n});j=n>j?n:EXEC_ACTIONS.has(args[j].v)?args.length:n;}return out;}
 // The words of find's expression that are primaries, operators or starting points (not an operand of a primary).
 function findActs(args){const out=[];for(let j=0;j<args.length;j++){const n=skipOperands(args,j);if(n===j)out.push(args[j]);j=n;}return out;}
 // The deletion tools other than rm that remove their operands recursively as rm -r does (the package's own help):
@@ -594,7 +609,19 @@ const known=r=>!!r&&!r.unknown;
 // shell's code deletes (parallel echo rm ::: {} only names rm: not known). Another runner there is not read again, so a
 // nesting of runners stays linear in its words (it is not known to delete).
 const runDeletes=(cw,data)=>cw.length>0&&(removes(cw)||SHELL.test(name(cw[0]))&&shellDeletes(cw,data));
+// A find run by the action of a find is read to FIND_NEST levels (each level reads the next one a few times: without a
+// bound the reading grew exponentially with the nesting, review 015 M3). Below, the words are read as a launcher's not
+// read whole are (launchDeletes): one that names a deletion is taken as one that deletes, so a root written above it is
+// still judged.
+const FIND_NEST=3,EXEC_ACTIONS=new Set(['-exec','-execdir','-ok','-okdir']);
+let findNest=0;
 function deletion(cw,data=false){
+ if(name(cw[0])!=='find')return readDeletion(cw,data);
+ if(findNest>=FIND_NEST)return launchDeletes({unread:cw},true)?{hidden:true}:mayHold(HINT,cw.slice(1).map(a=>a.v).join(' '))?{hidden:true,unknown:true}:null;
+ findNest++;
+ try{return readDeletion(cw,data);}finally{findNest--;}
+}
+function readDeletion(cw,data){
  const n=name(cw[0]),args=cw.slice(1);
  if(PARALLELS.has(n)){
   const c=parallelCommand(cw);
@@ -650,27 +677,36 @@ function deletion(cw,data=false){
   // The command of -exec after its wrappers (-exec sudo rm …).
   // Each action reads its own words, to its terminator (; or {} +; without one find fails: the rest), with its own record
   // of the launchers (one action's launcher is not another's).
-  const acts=args.flatMap((a,i)=>{
-   if(!['-exec','-execdir','-ok','-okdir'].includes(a.v))return [];
-   const end=skipOperands(args,i),seen={},ws=args.slice(i+1,end>i?end:args.length);
+  // Only this find's own actions: the words of an action, a find run by -exec with its own actions among them, are not
+  // this find's (they are read when that find is: review 015 M3, each nested action was read again at every level).
+  const acts=[];
+  for(let i=0;i<args.length;i++){
+   const end=skipOperands(args,i);
+   if(!EXEC_ACTIONS.has(args[i].v)){i=end;continue;}
+   const seen={},ws=args.slice(i+1,end>i?end:args.length);
    // found: the action is given what find finds ({} in a word; -execdir and -okdir run in its directory)
-   return [{c:commandWords(ws,null,seen),seen,found:/dir$/.test(a.v)||ws.some(w=>w.v.includes('{}'))}];
-  });
+   acts.push({c:commandWords(ws,null,seen),seen,found:/dir$/.test(args[i].v)||ws.some(w=>w.v.includes('{}'))});
+   i=end>i?end:args.length;
+  }
   // an action that deletes from where the text does not show makes the find hidden; when an action is known to delete
   // (-delete, one that removes, or a hidden one given what find finds whose own words delete) its start points are still
   // judged as written (find / -exec pkexec rm x \; -delete: review 011 M1; find / -exec pkexec rm -rf {} +: review 013 M2),
   // so the reading goes on to them. A hidden action not given what find finds (find . -exec sh -c 'find / -name x -delete'
   // \;) deletes elsewhere, and past the reads of a launcher's words (known) an action is not known to delete.
   const execs=acts.map(a=>a.c).filter(c=>c.length);
-  const hides=(a,known)=>a.seen.unread&&launchDeletes(a.seen,known)||a.seen.code?.some(c=>codeDeletes(c,1,data))
-   ||a.c.length&&(a.seen.dirs?.length&&deletion(a.c,data)||SHELL.test(name(a.c[0]))&&shellDeletes(a.c,data)||name(a.c[0])==='find'&&deletion(a.c,data));
+  // Each reading of an action is made once (the reading of a find that it runs, above all: review 015 M3); with k only
+  // what is known to delete counts.
+  const once=(a,key,f)=>key in a?a[key]:(a[key]=f());
+  const dl=a=>once(a,'del',()=>a.c.length?deletion(a.c,data):null);
+  const hides=(a,k)=>a.seen.unread&&once(a,k?'lk':'lh',()=>launchDeletes(a.seen,k))||once(a,'code',()=>!!a.seen.code?.some(c=>codeDeletes(c,1,data)))
+   ||a.c.length>0&&(once(a,'sh',()=>SHELL.test(name(a.c[0]))&&shellDeletes(a.c,data))||(a.seen.dirs?.length||name(a.c[0])==='find')&&(k?known(dl(a)):!!dl(a)));
   const hidden=acts.some(a=>hides(a,false));
   // (hidden: a launcher that moves the command, mise exec --cd d or pnpm exec, reads the paths that find gives in another
   // directory; #2186 review H1: a find run by -exec, find . -exec find / -delete \;, deletes from where the text does not
   // show: the words after -exec are not this find's primaries)
   // #2186 (CodeRabbit): -delete as the value of a test (find /tmp -name -delete -print) is a pattern, not the action.
   const del=findActs(args).some(a=>a.v==='-delete')||execs.some(removes)||acts.some(a=>a.found&&(hidden&&hides(a,true)
-   ||a.c.length&&mayHold(HINT,a.c.map(w=>w.v).join(' '))&&known(deletion(a.c,data))));
+   ||a.c.length&&mayHold(HINT,a.c.map(w=>w.v).join(' '))&&known(dl(a))));
   // hidden with -delete, an action that removes (-exec rm -rf {} +: review 012 M1) or a hidden one given what it finds: the
   // start points are judged too. So is an action given what it finds that any runner deletion() reads deletes with
   // (parallel rm -rf ::: {}, xargs rm -rf {}, fd . {} -x rm -rf: review 014 M1), named by its words (a script that a
@@ -1093,12 +1129,9 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
    const fx=FD_NAMES.has(n)?fdExec(cw):null,pc=PARALLELS.has(n)?parallelRange(cw):null;
    // (the words after find are sliced once: a slice for each action made a find of many actions quadratic, review 013)
    const rest=cw.slice(1);
-   const acts=pc?[{c:cw.slice(pc.from,pc.to),dir:false}]:FD_NAMES.has(n)?(fx?[{c:cw.slice(fx.x+1,fx.e),dir:false}]:[]):n==='xargs'?[{c:xargsCommand(rest),dir:false}]:rest.flatMap((a,i)=>{
-    if(!['-exec','-execdir','-ok','-okdir'].includes(a.v))return [];
-    const end=skipOperands(rest,i);
-    return [{c:cw.slice(i+2,end>i?end+1:cw.length),dir:a.v.endsWith('dir')}];
-   });
-   for(const {c,dir} of acts){
+   const acts=pc?[{c:cw.slice(pc.from,pc.to),dir:false}]:FD_NAMES.has(n)?(fx?[{c:cw.slice(fx.x+1,fx.e),dir:false}]:[]):n==='xargs'?[{c:xargsCommand(rest),dir:false}]:findExecs(rest).map(({i,end})=>({c:cw.slice(i+2,end>i?end+1:cw.length),dir:rest[i].v.endsWith('dir')}));
+   // (to WRITTEN_DEPTH: a find nested in the actions of finds is read once at each level, so the levels are bounded too)
+   if(depth<WRITTEN_DEPTH)for(const {c,dir} of acts){
     if(!c.length||c.some(w=>w.start===undefined))continue;
     const r=checkDelete(command.slice(c[0].start,c.at(-1).adjacent),{...ctx,cwd:dir?null:at,fed:true},depth+1,new Map(vars));
     if(r)return r;
