@@ -39,10 +39,16 @@ export function authorizationHits(f){
  * as every other changed line does. */
 const ONE_MODULE=/\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/i;
 const BINDING=/^(type\s+)?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
+// The specifier at the line end; `(?<=\S)` starts a match only at the first space of a run, so a long run of spaces with
+// no `from` after it is read in linear time (CodeRabbit on PR #2884).
+const FROM_TAIL=/(?<=\S)\s+from\s+(['"])([^'"]+)\1\s*(?:;\s*)?$/;
 function importBindings(line){
- const m=/^(import|export)\s+(type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\4\s*;?\s*$/.exec(line);
- if(!m)return null;
- const kind=m[1],spec=m[5],all=m[2]?'type':null,parts=[];let clause=m[3].trim();
+ const head=/^(import|export)\s+/.exec(line),tail=head&&FROM_TAIL.exec(line);
+ if(!tail||tail.index<head[0].length)return null;
+ const kind=head[1],spec=tail[2];let clause=line.slice(head[0].length,tail.index);
+ const typed=/^type\s+/.exec(clause),all=typed?'type':null,parts=[];
+ if(typed)clause=clause.slice(typed[0].length);
+ clause=clause.trim();
  const named=/\{([^{}]*)\}/.exec(clause);
  if(named){for(const n of named[1].split(',').map(x=>x.trim()).filter(Boolean)){const a=BINDING.exec(n);if(!a)return null;parts.push([all??(a[1]?'type':'value'),a[2],a[3]??a[2]]);}clause=clause.replace(named[0],'');}
  for(const piece of clause.split(',').map(x=>x.trim()).filter(Boolean)){

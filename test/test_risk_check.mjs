@@ -922,6 +922,9 @@ test('#2882: deployWorkflows reads the steps, not whole-line comments or a probe
   '      - run: npm test # before the release',
   '      - run: |\n          // the release waits for it\n          node check.js',
   "      # don't release yet\n      - run: npm test",
+  // CodeRabbit on PR #2884: an unquoted here-document runs a command substitution on a `#` line.
+  '      - run: |\n          cat <<EOF\n          # $(npm publish)\n          EOF',
+  '      - run: |\n          cat <<EOF\n          # `npm publish`\n          EOF',
   '      - run: |\n          echo ${NOTE:-"Notes:\n          # heading"} && npm publish',
   "      - run: |\n          git tag -m'Notes:\n          # heading' && npm publish",
   // CodeRabbit on PR #2884: a # inside a parameter expansion is no comment.

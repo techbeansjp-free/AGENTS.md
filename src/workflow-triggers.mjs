@@ -308,11 +308,12 @@ const UNRESOLVED_CALL=/["']?\buses["']?\s*:\s*(?:[>|*&!]|"[^"\n]*\\|'[^'\n]*'')/
 const LOCAL_CALL=/["']?\buses["']?\s*:\s*["']?\.\/(\.github\/workflows\/[^\s"'@#,}\]]+)/g;
 /** #2882 (cause 4): the text without its whole-line `#` comments (`# scripts/release.mjs waits for this run`), so a
  * comment that names a release does not make a workflow deploy. Only a line whose first non-space character is `#` and
- * that holds no quote or backtick is dropped: a `#` line holding one may be the rest of a string opened on a line before
- * (`echo "Notes:` then `# heading" && npm publish`, CodeRabbit on PR #2884), and a `#` line holding none is a comment to
- * YAML or to the shell, or a line inside such a string that is a comment again if the string is run. A comment at a line
- * end and a `//` comment are kept (fail safe: reading more text can only find a deploy, #2882 re-check 6 Q1). */
-const withoutComments=text=>String(text).split(/\r?\n/).map(line=>/^\s*#[^"'`]*$/.test(line)?'':line).join('\n');
+ * that holds no quote, backtick or `$` is dropped: a `#` line holding a quote may be the rest of a string opened on a line
+ * before (`echo "Notes:` then `# heading" && npm publish`, CodeRabbit on PR #2884), and one holding a `$` or a backtick
+ * may run a command inside an unquoted here-document (`# $(npm publish)`, CodeRabbit on PR #2884). A `#` line holding
+ * none of them is a comment to YAML or to the shell, or plain text inside a string or a here-document. A comment at a
+ * line end and a `//` comment are kept (fail safe: reading more text can only find a deploy, #2882 re-check 6 Q1). */
+const withoutComments=text=>String(text).split(/\r?\n/).map(line=>/^\s*#[^"'`$]*$/.test(line)?'':line).join('\n');
 /** The text DEPLOY is read in: without comments, a method call `.release(` (os.release() of a probe) and an object key
  * right after `{` or `,` written without a space (`{arch:x,release:y}` of a `node -e`; a YAML key has a space or a line
  * end after its colon, so `release:` of a job or an event stays). `npm run deploy:prod` and `secrets.DEPLOY_HOOK` stay. */
