@@ -1,5 +1,5 @@
 // The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 /**
  * #2739, #2766: a merge or a gh api write whose command, program or subcommand is put in a variable by a literal
  * assignment of the same Bash command (C="gh pr merge 12"; eval "$C" / $C; G=gh; S=pr; $G $S merge 12) gets the
@@ -17,8 +17,8 @@ import {passedEvidence} from './helpers/merge-evidence.mjs';
 const H='0123456789abcdef0123456789abcdef01234567';
 const EVIDENCE=passedEvidence([[12,H]]);
 const call=command=>({session_id:'s',cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
-const merge=command=>mergeDecision(call(command),{env:{ASC_MERGE_GUARD:'1'}});
-const whole=command=>toolDecision(call(command),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE});
+const merge=command=>mergeDecision(call(command),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}});
+const whole=command=>toolDecision(call(command),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},evidenceDir:EVIDENCE});
 // what the hook decides on a command, and what the merge and write readings give
 const outcome=command=>{
  const d=whole(command);
@@ -122,8 +122,8 @@ test('#2739, #2766: a value that may set a variable (eval of an assignment, a bu
   assert.equal(whole(c)?.decision,'deny',c);
   assert.equal(mergeCalls(c,0,{detail:true}).some(x=>x.sha===H),false,c);
  }
- // the delete guard keeps its refusals on the same shapes (as on main)
- for(const c of [`X=eval; $X 'D=/'; rm -rf "$D"`,`B=read; $B D <<< /; rm -rf "$D"`])assert.equal(whole(c)?.decision,'deny',c);
+ // #2681: the delete guard does not read the target these shapes may set, so it does not refuse them
+ for(const c of [`X=eval; $X 'D=/'; rm -rf "$D"`,`B=read; $B D <<< /; rm -rf "$D"`])assert.equal(whole(c),null,c);
 });
 
 test('#2739: literalVariants reads an unquoted reference whose value has white space both split (bash) and as one word (zsh)',()=>{

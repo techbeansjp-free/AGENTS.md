@@ -738,7 +738,7 @@ const innerRead=r=>/^[/~]/.test(r.path)||r.base==='.'?r.path:`${r.base}/${r.path
 // or more than LAUNCH_READS places read in one
 // command (each place of each launcher counts: nested launchers that each may start at many words stay linear): one
 // write that is not static. The package runners (npm exec, npx, bunx, pnpx: runner) are read too, in a directory not
-// surely the shell's (their place is 'cwd'), as the delete guard reads them. A cd there runs
+// surely the shell's (their place is 'cwd'). A cd there runs
 // in the launched process and does not move the shell. Only the shell's here-documents and here-strings go to the
 // command (its output redirections were read already).
 const LAUNCH_DEPTH=8,LAUNCH_READS=64;

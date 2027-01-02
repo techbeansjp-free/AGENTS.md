@@ -37,8 +37,6 @@
   "test/test_consumer_fixture_server.mjs": 0.3,
   "test/test_controller.mjs": 15.2,
   "test/test_delete_guard.mjs": 0.7,
-  "test/test_delete_launcher.mjs": 0.6,
-  "test/test_delete_launcher_tools.mjs": 0.1,
   "test/test_delete_tools_scripts.mjs": 0.1,
   "test/test_delete_wrapper_readings.mjs": 0.1,
   "test/test_design_escalation_examples.mjs": 1.1,

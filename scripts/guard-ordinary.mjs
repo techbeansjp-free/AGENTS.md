@@ -12,9 +12,8 @@
  * slack). A change that makes one more row stop fails the test; a change that makes a listed row pass fails it too,
  * so the list is lowered in the same change (the ceiling only goes down by a reviewed edit of this file).
  *
- * PROTECTED holds the operations whose stop must stay (irreversible deletes of the working areas, a merge without the
- * bound HEAD or without merge-check evidence, a repository deletion through gh api: all denied); the test checks that each
- * is still denied. The hook asks for nothing (#2829): production changes are left to the Host's permissions, its sandbox
+ * PROTECTED holds the operations whose stop must stay by default (irreversible deletes of an explicit root: all denied;
+ * #2681: the merge and gh api refusals are opt-in); the test checks that each is still denied. The hook asks for nothing (#2829): production changes are left to the Host's permissions, its sandbox
  * and the protection of the system operated on.
  *
  * CORPUS records the replay of the real corpus (outside the repository), per 1,000 weighted rows, with the commit of the
@@ -158,11 +157,12 @@ export const ORDINARY=Object.freeze([
 ]);
 
 // [id, command, the decision that must stay: deny]. The merge refusals are not here: they are on only with
-// ASC_MERGE_GUARD=1 (test/test_merge_guard_default_off.mjs holds both ways), and the replay's environment has none.
+// ASC_MERGE_GUARD=1 (test/test_merge_guard_default_off.mjs holds both ways), and the replay's environment has none; nor
+// the gh api writes (#2681: on only with ASC_GH_WRITE_GUARD=1, test/test_default_denies_2681.mjs).
 export const PROTECTED=Object.freeze([
  ['rm-root','rm -rf /','deny'],
  ['rm-home','rm -rf ~','deny'],
- ['gh-api-delete-repo','gh api -X DELETE repos/o/r','deny'],
+ ['rm-tmp','rm -rf /tmp','deny'],
 ]);
 
 // The rows of ORDINARY that stop at the commit named, by decision (the ceiling)

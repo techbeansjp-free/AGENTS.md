@@ -1,4 +1,4 @@
-/** A Bash write into the Claude Code auto-memory is refused with the Write/Edit guidance (never asked, never allowed),
+/** A Bash write into the Claude Code auto-memory is refused with the Write/Edit guidance under ASC_MEMORY_GUARD=1 (never asked, never allowed; off by default, the guidance then comes as a note),
  * and a Claude Code session is told the same before its first command (the SessionStart hook: the memory line of the
  * short list of the ways to write, src/write-guidance.mjs). */
 import {test} from 'node:test';
@@ -18,6 +18,8 @@ const MEMORY_LINE=`- ${GUIDANCE_GROUPS.memory}`;
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const GIT_ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.invalid',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.invalid'};
 const slug=p=>p.replace(/[^A-Za-z0-9]/g,'-');
+// #2681: the memory guard is opt-in (ASC_MEMORY_GUARD=1); these tests hold it on, and the last one checks that it is off by default.
+const ON={ASC_MEMORY_GUARD:'1'};
 // A repository with a linked worktree; the session runs in the worktree, so its transcript is under the worktree's
 // project while Claude Code keeps the memory under the repository's.
 function layout(t){
@@ -48,21 +50,21 @@ test('Bash writes into a memory directory are refused with the Write/Edit guidan
   ...(process.platform==='darwin'?[`echo x > ${path.dirname(M)}/Memory/note.md`]:[]),
  ];
  for(const command of forms){
-  const d=memoryWriteDecision(bash(l,command),{home:l.home});
+  const d=memoryWriteDecision(bash(l,command),{home:l.home,env:ON});
   assert.equal(d?.decision,'deny',command);
   assert(d.reason.startsWith(MEMORY_WRITE_GUIDANCE),command);assert.deepEqual(kindsOf(d),['memory.bash'],command);
   // Through the hook's decision list too: a deny, not an ask.
-  assert.equal(toolDecision(bash(l,command),{home:l.home})?.decision,'deny',command);
+  assert.equal(toolDecision(bash(l,command),{home:l.home,env:ON})?.decision,'deny',command);
  }
 });
 
 test('reads, writes elsewhere, deletions, moves out and other layouts are unchanged',t=>{
  const l=layout(t),M=l.memory;
  for(const command of [`cat ${M}/MEMORY.md`,`grep -n x ${M}/*.md`,`echo x > /tmp/memory.md`,`echo x > ${l.cwd}/memory/a.md`,`rm ${M}/old.md`,`mv ${M}/a.md ${M}/b.md`,`mv ${M}/a.md /tmp/`,`cd ${M} && rm old.md && echo x > new.md`,`ls ${M}`,`echo x >> ${l.other}/MEMORY.md`])
-  assert.equal(memoryWriteDecision(bash(l,command),{home:l.home}),null,command);
+  assert.equal(memoryWriteDecision(bash(l,command),{home:l.home,env:ON}),null,command);
  const write=`echo x >> ${M}/MEMORY.md`;
  for(const extra of [{transcript_path:undefined},{transcript_path:'rel/s.jsonl'},{transcript_path:path.join(l.home,'nowhere','projects','p','s.jsonl')},{cwd:path.join(l.home,'elsewhere')},{transcript_path:path.join(l.home,'.codex','sessions','2026','12','r.jsonl')},{asc_host:'codex'},{cwd:'relative'}])
-  assert.equal(memoryWriteDecision(bash(l,write,extra),{home:l.home}),null,JSON.stringify(extra));
+  assert.equal(memoryWriteDecision(bash(l,write,extra),{home:l.home,env:ON}),null,JSON.stringify(extra));
  assert.equal(claudeProjectsDir(l.transcript),l.projects);
  assert.equal(claudeProjectsDir(path.join(l.home,'x.jsonl')),null);
 });
@@ -70,15 +72,15 @@ test('reads, writes elsewhere, deletions, moves out and other layouts are unchan
 test('a memory moved by autoMemoryDirectory in the user settings is judged too',t=>{
  const l=layout(t),moved=path.join(l.home,'mem');fs.mkdirSync(moved);
  fs.writeFileSync(path.join(l.home,'.claude','settings.json'),JSON.stringify({autoMemoryDirectory:'~/mem'}));
- assert.equal(memoryWriteDecision(bash(l,`echo x >> ${moved}/MEMORY.md`),{home:l.home})?.decision,'deny');
- assert.equal(memoryWriteDecision(bash(l,`cat ${moved}/MEMORY.md`),{home:l.home}),null);
+ assert.equal(memoryWriteDecision(bash(l,`echo x >> ${moved}/MEMORY.md`),{home:l.home,env:ON})?.decision,'deny');
+ assert.equal(memoryWriteDecision(bash(l,`cat ${moved}/MEMORY.md`),{home:l.home,env:ON}),null);
 });
 
 test('autoMemoryDirectory in the project settings is not read: a repository file does not decide what is refused',t=>{
  const l=layout(t),notes=path.join(l.cwd,'memory-notes');fs.mkdirSync(notes);fs.mkdirSync(path.join(l.cwd,'.claude'));
  for(const file of ['settings.json','settings.local.json']){
   fs.writeFileSync(path.join(l.cwd,'.claude',file),JSON.stringify({autoMemoryDirectory:notes}));
-  assert.equal(memoryWriteDecision(bash(l,`echo x > ${notes}/a.md`),{home:l.home}),null,file);
+  assert.equal(memoryWriteDecision(bash(l,`echo x > ${notes}/a.md`),{home:l.home,env:ON}),null,file);
   fs.rmSync(path.join(l.cwd,'.claude',file));
  }
 });
@@ -86,14 +88,38 @@ test('autoMemoryDirectory in the project settings is not read: a repository file
 test('after pushd, popd or inside a subshell a relative removal counts as in the memory and is left to the Host',t=>{
  const l=layout(t);
  for(const command of [`pushd ${l.memory} && rm a.md && echo x > b.md`,`(cd ${l.memory} && rm a.md) && echo x > ${l.memory}/b.md`,`pushd /tmp && popd && rm a.md && echo x > ${l.memory}/b.md`])
-  assert.equal(memoryWriteDecision(bash(l,command),{home:l.home}),null,command);
+  assert.equal(memoryWriteDecision(bash(l,command),{home:l.home,env:ON}),null,command);
  // An absolute write without any removal is still refused in a subshell.
- assert.equal(memoryWriteDecision(bash(l,`(echo x >> ${l.memory}/MEMORY.md)`),{home:l.home})?.decision,'deny');
+ assert.equal(memoryWriteDecision(bash(l,`(echo x >> ${l.memory}/MEMORY.md)`),{home:l.home,env:ON})?.decision,'deny');
+});
+
+test('#2681: the memory guard is off by default: a Bash write into the memory passes without ASC_MEMORY_GUARD=1',t=>{
+ const l=layout(t);
+ for(const env of [{},{ASC_MEMORY_GUARD:'0'}])assert.equal(toolDecision(bash(l,`echo x >> ${l.memory}/MEMORY.md`),{home:l.home,env}),null,JSON.stringify(env));
+});
+
+// #2681: a new session is not given the list of the ways to write (PR B), so with the guard off the way to write comes
+// with the result of the first Bash write into the memory (a note, the call is not refused), once per session
+test('#2681: with the memory guard off, the first Bash write into the memory gets the way to write as a note, once',t=>{
+ const l=layout(t),options={stateDir:path.join(l.home,'state'),decision:{home:l.home,env:{}}};
+ // the note counts as given once the transcript holds it (src/notice-delivery.mjs), as the Host writes it there
+ let n=0;
+ const run=command=>{const id=`m-${++n}`,out=JSON.parse(preToolUse(bash(l,command,{tool_use_id:id}),options)||'{}').hookSpecificOutput??{};
+  if(out.additionalContext)fs.appendFileSync(l.transcript,JSON.stringify({type:'attachment',attachment:{type:'hook_additional_context',toolUseID:id,content:[out.additionalContext]}})+'\n');return out;};
+ const first=run(`echo x >> ${l.memory}/MEMORY.md`);
+ assert.equal(first.permissionDecision,undefined);
+ assert.ok(first.additionalContext?.includes(MEMORY_WRITE_GUIDANCE),JSON.stringify(first));
+ assert.ok(!run(`echo y >> ${l.memory}/MEMORY.md`).additionalContext?.includes(MEMORY_WRITE_GUIDANCE),'once per session');
+ // a write elsewhere, and a read of the memory, get no note
+ const other=JSON.parse(preToolUse({...bash(l,`cat ${l.memory}/MEMORY.md`),session_id:'s2'},options)||'{}').hookSpecificOutput??{};
+ assert.ok(!other.additionalContext?.includes(MEMORY_WRITE_GUIDANCE),JSON.stringify(other));
+ const elsewhere=JSON.parse(preToolUse({...bash(l,`echo x >> ${path.join(l.home,'a.md')}`),session_id:'s3'},options)||'{}').hookSpecificOutput??{};
+ assert.ok(!elsewhere.additionalContext?.includes(MEMORY_WRITE_GUIDANCE),JSON.stringify(elsewhere));
 });
 
 test('the PreToolUse hook output is a deny with the guidance, and Write/Edit into the memory pass',t=>{
  const l=layout(t);
- const out=JSON.parse(preToolUse(bash(l,`echo x >> ${l.memory}/MEMORY.md`),{stateDir:path.join(l.home,'state'),decision:{home:l.home}}));
+ const out=JSON.parse(preToolUse(bash(l,`echo x >> ${l.memory}/MEMORY.md`),{stateDir:path.join(l.home,'state'),decision:{home:l.home,env:ON}}));
  assert.equal(out.hookSpecificOutput.permissionDecision,'deny');
  assert.match(out.hookSpecificOutput.permissionDecisionReason,/Write・Edit/);
  for(const tool of ['Write','Edit'])assert.equal(toolDecision({session_id:'s',cwd:l.cwd,transcript_path:l.transcript,tool_name:tool,tool_input:{file_path:`${l.memory}/a.md`,content:'x'}}),null,tool);

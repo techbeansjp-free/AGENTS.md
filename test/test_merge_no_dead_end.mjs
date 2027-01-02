@@ -127,14 +127,16 @@ test('ASC_MERGE_EVIDENCE=0 turns off only the pass-evidence check',t=>{
  assert.equal(decide(root,'gh pr merge 12 --merge',off)?.decision,'deny');
 });
 
-// With either merge switch off, an irreversible deletion and a repository deletion are still refused.
+// With either merge switch off, an irreversible deletion is still refused; a repository deletion through the API is
+// refused only with ASC_GH_WRITE_GUARD=1 (#2681: off by default).
 test('the refusals of an irreversible deletion stay with the merge switches off',t=>{
  const root=checkout(t);
  for(const env of [{},{ASC_MERGE_EVIDENCE:'0'},{ASC_MERGE_GUARD:'0'}]){
-  for(const command of ['rm -rf /','rm -rf ~','rm -rf "$HOME"']){
+  for(const command of ['rm -rf /','rm -rf ~']){
    const d=decide(root,command,env);assert.equal(d?.decision,'deny',`${command} with ${JSON.stringify(env)}`);
   }
-  const d=decide(root,'gh api -X DELETE repos/o/r',env);assert.equal(d?.decision,'deny',`repository deletion with ${JSON.stringify(env)}`);
+  assert.equal(decide(root,'gh api -X DELETE repos/o/r',env),null,`repository deletion with ${JSON.stringify(env)}`);
+  const d=decide(root,'gh api -X DELETE repos/o/r',{...env,ASC_GH_WRITE_GUARD:'1'});assert.equal(d?.decision,'deny',`repository deletion with ${JSON.stringify(env)} and ASC_GH_WRITE_GUARD=1`);
  }
 });
 

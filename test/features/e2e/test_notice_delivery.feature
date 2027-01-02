@@ -17,23 +17,11 @@ Feature: test_notice_delivery
   Scenario: SCN-E2E-NOTICE-DELIVERY-005 Codex missing prompt or call notice recovers ordinary display and leaves the call to the Host
     Then Codex missing prompt or call notice recovers ordinary display and leaves the call to the Host
 
-  Scenario: SCN-E2E-NOTICE-DELIVERY-006 criterion 2: a gate refusal whose hook was cancelled does not let the next model-naming launch through
-    Then criterion 2: a gate refusal whose hook was cancelled does not let the next model-naming launch through
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-007 a competing notice claim keeps a model-selection decision pending
-    Then a competing notice claim keeps a model-selection decision pending
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-008 criterion 2: the model gate, and a rule given with an earlier result still pending refuses with the short reason
-    Then criterion 2: the model gate, and a rule given with an earlier result still pending refuses with the short reason
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-009 review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later launch with the short reason
-    Then review M1 for the gate: a refusal never recorded (the Host quit during the hook) does not refuse every later launch with the short reason
-
   Scenario: SCN-E2E-NOTICE-DELIVERY-010 a prompt rule: delivered by the prompt hook's context, lost when the prompt hook was cancelled
     Then a prompt rule: delivered by the prompt hook's context, lost when the prompt hook was cancelled
 
-  Scenario: SCN-E2E-NOTICE-DELIVERY-011 restarted review M1: a prompt rule with no record of the prompt hook yet lets the first model-naming launch through; a cancelled prompt hook refuses it with the whole rule
-    Then restarted review M1: a prompt rule with no record of the prompt hook yet lets the first model-naming launch through; a cancelled prompt hook refuses it with the whole rule
+  Scenario: SCN-E2E-NOTICE-DELIVERY-011 restarted review M1: a prompt rule with no record of the prompt hook yet lets the first model-naming launch through; a cancelled prompt hook gives the rule again with the launch
+    Then restarted review M1: a prompt rule with no record of the prompt hook yet lets the first model-naming launch through; a cancelled prompt hook gives the rule again with the launch
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-012 deliveryOf reads the records of the marker's call only
     Then deliveryOf reads the records of the marker's call only
@@ -46,12 +34,6 @@ Feature: test_notice_delivery
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-015 a real hook process killed after marking, before its output is taken: the next call gives the section again; concurrent calls give it once
     Then a real hook process killed after marking, before its output is taken: the next call gives the section again; concurrent calls give it once
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-016 concurrent notice hooks both keep model selection pending
-    Then concurrent notice hooks both keep model selection pending
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-017 both concurrent gate decisions refuse when only one notice claim succeeds
-    Then both concurrent gate decisions refuse when only one notice claim succeeds
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-021 delivery proof is cached for the exact immutable marker and survives bounded transcript loss
     Then delivery proof is cached for the exact immutable marker and survives bounded transcript loss
@@ -91,9 +73,6 @@ Feature: test_notice_delivery
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-035 a stalled lock is uncertainty even when its recorded PID is alive
     Then a stalled lock is uncertainty even when its recorded PID is alive
-
-  Scenario: SCN-E2E-NOTICE-DELIVERY-036 safety gate keeps the delivery source from its classified generation
-    Then safety gate keeps the delivery source from its classified generation
 
   Scenario: SCN-E2E-NOTICE-DELIVERY-037 unreadable unknown once-notice preserves its bytes and repeats normal prompt and operation guidance
     Then unreadable unknown once-notice preserves its bytes and repeats normal prompt and operation guidance

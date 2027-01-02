@@ -1,7 +1,7 @@
 {
   "schema": "asc-rule-ledger/v1",
   "skill": "skills/asc/SKILL.md",
-  "about": "skills/asc/SKILL.mdの各規則を、どこが担うかに対応付ける。entry：入口（SKILL.md）に残る本文。machine：規則を強制・照合するCLIかhook（file と export）。injection：その規則の節を操作の時に差し込むhook（hook名と file#見出し。leadがあれば、その節のうちleadで始まる段落・list項目だけ。PreToolUseの差込みは命令の結果と一緒に届く）。差し込む節は、規則のentryを含むか、entryの文がその節のfileへlinkするか、holdsの語をすべて含む。resume-contextはcompaction・/clearの後の再送。prompt-contextは利用者の入力がその話題に触れたとき（UserPromptSubmit。命令より前に届く）、gh-prは最初の`gh pr`の操作の結果、subagent-launchは最初のサブエージェントの起動（Agent・`--model`を付けた`host-session`）の結果と一緒に、sessionで1回、節の全段落を差し込む（src/rule-delivery.mjs。leadのある差込みはその段落がholdsの語を含む）。reference：全文を持つreferenceの節。mustStayInEntry：差し込む契機の無い許可の境界で、入口から外さない。入口から外す規則は、machineかinjectionかdeliveryを先に持たせる（referenceだけでは足りない：入口からのlinkは読まれないことがある）。delivery：規則の段落を、その操作の直前にモデルが実行するCLIが出力する（cli・kind・lead。kindとleadはsrc/action-rules.mjsのACTION_RULESの段落。holdsはその段落が含む規則の文。fieldはCLIの出力の部分：risk-checkのreview、host-sessionの依頼（request）・経路2へ進める失敗の出力（route2-failure）・用意の次の手順（route2-prepared）・--completeの完了の出力（route2-complete））。mustStayInEntryは入口に残ることだけを意味する（deliveryを併せ持っても、入口から外さない）。CLIが出力する段落はtestにsha256で固定する。injectionのmodel-gateは、Claude Codeのedit-context hookが、このsessionでまだ示していない規則が要るモデルを指定したサブエージェントの起動（Agent・Taskの`model`、`host-session`の`--model`）を1回止め、その理由に規則の全文を入れて呼出しの前に届ける（#2179、判断者の決定 2026-12-15。同じ呼出しの再実行は止めない）。mergeの規則は止めずに、merge guardが合格を要るmerge-checkの出力で届く（#2716）。known：既知の未解決事項（後の段階で直す）。test/test_rule_ledger.mjsが照合する（規則のidとmustStayInEntryのidは同testに固定し、SKILL.mdの段落・list項目はどれかのentryを含む）。",
+  "about": "skills/asc/SKILL.mdの各規則を、どこが担うかに対応付ける。entry：入口（SKILL.md）に残る本文。machine：規則を強制・照合するCLIかhook（file と export）。injection：その規則の節を操作の時に差し込むhook（hook名と file#見出し。leadがあれば、その節のうちleadで始まる段落・list項目だけ。PreToolUseの差込みは命令の結果と一緒に届く）。差し込む節は、規則のentryを含むか、entryの文がその節のfileへlinkするか、holdsの語をすべて含む。resume-contextはcompaction・/clearの後の再送。prompt-contextは利用者の入力がその話題に触れたとき（UserPromptSubmit。命令より前に届く）、gh-prは最初の`gh pr`の操作の結果、subagent-launchは最初のサブエージェントの起動（Agent・`--model`を付けた`host-session`）の結果と一緒に、sessionで1回、節の全段落を差し込む（src/rule-delivery.mjs。leadのある差込みはその段落がholdsの語を含む）。reference：全文を持つreferenceの節。mustStayInEntry：差し込む契機の無い許可の境界で、入口から外さない。入口から外す規則は、machineかinjectionかdeliveryを先に持たせる（referenceだけでは足りない：入口からのlinkは読まれないことがある）。delivery：規則の段落を、その操作の直前にモデルが実行するCLIが出力する（cli・kind・lead。kindとleadはsrc/action-rules.mjsのACTION_RULESの段落。holdsはその段落が含む規則の文。fieldはCLIの出力の部分：risk-checkのreview、host-sessionの依頼（request）・経路2へ進める失敗の出力（route2-failure）・用意の次の手順（route2-prepared）・--completeの完了の出力（route2-complete））。mustStayInEntryは入口に残ることだけを意味する（deliveryを併せ持っても、入口から外さない）。CLIが出力する段落はtestにsha256で固定する。モデル選択の規則は起動を止めず、subagent-launchで最初の起動の結果と一緒に届く。mergeの規則は止めずに、merge guardが合格を要るmerge-checkの出力で届く（#2716）。known：既知の未解決事項（後の段階で直す）。test/test_rule_ledger.mjsが照合する（規則のidとmustStayInEntryのidは同testに固定し、SKILL.mdの段落・list項目はどれかのentryを含む）。",
   "sections": [
     {
       "heading": "ASCの実行入口",
@@ -277,21 +277,19 @@
         {"id": "model-selection", "summary": "サブエージェントを起動する前はASCでのモデル選択に従う（hookの無いHostの経路）", "entry": "サブエージェントを起動する前は[ASCでのモデル選択]",
           "injection": [
             {"hook": "subagent-launch", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択"},
-            {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択"},
-            {"hook": "model-gate", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択"}
+            {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択"}
           ],
           "reference": ["skills/subagent-model-selection/SKILL.md", "skills/asc/references/coordination.md#サブエージェントのモデル選択"]},
         {"id": "fable-astra-explicit", "summary": "FableとAstraは利用者の明示指定がある場合だけ選ぶ", "entry": "ASCではClaude CodeのFableとCodexのAstraは、ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する", "mustStayInEntry": true,
           "injection": [
             {"hook": "subagent-launch", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する"]},
-            {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する"]},
-            {"hook": "model-gate", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する"]}
+            {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["ユーザーがそのサブエージェント利用を明示指定した場合だけ選択する"]}
           ]},
         {"id": "snapshot-explicit", "summary": "snapshot方式は利用者の明示選択だけで使う", "entry": "snapshot方式はユーザーが明示的に選ぶ場合だけ使用", "mustStayInEntry": true,
-          "injection": [{"hook": "subagent-launch", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["snapshot方式はユーザーが明示的に選ぶ場合だけ使用する"]}, {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["snapshot方式はユーザーが明示的に選ぶ場合だけ使用する"]}, {"hook": "model-gate", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["snapshot方式はユーザーが明示的に選ぶ場合だけ使用する"]}],
+          "injection": [{"hook": "subagent-launch", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["snapshot方式はユーザーが明示的に選ぶ場合だけ使用する"]}, {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["snapshot方式はユーザーが明示的に選ぶ場合だけ使用する"]}],
           "reference": ["skills/asc/references/coordination.md#サブエージェントのモデル選択"]},
         {"id": "controller-explicit", "summary": "Controllerは利用者の明示選択だけで使う", "entry": "ownerがControllerによる自動実行を明示選択した場合だけ", "mustStayInEntry": true,
-          "injection": [{"hook": "subagent-launch", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["ownerがControllerによる自動実行を明示選択した場合だけ"]}, {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["ownerがControllerによる自動実行を明示選択した場合だけ"]}, {"hook": "model-gate", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["ownerがControllerによる自動実行を明示選択した場合だけ"]}],
+          "injection": [{"hook": "subagent-launch", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["ownerがControllerによる自動実行を明示選択した場合だけ"]}, {"hook": "prompt-context", "section": "skills/asc/references/coordination.md#サブエージェントのモデル選択", "holds": ["ownerがControllerによる自動実行を明示選択した場合だけ"]}],
           "reference": ["skills/asc/references/controller.md", "skills/asc/references/coordination.md#サブエージェントのモデル選択"]}
       ]
     }

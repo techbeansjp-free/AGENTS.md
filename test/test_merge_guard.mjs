@@ -1,5 +1,5 @@
-// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other gh rows only with ASC_GH_WRITE_GUARD=1 (both off by default).
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 import {deliveredNotice} from './helpers/delivered-notice.mjs';
 /**
  * #2116: at `gh pr merge` the PreToolUse hook refuses a merge without the expected HEAD (--match-head-commit with a
@@ -23,7 +23,7 @@ const editContext=deliveredNotice(rawEditContext,{object:true});
 const preToolUse=deliveredNotice(rawPreToolUse);
 const H='0123456789abcdef0123456789abcdef01234567';
 const call=(command,sid='s')=>({session_id:sid,cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
-const decide=(command,env={ASC_MERGE_GUARD:'1'})=>mergeDecision(call(command),{env});
+const decide=(command,env={ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'})=>mergeDecision(call(command),{env});
 // #2314: a passed merge-check of PR 12 at H, so a bound merge also passes the evidence check of the hook.
 const EVIDENCE=passedEvidence([[12,H]]);
 
@@ -113,10 +113,10 @@ test('a bound merge passes, --admin too; other gh commands and quoted text give 
  for(const c of NOT_MERGE){assert.equal(decide(c),null,c);assert.deepEqual(mergeCalls(c),[],c);}
  // #2829: --admin is left to the Host's permissions and the branch protection; the HEAD binding and the evidence still apply
  for(const c of [`gh pr merge 12 --admin --merge --match-head-commit ${H}`,`gh pr merge 12 --admin=false --match-head-commit ${H}`]){
-  assert.equal(decide(c),null,c);assert.equal(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}),null,c);
+  assert.equal(decide(c),null,c);assert.equal(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},evidenceDir:EVIDENCE}),null,c);
  }
  assert.equal(decide('gh pr merge 12 --admin')?.decision,'deny');
- assert.equal(toolDecision(call(`gh pr merge 13 --admin --match-head-commit ${H}`),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE})?.decision,'deny','no passed merge-check of PR 13');
+ assert.equal(toolDecision(call(`gh pr merge 13 --admin --match-head-commit ${H}`),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},evidenceDir:EVIDENCE})?.decision,'deny','no passed merge-check of PR 13');
 });
 
 // #2640 (step 2): given gh whose command or subcommand the input of xargs or a command substitution fills (it may be
@@ -131,9 +131,9 @@ test('#2640 step 2: gh whose subcommand xargs or a substitution fills is refused
  assert.deepEqual(mergeCalls('cat f | xargs gh'),[{head:'chosen'}]);
  assert.deepEqual(mergeCalls('git "$(echo push)" --force origin main'),[]);
  assert.equal(decide('gh "$(echo pr)" merge 1',{ASC_MERGE_GUARD:'0'}),null);
- // both guards: the first refusal (the merge guard) is the decision; without the merge guard the external-change guard refuses
- assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'1'}})?.decision,'deny');
- assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0'}})?.decision,'deny');
+ // the merge guard refuses it; without the merge guard nothing does (#2681: the external-change guard no longer refuses)
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}})?.decision,'deny');
+ assert.equal(toolDecision(call('echo pr | xargs -I{} gh {} merge 1'),{env:{ASC_MERGE_GUARD:'0'}}),null);
 });
 
 // #2640 (step 2; PR #2679 comment 8135628623): given gh run by find -exec, fd -x, parallel or env -S, or gh with a variable
@@ -158,7 +158,7 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   "printf 'pr merge 1\\n' | find . -maxdepth 0 -exec xargs gh \\;",'find . -exec xargs gh pr \\;',
   'echo "${X:-{}"; gh pr merge 1 # }"']){
   assert.equal(decide(c)?.decision,'deny',c);
-  assert.equal(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1'}})?.decision,'deny',c);
+  assert.equal(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}})?.decision,'deny',c);
  }
  assert.match(decide('gh "$X" pr merge 1').reason,/変数で実行時に決まり/);
  // a literal merge there is bound as one written directly: read as gh pr merge (its HEAD and evidence)
@@ -178,39 +178,40 @@ test('#2640 step 2: the merge guard reads gh in find -exec, fd -x, parallel and 
   // #2700 review M1: after the form's own $', an ANSI-C gh (paired wrongly by one reading)
   `echo "\${X:-$'}"; g$'h' pr merge 1; echo "'}"`,`echo "\${X:-$'}"; $'\\147\\150' pr merge 1; echo "'}"`]){
   assert.deepEqual(decide(c)?.kinds,['merge.dialect'],c);
-  assert.equal(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1'}})?.decision,'deny',c);
+  assert.equal(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}})?.decision,'deny',c);
  }
  // #2700: with no gh in the text (quotes and backslashes removed) it holds no merge: the merge guard gives no merge's
- // refusal (nor its rules), and the hook refuses the form as shell.dialect
+ // refusal (nor its rules), and #2681: the hook does not refuse the form for that alone (shell.dialect is gone)
  for(const c of [`echo "\${X:-'}"; ls; echo "'}"`,`echo "\${X:-'}"`]){
   assert.equal(decide(c),null,c);assert.deepEqual(mergeCalls(c),[],c);
-  assert.deepEqual(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1'}})?.kinds,['shell.dialect'],c);
+  assert.equal(toolDecision(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),null,c);
  }
 });
 
 test('ASC_MERGE_GUARD=0 turns it off; other tools and non-strings pass, exceptions give no decision',()=>{
  for(const v of ['0','off','false','no']){assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:v}),null,v);assert.equal(mergeGuidance(call('gh pr merge 12'),{env:{ASC_MERGE_GUARD:v}}),'',v);}
- assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:'1'})?.decision,'deny');
- assert.equal(mergeDecision({tool_name:'Edit',tool_input:{command:'gh pr merge 1'}},{env:{ASC_MERGE_GUARD:'1'}}),null);
- assert.equal(mergeDecision({tool_name:'Bash',tool_input:{command:42}},{env:{ASC_MERGE_GUARD:'1'}}),null);
- assert.equal(mergeDecision(null,{env:{ASC_MERGE_GUARD:'1'}}),null);
+ assert.equal(decide('gh pr merge 12',{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'})?.decision,'deny');
+ assert.equal(mergeDecision({tool_name:'Edit',tool_input:{command:'gh pr merge 1'}},{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),null);
+ assert.equal(mergeDecision({tool_name:'Bash',tool_input:{command:42}},{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),null);
+ assert.equal(mergeDecision(null,{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),null);
  const broken={tool_name:'Bash',session_id:'s',get tool_input(){throw Error('broken input');}};
- assert.equal(toolDecision(broken,{env:{ASC_MERGE_GUARD:'1'}}),null);
+ assert.equal(toolDecision(broken,{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),null);
 });
 
 test('the merge sections are whole, under the cap, and given with every merge',()=>{
  for(const s of MERGE_SECTIONS)assert(guidanceOf(s),`${s.file}#${s.heading}`);
- const text=mergeGuidance(call(`gh pr merge 12 --match-head-commit ${H}`),{env:{ASC_MERGE_GUARD:'1'}});
+ const text=mergeGuidance(call(`gh pr merge 12 --match-head-commit ${H}`),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}});
  for(const s of MERGE_SECTIONS)assert(text.includes(`${s.file}#${s.heading}`),s.heading);
  assert.match(text,/--match-head-commit/);assert.match(text,/merge-check/);
- assert.equal(mergeGuidance(call('gh pr view 12'),{env:{ASC_MERGE_GUARD:'1'}}),'');
+ assert.equal(mergeGuidance(call('gh pr view 12'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),'');
 });
 
 test('hook: a deny gives the decision alone; a passing merge, --admin too, carries the sections each time',t=>{
  assert.ok(DECISIONS.includes(mergeDecision));
- assert.ok(DECISIONS.indexOf(mergeDecision)<DECISIONS.indexOf(externalChangeDecision));
+ // #2681: the external-change guard only reads (no decision of its own)
+ assert.ok(!DECISIONS.includes(externalChangeDecision));
  const dir=tempDir('asc-merge-guard-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const o={stateDir:path.join(dir,'state'),decision:{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}};
+ const o={stateDir:path.join(dir,'state'),decision:{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},evidenceDir:EVIDENCE}};
  const out=c=>JSON.parse(preToolUse(call(c),o)).hookSpecificOutput;
  const denied=out('gh pr merge 12 --merge');
  assert.deepEqual(Object.keys(denied),['hookEventName','permissionDecision','permissionDecisionReason']);assert.equal(denied.permissionDecision,'deny');
@@ -234,7 +235,7 @@ const sources=text=>[...text.matchAll(/^ASCの案内（(.+?)。(?:PRの作成|`h
 const id=s=>guidanceOf(s).source;
 const [RECORD,CRITERIA]=SUBMIT_SECTIONS.map(id);
 test('a PR creation gets the record and the criteria each time; ready, a dry run and other commands get none',()=>{
- const g=c=>sources(submitGuidance(call(c),{env:{ASC_MERGE_GUARD:'1'}}));
+ const g=c=>sources(submitGuidance(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}));
  for(const c of ['gh pr create --draft -t x -b y','gh -R o/r pr create -d --fill','env A=1 gh pr new --draft=true','bash -c "gh pr create --draft --fill"',
   'gh pr create -t x -b y','gh pr create --draft=0 --fill','git push -u origin HEAD && gh pr create --fill','gh pr create --title --help -b y',
   'gh pr create --recover --dry-run -b y','gh pr create --dry-run=false --fill'])assert.deepEqual(g(c),[RECORD,CRITERIA],c);
@@ -242,9 +243,9 @@ test('a PR creation gets the record and the criteria each time; ready, a dry run
  for(const c of ['gh pr ready 12','gh pr ready','gh pr view 12','gh pr edit 1 -t create','gh pr create --help','gh pr create --dry-run --fill',
   'echo "gh pr create"','gh issue create -t x','gh pr merge 1 -t create',`gh pr list --search create`])assert.deepEqual(g(c),[],c);
  for(const v of ['0','off','FALSE','no'])assert.equal(submitGuidance(call('gh pr create --fill'),{env:{ASC_SUBMIT_GUIDANCE:v}}),'',v);
- assert.equal(submitGuidance({tool_name:'Edit',tool_input:{command:'gh pr create'}},{env:{ASC_MERGE_GUARD:'1'}}),'');
- assert.equal(submitGuidance(null,{env:{ASC_MERGE_GUARD:'1'}}),'');
- assert.equal(mergeDecision(call('gh pr create --fill'),{env:{ASC_MERGE_GUARD:'1'}}),null,'never a decision');
+ assert.equal(submitGuidance({tool_name:'Edit',tool_input:{command:'gh pr create'}},{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),'');
+ assert.equal(submitGuidance(null,{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),'');
+ assert.equal(mergeDecision(call('gh pr create --fill'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),null,'never a decision');
  // The Draft rule is not given (it stays in the entry): only these two sections.
  assert.deepEqual(SUBMIT_SECTIONS.map(s=>s.id),['submit-record','submit-criteria']);
  // The criteria section is the first paragraph only: the observation outside the repository is its own section.
@@ -257,7 +258,7 @@ test('a PR creation gets the record and the criteria each time; ready, a dry run
 // output), and the model paragraph comes only with a launch that names a model.
 const named=c=>c.replace(/host-session (claude|codex)/,'host-session $1 --model m');
 test('a host-session launch that names a model gets the model paragraph once; a plain launch gets no section (#2179)',()=>{
- const g=(c,once)=>sources(reviewLaunchGuidance(call(c),{env:{ASC_MERGE_GUARD:'1'},once}));
+ const g=(c,once)=>sources(reviewLaunchGuidance(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},once}));
  const want=REVIEW_LAUNCH_SECTIONS.map(id);
  assert.deepEqual(REVIEW_LAUNCH_SECTIONS.map(s=>s.id),['review-model']);
  for(const c of ["node .agent-skill-chain/bin/asc.mjs host-session claude /w --name '1 review' --prompt-file p --output-dir o --diff-base main",
@@ -285,18 +286,18 @@ test('a host-session launch that names a model gets the model paragraph once; a 
  // model; a plain host-session launch (ASC decides the model) gets none and leaves the rule for the next Agent launch.
  const stateDir=tempDir('asc-model-rule-');
  try{
-  const full=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}});return out?JSON.parse(out).hookSpecificOutput:{};};
+  const full=(input,sid)=>{const out=preToolUse({session_id:sid,cwd:'/r/repo',...input},{stateDir,decision:{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},evidenceDir:EVIDENCE}});return out?JSON.parse(out).hookSpecificOutput:{};};
   const hook=(input,sid)=>full(input,sid).additionalContext??'';
   const RULE='coordination.md#サブエージェントのモデル選択',bashCall=command=>({tool_name:'Bash',tool_input:{command}}),agent={tool_name:'Agent',tool_input:{subagent_type:'general-purpose',prompt:'x',model:'opus'}};
   assert.equal(hook(bashCall('node bin/asc.mjs host-session claude /w --name x --prompt-file p --diff-base main'),'m1'),'','a plain launch: no context at all');
-  // #2179 (owner decision 2026-12-15): the rule comes before the launch, in the reason of a refusal of the first one.
+  // #2681: the rule is not a refusal; it comes in the additionalContext of the first launch, once per session.
   const first=full(agent,'m1');
-  assert.equal(first.permissionDecision,'deny');assert(first.permissionDecisionReason.includes(RULE),'the rule was not used up by the plain launch');
+  assert.equal(first.permissionDecision,undefined);assert(first.additionalContext.includes(RULE),'the rule was not used up by the plain launch');
   const named=bashCall('node bin/asc.mjs host-session codex /w --name x --model m --prompt-file p');
-  const refused=full(named,'m2');
-  assert.equal(refused.permissionDecision,'deny');assert(refused.permissionDecisionReason.includes(RULE));
-  const withModel=hook(named,'m2');
-  assert(!withModel.includes(RULE)&&withModel.includes('独立レビューのモデルはASCが決める'),'the retried launch gets the model paragraph, the rule once');
+  const withModel=full(named,'m2');
+  assert.equal(withModel.permissionDecision,undefined);
+  assert(withModel.additionalContext.includes(RULE)&&withModel.additionalContext.includes('独立レビューのモデルはASCが決める'),'a launch that names a model gets the rule and the model paragraph');
+  assert(!hook(named,'m2').includes(RULE),'the rule once');
   assert(!hook(agent,'m2').includes(RULE)&&full(agent,'m2').permissionDecision===undefined,'once per session');
  }finally{fs.rmSync(stateDir,{recursive:true,force:true});}
 });
@@ -305,7 +306,7 @@ test('a host-session launch that names a model gets the model paragraph once; a 
 // none of the launch sections. A path assigned as fixed text by an earlier command of the same Bash input is resolved; a
 // substitution, a variable from outside, a prefix assignment of the same command and a quoted or escaped `$` are not.
 test('#2224: a CLI path assigned earlier in the same command is read; what the shell would not give that path is not',t=>{
- const g=c=>sources(reviewLaunchGuidance(call(c),{env:{ASC_MERGE_GUARD:'1'}}));
+ const g=c=>sources(reviewLaunchGuidance(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}));
  const want=REVIEW_LAUNCH_SECTIONS.map(id);
  for(const c of ['A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --name x',
   'ASC=/p/.agent-skill-chain/bin/asc.mjs; node "$ASC" host-session claude /w',
@@ -320,17 +321,16 @@ test('#2224: a CLI path assigned earlier in the same command is read; what the s
   '(A=/p/bin/asc.mjs); node $A host-session claude /w',"A='/p/my dir/asc.mjs'; node $A host-session claude /w",'A=/p/bin/other.mjs; node $A host-session claude /w',
   'A=/p/bin/asc.mjs; node $A host-session --help','A=/p/bin/asc.mjs; node $A start /w','A=/p/bin/asc.mjs; echo $A host-session'])assert.deepEqual(g(named(c)),[],c);
  // The same reading gives the model-selection rule and the step blocks of the ASC CLI's other calls.
- assert.notEqual(modelGuidance(call('A=/p/bin/asc.mjs; node $A host-session claude /w --model m'),{env:{ASC_MERGE_GUARD:'1'}}),'');
- assert.equal(modelGuidance(call('A=/p/bin/asc.mjs; node $A host-session claude /w'),{env:{ASC_MERGE_GUARD:'1'}}),'','#2179: ASC decides the model of a plain launch');
+ assert.notEqual(modelGuidance(call('A=/p/bin/asc.mjs; node $A host-session claude /w --model m'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),'');
+ assert.equal(modelGuidance(call('A=/p/bin/asc.mjs; node $A host-session claude /w'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),'','#2179: ASC decides the model of a plain launch');
  const [VERIFY,CI]=STEP_SECTIONS.map(s=>guidanceOf(s));
- assert(stepGuidance(call('W=/p/bin/asc-v05.mjs; node $W worktree-verify /w main /o.json'),{env:{ASC_MERGE_GUARD:'1'}}).includes(VERIFY.text));
- assert(stepGuidance(call('M=/p/.agent-skill-chain/bin/asc.mjs\nnode "$M" merge-check /w 12 --head abc'),{env:{ASC_MERGE_GUARD:'1'}}).includes(CI.text));
- assert.notEqual(grantGuidance(call('M=/p/bin/asc.mjs; node $M merge-check /w 12 --head abc'),{env:{ASC_MERGE_GUARD:'1'}}),'');
+ assert(stepGuidance(call('W=/p/bin/asc-v05.mjs; node $W worktree-verify /w main /o.json'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}).includes(VERIFY.text));
+ assert(stepGuidance(call('M=/p/.agent-skill-chain/bin/asc.mjs\nnode "$M" merge-check /w 12 --head abc'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}).includes(CI.text));
+ assert.notEqual(grantGuidance(call('M=/p/bin/asc.mjs; node $M merge-check /w 12 --head abc'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),'');
  // Through the hook entry, with no decision.
  const dir=tempDir('asc-launch-var-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- // #2179 (owner decision 2026-12-15): the first launch that names a model is refused once with the model-selection rule.
- assert.equal(JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}})).hookSpecificOutput.permissionDecision,'deny');
- const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}})).hookSpecificOutput;
+ // #2681: the first launch that names a model is not refused; it gets the model-selection rule with the sections.
+ const hook=JSON.parse(preToolUse(call('A=/p/.agent-skill-chain/bin/asc.mjs; node $A host-session claude /w --model m','v'),{stateDir:dir,decision:{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},evidenceDir:EVIDENCE}})).hookSpecificOutput;
  assert.equal(hook.permissionDecision,undefined);assert(hook.additionalContext.includes('独立レビューのモデルはASCが決める'));
  // Decisions are read as before: a merge in such a command is decided exactly as without the assignment.
  for(const c of ['gh pr merge 12 --merge',`gh pr merge 12 --admin --match-head-commit ${H}`,`gh pr merge 12 --match-head-commit ${H}`])
@@ -389,7 +389,7 @@ test('the submission and review sections are whole blocks under the cap',()=>{
 
 test('hook: creation and launch sections join the edit guidance; the model paragraph once per session',t=>{
  const dir=tempDir('asc-submit-guidance-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const o={stateDir:path.join(dir,'state'),decision:{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}};
+ const o={stateDir:path.join(dir,'state'),decision:{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},evidenceDir:EVIDENCE}};
  // #2179 (owner decision 2026-12-15): these sessions were shown the merge and model rules already (a first merge or
  // launch is refused once with them: test/test_rule_gate.mjs); what is tested here is the guidance of the calls after.
  for(const sid of ['s','fresh','other']){
@@ -414,7 +414,7 @@ test('hook: creation and launch sections join the edit guidance; the model parag
  assert.equal(preToolUse(call(c,'o'),off),editContext(call(c,'o'),ref).output);
  // An error in one guidance gives none of it and no failure.
  // #2179: the merge-grant rule that cannot be read names the section to read instead (src/rule-delivery.mjs ruleText).
- const broken=preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE}});
+ const broken=preToolUse(call('gh pr create --fill','e'),{stateDir:path.join(dir,'e'),packageRoot:path.join(dir,'missing'),decision:{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},evidenceDir:EVIDENCE}});
  assert(!broken.includes(RECORD)&&!broken.includes('permissionDecision'));
  assert.equal(JSON.parse(broken).hookSpecificOutput.additionalContext.replace(/^ASCの規則（[^\n]*\n/,'').replace(/^ASC: 次の段落を読めなかった。fileで読む: [^\n]*$/,''),'');
 });
@@ -427,12 +427,12 @@ test('worktree-verify and a look at CI get their blocks once; other commands, he
  const [VERIFY,CI]=STEP_SECTIONS.map(s=>guidanceOf(s));
  for(const g of [VERIFY,CI])assert(g&&g.text.length>20);
  assert.match(VERIFY.text,/^任意の `worktree-verify/);assert.match(CI.text,/^CIの遅さや費用が/);
- const has=(c,g)=>stepGuidance(call(c),{env:{ASC_MERGE_GUARD:'1'}}).includes(g.text);
+ const has=(c,g)=>stepGuidance(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}).includes(g.text);
  for(const c of ['node .agent-skill-chain/bin/asc.mjs worktree-verify /w main /o.json','node /p/bin/asc-v05.mjs worktree-verify /w main /o.json'])assert(has(c,VERIFY),c);
  for(const c of ['gh pr checks 12','gh pr checks 12 --watch','gh run watch 5','gh -R o/r run view 5 --log-failed','gh run list',
   'gh pr view 12 --json statusCheckRollup,headRefOid','node .agent-skill-chain/bin/asc.mjs merge-check /w 12 --head abc'])assert(has(c,CI),c);
  for(const c of ['docker compose up -d','echo gh run list','gh pr view 12','gh run --help','npm test','node bin/asc-v05.mjs worktree-create /r 1 fix a main','gh pr create -t checks -b run','node bin/asc-v05.mjs merge-check --help'])
-  assert.equal(stepGuidance(call(c),{env:{ASC_MERGE_GUARD:'1'}}),'',c);
+  assert.equal(stepGuidance(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}),'',c);
  for(const v of ['0','off'])assert.equal(stepGuidance(call('gh pr checks 1'),{env:{ASC_STEP_GUIDANCE:v}}),'',v);
  // Through the hook: once per session, with no decision; another session gets it again.
  const opts={stateDir:path.join(dir,'s')};
@@ -485,10 +485,10 @@ test('#2186 (review L1): a wrapper named by its path (/usr/bin/env, /usr/bin/sud
  // names --model gets it, so both sides are checked through the wrapper)
  const want=REVIEW_LAUNCH_SECTIONS.map(id);
  for(const c of ['/usr/bin/env node .agent-skill-chain/bin/asc.mjs host-session claude /w','env node .agent-skill-chain/bin/asc.mjs host-session claude /w']){
-  assert.deepEqual(sources(reviewLaunchGuidance(call(c+' --model opus'),{env:{ASC_MERGE_GUARD:'1'}})),want,c);
-  assert.deepEqual(sources(reviewLaunchGuidance(call(c),{env:{ASC_MERGE_GUARD:'1'}})),[],c);
+  assert.deepEqual(sources(reviewLaunchGuidance(call(c+' --model opus'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}})),want,c);
+  assert.deepEqual(sources(reviewLaunchGuidance(call(c),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}})),[],c);
  }
- assert.deepEqual(sources(reviewLaunchGuidance(call('/usr/bin/env node .agent-skill-chain/bin/asc.mjs start /w'),{env:{ASC_MERGE_GUARD:'1'}})),[]);
+ assert.deepEqual(sources(reviewLaunchGuidance(call('/usr/bin/env node .agent-skill-chain/bin/asc.mjs start /w'),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}})),[]);
 });
 
 test('#2186 (review M1, property): other spellings of a wrapper option give the same merge decision',()=>{

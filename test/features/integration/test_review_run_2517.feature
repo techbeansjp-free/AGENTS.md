@@ -5,8 +5,8 @@ Feature: test_review_run_2517
   Scenario: SCN-INT-REVIEW-RUN-2517-001 a time-out names the way of the state it ran in: --test-command only where it is the command that runs
     Then a time-out names the way of the state it ran in: --test-command only where it is the command that runs
 
-  Scenario: SCN-INT-REVIEW-RUN-2517-002 a re-check cut at the limit goes on by the way it names: the declaration in the change, not --test-command
-    Then a re-check cut at the limit goes on by the way it names: the declaration in the change, not --test-command
+  Scenario: SCN-INT-REVIEW-RUN-2517-002 a re-check cut at the limit goes on by the way it names: a narrower --test-command, or the declaration in the change
+    Then a re-check cut at the limit goes on by the way it names: a narrower --test-command, or the declaration in the change
 
   Scenario: SCN-INT-REVIEW-RUN-2517-003 a new first review that takes over a failed re-check names, at a time-out, the chain's command and not --test-command
     Then a new first review that takes over a failed re-check names, at a time-out, the chain's command and not --test-command

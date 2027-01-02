@@ -1,5 +1,5 @@
-// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other gh rows only with ASC_GH_WRITE_GUARD=1 (both off by default).
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 /**
  * #2719 (#2681 item 9): a full SHA put in a variable by a literal assignment of the same Bash command
  * (`H=<sha>; …; gh pr merge 12 --match-head-commit $H`) is read as that SHA: the merge gets the same decision as one
@@ -22,8 +22,8 @@ import {tempDir} from './helpers/temp-dir.mjs';
 const H='0123456789abcdef0123456789abcdef01234567',OTHER='f'.repeat(40);
 const EVIDENCE=passedEvidence([[12,H]]);
 const call=command=>({session_id:'s',cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
-const merge=command=>mergeDecision(call(command),{env:{ASC_MERGE_GUARD:'1'}});
-const whole=command=>toolDecision(call(command),{env:{ASC_MERGE_GUARD:'1'},evidenceDir:EVIDENCE});
+const merge=command=>mergeDecision(call(command),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}});
+const whole=command=>toolDecision(call(command),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'},evidenceDir:EVIDENCE});
 
 // The forms of a reference to a variable given a full SHA by a literal assignment that surely runs before the merge.
 const RESOLVED=[
@@ -133,11 +133,11 @@ test('#2719: literalVariants gives the words of a command with each reference it
 test('#2719: the delete guard resolves a literal variable under the scratchpad and .worktrees',t=>{
  const R=fs.realpathSync(tempDir('asc-literal-delete-'));fs.mkdirSync(path.join(R,'.git'));
  t.after(()=>fs.rmSync(R,{recursive:true,force:true}));
- const del=command=>toolDecision({session_id:'s',cwd:R,tool_name:'Bash',tool_input:{command}},{env:{HOME:'/home/u',ASC_MERGE_GUARD:'1'}});
+ const del=command=>toolDecision({session_id:'s',cwd:R,tool_name:'Bash',tool_input:{command}},{env:{HOME:'/home/u',ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}});
  for(const c of ['D=/tmp/asc-x; rm -rf $D','S=/private/tmp/claude-1/s/1/scratchpad; rm -rf "$S/out"',`W=${R}/.worktrees/20261229_000000-1-x; rm -rf $W/build`,'for d in /tmp/a /tmp/b; do rm -rf "$d"; done'])
   assert.equal(del(c),null,c);
- // a value the text does not fix is still refused
- assert.equal(del('D=$(cat /tmp/d.txt); rm -rf "$D/review"')?.decision,'deny');
+ // #2681: a value the text does not fix is not read, and an unread target is not refused
+ assert.equal(del('D=$(cat /tmp/d.txt); rm -rf "$D/review"'),null);
 });
 
 test('#2719: code that may set a variable the text does not name keeps every reference as written',()=>{

@@ -1,5 +1,6 @@
-// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other rows only with
+// ASC_GH_WRITE_GUARD=1 (both off by default, #2681).
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 /**
  * #2663: the gh calls that write the refs or the repository of GitHub, or merge, through the API (`gh api`) or
  * `gh repo sync --force` are refused by the hook (toolDecision) with the table of src/gh-api-write.mjs, the module the
@@ -33,7 +34,7 @@ function repo(t){
  git('init','-q','--template=');git('-c','user.name=t','-c','user.email=t@e','commit','-q','--allow-empty','-m','init');
  return root;
 }
-const decide=(cwd,command,{env={ASC_MERGE_GUARD:'1'}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now:T0+1000});
+const decide=(cwd,command,{env={ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}}={})=>toolDecision({session_id:'s',cwd,tool_name:'Bash',tool_input:{command}},{env,now:T0+1000});
 const q=s=>`'${s}'`;
 const gql=doc=>`gh api graphql -f query=${q(doc)}`;
 // The form ASC's merge procedure writes (merge-check's mergeQueue next).
@@ -273,7 +274,7 @@ test('criterion 4: the hook and the shim judge each gh call by ghWriteShape of s
   const shape=ghWriteShape(argv);
   // The hook's reading of the Bash text gives the same row as the module on the argv.
   assert.deepEqual(writeCalls(command).map(w=>w.row),shape?[shape.row]:[],command);
-  assert.equal(ghWriteDecision({tool_name:'Bash',tool_input:{command}},{env:{ASC_MERGE_GUARD:'1'}})?.decision??null,shape?'deny':null,command);
+  assert.equal(ghWriteDecision({tool_name:'Bash',tool_input:{command}},{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}})?.decision??null,shape?'deny':null,command);
   const hook=decide(root,command);
   assert.equal(hook?.decision??null,shape?'deny':null,command);
   // The shim reads the argv by the same function: its row is the hook's kind (the merge row is row 1, which the shim
@@ -305,12 +306,14 @@ test('inputs that are missing or malformed do not let a write through',()=>{
  assert.equal(ghWriteShape(['gh','api','-X','DELETE',{toString:()=>'repos/o/r'}])?.row,'repoDelete');
 });
 
-test('the merge kind follows ASC_MERGE_GUARD; the others have no switch',t=>{
+test('the merge kind follows ASC_MERGE_GUARD; the others follow ASC_GH_WRITE_GUARD (#2681: off by default)',t=>{
  const root=repo(t);
- assert.equal(decide(root,'gh api -X PUT repos/o/r/pulls/1/merge',{env:{ASC_MERGE_GUARD:'0'}}),null);
- assert.equal(decide(root,'gh api -X DELETE repos/o/r',{env:{ASC_MERGE_GUARD:'0'}})?.decision,'deny');
+ for(const env of [{},{ASC_MERGE_GUARD:'0'},{ASC_GH_WRITE_GUARD:'0'}])
+  for(const c of ['gh api -X DELETE repos/o/r','gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=a -F force=true'])assert.equal(decide(root,c,{env}),null,`${c} ${JSON.stringify(env)}`);
+ assert.equal(decide(root,'gh api -X PUT repos/o/r/pulls/1/merge',{env:{ASC_MERGE_GUARD:'0',ASC_GH_WRITE_GUARD:'1'}}),null);
+ assert.equal(decide(root,'gh api -X DELETE repos/o/r',{env:{ASC_MERGE_GUARD:'0',ASC_GH_WRITE_GUARD:'1'}})?.decision,'deny');
  // A document that also forces a ref keeps that row when the merge row is off.
- const both=decide(root,gql('mutation{mergePullRequest(input:{pullRequestId:"P"}){clientMutationId} updateRef(input:{refId:"R",oid:"a",force:true}){clientMutationId}}'),{env:{ASC_MERGE_GUARD:'0'}});
+ const both=decide(root,gql('mutation{mergePullRequest(input:{pullRequestId:"P"}){clientMutationId} updateRef(input:{refId:"R",oid:"a",force:true}){clientMutationId}}'),{env:{ASC_MERGE_GUARD:'0',ASC_GH_WRITE_GUARD:'1'}});
  assert.ok(kindsOf(both).includes('ghapi.force'),JSON.stringify(both));
 });
 
@@ -363,7 +366,7 @@ test('the decision on PR #2666 (comment 8132463303): no for-loop exception; a se
  // the merge guard this table refuses the same calls
  for(const command of ['gh -H $H api repos/o/r/issues','gh $S sync --force','gh $S -X DELETE repos/o/r']){
   assert.ok(kindsOf(decide(root,command)).includes('merge.chosen'),command);
-  assert.ok(kindsOf(decide(root,command,{env:{ASC_MERGE_GUARD:'0'}})).includes('ghapi.unread'),command);
+  assert.ok(kindsOf(decide(root,command,{env:{ASC_MERGE_GUARD:'0',ASC_GH_WRITE_GUARD:'1'}})).includes('ghapi.unread'),command);
  }
  for(const command of [
   'gh api -H "$H" repos/o/r/issues','gh api --header="$H" repos/o/r/issues','gh api repos/o/r/issues --jq .[].title','gh api repos/o/r/issues -q .[0].name',

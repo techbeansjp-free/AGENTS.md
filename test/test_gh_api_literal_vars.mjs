@@ -1,5 +1,5 @@
-// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other gh rows only with ASC_GH_WRITE_GUARD=1 (both off by default).
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 /**
  * #2720 (#2681 item 8): a `gh api` call whose words refer to a variable the same Bash command fixes (a literal
  * assignment, a literal for list: src/literal-vars.mjs) is judged as the call with the value written in it: a read
@@ -13,8 +13,8 @@ import {toolDecision} from '../src/edit-context.mjs';
 
 const H='0123456789abcdef0123456789abcdef01234567',ID='PR_kwDOtest7';
 const call=command=>({session_id:'s',cwd:'/r/repo',tool_name:'Bash',tool_input:{command}});
-const write=command=>ghWriteDecision(call(command),{env:{ASC_MERGE_GUARD:'1'}});
-const whole=command=>toolDecision(call(command),{env:{ASC_MERGE_GUARD:'1'}});
+const write=command=>ghWriteDecision(call(command),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}});
+const whole=command=>toolDecision(call(command),{env:{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}});
 const MUTATION='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){clientMutationId}}';
 
 const READS=[

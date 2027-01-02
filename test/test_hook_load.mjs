@@ -112,7 +112,7 @@ console.log(JSON.stringify(${JSON.stringify(calls)}.map(([tool_name,tool_input])
  const run=(extra,name)=>{const wt=worktree(name),tmp=path.join(dir,`tmp-${name}`);fs.mkdirSync(tmp);const r=node([...extra,'--input-type=module','-e',script(wt)],{env:{...process.env,TMPDIR:tmp,CLAUDE_CONFIG_DIR:path.join(dir,'config')}});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout.split(wt).join('<W>').split(tmp).join('<T>'));};
  const lazy=run([],'lazy'),eager=run(['--no-experimental-require-module'],'eager');
  assert.deepEqual(eager,lazy);
- assert.match(lazy[1],/"permissionDecision":"deny"/,'the commit before the check is refused (review-record)');
+ assert.doesNotMatch(lazy[1],/"permissionDecision":"deny"/,'#2681: the commit before the check is not refused');
  assert.match(lazy[2],/commitと独立レビューまで行う/,'the next-step note (session-request, risk-check)');
 });
 

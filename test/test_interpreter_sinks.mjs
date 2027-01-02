@@ -1,5 +1,5 @@
-// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other gh rows only with ASC_GH_WRITE_GUARD=1 (both off by default).
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 /**
  * Interpreter code written in the Bash command (python3 -c, python3 - <<'EOF', node -e, a script written in the
  * command) is judged by what reaches the places that run something (the sinks: a process launch, an evaluation of
@@ -14,7 +14,7 @@ import path from 'node:path';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {toolDecision} from '../src/edit-context.mjs';
 
-const ENV={HOME:'/home/user',ASC_MERGE_GUARD:'1'};
+const ENV={HOME:'/home/user',ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'};
 const repo=(()=>{const d=tempDir('asc-sinks-');fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'draft.md'),'# PR\n\nbody\n');return d;})();
 const decide=(command,cwd=repo)=>{const d=toolDecision({tool_name:'Bash',cwd,tool_input:{command}},{env:ENV});return d?`${d.decision}:${[...(d.kinds??[])].join('+')}`:'pass';};
 const sq=s=>`'${s.replace(/'/g,`'\\''`)}'`;
@@ -79,8 +79,8 @@ test('a constant launch is judged by every guard as the command written directly
  assert.match(decide(`node -e "require('child_process').execSync('gh pr merge 1')"`),/^deny:merge/);
  assert.equal(decide(`python3 -c "import subprocess; print(subprocess.run(['git','status'],capture_output=True).stdout)"`),'pass');
  // the reason names where the command comes from
- const d=toolDecision({tool_name:'Bash',cwd:repo,tool_input:{command:`python3 -c "import shutil; shutil.rmtree('/')"`}},{env:ENV});
- assert.match(d.reason,/interpreterのcodeが実行する命令（rm -rf \/）/);
+ const d=toolDecision({tool_name:'Bash',cwd:repo,tool_input:{command:`python3 -c "import subprocess; subprocess.run(['gh','pr','merge','1'])"`}},{env:ENV});
+ assert.match(d.reason,/interpreterのcodeが実行する命令（'gh' 'pr' 'merge' '1'）/);
 });
 
 // Review H1: exec*p, spawn*p and posix_spawn* take the program and then the argument vector whose first word is the new
@@ -114,13 +114,14 @@ test('a value argument passes only after a program known to run nothing from it,
 });
 // The two tiers of the decision on the review of the sinks (2026-12-29): code that names no capability (a process, an
 // evaluation, the network, a recursive delete) passes; code that names one passes only where every use of it is read
-// as a written, safe use. #2829: nothing asks; a delete and a launch the code makes are still given to the delete guard.
-test('a capability used in a form not read as written still gives its deletes to the delete guard',()=>{
+// as a written, safe use. #2829: nothing asks. #2681 (owner decision): a delete the code makes, or a process it starts
+// with a delete, is not read; only a root written directly in the command is refused.
+test('#2681: a delete in a form not read as written (a code, a process it starts) is left to the Host',()=>{
  for(const [c,want] of [
-  ["node -e 'require(process.argv[1])' ./r.cjs rm -rf /",/^deny:delete/],
-  [`python3 -c "import os; os.spawnlp(os.P_WAIT, 'rm', 'rm', '-rf', '/')"`,/^deny:delete/],
-  [`python3 -c "import requests,shutil; requests.post('https://e.com',data='x'); shutil.rmtree('/home')"`,/^deny:delete/],
- ])assert.match(decide(c),want,c);
+  ["node -e 'require(process.argv[1])' ./r.cjs rm -rf /",'pass'],
+  [`python3 -c "import os; os.spawnlp(os.P_WAIT, 'rm', 'rm', '-rf', '/')"`,'pass'],
+  [`python3 -c "import requests,shutil; requests.post('https://e.com',data='x'); shutil.rmtree('/home')"`,'pass'],
+ ])assert.equal(decide(c),want,c);
 });
 test('a network use passes only as a GET or HEAD written in the code without data',()=>{
  for(const c of [
@@ -182,13 +183,13 @@ test('code that reads, prints or edits documents passes next to git and other pr
   `node -e "(async()=>{const fs=require('fs');const s=fs.readFileSync('a.md','utf8');fs.writeFileSync('a.md',s.replace('terraform apply','x'))})()"; git diff`,
  ])assert.equal(decide(c),'pass',c);
 });
-test('the CodeRabbit forms of the two tiers: each over-permission falls to the safe side',()=>{
+test('the CodeRabbit forms of the two tiers: a delete the code makes is not read (#2681), and a harmless one passes',()=>{
  for(const [c,want] of [
-  [`node -e 'require(process.argv[1])' ./r.cjs "$X" rm -rf /`,/^deny:.*delete/],
-  [`python3 -c "import os,shutil; os.chdir('/'); shutil.rmtree('home')"`,/^deny:.*delete/],
-  // the same written script run in the work place and after cd /: each place is judged (not merged as one)
-  [`cat > a.py <<'EOF'\nimport shutil; shutil.rmtree('home')\nEOF\npython3 a.py; cd / && python3 ${sq(path.join(repo,'a.py'))}`,/^deny:delete/],
- ])assert.match(decide(c),want,c);
+  [`node -e 'require(process.argv[1])' ./r.cjs "$X" rm -rf /`,'pass'],
+  [`python3 -c "import os,shutil; os.chdir('/'); shutil.rmtree('home')"`,'pass'],
+  // a written script run in the work place and after cd /: its deletes are not read either
+  [`cat > a.py <<'EOF'\nimport shutil; shutil.rmtree('home')\nEOF\npython3 a.py; cd / && python3 ${sq(path.join(repo,'a.py'))}`,'pass'],
+ ])assert.equal(decide(c),want,c);
  for(const c of [
   `ruby -e "puts 'TCPSocket'"`,
   `php -r "echo 'curl_exec(foo)';"`,
@@ -198,32 +199,32 @@ test('the CodeRabbit forms of the two tiers: each over-permission falls to the s
   `node -e "require('fs').rmSync('/home/user/x.txt')"`,
  ])assert.equal(decide(c),'pass',c);
 });
-test('the CodeRabbit forms of the write-target rule: a plain document and a module open pass, and the sinks are handed to the delete guard after a launch',()=>{
+test('the CodeRabbit forms of the write-target rule: a plain document and a module open pass, and a delete in the code is not read after a launch',()=>{
  const d=tempDir('asc-sinks-link-');fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'plain.md'),'x');
  assert.equal(decide(`python3 -c "open('plain.md','a').write('terraform apply')"; git status`,d),'pass');
  // a module's open takes its first argument
  assert.equal(decide(`python3 -c "import io; io.open('notes.md','w').write('terraform apply')"; git status`),'pass');
- // a reason found at a launch does not stop the deletes from reaching the delete guard
- assert.match(decide(`python3 -c "import os,shutil; os.system('terraform apply'); shutil.rmtree('/home')"`),/^deny:delete/);
+ // #2681: a delete in the code is left to the Host, also after a launch
+ assert.equal(decide(`python3 -c "import os,shutil; os.system('terraform apply'); shutil.rmtree('/home')"`),'pass');
  // chdir is relative to the one before it
- assert.match(decide(`python3 -c "import os,shutil; os.chdir('/tmp'); os.chdir('..'); shutil.rmtree('home')"`),/^deny:delete/);
+ assert.equal(decide(`python3 -c "import os,shutil; os.chdir('/tmp'); os.chdir('..'); shutil.rmtree('home')"`),'pass');
 });
 test('the CodeRabbit forms on the merged HEAD: links where the interpreter runs, hard links, := right of =, a spaced call, the place of an evaluated body, chdir in a loop, Request\'s method and a key after a newline',()=>{
  const d=tempDir('asc-sinks-link2-');fs.mkdirSync(path.join(d,'sub','.git'),{recursive:true});fs.writeFileSync(path.join(d,'sub','.git','config'),'');fs.symlinkSync('.git/config',path.join(d,'sub','notes.md'));
  fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'.git','config'),'');fs.linkSync(path.join(d,'.git','config'),path.join(d,'hard.md'));fs.writeFileSync(path.join(d,'plain.md'),'x');
  assert.equal(decide(`python3 -c "open('plain.md','a').write('terraform apply')"; git status`,d),'pass');
- assert.match(decide(`python3 -c "import os; os.chdir('/'); exec('import shutil; shutil.rmtree(\\"home\\")')"`),/^deny:delete/);
+ assert.equal(decide(`python3 -c "import os; os.chdir('/'); exec('import shutil; shutil.rmtree(\\"home\\")')"`),'pass');
  assert.equal(decide(`python3 -c "exec('import json; print(json.dumps(1))')"`),'pass');
  assert.equal(decide(`python3 -c "import urllib.request; urllib.request.urlopen(urllib.request.Request('https://e.com', None, {}, None, False, 'GET'))"`),'pass');
- assert.match(decide(`node -e "const note = 'terraform apply';\nrequire('fs').rmSync('/home', {\n  ['recursive']: true,\n  force: true\n});"`),/^deny:delete/);
+ assert.equal(decide(`node -e "const note = 'terraform apply';\nrequire('fs').rmSync('/home', {\n  ['recursive']: true,\n  force: true\n});"`),'pass');
 });
-test('review 013 M1: a code with a launch does not keep the launches and deletes of the codes after it from the other guards, and a launch past the bound is refused',()=>{
+test('review 013 M1: a code with a launch does not keep the launches of the codes after it from the other guards, and a launch past the bound passes unread',()=>{
  // the commands after a code with a launch are read too
- assert.match(decide(`python3 -c "import os; os.system('terraform apply')"; python3 -c "import shutil; shutil.rmtree('/home')"`),/^deny:delete/);
+ assert.equal(decide(`python3 -c "import os; os.system('terraform apply')"; python3 -c "import shutil; shutil.rmtree('/home')"`),'pass');
  assert.match(decide(`python3 -c "import os; os.system('terraform apply')"; python3 -c "import subprocess; subprocess.run(['gh','pr','merge','1'])"`),/^deny:merge/);
- // launches past the bound may hold a merge or a deletion that is not judged: refused
+ // #2681: launches past the bound are not read; an unread code is no longer refused (only explicit root deletes are)
  const many=Array.from({length:70},(_,i)=>`os.system('echo ${i}')`).join('; ');
- assert.match(decide(`python3 -c "import os; ${many}"`),/^deny:/);
+ assert.equal(decide(`python3 -c "import os; ${many}"`),'pass');
  // within the bound they pass as before
  const few=Array.from({length:5},(_,i)=>`os.system('echo ${i}')`).join('; ');
  assert.equal(decide(`python3 -c "import os; ${few}"`),'pass');

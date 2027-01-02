@@ -1,5 +1,5 @@
-// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1 (off by default).
-process.env.ASC_MERGE_GUARD='1';
+// The merge refusals these tests hold are on only with ASC_MERGE_GUARD=1, the other gh rows only with ASC_GH_WRITE_GUARD=1 (both off by default).
+process.env.ASC_MERGE_GUARD='1';process.env.ASC_GH_WRITE_GUARD='1';
 /**
  * #2186: the fixed sets of the distributed hooks' stopping paths (edit-context's toolDecision, secret-guard,
  * delegation-stop).
@@ -31,7 +31,7 @@ import {tempDir} from './helpers/temp-dir.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');
 const REPO='/r/repo',HOME='/h/u',TEMP='/tmp/user-temp';
-const decision={home:HOME,projectDir:null,tempDirs:[TEMP],roots:[REPO],env:{TMPDIR:`${TEMP}/`,HOME,ASC_MERGE_GUARD:'1'}};
+const decision={home:HOME,projectDir:null,tempDirs:[TEMP],roots:[REPO],env:{TMPDIR:`${TEMP}/`,HOME,ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'}};
 function hookOptions(t){const dir=tempDir('asc-hook-sets-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return {dir,stateDir:path.join(dir,'state'),decision};}
 const bash=command=>({session_id:'s',cwd:REPO,tool_name:'Bash',tool_input:{command}});
 const permission=out=>out?JSON.parse(out).hookSpecificOutput?.permissionDecision??null:null;
@@ -103,14 +103,18 @@ test('1. the independent reviewer launched without a prepared request or in the 
 });
 
 // 2. Still stopped.
-const DENY=['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf $HOME/*','rm -rf "$TMPDIR"',`rm -rf ${REPO}`,'rm -rf .git','rm -rf .','find . -delete','rm -rf "$UNSET_VAR/x"',
- 'rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\'','gh pr merge 12 --merge','gh pr merge 12 --auto --squash',
- // a deletion nested past the depth the delete guard reads (#2186: fail-closed, it passed as nothing found)
- 'echo $(echo $(echo $(echo $(rm -rf ~))))','eval eval eval eval rm -rf ~',"sh -c 'sh -c \"sh -c \\\"sh -c \\\\\\\"rm -rf ~\\\\\\\"\\\"\"'",
- // a merge nested past the depth the merge guard reads (#2330: fail-closed, it passed as no merge)
+const DENY=['rm -rf /','rm -rf ~','rm -rf "$HOME"','rm -rf $HOME/*','rm -rf "$TMPDIR"',`rm -rf ${REPO}`,'rm -rf .git','rm -rf .','find . -delete',
+ 'gh pr merge 12 --merge','gh pr merge 12 --auto --squash',
+ // a merge nested past the depth the merge guard reads (#2330: fail-closed, it passed as no merge; opt-in ASC_MERGE_GUARD=1)
  'echo $(echo $(echo $(echo $(gh pr merge 12 --merge))))','eval eval eval eval gh pr merge 12 --merge'];
-test('2. dangerous operations stay stopped as before (#2186 completion criterion 2)',()=>{
+// #2681: a deletion whose target the text does not show (a variable not set, a substitution, xargs, the inherited value
+// in sh -c, code of a shell) is not read, so it passes
+const NOT_READ=['rm -rf "$UNSET_VAR/x"','rm -rf "$(git rev-parse --show-toplevel)"','ls | xargs rm -rf','sh -c \'rm -rf "$HOME"\''];
+// #2681 (owner decision): a root written inside code, a substitution or eval is a hidden form: not read (left to the Host)
+NOT_READ.push('echo $(echo $(echo $(echo $(rm -rf ~))))','eval eval eval eval rm -rf ~',"sh -c 'sh -c \"sh -c \\\"sh -c \\\\\\\"rm -rf ~\\\\\\\"\\\"\"'");
+test('2. dangerous operations stay stopped as before (#2186 completion criterion 2); #2681: a deletion not read passes',()=>{
  for(const c of DENY){const d=toolDecision(bash(c),decision);assert.equal(d?.decision,'deny',`${c} -> ${JSON.stringify(d)}`);}
+ for(const c of NOT_READ)assert.equal(toolDecision(bash(c),decision),null,c);
  for(const p of ['token: ghp_'+'a'.repeat(36),'AKIA'+'A'.repeat(16),'-----BEGIN RSA PRIVATE KEY-----','xoxb-1234567890-abcdef','sk-'+'a'.repeat(40)])assert.ok(detectSecrets(p).length,p);
 });
 

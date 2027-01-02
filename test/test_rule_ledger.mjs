@@ -43,8 +43,8 @@ const RULE_IDS=['host-own-features','relative-links','packaged-launcher','worksp
 const MUST_STAY=['principle-quality-speed','principle-min-questions','change-includes-submission','draft-undraft-merge','no-inferred-permission',
  'approval-only-for','owner-decisions','no-merge-on-unanswered-provisional','ask-batched','batch-answer-scope','principle-parallel',
  // #2179 (astra・Fable on #2313): the merge and model boundaries stay in the entry as short sentences (a user may choose
- // the snapshot or the Controller route without any launch the gate sees); the whole rules come before the call (the
- // model-gate of test/test_rule_gate.mjs, and merge-check for the merge rule since #2716).
+ // the snapshot or the Controller route without any launch the hook sees); the whole rules come with the first launch's
+ // result (modelGuidance, test/test_rule_gate.mjs; #2681: no refusal before it), and merge-check gives the merge rule (#2716).
  'merge-grant-explicit','merge-not-inferred','merge-grant-excludes-release',
  'fable-astra-explicit','snapshot-explicit','controller-explicit',
 ];
@@ -68,8 +68,10 @@ const MUST_STAY_BLOCKS={
  'batch-answer-scope':'0ef93eacf99c5b05',
  'principle-parallel':'a0ba6a41a323048e',
  // #2179 (astra・Fable on #2313): the short merge and model-selection paragraphs that hold these boundaries.
+ // #2681: the model paragraph's hook parenthesis now says the rule comes with the first launch's result (no refusal); the
+ // three boundary sentences are unchanged.
  'merge-grant-explicit':'09132a14734ff93f','merge-not-inferred':'09132a14734ff93f','merge-grant-excludes-release':'09132a14734ff93f',
- 'fable-astra-explicit':'61d0a225fa2519e4','snapshot-explicit':'61d0a225fa2519e4','controller-explicit':'61d0a225fa2519e4',
+ 'fable-astra-explicit':'4f8547527fd716d8','snapshot-explicit':'4f8547527fd716d8','controller-explicit':'4f8547527fd716d8',
 };
 // The hooks that inject reference sections and the sections each one gives (file#heading, and the lead of the block
 // when only one block of the section is given).
@@ -85,8 +87,7 @@ const INJECTED={
  'prompt-context':keys([...RULES['merge-grant'].blocks(),...RULES['model-selection'].blocks()]),
  'gh-pr':keys(RULES['merge-grant'].blocks()),
  'subagent-launch':keys(RULES['model-selection'].blocks()),
- // #2179 (owner decision 2026-12-15): the refusal before the first such call holds the whole rule (ruleGate of src/merge-guard.mjs).
- 'model-gate':keys(RULES['model-selection'].blocks()),
+ // #2681: the refusal before the first such call (ruleGate) is gone; subagent-launch above gives the whole rule with the result.
 };
 // The headings of SKILL.md (outside code fences) with the text up to the next heading.
 function skillSections(markdown){

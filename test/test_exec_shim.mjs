@@ -726,7 +726,7 @@ test('fail-closed verdicts: a deny and a malformed answer refuse; only null pass
  for(const decision of [{decision:'deny',reason:'r'},{decision:'deny'},{decision:'block'},{},'deny',1,{decision:undefined}])
   assert.equal(shimVerdict({prog:'gh',args:issue,decision}).action,'refuse',JSON.stringify(decision));
  // #2675 (1): a decision the guards really give (guided), not an object written here.
- assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:guided('deny','external.operation','r')}).action,'refuse');
+ assert.equal(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:guided('deny','merge.chosen','r')}).action,'refuse');
  // a guard that could not judge (check.failed, failClosed): refused where the call may be one of rows 1–5, else run
  const failed=guided('deny','check.failed','r');
  assert.deepEqual(Object.values(shimVerdict({prog:'gh',args:['pr','merge','1'],decision:failed})).slice(0,2),['refuse','failed']);
@@ -750,10 +750,7 @@ test('the ASC flow runs through the shim without a stop: worktree, pre-commit, c
  const created=JSON.parse(cli(['worktree-create',repo,'7','feature','flow','main']));
  const wt=created.repo;
  fs.writeFileSync(path.join(wt,'b.txt'),'b\n');
- // The shim is in the way: before the pre-commit check, the hook's own refusal of the commit applies at exec time too.
- run(wt,'git',['-C',wt,'add','-A']);
- const early=spawnSync('git',['-C',wt,'commit','-m','add b'],{cwd:wt,env,encoding:'utf8',timeout:240000});
- assert.notEqual(early.status,0,early.stdout);assert.match(early.stderr,/commit/);
+ // #2681: the hook no longer refuses a commit before the pre-commit check; the chain is a recommendation.
  cli(['review-run',wt,'--pre-commit','--no-test','fixture without tests']);
  run(wt,'git',['-C',wt,'add','-A']);
  run(wt,'git',['-C',wt,'commit','-m','add b']);
@@ -771,8 +768,8 @@ test('the ASC flow runs through the shim without a stop: worktree, pre-commit, c
  run(repo,'git',['-C',repo,'worktree','remove',wt]);
  assert.equal(fs.existsSync(wt),false);
  const refused=fs.existsSync(path.join(shim,LOG))?fs.readFileSync(path.join(shim,LOG),'utf8').split('\n').filter(l=>l.includes('"refused"')):[];
- // Only the early commit (before the check) was refused: nothing of the flow itself.
- assert.equal(refused.length,1);assert.match(refused[0],/"commit","-m","add b"/);
+ // Nothing of the flow was refused.
+ assert.deepEqual(refused,[]);
 });
 
 // #2675 (2): an option before the subcommand that the shim does not know may take the next word as its value, so what

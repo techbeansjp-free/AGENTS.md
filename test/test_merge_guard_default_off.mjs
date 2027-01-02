@@ -64,15 +64,17 @@ test('merge.unread (a Bash call not read whose text holds the words of a merge) 
  assert.equal(toolDecision(bad,{env:{}}),null);
 });
 
-test('the other refusals keep their decision by default, also in a command that merges too',()=>{
+// #2681: the gh api writes are refused only with ASC_GH_WRITE_GUARD=1, on their own switch, whatever the merge switch is.
+test('the gh api write refusals follow ASC_GH_WRITE_GUARD (off by default), also in a command that merges too',()=>{
  for(const command of [
   'gh api -X PATCH repos/o/r/git/refs/heads/main -F force=true',
   'gh api -X DELETE repos/o/r',
   `gh pr merge 12 --merge --match-head-commit ${H} && gh api -X DELETE repos/o/r`,
   `gh api -X PUT repos/o/r/pulls/12/merge && gh api -X PATCH repos/o/r/git/refs/heads/main -F force=true`,
  ]){
-  assert.equal(decide(command,{})?.decision,'deny',command);
-  assert.equal(decide(command,{ASC_MERGE_GUARD:'1'})?.decision,'deny',command);
+  assert.equal(decide(command,{}),null,command);
+  assert.equal(decide(command,{ASC_GH_WRITE_GUARD:'1'})?.decision,'deny',command);
+  assert.equal(decide(command,{ASC_MERGE_GUARD:'1',ASC_GH_WRITE_GUARD:'1'})?.decision,'deny',command);
  }
 });
 
@@ -95,4 +97,13 @@ test('a command ASC starts itself (a test command) keeps the merge refusals by d
   process.env.ASC_MERGE_GUARD='0';
   assert.equal(startedCommandDecision('gh pr merge 12 --merge','/r/repo'),null);
  }finally{if(kept===undefined)delete process.env.ASC_MERGE_GUARD;else process.env.ASC_MERGE_GUARD=kept;}
+});
+
+// CodeRabbit (#2869): a mutation that merges and also forces a ref keeps the merge refusal with the merge guard alone, and
+// the force refusal with the gh api write guard alone
+test('a gh api graphql document that merges and forces a ref is refused by either guard on its own',()=>{
+ const both=`gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "PR_x"}) { clientMutationId } updateRef(input: {refId: "R", oid: "${H}", force: true}) { clientMutationId } }'`;
+ assert.equal(decide(both,{})?.decision,undefined);
+ assert.equal(decide(both,{ASC_MERGE_GUARD:'1'})?.decision,'deny');
+ assert.equal(decide(both,{ASC_GH_WRITE_GUARD:'1'})?.decision,'deny');
 });

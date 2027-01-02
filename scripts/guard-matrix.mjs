@@ -8,37 +8,38 @@
 // them), filled by the input of xargs, find or parallel or by a command substitution (refused), or by a variable (the
 // external-change guard passes it, the merge guard refuses: PR #2679 comment 8135628623). Each row: {command, base, head,
 // merge}: the decision of the external-change guard on main before step 2 (base), and now (head; #2829: it asks for
-// nothing, so a row that asked passes), and of the merge guard now (merge; it reads gh only: git rows pass it). The rows
+// nothing, so a row that asked passes; #2681: it refuses nothing, so every row passes), and of the merge guard now
+// (merge; it reads gh only: git rows pass it). The rows
 // of data positions (after the operation, or the value of an option before it) stay as before.
 export const OPERATION_ROWS=[
  // gh: a replacement string (-I, -J), a command substitution, the input appended where the operation is
- {command:'echo pr | xargs -I{} gh {} merge 1',base:'pass',head:'deny',merge:'deny'},
- {command:'echo pr | xargs -I % gh % merge 1',base:'pass',head:'deny',merge:'deny'},
- {command:'echo pr | xargs -J% gh % merge 1',base:'pass',head:'deny',merge:'deny'},
- {command:'echo merge | xargs -I{} gh pr {} 1',base:'pass',head:'deny',merge:'deny'},
- {command:'gh "$(echo pr)" merge 1',base:'pass',head:'deny',merge:'deny'},
- {command:'gh `echo pr` merge 1',base:'ask',head:'deny',merge:'deny'},
- {command:'gh pr "$(echo merge)" 1',base:'pass',head:'deny',merge:'deny'},
- {command:'gh -R o/r "$(echo pr)" merge 1',base:'pass',head:'deny',merge:'deny'},
- {command:'cat f | xargs gh',base:'ask',head:'deny',merge:'deny'},
- {command:'echo 1 | xargs gh pr',base:'ask',head:'deny',merge:'deny'},
- {command:'cat f | xargs -I{} gh {}',base:'pass',head:'deny',merge:'deny'},
- {command:'bash -c "echo pr | xargs -I{} gh {} merge 1"',base:'pass',head:'deny',merge:'deny'},
- {command:'echo pr | parallel gh {} merge 1',base:'pass',head:'deny',merge:'deny'},
- {command:'find . -name x -exec gh {} \\;',base:'pass',head:'deny',merge:'deny'},
- {command:'fd x -X gh',base:'pass',head:'deny',merge:'deny'},
- {command:'fd x -x git',base:'pass',head:'deny',merge:'pass'},
- {command:`env -S 'gh "$(echo pr)" merge 1'`,base:'pass',head:'deny',merge:'deny'},
- {command:'gh $((echo pr) ) merge 1',base:'ask',head:'deny',merge:'deny'},
- {command:'gh repo deploy-key "$(echo delete)" 1',base:'pass',head:'deny',merge:'deny'},
+ {command:'echo pr | xargs -I{} gh {} merge 1',base:'pass',head:'pass',merge:'deny'},
+ {command:'echo pr | xargs -I % gh % merge 1',base:'pass',head:'pass',merge:'deny'},
+ {command:'echo pr | xargs -J% gh % merge 1',base:'pass',head:'pass',merge:'deny'},
+ {command:'echo merge | xargs -I{} gh pr {} 1',base:'pass',head:'pass',merge:'deny'},
+ {command:'gh "$(echo pr)" merge 1',base:'pass',head:'pass',merge:'deny'},
+ {command:'gh `echo pr` merge 1',base:'ask',head:'pass',merge:'deny'},
+ {command:'gh pr "$(echo merge)" 1',base:'pass',head:'pass',merge:'deny'},
+ {command:'gh -R o/r "$(echo pr)" merge 1',base:'pass',head:'pass',merge:'deny'},
+ {command:'cat f | xargs gh',base:'ask',head:'pass',merge:'deny'},
+ {command:'echo 1 | xargs gh pr',base:'ask',head:'pass',merge:'deny'},
+ {command:'cat f | xargs -I{} gh {}',base:'pass',head:'pass',merge:'deny'},
+ {command:'bash -c "echo pr | xargs -I{} gh {} merge 1"',base:'pass',head:'pass',merge:'deny'},
+ {command:'echo pr | parallel gh {} merge 1',base:'pass',head:'pass',merge:'deny'},
+ {command:'find . -name x -exec gh {} \\;',base:'pass',head:'pass',merge:'deny'},
+ {command:'fd x -X gh',base:'pass',head:'pass',merge:'deny'},
+ {command:'fd x -x git',base:'pass',head:'pass',merge:'pass'},
+ {command:`env -S 'gh "$(echo pr)" merge 1'`,base:'pass',head:'pass',merge:'deny'},
+ {command:'gh $((echo pr) ) merge 1',base:'ask',head:'pass',merge:'deny'},
+ {command:'gh repo deploy-key "$(echo delete)" 1',base:'pass',head:'pass',merge:'deny'},
  // an option's value that a substitution outside quotes fills: it splits into words, the operation among them
- {command:'gh -R $(echo o/r pr merge 1)',base:'pass',head:'deny',merge:'deny'},
- {command:'git -C $(echo . push --force origin main) status',base:'pass',head:'deny',merge:'pass'},
+ {command:'gh -R $(echo o/r pr merge 1)',base:'pass',head:'pass',merge:'deny'},
+ {command:'git -C $(echo . push --force origin main) status',base:'pass',head:'pass',merge:'pass'},
  // the same in the body of an unquoted ${…} (review N2), and after a $'…' (N1): read from the lexer's record
- {command:'gh -R ${X:-$(echo o/r pr merge 1)}',base:'pass',head:'deny',merge:'deny'},
- {command:'git -C ${D:-$(echo . push --force origin main)} status',base:'pass',head:'deny',merge:'pass'},
- {command:'gh --repo=${X:-$(echo o/r pr merge)} 1',base:'ask',head:'deny',merge:'deny'},
- {command:"gh -R $'\\''$(echo o/r pr merge 1)",base:'pass',head:'deny',merge:'deny'},
+ {command:'gh -R ${X:-$(echo o/r pr merge 1)}',base:'pass',head:'pass',merge:'deny'},
+ {command:'git -C ${D:-$(echo . push --force origin main)} status',base:'pass',head:'pass',merge:'pass'},
+ {command:'gh --repo=${X:-$(echo o/r pr merge)} 1',base:'ask',head:'pass',merge:'deny'},
+ {command:"gh -R $'\\''$(echo o/r pr merge 1)",base:'pass',head:'pass',merge:'deny'},
  // a variable before the operation or in its place (X='-Ro/r' gives gh another repository): not read
  {command:'gh "$X" pr merge 1',base:'pass',head:'pass',merge:'deny'},
  {command:'gh pr "$X" 1',base:'pass',head:'pass',merge:'deny'},
@@ -59,10 +60,10 @@ export const OPERATION_ROWS=[
  // a $'…' in ${…} ends where the shell ends it: the merge after it is read (it passed on main)
  {command:"gh -R ${X:-$'\\''} pr merge 1",base:'pass',head:'pass',merge:'deny'},
  // git: the same forms (a force push, a push to the default branch)
- {command:'echo push | xargs -I{} git {} --force origin main',base:'ask',head:'deny',merge:'pass'},
- {command:'echo push | xargs git',base:'ask',head:'deny',merge:'pass'},
- {command:'git "$(echo push)" --force origin main',base:'ask',head:'deny',merge:'pass'},
- {command:'find . -name x -exec git {} --force \\;',base:'ask',head:'deny',merge:'pass'},
+ {command:'echo push | xargs -I{} git {} --force origin main',base:'ask',head:'pass',merge:'pass'},
+ {command:'echo push | xargs git',base:'ask',head:'pass',merge:'pass'},
+ {command:'git "$(echo push)" --force origin main',base:'ask',head:'pass',merge:'pass'},
+ {command:'find . -name x -exec git {} --force \\;',base:'ask',head:'pass',merge:'pass'},
  // as before: data positions, the values of the options before the operation, a variable, gh api (its own table)
  {command:'echo x | xargs -I{} cat {}',base:'pass',head:'pass',merge:'pass'},
  {command:'echo 1 | xargs gh pr view',base:'ask',head:'pass',merge:'pass'},

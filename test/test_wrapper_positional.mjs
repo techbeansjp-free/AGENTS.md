@@ -35,20 +35,20 @@ test('a "$@" wrapper called with literal words passes when they are a test, as t
   assert.equal(decide(c,dir),null,c);
 });
 
-test('a "$@" wrapper called with a merge or a deletion is judged as the command written directly',t=>{
+test('a "$@" wrapper called with a merge is judged as the command written directly; a deletion given to it is left to the Host (#2681)',t=>{
  const dir=setupDir(t);
- for(const [wrapped,direct] of [['bash w.sh gh pr merge 1','gh pr merge 1'],['bash x.sh gh pr merge 1 --merge','gh pr merge 1 --merge'],['bash w.sh rm -rf /','rm -rf /'],
-  ['./w.sh rm -rf /','rm -rf /'],['bash w.sh bash w.sh rm -rf /','rm -rf /'],
+ for(const [wrapped,direct] of [['bash w.sh gh pr merge 1','gh pr merge 1'],['bash x.sh gh pr merge 1 --merge','gh pr merge 1 --merge'],
   ['bash w.sh cargo test; bash w.sh gh pr merge 1','gh pr merge 1'],
   // a wrapper that gives its words to another command (gh "$@"): the command it makes is the one written directly
   ['bash g.sh pr merge 1','gh pr merge 1'],['./g.sh pr merge 1 --merge','gh pr merge 1 --merge'],['bash eg.sh pr merge 1','gh pr merge 1 --repo o/r'],
-  ['bash rm.sh /','rm -rf /'],['bash qg.sh pr merge 1','gh pr merge 1 "$R"'],
+  ['bash qg.sh pr merge 1','gh pr merge 1 "$R"'],
   ['bash g2.sh pr merge 1','gh --repo o/r pr merge 1'],['bash g3.sh pr merge 1','gh -R o/r pr merge 1'],['bash g4.sh merge 1','gh 2>&1 pr merge 1'],
-  ['bash g5.sh pr merge 1','gh pr merge 1 --repo o/r'],['bash g6.sh merge 1','gh >|/tmp/log pr merge 1'],['bash m.sh gh pr','gh pr merge 1 $(true)'],['bash m2.sh gh pr','gh pr merge $(true)'],['bash w.sh bash g.sh pr merge 1','gh pr merge 1'],['bash c.sh test; bash g.sh pr merge 1','gh pr merge 1'],['bash w.sh cargo test; bash w.sh rm -rf /','rm -rf /']]){
+  ['bash g5.sh pr merge 1','gh pr merge 1 --repo o/r'],['bash g6.sh merge 1','gh >|/tmp/log pr merge 1'],['bash m.sh gh pr','gh pr merge 1 $(true)'],['bash m2.sh gh pr','gh pr merge $(true)'],['bash w.sh bash g.sh pr merge 1','gh pr merge 1'],['bash c.sh test; bash g.sh pr merge 1','gh pr merge 1']]){
   const d=decide(wrapped,dir),plain=decide(direct,dir);
   assert(plain,direct);assert.equal(d?.decision,plain.decision,wrapped);
   assert(d.reason.includes(plain.reason),wrapped);
  }
+ for(const c of ['bash w.sh rm -rf /','./w.sh rm -rf /','bash w.sh bash w.sh rm -rf /','bash rm.sh /','bash w.sh cargo test; bash w.sh rm -rf /'])assert.equal(decide(c,dir),null,c);
 });
 
 test('a "$@" wrapper stays not known where its words are not literals, or the wrapper may change or hide its arguments',t=>{
@@ -57,9 +57,9 @@ test('a "$@" wrapper stays not known where its words are not literals, or the wr
   'ls | xargs -I X bash w.sh X',`cd "$D" && bash ${dir}/w.sh rm -rf build`,`bash ${dir}/w.sh cargo test && cd "$D" && bash ${dir}/w.sh rm -rf build`,
   `bash ${dir}/w.sh cargo test; cd "$D" && bash ${dir}/w.sh gh pr merge 1`,`bash ${dir}/w.sh cargo test; bash ${dir}/w.sh "$X"`,`bash w.sh cargo test; cd - && bash ${dir}/w.sh ls`,`cd "$D" && bash ${dir}/w.sh cargo test`,`cd - && bash ${dir}/w.sh cargo test`,'find . -exec bash w.sh {} \\;','bash fn.sh','bash sq.sh','bash cd.sh ls','bash shift.sh x rm -rf /','bash set.sh ls','bash one.sh cargo test','source w.sh cargo test','bash v.sh pr merge 1'])
   // #2681: a command not read passes (#2560 refused it); what its words may run is judged as written directly: a merge
-  // or a deletion among them is refused by its own guard. #2709 (the coordinator's decision on PR #2711): $T "$@" with
+  // among them is refused by the merge guard (a deletion is not read: owner decision). #2709 (the coordinator's decision on PR #2711): $T "$@" with
   // pr merge 1 is $T pr merge 1, a program name the shell changes whose words as gh's are gh pr merge: refused as merge.chosen
-  if(/gh pr merge 1|rm -rf \/|^bash sq\.sh$|^bash v\.sh pr merge 1$/.test(c)){const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.ok(d.kinds.some(k=>/^(?:merge|delete)\./.test(k)),`${c}: ${d.kinds}`);}
+  if(/gh pr merge 1|^bash v\.sh pr merge 1$/.test(c)){const d=decide(c,dir);assert.equal(d?.decision,'deny',c);assert.ok(d.kinds.some(k=>/^merge\./.test(k)),`${c}: ${d.kinds}`);}
   else assert.equal(decide(c,dir),null,c);
  // The external-change guard alone (a caller that does not judge the words) reads "$@" as before: not known (it passes as
  // code not read, and gives no command to judge)
@@ -244,11 +244,11 @@ test('the readings of a forwarding command are bounded before they are made: a l
  assert.equal(large.length,0);
  assert.equal(decide(`bash es.sh x ${big}`,dir),null);
  // review 2681-002 M4: a script read that runs a linter on each of many long paths passes; the same words given to a
- // script not read are refused past the bounds
+ // script not read pass too (the refusal past the bounds, external.tails, is gone)
  put('lint.sh','#!/bin/bash\nwhile [ $# -gt 0 ]; do eslint "$1"; shift; done\n');
  const paths=Array.from({length:80},(_,i)=>`src/${'d'.repeat(90)}/f${i}.mjs`).join(' ');
  assert.equal(decide(`bash lint.sh ${paths}`,dir),null);
- assert.equal(decide(`cd "$D" && bash lint.sh ${paths}`,dir)?.decision,'deny');
+ assert.equal(decide(`cd "$D" && bash lint.sh ${paths}`,dir),null);
  // review 007 N1: lines that only read $1 do not use up the bound of a "$@" replaced exactly: gh "$@" after 31 of them is
  // still judged as gh pr merge 1, and cargo "$@" after them still passes
  const echoes=Array.from({length:31},()=>'echo "arg: $1"').join('\n');
