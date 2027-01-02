@@ -130,7 +130,7 @@ projectがコードグラフを使うとき、検査（`code-graph check`）と�
 
 ## Reviewerが確かめること
 
-`host-session`は、初回のレビューの依頼に、この節の箇条書きの全文と[テストを足すとき](implementation.md#テストを足すとき)の問いを入れる（Reviewerはこのfileを読まない）。再確認は新しいsessionで、初回の規則を持たないため、再確認の依頼にも、再確認が使う項目（実体・観点・設計・根拠・指摘と報告・テストと、その問い）を入れる。完了の基準と、repositoryの外での観測の項目は、初回で照合しており再確認の範囲（前回の指摘・是正の差分・その回帰）の外なので、入れない。重要度の基準と結果の書式は依頼の末尾に、[認可を変える差分](#認可を変える差分)は該当する差分の依頼に、ASCが別に付ける。重要度の基準は、認証・認可の検査（middleware・guard・routeの登録の引数・decorator・権限の検査・ORMでのaccessの範囲）を外す・弱める変更をHighとする（`risk-check`はapi・route・modelのfileのこれらを行で読み分けないため。[軽い道](light-path.md)）。
+`host-session`は、初回のレビューの依頼に、この節の箇条書きの全文と[テストを足すとき](implementation.md#テストを足すとき)の問いを入れる（Reviewerはこのfileを読まない）。再確認は新しいsessionで、初回の規則を持たないため、再確認の依頼にも、再確認が使う項目（実体・観点・設計・根拠・指摘と報告・テストと、その問い）を入れる。完了の基準と、repositoryの外での観測の項目は、初回で照合しており再確認の範囲（前回の指摘・是正の差分・その回帰）の外なので、入れない。重要度の基準と結果の書式は依頼の末尾に、[認可を変える差分](#認可を変える差分)は該当する差分の依頼に、ASCが別に付ける。重要度の基準は、認証・認可の検査（middleware・guard・routeの登録の引数・decorator・権限の検査・ORMでのaccessの範囲）を外す・弱める変更と、dataのschema（ORMのmodelのfield・schemaのfile）を変える変更をHighとする（`risk-check`はapi・route・modelのfileのこれらを行で読み分けないため。[軽い道](light-path.md)）。
 
 Reviewerが読むのはこの節だけである。[変更のレビューと是正](../../review-and-remediation/SKILL.md)と[振る舞い・設計・是正の確認方法](../../review-and-remediation/references/review-method.md)のうち、Reviewerの検出に効く規則は、この節の項目に短い語で持つ。それらの文書でReviewer向けの規則を足す・変えるときは、この節も合わせる（観点の語は`test/test_host_session.mjs`が固定する）。
 

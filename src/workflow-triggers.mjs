@@ -306,24 +306,28 @@ export function mayRunOnMerge(text,{branches,paths}={}){
 // a flow indicator.
 const UNRESOLVED_CALL=/["']?\buses["']?\s*:\s*(?:[>|*&!]|"[^"\n]*\\|'[^'\n]*'')/;
 const LOCAL_CALL=/["']?\buses["']?\s*:\s*["']?\.\/(\.github\/workflows\/[^\s"'@#,}\]]+)/g;
-/** #2882 (cause 4): a line without its comment: a whole `#` (YAML, shell) or `//` (a script's) comment line is dropped,
- * and a ` #` comment at its end outside quotes is cut. A line whose quotes do not close on it is kept whole (fail closed).
- * A comment that names a release (`# scripts/release.mjs waits for this run`) does not make a workflow deploy. */
-function withoutComment(line){
- if(/^\s*(?:#|\/\/)/.test(line))return '';
+/** #2882 (cause 4): the text without its comments: a whole `#` (YAML, shell) or `//` (a script's) comment line is
+ * dropped, and a ` #` comment at its end outside quotes is cut. A quote left open at a line end stays open on the next
+ * lines (`echo "Notes:` then `# heading" && npm publish` is one string, not a comment: CodeRabbit on PR #2884), so those
+ * lines are kept whole up to its close (fail closed). A comment that names a release (`# scripts/release.mjs waits for
+ * this run`) does not make a workflow deploy. */
+function withoutComments(text){
  let q=null;
- for(let i=0;i<line.length;i++){
-  const c=line[i];
-  if(q){if(c==='\\'&&q==='"'){i++;continue;}if(c===q)q=null;continue;}
-  if(c==='"'||c==="'")q=c;
-  else if(c==='#'&&i>0&&/\s/.test(line[i-1]))return line.slice(0,i);
- }
- return line;
+ return String(text).split(/\r?\n/).map(line=>{
+  if(!q&&/^\s*(?:#|\/\/)/.test(line))return '';
+  for(let i=0;i<line.length;i++){
+   const c=line[i];
+   if(q){if(c==='\\'&&q==='"'){i++;continue;}if(c===q)q=null;continue;}
+   if(c==='"'||c==="'")q=c;
+   else if(c==='#'&&i>0&&/\s/.test(line[i-1]))return line.slice(0,i);
+  }
+  return line;
+ }).join('\n');
 }
 /** The text DEPLOY is read in: without comments, a method call `.release(` (os.release() of a probe) and an object key
  * right after `{` or `,` written without a space (`{arch:x,release:y}` of a `node -e`; a YAML key has a space or a line
  * end after its colon, so `release:` of a job or an event stays). `npm run deploy:prod` and `secrets.DEPLOY_HOOK` stay. */
-export const deployText=text=>String(text).split(/\r?\n/).map(withoutComment).join('\n').replace(/\.release\s*\(/gi,'(').replace(/([{,]\s*)release:(?=\S)/gi,'$1:');
+export const deployText=text=>withoutComments(text).replace(/\.release\s*\(/gi,'(').replace(/([{,]\s*)release:(?=\S)/gi,'$1:');
 /** Whether a workflow's text, or a local reusable workflow it calls (and so on), looks like deploy or release. */
 function deploys(entry,byName,seen=new Set()){
  if(seen.has(entry.name))return false;

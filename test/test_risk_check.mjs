@@ -840,21 +840,24 @@ test('#2882: authorization, authentication, secrets, billing, personal data, sch
   // Review M1: the statement kind and type-only are part of a binding.
   ['an export-from turned into an import (a star export now gives the other isAdmin)',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './strict';"],removedLines:["export {isAdmin} from './strict';"]})]],
   ['a type import turned into a value import',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './a';"],removedLines:["import type {isAdmin} from './a';"]})]],
+  // CodeRabbit on PR #2884: Python imports inside two functions swap where each one's isAdmin comes from.
+  ['two function-scoped Python imports swapping their modules',[file('app/api/views.py',{addedLines:['    from lax import isAdmin','    from strict import isAdmin'],removedLines:['    from strict import isAdmin','    from lax import isAdmin']})]],
   ['a type binding turned into a value binding',[file('src/api/index.ts',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {type isAdmin,x} from './a';"]})]],
   ...['prisma/schema.prisma','db/migrations/001.sql','app/migrations/0002_nick.py','src/schema.ts','openapi.yaml','api/users.proto','schema.graphql','package.json','package-lock.json','yarn.lock','pnpm-lock.yaml','packages.lock.json','flake.lock','gradle.lockfile','go.sum','.github/workflows/ci.yml','Dockerfile','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md','skills/x/references/y.md','.cursor/rules/x.mdc','.claude/settings.json','.env.production']
    .map(p=>[`path ${p}`,[code(p,plain)]])
  ]){const r=riskGate(files,null);assert.equal(r.tier,'normal',`${name}: ${r.tierReasons.join(';')||'(no tier reason)'}`);}
 });
 
-// #2882 (option D, decided by the coordinator after consulting Fable; astra was out of its usage limit until 2027-01-08):
+// #2882 (option D, decided by the owner on 2027-01-02: 「いいよ、レビューで止める方で進めて」, PR #2884 asc-design-decision):
 // a change of an api, route, endpoint or model file that may weaken authentication or change a schema is small-code by
 // design. risk-check reads no authentication line, route registration, decorator, status code or ORM name there: each
 // list of them leaked in review (N1: a multi-line route registration losing `isMember,`; N3: a gorm model under
 // internal/api/), and the protected tier buys only the re-check after Medium and Low fixes. What catches them is the one
 // initial review of the whole diff, which runs in both tiers, with a rubric that makes removing or weakening an
-// authentication or authorization check High (a High keeps the re-check). These rows document that trade; a path of
-// PROTECTED (auth, login, session, permission, schema, .sql, prisma, db/, migrat) keeps them normal as before.
-test('#2882: authentication lines, route middleware and ORM models of soft paths are small-code, and the rubric makes removing a check High',()=>{
+// authentication or authorization check, or changing a data schema, High (a High keeps the re-check). These rows
+// document that trade; a path of PROTECTED (auth, login, session, permission, schema, .sql, prisma, db/, migrat)
+// keeps them normal as before.
+test('#2882: authentication lines, route middleware and ORM models of soft paths are small-code, and the rubric makes removing a check or changing a schema High',()=>{
  const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
  for(const [name,files] of [
   // N1 (recheck 1): Prettier's multi-line registration; the removed line names no authorization word.
@@ -884,7 +887,7 @@ test('#2882: authentication lines, route middleware and ORM models of soft paths
   ...[['models/user.go','type User struct {\n  gorm.Model\n  Name string\n}','  Age int'],['src/models/user.js',"const s=mongoose.Schema({\n});",'  age: Number,'],['app/models/hero.py','from sqlmodel import SQLModel\nclass Hero(SQLModel, table=True):\n    name: str','    age: int'],['app/models.py','from peewee import *\nclass User(Model):\n    name = CharField()','    age = IntegerField()'],['lib/app/models/user.ex','use Ecto.Schema\nschema "users" do\nend','    field :age, :integer'],['src/main/kotlin/models/Users.kt','import org.jetbrains.exposed.sql.Table\nobject Users : Table() {}','    val age = integer("age")'],['app/models/item.rb','class Item < ApplicationRecord\nend','  validates :name, presence: true']]
    .map(([p,text,line])=>[`an ORM model ${p}`,[file(p,{addedLines:[line],removedLines:[],oldText:text,newText:text+'\n'+line})]]),
  ]){const r=riskGate(files,null);assert.equal(r.tier,'small-code',`${name}: ${r.tierReasons.join(';')}`);}
- for(const kind of ['initial','remediation'])assert(verdictSection(kind).includes('Removing or weakening an authentication or authorization check is High'),kind);
+ for(const kind of ['initial','remediation'])for(const t of ['Removing or weakening an authentication or authorization check is High','Changing a data schema is High'])assert(verdictSection(kind).includes(t),`${kind}: ${t}`);
  // The paths of PROTECTED still keep such a change normal.
  for(const p of ['src/auth/middleware.js','routes/login.js','src/session.ts','prisma/schema.prisma','db/models/user.js','app/migrations/0002_nick.py'])assert.equal(riskGate([code(p,'  isMember,')],null).tier,'normal',p);
 });
@@ -899,5 +902,7 @@ test('#2882: deployWorkflows reads the steps, not comments or a probe of os.rele
  assert(!d('      - run: npm test # before the release'));
  assert(!d('      - run: |\n          // the release waits for it\n          node check.js'));
  assert(!d(`      - run: node -e "console.log({arch:process.arch,release:require('node:os').release()})"`));
- for(const w of ['      - run: npm run deploy:prod','      - run: yarn release:staging','      - run: curl -X POST "${{ secrets.DEPLOY_HOOK_URL }}"','      - run: ./scripts/release.sh','      - run: echo "don\'t # wait" && npm publish','  release:\n    runs-on: ubuntu-latest','      - uses: softprops/action-gh-release@v2'])assert(d(w),w);
+ for(const w of ['      - run: npm run deploy:prod','      - run: yarn release:staging','      - run: curl -X POST "${{ secrets.DEPLOY_HOOK_URL }}"','      - run: ./scripts/release.sh','      - run: echo "don\'t # wait" && npm publish','  release:\n    runs-on: ubuntu-latest','      - uses: softprops/action-gh-release@v2',
+  // CodeRabbit on PR #2884: a quoted string continued from the line before is not a comment.
+  '      - run: |\n          echo "Notes:\n          # heading" && npm publish'])assert(d(w),w);
 });

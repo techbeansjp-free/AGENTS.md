@@ -405,11 +405,12 @@ test('the severity text keeps security, data loss and boundaries at Medium and l
 // #2882 (option D): risk-check no longer keeps an api, route or model file normal by its authentication lines, route
 // registrations or ORM names, so every request (a first review and a re-check) names the removal or weakening of an
 // authentication or authorization check as High, a route's middleware argument and an ORM-level access scope included.
-test('#2882: the severity text makes removing or weakening an authentication or authorization check High',()=>{
+test('#2882: the severity text makes removing or weakening an authentication or authorization check, and changing a data schema, High',()=>{
  for(const kind of ['initial','remediation']){
   const text=verdictSection(kind),high=text.slice(text.indexOf('High: '),text.indexOf(' Medium: '));
   assert(high.includes('Removing or weakening an authentication or authorization check is High'),kind);
   for(const term of ['a middleware or guard','dropped from a route registration\'s arguments','a permission check','an ORM-level access scope'])assert(high.includes(term),`${kind}: ${term}`);
+  assert(high.includes('Changing a data schema is High (the fields of an ORM model, a schema file)'),`${kind}: schema`);
  }
 });
 

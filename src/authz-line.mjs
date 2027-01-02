@@ -32,10 +32,13 @@ export function authorizationHits(f){
  * other line is). kind is import, export or from (Python); type is type for a type-only binding (`import type {a}`,
  * `{type a}`), else value, so turning an export into an import or a type import into a value import is a change.
  * ES: import d, {a as b, type c} from 's'; import * as n from 's'; export {a as b} from 's'; export * from 's'.
- * Python: from s import a, b as c. A line with no binding (import 's') is null. */
+ * Python: from s import a, b as c. A line with no binding (import 's') is null. An indented line is null (a Python
+ * import inside a function binds only there: two functions swapping where isAdmin comes from keep the file's set of
+ * bindings, CodeRabbit on PR #2884). */
 const BINDING=/^(type\s+)?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
 function importBindings(line){
- let m=/^\s*(import|export)\s+(type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\4\s*;?\s*$/.exec(line),kind,spec,parts=[];
+ if(/^\s/.test(line))return null;
+ let m=/^(import|export)\s+(type\s+)?(.+?)\s+from\s+(['"])([^'"]+)\4\s*;?\s*$/.exec(line),kind,spec,parts=[];
  if(m){
   kind=m[1];spec=m[5];const all=m[2]?'type':null;let clause=m[3].trim();
   const named=/\{([^{}]*)\}/.exec(clause);
@@ -47,7 +50,7 @@ function importBindings(line){
    parts.push([all??'value','default',piece]);
   }
  }
- else if((m=/^\s*from\s+([\w.]+)\s+import\s+([\w\s,]+?)\s*$/.exec(line))){
+ else if((m=/^from\s+([\w.]+)\s+import\s+([\w\s,]+?)\s*$/.exec(line))){
   kind='from';spec=m[1];
   for(const n of m[2].split(',').map(x=>x.trim()).filter(Boolean)){const a=/^(\w+)(?:\s+as\s+(\w+))?$/.exec(n);if(!a)return null;parts.push(['value',a[1],a[2]??a[1]]);}
  }
