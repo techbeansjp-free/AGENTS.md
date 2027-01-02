@@ -1009,6 +1009,8 @@ function readSearch(gh,route,label){
 
 function checkRevocation(gh,repo,pr,grantAt,scopes){
  const since=previousDay(grantAt),grant=Date.parse(grantAt),targets=new Map([[`${repo}#${pr}`,{repo,number:pr}]]);
+ // #2910: the searches and the PR's own thread, together, when the revocation is judged (not earlier).
+ readAhead(gh,[...scopes.map(scope=>firstPage(route.revocationSearch(scope,since))),...threadReads(repo,pr,true)]);
  for(const scope of scopes){
   // Sorted by creation time so pages keep their order; readSearch also detects a set that changes while read.
   const items=readSearch(gh,route.revocationSearch(scope,since),`${scope.kind} ${scope.value}`);
@@ -1374,8 +1376,9 @@ function verdictOf(items,passed){
   reason:`ASC could not determine ${undetermined.join(', ')} (each item's detail says what it read), and found no condition unmet: the PR is held, not failed. Run the same merge-check again (hold.rerun, when the CLI ran it); a person's approval does not make it pass. The person may turn off only the merge hook's check of a passed merge-check (ASC_MERGE_EVIDENCE=0 in the Host settings); the HEAD binding (--match-head-commit) and the --admin confirmation stay`}}:{})};
 }
 
-/** #2910: how many calls were read ahead, and how many of those no read of the check used (omitted when none was read ahead). */
-const aheadCounts=(read,left)=>read.calls?{ghAhead:read.calls,ghUnused:left.size}:{};
+/** #2910: how many calls were read ahead, how many of those no read of the check used, and how many failed and were read
+ * again by the check (omitted when none was read ahead). */
+const aheadCounts=(read,left)=>read.calls?{ghAhead:read.calls,ghUnused:left.size+read.dropped,...(read.failed?{ghAheadFailed:read.failed}:{})}:{};
 /** #2831: a check that ran this long before its verdict makes its GitHub reads again before its pass is bound (confirmRead). */
 export const CONFIRM_AFTER_MS=5*60*1000;
 export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),readOpen=openRecord,localWorktree=runner===githubComGh?process.cwd():null,testEvidence=defaultTestEvidence,confirmAfterMs=CONFIRM_AFTER_MS,matchDistribution=defaultDistributionMatch}={}){
@@ -1402,8 +1405,9 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  // #2910: a runner with `batch` reads several calls at once (githubComGh does, src/gh-parallel.mjs). The calls the check is
  // known to make are read ahead together (readAhead, only those readOnlyCall accepts), and each answer read ahead is used
  // once, by the first read of the same call; any other read (a second read of a call, confirmRead's, a retry) asks the
- // runner as before. A batch that fails as a whole reads nothing ahead. An answer nobody used is counted (ghUnused).
- const ahead=new Map(),aheadRead={calls:0};
+ // runner as before. A batch that fails as a whole reads nothing ahead, and a failed answer is not kept. An answer nobody
+ // used is counted (ghUnused).
+ const ahead=new Map(),aheadRead={calls:0,failed:0,dropped:0};
  const held=args=>{const key=JSON.stringify(args);if(!ahead.has(key))return runner(args);const answer=ahead.get(key);ahead.delete(key);return answer;};
  const counter={calls:0},readGh=readOnlyGh(retrying(held,sleep,counter),counter),items=[],mergedPrBranches=new Map();
  // #2831: every answer of every GitHub read of this check (a failed read too, by its message), so that a long check can
@@ -1417,7 +1421,9 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
   if(!keys.length)return;
   let answers;try{answers=runner.batch(keys.map(key=>JSON.parse(key)));}catch{answers=null;}
   if(!Array.isArray(answers)||answers.length!==keys.length)return;
-  keys.forEach((key,index)=>ahead.set(key,answers[index]));aheadRead.calls+=keys.length;
+  // Only answers that succeeded are kept: a failed one (a blip or a rate limit that hit the whole batch) is read again
+  // by the check itself, so it does not spend the retry budget of the check.
+  keys.forEach((key,index)=>{const answer=answers[index];if(answer&&!answer.error&&answer.status===0)ahead.set(key,answer);else aheadRead.failed++;});aheadRead.calls+=keys.length;
  };
  const confirmRead=()=>[...ghReads].every(([key,answers])=>answers.size===1&&answerOf(JSON.parse(key))[0]===[...answers][0]);
  // #2437: before the first read of this check, so a pass bound to it is ordered against a failure by when each read.
@@ -1425,11 +1431,14 @@ export function mergeCheck(options,{runner=githubComGh,sleep=ms=>Atomics.wait(ne
  let readStartedAt=new Date(Date.now()).toISOString();
  let prData,judgedTip=null;
  // #2910: the reads every check before a merge makes, whatever it finds, from its arguments alone (after readStartedAt).
- if(!afterMerge)readAhead(gh,[route.pr(repo,pr),firstPage(route.rules(repo,base)),['api',route.branch(repo,base)],firstPage(route.checkRuns(repo,head)),firstPage(route.status(repo,head)),
-  ['api',route.fromBase(repo,base,head)],firstPage(route.prCommits(repo,pr)),...(grantAt===null?[]:[...scopes.map(scope=>firstPage(route.revocationSearch(scope,previousDay(grantAt)))),...threadReads(repo,pr,true)])]);
+ // The revocation is not among them: it is read where it is judged, as late as before (checkRevocation reads it ahead).
+ const firstReads=()=>[route.pr(repo,pr),firstPage(route.rules(repo,base)),['api',route.branch(repo,base)],firstPage(route.checkRuns(repo,head)),firstPage(route.status(repo,head)),['api',route.fromBase(repo,base,head)],firstPage(route.prCommits(repo,pr))];
+ if(!afterMerge)readAhead(gh,firstReads());
  try{
   prData=readPr(gh,repo,pr);
-  if(prData.mergeStateStatus==='UNKNOWN'&&!afterMerge){sleep(3000);prData=readPr(gh,repo,pr);}
+  // (CodeRabbit) The PR read again after the wait is judged with what GitHub says after it too: the answers read ahead
+  // before the wait are dropped (counted as unused) and read ahead again.
+  if(prData.mergeStateStatus==='UNKNOWN'&&!afterMerge){sleep(3000);aheadRead.dropped+=ahead.size;ahead.clear();readAhead(gh,firstReads());prData=readPr(gh,repo,pr);}
   if(!afterMerge&&typeof prData.body!=='string')throw Error('The PR body is missing or invalid');
  }catch(error){
   items.push(item('pullRequest','unreadable',error.message));

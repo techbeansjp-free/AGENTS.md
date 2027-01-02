@@ -3918,7 +3918,7 @@ test('#2910: reading ahead in batches gives the same items as one read at a time
   ['a review chain',evidenceWorld,{reviewed:null,reviewStatus:chain}],
   ['a review chain with the grant checked',evidenceWorld,{reviewed:null,reviewStatus:chain,...revoke}],
  ];
- const strip=r=>({...r,observedAt:null,read:r.read?{...r.read,startedAt:null,finishedAt:null}:r.read,ghCalls:null,ghAhead:null,ghUnused:null});
+ const strip=r=>({...r,observedAt:null,read:r.read?{...r.read,startedAt:null,finishedAt:null}:r.read,ghCalls:null,ghAhead:null,ghUnused:null,ghAheadFailed:null});
  for(const [why,make,options] of cases){
   const one=mergeCheck({...base,...options},{runner:runner(make()),sleep:()=>{}});
   const log=[],batches=[],inner=runner(make(),log);
@@ -3945,4 +3945,27 @@ test('#2910: reading ahead in batches gives the same items as one read at a time
  {const inner=runner(world());let live=0;
   const r=mergeCheck({...base,...revoke},{runner:Object.assign(args=>{live++;return inner(args);},{batch:calls=>calls.map(args=>args[1].includes('/check-runs')?{status:1,stdout:'',stderr:'HTTP 502'}:inner(args))}),sleep:()=>{}});
   assert.equal(status(r,'requiredChecks'),'pass',JSON.stringify(r.items));assert(live>=1,'the failed answer was read again');}
+ // A blip that fails every call of a batch (HTTP 502 or a rate limit): the check reads them itself and passes, without
+ // spending its retry budget on them (RETRY_BUDGET is 4, fewer than the calls of the batch); nothing was retried.
+ for(const stderr of ['HTTP 502','secondary rate limit']){
+  const inner=runner(world());const waits=[];
+  const r=mergeCheck({...base,...revoke},{runner:Object.assign(inner,{batch:calls=>calls.map(()=>({status:1,stdout:'',stderr}))}),sleep:ms=>waits.push(ms)});
+  assert.equal(r.passed,true,`${stderr}: ${JSON.stringify(r.items)}`);assert.deepEqual(waits,[],stderr);
+  assert(r.ghAheadFailed>4,`${stderr}: more failed than the retry budget (${r.ghAheadFailed})`);assert.equal(r.ghUnused,0,stderr);
+ }
+ // (CodeRabbit) The merge state UNKNOWN and a check failing before the wait, CLEAN and the check passing after it: the check
+ // after the wait is judged as GitHub answers after the wait, as one read at a time does (the answers read before are dropped).
+ {const make=()=>{const w=world();w.pr.mergeStateStatus='UNKNOWN';w.runs[0]={...w.runs[0],conclusion:'failure'};return w;};
+  const settle=w=>()=>{w.pr.mergeStateStatus='CLEAN';w.runs[0]={...w.runs[0],conclusion:'success'};};
+  const w1=make(),one=mergeCheck({...base},{runner:runner(w1),sleep:settle(w1)});
+  const w2=make(),inner=runner(w2),ahead=mergeCheck({...base},{runner:Object.assign(inner,{batch:calls=>calls.map(inner)}),sleep:settle(w2)});
+  assert.equal(one.passed,true,JSON.stringify(one.items));assert.equal(ahead.passed,true,JSON.stringify(ahead.items));
+  assert.deepEqual(strip(ahead),strip(one));assert(ahead.ghUnused>0,'the answers before the wait were dropped');}
+ // (CodeRabbit) The revocation is read when it is judged, after the other items, not at the start: a revocation posted
+ // while the check reads the review evidence setting (a read of its own, after the first batch) is seen.
+ {const w=world(),order=[];const inner=runner(w);
+  const note=args=>{order.push(args[1]);if(String(args[1]).includes('/contents/.agent-skill-chain/review-evidence.json')){w.comments[7]=[{id:1,body:'asc-merge-grant-revoked',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z'}];w.issues[7].comments=1;}return inner(args);};
+  const r=mergeCheck({...base,...revoke},{runner:Object.assign(args=>note(args),{batch:calls=>calls.map(note)}),sleep:()=>{}});
+  assert.equal(status(r,'revocation'),'fail',JSON.stringify(r.items.find(i=>i.name==='revocation')));
+  assert(order.findIndex(a=>a.startsWith('search/'))>order.findIndex(a=>a.includes('review-evidence.json')),'searched after the review evidence setting was read');}
 });

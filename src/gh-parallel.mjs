@@ -25,13 +25,17 @@ export function parallelGh(calls,{env=process.env,concurrency=DEFAULT_CONCURRENC
 
 function runOne(command,args,{maxBuffer,timeoutMs}){
  return new Promise(resolve=>{
-  execFile(command,args,{encoding:'utf8',timeout:timeoutMs,maxBuffer},(error,stdout,stderr)=>{
+  const child=execFile(command,args,{encoding:'utf8',timeout:timeoutMs,maxBuffer},(error,stdout,stderr)=>{
    // A call that exited with a status is an answer (spawnSync's status); one that could not start, overflowed its buffer
    // or was killed by its timeout is an error, with the code spawnSync gives (ENOBUFS, ETIMEDOUT), so a retry reads only
-   // the timeout as transient. Node kills the child on an overflow too (killed), so the overflow is told apart first.
-   if(!error)return resolve({status:0,stdout,stderr});
-   if(typeof error.code==='number')return resolve({status:error.code,stdout,stderr});
-   const code=error.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'ENOBUFS':error.killed?'ETIMEDOUT':error.code;
+   // the timeout as transient. Node kills the child on an overflow too, so the overflow is told apart first; a child
+   // killed by its timeout is a timeout even when it caught the signal and exited with a status (CodeRabbit), as spawnSync.
+   const overflow=error?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+   if(!overflow&&!child.killed){
+    if(!error)return resolve({status:0,stdout,stderr});
+    if(typeof error.code==='number')return resolve({status:error.code,stdout,stderr});
+   }
+   const code=overflow?'ENOBUFS':child.killed?'ETIMEDOUT':error.code;
    const message=['ENOBUFS','ETIMEDOUT'].includes(code)?`spawnSync ${command} ${code}`:String(error.message);
    resolve({status:null,stdout:stdout??'',stderr:stderr??'',error:message,code});
   });

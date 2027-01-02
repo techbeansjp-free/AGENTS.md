@@ -44,3 +44,8 @@ test('#2910 (review L1): an answer over its buffer is ENOBUFS and a call over it
  assert.equal(big.status,null);assert.equal(big.error?.code,'ENOBUFS');assert.match(big.error.message,/ENOBUFS/);
  assert.equal(slow.status,null);assert.equal(slow.error?.code,'ETIMEDOUT');assert.match(slow.error.message,/ETIMEDOUT/);
 });
+
+test('#2910 (CodeRabbit): a call killed by its timeout is ETIMEDOUT even when it catches the signal and exits with a status',{skip:process.platform==='win32'},()=>{
+ const [caught]=parallelGh([script("process.on('SIGTERM',()=>process.exit(0));setTimeout(()=>{},5000)")],{command:node,timeoutMs:300});
+ assert.equal(caught.status,null);assert.equal(caught.error?.code,'ETIMEDOUT');
+});
