@@ -23,7 +23,7 @@ import {REVIEW_AGENT_NAME,REVIEW_AGENT_PATH,reviewAgentBytes} from './project-as
 import {baseMergeVerdict,reproducedMerge,MAX_BASE_MERGES} from './base-merge.mjs';
 import {recordReview,removeSuperseded,currentBranch,DETACHED_LEDGER,detachedBranchesAt,detachedReviewRelevant,completeReviewResolution,relatedReviewBranches,prReviewBranches,validBranchName,sameReviewRepository,reviewRetirementChain,legacyReviewClaim,rememberQuestionHead,questionRecordsInRange,reviewQuestionBranches,reviewScopeContains,baseReviewCoverageOf,reviewChainAncestry,matchesPrReviewBranch,ledgerRecordsHolding} from './review-ledger.mjs';
 import {readReviewSettlement} from './merge-evidence.mjs';
-import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons,questionOpenAt,chainFindingList} from './question-decisions.mjs';
+import {readOnlyGh,githubComRunner,settledQuestionDecisions,inScopeReasons,questionOpenAt,chainFindingList,findingsIdentified} from './question-decisions.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {startedCommandDecision} from './edit-context.mjs';
 import {git,sessionLocation,claudeConfigDirectory} from './session-location.mjs';
@@ -1235,7 +1235,11 @@ export function remediationNote(state,cli=ascCli(),smallCode=()=>smallCodeTierAt
  const viaReviewRun=state.branch!==null&&state.host==='claude'&&reviewRunDirectory(state.targetDirectory,own);
  // #2862: the small-code tier (review-run's nextStep and merge-check's quickReviewed): after a first review without High
  // or question, a fix needs no re-check, unless the merge starts a deploy (then only a fix of test files alone, with no Medium).
- const quick=!hasQuestions&&!reached&&!choose.length?smallCodeQuick({review:{...review,verdict}},[],0,smallCode):null;
+ // (#2862 review M1) A Medium is taken so only where merge-check reads it from the records, as review-run's mediumIdentified:
+ // this review's result (a split review: its parts, state.findingItems), else the line keeps the re-check.
+ const items=state.findingItems??[{status:{outputDir:state.outputDir,review:{...review,verdict}},result:state.resultText}];
+ const identified=()=>!verdict.medium||findingsIdentified(chainFindingList(items,items));
+ const quick=!hasQuestions&&!reached&&!choose.length?smallCodeQuick({review:{...review,verdict}},[],0,()=>identified()?smallCode():null):null;
  const recheckFree=viaReviewRun?commitChain(cli,state.targetDirectory,{args:' --host claude',after:null}):null;
  const quickLow=recheck=>quick.deploy?`段はsmall-codeで、mergeで公開・反映される構成なので、試験のfileだけを直した場合は再確認は要らない${recheckFree?`（${recheckFree}）`:''}。試験のfile以外を直した場合はその後の再確認は必須（省くとmerge-checkが止める）: ${recheck}`:`段はsmall-codeなので、直した場合も再確認は要らない（同じ検証を通してcommitし、merge-checkへ進む。merge-checkがPRのHEADで段を計算し直し、small-codeでなくなっていれば再確認を求める）${recheckFree?`: ${recheckFree}`:`。merge-checkが再確認を求めた場合: ${recheck}`}`;
  const lowHead=`${head}Lowだけ。${caveat}。それ以外は直さずPRへ記録して終える（再確認は不要）。`;
@@ -2369,7 +2373,7 @@ async function runSplitReview({options,previous,diffBase,diffPaths,targetDirecto
   const line=`ASC-REVIEW high=${verdict.high} medium=${verdict.medium} low=${verdict.low}${verdict.question===undefined?'':` question=${verdict.question}`}`;
   const ids=verdicts.flatMap((part,index)=>questionIdsForDiff(first.review.round,part.question??0,{...first.diff,split:{...first.diff.split,index:index+1}},index+1,first.review.questionPhase));
   const designEscalation=completed?designEscalationGroup(states.map((status,index)=>({status,result:read(path.join(outputDir,names[index]))}))):null;
-  let note=null;try{note=remediationNote({...first,review:{...first.review,verdict},outputDir,parts,diff:null,resultText:line,designEscalation,split:{root:outputDir,index:0,count,name:options.name,questionIds:ids}},ascCli(),options.smallCodeTier!==undefined?()=>options.smallCodeTier:()=>smallCodeTierAt(targetDirectory,targetHead,diffBase));}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
+  let note=null;try{note=remediationNote({...first,review:{...first.review,verdict},outputDir,parts,diff:null,resultText:line,designEscalation,findingItems:states.map((status,index)=>({status,result:read(path.join(outputDir,names[index]))})),split:{root:outputDir,index:0,count,name:options.name,questionIds:ids}},ascCli(),options.smallCodeTier!==undefined?()=>options.smallCodeTier:()=>smallCodeTierAt(targetDirectory,targetHead,diffBase));}catch(error){process.stderr.write(`ASC: no re-check line was added to result.txt: ${error.message}\n`);}
   if(note){text+=`\n${note}\n`;state.review.remediationNoteSha256=sha256(note);}
   text+=`\n${line}\n`;
  }

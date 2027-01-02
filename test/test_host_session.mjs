@@ -2391,9 +2391,12 @@ test('remediationNote: the re-check need follows the small-code tier as review-r
   for(const d of [managed,manual])fs.mkdirSync(d,{recursive:true});
   const verdicts={low:{high:0,medium:0,low:1},medium:{high:0,medium:1,low:0},high:{high:1,medium:0,low:0}};
   const line=v=>`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}`;
+  // The asc-findings catalogue of the result (as a Reviewer writes it), so each High or Medium is identified.
+  const found=v=>[...Array.from({length:v.high},(_,i)=>({id:`H${i+1}`,severity:'High'})),...Array.from({length:v.medium},(_,i)=>({id:`M${i+1}`,severity:'Medium'})),...Array.from({length:v.low},(_,i)=>({id:`L${i+1}`,severity:'Low'}))].map(f=>({...f,basis:'requirement',where:'a.mjs:1',counterexample:'x',expressible:'test',sameKind:[]}));
+  const result=v=>`x\n## ASC findings\n\`\`\`asc-findings\n${JSON.stringify(found(v))}\n\`\`\`\n${line(v)}\n`;
   for(const [tierName,tier] of [['normal',null],['small-code',{deploy:false}],['small-code deploy',{deploy:true}]])for(const [kind,v] of Object.entries(verdicts))for(const outputDir of [managed,manual]){
    const review={kind:'initial',round:0,verdict:v};
-   const note=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir,promptFile:'/p.md',review,resultText:`x\n${line(v)}\n`},'/cli.mjs',()=>tier);
+   const note=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir,promptFile:'/p.md',review,resultText:result(v)},'/cli.mjs',()=>tier);
    const step=nextStep({review},[],null,0,()=>tier);
    const at=`${tierName} ${kind} ${outputDir===managed?'review-run':'manual'}: ${note}\n${step}`;
    // review-run's words for "a fix needs no re-check" (Low: 直した場合も再確認は要らない; Medium: 再確認…はしない).
@@ -2409,6 +2412,22 @@ test('remediationNote: the re-check need follows the small-code tier as review-r
    // Without the tier (unreadable, or not small-code) the line is as before: the re-check after a fix.
    if(tier===null&&kind==='low')assert(note.includes('その後の再確認は必須')||note.includes('再確認は必須'),at);
   }
+  // (review M1) A Medium merge-check cannot read from the records (no catalogue, or a finding given as decided) keeps the
+  // re-check, as review-run's mediumIdentified gives no small-code tier for it (nextStep with no tier).
+  for(const [why,resultText,extra] of [['no catalogue',`x\n${line(verdicts.medium)}\n`,{}],['decided finding',result(verdicts.medium),{decidedFindings:[{id:`f-${'a'.repeat(64)}-M1`}]}]])for(const outputDir of [managed,manual]){
+   const review={kind:'initial',round:0,verdict:verdicts.medium,...extra};
+   const note=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir,promptFile:'/p.md',review,resultText},'/cli.mjs',()=>({deploy:false}));
+   const step=nextStep({review},[],null,0,()=>null);
+   assert(!note.includes('段はsmall-code')&&!/再確認は要らない/.test(note),`${why}: ${note}`);
+   assert(!/再確認（commitの後のreview-run）はしない/.test(step),step);
+  }
+  // (review M1, same kind) A split review's joined line reads its parts (findingItems): a part whose Medium is not in a
+  // readable catalogue keeps the re-check; every part read gives none.
+  const part=(v,text)=>({status:{outputDir:manual,review:{kind:'initial',round:0,verdict:v}},result:text});
+  const joined=items=>remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir:manual,promptFile:'/p.md',review:{kind:'initial',round:0,verdict:verdicts.medium},resultText:line(verdicts.medium),findingItems:items,split:{root:manual,index:0,count:2,name:'7',questionIds:[]}},'/cli.mjs',()=>({deploy:false}));
+  assert(joined([part(verdicts.medium,result(verdicts.medium)),part({high:0,medium:0,low:0},result({high:0,medium:0,low:0}))]).includes('再確認は要らない'));
+  const unread=joined([part(verdicts.medium,`x\n${line(verdicts.medium)}\n`),part({high:0,medium:0,low:0},result({high:0,medium:0,low:0}))]);
+  assert(!unread.includes('段はsmall-code')&&!unread.includes('再確認は要らない'),unread);
   // A re-check (round 1) is no first review: the tier does not change its line.
   const later=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir:manual,promptFile:'/p.md',review:{kind:'remediation',round:1,verdict:verdicts.medium},resultText:`x\n${line(verdicts.medium)}\n`},'/cli.mjs',()=>({deploy:false}));
   assert(!later.includes('段はsmall-code')&&later.includes('再確認をする'),later);

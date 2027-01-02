@@ -80,6 +80,10 @@ export function answeredQuestionSource(fullId,{inScope=[],recorded=null}={}){
  * open findings cannot be told exactly is in `unread` ({file, why}) and a record id that is not a finding id in `malformed`
  * ({file, id}): each reader decides what they mean for it (merge-check fails, review-run reads nothing, host-session asks).
  */
+/** #2862: whether every finding of a chainFindingList is read from its records (nothing unread or malformed, none given
+ * to a Reviewer as settled): the Medium merge-check takes without a re-check in the small-code tier (review-run's
+ * mediumIdentified, host-session's line in result.txt). */
+export const findingsIdentified=list=>!list.unread.length&&!list.malformed.length&&!list.findings.some(f=>f.given);
 export function chainFindingList(items=[],records=[],{chain=records}={}){
  const findings=[],seen=new Set(),unread=[],malformed=[];
  const add=finding=>{if(!seen.has(finding.id)){seen.add(finding.id);findings.push(finding);}};

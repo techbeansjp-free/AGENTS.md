@@ -38,7 +38,7 @@ import {sessionOptions,runHostSession as defaultRunHostSession,failureLines,host
 import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,questionCoverageProblem,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp,smallCodeQuick} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
-import {readOnlyGh,githubComRunner,settledQuestionDecisions,chainFindingList,designDecisionReference,DESIGN_DECISION_LINE,capped} from './question-decisions.mjs';
+import {readOnlyGh,githubComRunner,settledQuestionDecisions,chainFindingList,findingsIdentified,designDecisionReference,DESIGN_DECISION_LINE,capped} from './question-decisions.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {detachedBranchesAt,currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains,questionRecordsInRange,reviewQuestionBranches} from './review-ledger.mjs';
 import {gitPathOutput,validBranchName} from './source-limits.mjs';
@@ -1718,8 +1718,7 @@ export function reviewRunCommands({cli,worktree,args}){
 export function mediumIdentified(evidence,entries){
  if(!evidence?.ok)return false;
  if(!(evidence.counts?.medium>0))return true;
- const list=chainFindingList(evidence.last.items,entries??[]);
- return !list.unread.length&&!list.malformed.length&&!list.findings.some(f=>f.given);
+ return findingsIdentified(chainFindingList(evidence.last.items,entries??[]));
 }
 /**
  * #2778 (review 004 M1): whether `head` is a fix merge-check takes after the chain's one first review without a re-check
