@@ -907,6 +907,9 @@ test('#2882: deployWorkflows reads the steps, not comments or a probe of os.rele
  assert(!d("      - name: Check the PR's title\n        run: npm test\n      # scripts/release.mjs waits for this run\n      - run: npm test"));
  for(const w of ['      - run: npm run deploy:prod','      - run: yarn release:staging','      - run: curl -X POST "${{ secrets.DEPLOY_HOOK_URL }}"','      - run: ./scripts/release.sh','      - run: echo "don\'t # wait" && npm publish','  release:\n    runs-on: ubuntu-latest','      - uses: softprops/action-gh-release@v2',
   '      - run: echo it\'s # not a comment && npm publish',
+  // Re-check 5 Q1: a double quote opened inside a word (-m"...) continues to the next line in a shell. A single quote
+  // inside a word (-m'...) stays on its line, as an apostrophe does (the residual miss of re-check 4 N4's trade).
+  '      - run: |\n          git tag -m"Notes:\n          # heading" && npm publish',
   // CodeRabbit on PR #2884: a quoted string continued from the line before is not a comment.
   '      - run: |\n          echo "Notes:\n          # heading" && npm publish'])assert(d(w),w);
 });

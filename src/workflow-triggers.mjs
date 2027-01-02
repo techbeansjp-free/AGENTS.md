@@ -310,10 +310,12 @@ const LOCAL_CALL=/["']?\buses["']?\s*:\s*["']?\.\/(\.github\/workflows\/[^\s"'@#
  * dropped, and a ` #` comment at its end outside quotes is cut. A quote left open at a line end stays open on the next
  * lines (`echo "Notes:` then `# heading" && npm publish` is one string, not a comment: CodeRabbit on PR #2884), so those
  * lines are kept whole up to its close (fail closed). A comment that names a release (`# scripts/release.mjs waits for
- * this run`) does not make a workflow deploy. Only a quote opened at the start of a token (after a line start, a space,
- * `:`, `=`, `(`, `[`, `{` or `,`) stays open past its line: the apostrophe of `name: Don't run on forks` in a plain YAML
- * scalar keeps only the rest of its own line (as before), or every comment after it would be read (#2882 re-check 4 N4). */
-const QUOTE_OPENS_AFTER=/[\s:=([{,]/;
+ * this run`) does not make a workflow deploy. A double quote, and a single quote opened at the start of a token (after a
+ * line start, a space or one of `:=([{,$;|>&-`), stay open past their line (`git tag -m"Notes:` too: #2882 re-check 5
+ * Q1): only the apostrophe inside a word (`name: Don't run on forks` in a plain YAML scalar) keeps just the rest of its
+ * own line (as before), or every comment after it would be read (#2882 re-check 4 N4); a shell's `-m'Notes:` continued
+ * to a `#` line is so missed, the accepted remainder. */
+const QUOTE_OPENS_AFTER=/[\s:=([{,$;|>&-]/;
 function withoutComments(text){
  let q=null;
  return String(text).split(/\r?\n/).map(line=>{
@@ -322,7 +324,7 @@ function withoutComments(text){
   for(let i=0;i<line.length;i++){
    const c=line[i];
    if(q){if(c==='\\'&&q==='"'){i++;continue;}if(c===q)q=null;continue;}
-   if(c==='"'||c==="'"){q=c;carried=i===0||QUOTE_OPENS_AFTER.test(line[i-1]);}
+   if(c==='"'||c==="'"){q=c;carried=c==='"'||i===0||QUOTE_OPENS_AFTER.test(line[i-1]);}
    else if(c==='#'&&i>0&&/\s/.test(line[i-1]))return line.slice(0,i);
   }
   if(!carried)q=null;
