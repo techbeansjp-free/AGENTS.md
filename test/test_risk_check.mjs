@@ -964,6 +964,8 @@ test('#2883: frontend hooks and remove or delete components are small-code; webh
   'src/services/removeUser.ts','src/api/deleteItem.ts','src/Remove.ts','src/components/removeButton.tsx',
   // a component whose directory names removal, and the words this Issue leaves as they are
   'src/remove/RemoveButton.tsx','src/delete/DeleteButton.tsx','src/components/MergeButton.tsx','src/components/PurgeCache.tsx',
+  // a React hook that removes or deletes (review Q1 of #2883: kept normal, the exception of remov and delet is for UI components only)
+  'src/hooks/useRemoveItem.ts','src/hooks/useDeleteTodo.ts',
  ]){const r=riskGate([code(p,'  const x=1;')],null);assert.equal(r.tier,'normal',p);assert.match(r.tierReasons.join(';'),smallCode,p);}
  // Another rule still wins over the exception: authorization, billing and the guards.
  for(const [p,re] of [

@@ -129,8 +129,6 @@ export function textDeltas(oldText,newText){
  * keeps one initial independent review and CI but no re-check round unless that review has a High (merge-check reads it
  * again at the PR HEAD); normal is every other change. */
 export const TIERS=['docs','small-code','normal'];
-/** The paths small-code never takes beyond PROTECTED: hooks, merging and deletion (what decides what runs, merges or is
- * removed). Kept apart from PROTECTED, so the light path and the areas merge-check stops on are as before. */
 /** #2883: the frontend parts the words hook, remov and delet of SMALL_CODE_PROTECTED do not take off small-code. Each is a
  * narrow shape, and every other hit stays (webhooks, git hooks, lefthook.yml, ASC's own hooks, merge-check, a service's
  * removeUser). hook: a React hook module, `use` and an upper-case letter (case-sensitive: user.ts and useradd.sh are not),
@@ -146,6 +144,8 @@ const FRONTEND_PART={
  remov:uiComponent(/remov/i),
  delet:uiComponent(/delet/i)
 };
+/** The paths small-code never takes beyond PROTECTED: hooks, merging and deletion (what decides what runs, merges or is
+ * removed). Kept apart from PROTECTED, so the light path and the areas merge-check stops on are as before. */
 export const SMALL_CODE_PROTECTED=rx('hooks/merge/deletion','hook','merg','delet','remov','purge','destroy','wipe','trash','unlink','(^|[^a-z])rm([^a-z]|$)').map(p=>{const f=FRONTEND_PART[p.pattern.source];return f?{...p,frontend:f}:p;});
 export const SMALL_CODE_LIMITS={maxFiles:5,maxLines:100};
 /** A deploy on merge (deployOnMerge:true, or a base workflow the merge starts) keeps the small-code tier, but merge-check
