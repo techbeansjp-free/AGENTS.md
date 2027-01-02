@@ -228,12 +228,16 @@ Then('with 3 workers a suite of 48 features of 11 scenarios and one of 51 runs o
  const units=runUnits(Object.keys(texts),3,f=>texts[f]);
  assert.deepEqual(units,Object.keys(texts).map(feature=>({feature,lines:null})));
 });
-Then('a feature with a Background, a Rule or a Scenario Outline runs whole',function(){
+Then('a feature with a Background, a Rule or a Scenario Outline runs whole, and its scenarios count in the share',function(){
  for(const head of ['  Background:\n    Given y\n','  Rule: r\n','  Scenario Outline: o <x>\n    Then <x>\n    Examples:\n      | x |\n      | 1 |\n']){
   const text=featureText(20).replace('Feature: f\n',`Feature: f\n${head}`);
   assert.equal(scenarioLines(text),null);
   assert.deepEqual(runUnits(['x.feature'],8,()=>text),[{feature:'x.feature',lines:null}]);
  }
+ // Its scenarios still count in the share (CodeRabbit on 3be25ebee): 100 with a Background and 20 plain over 2 workers is
+ // a share of 60, so the plain feature is not split either.
+ const texts={'bg.feature':featureText(100).replace('Feature: f\n','Feature: f\n  Background:\n    Given y\n'),'plain.feature':featureText(20)};
+ assert.deepEqual(runUnits(Object.keys(texts),2,f=>texts[f]),[{feature:'bg.feature',lines:null},{feature:'plain.feature',lines:null}]);
 });
 Given('two parts of one feature, each running its own half of three scenarios',function(){
  const s=(n,status)=>({id:`SCN-UNIT-F-00${n}`,name:`SCN-UNIT-F-00${n} s${n}`,uri:'test/features/unit/f.feature',tags:[],status});

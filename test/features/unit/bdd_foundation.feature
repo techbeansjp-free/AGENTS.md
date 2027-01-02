@@ -188,7 +188,7 @@ Feature: bdd_foundation
     Given features of 51, 6 and 3 scenarios
     Then with 2 workers the feature of 51 runs as parts of 26 and 25 alternate scenarios in its order, and the others whole
     And with 3 workers a suite of 48 features of 11 scenarios and one of 51 runs one process each
-    And a feature with a Background, a Rule or a Scenario Outline runs whole
+    And a feature with a Background, a Rule or a Scenario Outline runs whole, and its scenarios count in the share
 
   @REQ-BDD-002
   Scenario: SCN-UNIT-BDD-FOUNDATION-020 The parts of a feature merge into one run that fails when any part fails or leaves a scenario unrun

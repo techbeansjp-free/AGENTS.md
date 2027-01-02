@@ -89,14 +89,17 @@ export function scenarioLines(text){
  if(/^\s*(?:Background|Rule|Scenario Outline|Scenario Template|Examples|Scenarios):/m.test(text))return null;
  return text.split('\n').flatMap((l,i)=>/^\s*(?:Scenario|Example):/.test(l)?[i+1]:[]);
 }
+/** The scenario headings of a feature's text (Scenario, Example, Scenario Outline, Scenario Template), at least 1: the weight
+ * of a feature in the share, whether or not it can be split (CodeRabbit on 3be25ebee). */
+const scenarioCount=text=>Math.max(1,text.split('\n').filter(l=>/^\s*(?:Scenario|Example|Scenario Outline|Scenario Template):/.test(l)).length);
 /** #2908: the processes of a run, [{feature, lines}] (lines null: the whole feature). A feature with more scenarios than
  * its share of the pool (the scenarios of the run over `concurrency`) is split into k = ceil(scenarios / share) parts,
  * part i taking the scenarios i, i+k, i+2k, … in the feature's order (strided, not contiguous: the first scenarios of a
  * feature are often its longest, measured in test_review_run_02_recheck, so a contiguous part would be the long tail).
  * Every other feature is one process, as before; the whole suite in CI (49 features, 3 workers) splits none. */
 export function runUnits(features,concurrency,read=f=>fs.readFileSync(f,'utf8')){
- const counted=features.map(feature=>({feature,lines:scenarioLines(read(feature))}));
- const share=Math.max(1,Math.ceil(counted.reduce((n,c)=>n+Math.max(1,c.lines?.length??1),0)/Math.max(1,concurrency)));
+ const counted=features.map(feature=>{const text=read(feature);return {feature,lines:scenarioLines(text),count:scenarioCount(text)};});
+ const share=Math.max(1,Math.ceil(counted.reduce((n,c)=>n+c.count,0)/Math.max(1,concurrency)));
  return counted.flatMap(({feature,lines})=>{
   if(!lines||lines.length<=share)return [{feature,lines:null}];
   const parts=Math.ceil(lines.length/share);
