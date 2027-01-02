@@ -127,7 +127,7 @@ Then(...nodeTest('#2784: the re-check gate takes a pass of the same declared tes
  fs.writeFileSync(path.join(f.repo,'untracked.txt'),'x');assert.equal(passedGateTest(f.repo,argv),null);fs.rmSync(path.join(f.repo,'untracked.txt'));
  // review-run --pre-commit's pass: of the same declared argv it counts; of a preCommitCommand it never does.
  fs.rmSync(path.join(dir,'recheck-test.json'));
- const pre=plan=>fs.writeFileSync(path.join(dir,'pre-commit.json'),JSON.stringify({schema:'asc-review-pre-commit/v1',status:'passed',tree,base:'main',chain:null,plan,x:{shown:'x',counts:[]}}));
+ const pre=plan=>fs.writeFileSync(path.join(dir,'pre-commit.json'),JSON.stringify({schema:'asc-review-pre-commit/v1',status:'passed',tree,base:'main',chain:null,dir:fs.realpathSync(f.repo),plan,x:{shown:'x',counts:[]}}));
  pre({declared:argv});assert.equal(passedGateTest(f.repo,argv)?.source,'review-run --pre-commitのtest');
  pre({preCommit:argv});assert.equal(passedGateTest(f.repo,argv),null);
  const third=await recheckTestGate({targetDirectory:f.repo,targetHead:head,base:'main'});
@@ -148,8 +148,8 @@ Then(...nodeTest('#2784: the re-check gate records no pass for a run that did no
  await assert.rejects(recheckTestGate({targetDirectory:f.repo,targetHead:head,base:'main'}),/失敗した/,'run again, and it fails without the input');
 },{mayskip:false}));
 
-// CodeRabbit on 663681e84: a re-check that adds a --test-command before the commit keeps the whole plan, so the added
-// command runs and its result reaches the review after the commit.
+// CodeRabbit on 663681e84, #2866: a re-check given a --test-command before the commit runs that command, not the short
+// check, so its result is the re-check's verification after the commit.
 Then(...nodeTest('#2784: a re-check that adds a --test-command before the commit runs the whole plan, not preCommitCommand',undefined,async t=>{
  const q=quick(t),extra=quick(t),f=setup(t,{light:{preCommitCommand:q.argv}});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const first=await f.run(['--request-file',f.requestFile]);assert.equal(first.exitCode,0,first.stdout);assert.equal(f.testRuns(),1);
@@ -158,7 +158,7 @@ Then(...nodeTest('#2784: a re-check that adds a --test-command before the commit
  const r=await runChain(chainFor(f,{args:` --base main --test-command ${shellArg(added)}`,after:' --base main'}),f.deps);
  assert.equal(r.exitCode,0,r.stdout);
  assert.equal(q.runs(),0,'the short check is not used with an added command');
- assert.equal(extra.runs(),1,'the added command ran once');assert.equal(f.testRuns(),2,'the recorded command ran once more');
+ assert.equal(extra.runs(),1,'the given command ran once');assert.equal(f.testRuns(),1,'#2866: in place of the recorded command');
  assert.equal(f.launches().length,2);assert.match(f.launches()[1].input,/quick\.mjs/,'the added command reaches the re-check request');
 },{mayskip:false}));
 

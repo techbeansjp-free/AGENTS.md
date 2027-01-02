@@ -1869,21 +1869,45 @@ export async function recheckTestGate({targetDirectory,targetHead,base=null,time
 }
 /** #2784: the record of a declared test the re-check gate passed: the tree it ran on and its argv. */
 const GATE_TEST_FILE='recheck-test.json',GATE_TEST_SCHEMA='asc-recheck-test/v1';
+// #2866 (CodeRabbit on #2873): a local-check of a command that failed on a tree: no pass of it there is taken again.
+const GATE_FAILED_FILE='local-check-failed.json',GATE_FAILED_SCHEMA='asc-local-check-failed/v1';
 const cleanTree=root=>{try{return git(root,['status','--porcelain=v1','-z','--untracked-files=normal']).length===0?git(root,['rev-parse','HEAD^{tree}']).trim():null;}catch{return null;}};
-function recordGateTest(root,argv,treeBefore){
- try{const tree=cleanTree(root),dir=reviewStateDir(root);if(!tree||tree!==treeBefore||!dir)return;fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(dir,GATE_TEST_FILE),JSON.stringify({schema:GATE_TEST_SCHEMA,tree,command:argv})+'\n',{mode:0o600});}catch{/* not recorded: the next gate runs the test */}
+/** The real path of a directory a test ran in (a pass carries it: a relative command runs other tests elsewhere). */
+export const runDirectory=dir=>{try{return fs.realpathSync(dir);}catch{return null;}};
+const topDirectory=root=>{try{return runDirectory(gitPathOutput(git(root,['rev-parse','--show-toplevel'])));}catch{return null;}};
+// #2866: `by`, who ran it ('review-run': its verification at HEAD; none: the gate), named as the pass's source.
+// `tree`: the tree that was verified (review-run: its verification's HEAD); the record is kept only when the clean
+// worktree is that tree now. `dir`: where the test ran (default `root`).
+export function recordGateTest(root,argv,treeBefore,by=null,dir=root){
+ try{const tree=cleanTree(root),state=reviewStateDir(root),ran=runDirectory(dir);if(!tree||tree!==treeBefore||!state||!ran)return;fs.mkdirSync(state,{recursive:true,mode:0o700});fs.writeFileSync(path.join(state,GATE_TEST_FILE),JSON.stringify({schema:GATE_TEST_SCHEMA,tree,command:argv,dir:ran,...(by?{by}:{})})+'\n',{mode:0o600});}catch{/* not recorded: the next gate runs the test */}
+}
+/** #2866 (CodeRabbit on #2873): local-check ran `argv` on `tree` and it failed: passedGateTest takes no pass of it there. */
+export function recordFailedTest(root,argv,tree){
+ try{
+  const state=reviewStateDir(root);if(!state||typeof tree!=='string'||!tree)return;
+  let kept=[];try{const old=JSON.parse(fs.readFileSync(path.join(state,GATE_FAILED_FILE),'utf8'));if(old?.schema===GATE_FAILED_SCHEMA&&Array.isArray(old.failed))kept=old.failed;}catch{/* none yet */}
+  const entry={tree,command:argv};
+  if(!kept.some(e=>JSON.stringify(e)===JSON.stringify(entry)))kept=[...kept.slice(-49),entry];
+  fs.mkdirSync(state,{recursive:true,mode:0o700});fs.writeFileSync(path.join(state,GATE_FAILED_FILE),JSON.stringify({schema:GATE_FAILED_SCHEMA,failed:kept})+'\n',{mode:0o600});
+ }catch{/* not recorded */}
 }
 /** #2784: {tree, source} when the clean worktree's HEAD tree passed `argv` (a declared testCommand) before: the gate's
- * own record, or review-run --pre-commit's record of the same declared argv (not a preCommitCommand pass). Else null. */
+ * own record, or review-run --pre-commit's record of the same declared argv (not a preCommitCommand pass). Else null.
+ * #2866: `argv` may be a shell command (the review chain's, local-check): the record review-run wrote of its pass at
+ * HEAD (recordGateTest), or the --pre-commit record of that same command whose output showed a count line.
+ * (CodeRabbit on #2873) Only a pass run in the worktree's top directory (where the gate and local-check run), and none
+ * of a command and tree a local-check failed on. */
 export function passedGateTest(root,argv){
- const tree=cleanTree(root),dir=tree?reviewStateDir(root):null;
- if(!tree||!dir)return null;
+ const tree=cleanTree(root),dir=tree?reviewStateDir(root):null,top=tree?topDirectory(root):null;
+ if(!tree||!dir||!top)return null;
  const read=name=>{try{return JSON.parse(fs.readFileSync(path.join(dir,name),'utf8'));}catch{return null;}};
  const same=v=>JSON.stringify(v)===JSON.stringify(argv);
+ const failed=read(GATE_FAILED_FILE);
+ if(failed?.schema===GATE_FAILED_SCHEMA&&Array.isArray(failed.failed)&&failed.failed.some(e=>e?.tree===tree&&same(e.command)))return null;
  const g=read(GATE_TEST_FILE);
- if(g?.schema===GATE_TEST_SCHEMA&&g.tree===tree&&same(g.command))return {tree,source:'前回の再確認の前のtest'};
+ if(g?.schema===GATE_TEST_SCHEMA&&g.tree===tree&&g.dir===top&&same(g.command))return {tree,source:g.by==='review-run'?'review-runのHEADでの検証':'前回の再確認の前のtest'};
  const p=read(PRE_COMMIT_FILE);
- if(p?.schema===PRE_COMMIT_SCHEMA&&p.status==='passed'&&p.tree===tree&&p.x&&p.plan&&p.plan.preCommit===undefined&&same(p.plan.declared))return {tree,source:'review-run --pre-commitのtest'};
+ if(p?.schema===PRE_COMMIT_SCHEMA&&p.status==='passed'&&p.tree===tree&&p.dir===top&&p.x&&p.plan&&p.plan.preCommit===undefined&&(Array.isArray(argv)?same(p.plan.declared):typeof argv==='string'&&p.plan.command===argv&&p.x.counts?.length>0))return {tree,source:'review-run --pre-commitのtest'};
  return null;
 }
 

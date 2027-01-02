@@ -40,16 +40,16 @@ test('a re-check whose recorded command the updated guard stops: the command the
  assert.equal(next.exitCode,0,next.stdout);assert.equal(f.testRuns(),3);
 });
 
-test('a re-check whose recorded command the guard lets run keeps it: a --test-command does not replace it (it is added, #2622)',async t=>{
+test('a re-check whose recorded command the guard lets run is still the chain\'s: a --test-command verifies this re-check in its place (#2866), not as a guard replacement',async t=>{
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
  const recorded=`${f.given} --recorded`;
  assert.equal((await f.run(['--request-file',f.requestFile,'--test-command',recorded])).exitCode,0);
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');f.review(RESOLVED_ALL);
  const recheck=await runReviewRun([f.repo,'--test-command',f.given],{...f.deps,toolDecision:updatedGuard('something else')});
  assert.equal(recheck.exitCode,0,recheck.stdout);
- assert.match(recheck.stdout,/初回のreview-runが記録した命令.*に加えて実行する/);assert.doesNotMatch(recheck.stdout,/差し替えた/);
- assert.doesNotMatch(f.launches()[1].input,/検証の命令の差し替え/);
- assert(f.launches()[1].input.includes(`\`${recorded}\``),'the recorded command still ran');
+ assert.match(recheck.stdout,/この再確認は--test-commandの命令で検証した[^\n]*鎖の命令は変えない/);assert.doesNotMatch(recheck.stdout,/guardが止める/);
+ assert.match(f.launches()[1].input,/検証の命令の差し替え：親がこの再確認の検証の命令を--test-commandに渡したので/);
+ assert(f.launches()[1].input.includes(`旧: \`${recorded}\``),'the Reviewer reads the chain\'s command');
 });
 
 test('--pre-commit of a re-check whose recorded command the guard stops: the stop names the --test-command for both calls of the chain, and with it the chain reaches the re-check',async t=>{
