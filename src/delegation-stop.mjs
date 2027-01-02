@@ -117,7 +117,7 @@ export function stopDecision(input,{env=process.env,git=defaultGit,check,now=Dat
 //   - a completed review whose files pass entryProblem (`<NNN>/review`: one review, or all the parts of a review
 //     host-session split, which make one review together: reviewGroupProblem);
 //   - `light.json` for this HEAD, judged from the merge base of the recorded base or an earlier one, with no High or
-//     Medium left open by the newest review or relevant recorded questions (a light fix still owes its re-check);
+//     Medium left open by the newest review (a light fix still owes its re-check; a review question does not stop it);
 //   - `launch-failed.json` for this HEAD with a cause the parent cannot fix by running the command again.
 // (astra A-H7, B-H5, C-M3) The conversation is not read: words of the user's prompts (「レビューは省略しないでください」
 // was taken for a ban), "permission" in a failing test's name and a light line inside any tool result each exempted a

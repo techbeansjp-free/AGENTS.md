@@ -294,8 +294,9 @@ Then(...nodeTest('#2301 M2, #2876: Stop keeps a previously recorded light verdic
  const concurrent=path.join(f.root,'external-review');evidence(concurrent,head,{verdict,result,diff:{mergeBase:base},identity:{branch:'fix/1-x',targetDirectory:f.wt,gitDir:path.dirname(f.state),gitCommonDir:common}});
  rememberQuestionHead(common,head,linkTo(concurrent).statusSha256,'fix/1-x',{count:1,result,committedOnly:true});
  assert.equal(openChain(f.wt),null,'question-only evidence has no High or Medium debt');assert.equal(fs.readFileSync(file,'utf8'),before,'the original light record is still present');
- fs.writeFileSync(path.join(f.state,FAILED_FILE),JSON.stringify({head,cause:'authentication'}));
+ // No launch-failed record exempts it here: the light record alone covers the HEAD; without it the Stop blocks.
  assert.equal(reviewStopDecision(f.stopInput(),f.options),null,'a question does not stop the light verdict');
+ fs.rmSync(file);assert.equal(reviewStopDecision(f.stopInput(),f.options)?.decision,'block');
 },{mayskip:false}));
 Then(...nodeTest('review stop: a light verdict or a completed review of HEAD ends normally; one of an older HEAD, or a record that is not evidence, does not',undefined,t=>{
  const f=reviewFixture(t),old=f.commit(),start=f.g(f.wt,'merge-base','main','HEAD');
