@@ -90,8 +90,9 @@ const TABLE=[
  // code that a shell or eval runs, at its own level of quoting
  ['delete',"sh -c \"r'm' -rf ~\"",'deny'],['delete',"bash -c 'r\"m\" -rf ~'",'deny'],['delete',"eval \"r'm' -rf ~\"",'deny'],
  ['delete',"echo $(r'm' -rf ~)",'deny'],['merge',"sh -c \"g'h' pr merge 1\"",'deny'],['merge',"eval \"gh pr me'r'ge 1\"",'deny'],
- // the shell code that find -exec or xargs runs: its targets are not in the text (#2681: not read, so it passes)
- ['delete',"find . -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'pass'],['delete',"ls | xargs sh -c 'r\\m -rf \"$@\"' _",'pass'],
+ // the shell code that find -exec or xargs runs: its targets are not in the text (#2681: not read, so it passes; from the
+ // repository root, find . gives the root itself to that code: refused, review 013 M2)
+ ['delete',"find src -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'pass'],['delete',"find . -exec sh -c 'r\"m\" -rf \"$1\"' _ {} \\;",'deny'],['delete',"ls | xargs sh -c 'r\\m -rf \"$@\"' _",'pass'],
  ['delete',"ls | xargs sh -c 'rm -rf \"$@\"' _",'pass'],
  // words that are only data: no new refusal
  ['delete','echo "rm -rf ~"','pass'],['delete',"echo 'r'm -rf ~",'pass'],['delete',"printf '%s\\n' r'm' -rf ~",'pass'],

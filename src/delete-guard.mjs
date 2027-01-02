@@ -470,11 +470,13 @@ const oneWord=w=>!!w&&Array.isArray(w.globs)&&Array.isArray(w.exps)&&w.globs.len
 // The rest of the words after a shell or eval is read as code for the first LAUNCH_CODE_READS of them; past those the
 // command is taken as one that deletes (read then only for a root written in it), so the reading stays linear in the
 // words (each read is of the whole rest: pkexec sh -c "rm x0" sh -c "rm x1" … was quadratic, review 010 L1).
+// known: only a deletion that the words name counts; past the reads the command is then not taken as one that deletes
+// (a find whose action is such a command has its start points judged only when it is known to delete: review 013 M2).
 const LAUNCH_CODE_READS=8;
-function launchDeletes(seen){
+function launchDeletes(seen,known=false){
  const ws=seen.unread,code=i=>codeDeletes(ws.slice(i).map(w=>w.v).join(' '),1,false);
  let reads=0;
- return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs|shx)$/.test(name(w))||isTool(w)||codeDeletes(w.v,1,false)||(SHELL.test(name(w))||name(w)==='eval')&&(++reads>LAUNCH_CODE_READS||code(i))))||seen.unreadJoin===true&&code(1);
+ return ws.some((w,i)=>i>0&&(/^(?:rm|find|xargs|shx)$/.test(name(w))||isTool(w)||codeDeletes(w.v,1,false)||(SHELL.test(name(w))||name(w)==='eval')&&(++reads>LAUNCH_CODE_READS?!known:code(i))))||seen.unreadJoin===true&&code(1);
 }
 // The index of the last word that the find primary at j takes as its operands (its -exec command to the terminator, the
 // value of a test), or j for a primary without them. Without a terminator find fails, so nothing is skipped.
@@ -639,21 +641,26 @@ function deletion(cw,data=false){
   // of the launchers (one action's launcher is not another's).
   const acts=args.flatMap((a,i)=>{
    if(!['-exec','-execdir','-ok','-okdir'].includes(a.v))return [];
-   const end=skipOperands(args,i),seen={};
-   return [{c:commandWords(args.slice(i+1,end>i?end:args.length),null,seen),seen}];
+   const end=skipOperands(args,i),seen={},ws=args.slice(i+1,end>i?end:args.length);
+   // found: the action is given what find finds ({} in a word; -execdir and -okdir run in its directory)
+   return [{c:commandWords(ws,null,seen),seen,found:/dir$/.test(a.v)||ws.some(w=>w.v.includes('{}'))}];
   });
-  const execs=acts.map(a=>a.c).filter(c=>c.length),unread=acts.find(a=>a.seen.unread&&launchDeletes(a.seen));
-  // an action that deletes from where the text does not show makes the find hidden; with -delete (or an action that removes) its start points are
-  // still judged as written (find / -exec pkexec rm x \; -delete: review 011 M1), so the reading goes on to them
-  const hidden=!!unread||acts.some(a=>a.seen.code?.some(c=>codeDeletes(c,1,data)))
-   ||acts.some(a=>a.seen.dirs?.length&&a.c.length&&deletion(a.c,data))||execs.some(c=>SHELL.test(name(c[0]))&&shellDeletes(c,data))
-   ||execs.some(c=>name(c[0])==='find'&&deletion(c,data));
+  // an action that deletes from where the text does not show makes the find hidden; when an action is known to delete
+  // (-delete, one that removes, or a hidden one given what find finds whose own words delete) its start points are still
+  // judged as written (find / -exec pkexec rm x \; -delete: review 011 M1; find / -exec pkexec rm -rf {} +: review 013 M2),
+  // so the reading goes on to them. A hidden action not given what find finds (find . -exec sh -c 'find / -name x -delete'
+  // \;) deletes elsewhere, and past the reads of a launcher's words (known) an action is not known to delete.
+  const execs=acts.map(a=>a.c).filter(c=>c.length);
+  const hides=(a,known)=>a.seen.unread&&launchDeletes(a.seen,known)||a.seen.code?.some(c=>codeDeletes(c,1,data))
+   ||a.c.length&&(a.seen.dirs?.length&&deletion(a.c,data)||SHELL.test(name(a.c[0]))&&shellDeletes(a.c,data)||name(a.c[0])==='find'&&deletion(a.c,data));
+  const hidden=acts.some(a=>hides(a,false));
   // (hidden: a launcher that moves the command, mise exec --cd d or pnpm exec, reads the paths that find gives in another
   // directory; #2186 review H1: a find run by -exec, find . -exec find / -delete \;, deletes from where the text does not
   // show: the words after -exec are not this find's primaries)
   // #2186 (CodeRabbit): -delete as the value of a test (find /tmp -name -delete -print) is a pattern, not the action.
-  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(removes);
-  // hidden with -delete or an action that removes (-exec rm -rf {} +): the start points are judged too (review 012 M1)
+  const del=findActs(args).some(a=>a.v==='-delete')||execs.some(removes)||hidden&&acts.some(a=>a.found&&hides(a,true));
+  // hidden with -delete, an action that removes (-exec rm -rf {} +: review 012 M1) or a hidden one given what it finds: the
+  // start points are judged too
   if(hidden&&!del)return {hidden:true};
   if(!del)return null;
   // .git chosen by a name, path or regex test is the repository's history wherever find starts.
@@ -1070,9 +1077,11 @@ export function checkDelete(command,ctx,depth=0,vars=new Map()){
   // entry found, which the text does not show (cwd null: a script run there is refused, as its package is not known).
   if(n==='find'||n==='xargs'||FD_NAMES.has(n)||PARALLELS.has(n)){
    const fx=FD_NAMES.has(n)?fdExec(cw):null,pc=PARALLELS.has(n)?parallelRange(cw):null;
-   const acts=pc?[{c:cw.slice(pc.from,pc.to),dir:false}]:FD_NAMES.has(n)?(fx?[{c:cw.slice(fx.x+1,fx.e),dir:false}]:[]):n==='xargs'?[{c:xargsCommand(cw.slice(1)),dir:false}]:cw.slice(1).flatMap((a,i)=>{
+   // (the words after find are sliced once: a slice for each action made a find of many actions quadratic, review 013)
+   const rest=cw.slice(1);
+   const acts=pc?[{c:cw.slice(pc.from,pc.to),dir:false}]:FD_NAMES.has(n)?(fx?[{c:cw.slice(fx.x+1,fx.e),dir:false}]:[]):n==='xargs'?[{c:xargsCommand(rest),dir:false}]:rest.flatMap((a,i)=>{
     if(!['-exec','-execdir','-ok','-okdir'].includes(a.v))return [];
-    const end=skipOperands(cw.slice(1),i);
+    const end=skipOperands(rest,i);
     return [{c:cw.slice(i+2,end>i?end+1:cw.length),dir:a.v.endsWith('dir')}];
    });
    for(const {c,dir} of acts){

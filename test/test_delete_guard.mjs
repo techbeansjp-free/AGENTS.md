@@ -68,6 +68,8 @@ const DENY=[
 // assigned, a substitution, a value-changing expansion, brace expansion, a split word, xargs or find -exec's shell, more
 // values than are read, another user's home, a dialect that hides the command) refuse nothing now: only an explicit root
 // is refused. (A brace, split or over-bound list that names a root is among them: the guard does not read it.)
+// (review 013 M2: find . -exec sh -c 'rm -rf "$1"' _ {} \; stays refused: from the repository root, an action given what
+// find finds that deletes deletes the root, as find . -exec rm -rf {} + does.)
 const UNREAD_PASS=[
  "rm -rf \"$TMPDIR\"",
  "rm -rf $TMPDIR/*",
@@ -94,7 +96,6 @@ const UNREAD_PASS=[
  "cd \"$D\"; bash -c \"rm -rf build\"",
  "X=/tmp/a; rm -rf \"${X%/*}\"",
  "X=/tmp/abc; rm -rf \"${X:0:4}\"",
- "find . -exec sh -c 'rm -rf \"$1\"' _ {} \\;",
  "ls | xargs sh -c 'rm -rf \"$@\"' _",
  "T=$(mktemp -d; echo /); rm -rf \"$T\"",
  "out=$(rm -rf \"$TMPDIR\"/* 2>&1) || echo \"$out\"",
@@ -560,7 +561,8 @@ test('#2186, #2681: code nested past the depth bound is not read as code, but a 
   // the shell code that find -exec and xargs run (codeDeletes), nested past the bound with rm spelled apart
   `find . -exec sh -c ${sq(nest(3,'r"m" -rf "$1"',SH))} _ {} \\;`,`ls | xargs sh -c ${sq(nest(3,'r\\m -rf "$@"',SH))} _`);
  // #2681 review: past the bound only the targets written in the text are read; these name no target (xargs, "$1", "$@")
- const NOT_WRITTEN=new Set([nest(4,'ls | xargs rm -rf',SH),`find . -exec sh -c ${sq(nest(3,'r"m" -rf "$1"',SH))} _ {} \\;`,`ls | xargs sh -c ${sq(nest(3,'r\\m -rf "$@"',SH))} _`]);
+ // (review 013 M2: the find from the repository root gives what it finds to the deleting code, so . is read and refused)
+const NOT_WRITTEN=new Set([nest(4,'ls | xargs rm -rf',SH),`ls | xargs sh -c ${sq(nest(3,'r\\m -rf "$@"',SH))} _`]);
  for(const c of deep){const r=decide(c);assert.equal(r?.decision??'pass',NOT_WRITTEN.has(c)?'pass':'deny',`${c} -> ${JSON.stringify(r)}`);}
  // The same at 2 and 3 levels is read, and the root is refused.
  for(const c of [nest(3,'rm -rf ~',SUB),nest(3,'rm -rf ~',SH),'eval eval eval rm -rf ~','echo $(echo `echo \\`rm -rf ~\\``)'])assert.equal(decide(c)?.decision,'deny',c);
@@ -584,8 +586,10 @@ test('#2186, #2681: the shell code of find -exec or xargs refuses a root written
  for(const c of [...WRITTEN,"find . -exec sh -c 'find \"$1\" -exec rm {} +' _ {} \\;",
   "find . -exec sh -c 'ls | xargs rm -rf' \\;","ls | xargs sh -c 'find \"$@\" -exec sh -c \"rm -rf \\$1\" _ {} \\;' _",
   `ls | xargs sh -c ${sq(nest(3,'ls | xargs r"m" -rf',SH))} _`,`find . -exec sh -c ${sq(nest(3,"r$'m' -rf \"$1\"",SH))} _ {} \\;`]){
-  // #2681: the targets that find or the input give are not read (pass); a root written in the code is refused
-  const r=decide(c);assert.equal(r?.decision??'pass',WRITTEN.has(c)?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
+  // #2681: the targets that find or the input give are not read (pass); a root written in the code is refused.
+  // Review 013 M2: a find from the repository root (.) that gives what it finds ({}) to the deleting code deletes the root.
+  const r=decide(c),root=/^find \. .*\{\}/.test(c);assert.equal(r?.decision??'pass',WRITTEN.has(c)||root?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
+  if(root&&!WRITTEN.has(c))assert.equal(decide(c.replace(/^find \./,'find src')),null,c);
  }
  // Shell code that only reads or lists still passes.
  for(const c of ["find . -exec sh -c 'ls \"$1\"' _ {} \\;","ls | xargs sh -c 'echo \"$@\"' _","find . -name '*.c' -exec sh -c 'find \"$1\" -name x -print' _ {} \\;"])assert.equal(decide(c),null,c);
@@ -605,8 +609,10 @@ test('#2186, #2681: a find run by find -exec or xargs is refused for a root writ
  for(const c of ['find . -exec find / -delete \\;','find . -exec sudo find / -delete \\;','find . -execdir env find / -delete \\;','find . -ok find / -delete \\;',
   "ls | xargs sh -c 'find . -exec find / -delete \\;'",'echo / | xargs find -delete','echo / | xargs -n 1 find -delete',
   'r$"m" -rf ~',`sh -c 'r$"m" -rf ~'`,'echo $(echo $(echo $(r$"m" -rf ~)))',`find . -exec sh -c 'r$"m" -rf "$1"' _ {} \\;`]){
-  // #2681: a root read in the text is refused; a target that find or the input gives ({} of find -exec) is not read.
-  const r=decide(c);assert.equal(r?.decision??'pass',ROOT_READ.has(c)?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
+  // #2681: a root read in the text is refused; a target that find or the input gives ({} of find -exec) is not read
+  // (review 013 M2: from the repository root, find . gives the root itself to the deleting code: refused; from src: passes).
+  const r=decide(c),root=/^find \. .*\{\}/.test(c);assert.equal(r?.decision??'pass',ROOT_READ.has(c)||root?'deny':'pass',`${c} -> ${JSON.stringify(r)}`);
+  if(root&&!ROOT_READ.has(c))assert.equal(decide(c.replace(/^find \./,'find src')),null,c);
  }
  for(const c of ['find . -exec find {} -name x -print \\;','find /tmp -name -delete -print','echo $"m"','ls | xargs find -name x -print'])assert.equal(decide(c),null,c);
 });

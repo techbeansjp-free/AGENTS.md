@@ -192,6 +192,13 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
   'find / -exec pkexec rm x \\; -exec rm -rf {} +',`find ~ -exec sh -c 'rm "$1"' _ {} \\; -exec rm -r {} \\;`])
   assert.deepEqual(kinds(c),['delete.root'],c);
  for(const c of ['find ./build -exec pkexec rm x \\; -delete','find ./build -exec pkexec rm x \\; -exec rm -rf {} +',`find / -exec pkexec ${shells}\\; -print`])assert.equal(decide(c),null,c);
+ // review 013 M2: also when the only deleting action is the hidden one, given what find finds ({}, or -execdir's
+ // directory), whose own words delete (a launcher not read that names rm, shell code that deletes). An action not known to
+ // delete (past the reads, or one that deletes nothing) or not given what find finds (it deletes elsewhere) stays unjudged.
+ for(const c of ['find / -exec pkexec rm -rf {} +',`find / -exec sh -c 'rm -rf "$1"' _ {} \\;`,'find ~ -exec pkexec rm -r {} \\;',
+  `find / -execdir sh -c 'rm -rf "$PWD"' \\;`])assert.deepEqual(kinds(c),['delete.root'],c);
+ for(const c of ['find ./build -exec pkexec rm -rf {} +',`find ./build -exec sh -c 'rm -rf "$1"' _ {} \\;`,'find / -exec pkexec x \\; -print',
+  'find / -exec pkexec x {} \\; -print',`find / -exec pkexec ${shells}{} \\; -print`,'find / -exec pkexec rm x \\;',`find / -exec sh -c 'ls | xargs rm -rf' \\;`])assert.equal(decide(c),null,c);
  // review 005 M1: at a repository root a -name that reaches into .git is refused there too, as written directly
  const root=tempDir('asc-2681-gitname-');fs.mkdirSync(path.join(root,'.git'));
  try{
@@ -203,10 +210,11 @@ test('#2681: a root written in the code of a form not read whole is refused; a q
 
 // review 009 L1: the reading of a root written in a form not read whole is linear in the words (one pass for each
 // deletion tool, shell, eval, parallel and find action: rm rm rm … is one rm), by the ratio of the CPU times of 16,000 and
-// 64,000 words (assertLinear). Each input holds a deletion word, so the reading runs (without one the guard reads nothing:
+// 64,000 words (assertLinear; a find of many hidden actions, each read for whether it is known to delete: review 013 M2).
+// Each input holds a deletion word, so the reading runs (without one the guard reads nothing:
 // review 010 L1), and the codes of sh -c differ, so the Set does not make them one
 test('#2681: the written-root reading of a form not read whole is linear in its words',()=>{
  for(const [label,make] of [['launcher rm',n=>`pkexec ${'rm '.repeat(n)}x`],['launcher sh -c',n=>`pkexec ${Array.from({length:n},(_,i)=>`sh -c "rm x${i}"`).join(' ')}`],
-  ['xargs rm',n=>`ls | xargs ${'rm '.repeat(n)}x`],['find -exec',n=>`pkexec find . ${'-exec rm x \\; '.repeat(n)}`],['eval',n=>`pkexec ${'eval '.repeat(n)}rm x`]])
+  ['xargs rm',n=>`ls | xargs ${'rm '.repeat(n)}x`],['find -exec',n=>`pkexec find . ${'-exec rm x \\; '.repeat(n)}`],['find hidden',n=>`find ./b ${'-exec pkexec rm x \\; '.repeat(n)}`],['eval',n=>`pkexec ${'eval '.repeat(n)}rm x`]])
   assertLinear(c=>assert.equal(decide(c),null,label),make,label);
 });
