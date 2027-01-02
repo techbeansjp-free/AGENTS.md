@@ -989,7 +989,25 @@ export const CLASS_FIX='（列挙で入力を読み分ける判定の抜けは�
 // checked against its verified links. A legacy result or an unconfirmed marker does not alter the severity verdict.
 export const DESIGN_ESCALATION_HEADING='## ASC design escalation';
 export const DESIGN_ESCALATION_REPORT='ASC: 是正済みの指摘と同じ種類の新しい反例が残った。設計の見直しに切り替え、未解決の指摘と設計の選択肢を判断者へ報告する。承認された設計で変更全体を新しい初回レビューにかけるまで、mergeしない。';
-const designId=value=>typeof value==='string'&&/^[HM]\d+$/.test(value);
+// #2887: the one form of a finding's own id. The request (verdictSection, WAY_ON) and every reader (the catalogue, the
+// findings lines, the design escalation, the full id, the over-permission mark) are built from it, so a Reviewer is asked
+// for exactly the ids ASC reads. An id of another form (PR #2884: "N5" for a new Medium) names no finding: it stays
+// unreadable and what depends on it fails closed, since its severity is told only by its letter.
+export const FINDING_ID_LETTER=Object.freeze({High:'H',Medium:'M',Low:'L'});
+const FINDING_ID_DIGITS='\\d{1,4}';
+/** The RegExp source of the id of a High or Medium (the ids the verdict count, a decision and a design escalation bind). */
+export const OPEN_FINDING_ID=`[${FINDING_ID_LETTER.High}${FINDING_ID_LETTER.Medium}]${FINDING_ID_DIGITS}`;
+/** The id of a finding of one severity, whole. */
+export const findingIdOf=severity=>new RegExp(`^${FINDING_ID_LETTER[severity]}${FINDING_ID_DIGITS}$`);
+/** The form the request asks for, in its words. */
+export const FINDING_ID_FORM=`${FINDING_ID_LETTER.High}<n> for a High, ${FINDING_ID_LETTER.Medium}<n> for a Medium and ${FINDING_ID_LETTER.Low}<n> for a Low (<n> a number of 1 to 4 digits, as in ${FINDING_ID_LETTER.High}1, ${FINDING_ID_LETTER.Medium}2, ${FINDING_ID_LETTER.Low}3; no other letter or prefix)`;
+const OPEN_ID_WHOLE=new RegExp(`^${OPEN_FINDING_ID}$`),OPEN_ID_ITEM=new RegExp(`^-\\s+\\**(${OPEN_FINDING_ID})\\b`),OPEN_ID_LEAD=new RegExp(`^\\**\\s*(${OPEN_FINDING_ID})\\b`);
+const OPEN_ID_SOURCED=new RegExp(`^\\**\\s*(${OPEN_FINDING_ID})\\b\\**(?:\\s*source ([a-fA-F0-9]{64})\\b)?`);
+// A line that leads with a Low's id is a Low by its id, whatever words it quotes: not an open High or Medium without an id.
+const LOW_ID_LEAD=new RegExp(`^\\**\\s*${FINDING_ID_LETTER.Low}${FINDING_ID_DIGITS}\\b`);
+const designId=value=>typeof value==='string'&&OPEN_ID_WHOLE.test(value);
+/** Whether a High or Medium id names a High (its letter tells its severity). */
+const isHighId=id=>findingIdOf('High').test(id);
 // #2575 (independent review M1): a note under the findings heading labelled in bold with an id and a colon inside the
 // bold ("- **M1:** the check holds", "- **M1 / M2:** ...") talks about a finding and is none: it is not read as one.
 const NOTE_LABEL=/^\*\*[^*\n]*:\*\*/;
@@ -999,7 +1017,7 @@ const findingItems=text=>{
  const items=[];
  for(const line of lines.slice(at+1)){
   if(/^#{1,2}\s/.test(line))break;
-  const id=NOTE_LABEL.test(line.replace(/^-\s+/,''))?null:/^-\s+\**([HM]\d+)\b/.exec(line)?.[1];
+  const id=NOTE_LABEL.test(line.replace(/^-\s+/,''))?null:OPEN_ID_ITEM.exec(line)?.[1];
   if(id)items.push({id,line,resolved:/:\s*resolved\s*$/i.test(line)});
  }
  return items;
@@ -1039,7 +1057,7 @@ export function recheckLines(text){
 export const findingFullId=(statusSha256,id)=>`f-${statusSha256}-${id}`;
 // The local id is H<n>/M<n>, or, for the unresolved answer of a reached question in a re-check (a Medium by the request,
 // recheckSection), the id of that question: the open Medium is the question's own, so its decision settles it.
-export const FINDING_FULL_ID=/^f-([a-f0-9]{64})-([HM]\d{1,4}|r\d{1,4}(?:\.\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\d{1,4})$/;
+export const FINDING_FULL_ID=new RegExp(`^f-([a-f0-9]{64})-(${OPEN_FINDING_ID}|r\\d{1,4}(?:\\.\\d{1,3})?(?:-(?:[a-f0-9]{40}|[a-f0-9]{64}))?-Q\\d{1,4})$`);
 /** The question whose unresolved answer a full finding id names, or null (an H<n>/M<n> finding or another value). */
 export const findingQuestion=fullId=>{const local=FINDING_FULL_ID.exec(String(fullId??''))?.[2];return local&&QUESTION_ID.test(local)?local:null;};
 /**
@@ -1052,7 +1070,7 @@ export const findingQuestion=fullId=>{const local=FINDING_FULL_ID.exec(String(fu
  */
 export function openFindingsOf(item){return openFindingsDetail(item).ids;}
 const OPEN_LINE_SHOWN=160;
-const WAY_ON=`run that review again so that each open High or Medium starts with its id ("- H<n>: ..." or "- M<n>: ...", as the request asks) and each reached question it leaves open is answered "- <id>: unresolved (<file:line>, <why>)", and the verdict line counts exactly these (the same re-check, host-session ... --previous-review <the review before it>). A decision is bound only to a finding identified so: to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question, to an H<n>/M<n> finding by an asc-question-finding line, or by the decision owner's direct asc-finding-decision <finding id> 対象内 / 対象外 #<Issue> / 保留 #<Issue> line on its full id (f-<status sha256>-<id>; 対象外 and 保留 do not settle an over-permission finding) (review.md「質問の処置」)`;
+const WAY_ON=`run that review again so that each open High or Medium starts with its id ("- ${FINDING_ID_LETTER.High}<n>: ..." or "- ${FINDING_ID_LETTER.Medium}<n>: ...", as the request asks) and each reached question it leaves open is answered "- <id>: unresolved (<file:line>, <why>)", and the verdict line counts exactly these (the same re-check, host-session ... --previous-review <the review before it>). A decision is bound only to a finding identified so: to the unresolved answer of a reached question by the decision owner's asc-question-decision on that question, to an ${FINDING_ID_LETTER.High}<n>/${FINDING_ID_LETTER.Medium}<n> finding by an asc-question-finding line, or by the decision owner's direct asc-finding-decision <finding id> 対象内 / 対象外 #<Issue> / 保留 #<Issue> line on its full id (f-<status sha256>-<id>; 対象外 and 保留 do not settle an over-permission finding) (review.md「質問の処置」)`;
 /**
  * openFindingsOf with the reason when nothing is identified: {ids, why}. why names what the verdict line counts, what the
  * open lines name, the open lines that name High or Medium without an id, and the ways on (WAY_ON); null when ids is a list.
@@ -1070,7 +1088,7 @@ export function openFindingsDetail({status,result}){
   const list=findingsCatalogue(result);if(!list)return none(`${counts}, and the result has no readable ${FINDINGS_BLOCK} catalogue`);
   const of=severity=>list.filter(f=>f.severity===severity),ids=[...of('High'),...of('Medium')].map(f=>f.id);
   if(of('High').length!==verdict.high||of('Medium').length!==verdict.medium)return none(`${counts}, and the ${FINDINGS_BLOCK} catalogue lists high=${of('High').length} medium=${of('Medium').length}`);
-  if(!of('High').every(f=>/^H\d{1,4}$/.test(f.id))||!of('Medium').every(f=>/^M\d{1,4}$/.test(f.id))||!distinct(ids))return none(`${counts}, and the ids of the ${FINDINGS_BLOCK} catalogue are not distinct H<n> for High and M<n> for Medium (${ids.map(id=>JSON.stringify(String(id).slice(0,20))).join(', ')})`);
+  if(!of('High').every(f=>findingIdOf('High').test(f.id))||!of('Medium').every(f=>findingIdOf('Medium').test(f.id))||!distinct(ids))return none(`${counts}, and the ids of the ${FINDINGS_BLOCK} catalogue are not distinct ${FINDING_ID_LETTER.High}<n> for High and ${FINDING_ID_LETTER.Medium}<n> for Medium (${ids.map(id=>JSON.stringify(String(id).slice(0,20))).join(', ')})`);
   return {ids,why:null};
  }
  const lines=recheckLines(result);if(!lines)return none(`${counts}, and the result has no ${FINDINGS_HEADING} heading`);
@@ -1078,7 +1096,7 @@ export function openFindingsDetail({status,result}){
  // An id with its source mark ("M1 [source <hash>]": a split review numbers its findings itself, recheckSection). The mark
  // is read wherever it sits in the line; a line with two different marks has none (which it means cannot be told).
  const finding=line=>{
-  const m=/^\**\s*([HM]\d{1,4})\b\**(?:\s*source ([a-fA-F0-9]{64})\b)?/.exec(line);if(!m)return null;
+  const m=OPEN_ID_SOURCED.exec(line);if(!m)return null;
   const marks=new Set([...line.matchAll(/\[source ([a-fA-F0-9]{64})\]/g)].map(x=>x[1].toLowerCase()));if(m[2])marks.add(m[2].toLowerCase());
   return {id:m[1],source:marks.size===1?[...marks][0]:null};
  };
@@ -1097,12 +1115,12 @@ export function openFindingsDetail({status,result}){
  // The answer lines as written (an alias or a source mark is recorded in the canonical form), by their line index.
  const resultLines=String(result??'').split(/\r\n?|\n/g),answerLines=new Set([...(read?.written?.values()??[])].flat().map(index=>resultLines[index]?.trim().replace(/^- /,'')));
  const answered=asked.map(entry=>entry.id).filter(id=>{const lines=replies.get(id)??[];return lines.length===1&&lines[0].startsWith(`- ${id}: unresolved`);});
- const ids=[...named,...answered],highs=named.filter(id=>id.startsWith('H')).length;
+ const ids=[...named,...answered],highs=named.filter(isHighId).length;
  // An open line that names High or Medium without an id is a finding that cannot be told: even when the ids happen to
  // match the verdict count, a decision could be bound to another finding than the one left open (fail closed).
- const without=unnamed.filter(line=>/\b(?:High|Medium)\b/.test(line)&&!answerLines.has(line.trim()));
+ const without=unnamed.filter(line=>/\b(?:High|Medium)\b/.test(line)&&!LOW_ID_LEAD.test(line)&&!answerLines.has(line.trim()));
  if(!without.length&&highs===verdict.high&&ids.length===verdict.high+verdict.medium&&distinct(ids))return {ids,why:null};
- const told=ids.length?` (${[...named.map(id=>`${id}${id.startsWith('H')?' High':' Medium'}`),...answered.map(id=>`${id}, the unresolved answer of a reached question`)].join('; ')})`:'';
+ const told=ids.length?` (${[...named.map(id=>`${id}${isHighId(id)?' High':' Medium'}`),...answered.map(id=>`${id}, the unresolved answer of a reached question`)].join('; ')})`:'';
  const shown=without.length?`; ${without.slice(0,3).map(line=>`the open line ${JSON.stringify(line.length>OPEN_LINE_SHOWN?`${line.slice(0,OPEN_LINE_SHOWN)}…`:line)} has no High or Medium id`).join('; ')}${without.length>3?` (and ${without.length-3} more)`:''}`:'; no other open line names High or Medium';
  const why=!distinct(ids)?`the open lines name an id more than once (${ids.join(', ')})`:highs!==verdict.high?`the open lines name ${highs} High`:`the open lines name ${ids.length}${told}`;
  return none(`${counts}, and ${why}${shown}`);
@@ -1130,7 +1148,7 @@ export function designEscalationOf(review,text,verifiedPrevious=null){
  const now=findingItems(text);
  const resolved=now.filter(f=>f.id===marker.resolved&&f.resolved&&f.line.includes(`[source ${marker.source}]`));
  const found=now.filter(f=>f.id===marker.newFinding&&!f.resolved);
- if((marker.newFinding.startsWith('H')?verdict.high:verdict.medium)===0)return invalid('新規指摘の重要度が判定行の件数と一致しない');
+ if((isHighId(marker.newFinding)?verdict.high:verdict.medium)===0)return invalid('新規指摘の重要度が判定行の件数と一致しない');
  if(resolved.length!==1||found.length!==1)return invalid('設計の指摘に対応する是正済み・新規未解決の行がない');
  return {kind:'escalate',source:marker.source,resolved:marker.resolved,newFinding:marker.newFinding,reason:marker.reason,alternatives:marker.alternatives};
 }
@@ -1172,7 +1190,7 @@ export function overPermissionIds(item){
  if(openFindingsDetail(item).ids===null)return null;
  if(status?.review?.kind!=='remediation')return new Set((findingsCatalogue(result)??[]).filter(f=>overPermissionMarked(f.overPermission)&&['High','Medium'].includes(f.severity)&&typeof f.id==='string').map(f=>f.id));
  const lines=recheckLines(result);
- const ids=new Set((lines?.open??[]).filter(line=>line.includes(OVER_PERMISSION_MARK)).map(line=>/^\**\s*([HM]\d{1,4})\b/.exec(line)?.[1]).filter(Boolean));
+ const ids=new Set((lines?.open??[]).filter(line=>line.includes(OVER_PERMISSION_MARK)).map(line=>OPEN_ID_LEAD.exec(line)?.[1]).filter(Boolean));
  // (re-check M3 of the new first review) The unresolved answer of a reached question is a Medium too (its id is the
  // question's, aliases resolved as openFindingsDetail reads it): its mark is read from its answer line.
  const asked=Array.isArray(status.review.inScopeQuestions)?status.review.inScopeQuestions.filter(entry=>typeof entry?.id==='string'&&typeof entry.statusSha256==='string'):[];
@@ -1185,9 +1203,9 @@ export function overPermissionIds(item){
 /** Severity and verdict instructions appended to every review request, last, so the verdict line is the final instruction. */
 export function verdictSection(kind,{reached=[]}={}){
  // #2179 design 2.1: a first review also lists its findings as a JSON block (ASC does not read it; see FINDINGS_BLOCK).
- const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per High, Medium or Low finding, {"id":"H1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only","sameKind":[{"where":"<file:line>","counterexample":"<input> -> <expected>"}]} (sameKind: the other places of the same kind; [] when none). For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.${OVER_PERMISSION_ASK}`;
+ const inventory=` Under that heading, after the findings and as the last thing before the verdict line, add one fenced block with the info string ${FINDINGS_BLOCK} (an opening line of only the fence and ${FINDINGS_BLOCK}, and a closing fence line): a JSON array with one object per High, Medium or Low finding, {"id":"${FINDING_ID_LETTER.High}1","severity":"High|Medium|Low","basis":"requirement|existing-contract|reviewer-judgment","where":"<file:line>","counterexample":"<input> -> <expected: the correct value, or a refusal>","expressible":"test|ai-only","sameKind":[{"where":"<file:line>","counterexample":"<input> -> <expected>"}]} (sameKind: the other places of the same kind; [] when none). Give each finding an id in one form, ${FINDING_ID_FORM}, numbered within each severity from 1 and never used twice, and use that id both in the "id" field and at the start of the finding's line ("- <id>: <finding title and details>"). For a finding on a yes/no decision, a boundary or authorization, add "partitions": inputs from the requirement on both sides (for example allowed and refused, bounded and unbounded) and, where you can, a rewrite of an input that must keep its result.${OVER_PERMISSION_ASK}`;
  const layout=kind==='initial'?` Write every finding under one heading line ${FINDINGS_HEADING}, after any summary or list of points you confirmed.${inventory}`
-  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, as "- <its title>: resolved" or "- <its title>: unresolved (<file:line>, <why>)",${reachedAnswers(reached)} then only the new findings, each as a top-level bullet "- <newId>: <finding title and details>" (not a heading). Write ${OVER_PERMISSION_MARK} in the line of each new or unresolved High or Medium (an unresolved answer of a reached question included) that is an authorization over-permission (the change lets a caller, action or input through that the requirement or an existing authorization rule refuses), and in no other line. Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings. Do not repeat a previous question; list and count only new ones. If a new High or Medium finding is another counterexample of the same kind as a resolved previous High or Medium, keep its severity and count it in the verdict. Use a new finding ID that no preceding part used; mark that previous finding's resolved line as "- <previousId> [source <previous status SHA-256>]: resolved". After the findings write ${DESIGN_ESCALATION_HEADING} followed by one JSON line {"source":"<previous status SHA-256>","resolved":"<previousId>","newFinding":"<newId>","reason":"<why this repeats the design problem>","alternatives":["<design option>"]}. Report the design choices to the decision owner instead of asking for another patch of the same kind. Omit this section if no such finding exists.`;
+  :` Write the result under one heading line ${FINDINGS_HEADING}: first each previous finding once, led by the id the previous review gave it, as "- <its id>: resolved" or "- <its id>: unresolved (<file:line>, <why>)",${reachedAnswers(reached)} then only the new findings, each as a top-level bullet "- <newId>: <finding title and details>" (not a heading), where <newId> is ${FINDING_ID_FORM}, numbered on after the highest number of that letter among the previous findings and any preceding part, so that it repeats no id used before. Write ${OVER_PERMISSION_MARK} in the line of each new or unresolved High or Medium (an unresolved answer of a reached question included) that is an authorization over-permission (the change lets a caller, action or input through that the requirement or an existing authorization rule refuses), and in no other line. Do not repeat the points you confirmed or explain a resolved finding again. The verdict line counts every unresolved previous finding at its severity, plus the new findings. Do not repeat a previous question; list and count only new ones. If a new High or Medium finding is another counterexample of the same kind as a resolved previous High or Medium, keep its severity and count it in the verdict. Use a new finding ID that no preceding part used; mark that previous finding's resolved line as "- <previousId> [source <previous status SHA-256>]: resolved". After the findings write ${DESIGN_ESCALATION_HEADING} followed by one JSON line {"source":"<previous status SHA-256>","resolved":"<previousId>","newFinding":"<newId>" (each the id of a High or Medium, in the form above),"reason":"<why this repeats the design problem>","alternatives":["<design option>"]}. Report the design choices to the decision owner instead of asking for another patch of the same kind. Omit this section if no such finding exists.`;
  // #2179 C3 (decision 7673143164): a severity needs a shown reach; an input without one is a Question, recorded and not
  // fixed. The changed code itself is the reach for authorization (#2161/#2217: holes there were labelled "type contract,
  // record only"), security in general, destruction or data loss, and a value from a trust boundary, at the boundary the
