@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Runs the Gherkin scenarios of test/features with cucumber-js, one process per feature file (as node:test runs one
-// process per test file, so module state, process.env and cwd stay isolated per file), in a bounded pool.
+// process per test file, so module state, process.env and cwd stay isolated per file), in a bounded pool. #2908: a
+// feature with more scenarios than its share of the pool (runUnits) runs as several processes, each every k-th of its
+// scenarios in their order, so a run of a few features does not wait on one long feature while the other workers idle.
 //   node scripts/bdd-run.mjs [feature ...] [--json <file>] [--concurrency N]
 // A scenario passes only as passed, or as skipped when it carries @conditional-skip (its node:test origin could skip
 // at run time). Undefined, ambiguous, pending, unexecuted scenarios, a step definition of the feature's own step
@@ -12,6 +14,7 @@ import {spawn} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
 import {staticReport,listFeatures,stepsFor} from './bdd-check.mjs';
+import {directGit} from '../test/helpers/direct-git.mjs';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const CUCUMBER=path.join(ROOT,'node_modules/@cucumber/cucumber/bin/cucumber.js');
@@ -20,9 +23,9 @@ const SUPPORT=path.join(ROOT,'test/support/node-test.mjs');
 export const FEATURE_BOUND_MS=30*60*1000;
 
 /** Scenario results of one cucumber message stream: [{id, name, uri, line, tags, status}]. */
+const rank={PASSED:0,SKIPPED:1,PENDING:2,UNDEFINED:3,AMBIGUOUS:4,FAILED:5,UNKNOWN:6};
 export function scenarioResults(ndjson){
  const pickles=new Map(),cases=new Map(),started=new Map(),status=new Map();
- const rank={PASSED:0,SKIPPED:1,PENDING:2,UNDEFINED:3,AMBIGUOUS:4,FAILED:5,UNKNOWN:6};
  for(const line of ndjson.split('\n')){
   if(!line.trim())continue;
   const m=JSON.parse(line);
@@ -80,11 +83,54 @@ export function verdict(s){
  return s.status.toLowerCase();
 }
 
-function runFeature(feature,dir){
+/** #2908: the line of each scenario of a feature's text, or null when the feature has a keyword under which a line does not
+ * name one scenario (Background, Rule, Scenario Outline and its Examples): such a feature runs whole. */
+export function scenarioLines(text){
+ if(/^\s*(?:Background|Rule|Scenario Outline|Scenario Template|Examples|Scenarios):/m.test(text))return null;
+ return text.split('\n').flatMap((l,i)=>/^\s*(?:Scenario|Example):/.test(l)?[i+1]:[]);
+}
+/** #2908: the processes of a run, [{feature, lines}] (lines null: the whole feature). A feature with more scenarios than
+ * its share of the pool (the scenarios of the run over `concurrency`) is split into k = ceil(scenarios / share) parts,
+ * part i taking the scenarios i, i+k, i+2k, … in the feature's order (strided, not contiguous: the first scenarios of a
+ * feature are often its longest, measured in test_review_run_02_recheck, so a contiguous part would be the long tail).
+ * Every other feature is one process, as before; the whole suite in CI (49 features, 3 workers) splits none. */
+export function runUnits(features,concurrency,read=f=>fs.readFileSync(f,'utf8')){
+ const counted=features.map(feature=>({feature,lines:scenarioLines(read(feature))}));
+ const share=Math.max(1,Math.ceil(counted.reduce((n,c)=>n+Math.max(1,c.lines?.length??1),0)/Math.max(1,concurrency)));
+ return counted.flatMap(({feature,lines})=>{
+  if(!lines||lines.length<=share)return [{feature,lines:null}];
+  const parts=Math.ceil(lines.length/share);
+  return Array.from({length:parts},(_,i)=>({feature,lines:lines.filter((_,j)=>j%parts===i)}));
+ });
+}
+/** #2908: the runs of one feature's processes as one run: each scenario with the result of the process that ran it (the
+ * worse one if two did; one no process ran stays NOT_RUN, so it fails), a step definition used when any process used it,
+ * the first non-zero exit, the processes' times summed, their logs joined. A feature of one process is returned as it is. */
+export function mergeRuns(runs){
+ const byFeature=new Map();
+ for(const r of runs){if(!byFeature.has(r.feature))byFeature.set(r.feature,[]);byFeature.get(r.feature).push(r);}
+ return [...byFeature.values()].map(parts=>{
+  if(parts.length===1)return {...parts[0],processes:1};
+  const key=s=>`${s.uri}\n${s.name}`,ran=new Map(),order=new Map();
+  for(const p of parts)for(const s of p.scenarios){
+   if(!order.has(key(s)))order.set(key(s),s);
+   const prev=ran.get(key(s));
+   if(s.status!=='NOT_RUN'&&(!prev||(rank[s.status]??rank.UNKNOWN)>(rank[prev.status]??rank.UNKNOWN)))ran.set(key(s),s);
+  }
+  const usage=new Map();
+  for(const p of parts)for(const d of p.usage)usage.set(d.key,{...d,used:(usage.get(d.key)?.used??false)||d.used});
+  const failed=parts.find(p=>p.exitCode!==0);
+  return {feature:parts[0].feature,own:parts[0].own,exitCode:failed?failed.exitCode:0,ms:parts.reduce((n,p)=>n+p.ms,0),processes:parts.length,
+   scenarios:[...order.keys()].map(k=>ran.get(k)??order.get(k)),usage:[...usage.values()],
+   log:parts.map(p=>`[${p.feature}:${p.lines.join(':')}]\n${p.log.slice(-Math.floor(20000/parts.length))}`).join('\n')};
+ });
+}
+
+function runFeature({feature,lines},dir,baseEnv){
  return new Promise(resolve=>{
   const out=path.join(dir,`${path.basename(feature,'.feature')}-${Math.random().toString(36).slice(2)}.ndjson`);
-  const env={...process.env};delete env.NODE_TEST_CONTEXT;
-  const args=[CUCUMBER,feature,'--import',SUPPORT,...stepsFor(feature).flatMap(s=>['--import',s]),'--format',`message:${out}`,'--format','summary','--strict'];
+  const env={...baseEnv};
+  const args=[CUCUMBER,lines?`${feature}:${lines.join(':')}`:feature,'--import',SUPPORT,...stepsFor(feature).flatMap(s=>['--import',s]),'--format',`message:${out}`,'--format','summary','--strict'];
   const child=spawn(process.execPath,args,{cwd:ROOT,env,stdio:['ignore','pipe','pipe']});
   let log='';const take=d=>{log=(log+d).slice(-20000);};
   child.stdout.on('data',take);child.stderr.on('data',take);
@@ -95,7 +141,7 @@ function runFeature(feature,dir){
    let scenarios=[],usage=[];const own=path.relative(ROOT,stepsFor(feature)[0]);
    try{const text=fs.readFileSync(out,'utf8');scenarios=scenarioResults(text);usage=stepUsage(text);}
    catch(e){log+=`\nbdd-run: cannot read messages: ${e.message}`;}
-   resolve({feature:path.relative(ROOT,feature),own,exitCode:code,ms:Date.now()-started,scenarios,usage,log});
+   resolve({feature:path.relative(ROOT,feature),own,lines,exitCode:code,ms:Date.now()-started,scenarios,usage,log});
   });
  });
 }
@@ -106,11 +152,16 @@ function runFeature(feature,dir){
 export const defaultConcurrency=(env=process.env)=>/^[1-9]\d*$/.test(env.ASC_BDD_CONCURRENCY??'')?Number(env.ASC_BDD_CONCURRENCY):Math.max(1,os.availableParallelism()-1);
 export async function runAll(features=listFeatures(),{concurrency=defaultConcurrency()}={}){
  const {problems,warnings}=staticReport();
+ // #2908: git without the macOS xcrun shim (direct-git.mjs, #2421) in every feature process, also when this script is run
+ // directly (test_bdd_suite.mjs sets it for itself; a step file that imports no fixture got the shim before).
+ const env={...process.env};delete env.NODE_TEST_CONTEXT;directGit(env);
+ const units=runUnits(features,concurrency);
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-bdd-'));
- const results=[];let next=0;
- const worker=async()=>{while(next<features.length){const f=features[next++];results.push(await runFeature(f,dir));}};
- try{await Promise.all(Array.from({length:Math.min(concurrency,features.length)},worker));}
+ const runs=[];let next=0;
+ const worker=async()=>{while(next<units.length){const u=units[next++];runs.push(await runFeature(u,dir,env));}};
+ try{await Promise.all(Array.from({length:Math.min(concurrency,units.length)},worker));}
  finally{fs.rmSync(dir,{recursive:true,force:true});}
+ const results=mergeRuns(runs);
  results.sort((a,b)=>a.feature.localeCompare(b.feature));
  let total=0;
  for(const r of results){

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Given,When,Then,After} from '@cucumber/cucumber';
-import {verdict,unusedStepDefinitions,stepUsageProblems,scenarioResults} from '../../../scripts/bdd-run.mjs';
+import {verdict,unusedStepDefinitions,stepUsageProblems,scenarioResults,scenarioLines,runUnits,mergeRuns} from '../../../scripts/bdd-run.mjs';
 import {nodeTest} from '../../support/node-test.mjs';
 import {plan,apply,layerOf,HELPER_DEPTH} from '../../../scripts/bdd-codemod.mjs';
 import {staticReport} from '../../../scripts/bdd-check.mjs';
@@ -208,4 +208,55 @@ Then('the scenario result is {string}',function(status){
  const [r]=scenarioResults(this.stream);
  assert.equal(r.status,status);
  assert.equal(r.message,'boom');
+});
+
+// #2908: scenarioLines, runUnits and mergeRuns.
+const featureText=n=>['Feature: f','',...Array.from({length:n},(_,i)=>[`  Scenario: SCN-UNIT-F-${String(i+1).padStart(3,'0')} s${i+1}`,'    Then x','']).flat()].join('\n');
+Given('features of 51, 6 and 3 scenarios',function(){this.texts={'a.feature':featureText(51),'b.feature':featureText(6),'c.feature':featureText(3)};});
+Then('with 2 workers the feature of 51 runs as parts of 26 and 25 alternate scenarios in its order, and the others whole',function(){
+ const units=runUnits(Object.keys(this.texts),2,f=>this.texts[f]);
+ const lines=scenarioLines(this.texts['a.feature']);
+ assert.equal(lines.length,51);assert.deepEqual(lines.slice(0,3),[3,6,9]);
+ assert.deepEqual(units.map(u=>[u.feature,u.lines?.length??null]),[['a.feature',26],['a.feature',25],['b.feature',null],['c.feature',null]]);
+ assert.deepEqual(units[0].lines,lines.filter((_,i)=>i%2===0));assert.deepEqual(units[1].lines,lines.filter((_,i)=>i%2===1));
+ // With 8 workers the share is 8 (60 scenarios): the feature of 51 runs as 7 parts that cover each scenario once.
+ const eight=runUnits(Object.keys(this.texts),8,f=>this.texts[f]).filter(u=>u.feature==='a.feature');
+ assert.equal(eight.length,7);assert.deepEqual(eight.flatMap(u=>u.lines).sort((x,y)=>x-y),lines);
+});
+Then('with 3 workers a suite of 48 features of 11 scenarios and one of 51 runs one process each',function(){
+ const texts=Object.fromEntries([...Array.from({length:48},(_,i)=>[`f${i}.feature`,featureText(11)]),['big.feature',featureText(51)]]);
+ const units=runUnits(Object.keys(texts),3,f=>texts[f]);
+ assert.deepEqual(units,Object.keys(texts).map(feature=>({feature,lines:null})));
+});
+Then('a feature with a Background, a Rule or a Scenario Outline runs whole',function(){
+ for(const head of ['  Background:\n    Given y\n','  Rule: r\n','  Scenario Outline: o <x>\n    Then <x>\n    Examples:\n      | x |\n      | 1 |\n']){
+  const text=featureText(20).replace('Feature: f\n',`Feature: f\n${head}`);
+  assert.equal(scenarioLines(text),null);
+  assert.deepEqual(runUnits(['x.feature'],8,()=>text),[{feature:'x.feature',lines:null}]);
+ }
+});
+Given('two parts of one feature, each running its own half of three scenarios',function(){
+ const s=(n,status)=>({id:`SCN-UNIT-F-00${n}`,name:`SCN-UNIT-F-00${n} s${n}`,uri:'test/features/unit/f.feature',tags:[],status});
+ const d=(line,used)=>({key:`test/steps/unit/f.steps.mjs:${line}: s`,uri:'test/steps/unit/f.steps.mjs',used});
+ this.parts=[
+  {feature:'test/features/unit/f.feature',own:'test/steps/unit/f.steps.mjs',lines:[3,6],exitCode:0,ms:10,scenarios:[s(1,'PASSED'),s(2,'PASSED'),s(3,'NOT_RUN')],usage:[d(1,true),d(2,false)],log:'a'},
+  {feature:'test/features/unit/f.feature',own:'test/steps/unit/f.steps.mjs',lines:[9],exitCode:1,ms:20,scenarios:[s(1,'NOT_RUN'),s(2,'NOT_RUN'),s(3,'FAILED')],usage:[d(1,false),d(2,false)],log:'b'},
+ ];
+});
+Then('the merged run has every scenario in the feature\'s order with the result of the part that ran it',function(){
+ const [m]=mergeRuns(this.parts);
+ assert.deepEqual(m.scenarios.map(x=>[x.id,x.status]),[['SCN-UNIT-F-001','PASSED'],['SCN-UNIT-F-002','PASSED'],['SCN-UNIT-F-003','FAILED']]);
+ assert.equal(m.processes,2);assert.equal(m.ms,30);
+ assert.match(m.log,/f\.feature:3:6\]\na[\s\S]*f\.feature:9\]\nb/);
+});
+Then('a scenario no part ran is not executed, and a step definition used by any part is used',function(){
+ const lost=this.parts.map(p=>({...p,scenarios:p.scenarios.map(x=>x.id==='SCN-UNIT-F-003'?{...x,status:'NOT_RUN'}:x)}));
+ const [m]=mergeRuns(lost);
+ assert.equal(verdict(m.scenarios[2]),'not executed');
+ assert.deepEqual(m.usage.map(x=>x.used),[true,false]);
+});
+Then('the first non-zero exit of a part is the merged exit',function(){
+ assert.equal(mergeRuns(this.parts)[0].exitCode,1);
+ assert.equal(mergeRuns(this.parts.map(p=>({...p,exitCode:0})))[0].exitCode,0);
+ assert.deepEqual(mergeRuns([this.parts[0]])[0],{...this.parts[0],processes:1});
 });
