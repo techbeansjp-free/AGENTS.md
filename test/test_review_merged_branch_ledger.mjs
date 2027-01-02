@@ -74,22 +74,21 @@ test('#2398: a review of uncommitted content is not shown to be in the tip by it
  assert.throws(()=>f.map(f.head,f.base,f.tip),f.unknown('open findings'));
 });
 
-test('#2398: review questions of a deleted branch use the current tip, not the old merge base',t=>{
+test('#2398, #2876: review questions of a deleted branch stop nothing, with the current tip or the old merge base',t=>{
  const f=fixture(t);
  f.question('merged-topic',f.merged);f.git('branch','-q','-D','merged-topic');
  // The PR later merged its target, so the question's HEAD is an ancestor of the PR HEAD but not of the old merge base.
  f.git('merge','-q','--no-ff','-m','update from main','main');const head=f.git('rev-parse','HEAD');
- assert.throws(()=>f.map(head,f.base),f.unknown('review questions'),'without the tip the question looks like this PR\'s');
+ assert.deepEqual(f.map(head,f.base).branches,['published-topic'],'without the tip, a question that looks like this PR\'s stops nothing');
  assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
- assert.throws(()=>f.map('not-a-head',f.base,f.tip),error=>error.code?.startsWith('ASC_CHAIN_'),'an invalid PR HEAD establishes nothing');
- // A question record that does not state its committed scope is not shown to be merged by its HEAD.
+ // Nor does a question record that does not state its committed scope.
  f.question('legacy-topic',f.merged,{});
- assert.throws(()=>f.map(head,f.base,f.tip),f.unknown('review questions'));
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
  fs.rmSync(path.join(f.repo,'.git','asc-review-open','question-evidence',f.merged),{recursive:true,force:true});
  assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
- // A question on this PR's own commit stays relevant.
+ // Nor one on this PR's own commit.
  f.question('gone-topic',f.head);
- assert.throws(()=>f.map(head,f.base,f.tip),f.unknown('review questions'));
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
 });
 
 // #2419: a merged PR's branch whose local branch is gone left a record of uncommitted content; with the merge confirmed
@@ -103,7 +102,7 @@ test('#2419 table: a record of uncommitted content of a merged PR branch is judg
  const pr=(headSha=f.merged,mergedAt=LATER)=>()=>[{headSha,mergedAt}];
  assert.throws(()=>f.map(f.head,f.base,f.tip),named,'no merge confirmation: stops and names the branch');
  assert.throws(()=>f.map(f.head,f.base,f.tip,()=>[]),named,'no merged PR: stops');
- assert.throws(()=>f.map(f.head,f.base,f.tip,()=>{throw Error('gh failed');}),error=>named(error)&&error.message.includes('gh failed'),'the PRs cannot be read: stops and says why');
+ assert.throws(()=>f.map(f.head,f.base,f.tip,()=>{throw Error('gh failed');}),error=>named(error)&&error.message.includes('gh failed'),'the PRs cannot be read: a question still stops nothing');
  assert.throws(()=>f.map(f.head,f.base,f.base,pr()),named,'the reviewed HEAD is not in the merge target: stops');
  assert.throws(()=>f.map(f.head,f.base,f.tip,pr(f.merged,EARLIER)),named,'recorded after the PR merged (the name was reused): stops');
  assert.throws(()=>f.map(f.head,f.base,f.tip,pr(f.base)),named,'the merged PR head does not contain the reviewed HEAD: stops');
@@ -128,8 +127,8 @@ test('#2419: review questions of uncommitted content of a merged PR branch use t
  f.question('merged-topic',f.merged,{committedOnly:false});f.git('branch','-q','-D','merged-topic');
  f.git('merge','-q','--no-ff','-m','update from main','main');const head=f.git('rev-parse','HEAD');
  for(const merged of [undefined,()=>[],()=>[{headSha:f.merged,mergedAt:EARLIER}],()=>[{headSha:f.base,mergedAt:LATER}]])
-  assert.throws(()=>f.map(head,f.base,f.tip,merged),error=>f.unknown('review questions')(error)&&error.message.includes('(merged-topic)'));
- assert.throws(()=>f.map(head,f.base,f.tip,()=>{throw Error('gh failed');}),error=>f.unknown('review questions')(error)&&error.message.includes('(merged PRs of merged-topic could not be read: gh failed)'),'the PRs cannot be read: stops and says why');
+  assert.deepEqual(f.map(head,f.base,f.tip,merged).branches,['published-topic']);
+ assert.deepEqual(f.map(head,f.base,f.tip,()=>{throw Error('gh failed');}).branches,['published-topic'],'the PRs cannot be read: a question still stops nothing');
  assert.deepEqual(f.map(head,f.base,f.tip,()=>[{headSha:f.merged,mergedAt:LATER}]).branches,['published-topic']);
 });
 
@@ -235,7 +234,7 @@ test('#2434: an empty commit does not tie a branch to this PR by its empty patch
  assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
 });
 
-test('#2434: review questions of an unpushed branch whose commit this PR cherry-picked keep stopping it',t=>{
+test('#2434, #2876: review questions of an unpushed branch whose commit this PR cherry-picked do not stop it',t=>{
  const f=unpushed(t);
  f.question('wip-topic',f.wip);
  assert.deepEqual(f.map(f.head,f.base,f.tip).branches,['published-topic'],'an unrelated question does not stop it');
@@ -245,7 +244,7 @@ test('#2434: review questions of an unpushed branch whose commit this PR cherry-
  f.git('switch','-q','published-topic');
  assert.deepEqual(f.map(updated,f.base,copied).branches,['published-topic']);
  f.git('cherry-pick',f.wip);const head=f.git('rev-parse','HEAD');
- assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'));
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
 });
 
 // Findings live in per-branch directories of the ledger, questions beside them.
@@ -268,9 +267,9 @@ test('#2434: a shallow history does not show that an unpushed branch is unrelate
  fs.writeFileSync(shallow,`${head}\n`);
  assert.throws(()=>f.map(head,f.base,f.tip),f.named('shallow'),'findings: the shallow boundary hides the shared commit');
  clearFindings(f);
- assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)')&&error.message.includes('shallow'),'questions: the same');
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic'],'questions: the shallow history does not matter to them');
  fs.rmSync(shallow);
- assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'),'complete history: the question reaches this PR');
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic'],'complete history: a question that reaches this PR stops nothing');
 });
 
 test('#2434: in a shallow history, a record in the merge target is still the target\'s, and a complete history still excludes an unrelated branch',t=>{
@@ -293,7 +292,7 @@ test('#2434: in a shallow history, a record in the merge target is still the tar
 // (CodeRabbit) `git cherry-pick -m <parent> M` copies a merge commit of the branch as one commit carrying the change
 // of several commits. No single commit of the branch has that patch, and `--no-merges` leaves M out, so M's change
 // against each parent is compared with this PR's commits.
-test('#2434: a cherry-pick copy of a merge commit of the branch keeps stopping this PR',t=>{
+test('#2434: a cherry-pick copy of a merge commit of the branch keeps stopping this PR by its findings',t=>{
  const f=unpushed(t);
  const at=sha=>f.git('switch','-q','--detach',sha),now=()=>f.git('rev-parse','HEAD');
  at(f.base);f.change('side1.txt');f.change('side2.txt');const side=now();
@@ -307,7 +306,7 @@ test('#2434: a cherry-pick copy of a merge commit of the branch keeps stopping t
   assert.throws(()=>f.map(head,f.base,f.tip),f.named('equivalent change'),`findings: ${why}`);
   clearFindings(f);
   f.question('wip-topic',reviewed);
-  assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'),`questions: ${why}`);
+  assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic'],`questions: ${why}`);
  }
  // The other way: the branch copied a merge of this PR, and its review is of that copy.
  clearAll(f);
@@ -362,7 +361,7 @@ test('#2434: a question record with no question does not stop a PR that copied i
  f.question('wip-topic',f.wip,{committedOnly:true,result:none});
  assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
  f.question('wip-topic',f.wip);
- assert.throws(()=>f.map(head,f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(wip-topic)'));
+ assert.deepEqual(f.map(head,f.base,f.tip).branches,['published-topic']);
 });
 
 // (CodeRabbit) Recomputing a merge of the target reads no user or system configuration (like host-session), so a merge
@@ -422,13 +421,7 @@ test('#2475: after the scan, a change of another branch that reaches this PR sto
   'an excluded branch that loses its upstream elsewhere':{
    setup:f=>{f.findings('pushed-topic',f.head);f.git('branch','-q','pushed-topic',f.head);f.git('config','branch.pushed-topic.remote','origin');f.git('config','branch.pushed-topic.merge','refs/heads/pushed-topic');},
    change:({f})=>{f.git('config','--unset','branch.pushed-topic.remote');f.git('config','--unset','branch.pushed-topic.merge');}},
-  // Review questions (review M1): their records are retained, the state that excluded their owner is checked again.
-  'a question owner that loses its upstream elsewhere':{
-   setup:f=>{f.question('asked-topic',f.head);f.git('branch','-q','asked-topic',f.head);f.git('config','branch.asked-topic.remote','origin');f.git('config','branch.asked-topic.merge','refs/heads/asked-topic');},
-   change:({f})=>{f.git('config','--unset','branch.asked-topic.remote');f.git('config','--unset','branch.asked-topic.merge');},questions:true},
-  'a question owner in the merge target moved onto this PR':{
-   setup:f=>{f.question('asked-topic',f.merged);f.git('branch','-q','asked-topic',f.merged);},
-   change:({f,head})=>f.git('branch','-q','-f','asked-topic',head),questions:true},
+  // (#2876) Review questions of another branch stop nothing, so no change of them or of their owner is retained.
   // Already stopped before #2475: the PR branch's own aliases are retained (#2462).
   'this PR branch renamed through another name (an alias)':{change:({f})=>{f.git('branch','-q','-m','published-topic','renamed-topic');f.git('branch','-q','-m','renamed-topic','published-topic');}},
  };
@@ -436,7 +429,7 @@ test('#2475: after the scan, a change of another branch that reaches this PR sto
   const scan=scanned(setup);change(scan);
   assert.throws(()=>verifyRetainedSplitSnapshots(scan.snapshots),/changed during validation/,name);
   // The next run judges the same state at its scan (the alias of the PR branch, with no records, then passes there).
-  if(!name.includes('alias'))assert.throws(()=>scan.f.map(scan.head,scan.f.base,scan.f.tip,undefined,new Map()),scan.f.unknown(reaches[name].questions?'review questions':'open findings'),`${name}: the next run stops at its scan`);
+  if(!name.includes('alias'))assert.throws(()=>scan.f.map(scan.head,scan.f.base,scan.f.tip,undefined,new Map()),scan.f.unknown('open findings'),`${name}: the next run stops at its scan`);
  }
  const unrelated={
   'another branch records findings in the merge target':({f})=>f.findings('elsewhere',f.merged),
@@ -579,7 +572,7 @@ test('#2783: with many records of deleted branches, a copy of a merge still stop
  // (review 002 M2) The copy is a question record only: questions are judged after every branch's findings, so its
  // judgement uses what those comparisons kept, whatever order the file system lists the ledger in.
  f.git('switch','-q','-c','gone-copy',f.base);f.git('cherry-pick','-m','1',prMerge);f.question('gone-copy',now());f.git('switch','-q','published-topic');f.git('branch','-q','-D','gone-copy');
- assert.throws(()=>f.map(now(),f.base,f.tip),error=>f.unknown('review questions')(error)&&error.message.includes('(gone-copy)'),'a branch that copied a merge of this PR');
+ assert.deepEqual(f.map(now(),f.base,f.tip).branches,['published-topic'],'a branch that copied a merge of this PR');
  // The other way: a deleted branch's merge is copied into this PR, among records whose comparisons read this PR's commits.
  const f2=unpushed(t),at2=sha=>f2.git('switch','-q','--detach',sha),now2=()=>f2.git('rev-parse','HEAD');
  f2.git('branch','-q','-D','wip-topic');
@@ -588,7 +581,7 @@ test('#2783: with many records of deleted branches, a copy of a merge still stop
  for(let i=0;i<6;i++){at2(f2.base);const own=f2.change(`other-side-${i}.txt`);gone2(`other-${i}`,()=>{f2.change(`other-${i}.txt`);f2.git('merge','-q','--no-ff','-m',`merge side ${i}`,own);});}
  f2.git('switch','-q','-c','merged-copy',f2.base);f2.change('more.txt');f2.git('merge','-q','--no-ff','-m','merge side',side);const merge=now2();f2.question('merged-copy',merge);
  f2.git('switch','-q','published-topic');f2.git('branch','-q','-D','merged-copy');f2.change('pr-a.txt');f2.git('cherry-pick','-m','1',merge);
- assert.throws(()=>f2.map(now2(),f2.base,f2.tip),error=>f2.unknown('review questions')(error)&&error.message.includes('(merged-copy)'),'this PR copied a merge of a deleted branch');
+ assert.deepEqual(f2.map(now2(),f2.base,f2.tip).branches,['published-topic'],'this PR copied a merge of a deleted branch');
 });
 
 // #2831: the commit index. A record of a deleted branch is looked up by this PR's commits; a record its index cannot tie
@@ -632,12 +625,12 @@ test('#2831 old-new table: records of a deleted branch get the same verdict and 
   if(reason)assert(f.named(reason)(Object.assign(Error(verdict.message),verdict)),`${why}: ${JSON.stringify(verdict)}`);
   else assert.deepEqual(verdict,{branches:['published-topic']},why);
  }
- // The questions of the deleted branch, judged with the same index.
- for(const [why,arrange,stops] of [['unrelated',()=>({}),false],['cherry-picked into this PR',()=>{at(f.head);f.git('cherry-pick',f.wip);return {head:now()};},true],['in this PR\'s history',()=>{at(f.wip);f.git('merge','-q','--no-ff','-m','take pr',f.head);return {head:now()};},true]]){
+ // (#2876) The questions of the deleted branch stop nothing, with or without the index.
+ for(const [why,arrange] of [['unrelated',()=>({})],['cherry-picked into this PR',()=>{at(f.head);f.git('cherry-pick',f.wip);return {head:now()};}],['in this PR\'s history',()=>{at(f.wip);f.git('merge','-q','--no-ff','-m','take pr',f.head);return {head:now()};}]]){
   clearAll(f);f.question('wip-topic',f.wip);
   const {head=f.head}=arrange();f.git('switch','-q','published-topic');
   const verdict=judgedAlike(f,head,f.tip,`question ${why}`);
-  assert.equal(Boolean(verdict.message?.includes('review questions')),stops,`question ${why}: ${JSON.stringify(verdict)}`);
+  assert.deepEqual(verdict,{branches:['published-topic']},`question ${why}`);
  }
 });
 
