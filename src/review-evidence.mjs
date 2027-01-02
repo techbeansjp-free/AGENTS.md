@@ -238,6 +238,12 @@ export function reviewGroupProblem(group,options={}){
  return null;
 }
 /** The start of the line host-session adds before the verdict line of a result with High/Medium (host-session.mjs). */
+/** #2778/#2862: the small-code tier of a first review with no High and no question (`smallCode()`: risk-check's tier,
+ * {deploy}, or null), else null. The one condition review-run's next step and host-session's line in result.txt use. */
+export function smallCodeQuick(status,questions,settled,smallCode){
+ const v=status.review.verdict;
+ return !(status.review.round??0)&&status.review.kind==='initial'&&v.high===0&&!settled&&!questions.length&&!(v.question>0)&&!carriedQuestionDebt(status.review).length?smallCode?.()??null:null;
+}
 export const REMEDIATION_NOTE_MARK='ASCの是正（host-sessionが追記。Reviewerの文ではない）：';
 /**
  * The heading line under which a Reviewer writes its findings. A re-check gets the whole previous
@@ -795,16 +801,6 @@ function questionCountIssue(text,verdict,{legacy=false,saved=false}={}){
  * current rule). Readers that match ids (answers, sources, coverage) use this; readers of question debt use chain.questions.
  */
 export const identifiedQuestions=chain=>[...(chain?.questions??[]),...(chain?.settledQuestions??[])];
-/** Every relevant durable question must be represented by its original review or exact carried evidence. */
-export function questionCoverageProblem(records,entries,chain){
- const covered=record=>{
-  if(entries.some(entry=>entry.status.targetHead===record.head&&entry.status.review.verdict.question>0&&(!record.source||record.source===entry.statusSha256)))return true;
-  if(!record.source)return false;
-  const count=record.count??1;
-  return entries.some(entry=>(entry.status.review.carriedQuestions??[]).some(q=>carriedQuestionMatches(q,record)))&&identifiedQuestions(chain).filter(q=>q.source===record.source&&q.carried).length===count;
- };
- return records.every(covered)?null:'An earlier review question is absent from this evidence chain; restore and submit the review that raised it and its disposition';
-}
 /** Validate identity separately from the answer text: damaged identities cannot be repaired by retrying a response. */
 function questionIdentityProblem(review){
  const asked=review?.inScopeQuestions;

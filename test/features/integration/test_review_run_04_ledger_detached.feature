@@ -5,8 +5,8 @@ Feature: test_review_run_04_ledger_detached
   Scenario: SCN-INT-REVIEW-RUN-04-LEDGER-DETACHED-001 submission output is held until the exact verified evidence is still valid after rendering
     Then submission output is held until the exact verified evidence is still valid after rendering
 
-  Scenario: SCN-INT-REVIEW-RUN-04-LEDGER-DETACHED-002 light submission and risk-check revoke their light record if a question is published during recording
-    Then light submission and risk-check revoke their light record if a question is published during recording
+  Scenario: SCN-INT-REVIEW-RUN-04-LEDGER-DETACHED-002 #2876: light submission and risk-check keep their light record when a question is published during recording
+    Then #2876: light submission and risk-check keep their light record when a question is published during recording
 
   Scenario: SCN-INT-REVIEW-RUN-04-LEDGER-DETACHED-003 #2340: a detached review in the same worktree does not carry onto an unrelated branch
     Then #2340: a detached review in the same worktree does not carry onto an unrelated branch

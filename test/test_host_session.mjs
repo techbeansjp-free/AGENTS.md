@@ -19,7 +19,7 @@ import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {setTimeout,clearTimeout} from 'node:timers';
 // The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
 const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
-import {questionCoverageProblem,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT,sameHeadRecheck} from '../src/review-evidence.mjs';
+import {carriedQuestionMatches,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT,sameHeadRecheck} from '../src/review-evidence.mjs';
 
 // #2254: a run inside a parent Codex sandbox inherits CODEX_SANDBOX, which changes the diagnosed cause; tests set it themselves.
 delete process.env.CODEX_SANDBOX;
@@ -1752,17 +1752,17 @@ test('#2834: a new first review starts on a branch whose earlier question result
  // Every question is a carried question of the chain; the one without an answer stays unconfirmed (merge-check stops on it).
  const chain=verifyEvidenceChain([entry],{allowOpenLast:true});assert.equal(chain.ok,true,chain.reason);
  assert.deepEqual(chain.questions.map(q=>[q.id,q.askedBy.map(a=>a.clean)]),carried.map((q,i)=>[`r0-${q.source}-Q1`,i<count-1?[true]:[]]));
- // merge-check's coverage of the ledger: the new form matches, as the whole result (before #2834) still does; a part with
+ // The carried records match the ledger: the new form matches, as the whole result (before #2834) still does; a part with
  // another hash, a part without its hash, or a changed part matches nothing.
  const records=questionRecordsInRange(f.target,entry.status.targetHead,entry.status.diff.mergeBase,[entry.status.branch]);
  assert.equal(records.length,count);
- const withCarried=list=>[{...entry,status:{...entry.status,review:{...entry.status.review,carriedQuestions:list}}}];
- assert.equal(questionCoverageProblem(records,withCarried(carried),chain),null);
+ const matched=list=>records.every(record=>list.some(q=>carriedQuestionMatches(q,record)));
+ assert(matched(carried));
  const whole=records.map(r=>({source:r.source,count:r.count??1,result:r.result,raisedAt:r.raisedAt??null}));
  assert(Buffer.byteLength(JSON.stringify(whole))>262144,'the reproduction is over the limit before #2834');
- assert.equal(questionCoverageProblem(records,withCarried(whole),chain),null);
+ assert(matched(whole));
  for(const bad of [{resultSha256:'0'.repeat(64)},{resultSha256:undefined},{result:carried[0].result.replace('reach','avoid')}])
-  assert.match(questionCoverageProblem(records,withCarried([{...carried[0],...bad},...carried.slice(1)]),chain),/An earlier review question is absent/);
+  assert(!matched([{...carried[0],...bad},...carried.slice(1)]));
 });
 test('#2834: under the request limit a carried result keeps its findings, so a question that names one keeps it',async t=>{
  const f=recheckFixture(t);
@@ -2380,6 +2380,64 @@ test('#2348 design escalation retains new and carried question guidance without 
  assert(beside.includes(`r0-${carried}-Q1`)&&!beside.includes(`r0-${zero.source}-Q1`),beside);
 });
 
+// #2862: host-session's line and review-run's next step agree on whether a fix needs a re-check: the small-code tier
+// (risk-check's, given as review-run passes it) × deploy on merge × verdict, on both routes (review-run's record, manual).
+test('remediationNote: the re-check need follows the small-code tier as review-run nextStep does (#2862)',async()=>{
+ const {nextStep,mediumIdentified}=await import('../src/review-run.mjs');
+ const dir=tempDir('asc-2862-');
+ try{
+  const w=path.join(dir,'w');fs.mkdirSync(w);assert.equal(spawnSync('git',['-C',w,'init','-q'],{encoding:'utf8'}).status,0);
+  const managed=path.join(w,'.git','asc-review','001','review'),manual=path.join(dir,'manual','review');
+  for(const d of [managed,manual])fs.mkdirSync(d,{recursive:true});
+  const verdicts={low:{high:0,medium:0,low:1},medium:{high:0,medium:1,low:0},high:{high:1,medium:0,low:0}};
+  const line=v=>`ASC-REVIEW high=${v.high} medium=${v.medium} low=${v.low}`;
+  // The asc-findings catalogue of the result (as a Reviewer writes it), so each High or Medium is identified.
+  const found=v=>[...Array.from({length:v.high},(_,i)=>({id:`H${i+1}`,severity:'High'})),...Array.from({length:v.medium},(_,i)=>({id:`M${i+1}`,severity:'Medium'})),...Array.from({length:v.low},(_,i)=>({id:`L${i+1}`,severity:'Low'}))].map(f=>({...f,basis:'requirement',where:'a.mjs:1',counterexample:'x',expressible:'test',sameKind:[]}));
+  const result=v=>`x\n## ASC findings\n\`\`\`asc-findings\n${JSON.stringify(found(v))}\n\`\`\`\n${line(v)}\n`;
+  for(const [tierName,tier] of [['normal',null],['small-code',{deploy:false}],['small-code deploy',{deploy:true}]])for(const [kind,v] of Object.entries(verdicts))for(const outputDir of [managed,manual]){
+   const review={kind:'initial',round:0,verdict:v};
+   const note=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir,promptFile:'/p.md',review,resultText:result(v)},'/cli.mjs',()=>tier);
+   const step=nextStep({review},[],null,0,()=>tier);
+   const at=`${tierName} ${kind} ${outputDir===managed?'review-run':'manual'}: ${note}\n${step}`;
+   // review-run's words for "a fix needs no re-check" (Low: 直した場合も再確認は要らない; Medium: 再確認…はしない).
+   const stepFree=/直した場合も再確認は要らない|再確認（commitの後のreview-run）はしない/.test(step);
+   const noteFree=/直した場合も再確認は要らない|同じ検証を通してcommitする。再確認は要らない/.test(note);
+   assert.equal(noteFree,stepFree,at);
+   assert.equal(noteFree,tier!==null&&!tier.deploy&&kind!=='high',at);
+   // A deploy on merge: a Low fix of test files alone needs none, any other fix one (as nextStep and merge-check).
+   if(tier?.deploy&&kind==='low')assert(note.includes('試験のfileだけを直した場合は再確認は要らない')&&note.includes('試験のfile以外を直した場合はその後の再確認は必須'),at);
+   // review-run's record: the chain without the re-check after the commit (commitChain after:null), as nextStep's quick.
+   const free=`git -C ${shellArg(w)} commit -F '<commit messageのfile（worktreeの外）>'`;
+   if(noteFree&&outputDir===managed)assert(note.endsWith(free)||note.includes(`${free} ／ `),at);
+   // Without the tier (unreadable, or not small-code) the line is as before: the re-check after a fix.
+   if(tier===null&&kind==='low')assert(note.includes('その後の再確認は必須')||note.includes('再確認は必須'),at);
+  }
+  // (review M1) A Medium merge-check cannot read from the records (no catalogue, or a finding given as decided) keeps the
+  // re-check, as review-run's mediumIdentified gives no small-code tier for it (nextStep with no tier).
+  for(const [why,resultText,extra] of [['no catalogue',`x\n${line(verdicts.medium)}\n`,{}],['decided finding',result(verdicts.medium),{decidedFindings:[{id:`f-${'a'.repeat(64)}-M1`}]}]])for(const outputDir of [managed,manual]){
+   const review={kind:'initial',round:0,verdict:verdicts.medium,...extra};
+   const note=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir,promptFile:'/p.md',review,resultText},'/cli.mjs',()=>({deploy:false}));
+   // (re-check L1) review-run's tier for the same record: small-code only where its mediumIdentified reads the Medium.
+   const items=[{status:{outputDir,review},result:resultText}];
+   const step=nextStep({review},[],null,0,()=>mediumIdentified({ok:true,counts:verdicts.medium,last:{items}},items)?{deploy:false}:null);
+   assert(!note.includes('段はsmall-code')&&!/再確認は要らない/.test(note),`${why}: ${note}`);
+   assert(!/再確認（commitの後のreview-run）はしない/.test(step),step);
+  }
+  // (review M1, same kind) A split review's joined line reads its parts (findingItems): a part whose Medium is not in a
+  // readable catalogue keeps the re-check; every part read gives none.
+  const part=(v,text)=>({status:{outputDir:manual,review:{kind:'initial',round:0,verdict:v}},result:text});
+  const joined=items=>remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir:manual,promptFile:'/p.md',review:{kind:'initial',round:0,verdict:verdicts.medium},resultText:line(verdicts.medium),findingItems:items,split:{root:manual,index:0,count:2,name:'7',questionIds:[]}},'/cli.mjs',()=>({deploy:false}));
+  assert(joined([part(verdicts.medium,result(verdicts.medium)),part({high:0,medium:0,low:0},result({high:0,medium:0,low:0}))]).includes('再確認は要らない'));
+  const unread=joined([part(verdicts.medium,`x\n${line(verdicts.medium)}\n`),part({high:0,medium:0,low:0},result({high:0,medium:0,low:0}))]);
+  assert(!unread.includes('段はsmall-code')&&!unread.includes('再確認は要らない'),unread);
+  // A re-check (round 1) is no first review: the tier does not change its line.
+  const later=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,outputDir:manual,promptFile:'/p.md',review:{kind:'remediation',round:1,verdict:verdicts.medium},resultText:`x\n${line(verdicts.medium)}\n`},'/cli.mjs',()=>({deploy:false}));
+  assert(!later.includes('段はsmall-code')&&later.includes('再確認をする'),later);
+  // Without a tier given, host-session reads risk-check itself: a target it cannot read is not small-code (fail closed).
+  const own=remediationNote({host:'claude',model:'opus',name:'7',targetDirectory:w,targetHead:'0'.repeat(40),diff:{base:'main',coveredPathList:['x'],changedPaths:1},outputDir:manual,promptFile:'/p.md',review:{kind:'initial',round:0,verdict:verdicts.low},resultText:`x\n${line(verdicts.low)}\n`},'/cli.mjs');
+  assert(!own.includes('段はsmall-code')&&own.includes('その後の再確認は必須'),own);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 // #2179 (owner, 2026-12-11: the re-check is kept) and #2192: every High or Medium gets the re-check command until the
 // second re-check, after which any High or Medium stops the loop; Low only gets no line.
 test('remediationNote: the re-check command for any High or Medium at any round (#2865)',()=>{

@@ -12,22 +12,26 @@
 // before each run only when the process allows it (node --expose-gc; npm test and CI do not pass it, so there the
 // measuring again is what keeps an outlier from failing). A quadratic form stays about 16 times in every round.
 import assert from 'node:assert/strict';
-// TIMES, FLOOR and once are exported for test/test_linear_time.mjs, which sizes its quadratic form past the floor with
-// the same clock (#2539).
+// #2875: the self-tests of this judgement (test/test_linear_time.mjs) pass their own measure, a counted clock, so that
+// whether the judgement fails a quadratic form or passes an outlier does not depend on the speed or the load of the
+// runner (#2539 sized the input from this machine and still measured a quadratic form within the bound on a CI runner).
+// Every other caller leaves it out and is measured by once, the CPU time of this process. TIMES and FLOOR are exported
+// for those self-tests, which state the bound in the same units.
 export const TIMES=9,FLOOR=5;
 const RUNS=3,ATTEMPTS=3;
-export const once=f=>{globalThis.gc?.();const started=process.cpuUsage();f();const used=process.cpuUsage(started);return (used.user+used.system)/1000;};
+const once=f=>{globalThis.gc?.();const started=process.cpuUsage();f();const used=process.cpuUsage(started);return (used.user+used.system)/1000;};
 /** Asserts that run(make(4*n)) takes less than TIMES times the CPU time of run(make(n)) (plus the floor), the best of
- * the runs of up to ATTEMPTS rounds. make(n): the input of size n. */
-export function assertLinear(run,make,label,n=16000){
+ * the runs of up to ATTEMPTS rounds. make(n): the input of size n. measure(f): runs f once and returns the time it took in
+ * milliseconds (default: the CPU time of this process; only the self-tests of this judgement pass another). */
+export function assertLinear(run,make,label,n=16000,{measure=once}={}){
  const small=make(n),large=make(4*n);
  let a=Infinity,b=Infinity;
  const within=()=>b<TIMES*(a+FLOOR);
  for(let k=0;k<ATTEMPTS&&!within();k++){
   // the short input first in every round: its first runs also warm the code the long one uses
-  for(let i=0;i<RUNS;i++)a=Math.min(a,once(()=>run(small)));
+  for(let i=0;i<RUNS;i++)a=Math.min(a,measure(()=>run(small)));
   // stops at the first run within the bound (a quadratic form pays for all the runs)
-  for(let i=0;i<RUNS&&!within();i++)b=Math.min(b,once(()=>run(large)));
+  for(let i=0;i<RUNS&&!within();i++)b=Math.min(b,measure(()=>run(large)));
  }
  assert.ok(within(),`${label}: ${n} words took ${a.toFixed(1)} ms of CPU and ${4*n} words ${b.toFixed(1)} ms (linear: about 4 times; the bound is ${TIMES} times)`);
 }
