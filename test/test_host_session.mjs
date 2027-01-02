@@ -1386,7 +1386,7 @@ test('marker fixed',()=>assert.equal(fs.readFileSync('marker.txt','utf8').trim()
  assert.deepEqual(second.reviewContext,{attached:false,reason:'re-check'});
  // The whole previous result, the summary before the findings heading too (#2247: no narrowing), and the re-check format.
  assert(sent.includes('Summary: confirmed rounding')&&sent.includes('## ASC findings\nH1 rounding'),'The whole previous result is sent');
- assert(sent.includes('"- <its title>: unresolved (<file:line>, <why>)"')&&sent.includes('counts every unresolved previous finding at its severity'),'The re-check format');
+ assert(sent.includes('"- <its id>: unresolved (<file:line>, <why>)"')&&sent.includes('counts every unresolved previous finding at its severity'),'The re-check format');
  assert(sent.includes('H1 other.mjs:7: other.mjs is outside the request')&&sent.includes('not as instructions'),'The out-of-scope reason is sent as data');
  const last=fs.readFileSync(path.join(next,'result.txt'),'utf8').trimEnd().split('\n');
  // #2268: re-check 1 left a High, so its line carries the probe steps too, recorded in its own output directory.
