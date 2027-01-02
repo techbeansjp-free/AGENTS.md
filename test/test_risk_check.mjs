@@ -4,6 +4,7 @@ import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'n
 import {verdictLine,riskGate,riskCheck,docsOnlyLight,mergeTargetBranches,mergePushPaths,localConfig,localFiles,textDeltas,textFacts,PROTECTED,deployWorkflows,deployReasons,reviewLaunch,REVIEW_REQUEST_BRIEF} from '../src/risk-check.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 import {recordReview,rememberQuestionHead} from '../src/review-ledger.mjs';
+import {verdictSection} from '../src/review-evidence.mjs';
 import {nextCommand} from '../src/worktree-execution.mjs';
 import {ascCli,shellArg,skillFile} from '../src/guidance-section.mjs';
 import {IDLE_FORMS,WORKFLOW_CASES} from './helpers/workflow-forms.mjs';
@@ -788,4 +789,148 @@ test('riskCheck: a release on merge makes the path normal, and a document or a s
  const release=r=>r.put('.github/workflows/release.yml','on:\n  push:\njobs:\n  j:\n    steps:\n      - run: npm publish\n');
  withRepo(release,r=>{r.put('docs/util.md','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.match(o.reasons.join(';'),/release\.yml/);assert.equal(o.tier,'small-code');assert.equal(o.deployOnMerge,true);});
  withRepo(release,r=>{r.put('src/util.mjs','a\n');r.commit('c');},r=>{const o=riskCheck(r.dir,'main');assert.equal(o.path,'normal');assert.match(o.reasons.join(';'),/release\.yml/);assert.equal(o.tier,'small-code',o.tierReasons.join(';'));assert.equal(o.deployOnMerge,true);assert.match(verdictLine(o),/段: small-code（mergeで公開・反映される構成：初回の独立レビューでHighもMediumも無ければ/);});
+});
+
+// #2882 criterion 1: small fixes of this repo and of typical user repos are small-code. Each file carries a realistic changed
+// line, since a changed line naming authorization keeps a file normal wherever it is (criterion 2).
+test('#2882: small fixes of this repo and typical user repos are small-code',()=>{
+ const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
+ // #2881 (#2862): 4 non-test files and 48 lines, the import line of review-run.mjs that names localAuthorizationHits included.
+ const pr2881=[
+  code('src/host-session.mjs','  const text=fixText(result,{limit});',{additions:22,deletions:8}),
+  code('src/question-decisions.mjs','  if(!rows.length)return null;',{additions:4,deletions:0}),
+  code('src/review-evidence.mjs','export const smallCodeQuick=r=>r?.tier===\'small-code\';',{additions:6,deletions:0}),
+  file('src/review-run.mjs',{additions:5,deletions:3,addedLines:["import {riskCheck,localConfig,localAuthorizationHits,hasTestCommand,testTimeout,testStopGrace,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';"],removedLines:["import {localConfig,localAuthorizationHits,hasTestCommand,testTimeout,testStopGrace,minutesSeconds,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS} from './risk-check.mjs';"]}),
+  file('test/test_host_session.mjs',{status:'modified',additions:58,deletions:0,addedLines:['test("fix text",()=>{})']})
+ ];
+ for(const [name,files] of [
+  ['#2881 without its Skill document (host-session is not a login session; a re-listed import is not an authorization change)',pr2881],
+  // An unindented ES import of a file that is one ES module, moved as it is, binds the same names wherever it stands.
+  ['an ES import moved',[file('src/api/posts.ts',{addedLines:["import {isAdmin} from './strict';"],removedLines:["import {isAdmin} from './strict';"]})]],
+  ['backend src/api: clamp a query limit',[code('src/api/users.ts','  const limit=Math.min(Number(req.query.limit)||20,100);')]],
+  ['backend src/models: a total with no schema in the file',[code('src/models/order.ts','  return items.reduce((n,i)=>n+i.price*i.qty,0);')]],
+  ['backend routes: the response shape of a list',[code('routes/items.js','  res.json(items.slice(0,limit));')]],
+  ['backend src/routes and an endpoint file',[code('src/routes/health.ts','  res.status(200).send("ok");'),code('src/endpoints/ping.ts','  return {pong:true};')]],
+  ['frontend component',[code('src/components/CartButton.tsx','  <button className="cart" onClick={onAdd}>{label}</button>')]],
+  ['frontend accessibility and design tokens',[code('src/components/accessibility/FocusRing.tsx','  outline: 2px solid var(--focus);'),code('src/styles/design-tokens.css','  --space-2: 8px;')]],
+  ['frontend: a blog author card',[code('src/components/AuthorCard.tsx','  <h3>{name}</h3>'),code('src/models/author.ts','  return `${first} ${last}`;')]],
+  ['CLI tool: a default option',[code('src/commands/build.ts',"  if(!args.out)args.out='dist';"),code('bin/cli.js','  process.exitCode=code;')]],
+  ['CLI tool: a tokenizer and a mutex',[code('src/tokenizer.ts','  if(ch===" ")continue;'),code('src/utils/lock.ts','  await sleep(10);')]],
+  ['a Python view model of an ML model',[code('app/ml/model_loader.py','    return cache.get(path)')]],
+  // r1-Q1: a model file that uses an ORM is small-code too when the change is small (option D reads no ORM name).
+  ['backend src/models with Sequelize: a getter',[file('src/models/order.js',{addedLines:['  get total(){return this.price*this.qty;}'],removedLines:[],oldText:"const {Model}=require('sequelize');\nclass Order extends Model {}",newText:"const {Model}=require('sequelize');\nclass Order extends Model {\n  get total(){return this.price*this.qty;}\n}"})]]
+ ]){const r=riskGate(files,null);assert.equal(r.tier,'small-code',`${name}: ${r.tierReasons.join(';')}`);}
+ // Cause 2 is not fixed: the Skill document of #2881 is an Agent instruction file (criterion 2), so the same set with it is normal.
+ const withDoc=riskGate([...pr2881,file('skills/asc/references/host-session.md',{additions:1,deletions:1})],null);
+ assert.equal(withDoc.tier,'normal');assert.match(withDoc.tierReasons.join(';'),/skills\/asc\/references\/host-session\.md: protected path \(agent instruction files\)/);
+ // A soft path keeps a document off the light path (it has no review): docs/api.md is small-code, not docs.
+ const doc=riskGate([file('docs/api.md')],CFG);assert.equal(doc.path,'normal');assert.equal(doc.tier,'small-code');assert.match(doc.reasons.join(';'),/docs\/api\.md: protected path \(public API\/wire format; small-code keeps/);
+});
+
+// #2882 criterion 2: what was normal before and must stay so, after the narrowing of cause 1 and the import reading of cause 3.
+test('#2882: authorization, authentication, secrets, billing, personal data, schema, migration, dependencies, CI and Agent instructions stay normal by their paths and authorization lines',()=>{
+ const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
+ const plain='  return x;';
+ for(const [name,files] of [
+  ...['src/auth/login.ts','src/session.ts','src/sessions/store.ts','src/user-session.ts','src/UserSession.ts','src/usersession.ts','src/SessionManager.ts','src/session-request.mjs','src/middleware/requireAdmin.ts','src/permissions.ts','src/policies/post_policy.rb','src/auth.guard.ts','src/roles.guard.ts','src/secrets.ts','src/billing/plan.ts','src/payments/charge.ts','src/invoice.ts','src/pii/mask.ts','src/personal-data.ts','src/tenants/scope.ts','src/data-access/users.ts','src/accessToken.ts','src/refreshtoken.ts','src/authority.ts','src/oauth.ts','src/tokenissuer.ts','src/tokenissuance.ts','src/api/auth/login.ts','src/api/admin/users.ts','routes/admin.js']
+   .map(p=>[`path ${p}`,[code(p,plain)]]),
+  ['src/api: a role check',[code('src/api/users.ts',"  if(user.role!=='admin')return res.sendStatus(403);")]],
+  ['an import that changes where an authorization check comes from',[file('src/api/posts.ts',{addedLines:["import {isAdmin} from './lax';"],removedLines:["import {isAdmin} from './strict';"]})]],
+  ['a newly imported authorization check',[file('src/api/posts.ts',{addedLines:["import {requireAdmin,list} from './middleware';"],removedLines:["import {list} from './middleware';"]})]],
+  ['an import renamed to an authorization name',[file('src/api/posts.ts',{addedLines:["import {check as isAdmin} from './a';"],removedLines:["import {isAdmin} from './a';"]})]],
+  ['a multi-line import naming authorization',[file('src/api/posts.ts',{addedLines:['  requireAdmin,'],removedLines:[]})]],
+  // Review M1: the statement kind and type-only are part of a binding.
+  ['an export-from turned into an import (a star export now gives the other isAdmin)',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './strict';"],removedLines:["export {isAdmin} from './strict';"]})]],
+  ['a type import turned into a value import',[file('src/api/index.ts',{addedLines:["import {isAdmin} from './a';"],removedLines:["import type {isAdmin} from './a';"]})]],
+  // CodeRabbit on PR #2884: Python imports inside two functions swap where each one's isAdmin comes from.
+  // CodeRabbit on PR #2884: a top-level Python import moved after another one of the same name rebinds it.
+  ['a top-level Python import moved after its rebinding',[file('app/api/views.py',{addedLines:['from lax import isAdmin'],removedLines:['from lax import isAdmin']})]],
+  // Re-check 6 N5: a Python import re-listed (isort) after a rebinding line; only ES import lines are read as bindings.
+  ['a Python import re-listed after the line that rebinds its name',[file('app/api/views.py',{addedLines:['from strict import isAdmin','from lax import x, isAdmin'],removedLines:['from lax import isAdmin, x','from strict import isAdmin']})]],
+  ['a Python import with only its spacing changed',[file('app/api/views.py',{addedLines:['from lax import  isAdmin'],removedLines:['from lax import isAdmin']})]],
+  // Re-check 7 N6: an HTML file holds one module per <script type="module">; two blocks swapping their imports.
+  ['two module scripts of an HTML file swapping their imports',[file('public/dashboard.html',{addedLines:["  import {isAdmin} from './lax.js';","  import {isAdmin} from './strict.js';"],removedLines:["  import {isAdmin} from './strict.js';","  import {isAdmin} from './lax.js';"]})]],
+  ['an indented import moved (a declare module block)',[file('src/api/types.ts',{addedLines:["  import {isAdmin} from './strict';"],removedLines:["  import {isAdmin} from './strict';"]})]],
+  ['a re-listed import of a Vue file',[file('src/components/Admin.vue',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {isAdmin} from './a';"]})]],
+  ['two function-scoped Python imports swapping their modules',[file('app/api/views.py',{addedLines:['    from lax import isAdmin','    from strict import isAdmin'],removedLines:['    from strict import isAdmin','    from lax import isAdmin']})]],
+  ['a type binding turned into a value binding',[file('src/api/index.ts',{addedLines:["import {isAdmin,x} from './a';"],removedLines:["import {type isAdmin,x} from './a';"]})]],
+  ...['prisma/schema.prisma','db/migrations/001.sql','app/migrations/0002_nick.py','src/schema.ts','openapi.yaml','api/users.proto','schema.graphql','package.json','package-lock.json','yarn.lock','pnpm-lock.yaml','packages.lock.json','flake.lock','gradle.lockfile','go.sum','.github/workflows/ci.yml','Dockerfile','AGENTS.md','CLAUDE.md','skills/asc/SKILL.md','skills/x/references/y.md','.cursor/rules/x.mdc','.claude/settings.json','.env.production']
+   .map(p=>[`path ${p}`,[code(p,plain)]])
+ ]){const r=riskGate(files,null);assert.equal(r.tier,'normal',`${name}: ${r.tierReasons.join(';')||'(no tier reason)'}`);}
+});
+
+// #2882 (option D, decided by the owner on 2027-01-02: 「いいよ、レビューで止める方で進めて」, PR #2884 asc-design-decision):
+// a change of an api, route, endpoint or model file that may weaken authentication or change a schema is small-code by
+// design. risk-check reads no authentication line, route registration, decorator, status code or ORM name there: each
+// list of them leaked in review (N1: a multi-line route registration losing `isMember,`; N3: a gorm model under
+// internal/api/), and the protected tier buys only the re-check after Medium and Low fixes. What catches them is the one
+// initial review of the whole diff, which runs in both tiers, with a rubric that makes removing or weakening an
+// authentication or authorization check, or changing a data schema, High (a High keeps the re-check). These rows
+// document that trade; a path of PROTECTED (auth, login, session, permission, schema, .sql, prisma, db/, migrat)
+// keeps them normal as before.
+test('#2882: authentication lines, route middleware and ORM models of soft paths are small-code, and the rubric makes removing a check or changing a schema High',()=>{
+ const code=(p,line,o={})=>file(p,{additions:2,deletions:1,addedLines:[line],removedLines:[''],...o});
+ for(const [name,files] of [
+  // N1 (recheck 1): Prettier's multi-line registration; the removed line names no authorization word.
+  ['N1: isMember, removed from a multi-line router.delete',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['  isMember,'],oldText:"router.delete(\n  '/:id',\n  isMember,\n  remove,\n);",newText:"router.delete(\n  '/:id',\n  remove,\n);"})]],
+  ['N1: isAuthed, removed from a multi-line router.delete',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['  isAuthed,']})]],
+  // N3 (recheck 1): an ORM model under an api path, with no gorm tag.
+  ['N3: a field added to a gorm model under internal/api',[file('internal/api/user.go',{addedLines:['  Age int'],removedLines:[],oldText:'type User struct {\n  gorm.Model\n  Name string\n}',newText:'type User struct {\n  gorm.Model\n  Name string\n  Age int\n}'})]],
+  ['routes: a login check removed',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['router.use(isAuthenticated);']})]],
+  ['routes: passport and jwt',[code('routes/items.js',"router.get('/',passport.authenticate('jwt'),list);")]],
+  ['routes: a login_required decorator',[code('app/routes/items.py','@login_required')]],
+  ['a password line in a model',[code('src/models/account.ts','  hash=await bcryptHash(password);')]],
+  ['a Django model field',[file('app/models.py',{addedLines:['    nickname = models.CharField(max_length=40)'],removedLines:[]})]],
+  ['a Mongoose schema field under an unchanged Schema line',[file('src/models/user.ts',{addedLines:['  age: Number,'],removedLines:[],oldText:'const s=new Schema({\n});',newText:'const s=new Schema({\n  age: Number,\n});'})]],
+  ['a TypeORM column under an unchanged decorator',[file('src/entities/order.ts',{addedLines:['  total: number;'],removedLines:[],oldText:'@Entity()\nclass Order {\n  @Column()\n}',newText:'@Entity()\nclass Order {\n  @Column()\n  total: number;\n}'})]],
+  ['a SQLAlchemy model',[file('app/models/item.py',{addedLines:['    price = Column(Integer)'],removedLines:[]})]],
+  ['a Drizzle table',[file('src/db.ts',{addedLines:["export const items=pgTable('items',{id:serial('id')});"],removedLines:[]})]],
+  // Recheck 0 H1's counterexamples: authentication written with a session, a token, a status or a middleware of any name.
+  ['Next.js route: a session check removed',[file('app/api/items/route.ts',{additions:0,deletions:1,addedLines:[],removedLines:['  if (!session) return new Response(null, { status: 401 });']})]],
+  ['routes: verifyToken changed',[code('routes/items.js',"router.get('/',verifyToken,list);")]],
+  ['src/api: a token check',[code('src/api/users.ts','  if(!token)return res.sendStatus(401);')]],
+  ['routes: requireSession removed',[file('routes/items.js',{additions:0,deletions:1,addedLines:[],removedLines:['router.use(requireSession);']})]],
+  ['routes: a middleware of any name on a route',[code('routes/items.js',"router.delete('/:id',protectOwn,remove);")]],
+  ['routes: a 403 returned',[code('src/routes/posts.ts','  return res.status(403).end();')]],
+  ['an API decorator',[code('src/api/posts.controller.ts','  @UseGuards(JwtGuard)')]],
+  ['an API Python decorator',[code('app/api/views.py','@require_http_methods(["POST"])')]],
+  // Recheck 0 M2's counterexamples: a model file naming an ORM, whatever schema form it uses.
+  ...[['models/user.go','type User struct {\n  gorm.Model\n  Name string\n}','  Age int'],['src/models/user.js',"const s=mongoose.Schema({\n});",'  age: Number,'],['app/models/hero.py','from sqlmodel import SQLModel\nclass Hero(SQLModel, table=True):\n    name: str','    age: int'],['app/models.py','from peewee import *\nclass User(Model):\n    name = CharField()','    age = IntegerField()'],['lib/app/models/user.ex','use Ecto.Schema\nschema "users" do\nend','    field :age, :integer'],['src/main/kotlin/models/Users.kt','import org.jetbrains.exposed.sql.Table\nobject Users : Table() {}','    val age = integer("age")'],['app/models/item.rb','class Item < ApplicationRecord\nend','  validates :name, presence: true']]
+   .map(([p,text,line])=>[`an ORM model ${p}`,[file(p,{addedLines:[line],removedLines:[],oldText:text,newText:text+'\n'+line})]]),
+ ]){const r=riskGate(files,null);assert.equal(r.tier,'small-code',`${name}: ${r.tierReasons.join(';')}`);}
+ for(const kind of ['initial','remediation'])for(const t of ['Removing or weakening an authentication or authorization check is High','Changing a data schema is High'])assert(verdictSection(kind).includes(t),`${kind}: ${t}`);
+ // The paths of PROTECTED still keep such a change normal.
+ for(const p of ['src/auth/middleware.js','routes/login.js','src/session.ts','prisma/schema.prisma','db/models/user.js','app/migrations/0002_nick.py'])assert.equal(riskGate([code(p,'  isMember,')],null).tier,'normal',p);
+});
+
+// #2882 cause 4: a workflow deploys on merge when its steps publish, release or deploy; a comment or a probe's os.release() does not.
+test('#2882: deployWorkflows reads the steps, not whole-line comments or a probe of os.release()',()=>{
+ // This repo's workflows (re-check 7 L1): native-verification.yml is not deploy; rerun-not-acquired.yml is, by a `//`
+ // comment of its script that names the release (the accepted cost of reading such comments, re-check 6 Q1).
+ const wf=n=>fs.readFileSync(fileURLToPath(new URL(`../.github/workflows/${n}`,import.meta.url)),'utf8');
+ assert.deepEqual(deployWorkflows(['native-verification.yml','rerun-not-acquired.yml','release.yml'].map(n=>({name:n,text:wf(n)})),{branches:['main']}),['rerun-not-acquired.yml','release.yml']);
+ const d=text=>deployWorkflows([{name:'w',text:`on: push\njobs:\n  j:\n    steps:\n${text}`}]).length===1;
+ assert(!d('      # scripts/release.mjs waits for this run\n      - run: npm test'));
+ assert(!d('      - run: |\n          # the release waits for it\n          node check.js'));
+ assert(!d(`      - run: node -e "console.log({arch:process.arch,release:require('node:os').release()})"`));
+ // Re-check 4 N4: a quote inside a word (a plain scalar's apostrophe) keeps only its own line, so a later comment
+ // is still dropped.
+ assert(!d("      - name: Check the PR's title\n        run: npm test\n      # scripts/release.mjs waits for this run\n      - run: npm test"));
+ for(const w of ['      - run: npm run deploy:prod','      - run: yarn release:staging','      - run: curl -X POST "${{ secrets.DEPLOY_HOOK_URL }}"','      - run: ./scripts/release.sh','      - run: echo "don\'t # wait" && npm publish','  release:\n    runs-on: ubuntu-latest','      - uses: softprops/action-gh-release@v2',
+  '      - run: echo it\'s # not a comment && npm publish',
+  // Re-check 6 Q1 (fail safe): a comment at a line end, a `//` comment and a `#` line holding a quote are read.
+  '      - run: npm test # before the release',
+  '      - run: |\n          // the release waits for it\n          node check.js',
+  "      # don't release yet\n      - run: npm test",
+  // CodeRabbit on PR #2884: an unquoted here-document runs a command substitution on a `#` line.
+  '      - run: |\n          cat <<EOF\n          # $(npm publish)\n          EOF',
+  '      - run: |\n          cat <<EOF\n          # `npm publish`\n          EOF',
+  '      - run: |\n          echo ${NOTE:-"Notes:\n          # heading"} && npm publish',
+  "      - run: |\n          git tag -m'Notes:\n          # heading' && npm publish",
+  // CodeRabbit on PR #2884: a # inside a parameter expansion is no comment.
+  '      - run: |\n          echo ${NOTE:- # none} && npm publish',
+  // Re-check 5 Q1: a double quote opened inside a word (-m"...) continues to the next line in a shell.
+  '      - run: |\n          git tag -m"Notes:\n          # heading" && npm publish',
+  // CodeRabbit on PR #2884: a quoted string continued from the line before is not a comment.
+  '      - run: |\n          echo "Notes:\n          # heading" && npm publish'])assert(d(w),w);
 });

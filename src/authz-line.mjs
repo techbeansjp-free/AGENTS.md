@@ -20,11 +20,59 @@ const authzLineWord=l=>{const code=l.replace(/\/\*.*?\*\//g,' ');if(/^\s*(?:\/\/
 export function authorizationHits(f){
  const lines=[];
  if(DOCS.test(f.path))return {path:f.path,lines,fileWord:null};
+ const relisted=ONE_MODULE.test(f.path)?relistedImports(f.addedLines,f.removedLines):new Set();
  for(const [side,list,at,block] of [['+',f.addedLines,f.addedAt,f.addedBlock],['-',f.removedLines,f.removedAt,f.removedBlock]])
-  (list??[]).forEach((l,i)=>{const word=authzLineWord(l);if(word!==null)lines.push({side,at:at?.[i],block:block?.[i],word});});
+  (list??[]).forEach((l,i)=>{if(relisted.has(l))return;const word=authzLineWord(l);if(word!==null)lines.push({side,at:at?.[i],block:block?.[i],word});});
  let fileWord=null;
  if(!lines.length)for(const t of [f.oldText,f.newText])if(typeof t==='string'&&(fileWord=authzEditWord(t))!==null)break;
  return {path:f.path,lines,fileWord};
+}
+/** #2882 (cause 3): the bindings of a one-line ES import or export-from, as `kind|type|imported|local|specifier`
+ * strings, or null when the line is not one this reads (a multi-line import, a require, a Python import, a comment after
+ * it: they count as every other changed line does). kind is import or export; type is type for a type-only binding
+ * (`import type {a}`, `{type a}`), else value, so turning an export into an import or a type import into a value import
+ * is a change. ES: import d, {a as b, type c} from 's'; import * as n from 's'; export {a as b} from 's'; export * from
+ * 's'. A line with no binding (import 's') is null. Only an unindented ES import of a file that is one ES module
+ * (ONE_MODULE) is read: there its bindings do not depend on the order or place of the statements. A Python import rebinds
+ * a name from where it runs (review 007 N5, CodeRabbit on PR #2884), an HTML, Vue or Svelte file holds one module per
+ * `<script>` and an indented import may be in one of them or in a TypeScript `declare module` (review 008 N6): those count
+ * as every other changed line does. */
+const ONE_MODULE=/\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/i;
+const BINDING=/^(type\s+)?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
+// The specifier at the line end; `(?<=\S)` starts a match only at the first space of a run, so a long run of spaces with
+// no `from` after it is read in linear time (CodeRabbit on PR #2884).
+const FROM_TAIL=/(?<=\S)\s+from\s+(['"])([^'"]+)\1\s*(?:;\s*)?$/;
+function importBindings(line){
+ const head=/^(import|export)\s+/.exec(line),tail=head&&FROM_TAIL.exec(line);
+ if(!tail||tail.index<head[0].length)return null;
+ const kind=head[1],spec=tail[2];let clause=line.slice(head[0].length,tail.index);
+ const typed=/^type\s+/.exec(clause),all=typed?'type':null,parts=[];
+ if(typed)clause=clause.slice(typed[0].length);
+ clause=clause.trim();
+ const named=/\{([^{}]*)\}/.exec(clause);
+ if(named){for(const n of named[1].split(',').map(x=>x.trim()).filter(Boolean)){const a=BINDING.exec(n);if(!a)return null;parts.push([all??(a[1]?'type':'value'),a[2],a[3]??a[2]]);}clause=clause.replace(named[0],'');}
+ for(const piece of clause.split(',').map(x=>x.trim()).filter(Boolean)){
+  const ns=/^\*(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(piece);
+  if(ns){parts.push([all??'value','*',ns[1]??'*']);continue;}
+  if(!/^[A-Za-z_$][\w$]*$/.test(piece))return null;
+  parts.push([all??'value','default',piece]);
+ }
+ return parts.length?parts.map(([t,i,l])=>`${kind}|${t}|${i}|${l}|${spec}`):null;
+}
+/** The changed ES import lines that only list again what the other side imports: each binding naming authorization (its
+ * imported or local name, or its module specifier, names it by the wide set) is on the other side with the same
+ * statement kind, type, imported name, local name and specifier (#2881 added riskCheck to a line importing
+ * localAuthorizationHits). A newly imported name, a renamed binding (`{x as isAdmin}` -> `{isAdmin}`, a default -> a
+ * named import) and a changed specifier (`isAdmin` from './strict' -> './lax') still count. */
+function relistedImports(added,removed){
+ const side=list=>(list??[]).map(l=>[l,importBindings(l)]),a=side(added),r=side(removed);
+ const all=entries=>new Set(entries.flatMap(([,b])=>b??[]));
+ const aAll=all(a),rAll=all(r),out=new Set();
+ for(const [entries,other] of [[a,rAll],[r,aAll]])for(const [l,b] of entries){
+  if(!b||authzLineWord(l)===null)continue;
+  if(b.every(x=>x.split('|').every(part=>authzLineWord(part.replace(/[^A-Za-z0-9_]+/g,' '))===null)||other.has(x)))out.add(l);
+ }
+ return out;
 }
 /** Whether a changed file (not a document) has a changed line naming authorization (risk-check and authz-guidance). */
 export const changesAuthorization=f=>authorizationHits(f).lines.length>0;

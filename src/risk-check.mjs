@@ -27,10 +27,27 @@ export const pathWords=p=>String(p).split('/').map(seg=>seg.replace(/(?<=[a-z0-9
  * apiKey, SessionManager) or ends with it, plural included (refreshtoken, jwtauth, multitenant, restapi, oauth), so a
  * compound written in one lowercase word stays protected. Only the words that common English words end with (clock,
  * block; remember; migrant, vagrant) match at the start alone. */
-const wordMatcher=(word,startOnly)=>{
+const wordMatcher=(word,startOnly,except)=>{
  const re=new RegExp(startOnly?`^(?:${word})`:`^(?:${word})|(?:${word})s?$`);
- return p=>pathWords(p).some(ws=>ws.some(w=>re.test(w)));
+ return p=>pathWords(p).some(ws=>ws.some((w,i)=>re.test(w)&&!except?.(w,ws[i-1])));
 };
+/** #2882: the path words that are not the protected word they start or end with (cause 1 of #2882). Each is pinned by
+ * tests with the examples that stay protected. session: a launcher's session after a word that names no login (host-session,
+ * exec-shim-session; user-session, usersession and SessionManager stay); access: accessibility (the a11y of a frontend;
+ * data-access and accessToken stay); token: a tokenizer or tokenise (of a CLI or a parser; tokenissuer stays) and design tokens (of a frontend); auth: an
+ * author (of a blog; authority and oauth stay). */
+const NON_LOGIN_SESSION=new Set(['host','shim','terminal','tmux','repl']);
+const NOT_THE_WORD={
+ session:(w,prev)=>/^sessions?$/.test(w)&&NON_LOGIN_SESSION.has(prev),
+ access:w=>w==='accessibility',
+ token:(w,prev)=>/^tokeni[sz](?:e|es|ed|er|ers|ing|ation)?$/.test(w)||prev==='design'&&/^tokens?$/.test(w),
+ auth:w=>/^author(?:s|ed|ship)?$/.test(w)
+};
+/** #2882: lock names a lockfile only: a file name with a lock word and an extension that is not source code or a document
+ * (package-lock.json, yarn.lock, bun.lockb, packages.lock.json, flake.lock, gradle.lockfile, Lockfile). A mutex in code
+ * (src/lock.mjs, src/utils/lock.ts, src/locks/index.ts) is not a dependency change. */
+const NOT_LOCKFILE_EXT=new Set(['js','mjs','cjs','jsx','ts','mts','cts','tsx','py','rb','go','rs','java','kt','kts','swift','c','h','cc','cpp','hpp','cs','php','scala','ex','exs','sh','vue','svelte','lua','dart','md','txt','rst','adoc','mdx']);
+const lockfileMatcher=p=>{const seg=String(p).split('/').pop(),m=/\.([^.]+)$/.exec(seg);return !NOT_LOCKFILE_EXT.has(m?m[1].toLowerCase():'')&&pathWords(seg)[0].some(w=>/^lock/.test(w));};
 // The short common words of PROTECTED below. Their `words` matcher is used only by riskGate's own protected-path check
 // (which documents may take the light path); every other caller (merge-check's stop area and the change-kind guidance)
 // keeps `pattern`, the whole-path regular expression, so their fail-closed breadth does not change. The distinctive
@@ -38,7 +55,17 @@ const wordMatcher=(word,startOnly)=>{
 // in riskGate too: a stem names the area wherever it appears (automigrate, encrypt, unauthorized).
 const WORDS=new Set(['auth','login','session','acl','rbac','role','secret','token','pii','personal','access','guard','grant','owner','tenant','member','admin','sharing','model','api','route','contract','lock']);
 const START_ONLY=new Set(['lock','member','grant']);
-const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i'),...(WORDS.has(p)?{words:wordMatcher(p,START_ONLY.has(p))}:{})}));
+// #2882 (cause 1): the words and patterns whose hit keeps a change off the docs light path (which has no review) but not off
+// small-code, which keeps one independent review and CI: the code of an API, a route, an endpoint or a model is most of
+// a web backend (src/api/users.ts, routes/items.js, src/models/order.ts). What stays normal in them: a changed line naming
+// authorization (authz-line, as in any file) and the distinctive paths of PROTECTED (auth, login, permission, schema, .sql,
+// prisma, db/, migrat, ...). The spec and wire files (openapi, swagger, .proto, graphql, public/) are not soft. #2882
+// (option D): no line or content heuristic for authentication, route registrations or ORM models is added here: lists
+// of them kept leaking (a multi-line route registration, an ORM model under api/), and the protected tier buys only the
+// re-check after Medium and Low fixes. The Reviewer's rubric makes removing or weakening an authentication or
+// authorization check High (review-evidence verdictSection), and the one initial review runs in both tiers.
+const SOFT=new Set(['api','route','endpoint','model']);
+const rx=(category,...patterns)=>patterns.map(p=>({category,pattern:new RegExp(p,'i'),...(p==='lock'?{words:lockfileMatcher}:WORDS.has(p)?{words:wordMatcher(p,START_ONLY.has(p),NOT_THE_WORD[p])}:{}),...(SOFT.has(p)?{soft:true}:{})}));
 export const PROTECTED=[
  ...rx('auth/permission/secret/billing/personal data','auth','login','session','permission','acl','rbac','role','secret','credential','token','password','crypt','billing','payment','invoice','pii','privacy','personal','access','authz','authori[sz]','polic(y|ies)','guard','privilege','grant','owner','tenant','member','visib','entitle','admin','sharing'),
  ...rx('schema/migration/persistence','migrat','schema','\\.sql$','prisma','(^|/)db/','database','repositor','persist','model'),
@@ -161,10 +188,14 @@ export function riskGate(files,config){
    reasons.push(`${f.path}: changes the test area (tests are what the light path rests on)`);
   }
   else if(!lightKind(f.path))reasons.push(`${f.path}: not a plain document (code, a runner's configuration, test data or a dotfile can change what the tests check)`);
-  const hit=PROTECTED.find(p=>p.words?p.words(f.path):p.pattern.test(f.path));
+  const matches=p=>p.words?p.words(f.path):p.pattern.test(f.path);
+  const hit=PROTECTED.find(p=>!p.soft&&matches(p)),soft=!hit&&PROTECTED.find(p=>p.soft&&matches(p));
   if(hit){anyProtected=true;both(`${f.path}: protected path (${hit.category})`);}
   else if(extra.some(r=>r.test(f.path))){anyProtected=true;both(`${f.path}: protected path (config.protectedPaths)`);}
-  else{const more=SMALL_CODE_PROTECTED.find(p=>p.pattern.test(f.path));if(more)tierReasons.push(`${f.path}: protected path for small-code (${more.category})`);}
+  else{
+   if(soft){anyProtected=true;reasons.push(`${f.path}: protected path (${soft.category}; small-code keeps its independent review)`);}
+   const more=SMALL_CODE_PROTECTED.find(p=>p.pattern.test(f.path));if(more)tierReasons.push(`${f.path}: protected path for small-code (${more.category})`);
+  }
  }
  // #2179 (design C): a light change is docs only (every file passed lightKind), so no testCommand is needed or run for it.
  const docsOnly=files.length>0&&!anyProtected&&files.every(f=>PLAIN_DOCS.test(f.path));

@@ -77,9 +77,9 @@ Then(...nodeTest('x2179i, #2326: the commit is not this CLI\'s: --commit and --c
 const lineWith2=(out,re)=>{const l=out.split('\n').filter(x=>re.test(x)).at(-1);assert(l,`${re} in\n${out}`);return l;};
 
 Then(...nodeTest('--pre-commit chain: the test runs once before the Host\'s commit, the commit holds the tested tree, then the review launches',undefined,async t=>{
- const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const f=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const before=git(f.repo,'rev-parse','HEAD');
- fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');fs.writeFileSync(path.join(f.repo,'src/api/new.mjs'),'export const n=1;\n');
+ fs.writeFileSync(path.join(f.repo,'src/db/route.mjs'),'export const route=2;\n');fs.writeFileSync(path.join(f.repo,'src/db/new.mjs'),'export const n=1;\n');
  const result=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps,{msg:'fix: route 2'});
  assert.equal(result.exitCode,0,result.stdout);
  assert.equal(git(f.repo,'rev-parse','HEAD~1'),before,'one commit on top of the old HEAD');
@@ -142,13 +142,13 @@ Then(...nodeTest('#2348: --pre-commit warns of a square-time regular expression 
 // applies to it as to any command: review-run reads no Host setting and commits nothing. A commit on the default or
 // merge-target branch is still refused, by --pre-commit before the test.
 Then(...nodeTest('#2326: M1\'s counterexamples no longer hold: review-run never commits, the chain commits from any directory with the Host\'s own git',undefined,async t=>{
- const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const f=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  // A start directory whose settings deny git commit: review-run does not read them and does not commit; nothing in the
  // source reads Host settings or makes a commit (the Host runs the git of the chain and judges it).
  const start=path.join(f.root,'start');fs.mkdirSync(path.join(start,'.claude'),{recursive:true});
  fs.writeFileSync(path.join(start,'.claude','settings.json'),JSON.stringify({permissions:{deny:['Bash(git commit:*)']},hooks:{PreToolUse:[{matcher:'Bash',hooks:[{type:'command',command:'exit 2'}]}]}}));
  const before=git(f.repo,'rev-parse','HEAD');
- fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');
+ fs.writeFileSync(path.join(f.repo,'src/db/route.mjs'),'export const route=2;\n');
  const pre=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--pre-commit'],{...f.deps,cwd:start});
  assert.equal(pre.exitCode,0,pre.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),before,'review-run made no commit');assert.equal(git(f.repo,'diff','--cached','--name-only'),'');
  const src=fileURLToPath(new URL('../src/review-run.mjs',__origUrl)),code=fs.readFileSync(src,'utf8').split('\n').filter(line=>!/^\s*(?:\/\/|\*|\/\*\*)/.test(line)).join('\n');
@@ -276,8 +276,8 @@ Then(...nodeTest('#2326: --pre-commit refuses the default branch, the base\'s br
 },{mayskip:false}));
 
 Then(...nodeTest('#2326: after a review with a Medium open, the next command is the chain with git -C and a message file',undefined,async t=>{
- const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
- fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');
+ const f=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ fs.writeFileSync(path.join(f.repo,'src/db/route.mjs'),'export const route=2;\n');
  const r=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps,{msg:'fix: x'});
  assert.equal(r.exitCode,0,r.stdout);
  const q=shellArg(f.repo);
@@ -285,25 +285,25 @@ Then(...nodeTest('#2326: after a review with a Medium open, the next command is 
 },{mayskip:false}));
 
 Then(...nodeTest('--pre-commit chain: a failing test or a test that changes the tree ends the chain before the commit',undefined,async t=>{
- const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ const f=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n',testCommand:true});fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  const before=git(f.repo,'rev-parse','HEAD');
- fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');f.failTests(true);
+ fs.writeFileSync(path.join(f.repo,'src/db/route.mjs'),'export const route=2;\n');f.failTests(true);
  const failed=await runChain(chainFor(f,{args:` --base main --request-file ${shellArg(f.requestFile)}`}),f.deps);
  assert.equal(failed.exitCode,2,failed.stdout);assert.deepEqual(failed.ran,['review-run --pre-commit'],'the chain ended at the test');
  assert.equal(git(f.repo,'rev-parse','HEAD'),before,'no commit');
- assert.match(git(f.repo,'status','--porcelain'),/src\/api\/route\.mjs/,'the change stays uncommitted');
+ assert.match(git(f.repo,'status','--porcelain'),/src\/db\/route\.mjs/,'the change stays uncommitted');
  assert.match(failed.stdout,/が失敗した（exit 1）。commitしていない。Reviewerを起動していない。落ちたtest: ✖ add keeps strings \(1ms\)。直して同じ命令を実行する。log: /);assert.equal(failed.stdout.split('commitしていない').length,2,'said once');
  assert.equal(f.launches().length,0);
- const g=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
- const head=git(g.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(g.repo,'src/api/route.mjs'),'export const route=2;\n');
+ const g=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(g.requestFile,'原文');g.review(CLEAN);
+ const head=git(g.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(g.repo,'src/db/route.mjs'),'export const route=2;\n');
  const writer=`${JSON.stringify(process.execPath)} -e ${JSON.stringify("require('fs').writeFileSync('out.txt','x');console.log('ℹ tests 1')")}`;
  const changed=await runReviewRun([g.repo,'--base','main','--request-file',g.requestFile,'--test-command',writer,'--pre-commit'],{...g.deps,cwd:g.repo});
  assert.equal(changed.exitCode,2,changed.stdout);assert.equal(git(g.repo,'rev-parse','HEAD'),head,'no commit');
  assert.match(changed.stdout,/作業treeの内容が変わった。testした内容とcommitする内容が違うので止めた。commitしていない/);
  assert.equal(g.launches().length,0);
  // CodeRabbit on #2335: a test that switches to main at the same HEAD (the tree unchanged) ends the chain as well.
- const h=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(h.requestFile,'原文');h.review(CLEAN);
- fs.writeFileSync(path.join(h.repo,'src/api/route.mjs'),'export const route=2;\n');
+ const h=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(h.requestFile,'原文');h.review(CLEAN);
+ fs.writeFileSync(path.join(h.repo,'src/db/route.mjs'),'export const route=2;\n');
  const switcher=`${JSON.stringify(process.execPath)} -e ${JSON.stringify("require('child_process').execFileSync('git',['checkout','-q','-B','main']);console.log('ℹ tests 1')")}`;
  const switched=await runReviewRun([h.repo,'--base','main','--request-file',h.requestFile,'--test-command',switcher,'--pre-commit'],{...h.deps,cwd:h.repo});
  assert.equal(switched.exitCode,2,switched.stdout);assert.match(switched.stdout,/branch（main）/);assert.match(switched.stdout,/testの後に確かめた/);
@@ -334,8 +334,8 @@ Then(...nodeTest('--pre-commit chain: a light docs-only change needs and runs no
 },{mayskip:false}));
 
 Then(...nodeTest('--pre-commit: without a test to run it stops; with nothing to commit it stops too (an open Medium: the edit failed; else the review without a commit is named)',undefined,async t=>{
- const f=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
- const head=git(f.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(f.repo,'src/api/route.mjs'),'export const route=2;\n');
+ const f=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(f.requestFile,'原文');f.review(INITIAL);
+ const head=git(f.repo,'rev-parse','HEAD');fs.writeFileSync(path.join(f.repo,'src/db/route.mjs'),'export const route=2;\n');
  const none=await runReviewRun([f.repo,'--base','main','--request-file',f.requestFile,'--pre-commit'],{...f.deps,cwd:f.repo});
  assert.equal(none.exitCode,2,none.stdout);assert.equal(git(f.repo,'rev-parse','HEAD'),head,'no commit');
  assert.match(none.stdout,/--test-command '<testの命令>'を付ける.*commitしていない/);
@@ -347,7 +347,7 @@ Then(...nodeTest('--pre-commit: without a test to run it stops; with nothing to 
  assert.equal(again.exitCode,2,again.stdout);assert.match(again.stdout,/commitする変更が無い。.*Medium 1件が未解決のまま、HEADも変わっていない/);
  assert.equal(f.launches().length,1,'no launch');
  // A clean tree and no open finding: the chain stops before `git commit` (which would fail) and names the plain call.
- const c=setup(t,{file:'src/api/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(c.requestFile,'原文');c.review(CLEAN);
+ const c=setup(t,{file:'src/db/route.mjs',text:'export const route=1;\n'});fs.writeFileSync(c.requestFile,'原文');c.review(CLEAN);
  const clean=await runReviewRun([c.repo,'--base','main','--request-file',c.requestFile,'--test-command',c.given,'--pre-commit'],{...c.deps,cwd:c.repo});
  assert.equal(clean.exitCode,2,clean.stdout);assert.equal(c.launches().length,0);
  const plain=/commitせずに次を実行する: (node .*)$/m.exec(clean.stdout)?.[1];assert(plain&&!plain.includes('--pre-commit'),clean.stdout);

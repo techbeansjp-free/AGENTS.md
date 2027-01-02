@@ -306,11 +306,23 @@ export function mayRunOnMerge(text,{branches,paths}={}){
 // a flow indicator.
 const UNRESOLVED_CALL=/["']?\buses["']?\s*:\s*(?:[>|*&!]|"[^"\n]*\\|'[^'\n]*'')/;
 const LOCAL_CALL=/["']?\buses["']?\s*:\s*["']?\.\/(\.github\/workflows\/[^\s"'@#,}\]]+)/g;
+/** #2882 (cause 4): the text without its whole-line `#` comments (`# scripts/release.mjs waits for this run`), so a
+ * comment that names a release does not make a workflow deploy. Only a line whose first non-space character is `#` and
+ * that holds no quote, backtick or `$` is dropped: a `#` line holding a quote may be the rest of a string opened on a line
+ * before (`echo "Notes:` then `# heading" && npm publish`, CodeRabbit on PR #2884), and one holding a `$` or a backtick
+ * may run a command inside an unquoted here-document (`# $(npm publish)`, CodeRabbit on PR #2884). A `#` line holding
+ * none of them is a comment to YAML or to the shell, or plain text inside a string or a here-document. A comment at a
+ * line end and a `//` comment are kept (fail safe: reading more text can only find a deploy, #2882 re-check 6 Q1). */
+const withoutComments=text=>String(text).split(/\r?\n/).map(line=>/^\s*#[^"'`$]*$/.test(line)?'':line).join('\n');
+/** The text DEPLOY is read in: without comments, a method call `.release(` (os.release() of a probe) and an object key
+ * right after `{` or `,` written without a space (`{arch:x,release:y}` of a `node -e`; a YAML key has a space or a line
+ * end after its colon, so `release:` of a job or an event stays). `npm run deploy:prod` and `secrets.DEPLOY_HOOK` stay. */
+export const deployText=text=>withoutComments(text).replace(/\.release\s*\(/gi,'(').replace(/([{,]\s*)release:(?=\S)/gi,'$1:');
 /** Whether a workflow's text, or a local reusable workflow it calls (and so on), looks like deploy or release. */
 function deploys(entry,byName,seen=new Set()){
  if(seen.has(entry.name))return false;
  seen.add(entry.name);
- if(DEPLOY.test(entry.text))return true;
+ if(DEPLOY.test(deployText(entry.text)))return true;
  // A `uses:` value this reader cannot take as a literal path names a callee it does not follow, so it may deploy: a
  // block scalar (`>`, `|`), an alias (`*`), an anchor (`&`), a tag (`!`), a double-quoted value with an escape, or a
  // single-quoted value with an escaped quote.
