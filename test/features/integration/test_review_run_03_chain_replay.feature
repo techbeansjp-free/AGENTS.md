@@ -17,8 +17,8 @@ Feature: test_review_run_03_chain_replay
   Scenario: SCN-INT-REVIEW-RUN-03-CHAIN-REPLAY-005 #2340 M2: completion and same-HEAD replay both refuse submission when another review records open findings
     Then #2340 M2: completion and same-HEAD replay both refuse submission when another review records open findings
 
-  Scenario: SCN-INT-REVIEW-RUN-03-CHAIN-REPLAY-006 #2301 M20: review-run refuses light guidance when external review questions are relevant
-    Then #2301 M20: review-run refuses light guidance when external review questions are relevant
+  Scenario: SCN-INT-REVIEW-RUN-03-CHAIN-REPLAY-006 #2301 M20, #2876: review-run keeps light guidance when review questions are relevant
+    Then #2301 M20, #2876: review-run keeps light guidance when review questions are relevant
 
   Scenario: SCN-INT-REVIEW-RUN-03-CHAIN-REPLAY-007 #2301 M20: single and split rechecks carry questions from the full PR scope, excluding its base
     Then #2301 M20: single and split rechecks carry questions from the full PR scope, excluding its base
@@ -26,8 +26,8 @@ Feature: test_review_run_03_chain_replay
   Scenario: SCN-INT-REVIEW-RUN-03-CHAIN-REPLAY-008 completed question reporting remains visible when concurrent findings prevent submission
     Then completed question reporting remains visible when concurrent findings prevent submission
 
-  Scenario: SCN-INT-REVIEW-RUN-03-CHAIN-REPLAY-009 #2301 M18: completion and replay stop on a concurrent question until its exact evidence is carried
-    Then #2301 M18: completion and replay stop on a concurrent question until its exact evidence is carried
+  Scenario: SCN-INT-REVIEW-RUN-03-CHAIN-REPLAY-009 #2301 M18, #2876: completion and replay give the submission with a concurrent question, and a restart carries it
+    Then #2301 M18, #2876: completion and replay give the submission with a concurrent question, and a restart carries it
 
   Scenario: SCN-INT-REVIEW-RUN-03-CHAIN-REPLAY-010 same-HEAD replay refuses a changed terminal review even if the chain itself remains valid
     Then same-HEAD replay refuses a changed terminal review even if the chain itself remains valid

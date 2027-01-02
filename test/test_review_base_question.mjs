@@ -1,12 +1,11 @@
-// #2399: a review question left by another branch on a commit that is now in the merge target does not stop a PR that
-// only merged that target, even when the PR's review chain started from an older merge base; a question whose HEAD is
-// only in this PR's range keeps stopping it.
+// #2399, #2876: a review question left by another branch does not stop the PR's branch mapping (prReviewBranches), on a
+// commit now in the merge target or in this PR's own range, whatever tip is given: only open High and Medium stop it.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
-import {prReviewBranches,questionRecordsInRange,rememberQuestionHead} from '../src/review-ledger.mjs';
+import {prReviewBranches,rememberQuestionHead} from '../src/review-ledger.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
 
 function fixture(t){
@@ -24,65 +23,20 @@ function fixture(t){
  git('switch','-q','-c','published-topic',chainBase);commit('this PR');
  git('merge','-q','--no-ff','-m','update from main','main');const head=git('rev-parse','HEAD');
  const map=(h=head,baseTip=mainCommit)=>prReviewBranches(repo,'o/r','published-topic',{head:h,base:chainBase,baseTip});
- const unknown=error=>error.code==='ASC_CHAIN_UNREADABLE'&&/review questions and its mapping is unknown/.test(error.message);
- const inRange=(baseTip=mainCommit,branches=['published-topic'])=>questionRecordsInRange(repo,head,chainBase,branches,{baseTip}).map(record=>record.head??record);
- return {repo,git,commit,question,map,inRange,unknown,chainBase,mainCommit,head};
+ return {repo,git,commit,question,map,chainBase,mainCommit,head};
 }
 
-test('#2399 table: a question of another branch on a merge target commit, with an older chain base',t=>{
- // Each row: where the question's owner branch is when merge-check runs. The question's HEAD is a main commit.
+test('#2876 table: another branch\'s question stops no branch mapping, on a merge target commit or in this PR range',t=>{
  const rows=[
-  ['the owner branch was deleted after its review (the reported case)',f=>f.git('branch','-q','-D','proof-topic')],
-  ['the owner branch still points at the main commit it reviewed',()=>{}],
-  ['the owner branch went on with commits outside this PR',f=>{f.git('switch','-q','proof-topic');f.commit('later proof work');f.git('switch','-q','published-topic');}],
+  ['the owner branch was deleted after its review of a main commit',f=>{f.git('branch','-q','proof-topic',f.mainCommit);f.question('proof-topic',f.mainCommit);f.git('branch','-q','-D','proof-topic');}],
+  ['the owner branch still points at the main commit it reviewed',f=>{f.git('branch','-q','proof-topic',f.mainCommit);f.question('proof-topic',f.mainCommit);}],
+  ['a commit of this PR reviewed under another, deleted name',f=>{f.git('branch','-q','side-topic',f.head);f.question('side-topic',f.head);f.git('branch','-q','-D','side-topic');}],
+  ['the other name still points into this PR',f=>{f.git('branch','-q','side-topic',f.head);f.question('side-topic',f.head);}],
+  ['an owner whose tip is in this PR range',f=>{f.git('branch','-q','side-topic',f.mainCommit);f.question('side-topic',f.mainCommit);f.git('branch','-q','-f','side-topic',f.head);}],
+  ['a review of uncommitted content',f=>f.question('gone-topic',f.head,{committedOnly:false})],
  ];
  for(const [name,arrange] of rows){
-  const f=fixture(t);
-  f.git('branch','-q','proof-topic',f.mainCommit);f.question('proof-topic',f.mainCommit);arrange(f);
-  // Before #2403 (no merge target tip) the chain base alone made the question look like this PR's; criterion 1.
-  assert.throws(()=>f.map(f.head,null),f.unknown,`${name}: without the tip`);
-  assert.deepEqual(f.map().branches,['published-topic'],name);
- }
-});
-
-test('#2399: a question whose HEAD is only in this PR range keeps stopping it (criterion 2)',t=>{
- const rows=[
-  ['a commit of this PR reviewed under another, deleted name',f=>{f.git('branch','-q','side-topic',f.head);return f.head;},f=>f.git('branch','-q','-D','side-topic')],
-  ['the other name still points into this PR',f=>{f.git('branch','-q','side-topic',f.head);return f.head;},()=>{}],
-  // The question HEAD is in main, but its owner went on into this PR's commits: it may be this PR under another name.
-  ['an owner whose tip is in this PR range',f=>{f.git('branch','-q','side-topic',f.mainCommit);return f.mainCommit;},f=>f.git('branch','-q','-f','side-topic',f.head)],
- ];
- for(const [name,place,arrange] of rows){
-  const f=fixture(t);
-  f.question('side-topic',place(f));arrange(f);
-  assert.throws(()=>f.map(),f.unknown,name);
- }
- // The tip of the merge target that does not contain the question's HEAD (the chain base, or a tip Git lacks) changes nothing.
- const f=fixture(t);f.question('gone-topic',f.mainCommit);
- assert.throws(()=>f.map(f.head,f.chainBase),f.unknown,'the chain base given as the tip');
- assert.throws(()=>f.map(f.head,'f'.repeat(40)),f.unknown,'a tip Git does not have');
-});
-
-// The PR's own questions and detached ones are selected by questionRecordsInRange (both merge-check paths pass it the tip).
-test('#2399 table: questions this PR\'s records select, judged by the merge target tip as well as the chain base',t=>{
- const rows=[
-  // [name, record, stops with the tip]
-  ['this PR\'s branch reviewed a main commit it merged',f=>f.question('published-topic',f.mainCommit),false],
-  ['a detached review of a main commit with no branch association',f=>f.question(null,f.mainCommit),false],
-  ['a detached review of a main commit associated with this PR\'s branch',f=>f.question(null,f.mainCommit,{committedOnly:true,detachedBranches:['published-topic']}),false],
-  ['this PR\'s branch reviewed its own commit (criterion 2)',f=>f.question('published-topic',f.head),true],
-  ['a record without the committed scope is not shown to be merged',f=>f.question('published-topic',f.mainCommit,{}),true],
-  ['a review of uncommitted content is not shown to be merged by its HEAD',f=>f.question('published-topic',f.mainCommit,{committedOnly:false}),true],
-  ['a legacy record without owner or scope',f=>rememberQuestionHead(`${f.repo}/.git`,f.mainCommit),true],
- ];
- for(const [name,record,stops] of rows){
-  const f=fixture(t);record(f);
-  const selected=()=>{try{return f.inRange().length>0;}catch(error){if(error.code==='ASC_CHAIN_UNREADABLE')return true;throw error;}};
-  assert.equal(selected(),stops,name);
-  // Without the tip (or with a tip that does not contain the HEAD) the older chain base alone decides, as before.
-  for(const tip of [null,f.chainBase,'f'.repeat(40)]){
-   let kept;try{kept=f.inRange(tip).length>0;}catch(error){if(error.code!=='ASC_CHAIN_UNREADABLE')throw error;kept=true;}
-   assert.equal(kept,true,`${name}: tip ${tip}`);
-  }
+  const f=fixture(t);arrange(f);
+  for(const tip of [f.mainCommit,null,f.chainBase,'f'.repeat(40)])assert.deepEqual(f.map(f.head,tip).branches,['published-topic'],`${name}: tip ${tip}`);
  }
 });

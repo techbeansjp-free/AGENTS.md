@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {openChain,reviewStateDir,reviewRuns,reviewQuestionsAtHead,lightJudgement} from '../src/review-run.mjs';
+import {openChain,reviewStateDir,reviewRuns,lightJudgement} from '../src/review-run.mjs';
 import {runHostSession} from '../src/host-session.mjs';
 import {readInterruptedSplitPlan} from '../src/review-record.mjs';
 import {concurrentRetry,retryOnConcurrentChange,retainReviewInventory,verifyRetainedSplitSnapshots,readReviewSplitSnapshot,publishRecord,expandReviewDirs,loadReviewStatus,SPLIT_INDEX_FILE,SPLIT_PLAN_FILE} from '../src/review-evidence.mjs';
@@ -320,13 +320,13 @@ test('#2410 (4): given a record the light judgement depends on read cut off once
  const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
  assert.equal((await hostReview(f,f.repo,path.join(stateOf(f),'001','review'))).status,'completed');
  const head=git(f.repo,'rev-parse','HEAD'),base=git(f.repo,'merge-base','main','HEAD'),stateDir=reviewStateDir(f.repo);
- // Before #2410: openChain and reviewQuestionsAtHead with the caller's captures, no repeat.
+ // Before #2410: openChain with the caller's captures, no repeat.
  const before=tornOwnStatusUntilWait(t,f);
- assert.throws(()=>{const snapshots=new Map();openChain(f.repo,{stateDir,required:true,head,base,snapshots});reviewQuestionsAtHead(f.repo,head,base,snapshots);});
+ assert.throws(()=>{const snapshots=new Map();openChain(f.repo,{stateDir,required:true,head,base,snapshots});});
  before.restore();t.mock.restoreAll();
  const {waits}=tornOwnStatusUntilWait(t,f);
  const judged=lightJudgement(f.repo,{stateDir,head,base});
- assert.equal(judged.open,null);assert.deepEqual(judged.questions,[]);assert(judged.snapshots instanceof Map);assert.deepEqual(waits,DELAYS.slice(0,1));
+ assert.equal(judged.open,null);assert(judged.snapshots instanceof Map);assert.deepEqual(waits,DELAYS.slice(0,1));
 });
 
 test('#2410 (4): given the review history read cut off once, when review-run reads it (the same HEAD reviewed), then it is read again and the earlier result is given',async t=>{

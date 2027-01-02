@@ -797,16 +797,6 @@ function questionCountIssue(text,verdict,{legacy=false,saved=false}={}){
  * current rule). Readers that match ids (answers, sources, coverage) use this; readers of question debt use chain.questions.
  */
 export const identifiedQuestions=chain=>[...(chain?.questions??[]),...(chain?.settledQuestions??[])];
-/** Every relevant durable question must be represented by its original review or exact carried evidence. */
-export function questionCoverageProblem(records,entries,chain){
- const covered=record=>{
-  if(entries.some(entry=>entry.status.targetHead===record.head&&entry.status.review.verdict.question>0&&(!record.source||record.source===entry.statusSha256)))return true;
-  if(!record.source)return false;
-  const count=record.count??1;
-  return entries.some(entry=>(entry.status.review.carriedQuestions??[]).some(q=>carriedQuestionMatches(q,record)))&&identifiedQuestions(chain).filter(q=>q.source===record.source&&q.carried).length===count;
- };
- return records.every(covered)?null:'An earlier review question is absent from this evidence chain; restore and submit the review that raised it and its disposition';
-}
 /** Validate identity separately from the answer text: damaged identities cannot be repaired by retrying a response. */
 function questionIdentityProblem(review){
  const asked=review?.inScopeQuestions;
