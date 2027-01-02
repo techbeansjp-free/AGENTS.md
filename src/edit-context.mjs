@@ -42,7 +42,7 @@ const riskCheck=lazyModule('./risk-check.mjs',REQUIRE_ESM?undefined:await import
 import {readCommand,bareSedInPlaceScript,commandBody,lex} from './bash-writes.mjs';
 import {validNoticeId,noticeThread,validNoticeContext,noticeState,pendingContent,readMarker,publishNotice,publicationOutcome,removeIfSame} from './notice-delivery.mjs';
 import {deleteDecision,writtenRootDecision} from './delete-guard.mjs';
-import {memoryWriteDecision} from './memory-write.mjs';
+import {memoryWriteDecision,memoryWriteGuidance} from './memory-write.mjs';
 import {guided,kindsOf} from './write-guidance.mjs';
 import {literalVariants} from './literal-vars.mjs';
 // #2730: the external-change guard reads a variable that the text sets to fixed text as that text, a value built from
@@ -1087,11 +1087,11 @@ export function reviewNextGuidance(input,options={}){
 // #2179: the merge-grant rule comes first (the read of a PR before the merge sections), the model-selection rule with a launch.
 // #2246: the advice on a wait loop that never ends (src/wait-loop.mjs) comes last; it never refuses the call.
 // #2179: the entry rules of a worktree-create whose output is cut come first (entryGuidance).
-const OPERATION_GUIDANCE=[entryGuidance,grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance,bsdSedGuidance,reviewNextGuidance,waitLoopGuidance];
+const OPERATION_GUIDANCE=[entryGuidance,grantGuidance,mergeGuidance,submitGuidance,reviewLaunchGuidance,reviewCompleteGuidance,reviewUnpreparedGuidance,stepGuidance,modelGuidance,memoryWriteGuidance,bsdSedGuidance,reviewNextGuidance,waitLoopGuidance];
 function operationText(input,options,mark=true){
  const stateDir=options.stateDir??defaultStateDir();let read=null;
  // The transcript is read only when a rule is about to be given (alreadyRead; lazily, once per call).
- const o={env:options.decision?.env,packageRoot:options.packageRoot,platform:options.platform,once:onceGiven(input,stateDir,mark,options.storageReady),read:text=>(read??=alreadyRead(input,{stateDir,storageReady:options.storageReady}))(text)};
+ const o={env:options.decision?.env,home:options.decision?.home,packageRoot:options.packageRoot,platform:options.platform,once:onceGiven(input,stateDir,mark,options.storageReady),read:text=>(read??=alreadyRead(input,{stateDir,storageReady:options.storageReady}))(text)};
  return OPERATION_GUIDANCE.map(give=>{try{return give(input,o);}catch{return '';}}).filter(Boolean).join('\n\n');
 }
 // The whole hook output for one tool call: a decision alone (it does not use up the guidance: the call may not run, and

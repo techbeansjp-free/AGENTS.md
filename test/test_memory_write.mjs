@@ -1,4 +1,4 @@
-/** A Bash write into the Claude Code auto-memory is refused with the Write/Edit guidance (never asked, never allowed),
+/** A Bash write into the Claude Code auto-memory is refused with the Write/Edit guidance under ASC_MEMORY_GUARD=1 (never asked, never allowed; off by default, the guidance then comes as a note),
  * and a Claude Code session is told the same before its first command (the SessionStart hook: the memory line of the
  * short list of the ways to write, src/write-guidance.mjs). */
 import {test} from 'node:test';
@@ -96,6 +96,23 @@ test('after pushd, popd or inside a subshell a relative removal counts as in the
 test('#2681: the memory guard is off by default: a Bash write into the memory passes without ASC_MEMORY_GUARD=1',t=>{
  const l=layout(t);
  for(const env of [{},{ASC_MEMORY_GUARD:'0'}])assert.equal(toolDecision(bash(l,`echo x >> ${l.memory}/MEMORY.md`),{home:l.home,env}),null,JSON.stringify(env));
+});
+
+// #2681: a new session is not given the list of the ways to write (PR B), so with the guard off the way to write comes
+// with the result of the first Bash write into the memory (a note, the call is not refused), once per session
+test('#2681: with the memory guard off, the first Bash write into the memory gets the way to write as a note, once',t=>{
+ const l=layout(t),options={stateDir:path.join(l.home,'state'),decision:{home:l.home,env:{}}};
+ // the note counts as given once the transcript holds it (src/notice-delivery.mjs), as the Host writes it there
+ let n=0;
+ const run=command=>{const id=`m-${++n}`,out=JSON.parse(preToolUse(bash(l,command,{tool_use_id:id}),options)||'{}').hookSpecificOutput??{};
+  if(out.additionalContext)fs.appendFileSync(l.transcript,JSON.stringify({type:'attachment',attachment:{type:'hook_additional_context',toolUseID:id,content:[out.additionalContext]}})+'\n');return out;};
+ const first=run(`echo x >> ${l.memory}/MEMORY.md`);
+ assert.equal(first.permissionDecision,undefined);
+ assert.ok(first.additionalContext?.includes(MEMORY_WRITE_GUIDANCE),JSON.stringify(first));
+ assert.ok(!run(`echo y >> ${l.memory}/MEMORY.md`).additionalContext?.includes(MEMORY_WRITE_GUIDANCE),'once per session');
+ // a write elsewhere, and a read of the memory, get no note
+ const other=JSON.parse(preToolUse({...bash(l,`cat ${l.memory}/MEMORY.md`),session_id:'s2'},options)||'{}').hookSpecificOutput??{};
+ assert.ok(!other.additionalContext?.includes(MEMORY_WRITE_GUIDANCE),JSON.stringify(other));
 });
 
 test('the PreToolUse hook output is a deny with the guidance, and Write/Edit into the memory pass',t=>{

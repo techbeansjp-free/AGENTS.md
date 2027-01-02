@@ -119,20 +119,33 @@ function removesMemory(command,inside,cwd,home){
 /** #2681: whether ASC_MEMORY_GUARD turns the refusal on (1, on, true, yes); off by default (the coordinator's decision,
  * comment 8290078809: the Host's own confirmation of the write stays, and the memory line of the ways to write tells it). */
 export const memoryGuardOn=(env=process.env)=>/^(?:1|on|true|yes)$/i.test(String((env??process.env).ASC_MEMORY_GUARD??'').trim());
+// Whether the Bash command writes into this session's Claude Code memory (not a removal or a move out of it).
+function writesMemory(input,home){
+ if(input?.tool_name!=='Bash'||input?.asc_host==='codex')return false;
+ const command=input.tool_input?.command;
+ if(typeof command!=='string'||!/memory/i.test(command))return false;
+ const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
+ const dirs=sessionMemoryDirs(input.transcript_path,cwd,home);
+ if(!dirs.length)return false;
+ const inside=p=>within(p,dirs)||within(resolved(p),dirs);
+ const hit=readCommand(command).writes.some(w=>{const p=absolute(w,cwd,home);return p!==null&&inside(p);});
+ return hit&&!removesMemory(command,inside,cwd,home);
+}
 /** The PreToolUse decision on a Bash command that writes into this session's Claude Code memory: a deny with the
  * guidance, or null (always null unless ASC_MEMORY_GUARD is on). Any failure gives null (an ask would bring back the
  * approval this removes). */
 export function memoryWriteDecision(input,{home=os.homedir(),env=process.env}={}){
  try{
-  if(!memoryGuardOn(env)||input?.tool_name!=='Bash'||input?.asc_host==='codex')return null;
-  const command=input.tool_input?.command;
-  if(typeof command!=='string'||!/memory/i.test(command))return null;
-  const cwd=typeof input.cwd==='string'&&path.isAbsolute(input.cwd)?input.cwd:null;
-  const dirs=sessionMemoryDirs(input.transcript_path,cwd,home);
-  if(!dirs.length)return null;
-  const inside=p=>within(p,dirs)||within(resolved(p),dirs);
-  const hit=readCommand(command).writes.some(w=>{const p=absolute(w,cwd,home);return p!==null&&inside(p);});
-  if(!hit||removesMemory(command,inside,cwd,home))return null;
+  if(!memoryGuardOn(env)||!writesMemory(input,home))return null;
   return guided('deny','memory.bash',`${MEMORY_WRITE_GUIDANCE}同じ内容をWrite（新しいfile・全体の書換え）かEdit（一部の書換え）で書き直す。`);
  }catch{return null;}
+}
+/** #2681: with the guard off (the default), the same command is not refused; the way to write comes with its result
+ * instead, once per session (options.once), as a note that refuses nothing (a new session is not given the list of the
+ * ways to write any more, #2681 PR B, so without it nothing would tell the Agent before the next write). '' otherwise. */
+export function memoryWriteGuidance(input,options={}){
+ try{
+  if(memoryGuardOn(options.env??process.env)||!writesMemory(input,options.home??os.homedir()))return '';
+  return (options.once?.('memory-bash',MEMORY_WRITE_GUIDANCE)??true)?MEMORY_WRITE_GUIDANCE:'';
+ }catch{return '';}
 }
