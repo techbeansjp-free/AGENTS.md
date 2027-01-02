@@ -1,7 +1,7 @@
 import {performance} from 'node:perf_hooks';
 /** Node evaluation engine. Host owns this object and all adapters; Agents never do. */
 import {createVerificationGit} from './verification-git.mjs';
-import {LOCAL_GIT_TIMEOUT_MILLISECONDS,SOURCE_BATCH_BYTES,gitFailureMessage,withStdinFile,GIT_NULL_DEVICE} from './source-limits.mjs';
+import {LOCAL_GIT_TIMEOUT_MILLISECONDS,SOURCE_BATCH_BYTES,gitFailureMessage,withStdinFile,GIT_NULL_DEVICE,DIFF_SUBMODULES} from './source-limits.mjs';
 import {runBoundedVerification,verificationMemoryLimit} from './verification-resources.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -200,9 +200,9 @@ export class Controller {
     this.assertContract();
     const head=this.observeSource();
     this.git('merge-base','--is-ancestor',this.base,head);
-    const changed=this.git('diff','--no-ext-diff','--no-textconv','--name-only','-z',this.base,head).toString().split('\0').filter(Boolean);
+    const changed=this.git('diff','--no-ext-diff','--no-textconv',DIFF_SUBMODULES,'--name-only','-z',this.base,head).toString().split('\0').filter(Boolean);
     demand((allowEmpty || changed.length>0) && changed.every(p=>this.contract.allowedPaths.includes(p)),'Empty or unauthorized change');
-    const diff=this.gitLarge('diff','--no-ext-diff','--no-textconv','--binary',this.base,head);
+    const diff=this.gitLarge('diff','--no-ext-diff','--no-textconv',DIFF_SUBMODULES,'--binary',this.base,head);
     demand(this.git('rev-parse','HEAD').toString().trim()===head,'HEAD changed during observation');
     return {head,base:this.base,contract:digest(this.contract),diff:hash(diff),empty:changed.length===0};
   }

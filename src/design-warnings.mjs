@@ -20,6 +20,7 @@ import {createRequire} from 'node:module';
 import path from 'node:path';
 import {isCodePath,TEST_PATH} from './guidance-section.mjs';
 import {hunkSpans} from './review-context.mjs';
+import {DIFF_SUBMODULES} from './source-limits.mjs';
 
 // Node >=22.13 can load this synchronous ESM bundle on demand. Ordinary CLI commands do not load parsers.
 const requireParser=createRequire(import.meta.url);
@@ -372,8 +373,8 @@ function inspectScope(worktree,base,git,{reader,exactBase=false}){
  try{
   const from=git(worktree,['merge-base',base,'HEAD']);
   if(!from||exactBase&&from!==base)return unchecked('変更の起点を確かめられない');
-  const diff=git(worktree,['-c','core.quotePath=false','diff','-U0','--no-color','--no-ext-diff','--no-textconv','--src-prefix=a/','--dst-prefix=b/','--find-renames','--diff-filter=AMR',from,'--']);
-  changed=changedPaths(git(worktree,['diff','--no-color','--no-ext-diff','--no-textconv','--find-renames','--diff-filter=AMR','--name-status','-z',from,'--']));
+  const diff=git(worktree,['-c','core.quotePath=false','diff',DIFF_SUBMODULES,'-U0','--no-color','--no-ext-diff','--no-textconv','--src-prefix=a/','--dst-prefix=b/','--find-renames','--diff-filter=AMR',from,'--']);
+  changed=changedPaths(git(worktree,['diff',DIFF_SUBMODULES,'--no-color','--no-ext-diff','--no-textconv','--find-renames','--diff-filter=AMR','--name-status','-z',from,'--']));
   others=git(worktree,['ls-files','-z','--others','--exclude-standard']);
   if(diff===null||others===null||changed===null)return unchecked('変更の差分を読めない');
   // Only the lines the change added: a hunk that only removes lines (+N,0) adds none.

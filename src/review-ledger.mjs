@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
-import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce} from './source-limits.mjs';
+import {gitPathOutput,gitPathFile,validBranchName,ISOLATED_GIT_ARGS,isolatedGitEnv,readGitOnce,DIFF_SUBMODULES} from './source-limits.mjs';
 import {REVIEW_RUN_NAME,STATE_DIR,reviewSchemaOk,loadReviewStatus,verifyEvidenceChain,identifiedQuestions,validDetachedBranches,entryProblem as reviewEntryProblem,reviewGroupIdentityProblem,reviewLocationProblem,validRetainedReviewReference,linkedReviewGroup,previousReviewChainFiles,reviewTransitions,transitionOf,MERGE_RESOLUTION_KIND,DELTA_KIND,carriedScopeMatches,carriedProblem,readSplitPlan,resolveReviewLocation,readRetainedSplitIndex,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,readReviewEvidenceFile,retainReviewInventory,noteConcurrentChange,publishRecord,parseVerdict,verifiedQuestionFailure,emptyQuestionRecord} from './review-evidence.mjs';
 import {originRepository} from './delegation-check.mjs';
 import {sameRepositoryName} from './question-decisions.mjs';
@@ -438,7 +438,7 @@ function verifySuffixGroup(common,entries,from,to,snapshots,emptyQuestions=false
   const history=run(['rev-list','--first-parent','--ancestry-path',`${from}..${to}`]).trim().split('\n');
   if(!history.length||!validHead(history.at(-1))||history[0]!==to||run(['show','-s','--format=%P',history.at(-1)]).trim().split(' ')[0]!==from)throw baseReviewError('suffix is not a continuous first-parent base interval');
  }
- const diffArgs=['diff','--no-color','--no-ext-diff','--no-textconv'];
+ const diffArgs=['diff','--no-color','--no-ext-diff','--no-textconv',DIFF_SUBMODULES];
  const names=paths=>run([...diffArgs,'--name-only','--no-renames','-z',from,to,'--',...paths]).split('\0').filter(Boolean).sort();
  const changed=names([]),changedHash=sha256(changed.join('\0')),coveredPaths=new Set();
  const raw=run([...diffArgs,'--raw','--no-renames','-z',from,to,'--']).split('\0');

@@ -11,7 +11,7 @@ import {hostSandboxGuidance} from './host-sandbox-guidance.mjs';
 import {hostMaskedPaths} from './host-masked-paths.mjs';
 import {localConfig,hasTestCommand} from './risk-check.mjs';
 import {DELEGATION_HINT} from './session-request.mjs';
-import {GIT_NULL_DEVICE,gitFailureMessage,gitPathOutput} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitFailureMessage,gitPathOutput,DIFF_SUBMODULES} from './source-limits.mjs';
 import {sectionsFor,sectionText,skillFile,ascCli,shellArg,commitChain,NO_CD_IN_CHAIN,TEST_PLACEHOLDER,TEST_PLACEHOLDER_NOTE,IMPLEMENTATION,WRITING,GUIDANCE_MAX_BYTES} from './guidance-section.mjs';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitEnvironment=()=>Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
@@ -188,7 +188,7 @@ export function verifyWorktree(directory,base,ownerFile){
   }
   throw Error('Commit intended changes before verification; preserve unrelated work separately');
  }
- const names=gitRaw(repo,['diff','--name-only','--no-renames','-z',baseHead,start.head]).toString().split('\0').filter(Boolean);
+ const names=gitRaw(repo,['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',baseHead,start.head]).toString().split('\0').filter(Boolean);
  const allowedNames=new Set(contract.allowedPaths);
  if(names.some(p=>!allowedNames.has(p)))throw Error('Changes exceed owner scope');
  // Owner-selected commands run in the current Host environment, unlike internal Git observations.

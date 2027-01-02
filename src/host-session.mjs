@@ -8,7 +8,7 @@ import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {sessionRpc} from './session-rpc.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput,oneGitReadPass,gitQuoted} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,oneGitReadPass,gitQuoted,DIFF_SUBMODULES} from './source-limits.mjs';
 import {codexRuntimeRoots,sandboxFilesystemBase,MACOS_MIN_CODEX_VERSION} from './codex-runtime.mjs';
 import {reviewAuthorizationSection,authorizationRemediation} from './authz-guidance.mjs';
 import {ascCli,shellArg,commitChain,skillFile,defaultPackageRoot,guidanceOf} from './guidance-section.mjs';
@@ -184,7 +184,7 @@ function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolved
  try{mergeBase=run(['merge-base',baseCommit,targetHead]).trim();}catch{throw Error('diff-base and the target HEAD have no merge base');}
  const names=spec=>{
   const list=args=>run(args).split('\0').filter(Boolean);
-  return [...new Set([...list(['diff','--name-only','--no-renames','-z',mergeBase,targetHead,...spec]),...list(['diff','--name-only','--no-renames','-z',targetHead,...spec]),...list(['ls-files','--others','--exclude-standard','-z',...spec])])].sort();
+  return [...new Set([...list(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',mergeBase,targetHead,...spec]),...list(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',targetHead,...spec]),...list(['ls-files','--others','--exclude-standard','-z',...spec])])].sort();
  };
  const changed=names(['--']),covered=paths.length?names(['--',...paths]):changed;
  const scope={changedPaths:changed.length,changedPathsSha256:pathSetHash(changed)};
@@ -195,7 +195,7 @@ function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolved
   let out;try{out=run(args,{maxBuffer:maxBytes-used+1,...options});}catch(error){if(error.tooLarge)throw tooLarge('exceeds');throw error;}
   used+=Buffer.byteLength(out);if(used>maxBytes)throw tooLarge('exceeds');return out;
  };
- const spec=['--',...paths],options=['--no-color','--no-ext-diff','--no-textconv'];
+ const spec=['--',...paths],options=['--no-color','--no-ext-diff','--no-textconv',DIFF_SUBMODULES];
  // #2753: a re-check after merges of the base shows the change the PR made since the previous review, the base's changes
  // that overlap the PR's lines and the resolutions (reducedRecheckDiff); the whole diff is kept as evidence beside it.
  const fullCommitted=reduced?run(['diff',...options,mergeBase,targetHead,...spec]):null;
@@ -205,7 +205,7 @@ function reviewDiffWholeNow({targetDirectory,targetHead,base,baseCommit:resolved
  const committedSpec=matched.length?[...spec,...matched.map(file=>`:(exclude,literal)${file}`)]:spec;
  const committed=reduced?diffRun(['diff',...options,reduced.tree,targetHead,...spec]):diffRun(['diff',...options,mergeBase,targetHead,...committedSpec]);
  const matchedSection=matched.length?`### matched the official release ${distribution.to} (${distribution.release.tag}, tarball sha256 ${distribution.release.tarballSha256}), not shown: ${matched.length} committed path(s) whose entries are exactly what project-assets of that release writes on the merge base ${mergeBase} (checked by machine; merge-check checks it again)\n${matched.map(file=>`${JSON.stringify(file)}\n`).join('')}`:'';
- const overlap=reduced?run(['diff','--no-renames','-z','--name-only',reduced.start,reduced.baseCommit,...spec]).split('\0').filter(Boolean).map(file=>baseOverlapDiff(run,{start:reduced.start,previous:mergeBase,base:reduced.baseCommit,file})).join(''):'';
+ const overlap=reduced?run(['diff',DIFF_SUBMODULES,'--no-renames','-z','--name-only',reduced.start,reduced.baseCommit,...spec]).split('\0').filter(Boolean).map(file=>baseOverlapDiff(run,{start:reduced.start,previous:mergeBase,base:reduced.baseCommit,file})).join(''):'';
  const uncommitted=diffRun(['diff',...options,targetHead,...spec]);
  const untracked=run(['ls-files','--others','--exclude-standard','-z',...spec]).split('\0').filter(Boolean);
  // A nested repository is listed as `dir/` and cannot be diffed as a file; it is named instead.
@@ -231,7 +231,7 @@ const hunkRanges=text=>[...String(text).matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:
  * PR changed up to the previous review (git diff start previous), with the file's header; '' when none does.
  */
 function baseOverlapDiff(run,{start,previous,base,file}){
- const options=['--no-color','--no-ext-diff','--no-textconv','--no-renames'],spec=['--',`:(literal)${file}`];
+ const options=['--no-color','--no-ext-diff','--no-textconv','--no-renames',DIFF_SUBMODULES],spec=['--',`:(literal)${file}`];
  const pr=hunkRanges(run(['diff',...options,'-U0',start,previous,...spec]));
  if(!pr.length)return '';
  const text=run(['diff',...options,'-U0',start,base,...spec]),at=text.search(/^@@ /m);
@@ -381,7 +381,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  const names=args=>run(args).split('\0').filter(Boolean);
  // A change list for baseMergeVerdict: each changed path with the content hash and mode it ends in (renames not paired).
  const rawChanges=(from,to)=>{
-  const parts=names(['diff','--raw','--no-renames','--no-abbrev','-z',from,to]),list=[];
+  const parts=names(['diff',DIFF_SUBMODULES,'--raw','--no-renames','--no-abbrev','-z',from,to]),list=[];
   for(let at=0;at+1<parts.length;at+=2){const [,mode,,sha,status]=parts[at].slice(1).split(' ');list.push({filename:parts[at+1],status:status==='D'?'removed':'modified',sha,mode});}
   return list;
  };
@@ -390,7 +390,7 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  // are its candidates); rev-list lists the newest first, so the commits after commit i are those before it in the list.
  for(const [index,[sha,first,...others]] of commits.entries()){
   touched[index]=new Set();
-  if(!others.length){for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','--no-renames','-z',sha])){paths.add(file);touched[index].add(file);}continue;}
+  if(!others.length){for(const file of names(['diff-tree',DIFF_SUBMODULES,'--no-commit-id','--name-only','-r','--no-renames','-z',sha])){paths.add(file);touched[index].add(file);}continue;}
   const fromBase=others.every(parent=>{try{run(['merge-base','--is-ancestor',parent,baseCommit]);return true;}catch{return false;}});
   if(fromBase){
    baseMerges++;
@@ -399,15 +399,15 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
    // Its base side stays a candidate for a later commit that touches it.
    if(others.length===1&&reproducedMerge(top,{merge:sha,pr:first,base:others[0]}).clean===true){
     const start=run(['merge-base',first,others[0]]).trim();
-    for(const file of names(['diff','--name-only','--no-renames','-z',start,others[0]]))candidates.push({index,parent:others[0],file,dropped:false});
+    for(const file of names(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',start,others[0]]))candidates.push({index,parent:others[0],file,dropped:false});
     continue;
    }
-   for(const file of names(['diff-tree','--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
+   for(const file of names(['diff-tree',DIFF_SUBMODULES,'--no-commit-id','--name-only','-r','-c','-z',sha]))paths.add(file);
    // A resolution that takes one side whole matches that parent, so -c leaves it out. Also include the paths a side
    // changed since the merge base that the merge does not keep as that side had them: a dropped PR or base change.
    // Paths where the merge result differs from the PR side; a path the merge kept as the PR side had it shows nothing
    // in the diff since the previous HEAD.
-   const fromFirst=new Set(names(['diff','--name-only','--no-renames','-z',first,sha]));
+   const fromFirst=new Set(names(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',first,sha]));
    for(const other of others){
     const start=run(['merge-base',first,other]).trim();
     // #2306: the judgement merge-check makes of this merge (base-merge.mjs). Every path it would refuse the merge for
@@ -418,10 +418,10 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
     // lines and dropped base lines also differs from the PR side, so fromFirst alone does not tell it from a clean
     // combination. Without merge-tree (Git before 2.38) or for an octopus merge, every such path is treated as dropped.
     let fromAuto=null;
-    if(others.length===1)try{const tree=run(['merge-tree','--write-tree','--no-messages',first,other],{codes:[0,1]}).split('\n')[0].trim();if(/^[0-9a-f]{40,64}$/.test(tree))fromAuto=new Set(names(['diff','--name-only','--no-renames','-z',tree,sha]));}catch{/* unsupported: fromAuto stays null */}
+    if(others.length===1)try{const tree=run(['merge-tree','--write-tree','--no-messages',first,other],{codes:[0,1]}).split('\n')[0].trim();if(/^[0-9a-f]{40,64}$/.test(tree))fromAuto=new Set(names(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',tree,sha]));}catch{/* unsupported: fromAuto stays null */}
     for(const [side,from] of [[first,start],[other,start]]){
-     const changed=new Set(names(['diff','--name-only','--no-renames','-z',from,side])),notKept=new Set();
-     for(const file of names(['diff','--name-only','--no-renames','-z',side,sha]))if(changed.has(file)){paths.add(file);notKept.add(file);}
+     const changed=new Set(names(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',from,side])),notKept=new Set();
+     for(const file of names(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',side,sha]))if(changed.has(file)){paths.add(file);notKept.add(file);}
      // A base change the merge drops while keeping the PR side unchanged leaves no trace in the diff since the previous
      // HEAD, and neither does one a later change undoes (also a base-only change the merge took cleanly). Every path the
      // base side changed is a candidate; which are shown is known only after the loop.
@@ -429,9 +429,9 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
     }
    }
   }
-  else for(const file of names(['diff','--name-only','--no-renames','-z',first,sha])){paths.add(file);touched[index].add(file);}
+  else for(const file of names(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',first,sha])){paths.add(file);touched[index].add(file);}
  }
- const uncommitted=names(['diff','--name-only','--no-renames','-z',targetHead]);
+ const uncommitted=names(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',targetHead]);
  for(const file of [...uncommitted,...names(['ls-files','--others','--exclude-standard','-z'])])paths.add(file);
  // The re-check is shown the base side against the files in the target for a path the base side changed whose change
  // the merge dropped, or that a later commit (not a base merge) or the uncommitted change touches: undoing the base
@@ -448,14 +448,14 @@ export function remediationScope({targetDirectory,targetHead,previousHead,base,s
  // the diff of such a path since the previous HEAD also shows the base's lines Git merged into it. Without a reached question
  // nothing changes.
  if(!paths.size&&sameHeadQuestion){
-  const own=names(['diff','--name-only','--no-renames','-z',run(['merge-base',baseCommit,targetHead]).trim(),targetHead]);
+  const own=names(['diff',DIFF_SUBMODULES,'--name-only','--no-renames','-z',run(['merge-base',baseCommit,targetHead]).trim(),targetHead]);
   if(own.length)return {diffBase:previousHead,paths:own.map(file=>`:(literal)${file}`),merges:merges.length,baseSideDiff:'',baseSidePaths:[],note:`Only ${baseMerges} clean merge(s) of ${base} follow the previous review's HEAD; the diff since it is limited to the ${own.length} paths this change makes against ${base} (where both sides changed a path, Git's automatic merge also brought the base's lines into it). Independently verify the requested question against the existing committed implementation and tests; answer whether it has already been resolved.`};
  }
  // #2489: when the caller found the range to be only base merges as merge-check reads them (baseMergesSince: two
  // parents each, the previous HEAD on the first-parent line, no other commit), the code tells review-run this is not a
  // stop to fix (merge-check accepts the existing chain); the message stays for host-session itself.
  if(!paths.size)throw Object.assign(Error(`Only merges of ${base} without conflict changes follow the previous review's HEAD ${previousHead}; there is nothing to re-check (merge-check accepts clean merges of the base, also where both sides made the same change to a path). If merge-check still reports one of them as not clean, GitHub and this clone read the merge differently (for example a base that is behind here): update the base and run this command again, or run a full review with --diff-base <base>.${fullReviewWay(targetDirectory,base)}`),onlyBaseMerges?{code:'ASC_NOTHING_TO_RECHECK'}:{});
- const options=['--no-color','--no-ext-diff','--no-textconv'];
+ const options=['--no-color','--no-ext-diff','--no-textconv',DIFF_SUBMODULES];
  const baseSideDiff=[...baseSide.values()].map(({parent,file})=>`### git diff ${parent} -- ${file}\n${run(['diff',...options,parent,'--',`:(literal)${file}`])}`).join('');
  if(Buffer.byteLength(baseSideDiff)>REVIEW_DIFF_MAX_BYTES)throw Error(`The base merges since the previous review's HEAD ${previousHead} differ from the base on more than ${REVIEW_DIFF_MAX_BYTES} bytes of changed paths; run a full review with --diff-base <base>.${fullReviewWay(targetDirectory,base)}`);
  // #2753: when every merge since the previous review is a merge of the base (one base parent each, the last one holding

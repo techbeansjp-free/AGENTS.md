@@ -1,5 +1,5 @@
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';
-import {ISOLATED_GIT_ARGS,isolatedGitEnv,gitPathOutput} from './source-limits.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv,gitPathOutput,DIFF_SUBMODULES} from './source-limits.mjs';
 
 /**
  * #2306: one judgement of "a merge of the base that resolved nothing by hand", used where a check is launched
@@ -144,10 +144,10 @@ export function reproducedMerge(directory,{merge,pr,base}){
   if(auto.status===1)return refuse("Git's automatic merge of the two sides conflicts at",auto.stdout.split('\n').slice(1).map(line=>line.split('\t')[1]).filter(Boolean).filter((file,i,all)=>all.indexOf(file)===i));
   const tree=auto.stdout.split('\n')[0].trim(),actual=lines(['rev-parse','--verify',`${merge}^{tree}`]);
   if(!OID.test(tree)||!actual)return unknown('Git could not read the trees to compare');
-  if(tree!==actual[0])return refuse("the merge differs from Git's automatic merge of the two sides (a change by hand, or a merge driver other than Git's own) at",(lines(['diff','--name-only','--no-renames',tree,merge])??[]));
+  if(tree!==actual[0])return refuse("the merge differs from Git's automatic merge of the two sides (a change by hand, or a merge driver other than Git's own) at",(lines(['diff',DIFF_SUBMODULES,'--name-only','--no-renames',tree,merge])??[]));
   // path -> "mode sha" or null (removed): the end state of each path a diff changes.
   const raw=(from,to)=>{
-   const r=git(['diff','--raw','--no-renames','--no-abbrev','-z',from,to]);if(!r)return null;
+   const r=git(['diff',DIFF_SUBMODULES,'--raw','--no-renames','--no-abbrev','-z',from,to]);if(!r)return null;
    // (CodeRabbit) A path that is not UTF-8 would be read as another name, whose patches are empty: not answered.
    if(r.stdout.includes('\uFFFD'))return null;
    const parts=r.stdout.split('\0'),out=new Map();
@@ -158,7 +158,7 @@ export function reproducedMerge(directory,{merge,pr,base}){
   if(!prSide||!baseSide||!applied)return unknown('Git could not list the changes of the two sides');
   const extra=[...applied.keys()].filter(file=>!prSide.has(file));
   if(extra.length)return refuse('the merge changed paths the PR side did not change:',extra);
-  const patch=(from,to,file)=>{const r=git(['diff','-U0','--no-color','--no-ext-diff','--no-textconv','--no-renames',from,to,'--',`:(literal)${file}`],[0],'latin1');return r?r.stdout:null;};
+  const patch=(from,to,file)=>{const r=git(['diff',DIFF_SUBMODULES,'-U0','--no-color','--no-ext-diff','--no-textconv','--no-renames',from,to,'--',`:(literal)${file}`],[0],'latin1');return r?r.stdout:null;};
   const lost=[];
   for(const [file,state] of prSide){
    if(baseSide.has(file)&&baseSide.get(file)===state){if(applied.has(file))lost.push(file);continue;}

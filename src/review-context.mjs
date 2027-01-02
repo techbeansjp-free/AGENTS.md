@@ -32,7 +32,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {projectContext} from './project-context.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput,readGitOnce} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,readGitOnce,DIFF_SUBMODULES} from './source-limits.mjs';
 import {ascInstallScope} from './project-assets.mjs';
 import {fenceOf} from './review-evidence.mjs';
 
@@ -235,7 +235,7 @@ export function reviewContextSection({targetDirectory,targetHead,diff,rulePaths=
   }
   left();
   // 2. changed files: the line numbers of the working tree come from one diff of it against the merge base.
-  const spans=hunkSpans(git(top,['-c','core.quotePath=false','diff','--no-color','--no-ext-diff','--no-textconv','--no-renames','-U0',diff.record.mergeBase,'--',...diff.record.coveredPathList]));
+  const spans=hunkSpans(git(top,['-c','core.quotePath=false','diff','--no-color','--no-ext-diff','--no-textconv',DIFF_SUBMODULES,'--no-renames','-U0',diff.record.mergeBase,'--',...diff.record.coveredPathList]));
   const givenNames=new Set(given.map(item=>item.path));
   for(const rel of diff.record.coveredPathList){
    if(givenNames.has(rel))continue;

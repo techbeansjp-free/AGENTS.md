@@ -41,7 +41,7 @@ import {originRepository} from './delegation-check.mjs';
 import {readOnlyGh,githubComRunner,settledQuestionDecisions,chainFindingList,findingsIdentified,designDecisionReference,DESIGN_DECISION_LINE,capped} from './question-decisions.mjs';
 import {ascCli,shellArg,commitChain} from './guidance-section.mjs';
 import {currentBranch,relatedReviewBranches,reviewRetirementChain,reviewScopeContains} from './review-ledger.mjs';
-import {gitPathOutput,validBranchName} from './source-limits.mjs';
+import {gitPathOutput,validBranchName,DIFF_SUBMODULES} from './source-limits.mjs';
 import {distributedAssetDigests} from './project-assets.mjs';
 import {CODE_GRAPH_RECHECK_HEADING,codeGraphDiffSection,codeGraphUnconfirmed} from './code-graph-diff.mjs';
 import {designWarnings,DESIGN_QUESTION,designWarningScopes,compareDesignWarnings,WARN_MAX} from './design-warnings.mjs';
@@ -1736,7 +1736,7 @@ export function smallCodeTaken(worktree,{entries,head,base,risk=()=>defaultRiskC
    if(chain.counts.medium!==0)return null;
    // The commits other than the clean merges change test files only (as merge-check reads each of them).
    for(const [parent,sha] of commits){
-    const changed=git(worktree,['diff','--no-renames','--name-only',parent,sha]);
+    const changed=git(worktree,['diff',DIFF_SUBMODULES,'--no-renames','--name-only',parent,sha]);
     if(changed===null||!changed||changed.split('\n').some(p=>!isTestFile(p)))return null;
    }
   }

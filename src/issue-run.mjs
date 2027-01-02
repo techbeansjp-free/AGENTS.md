@@ -2,7 +2,7 @@ import {performance} from 'node:perf_hooks';
 /** Owner-enumerated Issues only. No discovery daemon, merge or imported completion receipts. */
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {Controller} from './controller.mjs';
-import {gitPathOutput} from './source-limits.mjs';
+import {gitPathOutput,DIFF_SUBMODULES} from './source-limits.mjs';
 import {authorityCommandRootsValidator} from './authority-command.mjs';
 import {compileGoal} from './goal-plan.mjs';import {createExecutionBudget} from './execution-budget.mjs';
 import {assertWorkLocation} from './migration.mjs';import {runControllerThread} from './unit-thread.mjs';
@@ -67,7 +67,7 @@ export async function runIssues(input,{onEvent=()=>{},execute}={}){
    const upstream=new Controller({...prior.request,implementer:'dependency-observation'}),downstream=new Controller({...issue.request,implementer:'dependency-observation'});
    demand(upstream.git('rev-parse','HEAD').toString().trim()===target.head,'Dependency HEAD changed; revalidation required');
    const expected=upstream.blobs(target.head),actual=downstream.blobs(downstream.git('rev-parse','HEAD').toString().trim());
-   const changed=upstream.git('diff','--no-ext-diff','--no-textconv','--name-only','-z',prior.request.base,target.head).toString().split('\0').filter(Boolean);
+   const changed=upstream.git('diff','--no-ext-diff','--no-textconv',DIFF_SUBMODULES,'--name-only','-z',prior.request.base,target.head).toString().split('\0').filter(Boolean);
    for(const name of changed.filter(p=>reads.some(q=>overlap(p,q)))){const a=expected.get(name),b=actual.get(name);demand((!a&&!b)||(a&&b&&a.mode===b.mode&&a.bytes.equals(b.bytes)),'Dependency output not integrated; owner base update or Goal integration required');}
   }
  };
