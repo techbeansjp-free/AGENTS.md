@@ -1448,6 +1448,8 @@ export function preCommitTested({stateDir,worktree,base,o,recheck,bound,last,for
  if(record?.schema!==PRE_COMMIT_SCHEMA||record.status!=='passed'||!record.plan||!record.x)return null;
  // #2784: the pass of preCommitCommand only lets the commit through; the review verifies the whole test at HEAD.
  if(record.plan.preCommit!==undefined)return null;
+ // A test run in another directory (a relative command runs other tests there; CodeRabbit on #2873) is not this call's.
+ if(record.dir!==runDirectory(worktree))return null;
  const head=git(worktree,['rev-parse','HEAD']),tree=git(worktree,['rev-parse','HEAD^{tree}']);
  if(!head||tree!==record.tree||record.base!==base||record.chain!==(last?.outputDir??null)||git(worktree,['status','--porcelain'])!=='')return null;
  const p=testPlan({worktree,base,o,recheck,bound,tree,forced});

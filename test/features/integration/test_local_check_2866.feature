@@ -21,3 +21,7 @@ Feature: test_local_check_2866
   @REQ-LOCALTEST-001
   Scenario: SCN-INT-LOCAL-CHECK-2866-005 #2866: review-run records no pass for a HEAD committed after its verification
     Then #2866: review-run records no pass for a HEAD committed after its verification
+
+  @REQ-LOCALTEST-001
+  Scenario: SCN-INT-LOCAL-CHECK-2866-006 #2866: the review after the commit takes a --pre-commit pass only from the same directory
+    Then #2866: the review after the commit takes a --pre-commit pass only from the same directory

@@ -6,7 +6,7 @@ import {Then,nodeTest} from '../../support/node-test.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {runReviewRun,reviewStateDir,runVerification} from '../../../src/review-run.mjs';
+import {runReviewRun,reviewStateDir,runVerification,preCommitTested} from '../../../src/review-run.mjs';
 import {recheckTestGate,recordGateTest,passedGateTest} from '../../../src/host-session.mjs';
 import {localCheck,verifyLocalCheck} from '../../../src/local-check.mjs';
 import {loadReviewStatus} from '../../../src/review-evidence.mjs';
@@ -106,4 +106,20 @@ Then(...nodeTest('#2866: review-run records no pass for a HEAD committed after i
  const r=await f.run(['--request-file',f.requestFile],{runVerification:options=>{const v=runVerification(options);f.commit('lib/later.mjs','export const later=1;\n','later');later=git(f.repo,'rev-parse','HEAD');return v;}});
  assert.ok(later,r.stdout);assert.equal(f.testRuns(),1);
  assert.equal(passedGateTest(f.repo,f.given),null,'the verified pass is not bound to the later tree');
+},{mayskip:false}));
+
+// CodeRabbit on #2873 (252b288ce): the review-run after the commit takes the --pre-commit pass only when it ran in the same
+// directory; one run in a subdirectory is verified again (and so never recorded as a pass of the top directory).
+Then(...nodeTest('#2866: the review after the commit takes a --pre-commit pass only from the same directory',undefined,async t=>{
+ const f=setup(t);fs.writeFileSync(path.join(f.repo,'lib','calc.mjs'),'export const add=(a,b)=>Number(a)+Number(b);\n');
+ const pre=await runReviewRun([f.repo,'--base','main','--pre-commit','--test-command',f.given],f.deps);assert.equal(pre.exitCode,0,pre.stdout);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ const stateDir=reviewStateDir(f.repo),file=path.join(stateDir,'pre-commit.json'),record=JSON.parse(fs.readFileSync(file,'utf8'));
+ assert.equal(record.dir,fs.realpathSync(f.repo),'the record names where the test ran');
+ const tested=()=>preCommitTested({stateDir,worktree:f.repo,base:'main',o:{testCommand:f.given},recheck:false,bound:null,last:null});
+ assert.ok(tested(),'the same directory');
+ fs.writeFileSync(file,JSON.stringify({...record,dir:fs.realpathSync(path.join(f.repo,'lib'))}));
+ assert.equal(tested(),null,'run in lib/');
+ const {dir:_dir,...old}=record;fs.writeFileSync(file,JSON.stringify(old));
+ assert.equal(tested(),null,'a record that names no directory');
 },{mayskip:false}));
