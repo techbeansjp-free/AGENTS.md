@@ -566,7 +566,7 @@ function changedDir(cw,seen,base,vars,ctx){
 
 /** null, or {decision: 'deny', reason} of the first refused target in a Bash command.
  * ctx.cwd null: the directory is not known (after a cd that is not static). */
-export function checkDelete(command,ctx,depth=0,vars=new Map()){
+function checkDelete(command,ctx,depth=0,vars=new Map()){
  if(typeof command!=='string'||!mayHold(HINT,command))return null;
  let base=ctx.cwd;const scopes=[];
  for(const cmd of commands(lex(command))){
