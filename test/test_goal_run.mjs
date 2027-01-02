@@ -6,6 +6,9 @@ import {executionHost} from '../src/execution-host.mjs';
 import {prepareGoalRestart,restartGoal} from '../src/goal-restart.mjs';
 import {runAdaptive,adoptProposal,validateDelegation,verificationCatalog} from '../src/adaptive-run.mjs';import {validateVerification} from '../src/goal-propose.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';import {runGoal,singleUnitContract,unitObligations} from '../src/goal-run.mjs';import {hash,digest} from '../src/controller.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const enabled=process.platform==='linux'&&process.env.ASC_TEST_ISOLATION!=='0';
 function fixture(t){
  const root=tempDir('asc-goal-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

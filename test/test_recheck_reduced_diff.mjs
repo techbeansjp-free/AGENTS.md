@@ -8,6 +8,9 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {remediationScope,reviewDiff} from '../src/host-session.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const ENV={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('GIT_'))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_AUTHOR_NAME:'t',GIT_AUTHOR_EMAIL:'t@example.com',GIT_COMMITTER_NAME:'t',GIT_COMMITTER_EMAIL:'t@example.com'};
 const lines=(edits={})=>Array.from({length:100},(_,i)=>edits[i+1]??`line ${i+1}`).join('\n')+'\n';

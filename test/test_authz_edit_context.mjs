@@ -16,6 +16,9 @@ import {AUTHZ_LINE_MAX,authzEditWord,authzPathName} from '../src/authz-line.mjs'
 import {isAuthzPath,sectionText,sectionsFor} from '../src/guidance-section.mjs';
 import {editAuthzWord,editContext as rawEditContext,preToolUse as rawPreToolUse} from '../src/edit-context.mjs';
 import {startGuidance} from '../src/worktree-execution.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const editContext=deliveredNotice(rawEditContext,{object:true});
 const preToolUse=deliveredNotice(rawPreToolUse);
 const root=fileURLToPath(new URL('..',import.meta.url));

@@ -10,6 +10,9 @@ import {TEST_TIMEOUT_MS,runVerification,preCommitStep} from '../src/review-run.m
 import {testStopGrace} from '../src/risk-check.mjs';
 import {groupSpawnSync,STOP_GRACE_MIN_MS,STOP_GRACE_MAX_MS} from '../src/test-process-group.mjs';
 import {localCheck,verifyLocalCheck} from '../src/local-check.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const MIN=60*1000,TAKES=12*MIN;
 /** A repository whose base (main) declares `config`, and a work branch with one more commit on it. */

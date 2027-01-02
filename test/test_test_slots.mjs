@@ -7,6 +7,9 @@ import {runVerification,reviewStateDir} from '../src/review-run.mjs';
 import {localCheck} from '../src/local-check.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
 import {endedState,readStat} from '../src/proc-stat.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const MODULE=pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)),'..','src','test-slots.mjs')).href;
 const scratch=t=>{const dir=tempDir('asc-test-slots-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;};

@@ -17,6 +17,9 @@ import {codexRuntimeRoots} from '../src/codex-runtime.mjs';
 import {shellArg} from '../src/guidance-section.mjs';
 import {WAIT_BOUND_MS} from './helpers/load-bounds.mjs';
 import {setTimeout,clearTimeout} from 'node:timers';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 // The summary line quotes a path that holds a space as JSON does (hostSessionSummary); the temporary directory may.
 const summaryValue=text=>/\s/.test(text)?JSON.stringify(text):text;
 import {carriedQuestionMatches,verifyEvidenceChain,loadReviewStatus,parseVerdict,verifiedQuestionFailure,carriedQuestionTexts,emptyQuestionRecord,sha256 as evidenceSha256,CLASS_FIX,DESIGN_ESCALATION_HEADING,DESIGN_ESCALATION_REPORT,sameHeadRecheck} from '../src/review-evidence.mjs';

@@ -9,6 +9,9 @@ import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {testPlan,worktreeTree,runVerification} from '../src/review-run.mjs';
 import {IDLE_FORMS} from './helpers/workflow-forms.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 function repo(workflows){
  const dir=tempDir('asc-docs-no-test-'),git=(...a)=>{const p=spawnSync('git',a,{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout;};

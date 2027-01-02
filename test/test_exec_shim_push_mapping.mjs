@@ -14,6 +14,9 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {shimShape} from '../src/exec-shim.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const shape=(words,config,current='other')=>shimShape('git',words,{config,current});
 const UP=[['push.default','upstream'],['branch.feature.merge','refs/heads/main'],['branch.feature.remote','origin']];

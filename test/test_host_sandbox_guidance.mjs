@@ -6,6 +6,9 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {hostSandboxGuidance} from '../src/host-sandbox-guidance.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 function fixture(t){

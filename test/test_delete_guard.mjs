@@ -14,6 +14,9 @@ import {fileURLToPath} from 'node:url';
 import {deleteDecision,judgePath,repositoryRoots} from '../src/delete-guard.mjs';
 import {DECISIONS,editContext,preToolUse} from '../src/edit-context.mjs';
 import {lex,substitutionsIn} from '../src/bash-writes.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(root,'bin/asc-v05.mjs');

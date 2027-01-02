@@ -2,6 +2,9 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {projectStateCheck,bodyDependencies,parseArgs,render} from '../scripts/project-state-check.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const script=fileURLToPath(new URL('../scripts/project-state-check.mjs',import.meta.url));
 // #2003 K2: the Project #8 state check, against a fake gh answering by query. Each test changes one fact.
 const REPO='o/r',OPTIONS={owner:'o',project:8,repo:REPO,repoRoot:'/repo'};

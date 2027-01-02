@@ -11,6 +11,9 @@ import {STANDARD_SCHEMA, aggregateStandard, compareStandard, readLedger, renderS
 import {collectProcedureInputs, commitsAfterIn, decideProcedure, hasLightLine, hostSessionsFromLedger, parseVerdictLine, procedureOfTrial, procedureSummary, renderProcedureSummary, renderProcedureTrials, riskChecksOf, traceToolCalls} from '../bench/review-completion.mjs';
 import {rescoreResult} from '../bench/rescore.mjs';
 import {parseVerdict} from '../src/review-evidence.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const H = c => c.repeat(40);
 const HEAD_A = H('a'), HEAD_B = H('b');

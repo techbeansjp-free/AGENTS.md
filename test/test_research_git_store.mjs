@@ -17,6 +17,9 @@ import {freeze, assertTagName} from '../research/lib/freeze.mjs';
 import {scanText, prePushCheck} from '../research/lib/secrets.mjs';
 import {putArtifact} from '../research/lib/cas.mjs';
 import {freezeTagName, parseFreezeTag, utcStamp, nextResearch, nextExperiment, NumberingError} from '../research/lib/numbering.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const LIB = path.resolve(import.meta.dirname, '../research/lib');
 const EXECUTOR = {name: 'Research Tester', email: 'tester@example.invalid'};

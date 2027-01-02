@@ -12,6 +12,9 @@ import * as dw from '../src/design-warnings.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {assertLinear} from './helpers/linear-time.mjs';
 import {hunkSpans} from '../src/review-context.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const {scanScript,regexProblems,relativeImports,designWarnings}=dw;
 const kinds=(pattern,flags)=>regexProblems(pattern,flags).map(p=>p.startsWith('入れ子')?'nested':'leading');

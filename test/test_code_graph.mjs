@@ -8,6 +8,9 @@ import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'n
 import {codeGraphCheck,runExtractor,globMatcher,CONFIG_FILE} from '../src/code-graph-check.mjs';
 import {merge,inspect,text,outputErrors,appendAll,DEFAULT_QUESTION,UNREAD_NOTE} from '../src/code-graph.mjs';
 import {checks} from '../src/code-graph-checks.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const allow=()=>null;

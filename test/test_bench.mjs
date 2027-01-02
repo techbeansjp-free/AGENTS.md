@@ -19,6 +19,9 @@ import {denialText, denialTotals, permissionObserverSettings, observedPermission
 import {HumanPermissionObservations, permissionPromptText, inspectHumanSdk} from '../bench/human-permission.mjs';
 import {conditionKey, humanPermissionStats} from '../bench/lib.mjs';
 import {ascSource, baselineOf, baselineProblems, benchHashes, checkBaselineName, compareConditions, compareRuns, decidePass, envNames, hashEntries, hashTree, judgeHidden, lineMasker, maskText, median, secretMasks, pool, renderComparison, renderTable, retryWaits, safeCompare, saveBaselineFile, summarizeTrace, totals, trialEnv, usageOf} from '../bench/lib.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; } };
 
 // #2174 日常ベンチマークの集計・判定の関数。実行（claude -p）はここでは試さない。

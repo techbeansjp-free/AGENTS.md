@@ -8,6 +8,9 @@ import {tempDir} from './helpers/temp-dir.mjs';
 import {publishSource,waitForFile,waitSource} from './helpers/peer-file.mjs';
 import {runOnce,SUPERVISOR} from '../src/probe.mjs';
 import {passedGateTest} from '../src/host-session.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const posix={skip:process.platform==='win32'};
 // Whether pid still runs: an unreaped zombie answers kill(pid, 0) too, so a process whose threads are all Z or X in
 // Linux /proc is ended (as in test_test_process_group.mjs).

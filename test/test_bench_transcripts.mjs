@@ -8,6 +8,9 @@ import {removeStoppedWorkRoot, removeWorkRoot, runWorkRootOf} from './helpers/be
 import {fileURLToPath} from 'node:url';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {REDACTED_TOKEN, ascSubcommands, renderTranscriptSummary, saveTranscripts, secretForms, summarizeTranscript, summarizeTranscriptDir, tokenValues, withDashForms} from '../bench/transcripts.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixtures', 'bench-transcripts');

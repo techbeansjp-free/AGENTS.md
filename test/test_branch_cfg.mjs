@@ -25,6 +25,9 @@ import {extractorOutput as functionOutput,staticGraph} from '../scripts/fn-test-
 import {measure} from '../scripts/fn-test-graph-measure.mjs';
 import {inspect,merge,outputErrors} from '../src/code-graph.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const ROLES=JSON.stringify({schema:'file-roles/v1',roles:{source:['src/**'],entry:['bin/**'],test:['test/test_*.mjs'],config:['.agent-skill-chain/**']}});

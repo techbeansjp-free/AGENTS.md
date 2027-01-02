@@ -12,6 +12,9 @@ import {mergedPrBranchOf} from '../src/merge-check.mjs';
 import {prReviewBranches,recordReview,rememberQuestionHead,patchLog,computeCommitIndex,readCommitIndex,commitPatchFacts,attrSourceIsolates,indexReaches,COMMIT_INDEX_DIR} from '../src/review-ledger.mjs';
 import {emptyQuestionRecord,verifyRetainedSplitSnapshots} from '../src/review-evidence.mjs';
 import {ISOLATED_GIT_ARGS,isolatedGitEnv} from '../src/source-limits.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 function fixture(t){
  const repo=tempDir('asc-merged-branch-ledger-');t.after(()=>fs.rmSync(repo,{recursive:true,force:true}));

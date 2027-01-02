@@ -9,6 +9,9 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {codeGraphCheck} from '../src/code-graph-check.mjs';
 import {failedTests} from '../src/review-run.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 const allow=()=>null;

@@ -11,6 +11,9 @@ import path from 'node:path';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {settlesWithin,spawnBounded,CHILD_BOUND_MS,TEST_BOUND_MS} from './helpers/load-bounds.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,REVIEW_AGENT_PATH,reviewAgentBytes,reviewAgentPreimages,embeddedAscEntry,embeddedAscEntryV1,embeddedAscEntryV2,embeddedAscEntryV3} from '../src/project-assets.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 function fixture(t){
  const root=tempDir('asc-assets-test-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo');fs.mkdirSync(repo);

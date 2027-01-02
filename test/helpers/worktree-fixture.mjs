@@ -1,5 +1,8 @@
 import {tempDir} from './temp-dir.mjs';
 import fs from 'node:fs';import path from 'node:path';import {execFileSync} from 'node:child_process';
+import {directGit} from './direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), for every test file that uses this fixture.
+directGit();
 export function worktreeFixture(t){
  const root=tempDir('asc-native-worktree-');t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const repo=path.join(root,'repo'),work=path.join(root,'work');fs.mkdirSync(repo);

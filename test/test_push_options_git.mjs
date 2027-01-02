@@ -13,6 +13,9 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {tempDir} from './helpers/temp-dir.mjs';
 import {pushShape,parseOptions,PUSH_OPTIONS,PUSH_OPTIONS_GIT_VERSION} from '../src/exec-shim.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const env={...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0'};
 const run=(cwd,args)=>spawnSync('git',args,{cwd,encoding:'utf8',env,stdio:['ignore','pipe','pipe']});

@@ -23,6 +23,9 @@ import {launcherText,shimShape,shimVerdict,mayBeStopped,pushShape,gitCall,implie
 import {writeShimDir,sessionStart,envLine,pinnedEnv,codexShim,STALE_MS} from '../src/exec-shim-session.mjs';
 import {projectAssets,uninstallProjectAssets,SETTINGS_HOOKS,EXEC_SHIM_HOOK_COMMAND} from '../src/project-assets.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const REAL_GIT=spawnSync('sh',['-c','command -v git'],{encoding:'utf8'}).stdout.trim();
 const H='0123456789abcdef0123456789abcdef01234567',OTHER='f'.repeat(40);

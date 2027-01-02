@@ -6,6 +6,9 @@ import {reviewCompleteGuidance} from '../src/merge-guard.mjs';
 import {preToolUse} from '../src/edit-context.mjs';
 import {riskCheck} from '../src/risk-check.mjs';
 import {guidanceOf} from '../src/guidance-section.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const cli=fileURLToPath(new URL('../bin/asc-v05.mjs',import.meta.url));
 
 // #2161: reviewers found the holes but rated them non-blocking as pre-existing; the rules must reach the Reviewer and the

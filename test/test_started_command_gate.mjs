@@ -23,6 +23,9 @@ import {runVerification,runReviewRun} from '../src/review-run.mjs';
 import {runSelected} from '../src/probe.mjs';
 import {recheckTestGate} from '../src/host-session.mjs';
 import {localCheck} from '../src/local-check.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const ENV={ASC_MERGE_GUARD:'1'};
 

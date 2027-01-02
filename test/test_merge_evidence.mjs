@@ -14,6 +14,9 @@ import {createHash} from 'node:crypto';
 import {toolDecision} from '../src/edit-context.mjs';
 import {commonGitDir,writeEvidence,readReviewSettlement,revokeReviewSettlement,revokeEvidence,revokeFailed,EVIDENCE_TTL_MS,EVIDENCE_DIR,FAILURE_DIR} from '../src/merge-evidence.mjs';
 import {tempDir} from './helpers/temp-dir.mjs';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 
 const H='0123456789abcdef0123456789abcdef01234567',OTHER='f'.repeat(40);
 const T0=Date.parse('2026-12-15T00:00:00Z');

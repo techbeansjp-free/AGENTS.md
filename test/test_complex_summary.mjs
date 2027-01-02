@@ -6,6 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {directGit} from './helpers/direct-git.mjs';
+// #2901: git without the macOS xcrun shim (direct-git.mjs, #2421), before the tests start any git.
+directGit();
 const script=fileURLToPath(new URL('../scripts/summarize-complex-context.mjs',import.meta.url));
 test('summary binds Git reads to the fixture and distinguishes current oracle hashes and missing usage',()=>{
  const root=tempDir('asc-summary-test-');
