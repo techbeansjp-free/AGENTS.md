@@ -12,6 +12,9 @@ import {withStdinFile,DIFF_SUBMODULES} from './source-limits.mjs';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {AssetController} from './verification-assets.mjs';import {runAgent} from './restricted-agent.mjs';import {readSnapshotFile} from './snapshot.mjs';import {commitCandidate} from './candidate.mjs';import {Github} from './github.mjs';
 function demand(ok,message){if(!ok)throw Error(message);}
+/** The bytes of .asc-review.diff: the Controller's base against `head`, a submodule's change included whatever the repository's
+ * diff.ignoreSubmodules or submodule.<name>.ignore says (#2864). */
+export function reviewDiffBytes(controller,head){return controller.gitLarge('diff','--no-ext-diff','--no-textconv',DIFF_SUBMODULES,controller.base,head);}
 export function exportSource(controller,head,root){
  const blobs=controller.blobs(head),exported=new Map();
  for(const [name,{bytes,mode}] of blobs){
@@ -213,7 +216,7 @@ export async function runWorkflow(request,{agent=runAgent,provider,onEvent=()=>{
      const ownerManagedControls=reviewOnly?Object.fromEntries([...c.blobs(target.head)].filter(([name])=>c.contract.allowedPaths.includes(name)&&['.codex','.agents'].includes(name.split('/')[0].toLowerCase())).map(([name,blob])=>[name,blob.bytes.toString('utf8')])):undefined;
      const diffRef='.asc-review.diff';
      demand(!fs.existsSync(path.join(space,diffRef)),'Reserved review diff path exists');
-     fs.writeFileSync(path.join(space,diffRef),c.gitLarge('diff','--no-ext-diff','--no-textconv',DIFF_SUBMODULES,c.base,target.head),{flag:'wx'});
+     fs.writeFileSync(path.join(space,diffRef),reviewDiffBytes(c,target.head),{flag:'wx'});
      fs.writeFileSync(path.join(space,metadata),JSON.stringify({priorReviewsRef,unitAssignment,ownerManagedControls,intent:await remote.intent(),contract:c.contract,target,diffRef,verification:c.events.filter(e=>e.operation==='verify').slice(-1)}));
 
      const r=await dispatch('review',{workspace:space,logs,executable:request.codexExecutable,model:request.model,writable:false,schema:unitChecks?unitCheckReviewSchema:reviewSchema,

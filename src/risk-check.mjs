@@ -256,7 +256,7 @@ export function localFiles(worktree,base,ref='HEAD',{paths}={}){
   // A removed text file's lines are read too: removing a line that names authorization or a test declaration counts
   // (the same lines host-session's diff gives the Reviewer). Its status already makes the path normal.
   const plain=f.status==='added'||f.status==='modified';
-  const lines=(blocks.get(f.path)??mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','-U0',mb,ref,'--',`:(literal)${f.path}`])).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
+  const lines=(blocks.get(f.path)??mustIsolated(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',DIFF_SUBMODULES,'-U0',mb,ref,'--',`:(literal)${f.path}`])).split('\n'),body=lines.slice(Math.max(0,lines.findIndex(l=>l.startsWith('@@'))));
   f.addedLines=body.filter(l=>l.startsWith('+')).map(l=>l.slice(1));f.removedLines=body.filter(l=>l.startsWith('-')).map(l=>l.slice(1));
   if(plain)Object.assign(f,textFacts(f.status==='added'?'':show(`${mb}:${f.path}`),show(`${ref}:${f.path}`)));
  }
@@ -266,7 +266,7 @@ export function localFiles(worktree,base,ref='HEAD',{paths}={}){
  * Renames are off and the prefixes fixed, as in the diff of one path alone; a failed read gives nothing (each file is then
  * read alone). */
 function lineBlocks(worktree,mb,ref,only,paths){
- const r=git(worktree,['diff','--no-ext-diff','--no-color','--no-textconv','--no-renames','--src-prefix=a/','--dst-prefix=b/','-U0',mb,ref,...only],false,true);
+ const r=git(worktree,['diff','--no-ext-diff','--no-color','--no-textconv',DIFF_SUBMODULES,'--no-renames','--src-prefix=a/','--dst-prefix=b/','-U0',mb,ref,...only],false,true);
  return r.ok?diffBlocksByPath(r.out,paths):new Map();
 }
 /** #2429: the text of each blob `<commit>:<path>` of `specs` (what `git show` of it prints), from one `git cat-file --batch`.
@@ -465,7 +465,7 @@ export function uncommittedOf(worktree){
  * `unread` holds the untracked paths not read (over the limits, binary, not a regular file, unreadable). */
 function pendingFiles(worktree,unread){
  const top=must(worktree,['rev-parse','--show-toplevel']).trim();
- const files=diffFiles(must(top,['diff','--no-ext-diff','--no-color','--no-textconv','--src-prefix=a/','--dst-prefix=b/','-U0','HEAD']));
+ const files=diffFiles(must(top,['diff','--no-ext-diff','--no-color','--no-textconv',DIFF_SUBMODULES,'--src-prefix=a/','--dst-prefix=b/','-U0','HEAD']));
  const others=must(top,['ls-files','--others','--exclude-standard','-z']).split('\0').filter(Boolean);
  for(const p of others.slice(0,MAX_READ_FILES)){
   // Not read: the gate is normal anyway, and risk-check after the commit reads it from the diff; the path is shown.

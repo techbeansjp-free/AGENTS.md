@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {cleanCheckout} from './clean-checkout.mjs';
-import {ISOLATED_GIT_ARGS,isolatedGitEnv} from './source-limits.mjs';
+import {ISOLATED_GIT_ARGS,isolatedGitEnv,DIFF_SUBMODULES} from './source-limits.mjs';
 
 export const CODE_GRAPH_CONFIG='.agent-skill-chain/code-graph.json';
 export const CODE_GRAPH_HEADING='## コードグラフの差（ASCがbaseとHEADでプロジェクトの抽出器を動かし、比べた。止めない）';
@@ -131,7 +131,7 @@ export const isDependencyDeclaration=file=>{const parts=file.split('/');return D
 /** The files that differ between the base commit and the work tree (committed or not, untracked too: the files its
  * node_modules was installed for and links to), sorted. Throws when Git cannot say (that is not "the same"). */
 function changedSinceBase(worktree,base){
- const tracked=gitOut(worktree,['diff','--no-renames','--name-only','-z',base,'--']);
+ const tracked=gitOut(worktree,['diff',DIFF_SUBMODULES,'--no-renames','--name-only','-z',base,'--']);
  const untracked=gitOut(worktree,['ls-files','-z','--others','--exclude-standard']);
  if(tracked===null||untracked===null)throw Error(`base（${base}）と作業 tree の file を比べられない（git diff・git ls-files が失敗した）`);
  return [...new Set([...tracked.split('\0'),...untracked.split('\0')].filter(Boolean))].sort(compare);
@@ -272,7 +272,7 @@ async function section({worktree,base,head,decide,heading,max=DIFF_MAX,load=()=>
   }
   finally{fs.rmSync(root,{recursive:true,force:true});}
  }else baseNote=`${CODE_GRAPH_CONFIG} が無い（この変更で導入する）。HEAD の点と線を、すべて増えた物として出す`;
- const names=gitOut(worktree,['diff','--name-only','-z',base,head]);
+ const names=gitOut(worktree,['diff',DIFF_SUBMODULES,'--name-only','-z',base,head]);
  if(names===null)return [heading,failureLine(`base と HEAD の間で変わった file を読めない（git diff ${base} ${head}）`)];
  const changed=new Set(names.split('\0').filter(Boolean));
  // An extractor's own files changed by this change (named in either side's command): they decide what the checks see.

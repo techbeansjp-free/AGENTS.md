@@ -16,7 +16,7 @@ import {fileURLToPath} from 'node:url';
 import {localConfig,hasTestCommand} from './risk-check.mjs';
 // The guards' judgement of a command probe starts (the same as a Bash command of the Host).
 import {startedCommandDecision} from './edit-context.mjs';
-import {GIT_NULL_DEVICE,gitPathOutput} from './source-limits.mjs';
+import {GIT_NULL_DEVICE,gitPathOutput,DIFF_SUBMODULES} from './source-limits.mjs';
 
 export const CLOSURES_FILE='closures.json';
 const SCHEMA='asc-probe-closures/v1',RUNS=2,DEFAULT_TIMEOUT_MS=120000,MAX_PATCH=64*1024;
@@ -422,7 +422,7 @@ export function testFileMatch(buf,{fileSha256,fileBytes},peers=[]){
 
 function testPatch(worktree,file){
  const tracked=git(worktree,['ls-files','--error-unmatch','--',file]).ok;
- const r=tracked?git(worktree,['diff','--no-ext-diff','--no-color','HEAD','--',file]):spawnSync('git',['diff','--no-index','--no-ext-diff','--no-color',GIT_NULL_DEVICE,file],{cwd:worktree,encoding:'utf8',maxBuffer:64*1024*1024});
+ const r=tracked?git(worktree,['diff','--no-ext-diff','--no-color',DIFF_SUBMODULES,'HEAD','--',file]):spawnSync('git',['diff','--no-index','--no-ext-diff','--no-color',GIT_NULL_DEVICE,file],{cwd:worktree,encoding:'utf8',maxBuffer:64*1024*1024});
  const out=tracked?r.out:r.stdout??'';
  return {tracked,patch:out};
 }

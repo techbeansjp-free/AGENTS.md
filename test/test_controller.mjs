@@ -337,8 +337,9 @@ test('empty blob inventories bound batch headers as well as content bytes',t=>{
  assert(limit*header+SOURCE_BATCH_BYTES<16*1024*1024);
 });
 // #2864 (review M1, M2): under diff.ignoreSubmodules or submodule.<name>.ignore a plain git diff hides a gitlink, and
-// the Controller's diffs now show it too (DIFF_SUBMODULES). Before any of them, the Controller reads the tree (blobs, not a
-// diff) and refuses a gitlink, so a candidate with one reaches neither the allowedPaths check nor the review diff.
+// the Controller's diffs now show it too (DIFF_SUBMODULES). The Controller reads the candidate's tree (blobs, not a diff)
+// and refuses a gitlink in it: this test holds that refusal for a candidate that adds one. It does not reach the diffs. A
+// candidate that deletes a gitlink of the base passes blobs() and reaches them: test/test_gitlink_deletion.mjs (review M4).
 test('#2864 the Controller refuses a submodule change whatever the repository\'s submodule ignore settings say',t=>{
  for(const setting of ['diff','gitmodules']){
   const {root,git,c}=fixture(t);
