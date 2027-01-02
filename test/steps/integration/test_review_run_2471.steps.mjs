@@ -54,7 +54,7 @@ Then(...nodeTest('#2471 (#2441, #2455): a question alone gives the same-HEAD re-
  // Forgotten after a commit (no --pre-commit): host-session stops before the launch and the line gives both choices.
  f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','resolve the question');
  const launches=f.launches().length,forgot=await runReviewRun([f.repo],f.deps);
- assert.equal(forgot.exitCode,2,forgot.stdout);assert.equal(f.launches().length,launches);assert.match(forgot.stdout,/再確認の回数は使っていない/);
+ assert.equal(forgot.exitCode,2,forgot.stdout);assert.equal(f.launches().length,launches);assert.doesNotMatch(forgot.stdout,/回数/);
  const retry=lineOf(forgot.stdout,/届いた（対象内。.*: node /);assert.match(retry,/--in-scope-question r0-Q1$/);
  f.review('## ASC findings\n- r0-Q1: resolved\nASC-REVIEW high=0 medium=0 low=0 question=0\n');
  const checked=await runReviewRun(commandWords(retry),f.deps);assert.equal(checked.exitCode,0,checked.stdout);assert.equal(f.launches().length,launches+1);
