@@ -6,8 +6,8 @@ import {Then,nodeTest} from '../../support/node-test.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {runReviewRun,reviewStateDir} from '../../../src/review-run.mjs';
-import {recheckTestGate} from '../../../src/host-session.mjs';
+import {runReviewRun,reviewStateDir,runVerification} from '../../../src/review-run.mjs';
+import {recheckTestGate,recordGateTest,passedGateTest} from '../../../src/host-session.mjs';
 import {localCheck,verifyLocalCheck} from '../../../src/local-check.mjs';
 import {loadReviewStatus} from '../../../src/review-evidence.mjs';
 import {localConfig} from '../../../src/risk-check.mjs';
@@ -60,4 +60,50 @@ Then(...nodeTest('#2866: local-check takes the pass of the review chain\'s comma
  fs.writeFileSync(record,JSON.stringify({...kept,plan:{...kept.plan,command:`${f.given} --narrow`}}));
  const other=localCheck(f.repo,{head,base,reviewStatus:entries()});t.after(()=>fs.rmSync(path.dirname(other.evidence),{recursive:true,force:true}));
  assert.equal(other.reused,undefined);assert.equal(f.testRuns(),2,'X runs');
+},{mayskip:false}));
+
+// CodeRabbit on #2873 (src/local-check.mjs): a failed local-check (--fresh too) leaves no pass of that command and tree to
+// take: neither the gate's record nor the --pre-commit one; the next local-check runs the test.
+Then(...nodeTest('#2866: a failed local-check of a command on a tree makes its earlier passes there not taken again',undefined,async t=>{
+ const f=setup(t,{testCommand:true});
+ const {head,base}=at(f),argv=localConfig(f.repo,base).testCommand,tree=git(f.repo,'rev-parse','HEAD^{tree}'),dir=reviewStateDir(f.repo);
+ const gate=await recheckTestGate({targetDirectory:f.repo,targetHead:head,base:'main'});
+ assert.equal(gate.ran,true);assert.equal(f.testRuns(),1);
+ f.failTests(true);
+ const fresh=localCheck(f.repo,{head,base,reuse:false});t.after(()=>fs.rmSync(path.dirname(fresh.evidence),{recursive:true,force:true}));
+ assert.equal(fresh.passed,false);assert.equal(f.testRuns(),2);
+ assert.equal(passedGateTest(f.repo,argv),null,'the gate\'s pass is not taken');
+ fs.writeFileSync(path.join(dir,'pre-commit.json'),JSON.stringify({schema:'asc-review-pre-commit/v1',status:'passed',tree,base:'main',chain:null,dir:fs.realpathSync(f.repo),plan:{declared:argv},x:{shown:'x',counts:[]}}));
+ assert.equal(passedGateTest(f.repo,argv),null,'nor the --pre-commit one');
+ const again=localCheck(f.repo,{head,base});t.after(()=>fs.rmSync(path.dirname(again.evidence),{recursive:true,force:true}));
+ assert.equal(again.reused,undefined);assert.equal(again.passed,false);assert.equal(f.testRuns(),3,'run again, not taken');
+ // Another command on that tree is still taken.
+ recordGateTest(f.repo,[...argv,'--other'],tree);
+ assert.equal(passedGateTest(f.repo,[...argv,'--other'])?.tree,tree);
+},{mayskip:false}));
+
+// CodeRabbit on #2873 (src/host-session.mjs): a pass carries the directory it ran in; local-check (run at the top directory)
+// takes only a pass run there, not one a review-run of a subdirectory ran (a relative command runs other tests there).
+Then(...nodeTest('#2866: a pass run in a subdirectory of the worktree is not taken for the top directory',undefined,async t=>{
+ const f=setup(t,{testCommand:true});
+ const head=git(f.repo,'rev-parse','HEAD'),argv=localConfig(f.repo,head).testCommand,tree=git(f.repo,'rev-parse','HEAD^{tree}'),dir=reviewStateDir(f.repo);
+ recordGateTest(f.repo,argv,tree,'review-run',path.join(f.repo,'lib'));
+ assert.equal(passedGateTest(f.repo,argv),null,'run in lib/');
+ const pre=ran=>fs.writeFileSync(path.join(dir,'pre-commit.json'),JSON.stringify({schema:'asc-review-pre-commit/v1',status:'passed',tree,base:'main',chain:null,...(ran?{dir:ran}:{}),plan:{declared:argv},x:{shown:'x',counts:[]}}));
+ pre(fs.realpathSync(path.join(f.repo,'lib')));assert.equal(passedGateTest(f.repo,argv),null,'--pre-commit in lib/');
+ pre(null);assert.equal(passedGateTest(f.repo,argv),null,'a record that names no directory');
+ pre(fs.realpathSync(f.repo));assert.equal(passedGateTest(f.repo,argv)?.source,'review-run --pre-commitのtest');
+ recordGateTest(f.repo,argv,tree,'review-run');
+ assert.equal(passedGateTest(f.repo,argv)?.source,'review-runのHEADでの検証');
+},{mayskip:false}));
+
+// CodeRabbit on #2873 (src/review-run.mjs, Major): review-run records the tree of the HEAD it verified; a commit after the
+// verification does not get that pass.
+Then(...nodeTest('#2866: review-run records no pass for a HEAD committed after its verification',undefined,async t=>{
+ const f=setup(t);fs.writeFileSync(f.requestFile,'原文');f.review(CLEAN);
+ f.commit('lib/calc.mjs','export const add=(a,b)=>Number(a)+Number(b);\n','fix');
+ let later=null;
+ const r=await f.run(['--request-file',f.requestFile],{runVerification:options=>{const v=runVerification(options);f.commit('lib/later.mjs','export const later=1;\n','later');later=git(f.repo,'rev-parse','HEAD');return v;}});
+ assert.ok(later,r.stdout);assert.equal(f.testRuns(),1);
+ assert.equal(passedGateTest(f.repo,f.given),null,'the verified pass is not bound to the later tree');
 },{mayskip:false}));

@@ -10,7 +10,7 @@ import {maskedFailure,noopTest} from './review-run.mjs';
 import {cleanCheckout,isolatedGit} from './clean-checkout.mjs';
 import {testSlotLease} from './test-slots.mjs';
 import {groupSpawnSync} from './test-process-group.mjs';
-import {passedGateTest} from './host-session.mjs';
+import {passedGateTest,recordFailedTest} from './host-session.mjs';
 
 const SCHEMA='asc-local-check/v1',LOG='testCommand.log',SHA=/^[a-f0-9]{40}$/;
 
@@ -83,8 +83,9 @@ export function localCheck(worktree,{head,base,decide,reviewStatus=null,slot=nul
   // Not for a chain whose last verification was not a confirmed pass (the gate ran past its bound, no count line).
   // A <worktree> that is not a work tree at that HEAD (a bare clone, another commit) has no such pass: the test runs.
   const atHead=()=>{try{return git(worktree,'rev-parse','HEAD')===head;}catch{return false;}};
+  const tree=git(dir,'rev-parse','HEAD^{tree}');
   const reused=reuse&&(!fromChain||fromChain.confirmed)&&atHead()?passedGateTest(worktree,argv??fromChain.command):null;
-  if(reused&&reused.tree===git(dir,'rev-parse','HEAD^{tree}')){
+  if(reused&&reused.tree===tree){
    fs.writeFileSync(log,`local-check: reused the pass of ${reused.source} on tree ${reused.tree} at HEAD ${head}; the test was not run again\n`,{flag:'wx',mode:0o600});
    const record={schema:SCHEMA,head,base,command:argv??fromChain.command,...(fromChain?{source:CHAIN_SOURCE,chain:fromChain.chain}:{}),exitCode:0,signal:null,error:null,unchanged:true,timeoutMs,elapsedMs:0,
     outputSha256:outputHash(log),finishedAt:new Date().toISOString(),testMs:0,slotWaitMs:null,reused:{source:reused.source,tree:reused.tree}};
@@ -117,8 +118,12 @@ export function localCheck(worktree,{head,base,decide,reviewStatus=null,slot=nul
   fs.writeFileSync(evidence,bytes,{flag:'wx',mode:0o600});
   recorded=true;
   // Cut at the limit: the limit, the time taken and how to lengthen it, beside the record.
+  // A failed run (--fresh too; CodeRabbit on #2873): no pass of this command on this tree is taken again (the re-check
+  // gate's, review-run's, its --pre-commit's), so a local-check without --fresh runs it again.
+  const passed=successful(record);
+  if(!passed)recordFailedTest(worktree,argv??fromChain.command,tree);
   const timedOut=record.error==='ETIMEDOUT'?{note:`local-check: the test was cut at its limit of ${minutesSeconds(timeoutMs)} (${timeoutMs} ms) after ${minutesSeconds(record.elapsedMs)}. If the test is correct and only slower, declare testTimeoutMs (milliseconds, ${TEST_TIMEOUT_MIN_MS} to ${TEST_TIMEOUT_MAX_MS}) in ${CONFIG_FILE} on the base (a declaration on the work branch has no effect), then run local-check again.`}:{};
-  return {...record,passed:successful(record),evidence,log,...timedOut};
+  return {...record,passed,evidence,log,...timedOut};
  }finally{fs.rmSync(recorded?dir:root,{recursive:true,force:true});}
 }
 export const CHAIN_SOURCE='review-chain';

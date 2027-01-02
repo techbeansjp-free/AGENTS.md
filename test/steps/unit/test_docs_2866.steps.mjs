@@ -25,6 +25,14 @@ Then(...nodeTest('#2866: USAGE and host-session say the re-check runs the given 
  assert.match(usage,/必須のcheck[^\n]*手元では全体を流さなくてよい/);
  assert.match(host,/記録した命令の代わりにその命令だけで検証し、新旧の命令をReviewerへの依頼に書く（鎖の命令は変えない/);
  assert.match(host,/全体の試験はmergeの前に1回、必須のCIか`local-check`で流す/);
+ // CodeRabbit on #2873: the stale halves are gone from the help of review-run and host-session.md.
+ const help=read('bin/asc-v05.mjs');
+ assert.doesNotMatch(help,/初回が成功した鎖では初回の命令で検証する/);
+ assert.doesNotMatch(help,/baseのlight-path.jsonのtestCommand、無ければ--test-commandのコマンド/);
+ assert.match(help,/再確認に渡した--test-commandは、成功済みの鎖でもその回の検証として流し/);
+ assert.doesNotMatch(host,/HEADの`testCommand`の宣言は再確認でも実行され/);
+ assert.doesNotMatch(host,/`testCommand`の宣言と違う`--test-command`、軽い道/);
+ assert.match(host,/再確認が`--test-command`の命令でそのHEADを検証して通った場合は、HEADの`testCommand`の宣言を再確認の前に重ねて流さない/);
 },{mayskip:false}));
 
 // #2866 review 002 M4: when a narrowed command may be given is stated once, in USAGE's "全体の試験はHEADごとに1回"; any

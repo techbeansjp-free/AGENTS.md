@@ -34,7 +34,7 @@ import {testSlotLease,slotNote} from './test-slots.mjs';
 import {riskDistribution} from './distribution-match.mjs';
 import {isTestFile,riskCheck as defaultRiskCheck,docsOnlyLight,docsOnlyVerdict,changesTests,verdictLine,saveResult,localConfig,hasTestCommand,minutesSeconds,TEST_TIMEOUT_MS,TEST_TIMEOUT_MIN_MS,TEST_TIMEOUT_MAX_MS,testTimeout,testStopGrace} from './risk-check.mjs';
 import {actionRules} from './action-rules.mjs';
-import {sessionOptions,recordGateTest,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
+import {sessionOptions,recordGateTest,runDirectory,runHostSession as defaultRunHostSession,failureLines,hostSessionSummary,stoppedAfterStartNote,probeNotApplicableGuidance} from './host-session.mjs';
 import {REVIEW_RUN_NAME,undeclaredQuestionsOf,reviewSchemaOk,FINDINGS_HEADING,FINDINGS_BLOCK,loadReviewStatus,entryProblem,verifyEvidenceChain,carriedProblem,reviewTransitions,REVIEW_KINDS,DELTA_KIND,SPLIT_REVIEW_SCHEMA,SPLIT_INDEX_FILE,CLASS_FIX,QUESTION_ID,carriedQuestionId,carriedQuestionTexts,carriedQuestionDebt,questionDispositionGuidance,readReviewSplitSnapshot,verifyRetainedSplitSnapshots,retainReviewInventory,findingsCatalogue,recheckLines,openFindingsOf,findingQuestion,identifiedQuestions,designEscalationOf,designEscalationGroup,designEscalationLine,DESIGN_ESCALATION_REPORT,retryOnConcurrentChange,HEAD_IN_BASE_LEAD,reviewTimestamp,smallCodeQuick} from './review-evidence.mjs';
 import {toolDecision as defaultToolDecision,startedCommandDecision} from './edit-context.mjs';
 import {originRepository} from './delegation-check.mjs';
@@ -2201,7 +2201,8 @@ export async function runReviewRun(args,deps={}){
   // A stop is recorded as failed: a `git commit` that runs anyway (`review-run --pre-commit … | tee f && git commit`, or
   // a commit in a later call) is refused by the hook (commitRecordDecision of src/edit-context.mjs). Unwritten, the
   // record is missing, which the hook refuses as well.
-  const record=c.stop?{schema:PRE_COMMIT_SCHEMA,status:'failed'}:c.record;
+  // The directory the test ran in (CodeRabbit on #2873): a pass run elsewhere than the top directory is not local-check's.
+  const record=c.stop?{schema:PRE_COMMIT_SCHEMA,status:'failed'}:c.record&&{...c.record,dir:runDirectory(worktree)};
   if(record){try{fs.mkdirSync(stateDir,{recursive:true,mode:0o700});fs.writeFileSync(path.join(stateDir,PRE_COMMIT_FILE),JSON.stringify(record)+'\n',{mode:0o600});}catch{/* not recorded: the review runs the test at HEAD */}}
   if(c.stop){if(escalated)stdout.push(DESIGN_ESCALATION_REPORT,escalationRestart(restart(last)));return stopped();}
   if(escalated){stdout.push(`ASC review-run: ${c.record?`commitの前のtestを実行して記録した（${path.join(stateDir,PRE_COMMIT_FILE)}。testした作業treeの内容に限る）`:'commitの前に実行するtestは無い'}。設計の見直しの状態なので、exit 2で止め、続くcommitとReviewerの起動はしない。`,DESIGN_ESCALATION_REPORT,escalationRestart(restart(last)));return done(2);}
@@ -2644,8 +2645,9 @@ export async function runReviewRun(args,deps={}){
   if(evidence){stdout.push(`ASC review-run: この鎖は検証なしで始まったが、今のHEADにはtestがある（${evidence}）。検証せずに再確認しない。Reviewerを起動していない。testの命令を付けて実行する: ${cmd('next')} --test-command '<testの命令>'`);return done(2);}
  }
  // #2866: a pass at this clean HEAD tree is kept (passedGateTest), so local-check of the same command there takes it
- // and does not run the test again (the --pre-commit record is read the same way).
- if(verification?.ok&&!verification.unrun&&verification.head===r.head&&verification.command)recordGateTest(worktree,verification.command,git(worktree,['rev-parse','HEAD^{tree}']),'review-run');
+ // and does not run the test again (the --pre-commit record is read the same way). The tree is the one verified
+ // (verification.head's, CodeRabbit on #2873): a commit after the verification does not get its pass.
+ if(verification?.ok&&!verification.unrun&&verification.head===r.head&&verification.command)recordGateTest(worktree,verification.command,git(worktree,['rev-parse',`${verification.head}^{tree}`]),'review-run',worktree);
  // The command replaced (recheckTestCommand) when this re-check verified with the one given now: said to the parent, and
  // to the Reviewer in the request of the re-check (the verification's lines), as is the command adopted for the chain.
  // A new first review that goes on with the command a failed re-check replaced says the replacement too (that re-check's

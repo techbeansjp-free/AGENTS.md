@@ -127,7 +127,7 @@ Then(...nodeTest('#2784: the re-check gate takes a pass of the same declared tes
  fs.writeFileSync(path.join(f.repo,'untracked.txt'),'x');assert.equal(passedGateTest(f.repo,argv),null);fs.rmSync(path.join(f.repo,'untracked.txt'));
  // review-run --pre-commit's pass: of the same declared argv it counts; of a preCommitCommand it never does.
  fs.rmSync(path.join(dir,'recheck-test.json'));
- const pre=plan=>fs.writeFileSync(path.join(dir,'pre-commit.json'),JSON.stringify({schema:'asc-review-pre-commit/v1',status:'passed',tree,base:'main',chain:null,plan,x:{shown:'x',counts:[]}}));
+ const pre=plan=>fs.writeFileSync(path.join(dir,'pre-commit.json'),JSON.stringify({schema:'asc-review-pre-commit/v1',status:'passed',tree,base:'main',chain:null,dir:fs.realpathSync(f.repo),plan,x:{shown:'x',counts:[]}}));
  pre({declared:argv});assert.equal(passedGateTest(f.repo,argv)?.source,'review-run --pre-commitのtest');
  pre({preCommit:argv});assert.equal(passedGateTest(f.repo,argv),null);
  const third=await recheckTestGate({targetDirectory:f.repo,targetHead:head,base:'main'});
