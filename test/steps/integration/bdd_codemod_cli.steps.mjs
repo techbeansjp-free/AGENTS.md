@@ -16,7 +16,8 @@ Given('a scratch project with the BDD scripts and the node:test file {string}',f
  const root=this.scratch=tempDir('asc-bdd-cli-');
  const copy=(rel,to=rel)=>{fs.mkdirSync(path.dirname(path.join(root,to)),{recursive:true});fs.cpSync(path.join(ROOT,rel),path.join(root,to),{recursive:true});};
  for(const f of fs.readdirSync(path.join(ROOT,'scripts')).filter(f=>/^bdd-.*\.mjs$/.test(f)))copy(`scripts/${f}`);
- copy('test/support');copy('package.json');copy('.agent-skill-chain/project/choices/development.json');
+ // #2908: bdd-run.mjs puts the git of direct-git.mjs in each feature process's PATH.
+ copy('test/support');copy('test/helpers/direct-git.mjs');copy('package.json');copy('.agent-skill-chain/project/choices/development.json');
  fs.symlinkSync(path.join(ROOT,'node_modules'),path.join(root,'node_modules'),'dir');
  fs.mkdirSync(path.join(root,'test/bdd-migration'),{recursive:true});
  fs.writeFileSync(path.join(root,'test/bdd-migration/G1.json'),`${JSON.stringify({nodeTestRemaining:[file]})}\n`);

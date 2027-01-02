@@ -18,6 +18,8 @@ test('Gherkin suite: SCN IDs, layers, step files and the node:test drift ratchet
 test('Gherkin suite: every scenario passes under cucumber-js',async t=>{
  const r=await runAll();
  for(const f of r.features)await t.test(f.feature,async t2=>{
+  // #2908: the time of the feature's processes, so a run here and in CI can be compared feature by feature.
+  t2.diagnostic(`bdd-run: ${f.feature} ${f.ms} ms in ${f.processes} process(es)`);
   assert.ok(f.scenarios.length>0,`${f.feature}: no scenario ran (exit ${f.exitCode})\n${f.log.slice(-3000)}`);
   for(const s of f.scenarios)await t2.test(s.name,{skip:s.status==='SKIPPED'&&s.tags.includes('@conditional-skip')?'conditional skip':false},()=>{
    assert.equal(s.status,'PASSED',`${s.uri}: ${s.name}: ${s.status}\n${s.message??''}`);
